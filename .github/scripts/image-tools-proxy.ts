@@ -1,7 +1,8 @@
 /**
  * The way out for image-tools.sh's session container: the real egress proxy,
  * with an authorizer that opens the public package registries and nothing
- * else. Runs in the worker image, whose /app holds the sources it imports.
+ * else. Runs in the worker image with the checkout's apps/egress-proxy
+ * mounted; the packages it imports are the image's.
  *
  * The packages token says which agent asks: `on`, `held` (every release is
  * younger than the hold), or anything else, whose downloads are off.

@@ -151,6 +151,8 @@ test("each call that writes in Slack is one of these", () => {
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,
     [`${slack}/slack-owner-card.ts`]: 3,
+    // The window of a request, to a presser its card would take an answer of.
+    [`${slack}/slack-request-window.ts`]: 3,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account, and what

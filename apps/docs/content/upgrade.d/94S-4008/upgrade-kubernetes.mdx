@@ -1,7 +1,0 @@
-### 웹 콘솔에서 파일을 주고받는 릴리스
-
-이 릴리스부터 콘솔의 글 쓰는 칸에 파일을 붙이고, 에이전트가 건넨 파일을 답 바로 아래에서 받는다. 올린 파일이 놓이는 곳과 되돌릴 때 볼 것은 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스)에 있다.
-
-- **콘솔 앞의 ingress가 64MB 본문을 받게 한다.** ingress-nginx의 기본값은 1MB이므로 `ingress.annotations`에 `nginx.ingress.kubernetes.io/proxy-body-size: 65m`을 더한다. 다른 controller도 본문 크기의 상한을 본다.
-- 올리는 동안에는 두 판의 API가 잠시 섞인다. 그때 파일을 붙이지 못했으면 다 올린 뒤에 다시 붙인다.
-- `vPREVIOUS`로 되돌릴 수 있다.

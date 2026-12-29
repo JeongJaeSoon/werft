@@ -1,7 +1,0 @@
-### The release that exchanges files in the web console [#웹-콘솔에서-파일을-주고받는-릴리스]
-
-From this release you can attach files where you write in the console, and download the files an agent hands over right below its answer. Where uploads are kept, and what to look at before rolling back, is in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스).
-
-- **Let the ingress in front of the console take a 64 MB body.** ingress-nginx takes 1 MB by default, so add `nginx.ingress.kubernetes.io/proxy-body-size: 65m` to `ingress.annotations`. Check the body limit of any other controller too.
-- During the upgrade two versions of the API run together for a moment. If a file could not be attached in that time, attach it again once the upgrade is done.
-- You can go back to `vPREVIOUS`.

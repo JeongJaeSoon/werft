@@ -151,7 +151,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 | `scope` の値 | 閲覧できる対象 |
 | --- | --- |
-| `workspace` | 既定値（`revision: 0`）。ウェブや API で始めたセッションはエージェントの担当チームと管理者（`audience_limited: true`）、公開 Slack チャンネルで始めたセッションはエージェントを使える人。誰が見られるかは応答の `audience` が示す |
+| `workspace` | 既定値（`revision: 0`）。ウェブや API で始めたセッションは、始めた人とエージェントの[内側の人](/agents/access-by-place)（`audience_limited: true`）、公開 Slack チャンネルで始めたセッションはエージェントを使える人。誰が見られるかは応答の `audience` が示す |
 | `private` | セッション作成者のみ |
 | `people` | 作成者と `user_ids` に指定された人 |
 | `team` | 作成者と `team_ids` チームの現在メンバー |

@@ -595,6 +595,10 @@ function deps(): SlackInteractionDeps {
       move: async () => "refused",
       redraw: record("home_redraw") as never,
     },
+    asked: async (request) => {
+      calls.push({ method: "asked", args: [request] });
+      return homeAsks;
+    },
     docker: {
       block: async (input) => {
         calls.push({ method: "docker_block", args: [input] });
@@ -3842,6 +3846,271 @@ describe("a press on the MCP account question, as Slack sends it", () => {
       ),
     ).toEqual({ kind: "bad_request" });
     expect(chosen).toEqual([]);
+  });
+});
+
+describe("[See all] on a card that cut its request", () => {
+  const { permissionSeeAll, permissionAllow, permissionDeny } =
+    SLACK_INTERACTION_ACTIONS;
+  const copy = SLACK_PROMPT_MESSAGES.en;
+  const value = { s: SESSION, r: "toolu_1" };
+  const command = `echo ${"x".repeat(3000)} END`;
+  const url = "https://hooks.slack.com/actions/T0OPS/1/x";
+  type View = { callback_id?: string; private_metadata: string };
+  const views = () =>
+    called("viewUpdate").map(
+      ({ args }) => (args[1] as { viewId: string; view: View }).view,
+    );
+  const shown = () => JSON.stringify(views().at(-1));
+
+  beforeEach(() => {
+    homeAsks = {
+      kind: "permission",
+      requestId: "toolu_1",
+      tool: "Bash",
+      input: { command },
+      context: {},
+      expiresAt: "2026-11-04T00:00:00.000Z",
+    };
+  });
+
+  /** A button of the window last filled. */
+  const inWindow = (actionId: string, over: Record<string, string> = value) =>
+    send(
+      form({
+        type: "block_actions",
+        api_app_id: APP,
+        team: { id: TEAM },
+        user: { id: LINKED },
+        container: { type: "view", view_id: "V1" },
+        view: { ...views().at(-1), id: "V1", type: "modal" },
+        trigger_id: "trigger-2",
+        actions: [{ action_id: actionId, value: JSON.stringify(over) }],
+      }),
+    );
+
+  test("opens a window at once and fills it with all of it", async () => {
+    await send(press(permissionSeeAll, value));
+    expect(called("view")).toHaveLength(1);
+    expect(JSON.stringify(called("view")[0]?.args[1])).toContain("Loading…");
+    expect(shown()).toContain("END");
+    expect(shown()).toContain(permissionAllow);
+    expect(shown()).toContain(permissionDeny);
+    expect(views().at(-1)?.callback_id).toBe("request.full");
+    expect(JSON.parse(views().at(-1)?.private_metadata ?? "")).toEqual({
+      ...value,
+      c: CHANNEL,
+      m: CARD_TS,
+      t: THREAD_TS,
+    });
+    expect(results).toEqual(["view_filled"]);
+    expect(called("answer")).toEqual([]);
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test("one who may not answer it reads only what its buttons would tell them", async () => {
+    await send(press(permissionAllow, value, STRANGER));
+    const told = (called("ephemeral")[0]?.args[1] as { text: string }).text;
+    await send(press(permissionSeeAll, value, STRANGER));
+    const [notice] = (
+      views().at(-1) as unknown as { blocks: { text: { text: string } }[] }
+    ).blocks;
+    expect(told).toContain(notice?.text.text ?? "nothing");
+    expect(shown()).not.toContain("xxx");
+    expect(shown()).not.toContain(permissionAllow);
+    expect(called("asked")).toEqual([]);
+    expect(results.at(-1)).toStartWith("refused:");
+  });
+
+  test("a card of another channel's session opens nothing of it", async () => {
+    await send(press(permissionSeeAll, { ...value, s: LOCKED_SESSION }));
+    expect(results).toEqual(["refused:surface_mismatch"]);
+    expect(called("asked")).toEqual([]);
+    expect(shown()).not.toContain("private_metadata");
+  });
+
+  test("in a channel the bot left opens no window", async () => {
+    channelLeft = true;
+    expect(await send(press(permissionSeeAll, value))).toMatchObject({
+      result: "refused:channel_left",
+    });
+    expect(called("view")).toEqual([]);
+  });
+
+  test("a button that names no request opens no window", async () => {
+    expect(await send(press(permissionSeeAll, { s: SESSION }))).toMatchObject({
+      result: "ignored",
+    });
+    expect(called("view")).toEqual([]);
+  });
+
+  const over = [
+    [
+      "allowed",
+      { state: "answered", kind: "permission", decision: "allow" },
+      copy.already.allowed,
+    ],
+    [
+      "denied",
+      { state: "answered", kind: "permission", decision: "deny" },
+      copy.already.denied,
+    ],
+    ["expired", { state: "expired", kind: "permission" }, copy.already.expired],
+  ] as const;
+
+  test.each(over)(
+    "a request that is over (%s) shows how it ended, with no content and no button",
+    async (_, ended, said) => {
+      outcome = ended as never;
+      await send(press(permissionSeeAll, value));
+      expect(shown()).toContain(said);
+      expect(shown()).not.toContain("END");
+      expect(shown()).not.toContain(permissionAllow);
+      expect(called("asked")).toEqual([]);
+      expect(called("settle")).toHaveLength(1);
+      expect(results).toEqual(["already"]);
+    },
+  );
+
+  test.each([
+    [permissionAllow, "allow", copy.settled.allowed],
+    [permissionDeny, "deny", copy.settled.denied],
+  ] as const)(
+    "%s in the window answers the card, and one line takes its place",
+    async (actionId, decision, said) => {
+      await send(press(permissionSeeAll, value));
+      await inWindow(actionId);
+      expect(called("answer")).toHaveLength(1);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        body: { request_id: "toolu_1", kind: "permission", decision },
+        channelId: CHANNEL,
+      });
+      expect(shown()).toContain(said);
+      expect(shown()).not.toContain("END");
+      expect(called("settle")).toHaveLength(1);
+      expect(called("ephemeral")).toEqual([]);
+      expect(results.at(-1)).toBe("window:answered");
+    },
+  );
+
+  test.each(over)(
+    "pressed after someone else settled it (%s), the window says so",
+    async (_, ended, said) => {
+      await send(press(permissionSeeAll, value));
+      outcome = ended as never;
+      answerError = new SessionServiceError("REQUEST_STALE", "over");
+      await inWindow(permissionAllow);
+      expect(shown()).toContain(said);
+      expect(shown()).not.toContain("END");
+      expect(called("ephemeral")).toEqual([]);
+      expect(results.at(-1)).toBe("window:already");
+    },
+  );
+
+  test("a button for another request than the window's answers nothing", async () => {
+    await send(press(permissionSeeAll, value));
+    await inWindow(permissionAllow, { ...value, r: "toolu_2" });
+    expect(called("answer")).toEqual([]);
+  });
+
+  test("a window Slack does not fill says it failed", async () => {
+    viewUpdateError = new Error("view_not_found");
+    await send(press(permissionSeeAll, value));
+    expect(results).toEqual(["failed"]);
+    expect(shown()).toContain(SLACK_NOTICE_MESSAGES.en.failed);
+  });
+
+  describe("that one person alone sees", () => {
+    const changed: unknown[] = [];
+    const more = (requesterUserId: string): Partial<SlackInteractionDeps> => ({
+      answerPress: async (...args) => {
+        changed.push(args);
+      },
+      threadSessions: {
+        forSession: async () =>
+          ({
+            sessionId: SESSION,
+            workspaceId: parseWorkspaceId(WORKSPACE),
+            agentId: parseAgentId(AGENT),
+            installationId: INSTALLATION,
+            channelId: CHANNEL,
+            threadTs: THREAD_TS,
+            requesterUserId: parseUserId(requesterUserId),
+            postMode: "review",
+          }) as never,
+      },
+    });
+    const alone = (body: string, requester = USER) =>
+      createSlackInteractionService({ ...deps(), ...more(requester) })
+        .receive({
+          agentId: AGENT,
+          rawBody: new TextEncoder().encode(body),
+          ...signed(body),
+        })
+        .then(drain);
+    const seeAll = form({
+      type: "block_actions",
+      api_app_id: APP,
+      team: { id: TEAM },
+      user: { id: LINKED },
+      channel: { id: CHANNEL },
+      container: {
+        type: "message",
+        message_ts: CARD_TS,
+        is_ephemeral: true,
+        thread_ts: THREAD_TS,
+      },
+      trigger_id: "trigger-1",
+      response_url: url,
+      actions: [{ action_id: permissionSeeAll, value: JSON.stringify(value) }],
+    });
+
+    beforeEach(() => {
+      changed.length = 0;
+      postedCards = [];
+    });
+
+    test("opens for them, and an answer there changes their card", async () => {
+      await alone(seeAll);
+      expect(shown()).toContain("END");
+      const view = { ...views().at(-1), id: "V1", type: "modal" };
+      await alone(
+        form({
+          type: "block_actions",
+          api_app_id: APP,
+          team: { id: TEAM },
+          user: { id: LINKED },
+          container: { type: "view", view_id: "V1" },
+          view,
+          trigger_id: "trigger-2",
+          actions: [
+            { action_id: permissionAllow, value: JSON.stringify(value) },
+          ],
+        }),
+      );
+      expect(called("answer")).toHaveLength(1);
+      expect(shown()).toContain(copy.settled.allowed);
+      expect(changed).toEqual([
+        [url, expect.objectContaining({ text: copy.settled.allowed })],
+      ]);
+      expect(called("ephemeral")).toEqual([]);
+    });
+
+    test("opens nothing of it for another", async () => {
+      await alone(seeAll, OTHER_USER);
+      expect(results).toEqual(["refused:surface_mismatch"]);
+      expect(shown()).not.toContain("xxx");
+      expect(called("asked")).toEqual([]);
+    });
+
+    test("once over, says how it ended there and on the card", async () => {
+      outcome = { state: "expired", kind: "permission" } as never;
+      await alone(seeAll);
+      expect(shown()).toContain(copy.already.expired);
+      expect(changed).toEqual([
+        [url, expect.objectContaining({ text: copy.already.expired })],
+      ]);
+    });
   });
 });
 

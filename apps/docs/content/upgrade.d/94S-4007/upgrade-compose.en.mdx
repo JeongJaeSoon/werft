@@ -1,8 +1,0 @@
-#### Release that connects Google Drive and carries Korean and Japanese fonts [#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스]
-
-From this release, you can pick [Google Drive](/integrations/google-drive) from the MCP server list and connect it. Nothing has to be done when you upgrade.
-
-- **Upgrade the api and the egress proxy before the web.** This applies only if you serve the console separately. Reload any console left open after the upgrade. While the egress proxy is still on the earlier release, Drive's document and spreadsheet tools are missing.
-- If your firewall limits outbound addresses and you plan to use Google Drive, open the Google addresses in the table on [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic).
-- The worker image now carries Korean and Japanese fonts and grows by about 44 MB unpacked. Build derived images again from the new one.
-- Before you roll back to an earlier release, disconnect accounts connected with a service account. The earlier release cannot use the uploaded key, and does not delete it when the account is disconnected. The new table and columns can stay.
