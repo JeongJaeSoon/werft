@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { browserZone } from "./agent-detail/routine-form.tsx";
 import { scheduleWords, weekdayName } from "./agent-detail/routines.tsx";
 import type {
   PackageBlock,
@@ -160,9 +161,6 @@ export function blockReason(t: Translate, locale: Locale, row: PackageBlock) {
         ];
   return more ? `${reason} · ${more}` : reason;
 }
-
-export const browserZone = () =>
-  Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 /** How far a zone's clocks stand from UTC now: "GMT+09:00". */
 const offsetOf = (timeZone: string) =>

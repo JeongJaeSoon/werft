@@ -25,6 +25,7 @@ import { lookedUpText } from "../components/channel-text.ts";
 import { reasonCode } from "../components/refusal.ts";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { browserZone } from "./agent-detail/routine-form.tsx";
 import {
   routineRefusal,
   scheduleWords,
@@ -51,7 +52,6 @@ import {
 } from "./package-security-windows.tsx";
 import {
   automaticWords,
-  browserZone,
   PackageName,
   SeverityBadge,
   UpdateState,

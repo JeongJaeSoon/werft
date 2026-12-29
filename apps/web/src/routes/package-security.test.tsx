@@ -16,6 +16,7 @@ import {
   routine,
   routinePath,
 } from "./agent-detail/routine-fixtures.ts";
+import { browserZone } from "./agent-detail/routine-form.tsx";
 import type {
   PackageAlert,
   PackageBlock,
@@ -23,7 +24,6 @@ import type {
   PackageSessions,
   RepositoryUpdate,
 } from "./package-security-data.ts";
-import { browserZone } from "./package-security-words.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -194,7 +194,9 @@ describe("Package security", () => {
       });
       await screen.findByText("찾을 수 없는 화면입니다");
       expect(api.calls.filter((call) => call.path.startsWith(API))).toEqual([]);
-      expect(screen.queryByRole("link", { name: "패키지 보안" })).toBeNull();
+      expect(
+        screen.queryAllByRole("link", { name: "패키지 보안" }).length,
+      ).toBe(0);
     });
 
   describe("Security updates", () => {
@@ -344,7 +346,7 @@ describe("Package security", () => {
       );
       await user.click(dialog.getByRole("button", { name: "업데이트 맡기기" }));
       expect(await screen.findByText("업데이트를 맡겼습니다.")).toBeDefined();
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryAllByRole("dialog").length).toBe(0);
       const [sent, ...more] = api.calls.filter(
         (call) => call.method === "POST",
       );
@@ -406,8 +408,8 @@ describe("Package security", () => {
         await dialog.findByText(/맡길 수 있는 에이전트가 없습니다/),
       ).toBeDefined();
       expect(
-        dialog.queryByRole("button", { name: "업데이트 맡기기" }),
-      ).toBeNull();
+        dialog.queryAllByRole("button", { name: "업데이트 맡기기" }).length,
+      ).toBe(0);
     });
   });
 
@@ -444,8 +446,8 @@ describe("Package security", () => {
       await user.click(on);
       await dialog.findByRole("combobox", { name: "알림 채널" });
       expect(
-        dialog.queryByRole("button", { name: "자동 업데이트 끄기" }),
-      ).toBeNull();
+        dialog.queryAllByRole("button", { name: "자동 업데이트 끄기" }).length,
+      ).toBe(0);
       await user.click(dialog.getByRole("button", { name: "켜기" }));
       expect(
         await screen.findByText("자동 업데이트를 켰습니다."),
@@ -755,8 +757,8 @@ describe("Package security", () => {
       await user.click(dialog.getByRole("button", { name: "조치 완료" }));
       await waitFor(() =>
         expect(
-          screen.queryByText("설치한 패키지가 악성으로 확인됐습니다"),
-        ).toBeNull(),
+          screen.queryAllByText("설치한 패키지가 악성으로 확인됐습니다").length,
+        ).toBe(0),
       );
     });
 
