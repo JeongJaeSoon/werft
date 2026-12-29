@@ -215,6 +215,7 @@ import {
 } from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
+  claimAttachmentsOf,
   createMcpEgressRoute,
   sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
@@ -1691,14 +1692,13 @@ export function createWorkerGateway(
         default: {
           const binding = result.binding;
           egressTrust.reportUnread(binding.attemptId);
-          const trust = request.capabilities?.platform_tool_trust === true;
-          const worker = {
-            trust,
-            werft: request.capabilities?.werft_mcp === true,
-          };
-          const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
-          const mcp = attachedMcpServers(attached, "claimed");
           const current = sessionRuntimeConfig(binding, providerToken);
+          const attached = await claimAttachmentsOf(
+            { builtin: builtinMcp, github: deps.github },
+            { ...binding, mode: current.permission_mode },
+            request.capabilities,
+          );
+          const mcp = attachedMcpServers(attached, "claimed");
           // A launch on the previous image runs that image's engine, which
           // the worker checks the claim against; the spec names the version
           // the release was made on.

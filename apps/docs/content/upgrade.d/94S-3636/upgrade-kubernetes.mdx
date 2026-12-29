@@ -1,3 +1,0 @@
-### 원격에 있는 이력을 checkpoint에 넣지 않는 릴리스
-
-`vPREVIOUS` 다음 판부터 저장소의 원격에서 받은 이력을 checkpoint에 넣지 않고 되살릴 때 저장소에서 다시 받는다. 골라 연 저장소와 도중에 붙인 저장소가 같다. 설정할 것은 없다. DB migration이 push 기록(`session_pushes`)에 열을 더하고 index를 만들며, checkpoint 기록(`checkpoints`, `approval_checkpoints`)에 열을 더한다. 도중에 붙인 저장소에서 브랜치를 만들어 일한 세션은 되돌린 동안 이어지지 않고, 다시 올리면 이어 갈 수 있다. 이력이 큰 저장소를 쓰면 `worker.workspace.quotaMb`에 그 이력만큼 여유를 둔다. 올리는 동안과 되돌릴 때, 그리고 받았던 커밋이 원격에서 사라졌을 때 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)을 본다.

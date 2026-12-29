@@ -1,3 +1,0 @@
-### リモートにある履歴を checkpoint に入れないリリース [#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스]
-
-`vPREVIOUS` の次の版から、リポジトリのリモートから受け取った履歴を checkpoint に入れず、戻すときにリポジトリからもう一度受け取ります。選んで開いたリポジトリも途中で付けたリポジトリも同じです。設定するものはありません。DB の migration が push の記録（`session_pushes`）に列を加えて index を作り、checkpoint の記録（`checkpoints`、`approval_checkpoints`）に列を加えます。途中で付けたリポジトリでブランチを作って作業したセッションは、版を戻している間は続かず、もう一度上げると続けられます。履歴の大きいリポジトリを使う場合は、`worker.workspace.quotaMb` にその履歴の分の余裕を持たせます。上げている間、戻したとき、受け取ったコミットがリモートから消えたときに変わることは[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)を参照してください。

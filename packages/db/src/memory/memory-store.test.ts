@@ -562,8 +562,10 @@ describe("an agent's memory folder in the database", () => {
 
   test("a secret and a path outside the folder are refused and recorded by hash, once per body", async () => {
     const { agentId, turn } = await agentWithSession();
+    const setting = fakeSecret("strong-password");
     const files = [
       put("keys.md", `token ${token}\n`),
+      put("settings.md", `- DB password: ${setting}\n`),
       put("../escape.md", "out\n"),
     ];
     const first = await memory.harvest(await turn(), files);
@@ -571,6 +573,7 @@ describe("an agent's memory folder in the database", () => {
       files: [
         { path: "../escape.md", outcome: "refused", reason: "path" },
         { path: "keys.md", outcome: "refused", reason: "secret" },
+        { path: "settings.md", outcome: "refused", reason: "secret" },
       ],
     });
     await memory.harvest(await turn(), files);
@@ -588,8 +591,11 @@ describe("an agent's memory folder in the database", () => {
     ).toEqual([
       { path: "../escape.md", reason: "path", turn_id: "2" },
       { path: "keys.md", reason: "secret", turn_id: "2" },
+      { path: "settings.md", reason: "secret", turn_id: "2" },
     ]);
-    expect(JSON.stringify(rows).includes(token)).toBe(false);
+    for (const value of [token, setting]) {
+      expect(JSON.stringify([first, rows]).includes(value)).toBe(false);
+    }
     const stored = await client.query(
       "SELECT 1 FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1",
       [agentId],

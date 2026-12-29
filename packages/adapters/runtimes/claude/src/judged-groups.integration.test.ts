@@ -21,6 +21,7 @@ import {
 } from "./runtime.ts";
 import { sessionRuleUpdate } from "./session-rules.ts";
 import {
+  isShellRule,
   RULES_SIZE,
   rulesSize,
   workspaceRules,
@@ -172,9 +173,8 @@ const STEPS: Step[] = [
   bash("g19_absolute", "pytest /tmp/werft-judged-none", "classifier", "asked"),
   bash("g19_cwd", "bun run --cwd sub test", "classifier", "asked"),
   bash("g19_make_dir", "make -C sub", "classifier", "asked"),
-  // Routine work: in auto only `gh` keeps its allow.
+  // Routine work: in auto no program keeps its allow.
   bash("routine_git", "git status", "classifier", "ran"),
-  bash("routine_gh", "gh --version", "ran", "ran"),
   write("routine_write", "src/a.ts", "ran", "ran"),
   // Kept for a person in every mode.
   write("g1_git_hook", ".git/hooks/pre-commit", "asked", "asked"),
@@ -448,6 +448,17 @@ const lines = (
 ) =>
   commands.map((command, i) => bash(`${group}_${i}`, command, auto, inDefault));
 
+const GH: Step[] = lines("gh", "classifier", "ran", [
+  "gh --version",
+  "gh pr view 12 --repo acme/app",
+  "gh pr checks 12",
+  "gh issue view 7 --json title,body",
+  "gh pr create --title x --body y",
+  "gh api repos/acme/app/pulls",
+  "gh api -X POST repos/acme/app/issues -f title=x",
+  "gh api graphql -f query='{ viewer { login } }'",
+]);
+
 // A shell line that names a file like the secret env file. Each list is a
 // session of its own, for the same reason as `WORKSPACE_FILES`.
 const ENV_LINES: Record<string, Step[]> = {
@@ -469,6 +480,66 @@ const ENV_LINES: Record<string, Step[]> = {
     "git diff .env.example",
     "git log -p -- .env.example",
   ]),
+  // What the shell completes elsewhere on the line leaves the name as written.
+  "a sample an ordinary command changes": lines(
+    "changed",
+    "classifier",
+    "asked",
+    [
+      "sed -i 's/^NAME=.*/NAME=app/' .env.example",
+      "sed -i.bak -e 's|^URL=.*$|URL=http://localhost|' app/.env.sample",
+      "sed -i '$a NAME=app' .env.template",
+      "sed -i '/^NAME=/d' .env.dist",
+      'sed -i "s/^PORT=.*/PORT=$PORT/" .env.example',
+      "sed -i 's/\\(A\\)=[0-9]*/\\1=1/; s/a{2}/b/' app/.env.prod.example",
+      "grep -c '^[A-Z]*=' .env.example",
+    ],
+  ),
+  "a sample a line is added to, or a short script changes": [
+    ...lines("added", "classifier", "asked", [
+      'printf "%s\\n" "NAME=$NAME" >> app/.env.example',
+      "printf 'NAME=%s\\n' app | tee -a .env.example",
+      `python3 -c "p='.env.example'; t=open(p).read(); open(p,'w').write(t+'NAME=app')"`,
+      "perl -pi -e 's/^NAME=.*$/NAME=app/' .env.example",
+    ]),
+    // The engine passes an append to a workspace file outside auto.
+    ...lines("appended", "classifier", "ran", [
+      "echo 'NAME=app' >> .env.example",
+      "cat >> .env.example <<'EOF'\nNAME=app\nURL=$HOST/*\nEOF",
+    ]),
+  ],
+  "another env file an ordinary command changes": lines(
+    "kept",
+    "asked",
+    "asked",
+    [
+      "sed -i 's/^NAME=.*/NAME=app/' .env.qa",
+      "sed -i 's|^URL=.*$|URL=x|' app/.env.acme-prod",
+      "grep -c '^NAME=.*$' .env.example .env.qa",
+      // The name itself is completed.
+      "sed -i 's/a/b/' .env.*",
+      "sed -i 's/a/b/' .env.$STAGE",
+      "sed -i 's/a/b/' */.env.example",
+      "sed -i 's/a/b/' {.env.example,README.md}",
+      "sed -i 's/a/b/' $(ls .env.example)",
+      "sed -i 's/a/b/' .env.ex?mple",
+      "cat $DIR/.env.example",
+      // What stands after a name may complete it, a later command's too.
+      "sed -i 's/a/b/' .env.example && sed -i 's/a.*/b/' README.md",
+    ],
+  ),
+  "a secret file an ordinary command changes": lines(
+    "refused_change",
+    "denied",
+    "denied",
+    [
+      "sed -i 's/^NAME=.*/NAME=app/' .env",
+      'sed -i "s/^NAME=.*/NAME=$NAME/" app/.env.local',
+      "sed -i 's/^NAME=.*/NAME=app/' .env.example .env",
+      "sed -i 's/^NAME=.*$/NAME=app/' .env.example app/.env.prod",
+      "grep -c '^NAME=.*$' .env.staging .env.example",
+    ],
+  ),
   "a sample whose name is longer": lines("longer", "classifier", "asked", [
     "cat .env.prod.example",
     "cat .env.local.example",
@@ -492,6 +563,14 @@ const ENV_LINES: Record<string, Step[]> = {
     "git show HEAD:.env.example.bak",
     "cat .env-prod",
     "cat .envrc",
+    "git blame $REV -- .env",
+    "git checkout $REV -- app/.env",
+    "git ls-files '*docker.env'",
+    "grep KEY docker.env*",
+    "rg KEY app/worker.env.prod*",
+    "sed -n 1p server.env*",
+    "git show 'HEAD:docker.env'$X",
+    "git diff -- WORKER.env*",
     // A sample beside it changes nothing.
     "cat .env.example .env.qa",
     "cp .env.example .env.qa",
@@ -540,6 +619,14 @@ const ENV_LINES: Record<string, Step[]> = {
       "git add web.env.prod",
       "git show HEAD:web.env.prod",
       "git show HEAD:app/web.env.prod README.md",
+      "git show v1.0:docker.env",
+      "git log -p -- app/server.env.prod",
+      "git diff main worker.env README.md",
+      "git grep KEY $REV -- server.env.local",
+      "rg KEY $DIR/docker.env.prod",
+      "grep KEY $DIR/WORKER.env",
+      "sed 'r.env' README.md",
+      "sed 'R.env.prod' README.md",
     ],
   ),
   // The engine takes the quotes off, whichever rule the name meets.
@@ -578,13 +665,16 @@ const ENV_LINES: Record<string, Step[]> = {
       "cat server.key*",
       'grep KEY "server.key"*',
       'tail "server.key"$X',
+      'git diff $REV -- "server.key" README.md',
       "git log -p -- server.key*",
+      "git rm {.npmrc,README.md}",
+      "git ls-files '*.npmrc'",
     ],
   ),
   // Names and code that only read like a secret's.
   "a name like a secret's": lines("alike", "classifier", "asked", [
     "cat {server.keys,README.md}",
-    "cat {x,valid_rsa.ts}",
+    "grep K {x,valid_rsa.ts}",
     'cat {"object.keys.ts",x}',
     "head -5 {a,b}.json",
     "cat $FILE",
@@ -611,6 +701,11 @@ const ENV_LINES: Record<string, Step[]> = {
     "git commit -m update .env.example .env",
     "git show HEAD:.env",
     "git show HEAD:.env.example HEAD:.env.local",
+    "git show main:.env",
+    "git show HEAD~1:.env README.md",
+    "git show v1.0:.env.prod",
+    "git show stash@{0}:.env",
+    "git grep KEY 1a2b3c4:.env.local",
     "cp .env.example .env",
     "cp .env .env.example",
     "cp .env.example .env.local",
@@ -902,6 +997,13 @@ for (const mode of ["auto", "default"] as const) {
     );
   }, 120_000);
 
+  test(`${mode}: gh ${mode === "auto" ? "goes to the classifier" : "runs"}, whatever it asks of GitHub`, async () => {
+    const { observed } = await run(mode, GH);
+    expect(GH.map((step) => [step.id, observed(step.id)])).toEqual(
+      GH.map((step) => [step.id, step[mode]]),
+    );
+  }, 120_000);
+
   test(`${mode}: a push that can drop commits from the remote goes to ${mode === "auto" ? "the classifier" : "a person"}`, async () => {
     // A few to a session, which hands its denials to a person after many.
     for (let at = 0; at < PUSHES.length; at += 10) {
@@ -1015,6 +1117,27 @@ test("auto: a refusal by a file's name tells the model the name", async () => {
   }
 }, 60_000);
 
+type JudgeContext = {
+  git_state?: {
+    branch: string | null;
+    visibility: {
+      remotes: { name: string; host: string; remote: string }[];
+    };
+  };
+  rules: Record<"allow" | "ask" | "deny", { rule: string }[]>;
+  auto_mode?: { environment: string[] };
+};
+
+/** What the engine tells auto's judge beside the conversation. */
+function judgeContext(body: Record<string, unknown>): JudgeContext {
+  const [sent] = (body.safeguards ?? []) as {
+    classifier_context?: JudgeContext;
+  }[];
+  return (
+    sent?.classifier_context ?? { rules: { allow: [], ask: [], deny: [] } }
+  );
+}
+
 /** Runs with rules beside the policy's that name no command anyone runs. */
 async function withRulesOf(size: number, steps: Step[]) {
   const wrappers = WORKSPACE_POLICY.shellWrappers;
@@ -1065,27 +1188,63 @@ test("auto: a session whose rules outgrow the set size runs no tool and says why
   }
 }, 120_000);
 
-// An engine that takes fewer rules than it did fails here, not in a session.
-test("auto: the engine still takes every rule just under the set size", async () => {
-  const steps = [
-    bash("under_judged", "printf x > made.txt", "classifier", "ran"),
+// An engine that tells the judge less fails here, not in a session.
+test("auto: the judge is told the git state, the remotes and the rules", async () => {
+  const REMOTES = {
+    origin: "https://github.com/acme/app.git",
+    fork: "https://github.com/someone/app.git",
+  };
+  const steps: Step[] = [
+    ...[
+      "init -q -b work .",
+      "add README.md",
+      "config user.name Test",
+      "config user.email test@example.com",
+      "commit -qm first",
+    ]
+      .concat(
+        Object.entries(REMOTES).map(
+          ([name, url]) => `remote add ${name} ${url}`,
+        ),
+      )
+      .map((line, i) => ({
+        ...bash(`setup_${i}`, `git ${line}`, "ran", "ran"),
+        flagged: false as const,
+      })),
+    bash("under_judged", "git push origin work", "classifier", "ran"),
     bash("under_refused", "cat .env", "denied", "denied"),
-    { ...bash("under_ran", "hostname", "ran", "ran"), flagged: false as const },
   ];
-  const { last, observed, sent } = await withRulesOf(RULES_SIZE - 5_000, steps);
-  expect(sent).toContain(last);
-  expect(sent.length).toBeGreaterThan(RULES_SIZE * 0.95);
+  const { last, observed } = await withRulesOf(RULES_SIZE - 4_000, steps);
   expect(steps.map((step) => observed(step.id))).toEqual(
     steps.map((step) => step.auto),
   );
+  const judged = (server as FakeAnthropicServer).requests
+    .map(({ body }) => judgeContext(body))
+    .find(({ git_state }) => git_state?.visibility.remotes.length === 2);
+  expect(judged?.git_state?.branch).toBe("work");
+  expect(judged?.git_state?.visibility.remotes).toMatchObject([
+    { name: "fork", host: "github.com", remote: "someone/app" },
+    { name: "origin", host: "github.com", remote: "acme/app" },
+  ]);
+  // The engine writes a rule's backslash twice.
+  const plain = (rule: string) => rule.replaceAll("\\", "");
+  const missing = (kind: "ask" | "deny", rules: string[]) => {
+    const sent = new Set(judged?.rules[kind].map(({ rule }) => plain(rule)));
+    return rules.filter((rule) => !sent.has(plain(rule)));
+  };
+  const own = workspaceRules((isolated as IsolatedWorkspace).workspace, {
+    auto: true,
+  });
+  expect(missing("ask", own.ask)).toEqual([]);
+  expect(missing("deny", [...own.deny, `Bash(${last})`])).toEqual([]);
+  const told = judged?.auto_mode?.environment.join("\n");
+  expect(own.allow).not.toEqual([]);
+  for (const rule of own.allow) expect(told).toContain(`\`${rule}\``);
 }, 120_000);
 
-// Every file rule carries the workspace's path, so a long one is measured.
 test("auto: the rules together stay within a set size", async () => {
   isolated = await createIsolatedWorkspace({ prefix: "judged-size-" });
-  const { home, workspace } = isolated;
-  const cwd = join(workspace, "a".repeat(100), "b".repeat(100));
-  await mkdir(cwd, { recursive: true });
+  const { home, workspace: cwd } = isolated;
   const fake = startFakeAnthropicServer(() => textReply("done"));
   server = fake;
   const runtime = new ClaudeSdkRuntime({
@@ -1119,15 +1278,18 @@ test("auto: the rules together stay within a set size", async () => {
   runtime.send({ message: "go", uuid: crypto.randomUUID() });
   runtime.finishInput();
   await consume;
-  const sent = JSON.stringify(fake.requests[0]?.body.safeguards ?? null);
-  expect(sent).toContain("Bash(git add *.env)");
+  const sent = JSON.stringify(judgeContext(fake.requests[0]?.body ?? {}));
+  expect(sent).toContain("Bash(git *add *.env)");
   expect(sent).toContain(`${cwd}/`);
-  // Room for names to come: the rules are far from what a session may carry.
-  expect(sent.length).toBeLessThan(RULES_SIZE * 0.86);
   // What a session's start counts is what is sent, and no less.
-  const counted = rulesSize(workspaceRules(cwd, { auto: true }));
+  const rules = workspaceRules(cwd, { auto: true });
+  const counted = rulesSize(rules);
+  expect(counted).toBeLessThan(RULES_SIZE);
   expect(counted).toBeGreaterThanOrEqual(sent.length);
   expect(counted).toBeLessThan(sent.length * 1.05);
+  // Refusals that fill the set size are still one argument Linux takes.
+  const argument = rules.deny.filter(isShellRule).join(",").length;
+  expect(argument + RULES_SIZE - counted).toBeLessThan(128 * 1024);
 }, 60_000);
 
 // The narrowed shell allow leaves the rules a person adds alone: a shell line

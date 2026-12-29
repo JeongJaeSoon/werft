@@ -36,7 +36,7 @@ docker rm bun-copy
 ~/.local/bin/bun --version
 ```
 
-The first upgrade from a bundle to a checkout (or a LocalStack definition change) can recreate containers. `postgres` keeps `postgres-data`, while in-memory LocalStack (`TEST_OPS_OBJECT_STORE=localstack`) loses objects on recreate, so `upgrade` stops writers, copies uncollected checkpoint objects into `upgrade-objects` under the state directory, restores them after recreate, and re-pins them. If disk space is insufficient, `upgrade` recreates nothing and reopens the deployed release (take a fresh `backup --stop`). If the LocalStack bucket is already empty, `upgrade` stops so you can restore via `reseed` ([Local trial troubleshooting](/run-server/self-hosting/try-locally#자주-막히는-곳)) or abandon checkpoints with `start`. AWS S3 (`TEST_OPS_OBJECT_STORE=s3`) installations do not require this step.
+The first upgrade from a bundle to a checkout (or a LocalStack definition change) can recreate containers. `postgres` keeps `postgres-data`, while in-memory LocalStack (`TEST_OPS_OBJECT_STORE=localstack`) loses objects on recreate, so `upgrade` stops writers, copies uncollected checkpoint objects and the files of moved session records and model calls into `upgrade-objects` under the state directory, restores them after recreate, and re-pins them. If disk space is insufficient, `upgrade` recreates nothing and reopens the deployed release (take a fresh `backup --stop`). If the LocalStack bucket is already empty, `upgrade` stops so you can restore via `reseed` ([Local trial troubleshooting](/run-server/self-hosting/try-locally#자주-막히는-곳)) or abandon checkpoints with `start`. `start` does not abandon moved session records or model calls; only `reseed` brings those back. AWS S3 (`TEST_OPS_OBJECT_STORE=s3`) installations do not require this step.
 
 ### 2. Order: control-host → egress proxy → worker [#2-control-host--egress-proxy--worker-순서]
 
@@ -142,6 +142,746 @@ Operator tasks for releases after `v0.6.21` follow below.
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
 <NextRelease />
+
+<a id="v070-다음-판으로-올릴-때" />
+### Upgrading past `v0.7.0`
+
+**To roll back from this release, do not roll back the images alone: [run the SQL first](#v080에서-되돌리는-순서).** Where a section below says you can roll back to `v0.7.0`, it means by this order too.
+
+#### Before you upgrade to `v0.8.0` [#v080으로-올리기-전에-할-일]
+
+Do the ones that apply to you. Everyone takes the backup.
+
+1. **An installation that skips `v0.7.0`**: also do what the [`v0.7.0` section says to do before and after upgrading](#v070으로-올리기-전에-할-일). Follow the order in this section.
+2. **An installation with the `Unassigned agents` team**: [check its members and decide who will run it](#모든-팀이-같은-규칙을-따르는-릴리스). If another team should run an agent of this team, change its managing team.
+3. **Automation that runs on an API key**: [check whose key it uses](#agent-account-sessions).
+4. **Programs that call the API directly, and scripts that run server commands or read the output of `login-recovery.ts`**: fix them using the breaking changes of `v0.8.0` in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and the [table of removed names](#쓰지-않는-이름과-설정을-api에서-지우는-릴리스).
+5. **Copied sessions**: [download the files you need](#지운-부탁의-파일을-가리는-릴리스).
+6. **An installation that set "What the move job does" to "Move"**: [decide whether to count the old model calls first](#오래된-모델-호출을-옮기는-릴리스). If you leave it, moving starts at the first weekly run after the upgrade. With LocalStack as the object store you [cannot roll back](#moved-calls-no-rollback) after that, so keep "Count only" until you have decided not to. If you upgrade from a release older than `v0.7.0` and may roll back to it, keep "Count only".
+7. **Alerts or screens that match the whole `application_name` of a DB connection**: it now ends in `+moved-calls`, so match the beginning only.
+8. **An installation with a reverse proxy in front of the console**: [let it accept a 64MB body](#웹-콘솔에서-파일을-주고받는-릴리스).
+9. **An installation that narrowed outbound addresses and will use Google Drive**: [open the Google addresses](#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스).
+10. **[Take a backup](/run-server/self-hosting/backup-and-restore).**
+
+#### The order to upgrade to `v0.8.0` in [#v080으로-올리는-순서]
+
+**Stop all of `api`, `slack` and `scheduler` before migrate.** Do not make the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서). Finish the preparation of [step 1](#1-대상-입력과-백업) and run [`upgrade`](#3-upgrade와-영향-세션) once with the final release file. It stops the servers and the workers, then migrates.
+
+- Meanwhile the web and Slack do not answer, nobody can sign in, and running turns can be cut off. Upgrade when few or no turns are running.
+- If it stops partway, fix the cause and run `upgrade` again with the same release file. Do not roll back while it is stopped partway ([when migrate fails](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)).
+- **An installation that serves the console (web) separately**: upgrade `api` and the egress proxy first, and the console afterwards. A new console cannot save the shared channel, web search and channel reading settings against an earlier `api`.
+
+#### After you upgrade to `v0.8.0` [#v080으로-올린-뒤에-할-일]
+
+1. Refresh any console that is open.
+2. [Write the cut-off turn retry time](#4-끊긴-턴-재시도-시각-적기).
+3. In each team, keep as managers only the people who should be, and [change the rest to team members](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
+4. In a workspace with no primary owner, [set a team manager](#올리기-전에-팀-관리자를-정한다) for the `Unassigned agents` team.
+
+#### The order to roll back from `v0.8.0` in [#v080에서-되돌리는-순서]
+
+**If the object store is LocalStack and any model call has moved, [do not roll back](#moved-calls-no-rollback).** Calls have moved if the job's log has `Model call archive moved a day`.
+
+First, while the new release is still up, do the ones that apply.
+
+1. [Check the scheduled deletions](#지운-부탁의-파일을-가리는-릴리스) in the console.
+2. Send a message to [conversations stopped by a refusal](#거절하면-작업이-멈추는-릴리스).
+3. Let [waiting work that has files attached](#웹-콘솔에서-파일을-주고받는-릴리스) finish.
+4. Disconnect [Google Drive accounts connected with a service account](#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스).
+5. [Commit and push](#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스) the changes in sessions that you want to keep.
+
+Then go in this order. **If you start the earlier release without the SQL, nobody can manage the workspace.**
+
+1. Run `scripts/test-ops.sh backup --stop --before-rollback`, which takes a backup and leaves the servers stopped. On a LocalStack installation with moved model calls it stops nothing, says why and ends. Do not go on in that case. PostgreSQL has to stay up, so do not use `scripts/test-ops.sh stop`.
+2. Run the [rollback SQL](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) in one go.
+3. From the checkout of the earlier release, run `upgrade` with its release file ([Roll back](#되돌리기)).
+
+#### Release that keeps workspace and agent MCP connections when a member leaves [#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스]
+
+Until now, disabling a member also ended the MCP connections they had made for the workspace or an agent. From this release, only the member's own personal connections are deleted. The workspace's and agents' connections stay, whether made by a sign-in, a token or a service account. Nothing has to be done when you upgrade.
+
+- To stop using a connection made with the account of someone who left, disconnect it or connect it again. An owner does this for the workspace's connection, and an owner or a manager of the agent for an agent's. The connection screen shows who connected it.
+- If someone who left may still have a service account's key file, [create a new key](/integrations/google-drive).
+- Connections that ended before this release do not come back. Connect them again.
+- After a rollback to an earlier release, disabling a member ends their connections as before.
+
+#### Release that removes unused names and settings from the API [#쓰지-않는-이름과-설정을-api에서-지우는-릴리스]
+
+This release removes the names, fields and settings of features that earlier releases had already dropped. **If a program of yours calls the Werft API, fix it with the tables below before you upgrade.** If you use only the console and Slack, there is nothing to do. If you upgrade `api` and `web` separately, upgrade `api` first, and reload any console left open afterwards. Until it is reloaded, saving GitHub settings fails, and the Slack tab of some agents may show an error screen.
+
+These names changed.
+
+| Where | Old name | New name |
+| --- | --- | --- |
+| Addresses of the Slack conversation switch | `/v1/agents/{id}/slack/notice`, `/v1/agents/{id}/slack/notice/rollout` | `/v1/agents/{id}/slack/conversation`, `/v1/agents/{id}/slack/conversation/rollout` |
+| Error code | `RELEASE_SPEC_UNAVAILABLE` | `AGENT_SETTINGS_UNAVAILABLE` |
+| `details.reason_code` of an error | `release_unreadable`, `release_unapproved`, `release_repository_outside` | `settings_unreadable`, `settings_unapproved`, `settings_repository_outside` |
+| `details` of an error | `release_id` | `settings_id` |
+| Reason saved settings were not applied (`draft.failure` and others) | `release_refused`, `release_unreadable` | `settings_refused`, `settings_unreadable` |
+| `warnings` of a Slack app | `no_active_release`, `release_unavailable` | `no_active_settings`, `settings_unavailable` |
+| Reasons in Slack judgments and web DMs | `no_active_release` | `no_active_settings` |
+| Reason in the Slack instructions comparison | `no_release` | `no_active_settings` |
+| `operation` of the receipt of saved agent settings | `create_agent_release` | `save_agent_settings` |
+| `result` of the save and activation receipts | `release_id`, `previous_release_id` | `settings_id`, `previous_settings_id` |
+| Reason a repository was not attached | `allowed_in_newer_release` | `allowed_in_newer_settings` |
+| `subtype` of a session event | `agent_release_changed` | `agent_settings_changed` |
+
+In this release, the old addresses of the Slack conversation switch give the same answers as the new ones. The next minor release removes them. The other old names are gone from this release on.
+
+These are removed. Responses no longer have the fields, and a request that sends one gets `400`.
+
+| Where | Removed field or address |
+| --- | --- |
+| `agent` of a session | `settings_version_no` |
+| Agent | `auto_model_migration`, `model_migration_failure` |
+| Model connection | `model_successors`, `model_families` |
+| GitHub settings of an agent | `start_repository_id` |
+| Credential lifetimes | `operator_key_max_days`, `org_admin_key_max_days`, and `operator_without_expiry` in the apply preview |
+| Installation settings | `max_turn_seconds`, `queue_long_session_sec`, `turn_yield_after_sec`, `conversation_cells`, `trace_content_mode`, `trace_content_bytes`, `trace_bytes_per_trace` |
+| GitHub settings of the workspace | `pull_request`, `pull_request_revision` |
+| Removed addresses (now `404`) | `/v1/agents/{id}/github/pull-request`, `/v1/workspaces/{id}/github-settings/pull-request` |
+
+- Values you already saved are not deleted. An installation that holds them upgrades as it is, and the new release does not read them.
+- Audit records and receipts are not changed. Records with the old names still read as they were stored in the console, the API and the export. To find every save of agent settings, filter by `create_agent_release` and by `save_agent_settings`.
+- Migrate no longer warns about old environment variables that are safe to ignore, such as `MAX_TURN_SECONDS` and `TRACE_CONTENT_MODE`. For values that would change security, data or cost, such as `SESSION_COST_LIMIT_USD` and `STORAGE_LIMIT_BYTES`, the migrate log still says they were ignored. Earlier releases already stopped reading all of them, so delete them.
+- Server commands that earlier releases had already removed no longer say what to do instead. Calling one now fails as a command that does not exist. Take them out of your scripts: `agents-without-budget.ts`, `budget-unknown.ts`, `conversation-records.ts`, `conversation-runtime-tokens.ts`, `conversation-turn.ts`, `private-channel-sessions.ts`, `slack-app.ts`, `slack-inbound-payloads.ts`, `slack-install.ts`, `slack-interaction-sign.ts`, `slack-notice.ts`, `admin.ts close-session`, `grants.ts revoke`.
+- You can roll back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)). After a rollback, saves made on this release do not show in the agent's GitHub activity list. They stay in the audit log.
+
+#### The release in which every team follows the same rules [#모든-팀이-같은-규칙을-따르는-릴리스]
+
+**Before you upgrade, read who is on the `Unassigned agents` team and remove anyone who should not share the work of its agents.** An earlier upgrade made this team to hold the agents that had no responsible team. From this release on it follows the same rules as any other team. The team, its agents and its people all stay.
+
+It may have been renamed, so look it up in the database. If nothing comes back, there is nothing to do in this section.
+
+```sql
+SELECT w.name AS workspace, t.name AS team
+FROM member_teams t JOIN workspaces w ON w.id = t.workspace_id
+WHERE t.holds_unassigned AND t.archived_at IS NULL;
+```
+
+##### Choose a team manager before you upgrade [#올리기-전에-팀-관리자를-정한다]
+
+**If this team has no active lead, the upgrade makes the primary owner its team manager.** The primary owner then also sees the sessions shared with this team by choosing it, can approve private channel connections of its agents, and can answer the approval requests of routines. The audit log records that they became the team manager. If there is an active lead, that person becomes the team manager and the primary owner is not added.
+
+To give the team to someone else, choose them first on the screens of `v0.7.0`. A workspace admin does this.
+
+1. Under **Admin** in the sidebar, open **Members & teams** and pick the team on the **Teams** tab.
+2. If the person is not on the team, add them with **Add members**.
+3. In the menu of that person's row, choose **Make lead** and confirm.
+4. Remove anyone who should not share the work.
+
+In a workspace with no primary owner, nobody is made team manager. After the upgrade, a workspace owner opens the team on the **Teams** tab of **Members & teams** and chooses **Make team manager** in the menu of the person who will manage it.
+
+##### What members of this team can newly do [#이-팀의-팀-멤버가-새로-할-수-있게-되는-것]
+
+On the agents this team is responsible for, and the agents it was added to, they do what the team members of any other team do. Changing settings and ending an emergency stop are up to team managers.
+
+- Get approval requests and answer them. When a session ends without anyone knowing whether its work outside finished, and nobody who asked for that work can be told, as with a routine, they are told too.
+- Stop an agent in an emergency and pause its routines.
+- See agents that are not published, and the records of budgets, judgments, runs and outbound traffic.
+- See the team memory. What this team's sessions newly learn is kept there.
+- Confirm or reject the achievements of sessions they can see. **Neither can be undone.**
+- Rename shared sessions that someone else started.
+- **Team members can change who can see a session that an API key started.** They cannot change it for a session that a person started.
+- See this team's agents as their own in the overview and the timeline.
+- A shared web session that someone inside the team started, and in which only people inside the team have spoken, uses the agent's connected MCP account first.
+
+##### Who sees shared sessions [#공유한-세션을-보는-사람]
+
+**A session of this team's agents that is shared with "Responsible team" is seen only inside the team.** That is the people of the responsible team and of additional teams, the agent's managers and workspace owners. The same goes for sessions shared before the upgrade.
+
+- No conversation is deleted. Whoever started it, and whoever it was shared with by name, still sees it.
+- If someone outside the team must keep seeing a session, the person who started it adds them by name in [who can see it](/sessions/start).
+- If another team should have an agent, change its responsible team before you upgrade. The new team then sees past sessions too. If you change it after the upgrade, past sessions stay with the team before ([when the responsible team changes](/agents/permissions#change-team)).
+
+##### Sessions that use the agent's MCP account [#agent-account-sessions]
+
+**Web sessions and sessions started through the API use the agent's MCP account only while whoever started them and everyone who spoke are inside the agent now.** Inside means the people of the responsible team and of additional teams, the agent's managers and workspace owners. It is the same for the agents of every team. Slack channels with the agent's account turned on use it as they are. A session that a routine of the agent's opened follows the switch of the channel the routine runs in, whoever made the routine. In a channel that is off it uses the workspace connection. A new channel starts off.
+
+If an MCP server is connected only with the agent's account, its tools are missing from the sessions below after the upgrade. Where the workspace has a connection too, that one is used.
+
+- **Automated work that runs with an API key made by someone who is not inside**: someone on the agent's team or an agent manager makes a new key, puts it in the job, and has it start a new session. The same goes for a key whose maker left the team. Before you upgrade, check who made the key each job uses. The turn's `mcp_refusals` says `new_key` when this is what to do.
+- Web sessions started by someone who is not inside: someone inside starts a new session themselves.
+- Sessions shared before the responsible team changed: start a new session, or have the person who started it share it with the present team again.
+- Sessions of work another agent handed on: someone inside asks the receiving agent directly.
+
+The full table is under [the agent's account](/agents/permissions#workspace-mcp-agent-account).
+
+##### If you go back to the earlier release [#앞선-판으로-되돌리면]
+
+The SQL for going back in [the section on the renamed roles](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) undoes this change as well. The team, its agents and its people stay, and a primary owner whom the upgrade made team manager stays as a lead of this team.
+
+**The SQL for going back changes sessions of this team's agents that are shared with "Responsible team" to be shared with this team by name.** That includes sessions shared before the upgrade and past sessions of agents that moved to another team. In the earlier release too, they do not open to people outside the team.
+
+- Whoever started it, the people of this team and the people of teams now added to that agent still see it.
+- Agent managers and workspace admins who are not in the team do not see these sessions after you go back. Add anyone who must see them to the team, or have the person who started the session add them by name in [who can see it](/sessions/start).
+- Sessions started in a public channel stay as they are.
+- This sharing stays after you upgrade again. To have the responsible team see a session, the person who started it chooses that again.
+- **Do not leave out or change parts of the SQL.** Without this step, these sessions open to every member of the workspace.
+
+#### Release that withholds the files of deleted requests [#지운-부탁의-파일을-가리는-릴리스]
+
+**Before upgrading, download the files you need from copied sessions.** If the original session was emptied, by [cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) or by deletion, the files carried over by the copy cannot be opened after the upgrade. Files made after the copy still open. For work handed over by a session that was emptied, none of the files open when nothing records which request they belong to.
+
+After the upgrade, no one can download the files of a request that was deleted in Slack, including one deleted before the upgrade. See [When a message the work rests on is deleted](/integrations/slack-data#근거가-된-글이-지워지면) for what is withheld.
+
+- **Older files of requests that were not deleted may be withheld too.** What was saved before the upgrade does not say which request changed a file. A file made or changed after a deleted request in the same session is therefore withheld. What is saved after the upgrade is withheld request by request.
+- **For a request made before the upgrade, files may be withheld when a message the agent only read is deleted.** Records from before the upgrade do not tell a request from a message that was read. For a request made after it, only deleting the request withholds its files.
+- **A withheld file cannot be opened again.** The files the agent made and those handed over on the web stay on the server, but no setting opens them. If you need one, ask for it again in a new message.
+- **Workspace owners can also [delete](/run-server/self-hosting/reference/storage#삭제하면) their own hidden conversations.** The primary owner can cancel, within 7 days, what another owner scheduled. To be told by DM, connect the [Werft app](/integrations/slack#werft-app).
+
+You can roll back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)). Before you do, check the scheduled deletions under **Sessions > Hidden conversations** in the console and cancel those that should not happen. This release's withholding does not apply while you are rolled back, or while an older api runs alongside. Files saved in that time are treated, once you upgrade again, as files whose request is not known.
+
+#### The release where a denial stops the work [#거절하면-작업이-멈추는-릴리스]
+
+From this release on, when a person denies a tool permission, the work stops and waits for what a person says next. Other input that comes in meanwhile is set aside and goes to the agent with that message ([A denial stops the work](/sessions/waiting-and-resume#denial)). There is nothing to do for the upgrade.
+
+- You can roll back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)). The one column and the one index added to the database can stay.
+- **Before you roll back, send a message in each conversation stopped by a denial whose set-aside input should reach the agent.** A message sent while you are rolled back does not carry that input, and it is not delivered after you upgrade again either. The text stays on the screen.
+
+#### Release that moves old model calls [#오래된-모델-호출을-옮기는-릴리스]
+
+**Read this before upgrading only if the object store is on and "What the move job does" is set to "Move" in Settings > System > Session rules in the console.** From this release, that job also moves [model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) older than the set number of days to the object store and deletes them from the database, without asking. The screens and the API show them as before, and no command puts them back into the database.
+
+- **If the object store is LocalStack**, switch to "Count only" before you upgrade and keep it until you have decided not to roll back to an earlier release. Once anything has moved, [do not roll back](#moved-calls-no-rollback).
+- **If it is already set to "Move", moving starts at the first weekly run after the upgrade.** Nothing tells you beforehand. Compose runs it every Thursday at 00:00 (UTC), and Helm on Sunday at 05:00 by default. If you upgrade just before that time, it can start within minutes. If you have already upgraded, switch to "Count only" before then.
+- **To see first how much would move**, switch to "Count only" before you upgrade. After the upgrade, the job's log line `Model call archive would move a day` has the day and the number of calls.
+- **To move nothing**, keep "Count only" or set the days to `0`. Session history stops moving too. There is no setting for model calls alone.
+- **Moving starts once every server runs this release.** If a server of an earlier release is still up, or this cannot be checked, nothing moves and the next run looks again. The same goes when a monitoring tool or `psql` connects as the same database user as Werft. The job cannot recognize a server of an earlier release that connects as another database user under an `application_name` you set yourself, so take such a server down before upgrading. See [how to find the reason](/run-server/self-hosting/reference/storage#모델-호출-보관).
+- **The names of database connections change on every installation.** `application_name` now ends in `+moved-calls`. If an alert or a dashboard matches a whole name such as `werft:api`, change it to match the beginning only.
+- **Back up and restore with this release's checkout.** `scripts/restore.sh` of an earlier release puts the moved files back but neither writes their new versions into the database nor holds them, so the restored installation cannot read the moved days.
+
+While no call has moved, you can roll back as far as `v0.7.0` ([in this order](#v080에서-되돌리는-순서)). After that it depends on the object store.
+
+- **LocalStack** (`TEST_OPS_OBJECT_STORE=localstack`): [do not roll back](#moved-calls-no-rollback).
+- **AWS S3**: after a rollback to `v0.7.0`, the list and the details of moved days still show. The `upgrade` of `v0.7.0` does not upload the files in S3 again, so their versions stay the same. We checked this in the code only and have not tried such a rollback.
+
+##### Do not roll back a LocalStack installation once model calls have moved [#moved-calls-no-rollback]
+
+When the `upgrade` of `v0.7.0` recreates LocalStack, every file gets a new version, and `v0.7.0` does not write the new versions of moved model calls into the database. That `upgrade` ends in success, but the list, the summary and the CSV of the model calls of moved days answer 503, and upgrading to `v0.8.0` again stops too.
+
+`backup --stop --before-rollback` in the [order to roll back](#v080에서-되돌리는-순서) ends without stopping anything on a LocalStack installation with moved calls. Stay on this release then. If you have already rolled back, see [below](#moved-calls-unreadable).
+
+##### When `upgrade` stops on the files of moved model calls [#moved-calls-unreadable]
+
+`upgrade refused: the object store does not hold … file(s) of moved model calls` means that files of moved model calls do not read back as the database names them. It can appear when you roll a LocalStack installation with moved calls back to `v0.7.0` and then upgrade again.
+
+- It stops before any server goes down, so the release that was running keeps running. Signing in, sessions and the cost summary work. The list, the summary and the CSV of the model calls of moved days answer 503.
+- This is not about the checkpoints of sessions. `--approve-sessions` does not get past it.
+
+If the object store still has the content of the files after the rollback, correcting the versions in the database makes them readable again. No server goes down.
+
+1. Run `scripts/test-ops.sh repin-moved-calls` from the checkout of `v0.8.0`. It reads every moved file, checks that its content has the sha256 in the database, and only when all of them match writes the current versions into the database. A file that is already right stays as it is. If the command is interrupted, run it again.
+2. In the console, check that the model calls of a moved day open. You can keep using the earlier release from here.
+3. To upgrade again, run `upgrade` from the same checkout with the release file of `v0.8.0`.
+
+If the content of any file differs or a file is missing, the command names it and changes nothing. It cannot bring that file back. If an `upgrade` of the earlier release recreates LocalStack again after this, the same thing happens, so start again from step 1.
+
+##### What looks empty after a rollback to `v0.6.21` [#moved-calls-v0621]
+
+Here too, [do not roll back](#moved-calls-no-rollback) a LocalStack installation.
+
+**If you skip `v0.7.0` and then roll back to `v0.6.21`, the model calls of moved days look empty.** `v0.6.21` cannot read the moved files.
+
+- What looks empty: the list, the details, and the CSV of the model calls of moved days, and the links from a turn or a tool call to its model call. The summary of a period with moved days may also be empty or too low.
+- What stays the same: costs and budgets, and the content of sessions and conversations.
+- The files are not deleted. Upgrade to `v0.7.0` or later again and everything shows again.
+- If you may roll back to `v0.6.21`, keep "Count only" until you have decided not to.
+
+#### The release where fields of refused addresses and allow requests change [#막힌-주소와-허용-요청의-api-칸이-바뀌는-릴리스]
+
+There is something to do only if a program of yours reads these APIs. You can roll back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)).
+
+- **There is a breaking API change.** In the lines of `GET /v1/workspace/egress-denials` and `GET /v1/agents/{id}/egress-denials`, and in `agents` of the allow requests (`…/egress-allow-requests`), `first_denied_at` becomes `first_denied_on` and `last_denied_at` becomes `last_denied_on`, and the values are UTC dates (`YYYY-MM-DD`). New `request_egress_destination` receipts change the same way. In `agents` of the allow requests, the two fields can be absent. Update programs that read them.
+- **Turn counts become optional fields.** `denied_turns` of the refused address lists, `turns` of the reached address lists (`GET /v1/workspace/egress-accesses`, `GET /v1/agents/{id}/egress-accesses`) and `recorded_denied_turns` of the allow requests can be absent from an answer. New `request_egress_destination` receipts have no `recorded_denied_turns`. Update programs that expect the value to be there always.
+- A `next_cursor` of the two lists of refused addresses taken before the upgrade is refused with `400`. Read again from the first page.
+- Requests and bytes of git and public package downloads are counted for connections made once both the api and the egress proxy run the new release. Earlier ones are `null` (unknown) in `GET /v1/workspace/egress-log`.
+
+#### The release that renames the roles and changes what team members may do [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
+
+**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, a workspace owner's sign-in fails on it with a 500. It lets nobody do more than before the upgrade. On Kubernetes, scale the three to 0 right before you upgrade the control plane ([upgrade the control plane](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
+
+This release moves the roles as follows.
+
+- **A workspace admin becomes a workspace owner.** What they can do is the same. The primary owner stays.
+- **A team's leads and members all become managers of that team.** In earlier releases everyone in a team was an admin of the agents the team is responsible for, so nobody loses any work on an agent right after the upgrade. Only the team that holds agents that had no responsible team differs: its leads become team managers and the others stay team members ([what changes for this team](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)). Team managers can now add and remove people in their own team, choose its managers and rename it. In earlier releases only a workspace admin could.
+- **Whoever is added to a team gets what the team has.** They see and use the agents the team is responsible for and the sessions shared with the team. Tell your team managers.
+- **Only workspace owners add and remove the people of a team that has a role or an exception.** A permission group given to a team in an earlier release counts. See [teams with a role or an exception](/roles-and-permissions#assigned-teams).
+- **Emails are shown to workspace owners alone.** Anyone else sees names only, in their own team and in an agent's list of managers too.
+- **An email written as a name keeps only the part before `@`.** Whoever has an email in their name is called by that part, and so is every name saved from now on. Each person can choose another name in **My account**. Going back to an earlier release does not bring the previous names back.
+- **Whoever you add to a team after the upgrade is a team member.** A team member uses the agent, reads its records, answers its approval requests, stops it in an emergency and pauses its routines. Team managers decide its settings, connections, channels, API keys and who may use it. See [permissions](/agents/permissions). After the upgrade, pick who stays a manager in each team and make the others team members.
+- **Permission groups in the permission settings become roles.** Everyone can do what they could before. A group inside a role is merged into that role. A group given directly to a team or a person becomes a role of the same name, given to the same team or person. If the name is taken, a number is added, and a group nothing used stays as a role given to no one. You can still import permission documents exported from earlier releases.
+- **Unused setup links are deleted.** Make a new one if you need it.
+- **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one ([emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)). When it moves to the primary owner, the earlier person is logged out wherever they logged in with a password.
+- **Only the primary owner and workspace owners create a first password for an account that has none.** Changing a password you have, and making one with an invite link or a reset link, stay as they were. To allow company login alone, close password login, and disable people who left in Werft too ([close password login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
+- **Change programs that call the API.** Role values, paths, field names and error codes change. A request under an earlier name is refused with `reason_code: renamed` and the new name. Responses carry only the new names. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
+
+If anyone would no longer manage an agent they manage now, migrate fails with the number of them and this migration changes nothing. It locks `users`, `memberships`, `invites`, `agents` and the team tables, and fails if a lock is not granted within 30 seconds. Run it again in that case. Do not go back to an earlier release from an upgrade that stopped partway: finish the upgrade first, then run the SQL below.
+
+**To go back to an earlier release, run the SQL below first.** With the images alone rolled back the servers start, but the earlier release does not know the owner role, so nobody can manage the workspace. Stop every server, take a backup, run all of the following at once, then start the earlier release.
+
+- **Team members become agent admins again.** That is the earlier release's rule. It includes the people you added as, or changed to, team members after the upgrade.
+- Every team manager becomes a lead. Who was a lead before the upgrade cannot be restored. In the earlier release a lead and a member can do the same.
+- **If you go back and upgrade again, the people you made team members become team managers again.** The second upgrade moves everyone by the same rule as the first. Make them team members once more in each team.
+- Custom roles and their assignments decide the same in the earlier release. Groups that were merged or turned into roles are not split again.
+- **Sessions of the `Unassigned agents` team's agents that are shared with "Responsible team" become shared with that team by name.** Who still sees them is under going back in [the section on every team following the same rules](#모든-팀이-같은-규칙을-따르는-릴리스).
+- The last `DELETE` makes the migration run when you upgrade again. If you leave it out, the roles are not moved.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '30s';
+LOCK TABLE users, memberships, invites, member_teams, member_team_members
+  IN SHARE ROW EXCLUSIVE MODE;
+
+DROP TRIGGER setup_link_epoch_on_membership_change ON memberships;
+DROP TRIGGER setup_link_epoch_on_membership_delete ON memberships;
+DROP TRIGGER memberships_keep_admin_update ON memberships;
+DROP TRIGGER memberships_keep_admin_delete ON memberships;
+DROP TRIGGER memberships_hold_new_admin ON memberships;
+DROP TRIGGER memberships_keep_primary_owner_update ON memberships;
+DROP TRIGGER memberships_keep_primary_owner_delete ON memberships;
+DROP TRIGGER team_managers_keep_one ON member_team_members;
+DROP FUNCTION team_managers_keep_one();
+DROP TRIGGER users_name_without_email ON users;
+DROP FUNCTION users_name_without_email();
+ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
+ALTER TABLE invites DROP CONSTRAINT invites_role_check;
+ALTER TABLE member_team_members DROP CONSTRAINT member_team_members_role_check;
+
+UPDATE memberships SET role = 'admin' WHERE role = 'owner';
+UPDATE invites SET role = 'admin' WHERE role = 'owner';
+UPDATE member_team_members SET role = 'lead' WHERE role = 'manager';
+DELETE FROM setup_links;
+
+ALTER TABLE memberships ADD CONSTRAINT memberships_role_check
+  CHECK (role IN ('admin', 'member'));
+ALTER TABLE invites ADD CONSTRAINT invites_role_check
+  CHECK (role IN ('admin', 'member'));
+ALTER TABLE member_team_members ADD CONSTRAINT member_team_members_role_check
+  CHECK (role IN ('lead', 'member'));
+
+CREATE OR REPLACE FUNCTION "memberships_keep_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  places uuid[];
+  place uuid;
+  account uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'users' THEN
+    IF TG_OP = 'INSERT' THEN
+      account := NEW."id";
+    ELSE
+      account := OLD."id";
+    END IF;
+    SELECT array_agg(DISTINCT m."workspace_id" ORDER BY m."workspace_id")
+    INTO places
+    FROM "memberships" AS m
+    WHERE m."user_id" = account;
+  ELSE
+    places := ARRAY[OLD."workspace_id"];
+  END IF;
+  IF cardinality(places) > 0 AND current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'a write that can take a live admin away runs under READ COMMITTED only'
+      USING ERRCODE = 'invalid_transaction_state';
+  END IF;
+  FOREACH place IN ARRAY coalesce(places, '{}'::uuid[]) LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('memberships_keep_admin'), hashtext(place::text));
+    IF account IS NOT NULL AND NOT EXISTS (
+      SELECT 1
+      FROM "memberships" AS m
+      WHERE m."workspace_id" = place
+        AND m."user_id" = account
+        AND m."role" = 'admin'
+        AND m."disabled_at" IS NULL
+    ) THEN
+      CONTINUE;
+    END IF;
+    IF EXISTS (SELECT 1 FROM "workspaces" WHERE "id" = place) AND NOT EXISTS (
+      SELECT 1
+      FROM "memberships" AS m
+      JOIN "users" AS u ON u."id" = m."user_id"
+      WHERE m."workspace_id" = place
+        AND m."role" = 'admin'
+        AND m."disabled_at" IS NULL
+        AND u."disabled_at" IS NULL
+    ) THEN
+      RAISE EXCEPTION 'workspace % would be left with no live admin', place
+        USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "primary_owner_stays_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  place uuid;
+  account uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'workspaces' THEN
+    place := NEW."id";
+  ELSIF TG_TABLE_NAME = 'memberships' THEN
+    place := OLD."workspace_id";
+  ELSE
+    account := OLD."id";
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM "workspaces" AS w
+    WHERE (w."id" = place OR w."primary_owner_user_id" = account)
+      AND w."primary_owner_user_id" IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "memberships" AS m
+        JOIN "users" AS u ON u."id" = m."user_id"
+        WHERE m."workspace_id" = w."id"
+          AND m."user_id" = w."primary_owner_user_id"
+          AND m."role" = 'admin'
+          AND m."disabled_at" IS NULL
+          AND u."disabled_at" IS NULL
+      )
+  ) THEN
+    RAISE EXCEPTION 'the primary owner would no longer be a live admin'
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER "setup_link_epoch_on_membership_change"
+  AFTER UPDATE OF "role", "disabled_at" ON "memberships"
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL))
+  EXECUTE FUNCTION "setup_link_epoch_bump"();
+CREATE TRIGGER "setup_link_epoch_on_membership_delete"
+  AFTER DELETE ON "memberships"
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "setup_link_epoch_bump"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_admin_update"
+  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL OR NEW."workspace_id" IS DISTINCT FROM OLD."workspace_id" OR NEW."user_id" IS DISTINCT FROM OLD."user_id"))
+  EXECUTE FUNCTION "memberships_keep_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_admin_delete"
+  AFTER DELETE ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "memberships_keep_admin"();
+CREATE TRIGGER "memberships_hold_new_admin"
+  AFTER INSERT OR UPDATE OF "role", "disabled_at", "user_id", "workspace_id" ON "memberships"
+  FOR EACH ROW WHEN (NEW."role" = 'admin' AND NEW."disabled_at" IS NULL)
+  EXECUTE FUNCTION "memberships_hold_new_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_update"
+  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "primary_owner_stays_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_delete"
+  AFTER DELETE ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "primary_owner_stays_admin"();
+
+CREATE OR REPLACE FUNCTION "agent_admins_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW."agent_id" = OLD."agent_id" THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  -- Only a delete rides on its team's archive, and only one made in this
+  -- transaction: the archive stamps now(), the transaction's start. A row
+  -- moved to another agent is checked. Nested: OLD of agent_admins has no
+  -- team_id to read.
+  IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'agent_admin_teams' THEN
+    IF EXISTS (
+      SELECT 1 FROM "member_teams"
+      WHERE "id" = OLD."team_id" AND "archived_at" = now()
+    ) THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  -- Locked before the rows are read: two transactions taking the agent's last
+  -- two rows queue here, and the second reads the first one's commit.
+  PERFORM 1 FROM "agents" AS a
+  JOIN "member_teams" AS t ON t."id" = a."managing_team_id"
+  WHERE a."id" = OLD."agent_id" AND a."deleted_at" IS NULL
+    AND t."holds_unassigned"
+  FOR NO KEY UPDATE OF a;
+  IF FOUND AND NOT EXISTS (
+    SELECT 1 FROM "agent_admins" WHERE "agent_id" = OLD."agent_id"
+  ) AND NOT EXISTS (
+    SELECT 1 FROM "agent_admin_teams" WHERE "agent_id" = OLD."agent_id"
+  ) THEN
+    RAISE EXCEPTION 'agent % would be left with no admin', OLD."agent_id"
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER "agent_admin_teams_keep_one"
+  AFTER DELETE OR UPDATE OF agent_id ON "agent_admin_teams"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();
+CREATE CONSTRAINT TRIGGER "agent_admins_keep_one"
+  AFTER DELETE OR UPDATE OF agent_id ON "agent_admins"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();
+
+CREATE OR REPLACE FUNCTION "agent_team_periods_follow"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  changed_at timestamptz;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
+    VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", '-infinity');
+    RETURN NULL;
+  END IF;
+  -- The clock, not the transaction's start: a session made while this waited
+  -- for the agent's row was still made for the team it leaves. Never at or
+  -- before the period it ends, should the clock have gone back.
+  SELECT greatest(clock_timestamp(), "started_at" + interval '1 microsecond') INTO changed_at
+  FROM "public"."agent_team_periods"
+  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+  INSERT INTO "public"."agent_team_changes" ("agent_id", "workspace_id", "from_team_id", "to_team_id", "changed_at")
+  VALUES (NEW."id", NEW."workspace_id", OLD."managing_team_id", NEW."managing_team_id", changed_at)
+  ON CONFLICT ("agent_id") DO UPDATE SET
+    "from_team_id" = excluded."from_team_id", "to_team_id" = excluded."to_team_id",
+    "changed_at" = excluded."changed_at", "record" = NULL,
+    "connections_reviewed_at" = NULL, "repositories_reviewed_at" = NULL,
+    "routines_reviewed_at" = NULL, "keys_reviewed_at" = NULL;
+  IF EXISTS (
+    SELECT 1 FROM "public"."member_teams"
+    WHERE "id" = OLD."managing_team_id" AND "holds_unassigned"
+  ) THEN
+    UPDATE "public"."agent_team_periods" SET "team_id" = NEW."managing_team_id"
+    WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+    RETURN NULL;
+  END IF;
+  UPDATE "public"."agent_team_periods" SET "ended_at" = changed_at
+  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+  INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
+  VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", changed_at);
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "managing_team_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  team uuid;
+  only_agent uuid;
+  emptied uuid[];
+BEGIN
+  IF TG_TABLE_NAME = 'member_team_members' THEN
+    IF TG_OP = 'UPDATE' AND NEW."removed_at" IS NULL
+      AND NEW."team_id" = OLD."team_id" AND NEW."user_id" = OLD."user_id" THEN
+      RETURN NULL;
+    END IF;
+    IF OLD."removed_at" IS NOT NULL THEN
+      RETURN NULL;
+    END IF;
+    -- Only an active person leaving can empty the team: one already disabled
+    -- held nothing, and a team with no active member stays as it was.
+    IF NOT EXISTS (
+      SELECT 1 FROM "public"."memberships" AS m
+      JOIN "public"."users" AS u ON u."id" = m."user_id"
+      WHERE m."workspace_id" = OLD."workspace_id" AND m."user_id" = OLD."user_id"
+        AND m."disabled_at" IS NULL AND u."disabled_at" IS NULL
+    ) THEN
+      RETURN NULL;
+    END IF;
+    team := OLD."team_id";
+  ELSIF TG_TABLE_NAME = 'agents' THEN
+    IF NEW."managing_team_id" = OLD."managing_team_id" THEN
+      RETURN NULL;
+    END IF;
+    team := NEW."managing_team_id";
+    only_agent := NEW."id";
+  ELSE
+    IF NEW."archived_at" IS NULL OR OLD."archived_at" IS NOT NULL THEN
+      RETURN NULL;
+    END IF;
+    team := NEW."id";
+  END IF;
+  -- Locked before the members are read: the changes above take this row
+  -- first, so two of them on one team queue here and the second reads the
+  -- first one's commit.
+  PERFORM 1 FROM "public"."member_teams" WHERE "id" = team FOR NO KEY UPDATE;
+  SELECT array_agg(a."id" ORDER BY a."id") INTO emptied
+  FROM "public"."agents" AS a
+  JOIN "public"."member_teams" AS t ON t."id" = a."managing_team_id"
+  WHERE a."managing_team_id" = team
+    AND (only_agent IS NULL OR a."id" = only_agent)
+    AND a."deleted_at" IS NULL
+    AND a."status" <> 'archived'
+    AND NOT t."holds_unassigned"
+    AND (t."archived_at" IS NOT NULL OR NOT EXISTS (
+      SELECT 1 FROM "public"."member_team_members" AS mm
+      JOIN "public"."memberships" AS m
+        ON m."workspace_id" = a."workspace_id" AND m."user_id" = mm."user_id"
+      JOIN "public"."users" AS u ON u."id" = mm."user_id"
+      WHERE mm."team_id" = t."id" AND mm."removed_at" IS NULL
+        AND m."disabled_at" IS NULL AND u."disabled_at" IS NULL
+    ));
+  IF emptied IS NOT NULL THEN
+    RAISE EXCEPTION 'agents % would be left with no admin', emptied
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME,
+        DETAIL = array_to_string(emptied, ',');
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP INDEX receipts_member_notice_idx;
+CREATE INDEX "receipts_member_notice_idx"
+  ON "receipts" USING btree ("owner_id","created_at")
+  WHERE "receipts"."operation" IN ('revoke_api_key',
+    'transfer_primary_owner',
+    'set_primary_owner',
+    'disconnect_slack_system_app',
+    'delete_slack_app',
+    'link_login_method',
+    'unlink_login_method',
+    'change_member_role',
+    'accept_invite',
+    'recover_admin');
+
+CREATE TABLE "grants" (
+  "id" uuid PRIMARY KEY NOT NULL,
+  "workspace_id" uuid NOT NULL,
+  "actor_kind" text NOT NULL,
+  "actor_id" text NOT NULL,
+  "service_principal_id" text,
+  "actions" text[] NOT NULL,
+  "resource_kind" text NOT NULL,
+  "resource_id" text NOT NULL,
+  "audience_kind" text NOT NULL,
+  "audience_id" text NOT NULL,
+  "scopes" text[] DEFAULT '{}' NOT NULL,
+  "revision" integer DEFAULT 0 NOT NULL,
+  "expires_at" timestamp with time zone,
+  "revoked_at" timestamp with time zone,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "grants_actor_kind_check"
+    CHECK ("actor_kind" IN ('user', 'service')),
+  CONSTRAINT "grants_resource_kind_check"
+    CHECK ("resource_kind" IN ('workspace','session','invite','agent','agent_release','surface_binding','session_link','dispatch','memory','routine','artifact')),
+  CONSTRAINT "grants_audience_kind_check"
+    CHECK ("audience_kind" IN ('workspace','surface_binding','session_link','session')),
+  CONSTRAINT "grants_actions_check"
+    CHECK (cardinality("actions") > 0 AND coalesce(array_ndims("actions"), 1) = 1 AND "actions" <@ ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','session.read','session.submit','session.approve','session.control','session.recover','memory.read','memory.write','artifact.read','delivery.send']::text[]),
+  CONSTRAINT "grants_actions_resource_check"
+    CHECK ("actions" <@ CASE "resource_kind"
+    WHEN 'workspace' THEN ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
+    WHEN 'session' THEN ARRAY['session.read','session.submit','session.approve','session.control','session.recover','artifact.read','delivery.send']::text[]
+    WHEN 'invite' THEN ARRAY[]::text[]
+    WHEN 'agent' THEN ARRAY['agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
+    WHEN 'agent_release' THEN ARRAY[]::text[]
+    WHEN 'surface_binding' THEN ARRAY['binding.manage','binding.approve','session.submit','delivery.send']::text[]
+    WHEN 'session_link' THEN ARRAY['session.read','session.submit','session.approve','session.control','delivery.send']::text[]
+    WHEN 'dispatch' THEN ARRAY[]::text[]
+    WHEN 'memory' THEN ARRAY['memory.read','memory.write']::text[]
+    WHEN 'routine' THEN ARRAY['routine.manage']::text[]
+    WHEN 'artifact' THEN ARRAY['artifact.read']::text[]
+    ELSE ARRAY[]::text[] END),
+  CONSTRAINT "grants_scopes_check"
+    CHECK (coalesce(array_ndims("scopes"), 1) = 1 AND "scopes" <@ ARRAY['sessions:read','sessions:write','sessions:approve','sessions:control','sessions:recover']::text[]),
+  CONSTRAINT "grants_revision_check"
+    CHECK ("revision" >= 0),
+  CONSTRAINT "grants_id_length_check"
+    CHECK (length("actor_id") BETWEEN 1 AND 128 AND ("service_principal_id" IS NULL OR length("service_principal_id") BETWEEN 1 AND 128) AND length("resource_id") BETWEEN 1 AND 512 AND length("audience_id") BETWEEN 1 AND 512),
+  CONSTRAINT "grants_workspace_ref_check"
+    CHECK (("resource_kind" <> 'workspace' OR "resource_id" = "workspace_id"::text) AND ("audience_kind" <> 'workspace' OR "audience_id" = "workspace_id"::text))
+);
+ALTER TABLE "grants"
+  ADD CONSTRAINT "grants_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id")
+  REFERENCES "workspaces"("id") ON DELETE no action ON UPDATE no action;
+CREATE INDEX "grants_lookup_idx" ON "grants"
+  USING btree ("workspace_id","actor_kind","actor_id","resource_kind","resource_id")
+  WHERE "revoked_at" IS NULL;
+
+CREATE TEMP TABLE opened_to_team ON COMMIT DROP AS
+SELECT s."id", s."owner_id", s."workspace_id", s."handed_share_scope" IS NOT NULL AS "handed",
+  p."team_id", CASE WHEN p."ended_at" = 'infinity' THEN p."agent_id" END AS "agent_id"
+FROM "sessions" AS s
+JOIN "agent_releases" AS r ON r."id" = s."agent_release_id"
+LEFT JOIN "session_shares" AS sh ON sh."session_id" = s."id"
+JOIN "agent_team_periods" AS p ON p."agent_id" = r."agent_id"
+JOIN "member_teams" AS t ON t."id" = p."team_id" AND t."holds_unassigned"
+CROSS JOIN LATERAL (
+  SELECT greatest(s."created_at", CASE WHEN sh."scope" = 'workspace' AND sh."revision" > 0 THEN sh."updated_at" END) AS "at"
+) AS o
+WHERE p."started_at" <= o."at" AND p."ended_at" > o."at"
+  AND s."workspace_id" IS NOT NULL
+  AND coalesce(s."handed_share_scope", sh."scope", 'workspace') = 'workspace'
+  AND NOT EXISTS (
+    SELECT 1 FROM "session_cleanups" AS pu
+    WHERE pu."session_id" = s."id" AND pu."state" IN ('purging', 'purged')
+  )
+  AND (
+    SELECT pb."surface_kind"
+    FROM "conversations" AS c
+    JOIN "surface_bindings" AS pb
+      ON pb."workspace_id" = c."workspace_id" AND pb."external_surface_id" = c."channel_id"
+    JOIN "slack_installations" AS pi
+      ON pi."id" = pb."installation_id" AND pi."team_id" = c."team_id"
+    WHERE c."id" = s."parent_conversation_id" AND c."kind" = 'channel' AND pb."surface_kind" IS NOT NULL
+    ORDER BY CASE
+      WHEN pb."surface_kind" = 'private_channel' THEN CASE WHEN pb."revoked_at" IS NULL THEN 0 ELSE 2 END
+      WHEN pb."revoked_at" IS NULL AND pb."membership" = 'joined' THEN 1
+      ELSE 3 END
+    LIMIT 1
+  ) IS DISTINCT FROM 'public_channel';
+INSERT INTO "session_shares" ("session_id", "owner_id", "workspace_id", "scope")
+  SELECT "id", "owner_id", "workspace_id", 'team' FROM opened_to_team
+  ON CONFLICT ("session_id") DO UPDATE SET
+    "scope" = 'team', "updated_by" = NULL, "updated_at" = now(),
+    "revision" = "session_shares"."revision" + 1;
+DELETE FROM "session_share_targets" WHERE "session_id" IN (SELECT "id" FROM opened_to_team);
+INSERT INTO "session_share_targets" ("id", "workspace_id", "session_id", "team_id")
+  SELECT gen_random_uuid(), o."workspace_id", o."id", o."team_id" FROM opened_to_team AS o
+  UNION ALL
+  SELECT gen_random_uuid(), o."workspace_id", o."id", at."team_id"
+  FROM opened_to_team AS o
+  JOIN "agent_admin_teams" AS at ON at."agent_id" = o."agent_id" AND at."team_id" <> o."team_id";
+UPDATE "sessions" SET "handed_share_scope" = 'team'
+  WHERE "id" IN (SELECT "id" FROM opened_to_team WHERE "handed");
+
+DELETE FROM drizzle.__drizzle_migrations
+  WHERE created_at IN (1798483801000, 1798483802000, 1798483803000, 1798483804000, 1798483805000, 1798515901000);
+COMMIT;
+```
+
+#### The release that exchanges files in the web console [#웹-콘솔에서-파일을-주고받는-릴리스]
+
+From this release you can attach files where you write in the console, and download the files an agent hands over right below its answer. If you serve the console (web) separately, upgrade the api before web.
+
+- **If a reverse proxy stands in front of the console, let it take a 64 MB body.** nginx takes 1 MB by default, so larger files cannot be attached until you add `client_max_body_size 65m;` to the console entrance. Check the body limit of any other proxy too. [Configure user access](/run-server/self-hosting/access) has an example.
+- **Uploaded files are kept under `uploads/` in the object store.** A file that was never sent is deleted by the first cleanup after 24 hours. On a store without object protection Werft deletes no objects, so uploads stay there too. Without an object store files cannot be attached, and the console says so.
+- **The GitHub step of getting started may show once more.** Skipping it is now recorded in the workspace, not in the browser. If you use no repositories, skip it again.
+- **You can go back to `v0.7.0`** ([in this order](#v080에서-되돌리는-순서)). The two new tables and the new columns stay. Files a session has, and files an agent handed over after you upgraded to this release, stay in the object store meanwhile, and download as before once you upgrade again. Files handed over earlier may not be kept. Until you upgrade again, files cannot be attached or downloaded in the console, and files not yet copied into a session do not reach the agent. Such a message is handled without its files after the rollback, so roll back once waiting work has finished.
+
+#### Release that connects Google Drive and carries Korean and Japanese fonts [#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스]
+
+From this release, you can pick [Google Drive](/integrations/google-drive) from the MCP server list and connect it. Nothing has to be done when you upgrade.
+
+- **Upgrade the api and the egress proxy before the web.** This applies only if you serve the console separately. Reload any console left open after the upgrade. While the egress proxy is still on the earlier release, Drive's document and spreadsheet tools are missing.
+- If your firewall limits outbound addresses and you plan to use Google Drive, open the Google addresses in the table on [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic).
+- The worker image now carries Korean and Japanese fonts and grows by about 44 MB unpacked. Build derived images again from the new one.
+- Before you roll back to an earlier release, disconnect accounts connected with a service account, and follow [the order to roll back in](#v080에서-되돌리는-순서). The earlier release cannot use the uploaded key, and does not delete it when the account is disconnected. The new table and columns can stay.
+
+#### Release that leaves history the remote has out of checkpoints [#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스]
+
+From this release, the checkpoint of a session opened on a repository holds only what the session made. History that came from that repository's remote is fetched from the repository again when the session is brought back. When the agent makes a branch in a repository attached along the way and works there, that repository's history is in the checkpoint. Repositories with submodules are saved too ([What is saved](/sessions/lifecycle)). There is nothing to set. One database migration adds columns to the record of pushes (`session_pushes`) and builds an index. It changes no existing row, and you leave it in place when you roll back.
+
+- **While you upgrade**: earlier workers keep making checkpoints that hold all of the history, and new workers make the new kind. New workers restore either kind. The workers of `v0.7.0` do too, but with a repository that has a large history they cannot save or cannot restore a session, at the same sizes as under "When you roll back" below.
+- **When you roll back**: you can roll back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)). Before you do, commit every change that sessions must keep, stashes and anything staged with `git add` included, and push it to the repository. While you are rolled back, the following is different.
+  - **Repositories with a large history**: a session whose history is over 256 MiB (the save limit) is not saved again. Over about 500 MiB, checkpoints of the new kind cannot be restored, and the session does not go on until you upgrade again. The checkpoint is not damaged, and it is restored as it was once you upgrade again. Below that size, checkpoints of the new kind are still restored.
+  - **Repositories with submodules**: their sessions are not saved again.
+  - **Stashes and what was staged with `git add`**: checkpoints made by the release you rolled back to hold only the changes that are still in the working folder. Once that release saves a session, what was in its stashes, and what was staged and then deleted from the working folder, is gone without a notice. Upgrading again does not bring it back.
+  - Work done in a session that is not saved again is gone when its worker ends, and the session goes on from its last checkpoint. Push the work you do while rolled back to the repository too.
+- **Session disk**: with a repository that has a large history, a restore needs that much more room. See [restore headroom](/run-server/self-hosting/reference/storage) when you size the session disk.
+- **Access to the repository**: the repository must still be readable when a session goes on. If you take away the GitHub App's permission or delete the repository, its sessions cannot go on until the permission or the repository is back.
+- **When a commit is gone from the remote**: if a commit that a session saved the new way had fetched is gone from the remote (GitHub can later delete commits that a force push left behind), the branch is fetched as it is now and the session's changes are merged onto it. The session's commits become uncommitted changes, and stash entries and the commits of other local branches that the remote does not have are not carried over. The thread is told how many. `v0.7.0` saved all of the history, so commits and branches stayed. For a session you will leave for a long time, push the branch it works on under a new name. While that branch stays on the remote, commits, other branches and stash entries made on top of its history come back as they were.
 
 <a id="v0621-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.21`

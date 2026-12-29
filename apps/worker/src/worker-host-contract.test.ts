@@ -4,6 +4,7 @@ import {
   type ClaimEngineTelemetry,
   type McpConfirmRequest,
   type PermissionGrant,
+  type PrivateRepositoriesRequest,
   REPOSITORY_PINS_MAX,
   type RuntimeConfig,
   type SessionEvent,
@@ -13,7 +14,6 @@ import {
   type AgentInput,
   approvalInputHash,
   type RuntimeEvent,
-  type RuntimeStart,
   type TurnEnded,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
@@ -592,14 +592,17 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
   });
 
-  test("the engine asks for an attached repository's values under the turn it runs", async () => {
+  test("the engine asks for an attached repository's values, and for the private repositories, under the turn it runs", async () => {
     const run = new ScriptedRun();
     const gateway = new FakeWorkerGateway();
     const asked: unknown[] = [];
-    let ask: RuntimeStart["repositoryEnvironments"];
+    let launched: RuntimeLaunch | undefined;
     let answer: unknown;
     run.onSend = async (sent) => {
-      answer = await ask?.();
+      answer = [
+        await launched?.repositoryEnvironments?.(),
+        await launched?.privateRepositories?.(),
+      ];
       finish(run, sent);
     };
     const worker = new WorkerHost({
@@ -612,11 +615,15 @@ describe("WorkerHost over a run that implements the contract itself", () => {
             repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
           };
         },
+        privateRepositories: async (request: PrivateRepositoriesRequest) => {
+          asked.push(request);
+          return { repositories: ["github.com/acme/api"] };
+        },
       }),
       runtimes: {
         launcherFor: () => ({
           start: (launch) => {
-            ask = launch.repositoryEnvironments;
+            launched = launch;
             return run;
           },
         }),
@@ -627,9 +634,11 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     const turnId = gateway.enqueue("hello");
     await worker.runLoop();
     expect(answer).toEqual([
-      { repositoryId: "api", values: { STAGE: "test" } },
+      [{ repositoryId: "api", values: { STAGE: "test" } }],
+      ["github.com/acme/api"],
     ]);
-    expect(asked).toEqual([expect.objectContaining({ turn_id: turnId })]);
+    const underTurn = expect.objectContaining({ turn_id: turnId });
+    expect(asked).toEqual([underTurn, underTurn]);
   });
 
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {

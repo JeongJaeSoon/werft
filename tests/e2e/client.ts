@@ -352,6 +352,8 @@ export type Step = {
   delayMs?: number;
   input: Record<string, unknown>;
   tool: string;
+  /** What auto mode's check says of the call; absent, that it may run. */
+  verdict?: "flagged";
 };
 
 /**
@@ -445,6 +447,7 @@ export type Receipt = {
 };
 
 export type PendingRequest = {
+  classifier_limit?: { count: number; kind: string };
   input: Record<string, unknown>;
   kind: "permission" | "question";
   request_id: string;

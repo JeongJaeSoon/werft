@@ -491,6 +491,9 @@ export function runtimeStart(
     ...(launch.repositoryEnvironments === undefined
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
+    ...(launch.privateRepositories === undefined
+      ? {}
+      : { privateRepositories: launch.privateRepositories }),
   };
 }
 

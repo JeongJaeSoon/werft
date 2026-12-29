@@ -1,0 +1,12 @@
+### Release that drops the default image for docker sessions [#docker-세션-자리의-기본-이미지를-빼는-릴리스]
+
+Only installs with `worker.vm.docker.enabled: true` and no `worker.vm.docker.image` have something to do. Until docker sessions can be launched, the chart brings no default image for them. If you upgrade as you are, `helm upgrade` says why and what to do, and stops before it changes the cluster.
+
+Before you upgrade, do one of these in your values.
+
+- **Turn it off** (recommended): `worker.vm.docker.enabled: false`. Launching docker sessions is not available yet, so sessions run as before. What to do first depends on how you install.
+  - **Installs upgraded with `helm upgrade`**: change the value and upgrade. The dedicated namespace stays with its refusal rules, which now refuse every Pod with a `docker` container.
+  - **Installs that do not read the cluster** (GitOps, `helm template`): before you turn docker off, pause your tool's automatic repair (self-heal), then empty that namespace and delete it. Then change the value and upgrade. Resume the automatic repair once the chart with docker off is applied. Its name is `worker.vm.docker.namespace.name`, or `<release namespace>-docker` when that is empty.
+- **Name an image**: put a `docker:<version>-dind` image in `worker.vm.docker.image`, pinned by digest. Scanning that image for vulnerabilities and moving it to a new version are up to you.
+
+Installs that never turned this on, and installs that already name an image, have nothing to do. You can roll back to `vPREVIOUS`. The settings are described in [Docker sessions](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택).
