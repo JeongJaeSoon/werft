@@ -1,0 +1,40 @@
+#### 使わない名前と設定を API から消すリリース [#쓰지-않는-이름과-설정을-api에서-지우는-릴리스]
+
+以前のリリースですでになくした機能の名前、フィールド、設定を API から消します。**Werft API を直接呼ぶプログラムがある場合は、上げる前に下の表を見て直してください。** コンソールと Slack だけを使う場合、することはありません。`api` と `web` を別々に上げる構成では `api` を先に上げ、上げた後に開いたままのコンソールを再読み込みします。
+
+名前が変わったものです。
+
+| 場所 | 古い名前 | 新しい名前 |
+| --- | --- | --- |
+| Slack 会話スイッチのアドレス | `/v1/agents/{id}/slack/notice`、`/v1/agents/{id}/slack/notice/rollout` | `/v1/agents/{id}/slack/conversation`、`/v1/agents/{id}/slack/conversation/rollout` |
+| エラーコード | `RELEASE_SPEC_UNAVAILABLE` | `AGENT_SETTINGS_UNAVAILABLE` |
+| エラーの `details.reason_code` | `release_unreadable`、`release_unapproved`、`release_repository_outside` | `settings_unreadable`、`settings_unapproved`、`settings_repository_outside` |
+| エラーの `details` | `release_id` | `settings_id` |
+| 保存した設定を適用できなかった理由（`draft.failure` など） | `release_refused`、`release_unreadable` | `settings_refused`、`settings_unreadable` |
+| Slack アプリの `warnings` | `no_active_release`、`release_unavailable` | `no_active_settings`、`settings_unavailable` |
+| Slack の判定と Web DM の理由 | `no_active_release` | `no_active_settings` |
+| Slack 指示の比較の理由 | `no_release` | `no_active_settings` |
+| エージェント設定を保存したレシートの `operation` | `create_agent_release` | `save_agent_settings` |
+| 保存と適用のレシートの `result` | `release_id`、`previous_release_id` | `settings_id`、`previous_settings_id` |
+| リポジトリを追加できなかった理由 | `allowed_in_newer_release` | `allowed_in_newer_settings` |
+| セッションイベントの `subtype` | `agent_release_changed` | `agent_settings_changed` |
+
+Slack 会話スイッチの古いアドレスは、このリリースまでは新しいアドレスと同じ応答を返し、次のマイナーリリースでなくなります。ほかの古い名前は、このリリースでなくなります。
+
+消したものです。応答からはフィールドがなくなり、リクエストに入れると `400` になります。
+
+| 場所 | 消したフィールドやアドレス |
+| --- | --- |
+| セッションの `agent` | `settings_version_no` |
+| エージェント | `auto_model_migration`、`model_migration_failure` |
+| モデル接続 | `model_successors`、`model_families` |
+| エージェントの GitHub 設定 | `start_repository_id` |
+| 認証情報の有効期間 | `operator_key_max_days`、`workspace_key_max_days`、適用プレビューの `operator_without_expiry` |
+| インストール設定 | `max_turn_seconds`、`queue_long_session_sec`、`turn_yield_after_sec`、`conversation_cells`、`trace_content_mode`、`trace_content_bytes`、`trace_bytes_per_trace` |
+| ワークスペースの GitHub 設定 | `pull_request`、`pull_request_revision` |
+| なくしたアドレス（今後は `404`） | `/v1/agents/{id}/github/pull-request`、`/v1/workspaces/{id}/github-settings/pull-request` |
+
+- すでに保存した値は消しません。値が残っていてもそのまま上がり、新しいリリースはその値を読みません。
+- 監査記録とレシートは変更しません。古い名前で残った記録は、コンソール、API、エクスポートでそのまま読めます。設定を保存した記録をすべて探すには、`create_agent_release` と `save_agent_settings` をそれぞれ選びます。
+- 無視しても安全な古い環境変数（`MAX_TURN_SECONDS`、`TRACE_CONTENT_MODE` など）は、拒否せず、読みません。セキュリティ、データ、費用が変わる値（`SESSION_COST_LIMIT_USD`、`STORAGE_LIMIT_BYTES` など）は、これまでどおり起動時に拒否し、するべきことを知らせます。
+- `vPREVIOUS` に戻せます。戻した後は、このリリースで設定を保存した記録がエージェントの GitHub アクティビティ一覧に表示されません。監査記録には残ります。

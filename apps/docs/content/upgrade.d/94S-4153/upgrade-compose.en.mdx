@@ -1,0 +1,40 @@
+#### Release that removes unused names and settings from the API [#쓰지-않는-이름과-설정을-api에서-지우는-릴리스]
+
+This release removes the names, fields and settings of features that earlier releases had already dropped. **If a program of yours calls the Werft API, fix it with the tables below before you upgrade.** If you use only the console and Slack, there is nothing to do. If you upgrade `api` and `web` separately, upgrade `api` first, and reload any console left open afterwards.
+
+These names changed.
+
+| Where | Old name | New name |
+| --- | --- | --- |
+| Addresses of the Slack conversation switch | `/v1/agents/{id}/slack/notice`, `/v1/agents/{id}/slack/notice/rollout` | `/v1/agents/{id}/slack/conversation`, `/v1/agents/{id}/slack/conversation/rollout` |
+| Error code | `RELEASE_SPEC_UNAVAILABLE` | `AGENT_SETTINGS_UNAVAILABLE` |
+| `details.reason_code` of an error | `release_unreadable`, `release_unapproved`, `release_repository_outside` | `settings_unreadable`, `settings_unapproved`, `settings_repository_outside` |
+| `details` of an error | `release_id` | `settings_id` |
+| Reason saved settings were not applied (`draft.failure` and others) | `release_refused`, `release_unreadable` | `settings_refused`, `settings_unreadable` |
+| `warnings` of a Slack app | `no_active_release`, `release_unavailable` | `no_active_settings`, `settings_unavailable` |
+| Reasons in Slack judgments and web DMs | `no_active_release` | `no_active_settings` |
+| Reason in the Slack instructions comparison | `no_release` | `no_active_settings` |
+| `operation` of the receipt of saved agent settings | `create_agent_release` | `save_agent_settings` |
+| `result` of the save and activation receipts | `release_id`, `previous_release_id` | `settings_id`, `previous_settings_id` |
+| Reason a repository was not attached | `allowed_in_newer_release` | `allowed_in_newer_settings` |
+| `subtype` of a session event | `agent_release_changed` | `agent_settings_changed` |
+
+In this release, the old addresses of the Slack conversation switch give the same answers as the new ones. The next minor release removes them. The other old names are gone from this release on.
+
+These are removed. Responses no longer have the fields, and a request that sends one gets `400`.
+
+| Where | Removed field or address |
+| --- | --- |
+| `agent` of a session | `settings_version_no` |
+| Agent | `auto_model_migration`, `model_migration_failure` |
+| Model connection | `model_successors`, `model_families` |
+| GitHub settings of an agent | `start_repository_id` |
+| Credential lifetimes | `operator_key_max_days`, `workspace_key_max_days`, and `operator_without_expiry` in the apply preview |
+| Installation settings | `max_turn_seconds`, `queue_long_session_sec`, `turn_yield_after_sec`, `conversation_cells`, `trace_content_mode`, `trace_content_bytes`, `trace_bytes_per_trace` |
+| GitHub settings of the workspace | `pull_request`, `pull_request_revision` |
+| Removed addresses (now `404`) | `/v1/agents/{id}/github/pull-request`, `/v1/workspaces/{id}/github-settings/pull-request` |
+
+- Values you already saved are not deleted. An installation that holds them upgrades as it is, and the new release does not read them.
+- Audit records and receipts are not changed. Records with the old names still read as they were stored in the console, the API and the export. To find every save of agent settings, filter by `create_agent_release` and by `save_agent_settings`.
+- Old environment variables that are safe to ignore, such as `MAX_TURN_SECONDS` and `TRACE_CONTENT_MODE`, are no longer refused. They are not read. Values that would change security, data or cost, such as `SESSION_COST_LIMIT_USD` and `STORAGE_LIMIT_BYTES`, are still refused at startup with a hint on what to do.
+- You can roll back to `vPREVIOUS`. After a rollback, saves made on this release do not show in the agent's GitHub activity list. They stay in the audit log.
