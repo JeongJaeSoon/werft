@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GitHubWebhookSettings } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   GITHUB_SETTINGS,
@@ -233,13 +233,13 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
       await user.clear(field(area));
       await user.type(field(area), value);
       await user.click(within(area).getByRole("button", { name: "저장" }));
-      expect(document.activeElement === field(area)).toBe(true);
+      expect(document.activeElement?.textContent).toBe("저장");
       expect(field(area).getAttribute("aria-invalid")).toBe("true");
     }
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
   });
 
-  test("서버가 주소를 거절하면 그 이유를 칸 아래에 보인다", async () => {
+  test("서버가 주소를 거절하면 그 이유를 누른 버튼 곁에 보인다", async () => {
     renderAt(
       PATH,
       routes({
@@ -254,12 +254,10 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
     await waitFor(() => expect(field(area).value).toBe(""));
     await user.type(field(area), BASE);
     await user.click(within(area).getByRole("button", { name: "저장" }));
-    await waitFor(() =>
-      expect(area.textContent).toContain(
-        "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다.",
-      ),
+    expect((await refusalNote()).textContent).toContain(
+      "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다.",
     );
-    expect(document.activeElement === field(area)).toBe(true);
+    expect(field(area).getAttribute("aria-invalid")).toBe("true");
   });
 
   test("비우기는 null을 보내고 App의 URL은 바꾸지 않았다고 말한다", async () => {

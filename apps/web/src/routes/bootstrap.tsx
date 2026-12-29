@@ -9,6 +9,7 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
+  RefusalNote,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -20,7 +21,7 @@ import {
   SETUP_LINK_TTL_HOURS,
   WORKSPACE_NAME_MAX,
 } from "../auth/limits.ts";
-import { AuthActions, AuthPage, FormError } from "../components/auth-page.tsx";
+import { AuthActions, AuthPage } from "../components/auth-page.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -246,20 +247,24 @@ function OwnerForm({ setupToken }: { readonly setupToken: string }) {
           );
         })}
         {errorText ? (
-          <FormError>
-            {errorText}
-            {create.error?.code === "BOOTSTRAP_DONE" ? (
-              <>
-                {" "}
+          <RefusalNote
+            link={
+              create.error?.code === "BOOTSTRAP_DONE" ? (
                 <TextLink asChild underline="always">
                   <Link to="/login">{t("bootstrap.ownerExistsLogin")}</Link>
                 </TextLink>
-              </>
-            ) : null}
-          </FormError>
+              ) : undefined
+            }
+          >
+            {errorText}
+          </RefusalNote>
         ) : null}
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? t("bootstrap.submitting") : t("bootstrap.submit")}
+        <Button
+          type="submit"
+          disabled={create.isPending}
+          busy={create.isPending && t("bootstrap.submitting")}
+        >
+          {t("bootstrap.submit")}
         </Button>
       </form>
       <Text variant="sub">

@@ -1,7 +1,6 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { SharedChannelsSetting } from "@werft-ai/contracts";
 import {
-  Badge,
   Button,
   Dialog,
   DialogClose,
@@ -127,11 +126,6 @@ export function SharedUseRows({
       <SettingRow
         key={use}
         title={t(title)}
-        badge={
-          refused === use ? (
-            <Badge variant="red">{t("slack.listenRefused")}</Badge>
-          ) : undefined
-        }
         description={t(open ? hint : "sharedChannels.workspaceOff")}
         control={
           <Switch

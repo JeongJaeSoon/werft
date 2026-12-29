@@ -47,6 +47,7 @@ import {
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
 import { SessionAgentTile } from "../components/agent-avatar.tsx";
+import { useHeldRequests } from "../components/held-requests.ts";
 import {
   COUNT_STOPS,
   CursorListFailure,
@@ -546,8 +547,14 @@ function SessionPanel({
   const stopped = marks.stopped.filter(
     (wait) => wait.session_id === session.id,
   );
-  const asked =
-    session.status === "needs_input" ? (pending.data?.items ?? []) : [];
+  const { asked, hold, release } = useHeldRequests(
+    session.status === "needs_input"
+      ? (pending.data?.items ?? []).map((request) => ({
+          session_id: session.id,
+          request,
+        }))
+      : [],
+  );
   const openChat = (
     <Button asChild={true} size="sm" variant="outline" className="px-2.5">
       <Link to="/sessions/$id" params={{ id: session.id }}>
@@ -559,7 +566,7 @@ function SessionPanel({
   const besideAnswers =
     stopped.length === 0 &&
     asked.length === 1 &&
-    asked[0]?.kind === "permission";
+    asked[0]?.request.kind === "permission";
   return (
     <div
       className="flex min-w-0 flex-col gap-3"
@@ -596,7 +603,7 @@ function SessionPanel({
       {stopped.map((wait) => (
         <StoppedWait key={wait.wait_id} wait={wait} />
       ))}
-      {asked.map((request) => (
+      {asked.map(({ request }) => (
         <InboxRequest
           key={request.request_id}
           sessionId={session.id}
@@ -606,6 +613,8 @@ function SessionPanel({
           }}
           unavailable={unavailable}
           refusal={(error) => t(errorKey(error.code))}
+          onSend={() => hold({ session_id: session.id, request })}
+          onSettled={() => release({ session_id: session.id, request })}
           titled={true}
           beside={besideAnswers ? openChat : undefined}
         />

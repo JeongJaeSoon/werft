@@ -3,8 +3,8 @@ import {
   Button,
   Code,
   DangerZone,
-  FieldError,
   Heading,
+  RefusalNote,
   RowAction,
   RowList,
   SettingRow,
@@ -14,6 +14,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useSlackApp } from "./actions.ts";
+import { RecheckResult } from "./app.tsx";
 import {
   SlackAppCutShort,
   SlackDangerRows,
@@ -137,11 +138,10 @@ export function SlackConnect({
                     disabled={
                       busy || pending || Boolean(app.error || identities.error)
                     }
+                    busy={connect.isPending && t("slack.working")}
                     onClick={() => connect.mutate()}
                   >
-                    {connect.isPending
-                      ? t("slack.working")
-                      : t(identity ? "slack.reinstall" : "slack.install")}
+                    {t(identity ? "slack.reinstall" : "slack.install")}
                   </RowAction>
                   <RowAction
                     disabled={busy || app.isFetching || identities.isFetching}
@@ -172,11 +172,10 @@ export function SlackConnect({
                 actions={
                   <RowAction
                     disabled={busy || pending}
+                    busy={recheck.isPending && t("slack.working")}
                     onClick={() => recheck.mutate("app")}
                   >
-                    {recheck.isPending
-                      ? t("slack.working")
-                      : t("slack.eventsUrl.recheck")}
+                    {t("slack.eventsUrl.recheck")}
                   </RowAction>
                 }
               />
@@ -204,11 +203,8 @@ export function SlackConnect({
             }}
           />
         ) : null}
-        {errorText ? (
-          <div>
-            <FieldError>{errorText}</FieldError>
-          </div>
-        ) : null}
+        <RecheckResult slack={slack} site="app" />
+        {recheck.error ? null : <RefusalNote>{errorText}</RefusalNote>}
         {!active ? (
           <p className="m-0 text-muted-foreground">
             {t("slack.activateFirst")}
@@ -222,11 +218,10 @@ export function SlackConnect({
                 disabled={!active || busy || tokenBlock !== null}
                 aria-describedby={tokenBlock ? tokenBlockId : undefined}
                 once={true}
+                busy={connect.isPending && t("slack.working")}
                 onClick={() => connect.mutate()}
               >
-                {connect.isPending
-                  ? t("slack.working")
-                  : t("slack.createInstall")}
+                {t("slack.createInstall")}
               </Button>
             ) : null}
             <Button

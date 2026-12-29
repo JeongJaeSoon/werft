@@ -4,7 +4,7 @@ import {
   Alert,
   AlertDescription,
   DisabledReason,
-  FieldError,
+  RefusalNote,
   RowAction,
   SettingRow,
   SettingsSection,
@@ -87,7 +87,7 @@ export function LoginJoinSettings({
           <SettingRow
             title={title}
             description={t(DOES[join ?? "mixed"])}
-            meta={error === null ? null : <FieldError>{error}</FieldError>}
+            meta={error === null ? null : <RefusalNote>{error}</RefusalNote>}
             actions={
               join === null ? (
                 <>

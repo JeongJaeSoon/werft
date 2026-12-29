@@ -22,6 +22,7 @@ import {
   FieldError,
   FieldLabel,
   Input,
+  RefusalNote,
   Stepper,
   Text,
 } from "@werft-ai/ui";
@@ -32,7 +33,7 @@ import {
   INVITE_TOKEN_LENGTH,
   PASSWORD_MIN_LENGTH,
 } from "../auth/limits.ts";
-import { AuthActions, AuthPage, FormError } from "../components/auth-page.tsx";
+import { AuthActions, AuthPage } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -101,9 +102,9 @@ export function InviteScreen() {
           </Button>
         </AuthActions>
         {logout.error ? (
-          <FormError>
+          <RefusalNote>
             {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
-          </FormError>
+          </RefusalNote>
         ) : null}
       </AuthPage>
     );
@@ -446,7 +447,7 @@ function ProviderSignUp({
         </>
       )}
       {start.error ? (
-        <FormError>{t(errorKey(start.error.code))}</FormError>
+        <RefusalNote>{t(errorKey(start.error.code))}</RefusalNote>
       ) : null}
       {providers.map((provider) => (
         <Button
@@ -455,11 +456,14 @@ function ProviderSignUp({
           variant="outline"
           disabled={held}
           once={true}
+          busy={
+            held &&
+            start.variables === provider.id &&
+            t("login.provider.starting")
+          }
           onClick={() => start.mutate(provider.id)}
         >
-          {held && start.variables === provider.id
-            ? t("login.provider.starting")
-            : t("invite.provider.submit", { name: provider.display_name })}
+          {t("invite.provider.submit", { name: provider.display_name })}
         </Button>
       ))}
     </section>
@@ -510,9 +514,7 @@ function PasswordStep({
             : "invite.passwordTitle.new",
         )}
       </StepHeading>
-      {alerts.map((alert) => (
-        <FormError key={alert}>{alert}</FormError>
-      ))}
+      <RefusalNote>{alerts.join(" ")}</RefusalNote>
       {account === "new" ? (
         <Field>
           <FieldLabel>{t("invite.displayName")}</FieldLabel>
@@ -544,8 +546,12 @@ function PasswordStep({
         <Button type="button" variant="outline" onClick={onBack}>
           {t("invite.back")}
         </Button>
-        <Button type="submit" disabled={pending}>
-          {pending ? t("invite.submitting") : t("invite.submit")}
+        <Button
+          type="submit"
+          disabled={pending}
+          busy={pending && t("invite.submitting")}
+        >
+          {t("invite.submit")}
         </Button>
       </div>
     </form>

@@ -365,7 +365,7 @@ describe("a disabled member's frozen sessions", () => {
       { justification: "퇴사", urls: [first?.url, fourth?.url] },
     ]);
     // The results stay while it runs, and nothing else can be pressed.
-    expect(again().disabled).toBe(true);
+    expect(again().getAttribute("aria-disabled")).toBe("true");
     expect(dialog.textContent).toContain("#8 닫힘");
     waiting.resolve(
       answer(
@@ -498,7 +498,7 @@ describe("a disabled member's frozen sessions", () => {
       await user.click(
         within(dialog).getByRole("button", { name: "다시 시도" }),
       );
-      expect(await within(dialog).findByRole("alert")).toBeDefined();
+      expect(await screen.findByRole("alert")).toBeDefined();
       expect(names()).toEqual([...left]);
       expect(dialog.textContent).toContain("#7 닫지 못함");
       cleanup();

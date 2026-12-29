@@ -13,6 +13,8 @@ import { useWerft } from "@werft-ai/react";
 import {
   Badge,
   ConfirmDialog,
+  lastPress,
+  markRefused,
   RowList,
   SettingRow,
   Skeleton,
@@ -136,6 +138,7 @@ export function FeatureList({
     rerender((n) => n + 1);
     setLive(t("github.ceiling.saving", { feature: name }));
     onOutcome(null);
+    const press = lastPress();
     const started = round.current;
     chain.current = chain.current.then(async () => {
       if (started !== round.current) return;
@@ -174,7 +177,8 @@ export function FeatureList({
           : isApiError(error)
             ? `${t("github.ceiling.failed")} ${refusalText(t, error, "workspace.manage", role)}`
             : t("github.ceiling.failed");
-        setLive(text);
+        setLive("");
+        markRefused(press);
         onOutcome({ kind: "error", text });
       }
     });
@@ -184,11 +188,9 @@ export function FeatureList({
   const value = (feature: OfferedFeature) =>
     shown[feature] ?? data?.ceiling[feature] ?? false;
   const mark = (feature: Feature) => {
+    // As saved: a mark that came with the press would move the switch.
     const kind = data
-      ? featureMark(feature, data.connections, {
-          ...data.ceiling,
-          ...shown,
-        })
+      ? featureMark(feature, data.connections, data.ceiling)
       : null;
     return kind === null ? null : (
       <Badge variant="amber">

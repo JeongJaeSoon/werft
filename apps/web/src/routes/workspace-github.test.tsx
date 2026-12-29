@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   AUTHOR_CONNECTION,
   GITHUB_SETTINGS,
@@ -353,7 +353,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     ).toBeDefined();
   });
 
-  test("App ID가 숫자만이 아니거나 계약의 최대치를 넘으면 칸에 이유를 붙이고 보내지 않는다", async () => {
+  test("App ID가 숫자만이 아니거나 계약의 최대치를 넘으면 연결이 꺼져 있고 그 이유를 말한다", async () => {
     const { api } = renderAt(PATH, routes(settingsWith([githubConnection()])));
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "App 추가" }));
@@ -374,9 +374,9 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     ] as const) {
       await user.clear(id);
       await user.type(id, typed);
-      await user.click(within(dialog).getByRole("button", { name: "연결" }));
-      expect(await within(dialog).findByText(reason)).toBeDefined();
-      expect(id.getAttribute("aria-invalid")).toBe("true");
+      const connect = within(dialog).getByRole("button", { name: "연결" });
+      await user.click(connect);
+      expect(await whyNot(user, connect)).toBe(reason);
     }
     expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
@@ -402,7 +402,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
       await user.clear(input);
       await user.type(input, typed);
       await user.click(within(dialog).getByRole("button", { name: "저장" }));
-      expect(await within(dialog).findByText(reason)).toBeDefined();
+      expect((await refusalNote()).textContent).toBe(reason);
       // Kept for a fix, not reset as a sent value is.
       expect(input.value).toBe(typed);
     }

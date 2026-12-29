@@ -1,6 +1,7 @@
 import {
   type ComponentProps,
   type FocusEvent,
+  Fragment,
   type JSX,
   type ReactNode,
   useCallback,
@@ -698,16 +699,32 @@ export function TableCell({
 
 /**
  * A stacked row's facts, a dot between two. One that does not fit starts a new
- * line and leaves its dot behind; empty ones are left out.
+ * line and leaves its dot behind; empty ones are left out. `oneLine` keeps every
+ * row of a list as tall as the next: what does not fit is cut from the end.
  */
 export function TableFacts({
   facts,
+  oneLine = false,
 }: {
   readonly facts: readonly ReactNode[];
+  readonly oneLine?: boolean;
 }): JSX.Element {
   const shown = facts.filter(
     (fact) => fact !== null && fact !== undefined && fact !== "",
   );
+  if (oneLine)
+    return (
+      // A state's dot and words, set on the baseline, would add a pixel.
+      <span className="block truncate *:align-top">
+        {shown.map((fact, at) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a row's facts keep their order
+          <Fragment key={at}>
+            {at === 0 ? null : <span aria-hidden="true">{" · "}</span>}
+            {fact}
+          </Fragment>
+        ))}
+      </span>
+    );
   return (
     // The first fact of each line has its dot in the margin, which is clipped.
     <span className="block overflow-x-clip">

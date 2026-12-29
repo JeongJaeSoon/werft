@@ -183,7 +183,6 @@ export function LoginMethods() {
   const [linking, setLinking] = useState<Linkable | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const secret = useRef<HTMLInputElement>(null);
-  const outcomeRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { came: created, forget: forgetCreated } = usePasswordCreated();
   const [creating, setCreating] = useState(false);
@@ -311,10 +310,10 @@ export function LoginMethods() {
           : refusal(t, error),
       ),
     // The row the dialog was opened from may be gone or withheld by now: the
-    // keyboard goes to what happened.
+    // keyboard goes to the section it was in.
     onSettled: () => {
       setRemoving(null);
-      outcomeRef.current?.focus();
+      document.getElementById(SECTION_ID)?.focus();
     },
   });
   const busy = held || unlink.isPending;
@@ -467,14 +466,7 @@ export function LoginMethods() {
         email: me?.user?.email ?? "",
       })}
     >
-      {/* Out of the flow while empty, or it takes a gap of the section's own. */}
-      <div
-        ref={outcomeRef}
-        tabIndex={-1}
-        className={outcome ? "outline-none" : "sr-only"}
-      >
-        <OutcomeLine outcome={outcome} live />
-      </div>
+      <OutcomeLine outcome={outcome} live />
       {list.isPending ? (
         <StatusScreen kind="loading" />
       ) : list.error ? (

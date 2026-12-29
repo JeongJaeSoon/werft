@@ -323,13 +323,14 @@ describe("ConfirmDialog", () => {
   test("요청 중에는 확인 버튼을 잠근다", async () => {
     const user = await setupUser();
     const calls: string[] = [];
-    const { getByText } = render(
+    const { getByRole } = render(
       <ConfirmHarness busy={true} onConfirm={() => calls.push("confirm")} />,
     );
 
-    const button = getByText("일시 정지").closest("button");
-    expect(button?.disabled).toBe(true);
-    await user.click(button as HTMLButtonElement);
+    const button = getByRole("button", { name: "일시 정지" });
+    // Not `disabled`, which would drop the keyboard's place.
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await user.click(button);
     expect(calls).toEqual([]);
   });
 });
