@@ -3,8 +3,6 @@ export const agentEmergencyStopKo = {
   "agent.estop.statusShort": "긴급 정지됨",
   "agent.estop.by": "{who}님이 {at}에 멈췄습니다. 이유: {reason}",
   "agent.estop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
-  "agent.estop.row": "에이전트 긴급 정지",
-  "agent.estop.rowHint": "열린 세션을 모두 바로 멈춥니다.",
   "agent.estop.action": "긴급 정지",
   "agent.estop.title": "{agent} 긴급 정지",
   "agent.estop.what":
@@ -22,7 +20,7 @@ export const agentEmergencyStopKo = {
     "다시 켜도 멈춘 세션은 저절로 이어지지 않습니다. 세션에서 [다시 시작]을 누릅니다.",
   "agent.estop.notice": "세션 요청자에게는 “{text}”라고 보입니다.",
   "agent.estop.noticeText":
-    "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+    "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
   "agent.estop.reasonRequired": "이유를 입력하세요.",
   "agent.estop.reasonTooLong": "이유는 {max}자 이하로 입력하세요.",
   "agent.estop.submitting": "멈추는 중",
@@ -75,8 +73,6 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.statusShort": "E-stop",
   "agent.estop.by": "Stopped by {who}, {at}. Reason: {reason}",
   "agent.estop.byUnknown": "Stopped {at}. Reason: {reason}",
-  "agent.estop.row": "Emergency-stop the agent",
-  "agent.estop.rowHint": "Stops every open session at once.",
   "agent.estop.action": "Emergency stop",
   "agent.estop.title": "Emergency-stop {agent}",
   "agent.estop.what":
@@ -94,7 +90,7 @@ export const agentEmergencyStopEn: Record<
     "Stopped sessions do not go on by themselves once it is on again. Press Resume on the session.",
   "agent.estop.notice": "The session's requester sees “{text}”",
   "agent.estop.noticeText":
-    "An agent manager or an owner emergency-stopped this agent, so the session stopped.",
+    "An agent manager, a team member or an owner emergency-stopped this agent, so the session stopped.",
   "agent.estop.reasonRequired": "Enter a reason.",
   "agent.estop.reasonTooLong": "Keep the reason to {max} characters or fewer.",
   "agent.estop.submitting": "Stopping",
@@ -149,8 +145,6 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.statusShort": "緊急停止中",
   "agent.estop.by": "{who} が {at} に停止しました。理由: {reason}",
   "agent.estop.byUnknown": "{at} に停止しました。理由: {reason}",
-  "agent.estop.row": "エージェントを緊急停止",
-  "agent.estop.rowHint": "開いているセッションをすべてすぐに止めます。",
   "agent.estop.action": "緊急停止",
   "agent.estop.title": "{agent} を緊急停止",
   "agent.estop.what":
@@ -168,7 +162,7 @@ export const agentEmergencyStopJa: Record<
     "再びオンにしても、止まったセッションは自動では続きません。セッションで [再開] を押します。",
   "agent.estop.notice": "セッションの依頼者には「{text}」と表示されます。",
   "agent.estop.noticeText":
-    "エージェント管理者かオーナーがこのエージェントを緊急停止したため、セッションが止まりました。",
+    "エージェント管理者、チームメンバー、オーナーのいずれかがこのエージェントを緊急停止したため、セッションが止まりました。",
   "agent.estop.reasonRequired": "理由を入力してください。",
   "agent.estop.reasonTooLong": "理由は {max} 文字以内で入力してください。",
   "agent.estop.submitting": "停止中",

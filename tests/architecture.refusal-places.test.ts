@@ -44,7 +44,7 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "a saved list, some of it left out: each with its reason",
   },
-  "apps/web/src/routes/agent-detail/settings-tab.tsx": {
+  "apps/web/src/routes/agent-detail/settings-activation.tsx": {
     count: 1,
     why: IN_PLACE,
   },

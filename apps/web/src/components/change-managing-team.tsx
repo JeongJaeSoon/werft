@@ -183,9 +183,7 @@ function ChangeForm({
     const reason = reasonCode(error);
     return reason === "team_not_allowed"
       ? t("managingTeam.notAllowed")
-      : reason === "team_holding"
-        ? t("managingTeam.holding")
-        : refusalText(t, error, "agent.managers.manage", role);
+      : refusalText(t, error, "agent.managers.manage", role);
   };
 
   const preview = useQuery<ManagingTeamChangePreview, ApiError>({

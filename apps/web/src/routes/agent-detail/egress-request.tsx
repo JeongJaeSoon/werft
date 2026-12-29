@@ -34,7 +34,7 @@ const REFUSALS = {
   web_session_required: "agentEgress.error.web_session_required",
 } as const satisfies Record<string, MessageKey>;
 
-const STATES = {
+export const REQUEST_STATES = {
   open: "agentEgress.state.open",
   allowed: "agentEgress.state.allowed",
   returned: "agentEgress.state.returned",
@@ -47,11 +47,6 @@ const agentRequestsKey = (
   client: Parameters<typeof scopedKey>[0],
   agentId: string,
 ) => scopedKey(client, "agent-egress-allow-requests", agentId);
-
-export const agentDestinationsKey = (
-  client: Parameters<typeof scopedKey>[0],
-  agentId: string,
-) => scopedKey(client, "agent-egress-destinations", agentId);
 
 /**
  * The agent's latest request for each host:port, from every page, so an
@@ -110,8 +105,8 @@ export function RequestState({
         }
       >
         {/* A state from a newer server shows as sent. */}
-        {Object.hasOwn(STATES, request.state)
-          ? t(STATES[request.state])
+        {Object.hasOwn(REQUEST_STATES, request.state)
+          ? t(REQUEST_STATES[request.state])
           : request.state}
       </Badge>
       {request.state === "returned" && request.reason !== null ? (
@@ -121,12 +116,6 @@ export function RequestState({
       ) : null}
     </>
   );
-}
-
-/** The badge of an address that is allowed again, whoever allowed it and how. */
-export function AllowedBadge() {
-  const { t } = useI18n();
-  return <Badge variant="green">{t(STATES.allowed)}</Badge>;
 }
 
 /**
@@ -140,9 +129,13 @@ export function AllowRefused({
   request,
   onOutcome,
 }: {
-  readonly agentId: string;
+  /** Null for a session that ran without an agent: only everyone is offered. */
+  readonly agentId: string | null;
   readonly line: Pick<EgressDenialSummary, "host" | "port" | "methods">;
-  readonly request: EgressAllowRequest | undefined;
+  readonly request:
+    | (Pick<EgressAllowRequest, "id" | "state"> &
+        Partial<Pick<EgressAllowRequest, "agents">>)
+    | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
@@ -168,7 +161,9 @@ export function AllowRefused({
         onOpenChange={setOpen}
         host={host}
         port={port}
-        refusals={answers ? request.agents : [{ denied_methods: line.methods }]}
+        refusals={
+          (answers && request.agents) || [{ denied_methods: line.methods }]
+        }
         description={t(
           answers
             ? "networkAccess.requests.allowBody"
@@ -176,10 +171,16 @@ export function AllowRefused({
         )}
         // Another agent may have joined the request, which this screen is not
         // told; answering it allows every one that asked.
-        agentScope={t(
-          answers ? "agentEgress.allow.askers" : "agentEgress.scope.agent",
-        )}
-        defaultScope="agent"
+        agentScope={
+          agentId === null
+            ? undefined
+            : t(
+                answers
+                  ? "agentEgress.allow.askers"
+                  : "agentEgress.scope.agent",
+              )
+        }
+        defaultScope={agentId === null ? "workspace" : "agent"}
         write={
           answers
             ? decideAllow(request.id)
@@ -189,7 +190,9 @@ export function AllowRefused({
                     body: {
                       host,
                       port,
-                      ...(scope === "agent" ? { agent_id: agentId } : {}),
+                      ...(scope === "agent" && agentId !== null
+                        ? { agent_id: agentId }
+                        : {}),
                       ...rest,
                     },
                   }),
@@ -215,7 +218,7 @@ export function AskToAllow({
   readonly agentId: string;
   readonly host: string;
   readonly port: number;
-  readonly request: EgressAllowRequest | undefined;
+  readonly request?: EgressAllowRequest | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
@@ -240,7 +243,8 @@ export function AskToAllow({
         reasonRefusal(translate, refusal, REFUSALS, "agent.manage", role),
       reread: (client) => [
         agentRequestsKey(client, agentId),
-        agentDestinationsKey(client, agentId),
+        scopedKey(client, "agent-egress-destinations", agentId),
+        scopedKey(client, "egress-log"),
       ],
       after: "settled",
     },

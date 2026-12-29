@@ -661,7 +661,7 @@ describe("에이전트 상세의 대화 목록", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TURNS}`]: () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("tab", { name: "대화 기록" });
+    await screen.findByRole("link", { name: "대화 기록" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(reads(api)).toEqual([]);
   });
@@ -1437,7 +1437,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
   });
 });
 
-describe("설정 탭의 개인 대화 설정", () => {
+describe("일반 쪽의 개인 대화 설정", () => {
   const TAB = `/agents/${AGENT_ID}?tab=settings`;
   const DM = `/v1/agents/${AGENT_ID}/dm/settings`;
   const empty = () => json(200, { items: [], next_cursor: null });

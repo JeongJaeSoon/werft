@@ -789,7 +789,7 @@ const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
-  guests: access.channelGuests,
+  access,
   join: slackJoin,
   welcome: slackWelcome,
 });
@@ -2175,7 +2175,7 @@ const app = createApiApp({
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,
     });
-    workerReportRoutes({ db, authorization })(router);
+    workerReportRoutes({ db, authorization, objectStoreUrl })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole.register(router);
     slackPresses.proposalStartRoutes(router);

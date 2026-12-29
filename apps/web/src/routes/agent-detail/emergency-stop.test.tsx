@@ -22,7 +22,7 @@ const { AgentStateText } = await import("../../components/agent-state.tsx");
 const { agentEmergencyStopEn, agentEmergencyStopJa, agentEmergencyStopKo } =
   await import("../../i18n/agent-emergency-stop.ts");
 
-const SETTINGS = `/agents/${AGENT_ID}?tab=card`;
+const OVERVIEW = `/agents/${AGENT_ID}`;
 const STOP = `/v1/agents/${AGENT_ID}/emergency-stop`;
 const REENABLE = `/v1/agents/${AGENT_ID}/reenable`;
 const STOPPED: AgentDetail["agent"]["emergency_stop"] = {
@@ -39,14 +39,9 @@ const stopBand = (container: HTMLElement) =>
     return found;
   });
 
-const zoneButtons = async (container: HTMLElement) => {
-  const zone = await within(container).findByRole("region", {
-    name: "위험 구역",
-  });
-  return within(zone)
-    .getAllByRole("button")
-    .map((button) => button.getAttribute("aria-label") ?? button.textContent);
-};
+/** The overview's own button; the band has the way back. */
+const stopButton = (container: HTMLElement) =>
+  within(container).findByRole("button", { name: "긴급 정지" });
 
 /** A member whose team manages the agent: one of its owners. */
 const agentAdminRoutes = {
@@ -60,27 +55,32 @@ const agentAdminRoutes = {
 };
 
 describe("긴급 정지 단추가 보이는 사람", () => {
-  test("워크스페이스 오너: 위험 구역 첫 줄이 [긴급 정지]다", async () => {
-    const { container } = renderAt(SETTINGS, {
+  test("워크스페이스 오너: 개요의 머리에 [긴급 정지]가 있고, 삭제가 있는 화면에는 없다", async () => {
+    const { container } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });
-    expect(await zoneButtons(container)).toEqual([
-      "에이전트 긴급 정지",
-      "에이전트 삭제",
-    ]);
+    expect((await stopButton(container)).closest("header")).not.toBeNull();
+    cleanup();
+    const general = renderAt(`${OVERVIEW}?tab=general`, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const page = within(general.container);
+    await page.findByRole("button", { name: "에이전트 삭제" });
+    expect(page.queryByRole("button", { name: /긴급 정지/ })).toBeNull();
   });
 
-  test("에이전트 관리자인 멤버: 같은 줄이 보인다", async () => {
-    const { container } = renderAt(SETTINGS, {
+  test("에이전트 관리자인 멤버: 같은 단추가 보인다", async () => {
+    const { container } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       ...agentAdminRoutes,
     });
-    expect((await zoneButtons(container))[0]).toBe("에이전트 긴급 정지");
+    await stopButton(container);
   });
 
   test("관리하지 않는 멤버: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[다시 켜기]는 0개다", async () => {
-    const { container } = renderAt(SETTINGS, {
+    const { container } = renderAt(OVERVIEW, {
       ...agentServer({ emergencyStop: STOPPED, actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/assigned-agents": () => json(200, { items: [] }),
@@ -96,16 +96,68 @@ describe("긴급 정지 단추가 보이는 사람", () => {
   });
 });
 
+describe("팀 멤버의 긴급 정지", () => {
+  const teamMemberRoutes = {
+    ...agentAdminRoutes,
+    "GET /v1/auth/me": () => json(200, memberMe()),
+  };
+
+  test("개요의 머리에 [긴급 정지]가 있고, 일반 화면에는 위험 구역과 삭제가 없다", async () => {
+    const routes = {
+      ...agentServer({ actions: ["agent.emergency_stop"] }).routes,
+      ...teamMemberRoutes,
+    };
+    const { container } = renderAt(OVERVIEW, routes);
+    expect((await stopButton(container)).closest("header")).not.toBeNull();
+    cleanup();
+    const general = renderAt(`${OVERVIEW}?tab=general`, routes).container;
+    // The page's own first section, so what is missing is not still to come.
+    await waitFor(() =>
+      expect(general.querySelector("#set-basic")).not.toBeNull(),
+    );
+    const page = within(general);
+    expect(page.queryByRole("region", { name: "위험 구역" })).toBeNull();
+    expect(page.queryByRole("button", { name: "에이전트 삭제" })).toBeNull();
+  });
+
+  test("멈춘 뒤에는 누가·언제·왜만 보이고 [다시 켜기]는 없다", async () => {
+    const { container } = renderAt(OVERVIEW, {
+      ...agentServer({
+        actions: ["agent.emergency_stop"],
+        emergencyStop: STOPPED,
+      }).routes,
+      ...teamMemberRoutes,
+    });
+    expect((await stopBand(container)).textContent).toMatch(
+      /정서윤님이 .*에 멈췄습니다/,
+    );
+    expect(
+      within(container).queryAllByRole("button", {
+        name: /긴급 정지|다시 켜기/,
+      }),
+    ).toHaveLength(0);
+  });
+
+  test("누를 수 있는 사람을 세 언어가 말한다", () => {
+    const hints = [
+      [agentEmergencyStopKo, "팀 멤버"],
+      [agentEmergencyStopEn, "team member"],
+      [agentEmergencyStopJa, "チームメンバー"],
+    ] as const;
+    for (const [words, who] of hints)
+      expect(words["agent.estop.noticeText"]).toContain(who);
+  });
+});
+
 describe("긴급 정지 대화상자", () => {
   test("이유가 비면 보내지 않고, 적으면 그 이유로 멈추고 멈춘 수를 알린다", async () => {
-    const { container, api } = renderAt(SETTINGS, {
+    const { container, api } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });
     const user = await setupUser();
     const page = within(container);
-    await zoneButtons(container);
-    await user.click(page.getByRole("button", { name: "에이전트 긴급 정지" }));
+    await user.click(await stopButton(container));
     const dialog = within(await within(document.body).findByRole("dialog"));
     expect(dialog.getByRole("heading").textContent).toBe("결제 담당 긴급 정지");
     await dialog.findByText(
@@ -120,7 +172,7 @@ describe("긴급 정지 대화상자", () => {
       expect(dialog.getByText(said).closest("details")).toBeNull();
     const fold = dialog
       .getByText(
-        "세션 요청자에게는 “에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
+        "세션 요청자에게는 “에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
       )
       .closest("details");
     expect(fold?.open).toBe(false);
@@ -141,14 +193,15 @@ describe("긴급 정지 대화상자", () => {
     expect(posted().map((call) => call.body)).toEqual([
       { reason: "키 유출 의심" },
     ]);
-    // The agent reads stopped now: the row turns into the way back.
+    // The agent reads stopped now: the band has the way back.
     expect((await stopBand(container)).textContent).toMatch(
       /Owner님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
     );
-    expect(await zoneButtons(container)).toEqual([
-      "다시 켜기",
-      "에이전트 삭제",
-    ]);
+    expect(
+      page
+        .getAllByRole("button", { name: /긴급 정지|다시 켜기/ })
+        .map((button) => button.textContent),
+    ).toEqual(["다시 켜기"]);
   });
 
   test.each([
@@ -170,7 +223,7 @@ describe("긴급 정지 대화상자", () => {
   ])(
     "멈추기 전의 수를 보인다(%s): 읽지 못해도 [긴급 정지]는 눌린다",
     async (_, counts, words) => {
-      const { container, api } = renderAt(SETTINGS, {
+      const { container, api } = renderAt(OVERVIEW, {
         ...agentServer().routes,
         "GET /v1/auth/me": () => json(200, me()),
         [`GET ${STOP}`]: () =>
@@ -179,10 +232,7 @@ describe("긴급 정지 대화상자", () => {
             : apiError(503, "BACKEND_UNAVAILABLE", "down"),
       });
       const user = await setupUser();
-      await zoneButtons(container);
-      await user.click(
-        within(container).getByRole("button", { name: "에이전트 긴급 정지" }),
-      );
+      await user.click(await stopButton(container));
       const dialog = within(await within(document.body).findByRole("dialog"));
       await waitFor(() =>
         expect(
@@ -205,15 +255,12 @@ describe("긴급 정지 대화상자", () => {
   );
 
   test("이유를 적기 전에는 멈출 수 없고, 버튼이 까닭을 말한다", async () => {
-    const { container } = renderAt(SETTINGS, {
+    const { container } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });
     const user = await setupUser();
-    await zoneButtons(container);
-    await user.click(
-      within(container).getByRole("button", { name: "에이전트 긴급 정지" }),
-    );
+    await user.click(await stopButton(container));
     const dialog = within(await within(document.body).findByRole("dialog"));
     expect(
       await whyNot(user, dialog.getByRole("button", { name: "긴급 정지" })),
@@ -223,63 +270,17 @@ describe("긴급 정지 대화상자", () => {
   test.each([
     ["오늘", 0],
     ["어제", 1],
-  ])(
-    "멈춘 때가 %s이면 띠와 위험 구역 줄이 날짜 대신 그렇게 적는다",
-    async (word, days) => {
-      const at = new Date();
-      at.setDate(at.getDate() - days);
-      const { container } = renderAt(SETTINGS, {
-        ...agentServer({
-          emergencyStop: { ...STOPPED, stopped_at: at.toISOString() },
-        }).routes,
-        "GET /v1/auth/me": () => json(200, me()),
-      });
-      const said = new RegExp(`정서윤님이 ${word} \\d{2}:\\d{2}에 멈췄습니다`);
-      expect((await stopBand(container)).textContent).toMatch(said);
-      const zone = await within(container).findByRole("region", {
-        name: "위험 구역",
-      });
-      expect(zone.textContent).toMatch(said);
-    },
-  );
-
-  test("폰에서 [긴급 정지], [다시 켜기], [삭제]는 글 아래에 있고, 멈추기 전 설명은 열린 세션이 멈춘다고 적는다", async () => {
-    for (const emergencyStop of [null, STOPPED]) {
-      const { container } = renderAt(SETTINGS, {
-        ...agentServer({ emergencyStop }).routes,
-        "GET /v1/auth/me": () => json(200, me()),
-      });
-      const zone = await within(container).findByRole("region", {
-        name: "위험 구역",
-      });
-      const buttons = within(zone).getAllByRole("button");
-      expect(buttons).toHaveLength(2);
-      for (const button of buttons) {
-        expect(button.closest(".max-sm\\:row-start-3")).not.toBeNull();
-      }
-      expect(
-        zone.textContent?.includes("열린 세션을 모두 바로 멈춥니다."),
-      ).toBe(emergencyStop === null);
-      cleanup();
-    }
-  });
-
-  test("위험 구역 안 [다시 켜기]는 시안의 되돌리는 단추처럼 센 테두리다", async () => {
-    const { container } = renderAt(SETTINGS, {
-      ...agentServer({ emergencyStop: STOPPED }).routes,
+  ])("멈춘 때가 %s이면 띠가 날짜 대신 그렇게 적는다", async (word, days) => {
+    const at = new Date();
+    at.setDate(at.getDate() - days);
+    const { container } = renderAt(OVERVIEW, {
+      ...agentServer({
+        emergencyStop: { ...STOPPED, stopped_at: at.toISOString() },
+      }).routes,
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const zone = await within(container).findByRole("region", {
-      name: "위험 구역",
-    });
-    const resume = within(zone).getByRole("button", { name: "다시 켜기" });
-    expect(resume.className.split(" ")).toContain("border");
-    expect(resume.className.split(" ")).toContain("bg-card");
-    expect(resume.className.split(" ")).toContain("border-border-strong");
-    expect(resume.className.split(" ")).not.toContain("border-border");
-    // Outline keeps the page's text colour; the danger variant would turn it red.
-    expect(resume.className.split(" ")).not.toContain("text-destructive");
-    expect(resume.className.split(" ")).toContain("hover:bg-hover");
+    const said = new RegExp(`정서윤님이 ${word} \\d{2}:\\d{2}에 멈췄습니다`);
+    expect((await stopBand(container)).textContent).toMatch(said);
   });
 
   test("멈춘 에이전트는 머리 아래 띠에서 이유를 적고 다시 켜며, 켜면 띠가 사라진다", async () => {
@@ -322,36 +323,20 @@ describe("긴급 정지 대화상자", () => {
     expect(document.activeElement?.textContent).toBe("결제 담당");
   });
 
-  test("멈추거나 다시 켠 뒤 대화상자를 연 단추가 사라지면 초점은 위험 구역에 남는다", async () => {
-    const { container } = renderAt(SETTINGS, {
+  test("멈춘 뒤 대화상자를 연 단추가 사라지면 초점은 에이전트 이름으로 간다", async () => {
+    const { container } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });
     const user = await setupUser();
-    const page = within(container);
-    await zoneButtons(container);
-    const zone = page.getByRole("region", { name: "위험 구역" });
-    const press = async (row: string, action: string, reason: string) => {
-      await user.click(within(zone).getByRole("button", { name: row }));
-      const dialog = within(await within(document.body).findByRole("dialog"));
-      await user.type(dialog.getByRole("textbox"), reason);
-      await user.click(dialog.getByRole("button", { name: action }));
-      await waitFor(() =>
-        expect(within(document.body).queryByRole("dialog")).toBeNull(),
-      );
-    };
-
-    await press("에이전트 긴급 정지", "긴급 정지", "키 유출 의심");
-    await waitFor(async () =>
-      expect((await zoneButtons(container))[0]).toBe("다시 켜기"),
+    await user.click(await stopButton(container));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await user.type(dialog.getByRole("textbox"), "키 유출 의심");
+    await user.click(dialog.getByRole("button", { name: "긴급 정지" }));
+    await stopBand(container);
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("결제 담당"),
     );
-    expect(document.activeElement).toBe(zone);
-
-    await press("다시 켜기", "다시 켜기", "원인을 막음");
-    await waitFor(async () =>
-      expect((await zoneButtons(container))[0]).toBe("에이전트 긴급 정지"),
-    );
-    expect(document.activeElement).toBe(zone);
   });
 });
 

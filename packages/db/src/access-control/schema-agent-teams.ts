@@ -17,8 +17,7 @@ import { agents, memberTeams } from "../schema.ts";
  * other with no gap, the first from -infinity and the last to infinity. What
  * was shared with "the team", and what was spent, stays with the team of its
  * moment. Triggers on `agents` write it, so no path that moves an agent can
- * leave it out. The time under the holding team of migration 0243 counts as
- * its next team's.
+ * leave it out.
  */
 export const agentTeamPeriods = pgTable(
   "agent_team_periods",

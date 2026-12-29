@@ -250,9 +250,7 @@ test("what each relation to an agent lets a person do", async () => {
           teams:
             who.userId === PEOPLE.team_member
               ? [{ teamId: randomUUID(), relation: "team_member" }]
-              : who.userId === PEOPLE.team
-                ? [{ teamId: randomUUID(), relation: "team_viewer" }]
-                : [],
+              : [],
         }),
     },
   });
@@ -277,7 +275,7 @@ test("what each relation to an agent lets a person do", async () => {
           reason(person, action, target, world);
         return [
           ...(await cellsOf(
-            ["admin", "agent_admin", "team_member", "team", "outside"],
+            ["admin", "agent_admin", "team_member", "outside"],
             [agentOpenTo(true)],
             ask,
           )),
@@ -587,7 +585,7 @@ describe("who sees a session", () => {
 
   test("by its share, for its maker, whom it names, and everyone else", async () => {
     const maker = PEOPLE.outside;
-    const named = PEOPLE.team;
+    const named = PEOPLE.team_member;
     const releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
     await joinFixtureTeam(db, WORKSPACE, PEOPLE.agent_admin);
     const bystander = randomUUID();
@@ -743,7 +741,7 @@ describe("who sees a session", () => {
 
   test("after its agent's managing team changed, went back, and was deleted", async () => {
     const maker = PEOPLE.outside;
-    const [first, second] = [PEOPLE.team, PEOPLE.agent_admin];
+    const [first, second] = [PEOPLE.team_member, PEOPLE.agent_admin];
     const releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
     const [release] = await db
       .select({ agentId: schema.agentReleases.agentId })

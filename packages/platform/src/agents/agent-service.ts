@@ -52,7 +52,6 @@ import {
   receiptActorOf,
   requirePermitted,
   SessionServiceError,
-  TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
   TEAM_WITHOUT_MANAGER,
@@ -308,7 +307,6 @@ const REFUSALS = {
   outranked: OUTRANKED,
   team_not_found: TEAM_NOT_FOUND,
   team_not_allowed: TEAM_NOT_ALLOWED,
-  team_holding: TEAM_HOLDING,
   team_empty: () => TEAM_WITHOUT_MANAGER([]),
 };
 type Refusal = keyof typeof REFUSALS;

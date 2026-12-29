@@ -15,7 +15,7 @@ import { expectPaneGap, expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { renderAt, waitFor, within } = await appHarness();
 
-const SETTINGS = `/agents/${AGENT_ID}?tab=card`;
+const SETTINGS = `/agents/${AGENT_ID}?tab=general`;
 const DELETE = `DELETE /v1/agents/${AGENT_ID}`;
 const APP_ID = crypto.randomUUID();
 
@@ -69,14 +69,13 @@ describe("에이전트 삭제", () => {
     const page = within(container);
     const user = await setupUser();
     const zone = await page.findByRole("region", { name: "위험 구역" });
-    expectStackGap(zone, "var(--werft-space-section)");
+    expectStackGap(zone, "var(--werft-space-8)");
     expectPaneGap(zone);
-    // Nothing between them turns an agent off.
     expect(
       within(zone)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["긴급 정지", "삭제"]);
+    ).toEqual(["삭제"]);
     const row = within(zone).getByRole("button", { name: "에이전트 삭제" });
     await user.click(row);
     const deleted = () => api.calls.filter((call) => call.method === "DELETE");

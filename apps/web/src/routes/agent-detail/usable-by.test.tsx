@@ -80,7 +80,7 @@ async function saveTeamOnly() {
   await confirmSave(user);
 }
 
-describe("권한 탭의 에이전트 멤버", () => {
+describe("사람과 권한 쪽의 에이전트 멤버", () => {
   test("관리자에게는 지금 값이 골라져 있고 바꾸기 전에는 저장할 수 없다", async () => {
     renderAt(TAB, routes());
     expect(

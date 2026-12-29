@@ -368,7 +368,7 @@ function deps(): SlackInteractionDeps {
     agents: {
       agentOf: async () => AGENT,
       agentOfRelease: async () => null,
-      relationTo: async () => "team_viewer",
+      relationTo: async () => "team_member",
     },
     decisions: {
       record: async (entry) => {
@@ -2212,7 +2212,7 @@ describe("the [Turn off] button on a wait's line", () => {
     [
       "refused",
       "Only the person who asked can turn this off here",
-      `https://app.example/agents/${AGENT}?tab=conversations#watch`,
+      `https://app.example/agents/${AGENT}?tab=routines#watching`,
     ],
     ["unavailable", "This could not be turned off right now", null],
     [

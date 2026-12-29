@@ -1,4 +1,5 @@
 import { flowKo, formsKo, sessionsKo } from "@werft-ai/react";
+import { accessLogKo } from "./access-log.ts";
 import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
@@ -14,6 +15,7 @@ import { agentInstructionsKo } from "./agent-instructions.ts";
 import { agentIsolationKo } from "./agent-isolation.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
+import { agentMenuKo } from "./agent-menu.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentPackagesKo } from "./agent-packages.ts";
@@ -99,7 +101,7 @@ export const slackKo = {
   "slack.error.refused":
     "Slack이 요청을 거절했습니다(코드: {code}). 코드를 오너에게 알려 주세요.",
   "slack.error.noAnswer":
-    "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
+    "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 화면에서 설치를 처음부터 다시 시작하세요.",
   "slack.error.unknown":
     "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 오너에게 알려 주세요.",
   "slack.error.consoleOrigin":
@@ -110,13 +112,13 @@ export const slackKo = {
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
   "slack.error.denied":
-    "Slack에서 설치를 허용하지 않았습니다. Slack 탭에서 다시 설치할 수 있습니다.",
+    "Slack에서 설치를 허용하지 않았습니다. Slack 화면에서 다시 설치할 수 있습니다.",
   "slack.error.expired":
-    "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 탭에서 다시 설치하세요.",
+    "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 화면에서 다시 설치하세요.",
   "slack.error.gone":
     "Slack에 이 앱이 더 이상 없습니다. 위험 구역에서 앱을 삭제한 뒤 다시 설치하면 새 앱이 만들어집니다.",
   "slack.error.rejected":
-    "Slack 앱이나 워크스페이스가 일치하지 않아 설치하지 못했습니다. Slack 탭에서 다시 시작하세요.",
+    "Slack 앱이나 워크스페이스가 일치하지 않아 설치하지 못했습니다. Slack 화면에서 다시 시작하세요.",
   "slack.error.cursor":
     "채널 목록이 바뀌었습니다. 새로고침하여 처음부터 검색하세요.",
   "slack.error.botUnknown":
@@ -130,13 +132,13 @@ export const slackKo = {
   "agents.flow.channels": "채널 연결",
   "slack.app": "Slack 앱",
   "slack.installLeft.eventsUrl":
-    "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 탭에서 다시 확인을 누르세요.",
+    "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 화면에서 다시 확인을 누르세요.",
   "slack.installLeft.finalize":
-    "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 탭에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.",
+    "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 화면에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.",
   "slack.installLeft.configError":
-    "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
+    "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 화면의 채널 목록에서 까닭을 확인하세요.",
   "slack.installLeft.joinFailed":
-    "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
+    "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 화면의 채널 목록에서 까닭을 확인하세요.",
   "slack.joinHintAuto":
     "공개 채널은 반응을 켜면 봇이 자동으로 참여합니다. 비공개 채널은 /invite로 봇을 초대하세요.",
   "slack.appId": "앱 ID",
@@ -176,16 +178,16 @@ export const slackKo = {
     "Slack이 이 앱의 설정 갱신에 답하지 않았습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 다시 확인을 누르세요. 누르지 않으면 서버가 다음에 시작할 때 다시 시도합니다.",
   "slack.repositoryRequired.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.repositoryRequired.body":
-    "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
+    "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 모델과 지침에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user} 님을 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.settingsUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.settingsUnavailable.body":
-    "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
+    "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 모델과 지침에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
   "slack.noActiveSettings.title": "지금 설정이 없습니다",
   "slack.noActiveSettings.body":
-    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 모델과 지침에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
   "slack.configToken.unset":
@@ -550,7 +552,9 @@ export const ko = {
   ...googleDriveKo,
   ...agentGitHubKo,
   ...agentInstructionsKo,
+  ...accessLogKo,
   ...agentAccessKo,
+  ...agentMenuKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
   ...watchedWaitsKo,

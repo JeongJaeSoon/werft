@@ -103,18 +103,18 @@ function setupOf(agentId: string) {
       docs: docsOf("integrations/slack"),
     },
     mcp: {
-      menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > Settings",
-      path: agent("settings#set-mcp"),
+      menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
+      path: agent("mcp"),
       docs: docsOf("agents/permissions"),
     },
     skills: {
-      menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Settings",
-      path: agent("settings#set-mcp"),
+      menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
+      path: agent("skills"),
       docs: docsOf("agents/permissions"),
     },
     tools: {
-      menu: "Agents > this agent > Settings > Change history",
-      path: agent("settings#set-release"),
+      menu: "Agents > this agent > Change history",
+      path: agent("history"),
       docs: docsOf("agents/permissions"),
     },
   };

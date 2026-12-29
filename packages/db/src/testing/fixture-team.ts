@@ -43,50 +43,39 @@ export async function fixtureTeam(
 
 /**
  * Puts a member on the workspace's fixture team: a manager of it, and so of
- * every agent it manages, unless `role` or `holdFixtureTeam` says otherwise.
+ * every agent it manages, unless `role` says otherwise.
  */
 export async function joinFixtureTeam(
   db: Database,
   workspaceId: string,
   userId: string,
-  role?: TeamMemberRole,
+  role: TeamMemberRole = "manager",
 ): Promise<void> {
   const teamId = await fixtureTeam(db, workspaceId);
-  const [team] = await db
-    .select({ held: memberTeams.holdsUnassigned })
-    .from(memberTeams)
-    .where(eq(memberTeams.id, teamId));
   await db
     .insert(memberTeamMembers)
-    .values({
-      id: randomUUID(),
-      workspaceId,
-      teamId,
-      userId,
-      role: role ?? (team?.held ? "member" : "manager"),
-    })
+    .values({ id: randomUUID(), workspaceId, teamId, userId, role })
     .onConflictDoNothing();
 }
 
 /**
- * Marks the workspace's fixture team as the holding team of migration 0243:
- * its people, plain members of it, stay inside every agent it manages but
- * manage none, for a test about someone inside an agent who is not its
- * manager. Workspace-wide sessions of its agents reach every member.
+ * Leaves everyone now on the workspace's fixture team a plain member of it:
+ * inside every agent it manages but managing none, for a test about someone
+ * inside an agent who is not its manager. The team is left without a manager,
+ * which the database refuses of a person's own change.
  */
-export async function holdFixtureTeam(
+export async function lowerFixtureTeam(
   db: Database,
   workspaceId: string,
 ): Promise<void> {
   const teamId = await fixtureTeam(db, workspaceId);
-  await db
-    .update(memberTeams)
-    .set({ holdsUnassigned: true })
-    .where(eq(memberTeams.id, teamId));
-  await db
-    .update(memberTeamMembers)
-    .set({ role: "member" })
-    .where(eq(memberTeamMembers.teamId, teamId));
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx
+      .update(memberTeamMembers)
+      .set({ role: "member" })
+      .where(eq(memberTeamMembers.teamId, teamId));
+  });
 }
 
 /**

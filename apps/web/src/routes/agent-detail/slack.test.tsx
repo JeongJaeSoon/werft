@@ -7,6 +7,7 @@ import {
   agentAdminReads,
   MANAGER_ACTIONS,
 } from "../../test-support/agent-admins.ts";
+import { agentMenu } from "../../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -329,6 +330,57 @@ describe("Slack management", () => {
     ).toBe(true);
   });
 
+  describe("a team member of the agent", () => {
+    const reading = (bindings: unknown) => ({
+      ...routes(APP, true),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...holding(["agent.emergency_stop"]),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, bindings),
+      [`GET ${PATH}/slack/channels`]: () =>
+        apiError(403, "FORBIDDEN", "refused"),
+      [`GET ${PATH}/slack/proactive`]: () =>
+        json(200, { ...PROACTIVE, can_manage: false }),
+      [`GET ${PATH}/slack-channels`]: () =>
+        json(200, { items: [{ id: "C123", name: "general", state: "known" }] }),
+    });
+
+    test("reads the channels by name and how many private ones are kept from them, with nothing to change", async () => {
+      const { api } = renderAt(
+        DETAIL,
+        reading({ items: [BINDING], hidden_private_channels: 2 }),
+      );
+      const list = await screen.findByRole("list", { name: "연결된 채널" });
+      await waitFor(() => expect(list.textContent).toContain("#general"));
+      const status = screen.getByRole("region", { name: "Slack" });
+      await waitFor(() => expect(status.textContent).toContain("#general"));
+      expect(screen.getByText("볼 수 없는 비공개 채널 2개")).toBeDefined();
+      const section = list.closest("section") as HTMLElement;
+      expect(within(section).queryAllByRole("button")).toHaveLength(0);
+      expect(within(section).queryAllByRole("switch")).toHaveLength(0);
+      expect(within(section).queryAllByRole("alert")).toHaveLength(0);
+      expect(
+        api.calls.filter((call) => call.path === `${PATH}/slack/channels`),
+      ).toHaveLength(0);
+    });
+
+    test("is not asked to pick a home channel they cannot pick", async () => {
+      renderAt(DETAIL, reading({ items: [], hidden_private_channels: 0 }));
+      await screen.findByText("연결된 채널이 없습니다");
+      expect(
+        screen.queryByRole("heading", { name: "홈 채널 지정" }),
+      ).toBeNull();
+      expect(screen.queryByText(/홈 채널을 먼저 고르세요/)).toBeNull();
+    });
+
+    test("reads the home as unknown, not unset, while private channels are kept from them", async () => {
+      renderAt(DETAIL, reading({ items: [], hidden_private_channels: 1 }));
+      await screen.findByText("볼 수 없는 비공개 채널 1개");
+      const status = screen.getByRole("region", { name: "Slack" });
+      expect(status.textContent).not.toContain("선택 안 됨");
+      expect(screen.queryByText("연결된 채널이 없습니다")).toBeNull();
+    });
+  });
+
   test("the channels section says every channel member reads the replies, managing team or not", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
@@ -555,14 +607,14 @@ describe("Slack management", () => {
       within(status)
         .getByRole("link", { name: "개인 대화 꺼짐" })
         .getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}?tab=settings#set-basic`);
+    ).toBe(`/agents/${AGENT_ID}?tab=general`);
     const nav = screen.getByRole("navigation", { name: "이 쪽의 구역" });
     expect(
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual([
-      "Slack",
+      "상태",
       "대화",
       "채널",
       "공개 채널 검색",
@@ -572,7 +624,7 @@ describe("Slack management", () => {
       "위험 구역",
     ]);
     expect(
-      within(nav).getByRole("link", { name: "Slack" }).getAttribute("href"),
+      within(nav).getByRole("link", { name: "상태" }).getAttribute("href"),
     ).toBe("#slack-overview");
     expect(within(status).getByText("연결됨").dataset.slot).toBe("status-text");
     const danger = within(nav).getByRole("link", { name: "위험 구역" });
@@ -3379,7 +3431,7 @@ describe("Slack management", () => {
     });
   }
 
-  test("the status row's one-to-one setting opens the Settings tab, which holds it", async () => {
+  test("the status row's one-to-one setting opens the General page, which holds it", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -3401,11 +3453,7 @@ describe("Slack management", () => {
     await user.click(
       await within(status).findByRole("link", { name: "개인 대화 켜짐" }),
     );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("tab", { name: "설정" }).getAttribute("aria-selected"),
-      ).toBe("true"),
-    );
+    await waitFor(() => expect(agentMenu(screen).open()).toBe("일반"));
     expect(
       await screen.findByRole("switch", { name: "개인 대화" }),
     ).toBeDefined();
@@ -3566,7 +3614,7 @@ describe("Slack management", () => {
           .getAllByRole("link")
           .map((link) => link.textContent),
       ).toEqual([
-        "Slack",
+        "상태",
         ...(installed ? ["대화", "채널", "공개 채널 검색", "판단 기록"] : []),
         "Slack 앱 생성",
         "Slack 앱",
@@ -3589,7 +3637,7 @@ describe("Slack management", () => {
   }
   test("the overview tab reads where the agent is reached, none of this tab's settings", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}`, routes());
-    await screen.findByRole("tab", { name: "Slack" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((call) => call.path.includes("/slack"))).toBe(true),
     );
@@ -3803,7 +3851,7 @@ describe("Slack management", () => {
           failure: "timeout",
         },
       ],
-      text: "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
+      text: "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 화면에서 설치를 처음부터 다시 시작하세요.",
       absent: ["코드:"],
     },
     {

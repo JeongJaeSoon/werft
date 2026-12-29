@@ -824,7 +824,12 @@ describe("멈춤, 다시 켜기, 삭제", () => {
     await user.click(await screen.findByRole("button", { name: "멈춤" }));
     const refusal = "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 멤버.";
     expect(await screen.findByText(refusal)).toBeDefined();
-    await user.click(screen.getByRole("link", { name: "루틴" }));
+    await user.click(
+      within(screen.getByRole("navigation", { name: "위치" })).getByRole(
+        "link",
+        { name: "루틴" },
+      ),
+    );
     await user.click(await screen.findByRole("link", { name: "둘째 열기" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "둘째" }),

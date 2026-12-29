@@ -67,7 +67,13 @@ function start(
   return reports;
 }
 
-const dest = { token: TOKEN, host: "api.example.com", port: 443 } as const;
+const dest = {
+  token: TOKEN,
+  route: "forward",
+  routeRef: null,
+  host: "api.example.com",
+  port: 443,
+} as const;
 
 describe("startAccessReports", () => {
   test("sums connections and bytes per token and address, under the token's digest", async () => {
@@ -106,15 +112,28 @@ describe("startAccessReports", () => {
     expect(server.bodies[0]).not.toContain(TOKEN);
   });
 
-  test("another token, port or network is tallied apart", async () => {
+  test("another token, port, network or route is tallied apart", async () => {
     const server = authorizer();
     const reports = start(server, recordingLogger().logger);
     reports.open({ ...dest, network: "public" });
     reports.open({ ...dest, network: "private" });
     reports.open({ ...dest, port: 8443, network: "public" });
     reports.open({ ...dest, token: "another", network: "public" });
+    for (const routeRef of ["docs", "site"]) {
+      reports.open({
+        ...dest,
+        route: "repository",
+        routeRef,
+        network: "public",
+      });
+    }
     await until(() => server.bodies.length === 1);
-    expect((server.batches()[0] as Batch).tallies).toHaveLength(4);
+    const { tallies } = server.batches()[0] as Batch;
+    expect(tallies).toHaveLength(6);
+    expect(tallies.slice(4).map((one) => [one.route, one.route_ref])).toEqual([
+      ["repository", "docs"],
+      ["repository", "site"],
+    ]);
   });
 
   test("sends nothing while nothing is counted, and an open exchange's later bytes in the next batch", async () => {

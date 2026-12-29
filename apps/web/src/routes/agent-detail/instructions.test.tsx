@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
 
-const SETTINGS = `/agents/${AGENT_ID}?tab=settings`;
+const SETTINGS = `/agents/${AGENT_ID}?tab=instructions`;
 const PATCH = `PATCH /v1/agents/${AGENT_ID}`;
 const MAX = 256 * 1024;
 const BODY_MAX = 64 * 1024;
@@ -60,14 +60,13 @@ describe("에이전트 지침 구역", () => {
     const server = agentServer({ card: { ...CARD, agents_md: "가😀" } });
     renderAt(SETTINGS, routes(server, []));
     expect((await section()).querySelector("pre")?.textContent).toBe("가😀");
-    const { found, user } = await openEditor();
+    const { found } = await openEditor();
     expect(within(found).getByText("7 / 262,144바이트")).toBeDefined();
-    await user.click(
-      within(found).getByRole("button", {
-        name: "변경 이력에서 지난 지침 보기",
-      }),
-    );
-    expect(document.activeElement?.id).toBe("set-release");
+    expect(
+      within(found)
+        .getByRole("link", { name: "변경 이력에서 지난 지침 보기" })
+        .getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}?tab=history`);
   });
 
   test("상한과 같은 바이트는 저장하고, 1바이트 넘으면 저장 단추를 막고 까닭을 보인다", async () => {

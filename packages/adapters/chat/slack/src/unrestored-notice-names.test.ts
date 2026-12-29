@@ -19,7 +19,7 @@ function sent(paths: string[]): string {
 test("with no name to show, Slack gets one sentence and no empty list", () => {
   const text = checkpointUnrestoredNoticeText("en", { paths: [], count: 1 });
   expect(text).toBe(
-    "The workspace was brought back from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: 1 file with a name that cannot be shown. The agent was told the same.",
+    "The workspace was brought back from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: 1 file with a name that cannot be shown. The agent was told the same.",
   );
   expect(text).not.toContain(": and");
 });

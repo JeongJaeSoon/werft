@@ -3,6 +3,7 @@
 
 export {
   agentApiConnectionFields,
+  agentApiConnectionFieldsOfEach,
   apiConnectionAddresses,
 } from "./api-connections/agent-fields.ts";
 export {

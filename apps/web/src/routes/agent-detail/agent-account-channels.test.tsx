@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor } = await appHarness();
 const PATH = `/v1/agents/${AGENT_ID}`;
-const PAGE = `/agents/${AGENT_ID}?tab=connect`;
+const PAGE = `/agents/${AGENT_ID}?tab=mcp`;
 const LABEL = "모든 공개 채널에서 에이전트 계정 사용";
 
 function routes(
@@ -85,6 +85,6 @@ test("someone who does not manage the agent reads the setting without a switch",
 
 test("a server without the setting shows nothing of it", async () => {
   renderAt(PAGE, routes(undefined).api);
-  await screen.findByRole("heading", { name: "MCP 서버" });
+  await screen.findByRole("heading", { level: 2, name: "MCP 서버" });
   expect(screen.queryByText(LABEL)).toBeNull();
 });

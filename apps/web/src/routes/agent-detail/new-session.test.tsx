@@ -391,7 +391,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 설정 탭에서 지정을 확인하세요.",
+      "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 스킬에서 지정을 확인하세요.",
     );
   });
 
@@ -782,7 +782,7 @@ describe("이 에이전트로 새 세션", () => {
     const keys = Object.keys(agentsKo).filter((key) =>
       key.startsWith("agent.newSession."),
     ) as (keyof typeof agentsKo)[];
-    expect(keys).toHaveLength(20);
+    expect(keys).toHaveLength(19);
     for (const key of keys) {
       expect(agentsEn[key]?.trim()).toBeTruthy();
       expect(agentsJa[key]?.trim()).toBeTruthy();
@@ -819,14 +819,14 @@ describe("새 세션의 누가 보나", () => {
   const keptHint = (
     key:
       | "agent.newSession.share.privateHint"
-      | "agent.newSession.share.workspaceHint",
+      | "agent.newSession.share.teamHint",
   ) => `${agentsKo[key]} ${agentsKo["agent.newSession.share.kept"]}`;
   const posted = (api: { calls: readonly Recorded[] }) =>
     api.calls.filter(
       (call) => call.method === "POST" && call.path === "/v1/sessions",
     );
 
-  test("처음 쓰는 사람(기억 없음)은 팀이 보기를 고른 채 열리고 워크스페이스 안내를 보이며 workspace로 보낸다", async () => {
+  test("처음 쓰는 사람(기억 없음)은 팀이 보기를 고른 채 열리고 담당 팀 안내를 보이며 workspace로 보낸다", async () => {
     const server = await published();
     const { api, history } = renderAt(DETAIL, {
       ...meAs(me()),
@@ -835,9 +835,7 @@ describe("새 세션의 누가 보나", () => {
     });
     const { user, dialog } = await openDialog();
     expect(checked(dialog)).toEqual(["workspace"]);
-    expect(hintOf(dialog)).toBe(
-      keptHint("agent.newSession.share.workspaceHint"),
-    );
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.teamHint"));
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await waitFor(() =>
@@ -1240,20 +1238,16 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         expect(spoken(found.closest("p, div") as Element)).toEndWith(
           `${reasonFor(id)} ${TO_HISTORY}`,
         );
-        expect(found.getAttribute("href")).toBe(
-          `${DETAIL}?tab=settings#set-release`,
-        );
+        expect(found.getAttribute("href")).toBe(`${DETAIL}?tab=history`);
       }
       const link = links[1] as HTMLElement;
       await (await setupUser()).click(link);
       await waitFor(() =>
-        expect(history.location.search).toContain("tab=settings"),
+        expect(history.location.search).toContain("tab=history"),
       );
-      // Landing says where it is: the change history, by name.
-      expect(document.activeElement).toBe(
-        screen.getByRole("group", { name: "변경 이력" }),
-      );
-      expect(document.activeElement?.id).toBe("set-release");
+      // The link went with its page: the keyboard is at the opened one's name.
+      expect(document.activeElement?.matches("h1 [data-page-name]")).toBe(true);
+      expect(document.activeElement?.textContent).toBe("변경 이력");
     });
   }
 

@@ -172,6 +172,7 @@ export {
 export {
   agentSpans,
   openedToLiveTeam,
+  openedToPresentTeam,
   openedToTeam,
   openToWorkspace,
   partOf,

@@ -8,12 +8,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import {
-  memberships,
-  memberTeamMembers,
-  memberTeams,
-  workspaces,
-} from "../schema.ts";
+import { memberships, memberTeamMembers, workspaces } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
@@ -174,18 +169,6 @@ describe("who manages a team", () => {
     await disable(w.two);
     expect(await remove(w.owner, w.team, w.three)).toBe("removed");
   });
-
-  test("the holding team keeps none: its last one steps down, and who comes to it is no manager", async () => {
-    const w = await world();
-    await joinTeam(db, w.owner, w.team, w.one, "manager");
-    await db
-      .update(memberTeams)
-      .set({ holdsUnassigned: true })
-      .where(eq(memberTeams.id, w.team));
-    expect(await setRole(w.owner, w.team, w.one, "member")).toBe("changed");
-    expect(await add(w.owner, w.team, w.two)).toBe("added");
-    expect((await roles(w.team))[idOf(w.two)]).toBe("member");
-  });
 });
 
 describe("what a team's manager changes", () => {
@@ -328,47 +311,4 @@ test("of an agent's teams, those who manage them are named and not the rest", as
   expect(
     listed?.teams.find(({ teamId }) => teamId === added)?.managerNames,
   ).toEqual(["member"]);
-});
-
-test("the holding team is not given to an agent nobody manages", async () => {
-  const w = await world();
-  const agentId = await managedBy(w.ws, w.team);
-  const held = await newTeam(db, w.owner);
-  await joinTeam(db, w.owner, held, w.one, "manager");
-  await db
-    .update(memberTeams)
-    .set({ holdsUnassigned: true })
-    .where(eq(memberTeams.id, held));
-  expect(
-    await createPostgresAgentAdminStore(db).assignOwnerless({
-      actor: acting(w.owner),
-      receiptId: randomUUID(),
-      agentId,
-      subject: { kind: "team", id: held },
-    }),
-  ).toEqual({ outcome: "team_holding" });
-});
-
-test("the holding team is not added to an agent; one it already has stays and is taken off", async () => {
-  const w = await world();
-  await joinTeam(db, w.owner, w.team, w.one, "manager");
-  const held = await newTeam(db, w.owner);
-  await db
-    .update(memberTeams)
-    .set({ holdsUnassigned: true })
-    .where(eq(memberTeams.id, held));
-  const agentId = await managedBy(w.ws, w.team);
-  const agents = createPostgresAgentAdminStore(db);
-  const change = {
-    actor: acting(w.owner),
-    receiptId: randomUUID(),
-    agentId,
-    subject: { kind: "team" as const, id: held },
-  };
-  expect(await agents.add(change)).toEqual({ outcome: "team_holding" });
-  await client.query(
-    "INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id) VALUES ($1, $2, $3)",
-    [w.ws, agentId, held],
-  );
-  expect(await agents.remove(change)).toMatchObject({ outcome: "removed" });
 });

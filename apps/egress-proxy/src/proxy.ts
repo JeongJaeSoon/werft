@@ -945,6 +945,8 @@ export async function startEgressProxy(
       state.access =
         options.access?.open({
           token: whose,
+          route: "forward",
+          routeRef: null,
           host: request.host,
           port: request.port,
           network: decision.scope,

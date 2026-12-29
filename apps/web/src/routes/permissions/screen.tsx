@@ -357,93 +357,96 @@ function Editor({
           ) : null}
         </Alert>
       ) : null}
-      <fieldset
-        disabled={pending || stale}
-        className="flex min-w-0 flex-col gap-6"
-      >
-        {preview ? (
-          <Review data={data} preview={preview} titleRef={reviewTitle} />
-        ) : (
-          <Tabs value={tab} onValueChange={setTab} className="max-md:gap-5">
-            <TabsList ref={tabList} variant="line" className={TAB_ROW}>
-              {tabs.map(([id, label]) => (
-                <TabsTrigger key={id} value={id}>
-                  {t(label)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <TabsContent value="matrix">
-              <PermissionMatrix matrix={data.matrix} />
-            </TabsContent>
-            <TabsContent value="edit">
-              <Roles
-                {...props}
-                picked={definition}
-                onPick={setDefinition}
-                attempt={attempt}
-              />
-            </TabsContent>
-            <TabsContent value="assign">
-              <Assignments {...props} picked={opened} onPick={setAssigned} />
-            </TabsContent>
-            <TabsContent value="effective">
-              <MemberAccess data={data} />
-            </TabsContent>
-          </Tabs>
-        )}
-        {draft ? (
-          // Last and sticky, so it stays at the screen's foot while there is
-          // something to save.
-          <section
-            aria-label={t(
-              preview ? "permissions.review" : "permissions.pending",
-            )}
-            className="sticky bottom-(--werft-shell-foot) z-10 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-3"
-          >
-            {preview ? (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setPreview(null);
-                    save.reset();
-                  }}
-                >
-                  {t("permissions.keep")}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={!preview.changes.length}
-                  once={true}
-                  busy={save.isPending && t("permissions.saving")}
-                  onClick={() => save.mutate(preview)}
-                >
-                  {t("permissions.save")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <output className="mr-auto">{t("permissions.pending")}</output>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setResetting(true)}
-                >
-                  {t("permissions.reset")}
-                </Button>
-                <Button
-                  type="button"
-                  once={true}
-                  busy={review.isPending && t("permissions.reviewing")}
-                  onClick={startReview}
-                >
-                  {t("permissions.review")}
-                </Button>
-              </>
-            )}
-          </section>
-        ) : null}
+      {/* The column is a box inside: Chromium up to 158 gives a container query
+          in a flex fieldset no height once the fieldset gains a child. */}
+      <fieldset disabled={pending || stale} className="min-w-0">
+        <div className="flex min-w-0 flex-col gap-6">
+          {preview ? (
+            <Review data={data} preview={preview} titleRef={reviewTitle} />
+          ) : (
+            <Tabs value={tab} onValueChange={setTab} className="max-md:gap-5">
+              <TabsList ref={tabList} variant="line" className={TAB_ROW}>
+                {tabs.map(([id, label]) => (
+                  <TabsTrigger key={id} value={id}>
+                    {t(label)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <TabsContent value="matrix">
+                <PermissionMatrix matrix={data.matrix} />
+              </TabsContent>
+              <TabsContent value="edit">
+                <Roles
+                  {...props}
+                  picked={definition}
+                  onPick={setDefinition}
+                  attempt={attempt}
+                />
+              </TabsContent>
+              <TabsContent value="assign">
+                <Assignments {...props} picked={opened} onPick={setAssigned} />
+              </TabsContent>
+              <TabsContent value="effective">
+                <MemberAccess data={data} />
+              </TabsContent>
+            </Tabs>
+          )}
+          {draft ? (
+            // Last and sticky, so it stays at the screen's foot while there is
+            // something to save.
+            <section
+              aria-label={t(
+                preview ? "permissions.review" : "permissions.pending",
+              )}
+              className="sticky bottom-(--werft-shell-foot) z-10 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-3"
+            >
+              {preview ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPreview(null);
+                      save.reset();
+                    }}
+                  >
+                    {t("permissions.keep")}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={!preview.changes.length}
+                    once={true}
+                    busy={save.isPending && t("permissions.saving")}
+                    onClick={() => save.mutate(preview)}
+                  >
+                    {t("permissions.save")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <output className="mr-auto">
+                    {t("permissions.pending")}
+                  </output>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setResetting(true)}
+                  >
+                    {t("permissions.reset")}
+                  </Button>
+                  <Button
+                    type="button"
+                    once={true}
+                    busy={review.isPending && t("permissions.reviewing")}
+                    onClick={startReview}
+                  >
+                    {t("permissions.review")}
+                  </Button>
+                </>
+              )}
+            </section>
+          ) : null}
+        </div>
       </fieldset>
     </Page>
   );

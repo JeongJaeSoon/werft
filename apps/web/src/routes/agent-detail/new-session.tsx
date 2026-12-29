@@ -194,7 +194,9 @@ export function NewSessionAction({
   return (
     <div
       data-slot="new-session"
-      className="flex min-w-0 flex-col items-start gap-1.5 lg:max-w-80 lg:items-end lg:text-end"
+      // Pressed often, so what stands beside it is set apart. The room is on
+      // this side: a button that wraps under it then starts where it does.
+      className="flex min-w-0 flex-col items-start gap-1.5 not-last:mr-1 md:not-last:mr-2 lg:max-w-80 lg:items-end lg:text-end"
     >
       <NewSessionButton start={start} audience={audience} />
       {start.line === undefined ? null : (

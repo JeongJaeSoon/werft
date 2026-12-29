@@ -42,21 +42,22 @@ Use one when agents should see chosen folders only, with nobody signing in.
 
 A service account has no storage of its own, so in My Drive folders it can only read and edit. To let it create files, add it to a shared drive. If the email cannot be added, check your company's external sharing settings. Werft does not use domain-wide delegation, so the service account never acts for another person.
 
-- When the person who connected the service account leaves the workspace, the connection ends. Another manager connects it again.
-- That person may still have the key file. Create a new key in Google Cloud and delete the old one.
+- The connection stays when the person who connected the service account leaves the workspace.
+- That person may still have the key file. Create a new key in Google Cloud, upload it and delete the old one.
 
 ## Connect and disconnect accounts
 
 | Account | Who connects it | Where |
 | --- | --- | --- |
 | Workspace | Workspace owner | **Settings › Connections & tools › MCP servers › Google Drive** |
-| Agent | Agent manager, workspace owner | The agent's **Connections** tab |
+| Agent | Agent manager, workspace owner | The agent's **MCP servers** page |
 | Personal | That person | **Connect account** under **My account › Linked accounts** |
 
 - Every agent shares the workspace account. Let it see only folders that any member may see.
 - An account shows as connected only after a tool has been called with it and succeeded.
 - Only those who can connect an account see its email.
 - An account whose sign-in ended or whose key was blocked shows **Connect again**. Werft does not switch to another account, and the agent says who has to connect it again.
+- A workspace or agent account stays when the person who connected it leaves. To stop using that person's Google account, disconnect it or connect another account. An owner does this for the workspace account, and an owner or a manager of the agent for an agent account. The person's own personal connection is deleted.
 - The window that disconnects a workspace or agent account shows how many agents, channels and routines it affects.
 - Disconnecting deletes the stored sign-in or key. For a Google sign-in, Werft also asks Google to revoke it. If the same Google account is connected elsewhere with the same client, that connection may end too.
 

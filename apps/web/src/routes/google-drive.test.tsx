@@ -404,7 +404,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
 
 describe("에이전트의 Google Drive 계정", () => {
   const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
-  const TAB = `/agents/${AGENT_ID}?tab=connect`;
+  const TAB = `/agents/${AGENT_ID}?tab=mcp`;
   type Own = NonNullable<AgentWorkspaceMcpServer["agent_connection"]>;
   const line = (
     own: Partial<Own> = {},
@@ -435,7 +435,7 @@ describe("에이전트의 Google Drive 계정", () => {
   });
   const opened = async () => {
     const section = (
-      await screen.findByRole("heading", { name: "MCP 서버" })
+      await screen.findByRole("heading", { level: 2, name: "MCP 서버" })
     ).closest("section") as HTMLElement;
     // A stopped account's row comes open.
     const row = await within(section).findByRole("button", {

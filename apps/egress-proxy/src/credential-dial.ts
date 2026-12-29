@@ -1,9 +1,10 @@
 import { isIP } from "node:net";
-import type { upstreamExchange } from "@werft-ai/system/upstream-http";
+import { upstreamExchange } from "@werft-ai/system/upstream-http";
 import { untilEnded } from "./credential-bodies.ts";
 import {
   addressKeys,
   type addressMemory,
+  type EgressGrant,
   installationHosts,
   installationRefusal,
   portOf,
@@ -42,14 +43,39 @@ export type Dialable = {
   installation?: () => PrivateVerdict | null;
 };
 
-/** Sends one exchange to the address `at` names. */
+/** Sends one exchange of `grant` to the address `at` names, and counts it. */
 export type Send = (
+  grant: EgressGrant,
   upstream: URL,
   at: Dialable,
   exchange: Parameters<typeof upstreamExchange>[1],
   connectTimeoutMs?: number,
+  // Asked once the connection stands, before the request is written.
   beforeRequest?: () => Promise<void>,
 ) => Promise<Response>;
+
+export const createSend =
+  (ca: string | undefined): Send =>
+  (grant, upstream, at, exchange, connectTimeoutMs, beforeRequest) => {
+    const traffic = grant.count?.({
+      host: at.host,
+      port: at.port,
+      network: at.refusal === undefined ? "public" : "private",
+    });
+    return upstreamExchange(
+      {
+        address: at.address,
+        port: at.port,
+        ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
+        ...(beforeRequest === undefined ? {} : { beforeRequest }),
+        tls:
+          upstream.protocol === "https:"
+            ? { serverName: at.host, ...(ca === undefined ? {} : { ca }) }
+            : null,
+      },
+      traffic === undefined ? exchange : { ...exchange, traffic },
+    );
+  };
 
 /**
  * A registered private upstream that the lists as they are once the

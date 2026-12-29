@@ -1,4 +1,9 @@
-import type { ReceiptActor, SlackUserKind, UserId } from "@werft-ai/contracts";
+import type {
+  AgentAccountOff,
+  ReceiptActor,
+  SlackUserKind,
+  UserId,
+} from "@werft-ai/contracts";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
@@ -50,6 +55,9 @@ export type WorkspaceMcpAudienceChannel = {
   agentAccount: "on" | "off" | "paused";
 };
 
+/** What would have the agent's own account used, where that is known. */
+type AgentAccountTodo = { todo?: AgentAccountOff["todo"] };
+
 /**
  * Who sees what a session's calls bring back, as far as it decides whose
  * connection they use: the channels it answers in now, else, for a direct
@@ -57,9 +65,9 @@ export type WorkspaceMcpAudienceChannel = {
  * act on (`McpAccountPlace`).
  */
 export type WorkspaceMcpAudience =
-  | { kind: "personal"; insideAgent: boolean }
+  | ({ kind: "personal"; insideAgent: boolean } & AgentAccountTodo)
   | { kind: "team_web" }
-  | { kind: "wide_web" }
+  | ({ kind: "wide_web" } & AgentAccountTodo)
   | {
       kind: "channels";
       /** The running turn is a routine's. */
@@ -183,6 +191,8 @@ export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   /** Absent for any method but tools/call. */
   tool?: string;
   reason: WorkspaceMcpRefusalReason;
+  /** Only the agent's own account would do, and this would have it used. */
+  agent_account_todo?: AgentAccountOff["todo"];
   /** The reason is who asked, not the place the session is in. */
   for_requester?: true;
 }>;

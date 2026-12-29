@@ -84,7 +84,7 @@ async function disagreements(assigned: PermissionPolicy["assignments"]) {
   for (const group of [
     ["primary"],
     ["admin"],
-    ["agent_admin", "team_member", "team", "outside"],
+    ["agent_admin", "team_member", "outside"],
   ] as const satisfies readonly (readonly Person[])[]) {
     const results = await Promise.all(
       group.map((person) => resultsOf(person, policy)),
