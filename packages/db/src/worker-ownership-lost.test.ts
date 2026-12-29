@@ -8,7 +8,7 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "./db-clock.ts";
 import {
@@ -698,6 +698,11 @@ describe("a worker that went away with no word, where no person asked for the st
   test("an interrupt of an earlier turn, settled as that turn completed, is no stop of the next: the turn fails as gone", async () => {
     const worker = await runningTurn();
     await append(worker.sessionId, "second input");
+    // A person's, which a stop leaves in the line.
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 2)));
     const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
       principal: owner,
       sessionId: worker.sessionId,

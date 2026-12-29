@@ -101,6 +101,7 @@ describe("restart route", () => {
         sessionId: SESSION,
         idempotencyKey: "key-1",
         body: { target_turn_id: "3" },
+        ofRestart: true,
       },
     ]);
   });

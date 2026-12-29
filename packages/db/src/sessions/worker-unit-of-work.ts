@@ -2131,7 +2131,7 @@ export function createPostgresWorkerUnitOfWork(
         const { delivered, memory, preface } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
-          await recordCutOff(tx, turn.id, delivered.record);
+          await recordCutOff(tx, turn.id, delivered);
           await tx
             .update(queueMessages)
             .set({

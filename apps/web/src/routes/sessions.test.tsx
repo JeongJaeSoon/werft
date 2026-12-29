@@ -5839,6 +5839,22 @@ describe("session runtime", () => {
     );
   });
 
+  test("whoever may not control the session is told that the stop is of the running work alone", async () => {
+    const user = await setupUser();
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, controllable: false }),
+      [`POST /v1/sessions/${SESSION_ID}/interrupt`]: receiptAccepted,
+    });
+    await user.click(await screen.findByRole("button", STOP));
+    expect(
+      await screen.findByText(
+        "요청을 보냈습니다. 하던 작업만 멈춥니다. 다른 사람의 글이나 다른 일이 오면 다시 움직일 수 있습니다. 이어서 하려면 메시지를 보내세요.",
+      ),
+    ).toBeTruthy();
+  });
+
   test("the composer's button stops the work while the field is empty, and sends once something is typed", async () => {
     const user = await setupUser();
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
