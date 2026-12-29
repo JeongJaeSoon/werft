@@ -71,6 +71,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/invite-dialog.tsx": 1,
   "apps/web/src/routes/model-calls.tsx": 1,
   "apps/web/src/routes/ownerless-agents.tsx": 1,
+  "apps/web/src/routes/package-security-windows.tsx": 1,
   "apps/web/src/routes/session-share-change.tsx": 1,
   "apps/web/src/routes/settings-entries.tsx": 1,
   "apps/web/src/routes/team-create-dialog.tsx": 1,

@@ -35,6 +35,7 @@ const ADMIN_ROWS = [
   ["성과성과와 그 비용", "/achievements"],
   ["멤버·팀사람, 팀, 초대", "/members"],
   ["감사 기록누가 무엇을 바꿨는지", "/audit-log"],
+  ["패키지 보안보안 업데이트, 차단, 설치 기록", "/package-security"],
   ["워크스페이스 설정조직, 연결·도구, 시스템", "/more/settings"],
 ];
 

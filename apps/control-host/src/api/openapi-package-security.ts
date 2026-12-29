@@ -94,7 +94,7 @@ const UPDATE = {
 
 const WHOSE =
   "`sessions` lists the latest hundred of those the caller may read, `session_count` counts them all, and `hidden_session_count` is how many more there are that the caller may not read: nothing else is told of those. A deleted or hidden session is in none of them.";
-const COMMON = { tag: "Owner", auth: "session", screenPending: true } as const;
+const COMMON = { tag: "Owner", auth: "session" } as const;
 const READ_ERRORS = [400, 401, 403, 503];
 
 export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
@@ -149,6 +149,11 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     description:
       "Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/workspace/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
     body: "StartRepositoryUpdateRequest",
+    requestExample: {
+      repository_id: "1101245001",
+      agent_id: SESSIONS.sessions[0].agent_id,
+      locale: "en",
+    },
     success: {
       status: 200,
       schema: "StartRepositoryUpdateResponse",
@@ -287,6 +292,12 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     description:
       "Owners, signed in. From now on the workspace's sessions can take a version `GET /v1/workspace/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`, or for 7 days without one. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.",
     body: "AllowPackageRequest",
+    requestExample: {
+      registry: "npm",
+      name: "example-lib",
+      version: "2.3.1",
+      reason: "known_malware",
+    },
     success: {
       status: 200,
       schema: "PackageAllowance",
