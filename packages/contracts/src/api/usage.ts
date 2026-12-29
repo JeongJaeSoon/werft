@@ -873,6 +873,8 @@ export const usageSeriesResponseSchema = z
           // The calls `cost_usd` holds no part of: with a cost of 0 it is
           // unknown, not free. Those under none of `top` are the rest's.
           unknown_price: unknownPriceFiguresSchema.optional(),
+          // The same of the calls behind `conversation_cost_usd`.
+          conversation_unknown_price: unknownPriceFiguresSchema.optional(),
           // Only with `by`: the period's top keys' share of `cost_usd` plus
           // `conversation_cost_usd`, and the rest: the sum of every other
           // key's, so the top and the rest add up to the two. By model a
@@ -885,6 +887,8 @@ export const usageSeriesResponseSchema = z
                   key: z.string().nullable(),
                   cost_usd: costUsdSchema,
                   unknown_price: unknownPriceFiguresSchema.optional(),
+                  conversation_unknown_price:
+                    unknownPriceFiguresSchema.optional(),
                 })
                 .strict(),
             )

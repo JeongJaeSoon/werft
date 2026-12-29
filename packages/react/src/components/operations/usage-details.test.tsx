@@ -113,6 +113,25 @@ describe("비용의 자세히", () => {
     ).toEqual(["triage-bot$4.00100%", "deploy-bot금액 미상단가 미상 3건—"]);
   });
 
+  test("단가를 모르는 호출이 대화에만 있으면 합계와 대화 몫만 금액 미상이고 세션당은 아는 금액이다", () => {
+    const { container } = details([
+      {
+        ...day("2026-10-20", [["0", 0]]),
+        conversation_unknown_price: { call_count: 3, token_count: 30 },
+      },
+    ]);
+    const figures = [...container.querySelectorAll("dl > div")].map(
+      (figure) => figure.textContent,
+    );
+    expect(figures).toEqual([
+      "기간 합계금액 미상",
+      "하루 평균금액 미상",
+      "세션당$0.00대화 제외",
+    ]);
+    expect(container.textContent).toContain("세션 $0.00 · 대화 금액 미상");
+    expect(container.textContent).toContain("단가 미상 3건");
+  });
+
   test("기간의 호출이 모두 단가 미상이면 합계, 평균, 세션당이 금액 미상이고 가장 많은 날은 없다", () => {
     const { container } = details([
       day("2026-10-19", [

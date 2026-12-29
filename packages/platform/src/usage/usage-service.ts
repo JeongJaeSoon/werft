@@ -803,13 +803,19 @@ export function createUsageService(deps: {
           conversation_cost_complete:
             bucket.conversationIncompleteCallCount === 0,
           unknown_price: unknownPriceFigures(bucket.unknownPrice),
+          conversation_unknown_price: unknownPriceFigures(
+            bucket.conversationUnknownPrice,
+          ),
           ...(bucket.top === undefined || bucket.restCostUsd === undefined
             ? {}
             : {
-                top: bucket.top.map(({ key, costUsd, unknownPrice }) => ({
-                  key: key === HIDDEN_AGENT_ID ? null : key,
-                  cost_usd: costUsd,
-                  unknown_price: unknownPriceFigures(unknownPrice),
+                top: bucket.top.map((top) => ({
+                  key: top.key === HIDDEN_AGENT_ID ? null : top.key,
+                  cost_usd: top.costUsd,
+                  unknown_price: unknownPriceFigures(top.unknownPrice),
+                  conversation_unknown_price: unknownPriceFigures(
+                    top.conversationUnknownPrice,
+                  ),
                 })),
                 rest_cost_usd: bucket.restCostUsd,
               }),

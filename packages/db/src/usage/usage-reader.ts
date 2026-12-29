@@ -105,6 +105,7 @@ import {
   unknownPriceByKey,
   unknownPriceOf,
   unknownPriceOfBucket,
+  unknownPriceTalkByBucket,
 } from "./usage-breakdown.ts";
 import {
   agentKey,
@@ -1265,31 +1266,35 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         { since, until },
         split?.by === "team",
       );
+      const splitKey =
+        split === undefined || split.by === "model"
+          ? undefined
+          : breakdownKeys(filter, split.by);
+      const talked = talkInPeriod(filter, since, until);
       const topQuery =
         split &&
         seriesTop({
           split,
-          key:
-            split.by === "model" ? undefined : breakdownKeys(filter, split.by),
+          key: splitKey,
           bucketOf: span.key,
           slots: span.slots,
           parts: splitParts,
-          talk: {
-            from: talkFrom,
-            cost: talkCost,
-            where: talkInPeriod(filter, since, until),
-          },
+          talk: { from: talkFrom, cost: talkCost, where: talked },
         });
       // One snapshot, so a split's top and rest add up to the buckets.
       const {
         rows,
         split: parts,
         unknown,
+        unknownTalk,
       } = await readSnapshot(db, async (run) => ({
         rows: await run<Row>(query),
         split: topQuery && (await run<SeriesTopRow>(topQuery)),
         unknown: await run<UnknownPriceBucketRow>(
           unknownPriceByBucket(filter, splitParts, split?.by, span),
+        ),
+        unknownTalk: await run<UnknownPriceBucketRow>(
+          unknownPriceTalkByBucket(talked, split?.by, splitKey, span),
         ),
       }));
       const [first] = rows;
@@ -1310,8 +1315,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
               })),
             }),
         buckets: rows.map((row, index) => ({
-          ...seriesPart(parts, index, unknown),
+          ...seriesPart(parts, index, unknown, unknownTalk),
           unknownPrice: unknownPriceOfBucket(unknown, index),
+          conversationUnknownPrice: unknownPriceOfBucket(unknownTalk, index),
           date: row.date,
           since: new Date(row.since),
           until: new Date(row.bucket_until),

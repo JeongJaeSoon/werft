@@ -9813,7 +9813,7 @@ export interface paths {
          *
          *     `by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. By `model` the spend is read from the per-model record of the calls instead, so where that record differs from the sessions' cost the two do not add up to the bucket. `user` is the person who started a session or asked for a call, `team` the team that managed the agent when it was spent. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.
          *
-         *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. Each bucket, and each key in its `top`, carries its own: a cost of 0 beside such calls is unknown, not free, and the bucket's calls under none of its `top` are the rest's. A bucket has none on a server older than the field. It changes nothing.
+         *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. Each bucket, and each key in its `top`, carries its own: a cost of 0 beside such calls is unknown, not free, and the bucket's calls under none of its `top` are the rest's. `conversation_unknown_price`, on a bucket and on each key in its `top`, is the same of the conversation calls `conversation_cost_usd` counts; the period's `unknown_price` does not hold them. A bucket has neither on a server older than the field. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -20536,10 +20536,18 @@ export interface components {
                     call_count: number;
                     token_count: number;
                 };
+                conversation_unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
                 top?: {
                     key: string | null;
                     cost_usd: string;
                     unknown_price?: {
+                        call_count: number;
+                        token_count: number;
+                    };
+                    conversation_unknown_price?: {
                         call_count: number;
                         token_count: number;
                     };

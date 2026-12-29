@@ -3,6 +3,7 @@ import type { UsageSummaryFilter, UsageTotalsFilter } from "@werft-ai/platform";
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import {
   agentReleases,
+  conversationCalls,
   providerUsage,
   sessionModelUsage,
   sessionPreMeteringCost,
@@ -10,6 +11,7 @@ import {
 } from "../schema.ts";
 import { sessionPart } from "../sessions/index.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
+import { talkFrom, talkUnpriced } from "./talk-cost.ts";
 import { agentKey } from "./usage-filter.ts";
 import type { UsageParts } from "./usage-parts.ts";
 
@@ -135,21 +137,50 @@ export function unknownPriceByBucket(
   span: { key: (createdAt: AnyColumn) => SQL; slots: SQL },
 ) {
   const key = by === undefined ? sql`NULL` : unknownPriceKey(filter, by);
-  return sql`
-    WITH calls AS (
+  return countedPerBucket(
+    sql`
       SELECT ${span.key(sessions.createdAt)} AS day, ${key}::text AS key,
              ${callTokens} AS tokens
-      ${unknownPriceCalls(parts)}
-    ),
+      ${unknownPriceCalls(parts)}`,
+    span.slots,
+  );
+}
+
+/**
+ * The conversation calls of unknown price, likewise. `counted` is what the
+ * series picks its conversation cost by, so no call counts here whose cost
+ * is not in that figure; `named` is where a split other than by model reads
+ * a call's key.
+ */
+export function unknownPriceTalkByBucket(
+  counted: SQL,
+  by: UsageBreakdownBy | undefined,
+  named: { talk: SQL; talkFrom: SQL } | undefined,
+  span: { key: (createdAt: AnyColumn) => SQL; slots: SQL },
+) {
+  const key =
+    named?.talk ??
+    (by === "model" ? sql`${conversationCalls.model}` : sql`NULL`);
+  return countedPerBucket(
+    sql`
+      SELECT ${span.key(conversationCalls.createdAt)} AS day, ${key}::text AS key,
+             coalesce(${conversationCalls.tokens}, 0) AS tokens
+      FROM ${named?.talkFrom ?? talkFrom}
+      WHERE ${counted} AND ${talkUnpriced}`,
+    span.slots,
+  );
+}
+
+const countedPerBucket = (calls: SQL, slots: SQL) => sql`
+    WITH calls AS (${calls}),
     days AS (
       SELECT start, row_number() OVER (ORDER BY start) - 1 AS at
-      FROM (${span.slots}) slots
+      FROM (${slots}) slots
     )
     SELECT days.at::int AS at, calls.key, count(*)::int AS call_count,
            sum(calls.tokens) AS tokens
     FROM calls JOIN days ON days.start = calls.day
     GROUP BY days.at, calls.key`;
-}
 
 /** The unknown-price figures of one bucket, or of one key in it. */
 export function unknownPriceOfBucket(

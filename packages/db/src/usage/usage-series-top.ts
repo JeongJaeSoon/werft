@@ -43,6 +43,7 @@ export function seriesPart(
   rows: SeriesTopRow[] | undefined,
   index: number,
   unknown: UnknownPriceBucketRow[],
+  unknownTalk: UnknownPriceBucketRow[],
 ) {
   const row = rows?.[index];
   if (rows === undefined || row === undefined) return {};
@@ -54,6 +55,11 @@ export function seriesPart(
       key: key.key,
       costUsd: row.top[at] ?? "0",
       unknownPrice: unknownPriceOfBucket(unknown, index, key.key),
+      conversationUnknownPrice: unknownPriceOfBucket(
+        unknownTalk,
+        index,
+        key.key,
+      ),
     })),
     restCostUsd: row.rest,
   };

@@ -358,14 +358,19 @@ export function UsageDetails({
   const unit = series.bucket ?? "day";
   const costs = usageCosts(series);
   const total = rows.reduce((sum, row) => sum + row.total, 0);
-  // The whole period's, which an API from before the buckets' own also tells.
-  const unknown = kind === "cost" ? (series.unknown_price?.call_count ?? 0) : 0;
+  const ofSessions = kind === "cost" ? costs.unknown.sessions.call_count : 0;
+  const ofTalk = costs.unknown.conversations.call_count;
+  const talked = costs.conversations > 0 || ofTalk > 0;
+  const unknown = kind === "cost" ? costs.unknown.total.call_count : 0;
   // Sessions that cost nothing are still in the names' table.
   if (total === 0 && unknown === 0 && !(kind === "cost" && nameTable))
     return <p className="m-0 text-muted-foreground">{words.none}</p>;
   // Nothing priced: a $0.00 would read as free.
-  const known = (value: number, text: (value: number) => string) =>
-    value === 0 && unknown > 0 ? unpriced.noAmount : text(value);
+  const known = (
+    value: number,
+    text: (value: number) => string,
+    calls = unknown,
+  ) => (value === 0 && calls > 0 ? unpriced.noAmount : text(value));
   const busiest = rows.reduce((a, b) => (b.total > a.total ? b : a));
   const size = pieceSize(unit, rows.length);
   const pieces = groupRows(rows, size);
@@ -386,7 +391,7 @@ export function UsageDetails({
     messages: { ...kpis, tokensNote: "" },
     format,
     unpriced,
-    unknownPrice: series.unknown_price,
+    unknownPrice: costs.unknown.total,
     known: total > 0,
   });
   const hatch = hatchNote(pieces, messages);
@@ -414,21 +419,20 @@ export function UsageDetails({
               value={known(
                 (kind === "cost" ? costs.sessions : total) / costs.count,
                 measure.text,
+                ofSessions,
               )}
               note={
-                kind === "cost" && costs.conversations > 0
-                  ? messages.withoutTalk
-                  : undefined
+                kind === "cost" && talked ? messages.withoutTalk : undefined
               }
             />
           )}
         </dl>
-        {kind === "cost" && (costs.conversations > 0 || unpricedNote) ? (
+        {kind === "cost" && (talked || unpricedNote) ? (
           <Text variant="meta">
-            {costs.conversations > 0
+            {talked
               ? kpis.costSplit(
-                  known(costs.sessions, format.usd),
-                  format.usd(costs.conversations),
+                  known(costs.sessions, format.usd, ofSessions),
+                  known(costs.conversations, format.usd, ofTalk),
                 )
               : null}
             {unpricedNote}

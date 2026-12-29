@@ -186,6 +186,8 @@ export type UsageSeriesBucketRecord = {
   conversationIncompleteCallCount: number;
   /** Of the calls of the sessions the bucket counts. */
   unknownPrice: UnknownPriceUsageRecord;
+  /** Of the conversation calls `conversationCostUsd` sums. */
+  conversationUnknownPrice: UnknownPriceUsageRecord;
   /**
    * With a split: the period's top keys' share of the sessions' and the
    * calls' cost, in the order of `UsageSeriesRecord.top`, and the rest.
@@ -194,6 +196,7 @@ export type UsageSeriesBucketRecord = {
     key: string | null;
     costUsd: string;
     unknownPrice: UnknownPriceUsageRecord;
+    conversationUnknownPrice: UnknownPriceUsageRecord;
   }[];
   restCostUsd?: string;
 };

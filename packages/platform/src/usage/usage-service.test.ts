@@ -323,6 +323,7 @@ function service(
               conversationCostUsd: "0.250000",
               conversationIncompleteCallCount: 0,
               unknownPrice: { callCount: 2, tokens: 30 },
+              conversationUnknownPrice: { callCount: 4, tokens: 50 },
             },
             {
               date: "2026-10-02",
@@ -337,6 +338,7 @@ function service(
               conversationCostUsd: "0.100000",
               conversationIncompleteCallCount: 1,
               unknownPrice: { callCount: 0, tokens: 0 },
+              conversationUnknownPrice: { callCount: 0, tokens: 0 },
             },
           ],
         };
@@ -2298,6 +2300,7 @@ describe("usage service", () => {
           conversation_cost_usd: "0.250000",
           conversation_cost_complete: true,
           unknown_price: { call_count: 2, token_count: 30 },
+          conversation_unknown_price: { call_count: 4, token_count: 50 },
         },
         {
           date: "2026-10-02",
@@ -2312,6 +2315,7 @@ describe("usage service", () => {
           conversation_cost_usd: "0.100000",
           conversation_cost_complete: false,
           unknown_price: { call_count: 0, token_count: 0 },
+          conversation_unknown_price: { call_count: 0, token_count: 0 },
         },
       ],
     });

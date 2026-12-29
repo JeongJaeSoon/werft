@@ -64,6 +64,15 @@ export interface UsageRow {
   readonly unreported: boolean;
 }
 
+/** The sessions' and the conversations' calls of unknown price together. */
+const unknownCallsOf = (
+  part:
+    | Pick<Bucket, "unknown_price" | "conversation_unknown_price">
+    | undefined,
+): number =>
+  (part?.unknown_price?.call_count ?? 0) +
+  (part?.conversation_unknown_price?.call_count ?? 0);
+
 const span = (from: string, to: string) =>
   from === to ? from : `${from}–${to}`;
 
@@ -114,10 +123,10 @@ export function usageRows(
       : Number(
           bucket.rest_cost_usd ?? (names.length === 0 ? spentOn(bucket) : 0),
         );
-    const unknownParts = parts.map(
-      (_, index) => bucket.top?.[index]?.unknown_price?.call_count ?? 0,
+    const unknownParts = parts.map((_, index) =>
+      unknownCallsOf(bucket.top?.[index]),
     );
-    const unknown = pick ? 0 : (bucket.unknown_price?.call_count ?? 0);
+    const unknown = pick ? 0 : unknownCallsOf(bucket);
     const short = unit === "week" && days < 7;
     return {
       key: bucket.since ?? bucket.date,
@@ -204,11 +213,30 @@ export function usageCosts(series: Series | undefined) {
     (series?.buckets ?? []).reduce((all, bucket) => all + pick(bucket), 0);
   const sessions = sum((bucket) => Number(bucket.cost_usd));
   const conversations = sum((bucket) => Number(bucket.conversation_cost_usd));
+  // The sessions' are told for the period too, by an API from before the
+  // buckets' own; the conversations' only by the buckets.
+  const ofSessions = {
+    call_count: series?.unknown_price?.call_count ?? 0,
+    token_count: series?.unknown_price?.token_count ?? 0,
+  };
+  const ofTalk = {
+    call_count: sum((b) => b.conversation_unknown_price?.call_count ?? 0),
+    token_count: sum((b) => b.conversation_unknown_price?.token_count ?? 0),
+  };
   return {
     sessions,
     conversations,
     total: sessions + conversations,
     count: sum((bucket) => bucket.session_count),
+    /** The calls of unknown price beside each amount above. */
+    unknown: {
+      sessions: ofSessions,
+      conversations: ofTalk,
+      total: {
+        call_count: ofSessions.call_count + ofTalk.call_count,
+        token_count: ofSessions.token_count + ofTalk.token_count,
+      },
+    },
   };
 }
 

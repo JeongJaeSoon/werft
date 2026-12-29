@@ -182,9 +182,12 @@ export function UsageCostTrend({
   // Nothing priced: a $0.00 would read as free.
   const usd = (
     amount: number,
-    unknownCalls = series?.unknown_price.call_count ?? 0,
+    unknownCalls = costs.unknown.total.call_count,
   ) =>
     amount === 0 && unknownCalls > 0 ? unpriced.noAmount : format.usd(amount);
+  const ofSessions = costs.unknown.sessions.call_count;
+  const ofTalk = costs.unknown.conversations.call_count;
+  const talked = costs.conversations > 0 || ofTalk > 0;
   const average = averageOf(rows, unit, costs.total);
   const averageText = `${messages.average[unit]} ${usd(average)}`;
   const label = messages.chart(
@@ -234,11 +237,11 @@ export function UsageCostTrend({
                 <span>
                   {[
                     kpis.estimated,
-                    ...(costs.conversations > 0
+                    ...(talked
                       ? [
                           kpis.costSplit(
-                            usd(costs.sessions),
-                            format.usd(costs.conversations),
+                            usd(costs.sessions, ofSessions),
+                            usd(costs.conversations, ofTalk),
                           ),
                         ]
                       : []),
@@ -247,17 +250,17 @@ export function UsageCostTrend({
                 </span>
                 {costs.count > 0 ? (
                   <span>
-                    {messages.perSession(usd(costs.sessions / costs.count))}
-                    {costs.conversations > 0
-                      ? ` (${messages.withoutTalk})`
-                      : null}
+                    {messages.perSession(
+                      usd(costs.sessions / costs.count, ofSessions),
+                    )}
+                    {talked ? ` (${messages.withoutTalk})` : null}
                   </span>
                 ) : null}
                 {unknownPriceNote({
                   messages: { ...kpis, tokensNote: "" },
                   format,
                   unpriced,
-                  unknownPrice: series.unknown_price,
+                  unknownPrice: costs.unknown.total,
                   known: costs.total > 0,
                 })}
               </Text>

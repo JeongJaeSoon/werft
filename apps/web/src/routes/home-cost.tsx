@@ -54,6 +54,7 @@ export function HomeCost({
   });
   const messages = OPERATIONS_MESSAGES[locale];
   const rows = series.data ? usageRows(series.data) : [];
+  const costs = usageCosts(series.data);
   return (
     <Section
       className="min-w-0"
@@ -82,8 +83,8 @@ export function HomeCost({
                   <p className="m-0">
                     {costWithUnknownPrice(
                       messages,
-                      usageCosts(series.data).total,
-                      series.data.unknown_price?.call_count ?? 0,
+                      costs.total,
+                      costs.unknown.total.call_count,
                     )}
                   </p>
                 </StatValue>
