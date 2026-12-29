@@ -3,6 +3,7 @@ import {
   type SlackNoticeName,
   type SlackSaid,
   slackOwnAccountText,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   AccountAskDue,
@@ -13,6 +14,7 @@ import type {
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import {
+  type McpAskCardKind,
   mcpAskOffered,
   ownAccountWordAt,
   slackMcpAskCard,
@@ -74,7 +76,7 @@ export function createSlackAccountAskPass(deps: {
   });
   const toRequester = (
     due: AccountAskDue,
-    key: "mcp_ask" | "mcp_ask_still",
+    key: "mcp_ask" | "mcp_ask_connected" | "mcp_ask_still",
     said: Said,
   ): SurfaceOutboxEntry => ({
     ...alone(due, said),
@@ -123,10 +125,17 @@ export function createSlackAccountAskPass(deps: {
     const now = await store.standing(due);
     if (!now.askable || now.place === "external") return store.drop(due.id);
     if (now.place !== "internal") {
-      if (due.waitedMs > PLACE_UNKNOWN_FOR_MS) await store.drop(due.id);
+      if (!due.connectedSince && due.waitedMs > PLACE_UNKNOWN_FOR_MS) {
+        await store.drop(due.id);
+      }
       return;
     }
     const locale = due.locale ?? DEFAULT_USER_LOCALE;
+    if (due.connectedSince) {
+      // Connecting it is no word to use it here: that is asked now.
+      if (now.connected) await show(due, locale, "open");
+      return;
+    }
     if (now.chosen === "decline") {
       const still = ownAccountWordAt(due.threadTs, "still");
       const text = slackOwnAccountText(locale, still, {
@@ -144,7 +153,14 @@ export function createSlackAccountAskPass(deps: {
       }
       return;
     }
-    const kind = now.connected ? "open" : "connect";
+    await show(due, locale, now.connected ? "open" : "connect");
+  }
+
+  async function show(
+    due: AccountAskDue,
+    locale: UserLocale,
+    kind: McpAskCardKind,
+  ): Promise<void> {
     const card = slackMcpAskCard({
       locale,
       askId: due.id,
@@ -157,7 +173,8 @@ export function createSlackAccountAskPass(deps: {
     // The card first: one queued twice is one, and a question open with no
     // card would never be answered.
     const tells = kind === "connect" ? "account.connect" : "account.ask";
-    await deps.outbox.enqueue(toRequester(due, "mcp_ask", { tells, ...card }));
+    const key = due.connectedSince ? "mcp_ask_connected" : "mcp_ask";
+    await deps.outbox.enqueue(toRequester(due, key, { tells, ...card }));
     await store.opened(due.id, mcpAskOffered(kind));
   }
 

@@ -726,13 +726,23 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const { docker_agent_id: dockerAgent, channels_agent_id: channelsAgent } =
       claim.body;
     const settingsAgent = dockerAgent ?? channelsAgent;
+    const { connects } = claim.body;
     const link =
-      settingsAgent !== undefined && deps.consoleOrigin !== null
+      connects !== undefined && deps.consoleOrigin !== null
         ? new URL(
-            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "settings"}`,
+            {
+              own: "/account#linked-accounts",
+              agent: `/agents/${claim.agentId}?tab=connect#con-mcp`,
+              workspace: "/settings/workspace/mcp-servers",
+            }[connects.account],
             deps.consoleOrigin,
           ).toString()
-        : modelLink;
+        : settingsAgent !== undefined && deps.consoleOrigin !== null
+          ? new URL(
+              `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "settings"}`,
+              deps.consoleOrigin,
+            ).toString()
+          : modelLink;
     const body = {
       ...claim.body,
       ...(link === undefined ? {} : { link_url: link }),

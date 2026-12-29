@@ -7,6 +7,15 @@ import {
 } from "../part.ts";
 
 export const OWN_ACCOUNT_TOOL = "needs_own_account";
+export const CONNECTION_TOOL = "needs_connection";
+
+const CONNECTION_DESCRIPTION = [
+  "Use this when what the person asked for needs an MCP server that is set up for you but not connected, so you have none of its tools here. Call it before you say that you cannot reach something, and only when the work stops without that server.",
+  "Call it without `server` to see which ones, then again with the one you need. Werft then tells the person privately how it gets connected, and goes on with this work by itself when it is, within a day. They do not have to ask again.",
+].join("\n\n");
+
+const WAITS =
+  "Noted. Werft tells the person privately how to have it connected, and goes on with this work when it is, within a day. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest waits for a connection. Do not tell them to ask again, and in a channel do not name the server.";
 
 const DESCRIPTION = [
   "Use this when what the person asked for needs a service you have no tools for here, such as their calendar, mail, notes or documents. Some MCP servers can be used in this channel only with the account of the person asking. Call it before you say that you cannot reach something of theirs or did not find it, and also when they ask for the same thing again.",
@@ -33,9 +42,11 @@ const said = (text: string, isError = false): WerftMcpToolResult => ({
 });
 
 /**
- * The tool a turn in a channel's thread says with that the work needs an
- * account of the person who asked. A session answering in no channel finds
- * no such tool; whether a person asked this turn is judged at each call.
+ * The tools a turn asked in Slack says with that the work needs an account it
+ * has none of. In a channel's thread, one of the person who asked: a session
+ * answering in no channel finds no such tool; whether a person asked this
+ * turn is judged at each call. Anywhere there, a server nobody connected: a
+ * turn that lacks none finds no such tool.
  */
 export function ownAccountPart(deps: {
   needs: AccountNeedStore;
@@ -81,6 +92,40 @@ export function ownAccountPart(deps: {
         }),
         writes: true,
         availableTo: ({ sessionId }) => deps.needs.inChannelThread(sessionId),
+      },
+      {
+        ...werftTool({
+          name: CONNECTION_TOOL,
+          description: CONNECTION_DESCRIPTION,
+          input: z.strictObject({
+            server: z
+              .string()
+              .min(1)
+              .max(64)
+              .optional()
+              .describe(
+                "The name of the one MCP server the work stops without, from the list this returns without it.",
+              ),
+          }),
+          async call({ server }, call) {
+            if (server !== undefined) {
+              return (await deps.needs.waitFor({ ...call, server }))
+                ? said(WAITS)
+                : said(
+                    "Nothing noted: no such MCP server waits to be connected. Call this without `server` to see which ones do.",
+                    true,
+                  );
+            }
+            const names = await deps.needs.unconnected(call);
+            return {
+              ...said(`MCP servers not connected: ${names.join(", ")}`),
+              structuredContent: { servers: names },
+            };
+          },
+        }),
+        writes: true,
+        availableTo: async (call) =>
+          (await deps.needs.unconnected(call)).length > 0,
       },
     ],
   };

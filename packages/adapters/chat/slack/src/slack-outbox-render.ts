@@ -19,7 +19,7 @@ import {
   slackWerftCardLabel,
   withSlackAiLabel,
 } from "./slack-ai-label.ts";
-import { slackApprovalButton } from "./slack-approval-button.ts";
+import { slackLinkButton } from "./slack-approval-button.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
@@ -120,6 +120,7 @@ function outboxEscaper(
   return (value: string) =>
     escapeSlackControls(guard(value), {
       maskedLinks: "expand",
+      ...(body.own_links === undefined ? {} : { links: body.own_links }),
       ...(body.mention_user_ids === undefined
         ? {}
         : { userIds: body.mention_user_ids }),
@@ -437,7 +438,7 @@ export function slackOutboxPresentation(
     guard,
   );
   if (slackNoticeLook(claim)) {
-    const button = slackApprovalButton(claim, locale ?? DEFAULT_USER_LOCALE);
+    const button = slackLinkButton(claim, locale ?? DEFAULT_USER_LOCALE);
     const { link_url: _, ...unlinked } = above;
     // A notice may be its facts alone.
     const said =

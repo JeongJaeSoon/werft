@@ -28,7 +28,7 @@ export * from "./slack-dated-notices.ts";
 export * from "./slack-emoji.ts";
 export * from "./slack-filled-notices.ts";
 export * from "./slack-handoff-line.ts";
-export { slackMcpRefusalSaid } from "./slack-mcp-refusal.ts";
+export { slackMcpRefusalSaid, slackMcpWaitText } from "./slack-mcp-refusal.ts";
 export * from "./slack-member-cache.ts";
 export * from "./slack-memory-notices.ts";
 export * from "./slack-notice.ts";

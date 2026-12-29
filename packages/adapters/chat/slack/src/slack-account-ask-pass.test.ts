@@ -28,6 +28,7 @@ const need = (over: Partial<AccountAskDue> = {}): AccountAskDue => ({
   conversationScope: null,
   locale: "ko",
   waitedMs: 1_000,
+  connectedSince: false,
   ...over,
 });
 
@@ -140,6 +141,31 @@ describe("asking a turn's requester about their own account", () => {
       now: { chosen: "allow", connected: false },
     });
     expect(steps).toEqual(["card", "opened:decline"]);
+  });
+
+  test("one who connected it since is asked whether to use it, and nothing starts by that", async () => {
+    const due = need({ connectedSince: true, waitedMs: 11 * 60_000 });
+    // Not even for one who allowed it here before.
+    const { steps, cards } = await pass({
+      due: [due],
+      now: { chosen: "allow" },
+    });
+    expect(steps).toEqual(["card", "opened:review,decline"]);
+    expect(cards[0]).toMatchObject({
+      kind: "notice",
+      surfaceUserId: "U0ASKED",
+      dedupeKey: `mcp_ask_connected:${due.id}`,
+    });
+  });
+
+  test("one who connected it since is left with their question while Slack does not say who shares the channel", async () => {
+    const due = [need({ connectedSince: true, waitedMs: 11 * 60_000 })];
+    expect((await pass({ due, now: { place: "unconfirmed" } })).steps).toEqual(
+      [],
+    );
+    expect((await pass({ due, now: { place: "external" } })).steps).toEqual([
+      "drop",
+    ]);
   });
 
   test("one who declined in the thread is told so alone, and not asked", async () => {

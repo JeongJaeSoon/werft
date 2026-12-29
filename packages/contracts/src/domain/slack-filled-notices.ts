@@ -30,7 +30,9 @@ export function egressDeniedText(
           .replace("{count}", String(rest))
       : named;
   const line = copy.egressDenied.replace("{hosts}", () => hosts);
-  return link === undefined ? line : `${line}\n${link}`;
+  return link === undefined
+    ? line
+    : `${line}\n[${copy.egressDeniedPage}](${link})`;
 }
 
 /**

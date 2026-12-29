@@ -316,24 +316,52 @@ async function serversOnFor(
 }
 
 /**
- * The servers on for the release's agent that `nextTurn` has no account for
- * and that take one of a person's own.
+ * The servers on for the release's agent that `nextTurn` has no account for.
+ * `takesOwn`: it takes one of a person's own; `takesShared`: one of the
+ * agent's or the workspace's; `ownWould`: the holder's own would be used in
+ * that turn, were it connected; `signInAgain`: were it signed in to again.
  */
-export async function ownAccountOnlyServers(
+export async function serversWithoutAccount(
   db: Database,
   releaseId: string,
   allowed: readonly string[] | null,
   nextTurn: SessionMcpTurn,
-): Promise<{ id: string; name: string }[]> {
+): Promise<
+  {
+    id: string;
+    name: string;
+    takesOwn: boolean;
+    takesShared: boolean;
+    ownWould: boolean;
+    signInAgain: boolean;
+  }[]
+> {
   const rows = await serversOnFor(db, releaseId, allowed, false);
   const [some] = rows;
   if (some === undefined) return [];
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const { listed } = await listedToAccounts(db, agent, rows, nextTurn);
+  const { listed, signInAgain } = await listedToAccounts(
+    db,
+    agent,
+    rows,
+    nextTurn,
+  );
   const usable = new Set(listed.map(({ id }) => id));
-  return rows
-    .filter((row) => !usable.has(row.id) && takesOwnAccount(row))
-    .map(({ id, name }) => ({ id, name }));
+  const without = rows.filter((row) => !usable.has(row.id));
+  const taking = without.filter(takesOwnAccount);
+  const own =
+    taking.length > 0 && (await nextTurn.placeOf(agent)).kind === "personal"
+      ? await nextTurn.ownAccountOn(agent, taking)
+      : [];
+  return without.map((row) => ({
+    id: row.id,
+    name: row.name,
+    takesOwn: taking.includes(row),
+    takesShared:
+      row.connectionLayers?.some((layer) => layer !== "user") ?? true,
+    ownWould: own.includes(row.id),
+    signInAgain: signInAgain.some(({ id }) => id === row.id),
+  }));
 }
 
 /**

@@ -9,7 +9,7 @@ import {
   type McpAccountAskForPress,
   type McpAccountAskStore,
 } from "@werft-ai/platform";
-import { and, eq, gt, isNull, lte, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { mcpAccountAsks, turns, workspaceMcpServers } from "../../schema.ts";
@@ -98,9 +98,28 @@ export async function insertAccountNeed(
   return true;
 }
 
+/** Whether question `a` only waits for its person to connect the account. */
+export const askWaitsForAccount = sql`(a.state = 'open'
+  AND a.offered = ARRAY['decline']::text[] AND a.expires_at > now())`;
+
+/** Question `id` while it is a need, or waits for an account alone. */
+const stillToAsk = (id: string) =>
+  and(
+    eq(asks.id, id),
+    or(
+      eq(asks.state, "needed"),
+      and(
+        eq(asks.state, "open"),
+        eq(asks.offered, ["decline"]),
+        gt(asks.expiresAt, DB_NOW),
+      ),
+    ),
+  );
+
 /**
- * A need becomes a question with the buttons its card shows, open for a day
- * from now. False when it is no need any more.
+ * A need, or a question that only waited for an account, becomes a question
+ * with the buttons its card shows, open for a day from now. False when it is
+ * neither any more.
  */
 export async function openAccountAsk(
   db: Database,
@@ -115,7 +134,7 @@ export async function openAccountAsk(
       openedAt: DB_NOW,
       expiresAt: OPEN_UNTIL,
     })
-    .where(and(eq(asks.id, id), eq(asks.state, "needed")))
+    .where(stillToAsk(id))
     .returning({ id: asks.id });
   return rows.length === 1;
 }
@@ -143,12 +162,9 @@ export async function chooseAsBefore(
   return rows.length === 1;
 }
 
-/** A need nobody is asked about after all. */
+/** A need nobody is asked about after all, or not any more. */
 export async function dropAccountNeed(db: Database, id: string): Promise<void> {
-  await db
-    .update(asks)
-    .set({ state: "dropped" })
-    .where(and(eq(asks.id, id), eq(asks.state, "needed")));
+  await db.update(asks).set({ state: "dropped" }).where(stillToAsk(id));
 }
 
 /**

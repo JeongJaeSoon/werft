@@ -61,8 +61,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   ownershipLostContinue: "이어서 하기",
   ownershipLostContinued: "마지막 저장 지점에서 이어서 하고 있어요",
   // A turn whose worker went away. The owner fixed these two lines as
-  // written (spec-no-deploy-p2a.md, "P2b에서 쓸 것"): they keep their own
-  // sentence ending, unlike the lines around them.
+  // written: they keep a sentence ending of their own.
   workerGone: "하던 턴이 끊겼습니다.",
   workerGoneNote: "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   // A turn its worker ended because the object store stayed unreachable.
@@ -313,6 +312,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   egressDenied:
     "막힌 주소: {hosts}. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
+  egressDeniedPage: "에이전트 설정 열기",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
     "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
@@ -767,6 +767,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
+    egressDeniedPage: "エージェント設定を開く",
     egressDeniedWithheld:
       "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
     authorUnconfirmed:
@@ -1154,6 +1155,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
+    egressDeniedPage: "Open agent settings",
     egressDeniedWithheld:
       "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses.",
     authorUnconfirmed:

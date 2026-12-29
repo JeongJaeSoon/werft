@@ -1,4 +1,5 @@
 import {
+  type AuthorizationSubject,
   DEFAULT_USER_LOCALE,
   isChannelThread,
   slackNoticeSaid,
@@ -11,6 +12,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AccountAskChosen,
+  type AccountAskPlace,
   createOwnAccountWork,
   type SecretStore,
   type SessionService,
@@ -26,6 +28,51 @@ import {
   slackWerftNoticeEphemeral,
 } from "./chat-slack.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
+
+/**
+ * Judges the person a turn was for as a mention of theirs in that place is,
+ * at the time, for work that goes on after them.
+ */
+export function judgesSlackRequester(deps: {
+  secrets: () => SecretStore;
+  botApi: Pick<ReturnType<typeof createSlackBotApi>, "userInfo">;
+  authorization: Param<typeof authorizeSlackInput>["authorization"];
+  agents: Param<typeof authorizeSlackInput>["agents"];
+  links: Param<typeof authorizeSlackInput>["links"];
+  bindings: Param<typeof authorizeSlackInput>["bindings"];
+  consoleOrigin: string | null;
+}) {
+  const connectUrl = slackConnectUrl(deps.consoleOrigin);
+  return async (
+    ask: AccountAskPlace & { appId: string; releaseId: string | null },
+  ): Promise<
+    | { status: "allowed"; subject: AuthorizationSubject }
+    | { status: "refused" | "dropped" }
+  > => {
+    const botToken = await slackBotToken(
+      deps.secrets(),
+      ask.workspaceId,
+      ask.slackAppId,
+    );
+    if (botToken === null) return { status: "dropped" };
+    const judged = await authorizeSlackInput(deps, {
+      event: { appId: ask.appId, teamId: ask.teamId, agentId: ask.agentId },
+      user: await deps.botApi.userInfo(botToken, ask.requesterSlackUserId),
+      action: "session.submit",
+      channel: { id: ask.channelId, dm: ask.channelId.startsWith("D") },
+      resource:
+        ask.releaseId === null
+          ? { kind: "surface_binding" }
+          : { kind: "surface_binding", releaseId: ask.releaseId },
+      requestId: crypto.randomUUID(),
+      connectUrl,
+    });
+    if (judged.status === "dropped") return { status: "dropped" };
+    return judged.decision.outcome === "allow"
+      ? { status: "allowed", subject: judged.subject }
+      : { status: "refused" };
+  };
+}
 
 /**
  * What a person's answer to the question about their own account sets going,
@@ -49,7 +96,6 @@ export function wireOwnAccountWork(deps: {
   logger: StructuredLogger;
 }): (askId: string) => Promise<void> {
   const { db, botApi } = deps;
-  const connectUrl = slackConnectUrl(deps.consoleOrigin);
   const token = (ask: AccountAskChosen) =>
     slackBotToken(deps.secrets(), ask.workspaceId, ask.slackAppId);
   return createOwnAccountWork({
@@ -85,26 +131,7 @@ export function wireOwnAccountWork(deps: {
               }),
       };
     },
-    async judge(ask) {
-      const botToken = await token(ask);
-      if (botToken === null) return { status: "dropped" };
-      const judged = await authorizeSlackInput(deps, {
-        event: { appId: ask.appId, teamId: ask.teamId, agentId: ask.agentId },
-        user: await botApi.userInfo(botToken, ask.requesterSlackUserId),
-        action: "session.submit",
-        channel: { id: ask.channelId, dm: ask.channelId.startsWith("D") },
-        resource:
-          ask.releaseId === null
-            ? { kind: "surface_binding" }
-            : { kind: "surface_binding", releaseId: ask.releaseId },
-        requestId: crypto.randomUUID(),
-        connectUrl,
-      });
-      if (judged.status === "dropped") return { status: "dropped" };
-      return judged.decision.outcome === "allow"
-        ? { status: "allowed", subject: judged.subject }
-        : { status: "refused" };
-    },
+    judge: judgesSlackRequester(deps),
     async tell(ask, message) {
       try {
         const botToken = await token(ask);

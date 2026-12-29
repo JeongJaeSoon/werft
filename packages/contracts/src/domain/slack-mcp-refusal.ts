@@ -106,6 +106,83 @@ export function slackMcpRefusalSaid(
   };
 }
 
+type WaitSaid = {
+  /** To the person who can connect it: the work goes on once they do. */
+  needed: string;
+  connect: string;
+  /** The message the work goes on with, as from the person who asked. */
+  goOn: string;
+  /** Connected, but the talk had moved on. */
+  passed: string;
+};
+
+/** `again`: a connection that had ended; `first`: there was none. */
+const WAITS: Readonly<
+  Record<UserLocale, Readonly<Record<"again" | "first", WaitSaid>>>
+> = {
+  ko: {
+    again: {
+      needed: "{server} 연결이 필요해요. 다시 연결하면 이 일을 이어서 해요.",
+      connect: "다시 연결",
+      goOn: "{server}에 다시 연결됐어요. 연결이 필요해서 멈춘 앞의 일을 이어서 해 주세요.",
+      passed:
+        "{server}에 다시 연결됐어요. 그 사이 다른 이야기를 하고 있어서 앞의 일은 이어서 하지 않았어요. 필요하면 다시 부탁해 주세요.",
+    },
+    first: {
+      needed: "{server} 연결이 필요해요. 연결하면 이 일을 이어서 해요.",
+      connect: "연결하기",
+      goOn: "{server}에 연결됐어요. 연결이 필요해서 멈춘 앞의 일을 이어서 해 주세요.",
+      passed:
+        "{server}에 연결됐어요. 그 사이 다른 이야기를 하고 있어서 앞의 일은 이어서 하지 않았어요. 필요하면 다시 부탁해 주세요.",
+    },
+  },
+  en: {
+    again: {
+      needed:
+        "This needs a connection to {server}. Connect it again and I'll go on with this.",
+      connect: "Connect again",
+      goOn: "{server} is connected again. Go on with the earlier task that stopped for it.",
+      passed:
+        "{server} is connected again. We were talking about something else by then, so I didn't go on with the earlier task. Ask me again if you need it.",
+    },
+    first: {
+      needed:
+        "This needs a connection to {server}. Connect it and I'll go on with this.",
+      connect: "Connect",
+      goOn: "{server} is connected. Go on with the earlier task that stopped for it.",
+      passed:
+        "{server} is connected. We were talking about something else by then, so I didn't go on with the earlier task. Ask me again if you need it.",
+    },
+  },
+  ja: {
+    again: {
+      needed: "{server}への接続が必要です。接続し直すと、この作業を続けます。",
+      connect: "再接続",
+      goOn: "{server}に再接続しました。接続が必要で止まっていた前の作業を続けてください。",
+      passed:
+        "{server}に再接続されました。その間に別の話をしていたため、前の作業は続けていません。必要な場合は、もう一度依頼してください。",
+    },
+    first: {
+      needed: "{server}への接続が必要です。接続すると、この作業を続けます。",
+      connect: "接続する",
+      goOn: "{server}に接続しました。接続が必要で止まっていた前の作業を続けてください。",
+      passed:
+        "{server}に接続されました。その間に別の話をしていたため、前の作業は続けていません。必要な場合は、もう一度依頼してください。",
+    },
+  },
+};
+
+/** What is said of work that waits for an account of `server`. */
+export const slackMcpWaitText = (
+  locale: UserLocale,
+  word: keyof WaitSaid,
+  { server, again }: { server: string; again: boolean },
+): string =>
+  WAITS[locale][again ? "again" : "first"][word].replaceAll(
+    "{server}",
+    () => server,
+  );
+
 function tellsOf(refusal: McpRefusal): SlackNoticeName {
   switch (refusal.reason) {
     case "reconnect":

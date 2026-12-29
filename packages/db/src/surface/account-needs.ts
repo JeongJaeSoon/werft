@@ -4,17 +4,18 @@ import { pinnedLimitOf } from "../access-control/index.ts";
 import {
   type AccountNeedOf,
   insertAccountNeed,
-  ownAccountOnlyServers,
+  serversWithoutAccount,
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, sessions } from "../schema.ts";
 import {
   holdAttemptFence,
-  nextMcpTurn,
+  runningMcpTurn,
   runningTurnId,
   turnAskedByOutsider,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { askerPlace, tellAsker } from "./asker-notices.ts";
 import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 import {
@@ -105,10 +106,11 @@ async function askableTurn(
   return asked === null ? null : turn;
 }
 
+/** The servers the agent has on that the session has no account for now. */
 async function serversFor(
   db: Database,
   call: AccountNeedCall,
-): Promise<{ id: string; name: string }[]> {
+): ReturnType<typeof serversWithoutAccount> {
   const [session] = await db
     .select({
       id: sessions.id,
@@ -129,12 +131,33 @@ async function serversFor(
     channelId: null,
   });
   if (place === "external") return [];
-  return ownAccountOnlyServers(
+  return serversWithoutAccount(
     db,
     session.releaseId,
     pinnedLimitOf(session.callerLimit)?.mcp_servers ?? null,
-    nextMcpTurn(db, slackSessionPlaceParticipation, session, call.attemptId),
+    runningMcpTurn(db, slackSessionPlaceParticipation, session, call.attemptId),
   );
+}
+
+/**
+ * The attempt's running turn and the servers nobody connected that it may
+ * wait for: in a channel's thread none that takes the asker's own, which is
+ * asked about there (`servers`).
+ */
+async function unconnectedFor(db: Database, call: AccountNeedCall) {
+  const turnId = await runningTurnId(db, call);
+  if (turnId === null) return null;
+  const turn = Number(turnId);
+  const place = await askerPlace(db, { sessionId: call.sessionId, turn });
+  // One attached to a thread for its person alone has no work to go back to.
+  if (place === null || place.linkId === null) return null;
+  const direct = place.channelId.startsWith("D");
+  // One whose own account would not be used there is not told to connect it.
+  const servers = (await serversFor(db, call)).filter(
+    ({ takesOwn, takesShared, ownWould }) =>
+      direct ? ownWould || takesShared : !takesOwn,
+  );
+  return { turn, servers };
 }
 
 export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
@@ -151,7 +174,9 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
 
     async servers(call) {
       if ((await askableTurn(db, call)) === null) return [];
-      return (await serversFor(db, call)).map(({ name }) => name);
+      return (await serversFor(db, call))
+        .filter(({ takesOwn }) => takesOwn)
+        .map(({ name }) => name);
     },
 
     note: ({ server, answeredRest, ...call }) =>
@@ -160,7 +185,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
         const turn = await askableTurn(tx, call);
         if (turn === null) return false;
         const found = (await serversFor(tx, call)).find(
-          ({ name }) => name === server,
+          ({ name, takesOwn }) => takesOwn && name === server,
         );
         if (found === undefined) return false;
         await noteAccountNeed(tx, {
@@ -168,6 +193,31 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
           turn,
           serverId: found.id,
           answeredRest,
+        });
+        return true;
+      }),
+
+    async unconnected(call) {
+      const found = await unconnectedFor(db, call);
+      return found?.servers.map(({ name }) => name) ?? [];
+    },
+
+    waitFor: ({ server, ...call }) =>
+      db.transaction(async (tx) => {
+        if (await holdAttemptFence(tx, call)) return false;
+        const waiting = await unconnectedFor(tx, call);
+        const found = waiting?.servers.find(({ name }) => name === server);
+        if (waiting === null || found === undefined) return false;
+        await tellAsker(tx, {
+          sessionId: call.sessionId,
+          turn: waiting.turn,
+          serverId: found.id,
+          told: found.signInAgain
+            ? { server, reason: "reconnect", account: "own" }
+            : {
+                server,
+                reason: found.ownWould ? "not_connected" : "no_account",
+              },
         });
         return true;
       }),

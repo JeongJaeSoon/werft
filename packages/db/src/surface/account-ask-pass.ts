@@ -14,6 +14,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { lockedThreadHiding, threadHidden } from "../conversations/index.ts";
 import {
   accountAskCarriedOut,
+  askWaitsForAccount,
   chooseAsBefore,
   dropAccountNeed,
   dropOldAccountNeeds,
@@ -114,16 +115,21 @@ export function createPostgresAccountAskPassStore(
             a.turn_sequence AS turn, t.sources,
             ${conversationScopeOf(sql`a.session_id`, sql`i.id`)} AS "conversationScope",
             (SELECT u.locale FROM users u WHERE u.id = a.requester_user_id) AS locale,
-            (extract(epoch FROM clock_timestamp() - a.opened_at) * 1000)::float8 AS "waitedMs"
+            (extract(epoch FROM clock_timestamp() - a.opened_at) * 1000)::float8 AS "waitedMs",
+            a.state = 'open' AS "connectedSince"
           ${fromAsks}
-          WHERE a.state = 'needed'
+          WHERE (a.state = 'needed'
             AND t.status IN ('completed', 'failed', 'interrupted', 'cancelled', 'outcome_unknown')
             AND (t.ended_at < clock_timestamp() - interval '1 minute'
               OR EXISTS (
                 SELECT 1 FROM slack_outbox o
                 WHERE o.session_id = a.session_id
                   AND o.session_link_id = l.id AND o.kind = 'reply'
-                  AND o.sources_turn = a.turn_sequence))
+                  AND o.sources_turn = a.turn_sequence)))
+            OR (${askWaitsForAccount} AND EXISTS (
+              SELECT 1 FROM workspace_mcp_connections c
+              WHERE c.server_id = a.server_id AND c.state = 'active'
+                AND c.subject = 'user:' || a.requester_user_id))
           ORDER BY a.opened_at, a.id
           LIMIT ${limit}`),
       ).map((row) => ({

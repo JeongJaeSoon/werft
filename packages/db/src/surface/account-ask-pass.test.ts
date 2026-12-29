@@ -29,6 +29,7 @@ import {
   createPostgresAccountNeedStore,
   noteAccountNeed,
 } from "./account-needs.ts";
+import { createPostgresConnectionWaitStore } from "./connection-waits.ts";
 import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -114,7 +115,11 @@ beforeEach(async () => {
      DELETE FROM slack_outbox; DELETE FROM session_links;
      DELETE FROM workspace_mcp_connections;
      DELETE FROM agent_workspace_mcp_servers_off;
-     DELETE FROM hidden_conversations;
+     DELETE FROM hidden_conversations; DELETE FROM hidden_sessions;
+     DELETE FROM mcp_connection_waits; DELETE FROM receipts;
+     DELETE FROM memberships; DELETE FROM agent_admins;
+     DELETE FROM session_shares;
+     DELETE FROM surface_bindings WHERE surface_kind = 'dm';
      UPDATE surface_bindings SET external_shared = false, external_shared_at = now(), agent_account = NULL;
      UPDATE workspace_mcp_servers SET connection_layers = '{user}', auth_kind = 'bearer';
      UPDATE workspaces SET settings = '{}'`,
@@ -262,12 +267,13 @@ const connect = (
   subject = `user:${MINJI}`,
 ) =>
   run(
-    "INSERT INTO workspace_mcp_connections (server_id, subject, state, reauth_reason, auth_kind, generation, connected_by_user_id, connected_at) VALUES ($1, $2, $3, $4, 'bearer', 1, $5, now())",
+    "INSERT INTO workspace_mcp_connections (server_id, subject, state, reauth_reason, auth_kind, generation, connected_by_user_id, connected_at) VALUES ($1, $2, $3, $4, $5, 1, $6, now())",
     [
       serverId,
       subject,
       state,
       state === "needs_reauth" ? "expired" : null,
+      subject === "workspace" ? null : "bearer",
       MINJI,
     ],
   );
@@ -722,6 +728,392 @@ describe("a tool call an MCP server did not take", () => {
         )
       ).rows,
     ).toHaveLength(3);
+  });
+});
+
+describe("work that stopped for want of an account", () => {
+  const waits = () => createPostgresConnectionWaitStore(db);
+  const states = async () =>
+    (
+      await run(
+        "SELECT state, account FROM mcp_connection_waits ORDER BY since, id",
+      )
+    ).rows;
+  const lines = async () =>
+    (
+      await run(
+        "SELECT kind, channel_id, slack_user_id, body ->> 'tells' AS tells, body ->> 'text' AS text, body -> 'connects' AS connects FROM slack_outbox ORDER BY seq",
+      )
+    ).rows;
+  const refused = (account: "user" | "agent" | "workspace" | null) =>
+    ({
+      server_id: "linear",
+      workspace_server_id: LINEAR,
+      tool: "create_issue",
+      ...(account === null
+        ? { reason: "credential_unavailable" }
+        : {
+            reason: "oauth_needs_reauth",
+            connection_owner: account,
+            connection_auth_kind: "oauth",
+          }),
+    }) as unknown as McpRefusedResult;
+  const stop = (of: Session, account: Parameters<typeof refused>[0]) =>
+    tellMcpRefusal(db, {
+      sessionId: of.sessionId,
+      turn: 1,
+      result: refused(account),
+    });
+  const ended = (of: Session, status = "completed") =>
+    run(
+      "UPDATE turns SET status = $2, ended_at = now() WHERE session_id = $1",
+      [of.sessionId, status],
+    );
+  async function directSession(asked: Asked = {}) {
+    const of = await threadSession(asked);
+    const binding = crypto.randomUUID();
+    await run(
+      "INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, surface_kind, mode, ceiling_actions, ceiling_disclosure) VALUES ($1, $2, $3, 'slack', $4, 'dm', 'on', '{}', 'summary')",
+      [binding, WORKSPACE, AGENT, INSTALL],
+    );
+    await run(
+      "UPDATE session_links SET channel_id = 'D0MINJI', surface_binding_id = $2 WHERE id = $1",
+      [of.linkId, binding],
+    );
+    await run(
+      "UPDATE turns SET slack_message = jsonb_set(slack_message, '{channel_id}', '\"D0MINJI\"') WHERE session_id = $1",
+      [of.sessionId],
+    );
+    return of;
+  }
+  /** Theirs alone, whose turns may use their own accounts. */
+  async function personal(of: Session) {
+    await run(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [WORKSPACE, MINJI],
+    );
+    await run(
+      "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2, $3, 'private')",
+      [of.sessionId, WORKSPACE, WORKSPACE],
+    );
+    await run(
+      `UPDATE sessions SET created_by_user_id = $2, runtime_spec = '{}',
+         spec_source_digest = '', spec_digest = '',
+         spec_source = (SELECT spec_source FROM agent_releases WHERE id = $3)
+       WHERE id = $1`,
+      [of.sessionId, MINJI, release],
+    );
+    await run(
+      "UPDATE turns SET requester_auth = $2::jsonb, text_authors = '[]' WHERE session_id = $1",
+      [
+        of.sessionId,
+        JSON.stringify({
+          method: "slack_link",
+          installation_id: INSTALL,
+          linked_account_id: crypto.randomUUID(),
+          linked_account_revision: 1,
+          slack_user_kind: "member",
+        }),
+      ],
+    );
+  }
+  /** Work in a direct message that stopped for the person's own account. */
+  async function stopped() {
+    const of = await directSession();
+    await stop(of, "user");
+    await ended(of);
+    return of;
+  }
+  const oneDue = async () => {
+    const ids = await waits().due(10);
+    expect(ids).toHaveLength(1);
+    return ids[0] as string;
+  };
+
+  test.each([
+    ["their own, that had ended", "user", `user:${MINJI}`],
+    ["the agent's, that had ended", "agent", `agent:${AGENT}`],
+    ["the workspace's, that had ended", "workspace", "workspace"],
+    ["the first there is", null, `user:${MINJI}`],
+  ] as const)(
+    "in a direct message goes on once %s is connected, and only once",
+    async (_name, account, subject) => {
+      const of = await directSession();
+      await stop(of, account);
+      await stop(of, account);
+      expect(await states()).toHaveLength(1);
+      await connect(LINEAR, "active", subject);
+      // Not while the turn that stopped still runs.
+      expect(await waits().due(10)).toEqual([]);
+      await ended(of);
+      const id = await oneDue();
+      const wait = await waits().takeUp(id);
+      expect(wait).toMatchObject({
+        id,
+        sessionId: of.sessionId,
+        serverName: "linear",
+        requesterUserId: MINJI,
+        requesterSlackUserId: "U0MINJI",
+        channelId: "D0MINJI",
+        again: account !== null,
+        message: { ts: "1700000000.000200" },
+      });
+      // A process that ended before the message was queued takes it up again.
+      expect(await waits().due(10)).toEqual([id]);
+      expect(await waits().takeUp(id)).toEqual(wait);
+      await waits().end(id);
+      await run("UPDATE workspace_mcp_connections SET connected_at = now()");
+      expect(await waits().due(10)).toEqual([]);
+      expect(await waits().takeUp(id)).toBeNull();
+    },
+  );
+
+  test.each([
+    ["an account that was there before", "active", "- interval '1 hour'"],
+    ["one still to be signed in to", "needs_reauth", ""],
+  ])("does not go on for %s", async (_name, state, ago) => {
+    await stopped();
+    await connect(LINEAR, state);
+    await run(
+      `UPDATE workspace_mcp_connections SET connected_at = now() ${ago}`,
+    );
+    expect(await waits().due(10)).toEqual([]);
+  });
+
+  test("does not go on once a day has passed", async () => {
+    await stopped();
+    await run(
+      "UPDATE mcp_connection_waits SET since = since - interval '1 day', expires_at = expires_at - interval '1 day'",
+    );
+    await connect();
+    expect(await waits().due(10)).toEqual([]);
+    expect(await states()).toMatchObject([{ state: "ended" }]);
+  });
+
+  test.each([
+    ["was closed", "UPDATE sessions SET admission_state = 'closed'"],
+    [
+      "was hidden",
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) SELECT id, gen_random_uuid(), 'own' FROM sessions",
+    ],
+    ["was stopped", "UPDATE turns SET status = 'interrupted'"],
+  ])(
+    "does not go on in a session that %s, and says nothing",
+    async (_n, sql) => {
+      await stopped();
+      await connect();
+      const id = await oneDue();
+      await run("DELETE FROM slack_outbox");
+      await run(sql);
+      expect(await waits().takeUp(id)).toBeNull();
+      expect(await lines()).toEqual([]);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+    },
+  );
+
+  test("does not go on after other work began, and says so to them alone, once", async () => {
+    const of = await threadSession();
+    await stop(of, "agent");
+    await ended(of);
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    const id = await oneDue();
+    await run("DELETE FROM slack_outbox");
+    await run(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'something else', 'running')",
+      [of.sessionId],
+    );
+    expect(await waits().takeUp(id)).toBeNull();
+    expect(await waits().takeUp(id)).toBeNull();
+    expect(await waits().due(10)).toEqual([]);
+    expect(await lines()).toEqual([
+      {
+        kind: "notice",
+        channel_id: "C0ROOM",
+        slack_user_id: "U0MINJI",
+        tells: "tool.passed",
+        text: "linear에 다시 연결됐어요. 그 사이 다른 이야기를 하고 있어서 앞의 일은 이어서 하지 않았어요. 필요하면 다시 부탁해 주세요.",
+        connects: null,
+      },
+    ]);
+  });
+
+  test("does not go on where the turn did it after all", async () => {
+    const of = await stopped();
+    await connect();
+    const id = await oneDue();
+    await run(
+      `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
+       VALUES (gen_random_uuid(), $1, 'call_mcp', jsonb_build_object('session_id', $2::text, 'turn_id', '1'), 'accepted', jsonb_build_object('workspace_server_id', $3::text))`,
+      [WORKSPACE, of.sessionId, LINEAR],
+    );
+    expect(await waits().takeUp(id)).toBeNull();
+  });
+
+  test("goes on once for a turn that lacked two servers", async () => {
+    const of = await directSession();
+    await stop(of, "user");
+    await tellMcpRefusal(db, {
+      sessionId: of.sessionId,
+      turn: 1,
+      result: {
+        ...refused("user"),
+        server_id: "calendar",
+        workspace_server_id: CALENDAR,
+      } as McpRefusedResult,
+    });
+    await ended(of);
+    await connect();
+    await connect(CALENDAR);
+    const [first, second] = await waits().due(10);
+    expect(await waits().takeUp(first as string)).not.toBeNull();
+    expect(await waits().takeUp(second as string)).toBeNull();
+    expect(await waits().due(10)).toEqual([first as string]);
+  });
+
+  test("of their own account in a channel does not wait: that is asked about there", async () => {
+    await stop(await threadSession(), "user");
+    expect(await states()).toEqual([]);
+  });
+
+  test.each([
+    ["a member", [], "agent", false],
+    ["an admin of the workspace", ["admin"], "agent", true],
+    ["an admin of the agent", ["member", "agent"], "agent", true],
+    ["an admin of the agent alone", ["member", "agent"], "workspace", false],
+    ["an admin of the workspace", ["admin"], "workspace", true],
+  ] as const)(
+    "tells %s who asked, and nobody else, the way to connect it only where they can",
+    async (_name, [role = "member", agentAdmin], account, can) => {
+      await run(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3), ($1, $4, 'admin')",
+        [WORKSPACE, MINJI, role, JUN],
+      );
+      if (agentAdmin) {
+        await run(
+          "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+          [WORKSPACE, AGENT, MINJI],
+        );
+      }
+      await stop(await threadSession(), account);
+      const [line, ...more] = await lines();
+      expect(more).toEqual([]);
+      expect(line).toMatchObject({
+        slack_user_id: "U0MINJI",
+        connects: can ? { account, again: true } : null,
+      });
+      const goesOn = "다시 연결하면 이 일을 이어서 해요.";
+      if (can) expect(line?.text).toContain(goesOn);
+      else expect(line?.text).not.toContain(goesOn);
+      // Whoever connects it, the work goes on.
+      expect(await states()).toEqual([{ state: "waiting", account }]);
+    },
+  );
+
+  test("a server nobody connected is told by the agent, which waits for it", async () => {
+    const of = await directSession();
+    // Nobody is told to connect an account that would not be used there.
+    expect(await needs().unconnected(of)).toEqual([]);
+    await personal(of);
+    expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
+    expect(await needs().waitFor({ ...of, server: "payroll" })).toBe(false);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(true);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(true);
+    expect(await states()).toEqual([{ state: "waiting", account: null }]);
+    expect(await lines()).toMatchObject([
+      {
+        kind: "failure_notice",
+        text: "linear 연결이 필요해요. 연결하면 이 일을 이어서 해요.",
+        connects: { account: "own", again: false },
+      },
+    ]);
+    await connect();
+    expect(await needs().unconnected(of)).toEqual(["calendar"]);
+  });
+
+  test("a server they have to sign in to again is told as such", async () => {
+    const of = await directSession();
+    await personal(of);
+    await connect(LINEAR, "needs_reauth");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(true);
+    expect(await states()).toEqual([{ state: "waiting", account: "own" }]);
+    expect(await lines()).toMatchObject([
+      {
+        text: "linear 연결이 필요해요. 다시 연결하면 이 일을 이어서 해요.",
+        connects: { account: "own", again: true },
+      },
+    ]);
+  });
+
+  test("in a channel the agent waits only for one that takes no person's own", async () => {
+    const of = await threadSession();
+    expect(await needs().unconnected(of)).toEqual([]);
+    await run(
+      "UPDATE workspace_mcp_servers SET connection_layers = '{workspace,agent}' WHERE id = $1",
+      [LINEAR],
+    );
+    expect(await needs().unconnected(of)).toEqual(["linear"]);
+    expect(await needs().waitFor({ ...of, server: "calendar" })).toBe(false);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(true);
+    await ended(of);
+    // The agent's is not used in this channel.
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    await run("UPDATE surface_bindings SET agent_account = false");
+    expect(await waits().due(10)).toEqual([]);
+    await connect(LINEAR, "active", "workspace");
+    await oneDue();
+  });
+
+  test.each([
+    ["on the web", { web: true }],
+    ["by a guest", { slackKind: "guest" }],
+    ["by a routine", { requester: { kind: "routine", id: MINJI } }],
+  ] as [string, Asked][])(
+    "a turn asked %s waits for nothing",
+    async (_name, asked) => {
+      const of = await threadSession(asked);
+      expect(await needs().unconnected(of)).toEqual([]);
+      await stop(of, "agent");
+      expect(await states()).toEqual([]);
+    },
+  );
+});
+
+describe("a question that waits for its person to connect the account", () => {
+  async function waiting() {
+    const of = await threadSession();
+    await need(of);
+    await answered(of);
+    const { id } = await dueOne();
+    await store().opened(id, ["decline"]);
+    return id;
+  }
+
+  test("is asked anew once they did, open for a day from then", async () => {
+    const id = await waiting();
+    expect(await store().due(10)).toEqual([]);
+    await connect();
+    expect(await dueOne()).toMatchObject({ id, connectedSince: true });
+    await run(
+      "UPDATE mcp_account_asks SET expires_at = now() + interval '1 minute'",
+    );
+    expect(await store().opened(id, ["review", "decline"])).toBe(true);
+    // Asked once: it waits for their answer now, not for an account.
+    expect(await store().due(10)).toEqual([]);
+    expect(
+      (
+        await run(
+          "SELECT state, offered, expires_at > now() + interval '23 hours' AS a_day FROM mcp_account_asks",
+        )
+      ).rows,
+    ).toEqual([{ state: "open", offered: ["review", "decline"], a_day: true }]);
+  });
+
+  test("is over a day after it was asked", async () => {
+    const id = await waiting();
+    await connect();
+    await run("UPDATE mcp_account_asks SET expires_at = now()");
+    expect(await store().due(10)).toEqual([]);
+    expect(await store().opened(id, ["review", "decline"])).toBe(false);
   });
 });
 

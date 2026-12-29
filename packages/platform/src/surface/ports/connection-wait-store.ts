@@ -1,0 +1,34 @@
+import type { SlackMessageRef, UserLocale } from "@werft-ai/contracts";
+import type { AccountAskPlace } from "./account-ask-pass-store.ts";
+
+/** Work whose account is there now, for going on with it. */
+export type ConnectionWaitDue = AccountAskPlace & {
+  appId: string;
+  /** What the agent runs now; null when it has none. */
+  releaseId: string | null;
+  sessionId: string;
+  /** The session's link to where it answers now. */
+  linkId: string;
+  /** The person's own post, which the turn was asked with. */
+  message: SlackMessageRef;
+  /** The person's language. */
+  locale: UserLocale | null;
+  /** A connection that had ended is back; false for a first one. */
+  again: boolean;
+};
+
+export type ConnectionWaitStore = {
+  /**
+   * Waits whose account is there, and those taken up and not done, the oldest
+   * first. Those of a day ago are ended.
+   */
+  due(limit: number): Promise<string[]>;
+  /**
+   * Takes the wait up, to go on with once, however often it is asked. Null
+   * when nothing goes on: its session is over or out of sight, the turn was
+   * stopped, or other work began since, of which its person alone is told.
+   */
+  takeUp(id: string): Promise<ConnectionWaitDue | null>;
+  /** Nothing is left to do for it. */
+  end(id: string): Promise<void>;
+};

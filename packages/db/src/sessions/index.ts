@@ -328,7 +328,11 @@ export {
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
-export { nextMcpTurn, userSubjectOf } from "./session-mcp-audience.ts";
+export {
+  nextMcpTurn,
+  runningMcpTurn,
+  userSubjectOf,
+} from "./session-mcp-audience.ts";
 export {
   adoptParent,
   holdSessionKey,

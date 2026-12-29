@@ -132,6 +132,7 @@ export const SLACK_NOTICE_KINDS = {
   ownAccountPage: part,
   egressDenied: ownBeside("not_done", "addressesUnopened"),
   egressDeniedMore: part,
+  egressDeniedPage: part,
   egressDeniedWithheld: ownBeside("not_done", "addressesUnopened"),
   "tool.reconnect_own": turnOfOne("confirmationAwaited"),
   "tool.connect_own": turnOfOne("confirmationAwaited"),
@@ -140,6 +141,7 @@ export const SLACK_NOTICE_KINDS = {
   "tool.refused_own": ownBeside("not_done", "confirmationSkipped"),
   "tool.refused": ownBeside("not_done", "serverRefused"),
   "tool.off": log("not_done"),
+  "tool.passed": own("not_done"),
 
   // Money.
   budgetAccountUser: ownBeside("not_done", "requestUnanswered"),
