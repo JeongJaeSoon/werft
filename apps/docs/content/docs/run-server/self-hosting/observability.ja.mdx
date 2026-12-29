@@ -1,5 +1,5 @@
 ---
-title: "観測・ログ・トレース・Datadog"
+title: "ログと監視"
 description: "セッションデータフローとログ・トレース・Datadog 監視を構成し検証する"
 pageId: "P40"
 docType: "作業"
@@ -72,7 +72,7 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 
 #### アクセス権限と保存期間 [#접근-권한과-보존-기간]
 
-セッションイベントは `sessions:read` スコープを持つ主体が同一スコープ（ユーザーはワークスペース、API key はキー所有者）内のセッションを閲覧できる場合のみ読めます。共有範囲が `workspace` なら全メンバー、`people`・`team` なら作成者と指定対象のみ閲覧でき、権限外セッションは `404` を返します。エージェント key はそのエージェントのセッションに限定されます。共有範囲は[共有範囲](/sessions/start#공유-범위)、監査閲覧と管理終了は[監査記録と保存期間](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)および[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)を参照してください。
+セッションイベントは `sessions:read` スコープを持つ主体が同一スコープ（ユーザーはワークスペース、API key はキー所有者）内のセッションを閲覧できる場合のみ読めます。共有範囲が `workspace` なら全メンバー、`people`・`team` なら作成者と指定対象のみ閲覧でき、権限外セッションは `404` を返します。エージェント key はそのエージェントのセッションに限定されます。共有範囲は[共有範囲](/sessions/start#공유-범위)、監査閲覧と管理終了は[監査記録と保存期間](/audit#audit-log)および[共有範囲外のセッション](/audit#outside-share-scope)を参照してください。
 
 長く休止したセッションの `events` 行は object store へアーカイブされ、同じ API で読み出せます（[API ガイド](/reference/api-guide)の `410 CURSOR_EXPIRED`）。保存期間はインストール設定 `session_cleanup_after_days`（既定 `0`、オフ）で決まり、有効にすると未使用期限の `7` 日前に通知したあと非表示にし、さらに `7` 日後にイベント・スナップショット・保管 object を完全削除します（セッション ID・コスト・監査記録は残ります）。データ別の保存規則は[データ別保存](/run-server/self-hosting/reference/storage#데이터별-보존)を参照してください。
 

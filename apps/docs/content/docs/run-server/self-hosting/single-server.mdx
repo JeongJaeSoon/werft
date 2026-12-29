@@ -1,5 +1,5 @@
 ---
-title: "운영용 단일 서버 설치"
+title: "단일 서버 설치"
 description: "영속 S3를 쓰는 서버의 ready 응답을 확인한다"
 pageId: "P02"
 docType: "설치"
@@ -227,7 +227,7 @@ scheduler가 `deploy` 때 quota를 한 번 더 확인하고, 모든 서비스가
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-파일 안의 `accept_url`(없으면 콘솔 주소 뒤에 `accept_path`)을 열어 지정한 이메일로 오너를 만든다. 브라우저가 없는 환경의 절차와 파일 형식은 [첫 오너와 사용자 key 발급](/run-server/self-hosting/users-and-keys)을 본다. 링크는 한 번만 쓸 수 있고 24시간 뒤 만료된다. 잃어버렸거나 만료됐으면 새 파일 이름으로 다시 발급하고, 그러면 앞 링크는 무효가 된다. 오너가 이미 있으면 링크를 만들지 않고 종료 코드 1로 끝난다.
+파일 안의 `accept_url`(없으면 콘솔 주소 뒤에 `accept_path`)을 열어 지정한 이메일로 오너를 만든다. 브라우저가 없는 환경의 절차와 파일 형식은 [첫 오너 만들기](/run-server/self-hosting/users-and-keys)을 본다. 링크는 한 번만 쓸 수 있고 24시간 뒤 만료된다. 잃어버렸거나 만료됐으면 새 파일 이름으로 다시 발급하고, 그러면 앞 링크는 무효가 된다. 오너가 이미 있으면 링크를 만들지 않고 종료 코드 1로 끝난다.
 
 3. 응답 서버도 함께 뜬다. Slack 멘션과 DM에 바로 답하는 프로세스이고, 설정과 명령에서는 conversation runtime이라고 부른다. 빼려면 `deploy`·`upgrade`·`start`에 `--no-conversation-runtime`을 붙이고, 다시 켜려면 `upgrade`나 `start`에 `--conversation-runtime`을 붙인다. 고른 값은 이후의 `start`·`upgrade`에도 적용된다. 런타임 때문에 `upgrade`가 멈췄으면 같은 manifest의 `upgrade`를 `--no-conversation-runtime`과 함께 다시 돌려 마친다.
 
@@ -274,106 +274,4 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 오너와 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 운영 시작 전에 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 설정한다.
-
-## 이전 주소 안내
-
-<details>
-<summary>이전 절에서 현재 문서 찾기</summary>
-
-<a id="decisions" />
-<a id="requirements" />
-<a id="1-read-the-image-digests" />
-<a id="2-get-the-checkout" />
-<a id="3-write-the-configuration" />
-<a id="4-write-the-release-file" />
-<a id="5-install" />
-<a id="6-check" />
-<a id="配備の判断" />
-<a id="必要なもの" />
-<a id="1-イメージの-digest-を読む" />
-<a id="2-checkout-を取得する" />
-<a id="3-設定ファイルを作る" />
-<a id="4-release-ファイルを作る" />
-<a id="5-設置する" />
-<a id="6-確認する" />
-<a id="배포-결정" />
-<a id="1-이미지-digest-읽기" />
-<a id="2-checkout-받기" />
-<a id="3-설정-파일-만들기" />
-<a id="4-release-파일-만들기" />
-<a id="5-설치하기" />
-<a id="6-확인하기" />
-
-[운영용 단일 서버 설치](/run-server/self-hosting/single-server#무엇을-하게-되나)
-
-<a id="disk-setup-xfs-prjquota" />
-<a id="ディスクの準備-xfs-prjquota" />
-<a id="디스크-준비-xfs-prjquota" />
-
-[XFS 디스크 준비](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)
-
-<a id="install-without-a-checkout-the-release-bundle" />
-<a id="checkout-なしでインストールする-リリースバンドル" />
-<a id="checkout-없이-설치하기-릴리스-번들" />
-
-[릴리스 번들로 받기](/run-server/self-hosting/single-server#릴리스-번들로-받기)
-
-<a id="when-you-build-the-images-yourself" />
-<a id="イメージを自分でビルドするとき" />
-<a id="이미지를-직접-빌드할-때" />
-
-[사용자 registry 이미지 빌드](/run-server/self-hosting/build-images#무엇을-하게-되나)
-
-<a id="7-first-owner-and-api-key" />
-<a id="7-最初の-owner-と-api-key" />
-<a id="7-첫-owner와-api-key" />
-
-[첫 오너와 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
-
-<a id="8-enter-the-model-key" />
-<a id="alternative-put-the-model-key-in-an-environment-variable" />
-<a id="8-モデルキーを入れる" />
-<a id="代替手段モデルキーを環境変数で渡す" />
-<a id="8-모델-키-넣기" />
-<a id="대안-모델-키를-환경-변수로-넣기" />
-
-[모델 연결 구성](/run-server/self-hosting/model-connections#무엇을-하게-되나)
-
-<a id="take-it-down" />
-<a id="operations" />
-<a id="reboot" />
-<a id="day-1" />
-<a id="next" />
-<a id="片付ける" />
-<a id="運用する" />
-<a id="再起動" />
-<a id="初日の運用" />
-<a id="次のステップ" />
-<a id="내리기" />
-<a id="운영하기" />
-<a id="재부팅" />
-<a id="첫날-운영" />
-<a id="다음-단계" />
-
-[Compose 중지·재시작·제거](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)
-
-<a id="access-path" />
-<a id="アクセス経路" />
-<a id="접근-경로" />
-
-[사용자 접속 경로 구성](/run-server/self-hosting/access#무엇을-하게-되나)
-
-<a id="dedicated-s3-bucket" />
-<a id="専用の-s3-bucket" />
-<a id="전용-s3-bucket" />
-
-[checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)
-
-<a id="backup-and-restore" />
-<a id="バックアップと復元" />
-<a id="백업과-복원" />
-
-[백업과 복원 훈련](/run-server/self-hosting/backup-and-restore#무엇을-하게-되나)
-
-</details>
+[접속 경로](/run-server/self-hosting/access) → [첫 오너 만들기](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 운영 시작 전에 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 설정한다.
