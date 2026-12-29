@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 import { spend } from "./pdf-file.ts";
 import { pdfTokenBound } from "./pdf-tokens.ts";
-import { pdfFile, pdfOf, pdfStream, scannedPdf } from "./test-support/pdf.ts";
+import {
+  JPEG,
+  pdfFile,
+  pdfOf,
+  pdfStream,
+  scannedPdf,
+} from "./test-support/pdf.ts";
 
 type Objects = [number, string | Buffer][];
 
@@ -26,9 +32,8 @@ const objects = (text: string, count: number, first: number, dict = "") =>
 
 describe("a PDF that can be read", () => {
   test("a scan is held at its pages, whatever its photos weigh", () => {
-    // A photo ends at the line's end before `endstream`.
     const file = scannedPdf(7, 600_000);
-    expect(bound(file)).toBe(held(file, 7, 7 * 600_001));
+    expect(bound(file)).toBe(held(file, 7, 7 * 600_000));
     expect(bound(file)).toBeLessThan(20_000);
   });
 
@@ -72,6 +77,21 @@ describe("a PDF that can be read", () => {
       3,
     ],
     [
+      "one whose last list of pages is the longest",
+      pageOf("", [2, "<< /Kids [3 0 R 3 0 R 3 0 R] >>"]),
+      3,
+    ],
+    [
+      "two catalogs, the first with more pages",
+      pdfFile([
+        [1, "<< /Pages 2 0 R >>"],
+        [2, "<< /Kids [3 0 R 3 0 R] >>"],
+        [3, "<< >>"],
+        [4, "<< /Pages 3 0 R >>"],
+      ]),
+      2,
+    ],
+    [
       "two catalogs, whichever its trailer names",
       pageOf("", [5, "<< /Pages 6 0 R >>"], [6, "<< /Kids [3 0 R 3 0 R] >>"]),
       2,
@@ -105,84 +125,54 @@ describe("a PDF that can be read", () => {
 });
 
 describe("an image in a PDF", () => {
-  const image = (dict = "") =>
-    pdfStream("x".repeat(3_000), `/Subtype /Image ${dict}`, true);
-  const drawing = "/Resources << /XObject << /A 7 0 R >> >>";
+  const photo = Buffer.concat([JPEG, Buffer.alloc(3_000, "x")]);
+  const DCT = "/Filter /DCTDecode";
+  const image = (data: Buffer, dict: string) =>
+    pageOf("", [7, pdfStream(data, `/Subtype /Image ${dict}`, true)]);
 
-  const photos: [string, Buffer, number][] = [
-    ["drawn by a page", pageOf(drawing, [7, image()]), 1],
-    ["named by nothing", pageOf("", [7, image()]), 1],
-    [
-      "drawn, its names kept in an object of their own",
-      pageOf(
-        "/Resources << /XObject 5 0 R >>",
-        [5, "<< /A 7 0 R >>"],
-        [7, image()],
-      ),
-      1,
-    ],
-    [
-      "drawn, and the masks of it",
-      pageOf(
-        drawing,
-        [7, image("/SMask 8 0 R /Mask 9 0 R")],
-        [8, image()],
-        [9, image()],
-      ),
-      3,
-    ],
-  ];
-  test.each(photos)("%s is no text", (_, file, count) => {
-    expect(bound(file)).toBe(held(file, 1, count * 3_001));
+  test("a JPEG is held at none of its bytes", () => {
+    const file = image(photo, DCT);
+    expect(bound(file)).toBe(held(file, 1, photo.length));
   });
 
   test("words in it that are not quite an object's head are let be", () => {
-    const file = pageOf("", [
-      7,
-      pdfStream("3 0 objects", "/Subtype /Image", true),
-    ]);
-    expect(bound(file)).toBe(held(file, 1, 12));
+    const data = Buffer.concat([JPEG, Buffer.from("3 0 objects")]);
+    const file = image(data, DCT);
+    expect(bound(file)).toBe(held(file, 1, data.length));
   });
 
-  const read: [string, Buffer][] = [
-    ["a page's content", pageOf(`${drawing} /Contents 7 0 R`, [7, image()])],
-    [
-      "a part of it",
-      pageOf(`${drawing} /Contents [4 0 R 7 0 R]`, [7, image()]),
-    ],
-    [
-      "a part of it, the list an object of its own",
-      pageOf("/Contents 5 0 R", [5, "[4 0 R 7 0 R]"], [7, image()]),
-    ],
-    [
-      "the content of a page that is also a list of images",
-      pageOf("/Resources << /XObject 3 0 R >> /Contents 7 0 R", [7, image()]),
-    ],
-    [
-      "an annotation's look",
-      pageOf(`${drawing} /Annots [<< /AP << /N 7 0 R >> >>]`, [7, image()]),
-    ],
-    [
-      "a font's table",
-      pageOf(`${drawing} /Font << /ToUnicode 7 0 R >>`, [7, image()]),
-    ],
-    [
-      "a stream of objects",
-      pageOf(drawing, [7, objects("8 0 5", 1, 4, "/Subtype /Image")]),
-    ],
-    [
-      "a form in the file's older version",
-      pageOf(
-        drawing,
-        [7, image()],
-        [7, pdfStream("", "/Subtype /Form")],
-        [8, "<< /N 7 0 R >>"],
-      ),
-    ],
+  const others: [string, Buffer][] = [
+    ["of another kind", image(photo, "/Filter /JPXDecode")],
+    ["of no kind", image(photo, "")],
+    ["packed twice", image(photo, "/Filter [/DCTDecode /FlateDecode]")],
+    ["said to be a JPEG", image(Buffer.alloc(3_000, "x"), DCT)],
   ];
-  test.each(read)("that is also %s is counted by its bytes", (_, file) => {
+  test.each(others)("one %s is held at its bytes", (_, file) => {
     expect(bound(file)).toBe(held(file, 1));
   });
+
+  const lengths: [string, string, ...string[]][] = [
+    ["longer than it is", "<< /Length 40 >>"],
+    ["shorter", "<< /Length 2 >>"],
+    ["none", "<< >>"],
+    ["no number", "<< /Length (3) >>"],
+    ["not in the file", "<< /Length 9 0 R >>"],
+    ["given twice", "<< /Length 9 0 R >>", "3", "4"],
+  ];
+  test.each(lengths)(
+    "a photo beside a stream whose length is %s has no bound",
+    (_, dict, ...defined) => {
+      const beside = (dict: string) =>
+        pageOf(
+          "",
+          [6, `${dict}\nstream\nabc\nendstream`],
+          [7, pdfStream(photo, DCT, true)],
+          ...defined.map((value): [number, string] => [9, value]),
+        );
+      expect(bound(beside("<< /Length 3 >>"))).not.toBeNull();
+      expect(bound(beside(dict))).toBeNull();
+    },
+  );
 });
 
 describe("a PDF that cannot be read has no bound", () => {
@@ -291,26 +281,37 @@ describe("reading takes of the budget all it looks at and makes", () => {
       190_000,
     ],
     [
+      "objects that inflate to nothing",
+      pageOf("", [
+        9,
+        pdfStream(
+          Buffer.concat([
+            Buffer.from([0x78, 0x9c]),
+            Buffer.alloc(100_000, Buffer.from([0, 0, 0, 0xff, 0xff])),
+            Buffer.from([3, 0, 0, 0, 0, 1]),
+          ]),
+          "/N 0 /First 0 /Filter /FlateDecode",
+          true,
+        ),
+      ]),
+      700_000,
+    ],
+    [
       "one list of pages in many others",
       pageOf(
         `/Kids [${"5 0 R ".repeat(100)}]`,
         [5, `<< /Kids [${"6 0 R ".repeat(100)}] >>`],
         [6, "<< >>"],
       ),
-      150_000,
+      300_000,
     ],
     [
-      "one object defined many times, named many times",
+      "one page defined many times, named many times",
       pageOf(
-        `/A [${"5 0 R ".repeat(300)}]`,
-        ...Array.from({ length: 300 }, (): [number, string] => [5, "1"]),
+        `/Kids [${"5 0 R ".repeat(300)}]`,
+        ...Array.from({ length: 300 }, (): [number, string] => [5, "<< >>"]),
       ),
-      1_000_000,
-    ],
-    [
-      "one list named many times",
-      pageOf(`/A [${"5 0 R ".repeat(300)}]`, [5, `[${"1 ".repeat(300)}]`]),
-      1_000_000,
+      2_000_000,
     ],
     [
       "words that only look like an object's head",

@@ -1,12 +1,4 @@
-import {
-  isObjectStream,
-  isStream,
-  nameOf,
-  PdfFile,
-  type ReadingBudget,
-  type Stream,
-  type Value,
-} from "./pdf-file.ts";
+import { nameOf, PdfFile, type ReadingBudget, type Value } from "./pdf-file.ts";
 
 /**
  * A page is billed as an image of it, at most 1,568 visual tokens on every
@@ -34,36 +26,18 @@ function pagesUnder(file: PdfFile, node: Value | undefined): number {
   return most;
 }
 
-/** Takes from `photos` each stream a value names, itself or in a list. */
-function strike(photos: Set<Value>, file: PdfFile, value: Value) {
-  for (const one of file.resolve(value)) {
-    if (Array.isArray(one)) {
-      for (const item of one) strike(photos, file, item);
-    } else photos.delete(one);
-  }
-}
+const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
-/**
- * The bytes of the photos: images that are only ever drawn, or mask one that
- * is. One named anywhere else, as a page's content, may be read as text.
- */
+/** The bytes of the photos: streams that are a JPEG and say so. */
 function photoBytes(file: PdfFile): number {
-  const isPhoto = (stream: Stream) =>
-    nameOf(stream.dict.get("Subtype")) === "Image" && !isObjectStream(stream);
-  const photos = new Set<Value>(file.streams.filter(isPhoto));
-  const drawn = new Set<Value>();
-  for (const dict of file.dicts) {
-    for (const names of file.resolve(dict.get("XObject"))) drawn.add(names);
-  }
-  for (const dict of file.dicts) {
-    for (const [key, value] of dict) {
-      const draws = drawn.has(dict) || key === "SMask" || key === "Mask";
-      if (!draws || key === "Contents") strike(photos, file, value);
-    }
-  }
   let bytes = 0;
-  for (const photo of photos) {
-    if (isStream(photo)) bytes += photo.end - photo.start;
+  for (const stream of file.streams) {
+    // Each is asked for, as one of another length may reach into a photo.
+    const data = file.dataOf(stream);
+    const filter = nameOf(file.one(stream.dict.get("Filter")));
+    if (filter === "DCTDecode" && data.subarray(0, 3).equals(JPEG)) {
+      bytes += data.length;
+    }
   }
   return bytes;
 }

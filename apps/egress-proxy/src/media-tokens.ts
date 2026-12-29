@@ -18,12 +18,14 @@ const MAX_IMAGE_TOKENS = 5_100;
 const MAX_PROMPT_TOKENS = 1_000_000;
 /**
  * What the PDFs of one request may take to read, which every other request
- * waits for. The bytes keep it to about a twentieth of a second. The time is
+ * waits for. The bytes keep it to about a tenth of a second. The time is
  * a second guard, far past what those take, as a file's count must not hang
  * on how busy the proxy is.
  */
 const PDF_READING_BYTES = 8 * 1024 * 1024;
 const PDF_READING_MS = 500;
+/** What each PDF takes of those bytes, however little is in it. */
+const PDF_BYTES = 1024;
 
 /** A Claude model by its own name or a route's (`anthropic/claude-…`). */
 const CLAUDE = /(?:^|[/.])claude-/;
@@ -55,9 +57,11 @@ function tokensOf(
     const head = Buffer.from(data.slice(0, 16), "base64");
     return isImage(head) ? MAX_IMAGE_TOKENS : null;
   }
-  return type === "document"
-    ? pdfTokenBound(Buffer.from(data, "base64"), budget)
-    : null;
+  if (type !== "document") return null;
+  budget.bytes -= PDF_BYTES;
+  return budget.bytes < 0
+    ? null
+    : pdfTokenBound(Buffer.from(data, "base64"), budget);
 }
 
 /**

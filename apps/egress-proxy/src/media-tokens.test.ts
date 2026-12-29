@@ -162,6 +162,15 @@ describe("a request that carries files", () => {
     expect(many.input_tokens).toBeGreaterThan(10 * lengthOf(file));
   });
 
+  test("each PDF takes some of it, however small", () => {
+    const file = Buffer.from("1 0 obj<</Pages 2 0 R>>endobj 2 0 obj<<>>endobj");
+    const small = Array(10_000).fill(pdf(file));
+    const { input_tokens } = requestEstimate(request([read(...small)]));
+    const none = Array(10_000).fill(pdf(Buffer.alloc(0)));
+    const rest = request([read(...none)]).byteLength;
+    expect(input_tokens - rest).toBeGreaterThan(2_000 * lengthOf(file));
+  });
+
   test("a PDF that takes too long to read is counted by its bytes", () => {
     const sent = request([read(pdf(scannedPdf(1, 1_000)))]);
     let now = 0;

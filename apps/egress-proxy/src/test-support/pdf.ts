@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { deflateSync } from "node:zlib";
 
+/** What every JPEG starts with. */
+export const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
+
 /** One stream object's body, its content compressed unless `raw`. */
 export function pdfStream(content: string | Buffer, dict = "", raw = false) {
   const plain = Buffer.isBuffer(content)
@@ -61,7 +64,7 @@ export function scannedPdf(pages: number, photoBytes: number): Buffer {
   const photos = Array.from({ length: pages }, (_, page): [number, Buffer] => [
     1000 + page,
     pdfStream(
-      randomBytes(photoBytes),
+      Buffer.concat([JPEG, randomBytes(photoBytes - JPEG.length)]),
       "/Type /XObject /Subtype /Image /Filter /DCTDecode",
       true,
     ),

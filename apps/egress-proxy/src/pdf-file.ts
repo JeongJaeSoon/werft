@@ -8,6 +8,8 @@ export type ReadingBudget = { bytes: number; until: number };
 
 /** What a token or a step takes of the budget beside the bytes it covers. */
 const STEP_BYTES = 16;
+/** What a byte takes to inflate, whatever comes of it: the slowest do most. */
+const INFLATE_BYTES = 8;
 
 export function spend(budget: ReadingBudget, bytes: number) {
   // Never more than there was, whatever a file made of the amount.
@@ -24,8 +26,8 @@ type Word = { word: string };
 type Token = number | Name | Word | null;
 
 type Ref = { ref: number };
-export type Dict = Map<string, Value>;
-export type Stream = { dict: Dict; start: number; end: number };
+type Dict = Map<string, Value>;
+type Stream = { dict: Dict; start: number; end: number };
 export type Value = number | Name | Ref | Dict | Stream | Value[] | null;
 
 const SPACE = 1;
@@ -156,7 +158,7 @@ export class PdfFile {
     const heads = this.readObjects();
     this.refuseHiddenObjects(heads);
     for (const stream of this.streams) {
-      if (isObjectStream(stream)) this.unpack(stream);
+      if (stream.dict.has("First") && stream.dict.has("N")) this.unpack(stream);
     }
   }
 
@@ -177,25 +179,35 @@ export class PdfFile {
     return found;
   }
 
-  private inflated({ dict, start, end }: Stream): string {
+  /** A stream's bytes. Throws unless its `endstream` is where it says. */
+  dataOf({ dict, start, end }: Stream): Buffer {
     const length = this.one(dict.get("Length"));
     if (
       typeof length !== "number" ||
-      nameOf(this.one(dict.get("Filter"))) !== "FlateDecode" ||
-      dict.has("DecodeParms") ||
-      dict.has("F") ||
       start + length > end ||
       !/^[\r\n]{0,2}$/.test(this.text.slice(start + length, end))
     ) {
+      throw new Error("not the stream's length");
+    }
+    return this.bytes.subarray(start, start + length);
+  }
+
+  private inflated(stream: Stream): string {
+    const { dict } = stream;
+    if (
+      nameOf(this.one(dict.get("Filter"))) !== "FlateDecode" ||
+      dict.has("DecodeParms") ||
+      dict.has("F")
+    ) {
       throw new Error("a stream not read here");
     }
+    const data = this.dataOf(stream);
+    spend(this.budget, data.length * INFLATE_BYTES);
     // One that fails takes all it might have made, and leaves the next half.
     const most = Math.floor(this.budget.bytes / 2);
     let made = most;
     try {
-      const out = inflateSync(this.bytes.subarray(start, start + length), {
-        maxOutputLength: most,
-      });
+      const out = inflateSync(data, { maxOutputLength: most });
       made = out.length;
       return out.toString("latin1");
     } finally {
@@ -362,12 +374,6 @@ export class PdfFile {
     else this.objects.set(number, [value]);
   }
 }
-
-export const isObjectStream = ({ dict }: Stream): boolean =>
-  dict.has("First") && dict.has("N");
-
-export const isStream = (value: Value): value is Stream =>
-  typeof value === "object" && value !== null && "start" in value;
 
 export function nameOf(value: Value | undefined): string | undefined {
   return typeof value === "object" && value !== null && "name" in value
