@@ -147,6 +147,16 @@ describe("member access", () => {
       ["deny", "role"],
       ["deny", "role"],
     ]);
+    // This store answers NOT_FOUND to whoever reaches it.
+    for (const caller of [asMember, asKey]) {
+      for (const ask of [
+        () => service.getDeparture(caller, ADMIN),
+        () => service.unblockMember(caller, ADMIN),
+        () => service.confirmTokenRevoked(caller, ADMIN, KEY),
+      ]) {
+        await expect(ask()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+    }
   });
 
   test("an allow is left for the store to keep with the change", async () => {

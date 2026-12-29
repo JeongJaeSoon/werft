@@ -158,6 +158,12 @@ test("somebody enabled again keeps theirs, and leaving again starts the days ane
   await w.setAccess(false);
   await pass();
   expect(await w.left()).toEqual(ALL);
+  // By a server of the release before, which says nothing of the end.
+  await db.execute(sql`
+    UPDATE memberships SET disabled_at = now() WHERE ${w.membership}`);
+  await pass();
+  expect(await w.left()).toEqual(ALL);
+  await w.setAccess(false);
   await w.setAccess(true);
   await pass();
   expect(await w.left()).toEqual(ALL);

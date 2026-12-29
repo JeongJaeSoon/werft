@@ -242,6 +242,17 @@ describe("telling a service to revoke the token of a connection that ended", () 
     await w.disable();
     w.answers.status = 429;
     await w.service.revokeDue();
+    // Still asked for: nobody has it to cut off by hand.
+    const [waiting] = await w.left();
+    expect(
+      await createPostgresMemberStore(db).confirmTokenRevoked({
+        decision: allowFor(acting(w.admin)),
+        actor: acting(w.admin),
+        userId: idOf(w.member),
+        revocationId: waiting?.id ?? "",
+        receiptId: randomUUID(),
+      }),
+    ).toEqual({ outcome: "not_found" });
     w.answers.status = 200;
     await w.pass("2 minutes");
     await w.service.revokeDue();
