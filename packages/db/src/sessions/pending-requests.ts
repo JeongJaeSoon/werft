@@ -36,8 +36,6 @@ import {
   isNotNull,
   isNull,
   max,
-  ne,
-  notInArray,
   or,
   type SQL,
   sql,
@@ -100,6 +98,7 @@ import {
   ranOutBeside,
   takesAnswers,
 } from "./pending-status.ts";
+import { readableRequests, type WithheldTurns } from "./readable-requests.ts";
 import {
   insertAcceptance,
   insertReceipt,
@@ -738,16 +737,7 @@ type PendingRequestSources = Pick<
   | "answerPostDeleted"
   | "nameAnswerPosts"
 > &
-  DenialSources & {
-    /**
-     * The turns whose files are given to nobody, all of the session's when
-     * `all` is set: nor is what their tools were called with.
-     */
-    withheldTurns(
-      db: Database,
-      sessionId: string,
-    ): Promise<{ all: string | null; turns: ReadonlySet<number> }>;
-  };
+  DenialSources & { withheldTurns: WithheldTurns };
 
 /**
  * The pending requests, with the surface's part in sources: a request lists
@@ -773,15 +763,8 @@ export function createPostgresPendingRequests(
   if (typeof sources.withheldTurns !== "function") {
     throw new Error("the requests need which turns' files are withheld");
   }
-  /** Of the session's requests that are over, those people may read. */
-  const readable = async (sessionId: string): Promise<SQL | undefined> => {
-    const { all, turns: held } = await sources.withheldTurns(db, sessionId);
-    if (all === null && held.size === 0) return undefined;
-    const inWords = ne(pendingRequests.kind, "permission");
-    return all === null
-      ? or(inWords, notInArray(turns.sequence, [...held]))
-      : inWords;
-  };
+  const readable = (sessionId: string) =>
+    readableRequests(db, sources.withheldTurns, sessionId);
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
       const [row] = await db

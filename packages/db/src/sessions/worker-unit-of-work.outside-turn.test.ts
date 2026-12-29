@@ -220,9 +220,8 @@ describe("a checkpoint committed outside a turn", () => {
     const sessionId = await sessionWith(A);
     const fence = fenceOf(sessionId, A);
     await turn(sessionId, 1, "running", A);
-    const [first, second] = ["out/a.md", "out/b.md"].map((path) => [
-      { path, sha256: "b".repeat(64) },
-    ]);
+    const changed = (path: string) => [{ path, sha256: "b".repeat(64) }];
+    const [first, second] = [changed("out/a.md"), changed("out/b.md")];
     expect(
       await work().finalizeAtomic({
         fence,
