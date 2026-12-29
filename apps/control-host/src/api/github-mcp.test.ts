@@ -1990,7 +1990,7 @@ describe("the built-in werft MCP server on stored rows", () => {
           root: {
             requester_kind: "user",
             requester_id: outsider,
-            requester_auth: null,
+            requester_auth: { method: "web_session" },
             via: [],
           },
         },
