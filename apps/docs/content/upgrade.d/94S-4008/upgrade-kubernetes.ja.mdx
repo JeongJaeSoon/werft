@@ -4,4 +4,4 @@
 
 - **コンソールの前の ingress が 64MB の本文を受け取れるようにします。** ingress-nginx の既定値は 1MB なので、`ingress.annotations` に `nginx.ingress.kubernetes.io/proxy-body-size: 65m` を加えます。ほかの controller でも本文の大きさの上限を確かめます。
 - 上げている間は、しばらく二つの版の API が混ざります。その間にファイルを付けられなかった場合は、上げ終わってからもう一度付けます。
-- `vPREVIOUS` に戻せます。
+- `vPREVIOUS` に戻せます（[戻す順序](#v080에서-되돌리는-순서)に従います）。
