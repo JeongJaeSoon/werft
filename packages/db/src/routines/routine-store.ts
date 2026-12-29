@@ -223,6 +223,19 @@ const runReason = (
     : row.reason;
 
 /**
+ * A skip's reason as it is stored: an older api, up meanwhile or put back,
+ * fails on one it does not know. An updates routine is kept from a channel by
+ * its guests alone, so `toldSkip` reads back which of the two it was.
+ */
+const storedSkip = (reason: RoutineSkipReason): RoutineSkipReason =>
+  reason === "channel_guests" ? "sharing_unconfirmed" : reason;
+
+/** `storedSkip` read back, in SQL; `updates` is whether it is an updates one. */
+const toldSkip = (reason: SQL, updates: SQL) =>
+  sql`CASE WHEN ${reason} = 'sharing_unconfirmed' AND ${updates}
+    THEN 'channel_guests' ELSE ${reason} END`;
+
+/**
  * Whether the session is paused on a request of a routine's work that nobody
  * answered, as a value in SQL. A request a person's turn made is theirs to
  * answer, not the agent managers'.
@@ -302,7 +315,14 @@ async function recordResult(
   );
   if (held === undefined) throw new Error("routine store: run's routine lost");
   if (run.manual) return { routine: routineOf(held), stopped: false };
-  const { streak, stop } = nextFailStreak(held.consecutive_misses, result);
+  // A lockfile that could not be read is no miss of an updates routine: the
+  // server reads it, and the routine runs again once it could.
+  const { streak, stop } = nextFailStreak(
+    held.consecutive_misses,
+    held.updates_repository_id !== null && result === "source_unreadable"
+      ? "unchanged"
+      : result,
+  );
   const [counted] = rowsOf<RoutineRow>(
     await tx.execute(sql`
       UPDATE routines SET consecutive_misses = ${streak}
@@ -509,7 +529,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             start !== null
               ? sql`${instant(start)}::timestamptz, 'open', NULL, 0, NULL, false`
               : sql`${instant(skipped?.at ?? null)}::timestamptz, 'skipped',
-                  ${skipped?.reason ?? null},
+                  ${skipped === null ? null : storedSkip(skipped.reason)},
                   ${skipped?.reason === "server_down" ? skipped.count : 0},
                   now(), ${behindInput}`;
           const marks =
@@ -525,7 +545,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               ON CONFLICT (routine_id, scheduled_at) DO NOTHING
               RETURNING *`),
           );
-          run = inserted === undefined ? null : runOf(inserted);
+          run =
+            inserted === undefined
+              ? null
+              : { ...runOf(inserted), reason: skipped?.reason ?? null };
         }
         const [moved] = rowsOf<RoutineRow>(
           await tx.execute(sql`
@@ -621,8 +644,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       const at = sql`${instant(run.scheduledAt)}::timestamptz`;
       return rowsOf<{ reason: RoutineSkipReason; count: number }>(
         await db.execute(sql`
-          SELECT s.reason, sum(greatest(s.missed_count, 1))::int AS count
-          FROM routine_runs s
+          SELECT ${toldSkip(sql`s.reason`, sql`r.updates_repository_id IS NOT NULL`)} AS reason,
+            sum(greatest(s.missed_count, 1))::int AS count
+          FROM routine_runs s JOIN routines r ON r.id = s.routine_id
           WHERE s.routine_id = ${run.routineId}::uuid
             AND s.state = 'skipped' AND s.scheduled_at < ${at}
             AND s.scheduled_at > coalesce((
@@ -630,8 +654,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               WHERE p.routine_id = ${run.routineId}::uuid
                 AND p.state <> 'skipped' AND p.scheduled_at < ${at}),
               '-infinity'::timestamptz)
-          GROUP BY s.reason
-          ORDER BY s.reason`),
+          GROUP BY 1
+          ORDER BY 1`),
       );
     },
 
@@ -761,7 +785,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
-            UPDATE routine_runs SET state = 'skipped', reason = ${reason},
+            UPDATE routine_runs SET state = 'skipped', reason = ${storedSkip(reason)},
               missed_count = ${reason === "server_down" ? 1 : 0},
               ended_at = now()
             WHERE id = ${runId}::uuid
@@ -774,7 +798,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         await emptyFindings(tx, runId);
         // Not a miss (`countsTowardStop`), but it ends a one-time routine.
         await recordResult(tx, row, reason);
-        return runOf(row);
+        return { ...runOf(row), reason };
       }),
 
     async runs(routineId) {
@@ -810,6 +834,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           AND coalesce(card.error_code, post.error_code) = ${code}`;
       const rows = rowsOf<
         RunRow & {
+          told_reason: RunRow["reason"];
           source_deleted: boolean;
           session_visible: boolean;
           session_tokens_now: Big | null;
@@ -826,6 +851,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         await db
           .execute(sql`
             SELECT u.*,
+              ${toldSkip(
+                sql`u.reason`,
+                sql`EXISTS (SELECT 1 FROM routines x WHERE x.id = u.routine_id
+                  AND x.updates_repository_id IS NOT NULL)`,
+              )} AS told_reason,
               EXISTS (SELECT 1 FROM sessions s
                 WHERE s.id = u.session_id
                   AND s.source_deleted_at <= u.ended_at) AS source_deleted,
@@ -908,7 +938,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         runs: shown.map(
           (row): RoutineRunRead => ({
             ...runOf(row),
-            reason: runReason(row, row.source_deleted),
+            reason: runReason(
+              { state: row.state, reason: row.told_reason },
+              row.source_deleted,
+            ),
             sessionId: row.session_visible ? row.session_id : null,
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             costUsd: row.cost_usd,

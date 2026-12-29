@@ -66,6 +66,8 @@ export type RepositoryUpdateRow = {
   name: string;
   /** Those a session the viewer sees took and the lockfiles still hold. */
   packages: VulnerablePackage[];
+  /** Whether the lockfiles were read whole and checked: else there may be more. */
+  judged: boolean;
   /** The agent of the latest of those sessions. */
   lastAgentId: string | null;
   /** Whether any session, seen or not, works at them now. */
@@ -114,12 +116,13 @@ export type PackageSecurityStore = {
   }>;
   /**
    * The vulnerable packages that sessions open to everyone in the channel of
-   * the repository's routine took; null for none, or without a routine.
+   * the repository's routine took; null for none, or without a routine, and
+   * `unread` for none while not all its lockfiles hold could be told.
    */
   automaticUpdates(
     workspaceId: string,
     repositoryId: string,
-  ): Promise<Pick<RepositoryUpdateRow, "name" | "packages"> | null>;
+  ): Promise<Pick<RepositoryUpdateRow, "name" | "packages"> | "unread" | null>;
   /** Whether any session is at the repository's updates, or left a pull request open. */
   updateUnderWay(workspaceId: string, repositoryId: string): Promise<boolean>;
   /** Holds the repository while an update is started; false where another is. */

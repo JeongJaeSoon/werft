@@ -75,6 +75,8 @@ export const REPOSITORY_UPDATE_STATE_VALUES = [
   "in_progress",
   // Its pull request is open.
   "in_review",
+  // What its lockfiles hold could not be told.
+  "unknown",
   "none",
 ] as const;
 

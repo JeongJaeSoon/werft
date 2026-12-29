@@ -185,6 +185,7 @@ async function told(...names: string[]): Promise<string[]> {
   await findings.saveLockfiles(key, {
     commitSha,
     versions: names.map((name) => ["npm", name, "2.3.0"]),
+    whole: true,
   });
   await findings.saveVulnerable(
     { ...key, commitSha },
@@ -199,8 +200,19 @@ async function told(...names: string[]): Promise<string[]> {
     })),
   );
   const found = await store.automaticUpdates(world.workspaceId, repositoryId);
+  if (found === "unread") throw new Error("the lockfiles were read");
   return (found?.packages ?? []).map(({ name }) => name).sort();
 }
+
+/** Lets the people of its team alone use the agent. */
+const keepToTeam = (agentId: string) =>
+  db
+    .insert(agentUsage)
+    .values({ agentId, workspaceId: world.workspaceId, scope: "private" })
+    .onConflictDoUpdate({
+      target: agentUsage.agentId,
+      set: { scope: "private" },
+    });
 
 const shown = async () => {
   const { repositories } = await store.updates({
@@ -301,14 +313,52 @@ describe("a routine that updates a repository is told", () => {
       agentReleaseId: release,
     });
     expect(await told("other-agent")).toEqual(["other-agent"]);
-    await db
-      .insert(agentUsage)
-      .values({ agentId, workspaceId: world.workspaceId, scope: "private" })
-      .onConflictDoUpdate({
-        target: agentUsage.agentId,
-        set: { scope: "private" },
-      });
+    await keepToTeam(agentId);
     expect(await told("other-agent")).toEqual([]);
+  });
+
+  // The viewer is in no private channel, so its session's are not listed.
+  test.each([
+    [PUBLIC, ["own", "public"]],
+    [PRIVATE, ["public"]],
+  ])(
+    "what its own agent's sessions took only while anyone may use it, in %s",
+    async (channelId, listed) => {
+      await routineIn(channelId);
+      await took("own", channelId);
+      await took("public", "C0OTHER");
+      expect(await told("own", "public")).toEqual(["own", "public"]);
+      await keepToTeam(world.agentId);
+      expect(await told("own", "public")).toEqual([]);
+      // The screen says so to who may see the sessions themselves.
+      expect(await shown()).toMatchObject({
+        packages: listed.map((name) => expect.objectContaining({ name })),
+        automatic: { leftOut: listed.length },
+      });
+    },
+  );
+
+  test("that it is not known where the lockfiles were not read whole or not judged, and not that there is nothing", async () => {
+    await routineIn(PUBLIC);
+    await took("own", PUBLIC);
+    const findings = createPostgresPackageFindingsStore(db);
+    const key = { workspaceId: world.workspaceId, repositoryId };
+    const now = () => store.automaticUpdates(world.workspaceId, repositoryId);
+    await findings.trackRepositories();
+    expect(await now()).toBe("unread");
+    const commitSha = createHash("sha1").update(repositoryId).digest("hex");
+    const list = createHash("sha256").update("list").digest("hex");
+    await findings.saveLockfiles(key, { commitSha, versions: [], whole: true });
+    expect(await now()).toBe("unread");
+    await findings.saveVulnerable({ ...key, commitSha }, list, []);
+    expect(await now()).toBeNull();
+    await findings.saveLockfiles(key, {
+      commitSha,
+      versions: [],
+      whole: false,
+    });
+    await findings.saveVulnerable({ ...key, commitSha }, list, []);
+    expect(await now()).toBe("unread");
   });
 
   test("nothing of a deleted session, or one that moved to a private code channel", async () => {

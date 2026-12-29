@@ -87,6 +87,8 @@ export const agentRoutinesKo = {
   "agent.routines.refused.schedule": "돌 수 없는 일정입니다.",
   "agent.routines.refused.sharing_unconfirmed":
     "채널이 다른 조직과 공유됐는지 확인하지 못했습니다. 잠시 뒤 다시 해 주세요",
+  "agent.routines.refused.channel_guests":
+    "게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못한 채널입니다. 다른 채널을 고르세요.",
   "agent.routines.detail.tokenMaxNone": "정하지 않음",
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
@@ -150,6 +152,10 @@ export const agentRoutinesKo = {
     "다른 조직에 공유했거나 초대 중인 채널이었습니다",
   "agent.routines.run.reason.sharing_unconfirmed":
     "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
+  "agent.routines.run.reason.channel_guests":
+    "채널에 게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못했습니다",
+  "agent.routines.run.reason.packages_unread":
+    "저장소의 패키지를 확인하지 못했습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
   "agent.routines.run.reason.source_unreadable":
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
@@ -393,6 +399,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.refused.schedule": "That schedule can never run.",
   "agent.routines.refused.sharing_unconfirmed":
     "Couldn't check whether another organization shares this channel. Try again in a moment",
+  "agent.routines.refused.channel_guests":
+    "A guest or someone from another organization is in this channel, or we couldn't check. Choose another channel.",
   "agent.routines.detail.tokenMaxNone": "Not set",
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
@@ -455,6 +463,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "The channel was shared with another organization, or an invitation was pending",
   "agent.routines.run.reason.sharing_unconfirmed":
     "Could not check whether another organization shares the channel",
+  "agent.routines.run.reason.channel_guests":
+    "A guest or someone from another organization was in the channel, or we couldn't check",
+  "agent.routines.run.reason.packages_unread":
+    "Could not check the repository's packages",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
   "agent.routines.run.reason.source_unreadable":
     "The agent could not read a place it watches",
@@ -702,6 +714,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.refused.schedule": "実行できないスケジュールです。",
   "agent.routines.refused.sharing_unconfirmed":
     "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
+  "agent.routines.refused.channel_guests":
+    "ゲストや他の組織の人がいるか、いるかどうかを確認できなかったチャンネルです。別のチャンネルを選んでください。",
   "agent.routines.detail.tokenMaxNone": "未設定",
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
@@ -765,6 +779,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "他の組織と共有中、または招待中のチャンネルでした",
   "agent.routines.run.reason.sharing_unconfirmed":
     "チャンネルが他の組織と共有されているか確認できませんでした",
+  "agent.routines.run.reason.channel_guests":
+    "チャンネルにゲストや他の組織の人がいるか、いるかどうかを確認できませんでした",
+  "agent.routines.run.reason.packages_unread":
+    "リポジトリのパッケージを確認できませんでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",

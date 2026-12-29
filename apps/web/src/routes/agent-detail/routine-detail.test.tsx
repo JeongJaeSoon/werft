@@ -245,6 +245,26 @@ describe("루틴 한 줄의 쪽", () => {
     expect(runs.querySelector("[data-slot=badge]")).toBeNull();
   });
 
+  test("a run that did not update packages says why", async () => {
+    const line = routine({ updates_repository_id: "payments" });
+    const skipped = { state: "skipped", session_id: null } as const;
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ ...skipped, reason: "channel_guests" }),
+        run({ ...skipped, reason: "source_unreadable" }),
+      ]),
+    );
+    const runs = await screen.findByRole("table", { name: "회차 기록" });
+    const rows = await bodyRows(runs, 2);
+    expect(rows[0]?.textContent).toContain(
+      "채널에 게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못했습니다",
+    );
+    expect(rows[1]?.textContent).toContain(
+      "저장소의 패키지를 확인하지 못했습니다",
+    );
+  });
+
   test("a run closed for a deleted message says so, and a failed run with no reason says only that it failed", async () => {
     const line = routine();
     renderAt(

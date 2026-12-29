@@ -166,6 +166,7 @@ export async function manyPackageSessions(
     await findings.saveLockfiles(key, {
       commitSha,
       versions: names.map((name) => ["npm", name, "2.3.0"]),
+      whole: true,
     });
     await findings.saveVulnerable(
       { ...key, commitSha },

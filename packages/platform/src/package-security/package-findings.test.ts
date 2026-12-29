@@ -38,6 +38,13 @@ const LINES: AdvisoryLine[] = [
     id: "MAL-1",
     versions: ["1.0.6"],
   },
+  {
+    kind: "malicious",
+    ecosystem: "npm",
+    name: "bar-utils",
+    id: "MAL-2",
+    versions: ["2.0.0"],
+  },
 ];
 const list = readAdvisoryList(
   writeAdvisoryList(LINES, {
@@ -100,29 +107,75 @@ type Calls = {
   notices: unknown[];
   alerts: string[];
   checked: string[];
+  /** The repositories worked out, and those left for the next pass. */
+  worked: string[];
+  forgotten: string[];
+  logged: string[];
 };
+type Unchecked = Awaited<
+  ReturnType<PackageFindingsStore["uncheckedRepositories"]>
+>[number];
+
+const WORKSPACE = crypto.randomUUID();
+const repositoryOf = (
+  repositoryId: string,
+  versions: RepositoryLockedVersion[] = [],
+): Unchecked => ({ workspaceId: WORKSPACE, repositoryId, versions });
 
 function harness(
   locked: RepositoryLockedVersion[] | null,
   taken: PackageVersion[] = [],
+  repositories: Unchecked[] = [],
 ) {
-  const calls: Calls = { notices: [], alerts: [], checked: [] };
+  const calls: Calls = {
+    notices: [],
+    alerts: [],
+    checked: [],
+    worked: [],
+    forgotten: [],
+    logged: [],
+  };
+  /** The parts of the store that are down, and the names an alert fails for. */
+  const down = new Set<string>();
+  const failing = (part: string) => {
+    if (down.has(part)) throw new Error(`${part} is down`);
+  };
   const store = {
-    trackRepositories: async () => {},
-    claimLockfileReads: async () => [],
-    claimChecksReads: async () => [],
-    uncheckedRepositories: async () => [],
+    trackRepositories: async () => failing("track"),
+    claimLockfileReads: async () => {
+      failing("lockfiles");
+      return [];
+    },
+    claimChecksReads: async () => {
+      failing("checks");
+      return [];
+    },
+    uncheckedRepositories: async (_sha256, limit, after) => {
+      failing("unchecked");
+      const from = repositories.findIndex(
+        ({ repositoryId }) => repositoryId === after?.repositoryId,
+      );
+      return repositories.slice(from + 1, from + 1 + limit);
+    },
+    saveVulnerable: async ({ repositoryId }) => {
+      failing(repositoryId);
+      calls.worked.push(repositoryId);
+    },
+    forgetChecked: async ({ repositoryId }) =>
+      void calls.forgotten.push(repositoryId),
     installsChecked: async (sha256: string) => calls.checked.includes(sha256),
     markInstallsChecked: async (sha256: string) =>
       void calls.checked.push(sha256),
-    versionsTaken: async (after: PackageVersion | null) =>
-      after === null ? taken : [],
-    raiseAlerts: async (versions) =>
-      void calls.alerts.push(
-        ...versions.map(
-          ({ name, version, advisoryId }) => `${name}@${version} ${advisoryId}`,
-        ),
-      ),
+    versionsTaken: async (after: PackageVersion | null, limit: number) => {
+      const from = after === null ? 0 : taken.indexOf(after) + 1;
+      return taken.slice(from, from + limit);
+    },
+    raiseAlerts: async (versions) => {
+      for (const { name, version, advisoryId } of versions) {
+        failing(`${name}@${version}`);
+        calls.alerts.push(`${name}@${version} ${advisoryId}`);
+      }
+    },
     lockedOfSession: async () => locked,
     addNotices: async (_session: string, packages) =>
       void calls.notices.push(...packages.map(({ name }) => name)),
@@ -138,10 +191,11 @@ function harness(
       pullRequestChecksRead: async () => null,
     },
     advisories: async () => advisories,
-    logger: { warn: () => {} },
+    logger: { warn: (message) => void calls.logged.push(message) },
   });
   return {
     calls,
+    down,
     findings,
     noList: () => {
       advisories = null;
@@ -181,6 +235,71 @@ describe("what follows from a session taking packages", () => {
     noList();
     await findings.tookPackages("s", [npm("foo-utils", "1.0.6")]);
     expect(calls.alerts).toHaveLength(1);
+  });
+});
+
+describe("a pass", () => {
+  const MALICIOUS = [
+    npm("foo-utils", "1.0.6"),
+    npm("bar-utils", "2.0.0"),
+    npm("foo-utils", "1.0.5"),
+  ];
+  const ALERTS = ["foo-utils@1.0.6 MAL-1", "bar-utils@2.0.0 MAL-2"];
+  const many = Array.from({ length: 23 }, (_, at) => repositoryOf(`r${at}`));
+
+  test("works out every other repository, and tells of what is malicious, where one repository fails", async () => {
+    const { calls, down, findings } = harness([], MALICIOUS, many);
+    down.add("r0").add("r11");
+    await findings.pass();
+    expect(calls.worked).toEqual(
+      many
+        .map(({ repositoryId }) => repositoryId)
+        .filter((id) => id !== "r0" && id !== "r11"),
+    );
+    expect(calls.forgotten).toEqual(["r0", "r11"]);
+    expect(calls).toMatchObject({ alerts: ALERTS, checked: ["one"] });
+    expect(calls.logged).toHaveLength(2);
+  });
+
+  test.each(["track", "lockfiles", "checks", "unchecked"])(
+    "tells of what is malicious with the %s part down",
+    async (part) => {
+      const { calls, down, findings } = harness([], MALICIOUS);
+      down.add(part);
+      await findings.pass();
+      expect(calls).toMatchObject({ alerts: ALERTS, checked: ["one"] });
+    },
+  );
+
+  test("raises the other alerts where one fails, and that one at a later pass", async () => {
+    const { calls, down, findings } = harness([], MALICIOUS);
+    down.add("foo-utils@1.0.6");
+    await findings.pass();
+    expect(calls).toMatchObject({ alerts: ALERTS.slice(1), checked: [] });
+    down.clear();
+    await findings.pass();
+    expect(calls.alerts).toContain("foo-utils@1.0.6 MAL-1");
+    expect(calls.checked).toEqual(["one"]);
+  });
+
+  test("looks at every version taken, however many there are", async () => {
+    const taken = Array.from({ length: 4_100 }, (_, at) =>
+      npm(`safe-${at}`, "1.0.0"),
+    );
+    const { calls, findings } = harness([], [...taken, ...MALICIOUS]);
+    await findings.pass();
+    expect(calls).toMatchObject({ alerts: ALERTS, checked: ["one"] });
+  });
+
+  test("that was stopped does not say it checked every version", async () => {
+    const taken = Array.from({ length: 2_000 }, (_, at) =>
+      npm(`safe-${at}`, "1.0.0"),
+    );
+    const { calls, findings } = harness([], [...taken, ...MALICIOUS]);
+    await findings.pass(() => true);
+    expect(calls).toMatchObject({ alerts: [], checked: [] });
+    await findings.pass();
+    expect(calls).toMatchObject({ alerts: ALERTS, checked: ["one"] });
   });
 });
 

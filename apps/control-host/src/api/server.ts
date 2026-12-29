@@ -811,6 +811,7 @@ const agentSettings = agentSettingRoutes({
   ...slackLookups,
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
+  channelGuests: access.channelGuests,
   channelReads,
   slackBindings,
   catalog,

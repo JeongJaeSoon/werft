@@ -783,8 +783,14 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers, codeChannels } =
-    slackSessionServices(deps);
+  const {
+    authorization,
+    controls,
+    sessions,
+    channelMembers,
+    channelGuests,
+    codeChannels,
+  } = slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
@@ -816,6 +822,7 @@ export function slackRoutineRuns(deps: {
         secretKey: deps.secretKey,
         slack: botApi,
       }),
+      guestsIn: channelGuests.guestsIn,
     }),
     packageUpdates: wirePackageUpdates(db),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),

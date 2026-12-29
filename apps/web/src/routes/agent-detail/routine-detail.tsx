@@ -139,15 +139,29 @@ const RUN_REASON = {
   writer_unconfirmed: "agent.routines.run.reason.writer_unconfirmed",
   channel_shared: "agent.routines.run.reason.channel_shared",
   sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
+  channel_guests: "agent.routines.run.reason.channel_guests",
   unchanged: "agent.routines.run.reason.unchanged",
   source_unreadable: "agent.routines.run.reason.source_unreadable",
   awaited_input: "agent.routines.run.reason.awaited_input",
   source_deleted: "agent.routines.run.reason.source_deleted",
 } as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
 
+/** A `task` routine watches no place: what was not read is its packages. */
+const TASK_RUN_REASON = {
+  ...RUN_REASON,
+  source_unreadable: "agent.routines.run.reason.packages_unread",
+} as const satisfies Record<keyof typeof RUN_REASON, MessageKey>;
+
+const runReasons = (kind: Routine["kind"]) =>
+  kind === "task" ? TASK_RUN_REASON : RUN_REASON;
+
 /** Why a run asked for now did not open, or null for any other refusal. */
-function runBlocked(t: Translate, error: ApiError): string | null {
-  const reason = reasonKey(error, RUN_REASON);
+function runBlocked(
+  t: Translate,
+  kind: Routine["kind"],
+  error: ApiError,
+): string | null {
+  const reason = reasonKey(error, runReasons(kind));
   if (reason === null) return null;
   return reason === RUN_REASON.previous_run_open
     ? t("agent.routines.runNow.running")
@@ -588,7 +602,8 @@ function RoutineView({
       ) : null}
       {act.error ? (
         <FieldError>
-          {(act.variables === "run" && runBlocked(t, act.error)) ||
+          {(act.variables === "run" &&
+            runBlocked(t, routine.kind, act.error)) ||
             routineRefusal(t, act.error, role)}
         </FieldError>
       ) : null}
@@ -749,6 +764,7 @@ function RoutineView({
           ) : (
             <RunTable
               runs={runs}
+              kind={routine.kind}
               agentId={agent.id}
               sources={routine.sources ?? []}
             />
@@ -1183,10 +1199,12 @@ const RUN_FACT = `${PHONE_LINE} max-md:group-data-[stack]/table:basis-auto max-m
 
 function RunTable({
   runs,
+  kind,
   agentId,
   sources,
 }: {
   readonly runs: readonly RoutineRun[];
+  readonly kind: Routine["kind"];
   readonly agentId: string;
   readonly sources: readonly Source[];
 }) {
@@ -1219,7 +1237,7 @@ function RunTable({
         </TableHeader>
         <TableBody>
           {runs.map((run) => {
-            const reason = labelOf(RUN_REASON, run.reason);
+            const reason = labelOf(runReasons(kind), run.reason);
             const state = Object.hasOwn(RUN_STATE, run.state)
               ? RUN_STATE[run.state]
               : RUN_STATE_UNKNOWN;

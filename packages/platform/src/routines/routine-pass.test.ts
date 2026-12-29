@@ -3,6 +3,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
   type LookAroundSource,
+  MESSAGE_MAX_BYTES,
   type RoutineRunReason,
   type RoutineSkipReason,
   SLACK_CHANNEL_THREAD_TS,
@@ -454,6 +455,7 @@ describe("routineRunInput", () => {
       "membership_unconfirmed",
       "channel_shared",
       "sharing_unconfirmed",
+      "channel_guests",
       "thread_work_stopped",
       "budget_refused",
     ];
@@ -539,6 +541,8 @@ function stage(
     conversationsAsked: [] as unknown[],
     nowMs: DUE,
     block: options.block ?? null,
+    /** What each ask of its place finds, where one after another differ. */
+    blockNow: null as (() => RoutineRunBlock | null) | null,
     notice: options.notice ?? ({ ts: "1792800000.000100" } as RoutineRunNotice),
     runs: [] as RoutineRunRecord[],
     turns: [] as TurnStatus[],
@@ -601,7 +605,11 @@ function stage(
     /** What a look-around routine's places read now. */
     watched: [] as Awaited<ReturnType<RoutinePassDeps["watched"]>>,
     /** What there is to update, as each ask of it finds; the last stays. */
-    updates: [null] as (string | null)[],
+    updates: ["unchanged"] as (
+      | "unchanged"
+      | "source_unreadable"
+      | ((room: number) => string)
+    )[],
     /** What the channels it watches came to; null while one is still read. */
     channels: [] as LookAroundChannel[] | null,
     /** What the turns that read them read, and what Slack says of the writers. */
@@ -773,9 +781,11 @@ function stage(
     packageUpdates: async ({ workspaceId, updatesRepositoryId }) => {
       expect(workspaceId).toBe(routine.workspaceId);
       expect(updatesRepositoryId).toBe(routine.updatesRepositoryId as string);
-      const [next = null, ...later] = world.updates;
+      const [next = "unchanged", ...later] = world.updates;
       if (later.length > 0) world.updates = later;
-      return next;
+      return typeof next === "string"
+        ? { block: next }
+        : { block: null, say: next };
     },
     judgeLookAroundRuns: async (limit) => {
       world.judgesAsked.push(limit);
@@ -804,10 +814,12 @@ function stage(
         return { session_id: sessionId } as never;
       },
     },
-    placeOf: async () =>
-      world.block === null
-        ? { block: null, place: { ...PLACE, ...options.place } }
-        : { block: world.block },
+    placeOf: async () => {
+      const block = world.blockNow === null ? world.block : world.blockNow();
+      return block === null
+        ? { block, place: { ...PLACE, ...options.place } }
+        : { block };
+    },
     notice: async ({ run, createdByName }, place) => {
       world.noticed.push(`${run.id} by ${createdByName} in ${place.bindingId}`);
       return world.notice;
@@ -1025,7 +1037,7 @@ describe("a routine that updates a repository's packages", () => {
 
   test("tells a run what to update, on its repository", async () => {
     const { world, pass } = updating();
-    world.updates = ["lib 1.0.6 -> 1.0.8"];
+    world.updates = [() => "lib 1.0.6 -> 1.0.8"];
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
     expect(world.opened.map(({ opening }) => opening)).toMatchObject([
       {
@@ -1037,12 +1049,76 @@ describe("a routine that updates a repository's packages", () => {
 
   test("is over with no session when an update was taken up as its run opened", async () => {
     const { world, pass } = updating();
-    world.updates = ["lib 1.0.6 -> 1.0.8", null];
+    world.updates = [() => "lib 1.0.6 -> 1.0.8", "unchanged"];
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, skipped: 1 });
     expect(world.runs).toMatchObject([
       { state: "skipped", reason: "unchanged", sessionId: null },
     ]);
     expect([world.noticed, world.opened]).toEqual([[], []]);
+  });
+
+  test("says it could not tell what there is to update, and not that nothing is", async () => {
+    const { world, pass } = updating();
+    world.updates = ["source_unreadable"];
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "source_unreadable" },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+  });
+
+  test("with long instructions, is told as much as one message still holds", async () => {
+    const { world, pass } = updating();
+    world.routine.instructions = "가".repeat(9_000);
+    world.updates = [(room) => "u".repeat(room)];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    const [message] = world.opened.map(({ opening }) => opening.message);
+    expect(message).toContain(world.routine.instructions);
+    expect(Buffer.byteLength(message ?? "")).toBe(MESSAGE_MAX_BYTES);
+  });
+
+  test("whose message no session would take fails once, with nothing posted, and is not tried again", async () => {
+    const { world, pass } = updating();
+    world.routine.consecutiveMisses = 0;
+    world.updates = [() => "u".repeat(MESSAGE_MAX_BYTES)];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
+    expect(await pass()).toEqual(NOTHING);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 1 });
+  });
+
+  test("rests while a guest may be in its channel, and runs again at the next time without one", async () => {
+    const { world, pass } = updating();
+    world.updates = [() => "lib 1.0.6 -> 1.0.8"];
+    world.block = "channel_guests";
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "channel_guests" },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 2 });
+
+    world.block = null;
+    world.nowMs = DUE + DAY;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+
+  test("a guest who came as its run opened ends the run, with nothing posted", async () => {
+    const { world, pass } = updating();
+    world.updates = [
+      () => {
+        throw new Error("told");
+      },
+    ];
+    let asked = 0;
+    world.blockNow = () => (asked++ === 0 ? null : "channel_guests");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "channel_guests", sessionId: null },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 2 });
   });
 });
 

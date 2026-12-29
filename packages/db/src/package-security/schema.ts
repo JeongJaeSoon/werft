@@ -192,6 +192,8 @@ export const repositoryLockfiles = pgTable(
       .$type<RepositoryLockedVersion[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    // False while one of them could not be read, so `versions` is not all.
+    whole: boolean().notNull().default(true),
     readAt: timestamp("read_at", { withTimezone: true }),
     triedAt: timestamp("tried_at", { withTimezone: true })
       .notNull()

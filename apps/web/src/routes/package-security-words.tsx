@@ -85,6 +85,7 @@ const STATE = {
   checks_failing: ["packageSecurity.state.checks_failing", "failed"],
   in_progress: ["packageSecurity.state.in_progress", "run"],
   in_review: ["packageSecurity.state.in_review", "wait"],
+  unknown: ["packageSecurity.state.unknown", "wait"],
   none: ["packageSecurity.state.none", "idle"],
 } as const satisfies Record<
   RepositoryUpdateState,

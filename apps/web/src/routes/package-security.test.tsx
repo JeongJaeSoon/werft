@@ -234,11 +234,17 @@ describe("Package security", () => {
               state: "none",
               packages: [],
             }),
+            repository({
+              repository_id: "docs",
+              name: "hanbit/docs",
+              state: "unknown",
+              packages: [],
+            }),
           ],
           hidden: 2,
         }).routes,
       );
-      const rows = await rowsOf("보안 업데이트", 4);
+      const rows = await rowsOf("보안 업데이트", 5);
       expect(rows.map(cells)).toEqual([
         [
           "hanbit/orders심각",
@@ -259,6 +265,7 @@ describe("Package security", () => {
           "검토 대기 PR #77",
         ],
         ["hanbit/api", "—", "꺼짐", "업데이트 없음"],
+        ["hanbit/docs", "—", "꺼짐", "확인하지 못함"],
       ]);
       expect(screen.getByText("볼 수 없는 세션 2개")).toBeDefined();
       expect(
@@ -454,8 +461,7 @@ describe("Package security", () => {
       ).toBeDefined();
       expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
         name: "패키지 보안 업데이트",
-        instructions:
-          "저장소의 취약한 패키지를 모두 업데이트하고 PR 하나를 여세요.",
+        instructions: "저장소의 취약한 패키지를 업데이트하고 PR 하나를 여세요.",
         schedule: { kind: "weekly", days: [1], time: "10:00" },
         time_zone: browserZone(),
         binding_id: BINDING.id,
@@ -570,12 +576,15 @@ describe("Package security", () => {
       ).toEqual([routinePath(line.id)]);
     });
 
-    test("a refusal stays in the window, in words", async () => {
+    test.each([
+      ["repository_not_on", /GitHub 설정에서 저장소가 꺼져 있습니다/],
+      ["channel_guests", /게스트나 다른 조직 사람이.*다른 채널을 고르세요/],
+    ])("a refusal stays in the window, in words: %s", async (reason, words) => {
       renderAt(PAGE, {
         ...server({ updates: [repository()] }).routes,
         [`POST /v1/agents/${AGENT_ID}/routines`]: () =>
           apiError(409, "CONFLICT", "off", false, {
-            reason_code: "repository_not_on",
+            reason_code: reason,
           }),
       });
       const { user, dialog } = await open(/hanbit\/payments/);
@@ -584,9 +593,7 @@ describe("Package security", () => {
       await user.click(on);
       await dialog.findByRole("combobox", { name: "알림 채널" });
       await user.click(dialog.getByRole("button", { name: "켜기" }));
-      expect(
-        await dialog.findByText(/GitHub 설정에서 저장소가 꺼져 있습니다/),
-      ).toBeDefined();
+      expect(await dialog.findByText(words)).toBeDefined();
     });
   });
 

@@ -1,0 +1,1 @@
+ALTER TABLE "repository_lockfiles" ADD COLUMN "whole" boolean DEFAULT true NOT NULL;

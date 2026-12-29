@@ -12,6 +12,7 @@ import type {
 import { lockedVersionsNow } from "./default-branch-versions.ts";
 import type {
   LockfileReadDue,
+  LockfileRepositoryKey,
   PackageFindingsStore,
 } from "./ports/package-findings-store.ts";
 import type {
@@ -34,6 +35,15 @@ const REGISTRY_OF = Object.fromEntries(
     registry as JudgedRegistry,
   ]),
 ) as Record<(typeof JUDGED_ECOSYSTEMS)[JudgedRegistry], JudgedRegistry>;
+
+/**
+ * Whether a registry could serve it: a lockfile is text anyone wrote, and the
+ * database takes no name that is too long or holds what is no character.
+ */
+const mayBeTaken = ({ name, version }: { name: string; version: string }) =>
+  name.length <= 512 &&
+  version.length <= 256 &&
+  [name, version].every((text) => text.isWellFormed() && !/\p{Cc}/u.test(text));
 
 const PASSED = new Set(["success", "neutral", "skipped"]);
 
@@ -66,6 +76,21 @@ export function createPackageFindings(deps: {
   const { store, gate, logger } = deps;
   let tracked = false;
 
+  /** Does one part of the work; false, and the rest goes on, where it failed. */
+  async function tried(
+    what: string,
+    part: () => Promise<unknown>,
+    of: Record<string, unknown> = {},
+  ): Promise<boolean> {
+    try {
+      await part();
+      return true;
+    } catch (error) {
+      logger.warn(what, { ...of, error });
+      return false;
+    }
+  }
+
   const readLockfiles = (due: readonly LockfileReadDue[]) =>
     Promise.all(
       due.map(async ({ commitSha, ...key }) => {
@@ -77,11 +102,14 @@ export function createPackageFindings(deps: {
           if (read === null) return;
           await store.saveLockfiles(key, {
             commitSha: read.commitSha,
-            versions: read.versions.map(({ ecosystem, name, version }) => [
-              REGISTRY_OF[ecosystem],
-              name,
-              version,
-            ]),
+            versions: read.versions
+              .filter(mayBeTaken)
+              .map(({ ecosystem, name, version }) => [
+                REGISTRY_OF[ecosystem],
+                name,
+                version,
+              ]),
+            whole: read.whole,
           });
         } catch (error) {
           logger.warn("Lockfiles of a repository not read", {
@@ -126,51 +154,100 @@ export function createPackageFindings(deps: {
       return found ? [{ ...taken, advisoryId: found.id }] : [];
     });
 
+  /** Raises an alert of each that is malicious; false where one was not. */
+  async function alertOf(
+    list: AdvisoryList,
+    versions: readonly PackageVersion[],
+  ): Promise<boolean> {
+    let all = true;
+    for (const { advisoryId, ...taken } of maliciousAmong(list, versions)) {
+      const raised = await tried(
+        "A malicious package not told of",
+        () => store.raiseAlerts([{ ...taken, advisoryId }]),
+        taken,
+      );
+      all &&= raised;
+    }
+    return all;
+  }
+
   async function checkInstalls(
     { sha256, list }: AdvisoriesInUse,
     stopped: () => boolean,
   ): Promise<void> {
     if (await store.installsChecked(sha256)) return;
     let after: PackageVersion | null = null;
+    let all = true;
     for (;;) {
       const versions: PackageVersion[] = await store.versionsTaken(
         after,
         VERSIONS_AT_ONCE,
       );
-      const malicious = maliciousAmong(list, versions);
-      if (malicious.length > 0) await store.raiseAlerts(malicious);
+      const told = await alertOf(list, versions);
+      all &&= told;
       if (stopped()) return;
       after = versions.at(-1) ?? null;
       if (versions.length < VERSIONS_AT_ONCE) break;
     }
-    await store.markInstallsChecked(sha256);
+    // One not told of is looked at again by the next pass.
+    if (all) await store.markInstallsChecked(sha256);
+  }
+
+  /** Works out which packages of each repository are vulnerable. */
+  async function checkRepositories(
+    { sha256, list }: AdvisoriesInUse,
+    stopped: () => boolean,
+  ): Promise<void> {
+    let after: LockfileRepositoryKey | null = null;
+    while (!stopped()) {
+      const due: Awaited<
+        ReturnType<PackageFindingsStore["uncheckedRepositories"]>
+      > = await store.uncheckedRepositories(
+        sha256,
+        REPOSITORIES_AT_ONCE,
+        after,
+      );
+      for (const { versions, ...of } of due) {
+        const about = { repository_id: of.repositoryId };
+        const judged = await tried(
+          "Vulnerable packages of a repository not worked out",
+          () =>
+            store.saveVulnerable(of, sha256, vulnerableAmong(list, versions)),
+          about,
+        );
+        if (!judged) {
+          await tried(
+            "A repository not worked out is not remembered as such",
+            () => store.forgetChecked(of),
+            about,
+          );
+        }
+      }
+      after = due.at(-1) ?? null;
+      if (due.length < REPOSITORIES_AT_ONCE) break;
+    }
   }
 
   return {
+    /**
+     * Each part goes on where another failed: no repository, whatever its
+     * lockfiles hold, keeps a malicious package from being told of.
+     */
     async pass(stopped: () => boolean = () => false): Promise<void> {
       if (!tracked) {
-        await store.trackRepositories();
-        tracked = true;
+        tracked = await tried("Repositories with packages not found", () =>
+          store.trackRepositories(),
+        );
       }
-      await readLockfiles(await store.claimLockfileReads(REPOSITORIES_AT_ONCE));
-      await readChecks();
+      await tried("Lockfiles not read", async () =>
+        readLockfiles(await store.claimLockfileReads(REPOSITORIES_AT_ONCE)),
+      );
+      await tried("Checks of package updates not read", readChecks);
       const advisories = await deps.advisories();
       if (advisories === null) return;
-      const { sha256, list } = advisories;
-      while (!stopped()) {
-        const due = await store.uncheckedRepositories(
-          sha256,
-          REPOSITORIES_AT_ONCE,
-        );
-        for (const { versions, ...of } of due) {
-          await store.saveVulnerable(
-            of,
-            sha256,
-            vulnerableAmong(list, versions),
-          );
-        }
-        if (due.length < REPOSITORIES_AT_ONCE) break;
-      }
+      await tried("Vulnerable packages not worked out", () =>
+        checkRepositories(advisories, stopped),
+      );
       await checkInstalls(advisories, stopped);
     },
 
@@ -179,12 +256,13 @@ export function createPackageFindings(deps: {
       sessionId: string,
       versions: readonly PackageVersion[],
     ): Promise<void> {
-      await store.trackRepositories(sessionId);
+      await tried("Repositories of a session not found", () =>
+        store.trackRepositories(sessionId),
+      );
       const advisories = await deps.advisories();
       if (advisories === null) return;
       const { list } = advisories;
-      const malicious = maliciousAmong(list, versions);
-      if (malicious.length > 0) await store.raiseAlerts(malicious);
+      await alertOf(list, versions);
       const vulnerable = vulnerableAmong(
         list,
         versions.map(

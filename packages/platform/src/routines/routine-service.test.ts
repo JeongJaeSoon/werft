@@ -218,7 +218,15 @@ function world(
   const judged: {
     block: RoutineRunBlock | null;
     watched: Awaited<ReturnType<RoutinePassDeps["watched"]>>;
-  } = { block: null, watched: [] };
+    updates: Awaited<ReturnType<RoutinePassDeps["packageUpdates"]>>;
+    /** What Slack says of guests in any channel. */
+    guests: "absent" | "present" | "unknown";
+  } = {
+    block: null,
+    watched: [],
+    updates: { block: "unchanged" },
+    guests: "absent",
+  };
   const holds = new Map<string, RoutineHold>();
   // What a routine, or an agent's next one, is judged under, and the change the
   // store finds as it writes.
@@ -404,6 +412,7 @@ function world(
     },
     sharingOf: async ({ externalShared }) =>
       externalShared ? "external" : "internal",
+    guestsIn: async () => judged.guests,
     watchChannel: async (_caller, { agentId, installationId, channelId }) => {
       watchAsks.push(`${agentId} ${installationId} ${channelId}`);
       return UNWATCHABLE[channelId] ?? null;
@@ -414,7 +423,7 @@ function world(
           ? { block: null, place: {} as RoutineRunPlace }
           : { block: judged.block },
       watched: async () => judged.watched,
-      packageUpdates: async () => null,
+      packageUpdates: async () => judged.updates,
     },
     now: () => NOW,
   });
@@ -685,16 +694,41 @@ describe("a routine that updates a repository's packages", () => {
     expect(admin.created).toMatchObject([{ updatesRepositoryId: REPO }]);
   });
 
-  test("with nothing to update, none opens for a person either", async () => {
-    const made = routine({ updatesRepositoryId: REPO });
-    const { service } = world(
-      [readAgent(MANAGER), resumeAgent(MANAGER)],
-      [made],
+  test("is made in no channel with a guest, someone of another organization, or where that is not known", async () => {
+    const at = world([
+      startIn(BINDING, MAKER),
+      startIn(SHARED_BINDING, MAKER),
+      readAgent(MAKER),
+      manage,
+    ]);
+    for (const guests of ["present", "unknown"] as const) {
+      at.judged.guests = guests;
+      expect(await make(at)).toBe("BAD_REQUEST channel_guests");
+    }
+    // Any other routine is made there as before.
+    expect(await make(at, { updates_repository_id: undefined })).toBe("ok");
+    at.judged.guests = "absent";
+    expect(await make(at, { binding_id: SHARED_BINDING })).toBe(
+      "BAD_REQUEST channel_guests",
     );
-    expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
-      "AGENT_NOT_RUNNABLE unchanged",
-    );
+    expect(at.created).toMatchObject([{ updatesRepositoryId: null }]);
   });
+
+  test.each(["unchanged", "source_unreadable"] as const)(
+    "%s, none opens for a person either",
+    async (block) => {
+      const made = routine({ updatesRepositoryId: REPO });
+      const { service, judged } = world(
+        [readAgent(MANAGER), resumeAgent(MANAGER)],
+        [made],
+      );
+      judged.updates = { block };
+      const run = () => outcome(service.runNow(person(MANAGER), made.id));
+      expect(await run()).toBe(`AGENT_NOT_RUNNABLE ${block}`);
+      judged.updates = { block: null, say: () => "lib 1.0.6 -> 1.0.8" };
+      expect(await run()).toBe("ok");
+    },
+  );
 });
 
 describe("making a routine", () => {

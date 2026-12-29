@@ -30,6 +30,7 @@ type Row = {
   repository_id: string;
   name: string;
   last_agent_id: string | null;
+  judged: boolean;
   packages: VulnerablePackage[] | null;
   under_way: boolean;
   session: {
@@ -90,6 +91,31 @@ async function wantedVersions(
         taken_name text, taken_version text))`;
 }
 
+// The two below stop at the first row that answers. `OFFSET 0` and `IS TRUE`
+// keep them asked a row at a time over hashed lists: as joins they would read
+// every version of every session.
+
+/** Whether a session of `took` that is `which` took the wanted version `w`. */
+const tookWanted = (which: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM ${sessionPackageVersions} v
+  WHERE v.registry = w.registry AND v.name = w.taken_name
+    AND v.version = w.taken_version
+    AND ((v.session_id, w.repository_id) IN (
+      SELECT took.id, took.repository_id FROM took WHERE ${which})) IS TRUE
+  OFFSET 0)`;
+
+/** Whether the session of the row of `took` took any wanted version. */
+const tookAnyWanted = sql`EXISTS (
+  SELECT 1 FROM ${sessionPackageVersions} v
+  WHERE v.session_id = took.id
+    AND ((took.repository_id, v.registry, v.name, v.version) IN (
+      SELECT w.repository_id, w.registry, w.taken_name, w.taken_version
+      FROM wanted w)) IS TRUE
+  OFFSET 0)`;
+
+/** Whether the lockfiles `l` were read whole and checked against a list. */
+const judgedLockfiles = sql`(l.whole AND l.checked_sha256 IS NOT NULL)`;
+
 /** The sessions that took a wanted version `w`, as rows of `v`. */
 const takers = sql`JOIN ${sessionPackageVersions} v
   ON v.registry = w.registry AND v.name = w.taken_name
@@ -132,23 +158,14 @@ export function readRepositoryUpdates(
             AND EXISTS (SELECT 1 FROM ${sessionPackageVersions} v
               WHERE v.session_id = ${sessions.id})
             AND NOT ${sessionCleanedUp(sessions.id)}
-        ), held AS MATERIALIZED (
-          -- Each version once, however many repositories want it.
-          SELECT v.session_id, w.registry, w.taken_name, w.taken_version
-          FROM (SELECT DISTINCT registry, taken_name, taken_version
-            FROM wanted) w ${takers}
-        ), taken AS MATERIALIZED (
+        ), shown AS MATERIALIZED (
           SELECT w.repository_id, w.registry, w.name, w.version,
-            took.id, took.seen, took.told
-          FROM held JOIN took ON took.id = held.session_id
-          JOIN wanted w ON w.repository_id = took.repository_id
-            AND w.registry = held.registry AND w.taken_name = held.taken_name
-            AND w.taken_version = held.taken_version
-        ), shown AS (
-          SELECT repository_id, registry, name, version, bool_or(told) AS told
-          FROM taken WHERE seen GROUP BY repository_id, registry, name, version
+            bool_or(${tookWanted(sql`took.seen AND took.told`)}) AS told
+          FROM wanted w WHERE ${tookWanted(sql`took.seen`)}
+          GROUP BY w.repository_id, w.registry, w.name, w.version
         ), listed AS (
           SELECT l.repository_id,
+            bool_and(${judgedLockfiles}) AS judged,
             (array_agg(took.agent_id ORDER BY took.created_at DESC, took.id)
               FILTER (WHERE took.agent_id IS NOT NULL))[1] AS last_agent_id
           FROM took JOIN ${repositoryLockfiles} l
@@ -158,9 +175,10 @@ export function readRepositoryUpdates(
           WHERE took.seen
           GROUP BY l.repository_id
         )
-        SELECT (SELECT count(DISTINCT id)::int FROM taken WHERE NOT seen) AS hidden,
+        SELECT (SELECT count(DISTINCT took.id)::int FROM took
+            WHERE NOT took.seen AND ${tookAnyWanted}) AS hidden,
           (SELECT jsonb_agg(row) FROM (
-            SELECT listed.repository_id, listed.last_agent_id,
+            SELECT listed.repository_id, listed.judged, listed.last_agent_id,
               ${repositoryName} AS name,
               ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
                 AND p.repository_id = listed.repository_id
@@ -185,6 +203,7 @@ export function readRepositoryUpdates(
         name: row.name,
         lastAgentId: row.last_agent_id,
         packages: row.packages ?? [],
+        judged: row.judged,
         underWay: row.under_way,
         session: row.session && {
           sessionId: row.session.session_id,
@@ -215,6 +234,7 @@ export function readAutomaticUpdates(
     const wanted = await wantedVersions(tx, workspaceId, repositoryId);
     const [row] = rowsOf<{
       name: string;
+      unread: boolean;
       packages: VulnerablePackage[] | null;
     }>(
       await tx.execute(sql`
@@ -231,6 +251,9 @@ export function readAutomaticUpdates(
           FROM wanted w ${takers} JOIN told ON told.id = v.session_id
         )
         SELECT ${repositoryName} AS name,
+          EXISTS (SELECT 1 FROM ${repositoryLockfiles} l
+            WHERE l.workspace_id = ${workspaceId}::uuid
+              AND l.repository_id = c.id AND NOT ${judgedLockfiles}) AS unread,
           ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
             AND p.repository_id = c.id
             AND (p.registry, p.name, p.version) IN (
@@ -238,9 +261,10 @@ export function readAutomaticUpdates(
         FROM ${catalogRepositories} c
         WHERE c.id = ${repositoryId} AND c.removed_at IS NULL`),
     );
-    return row === undefined || row.packages === null
-      ? null
-      : { name: row.name, packages: row.packages };
+    if (row === undefined) return null;
+    const { name, packages, unread } = row;
+    if (packages !== null) return { name, packages };
+    return unread ? "unread" : null;
   });
 }
 

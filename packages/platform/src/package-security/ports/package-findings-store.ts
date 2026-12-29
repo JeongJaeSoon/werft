@@ -31,12 +31,21 @@ export type PackageFindingsStore = {
   ): Promise<LockfileReadDue[]>;
   saveLockfiles(
     key: LockfileRepositoryKey,
-    read: { commitSha: string; versions: RepositoryLockedVersion[] },
+    read: {
+      commitSha: string;
+      versions: RepositoryLockedVersion[];
+      /** Whether that is all they hold: false where one could not be read. */
+      whole: boolean;
+    },
   ): Promise<void>;
-  /** Those whose vulnerable packages `sha256`, a list, did not yet say. */
+  /**
+   * Those whose vulnerable packages `sha256`, a list, did not yet say, in one
+   * order, after `after`.
+   */
   uncheckedRepositories(
     sha256: string,
     limit: number,
+    after: LockfileRepositoryKey | null,
   ): Promise<
     (LockfileRepositoryKey & {
       commitSha: string;
@@ -48,6 +57,10 @@ export type PackageFindingsStore = {
     of: LockfileRepositoryKey & { commitSha: string },
     sha256: string,
     packages: readonly VulnerablePackage[],
+  ): Promise<void>;
+  /** Remembers that no list says which of its packages are vulnerable. */
+  forgetChecked(
+    of: LockfileRepositoryKey & { commitSha: string },
   ): Promise<void>;
 
   /** Open pull requests of update sessions whose checks are due a look. */

@@ -181,14 +181,18 @@ export function hasVersionSpans(ecosystem: PackageEcosystem): boolean {
 
 const SPAN = /^>=(\S+)(?: (<=?)(\S+))?$/;
 
-function versionIn(entry: string, key: string): boolean {
+function versionIn(
+  ecosystem: PackageEcosystem,
+  entry: string,
+  key: string,
+): boolean {
   if (entry === "*" || entry === key) return true;
   const span = SPAN.exec(entry);
   if (span === null) return false;
   const [, from = "", until, to = ""] = span;
-  if (Bun.semver.order(key, from) < 0) return false;
+  if (packageVersionOrder(ecosystem, key, from) < 0) return false;
   if (until === undefined) return true;
-  const order = Bun.semver.order(key, to);
+  const order = packageVersionOrder(ecosystem, key, to);
   return until === "<=" ? order <= 0 : order < 0;
 }
 
@@ -196,13 +200,19 @@ function versionIn(entry: string, key: string): boolean {
  * Which of two versions, spelled as the list spells them, is the later one.
  * Outside SemVer the numbers are compared and any suffix but a post release
  * comes before none, which is enough to tell one release line from another.
+ * So are they where either is not SemVer though its ecosystem's are: a
+ * lockfile and an advisory both may hold `1.2.3.4`.
  */
 export function packageVersionOrder(
   ecosystem: PackageEcosystem,
   a: string,
   b: string,
 ): number {
-  if (SEMVER.has(ecosystem)) return Bun.semver.order(a, b);
+  if (SEMVER.has(ecosystem)) {
+    try {
+      return Bun.semver.order(a, b);
+    } catch {}
+  }
   const parts = (version: string) => {
     const [, epoch = "0", numbers = "", suffix = ""] =
       /^(?:(\d+)!)?(\d+(?:\.\d+)*)?(.*)$/.exec(version) ?? [];
@@ -458,7 +468,8 @@ export function readAdvisoryList(input: Uint8Array): AdvisoryList | null {
         const everyVersion = versions.includes("*");
         if (
           everyVersion ||
-          (key !== null && versions.some((entry) => versionIn(entry, key)))
+          (key !== null &&
+            versions.some((entry) => versionIn(ecosystem, entry, key)))
         ) {
           return { id, everyVersion };
         }
@@ -488,7 +499,7 @@ export function readAdvisoryList(input: Uint8Array): AdvisoryList | null {
         if (
           (letter !== "C" && letter !== "H") ||
           packageVersionOrder(ecosystem, fixed, key) <= 0 ||
-          !affected.split(",").some((entry) => versionIn(entry, key))
+          !affected.split(",").some((entry) => versionIn(ecosystem, entry, key))
         ) {
           continue;
         }

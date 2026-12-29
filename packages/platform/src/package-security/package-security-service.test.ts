@@ -214,6 +214,7 @@ const row = (
   repositoryId,
   name: `acme/${repositoryId}`,
   packages,
+  judged: true,
   lastAgentId: AGENT.id,
   underWay: false,
   session: session && {
@@ -232,6 +233,9 @@ const OPEN = { number: 7, url: "https://example.invalid/acme/app/pull/7" };
 describe("the repositories with updates", () => {
   const rows = [
     row("none", []),
+    { ...row("unread", []), judged: false },
+    // What was found is to be updated, whatever else could not be read.
+    { ...row("partly"), judged: false },
     row("review", undefined, { status: "idle", pullRequest: OPEN }),
     row("b-needed"),
     row("a-needed"),
@@ -250,10 +254,12 @@ describe("the repositories with updates", () => {
     ["a-needed", "needed"],
     ["b-needed", "needed"],
     ["ended", "needed"],
+    ["partly", "needed"],
     ["checks", "checks_failing"],
     ["unseen", "in_progress"],
     ["working", "in_progress"],
     ["review", "in_review"],
+    ["unread", "unknown"],
     ["none", "none"],
   ];
 
@@ -264,7 +270,7 @@ describe("the repositories with updates", () => {
     let cursor: string | undefined;
     do {
       const page = await packages.updates(owner, { limit: 2, cursor });
-      expect(page.pending_count).toBe(9);
+      expect(page.pending_count).toBe(10);
       expect(page.hidden_session_count).toBe(3);
       seen.push(
         ...page.items.map(({ repository_id, state }) => [repository_id, state]),
@@ -279,7 +285,7 @@ describe("the repositories with updates", () => {
     const { service: packages } = service(null, rows);
     const of = async (filter: "updates" | "none") =>
       (await packages.updates(owner, { limit: 50, filter })).items.length;
-    expect([await of("updates"), await of("none")]).toEqual([9, 1]);
+    expect([await of("updates"), await of("none")]).toEqual([10, 1]);
     const { next_cursor } = await packages.updates(owner, { limit: 1 });
     await expect(
       packages.updates(owner, {
@@ -303,7 +309,7 @@ describe("the repositories with updates", () => {
 });
 
 describe("having an agent update a repository", () => {
-  test("starts a session of the caller's that knows every package", async () => {
+  test("starts a session of the caller's that knows every package, the most serious first", async () => {
     const owner = person("owner");
     const { service: packages, started } = service(null, [
       row("app", [vulnerable("lib"), vulnerable("zlib", "critical")], {
@@ -326,7 +332,7 @@ describe("having an agent update a repository", () => {
             title:
               "Update the vulnerable packages of acme/app to their fixed versions.",
             message: expect.stringMatching(
-              /acme\/app.*lib 2\.3\.0 -> 2\.3\.2.*zlib 2\.3\.0/s,
+              /acme\/app.*npm zlib 2\.3\.0 -> 2\.3\.2.*npm lib 2\.3\.0/s,
             ),
           },
         },
@@ -422,6 +428,10 @@ describe("having an agent update a repository", () => {
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect(world.started).toEqual([]);
     }
+    const unread = service(null, [{ ...row("app", []), judged: false }]);
+    await expect(
+      unread.service.startUpdate(person("owner"), "k", START),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
 

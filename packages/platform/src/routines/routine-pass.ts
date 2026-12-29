@@ -1,8 +1,10 @@
 import {
   type AuthorizationSubject,
+  fitsMessage,
   formatSurfaceRef,
   type LookAroundChannelSkip,
   type LookAroundSource,
+  MESSAGE_MAX_BYTES,
   type RoutineRunOutcome,
   type RoutineRunReason,
   type RoutineSkipReason,
@@ -96,6 +98,7 @@ export type RoutineRunBlock = Extract<
   | "provider_refused"
   | "channel_shared"
   | "sharing_unconfirmed"
+  | "channel_guests"
   | "source_unreadable"
   | "unchanged"
 >;
@@ -198,6 +201,8 @@ const SKIP_WORDS = {
     "another organization shared the channel, or was invited to it, and runs there are not allowed",
   sharing_unconfirmed:
     "Slack could not say whether another organization shared the channel",
+  channel_guests:
+    "the channel had a guest or someone of another organization, or whether it did could not be told",
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the agent's budget took no more of its own work",
   budget_zero: "the agent had no budget",
@@ -521,15 +526,15 @@ export function routineRunCaller(
 }
 
 /**
- * What a run of the routine is told of the packages it updates: null when
- * there is nothing to update, "" for a routine that updates none.
+ * What a run of the routine is told of the packages it updates, "" for a
+ * routine that updates none; or why none of its runs opens.
  */
 export async function packagesToUpdate(
   packageUpdates: PackageUpdates,
   { updatesRepositoryId, ...routine }: RoutineRecord,
-): Promise<string | null> {
+): ReturnType<PackageUpdates> {
   return updatesRepositoryId === null
-    ? ""
+    ? { block: null, say: () => "" }
     : packageUpdates({ ...routine, updatesRepositoryId });
 }
 
@@ -683,13 +688,14 @@ export async function runRoutinePass(
         read.block === null && routine.kind === "look_around"
           ? await lookAroundBlock(routine)
           : null;
-      const updated =
-        read.block === null &&
-        (await packagesToUpdate(deps.packageUpdates, routine)) === null;
+      const updates =
+        read.block === null
+          ? await packagesToUpdate(deps.packageUpdates, routine)
+          : null;
       const block =
         gone || maker === "unseen"
           ? "place_unreachable"
-          : (read.block ?? look?.block ?? (updated ? "unchanged" : null));
+          : (read.block ?? look?.block ?? updates?.block ?? null);
       const claim = await deps.store.claim(
         (claimed) => ({
           ...routineRunDecision(claimed, block),
@@ -865,28 +871,37 @@ export async function runRoutinePass(
     ) {
       return skip(run, read.block);
     }
+    if (read.block === "channel_guests") {
+      await leaveLine();
+      return skip(run, read.block);
+    }
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     if (routine.kind === "look_around") return startLookAround(open, place);
     const updates = await packagesToUpdate(deps.packageUpdates, routine);
     // Updated, or taken up by someone, since the run opened.
-    if (updates === null) {
+    if (updates.block !== null) {
       await leaveLine();
-      return skip(run, "unchanged");
+      return skip(run, updates.block);
     }
+    const message = async () => {
+      const input = routineRunInput(
+        routine.instructions,
+        await deps.store.skipsBefore(run),
+      );
+      const told = updates.say(
+        MESSAGE_MAX_BYTES - Buffer.byteLength(`${input}\n\n`),
+      );
+      return told === "" ? input : `${input}\n\n${told}`;
+    };
+    // No session would take it, now or at the next pass.
+    if (!fitsMessage(await message())) return failOpen("message_too_long");
     const notice = await deps.notice(open, place);
     if (notice === "pending") return;
     if (notice === "lost") return failOpen("notice_lost");
     // A channel's run works under its line; a thread's, in its thread.
     const threadId = routine.threadTs ?? notice.ts;
     const surfaceRef = formatSurfaceRef(routine.channelId, threadId);
-    const message = async () => {
-      const input = routineRunInput(
-        routine.instructions,
-        await deps.store.skipsBefore(run),
-      );
-      return updates === "" ? input : `${input}\n\n${updates}`;
-    };
     const channel = {
       dm: false,
       personUserId: null,

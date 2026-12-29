@@ -391,6 +391,20 @@ describe("a version known to be malicious, with no wait set", () => {
     expect(Object.keys(JSON.parse(text).versions)).toEqual(["1.1.0"]);
   });
 
+  test.each([
+    ["another package", { registry: "npm", package: "other" }],
+    ["another registry", { registry: "pypi", package: "evil" }],
+  ])("what is let in of %s lets this one in no more", async (_of, its) => {
+    const { get } = route(
+      { "/npm/evil/-/evil-1.1.0.tgz": { body: "file" } },
+      {
+        advisories: [malicious("npm", "evil", "1.1.0")],
+        allowances: [{ ...its, version: "1.1.0", reason: "known_malware" }],
+      },
+    );
+    expect((await get("/npm/evil/-/evil-1.1.0.tgz")).status).toBe(403);
+  });
+
   test("letting a young version in lets no malicious one in", async () => {
     const at = (version: string) => ({
       registry: "npm",

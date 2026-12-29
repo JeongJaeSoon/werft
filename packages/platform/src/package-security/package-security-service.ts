@@ -47,6 +47,9 @@ const DAY_MS = 86_400_000;
 /** How long a version let in stays so where no release date says. */
 const ALLOWED_DAYS = 7;
 
+/** Whether the repository has updates to make, whoever is at them. */
+const isPending = ({ packages }: RepositoryUpdateView) => packages.length > 0;
+
 const allowanceView = (row: PackageAllowanceRow): PackageAllowanceView => ({
   id: row.id,
   created_by: row.allowedByUserId,
@@ -165,8 +168,9 @@ export function createPackageSecurityService(deps: {
       const views = repositories.map(updateViewOf);
       const rest = views
         .filter(
-          ({ state }) =>
-            filter === undefined || (state === "none") === (filter === "none"),
+          (view) =>
+            filter === undefined ||
+            (filter === "none" ? view.state === "none" : isPending(view)),
         )
         .map((view) => ({ view, place: placeOf(view) }))
         .filter(
@@ -181,7 +185,7 @@ export function createPackageSecurityService(deps: {
           last !== undefined && rest.length > limit
             ? encodeUpdatePlace(last.place, filter)
             : null,
-        pending_count: views.filter(({ state }) => state !== "none").length,
+        pending_count: views.filter(isPending).length,
         hidden_session_count: hiddenSessionCount,
       };
     },
@@ -225,13 +229,11 @@ export function createPackageSecurityService(deps: {
           repository_id,
         );
         const view = updateViewOf(row);
-        const { state } = view;
-        if (state !== "none" && state !== "needed" && state !== "failed") {
+        if (!isPending(view)) throw NOT_FOUND();
+        if (view.state !== "needed" && view.state !== "failed") {
           return { row, begun: answerOf(view) };
         }
-        if (state === "none" || !agents.some(({ id }) => id === agent_id)) {
-          throw NOT_FOUND();
-        }
+        if (!agents.some(({ id }) => id === agent_id)) throw NOT_FOUND();
         return { row, begun: null };
       };
       const { begun } = await look();

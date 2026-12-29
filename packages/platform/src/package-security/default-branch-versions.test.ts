@@ -7,6 +7,7 @@ import { GitHubCallError } from "../index.ts";
 import {
   defaultBranchVersions,
   type LockfileRepository,
+  lockedVersionsNow,
 } from "./default-branch-versions.ts";
 
 const REPOSITORY = 7;
@@ -122,8 +123,9 @@ function world(options: {
         { repositoryIds: ["app"], days: 7 },
       )
     )?.map(({ name, version }) => `${name}@${version}`) ?? null;
-  return { ask, read, warnings };
+  return { ask, read, warnings, repository };
 }
+const NO_LOG = { logger: { warn: () => {} } };
 
 const HELD = ["example.com/tool@v1.1.0"];
 const AGENT = "agent/bump";
@@ -262,6 +264,41 @@ describe("what is read", () => {
     expect(read).toHaveLength(30);
     expect(read).toContain("go.sum@now");
     expect(read).not.toContain("README.md@now");
+  });
+
+  test.each([
+    [["go.sum"], {}, true],
+    [["README.md", "go.sum"], {}, true],
+    [["go.sum", "package-lock.json"], {}, false],
+    [["go.sum", "apps/a/go.sum"], { size: 21 * 1024 * 1024 }, false],
+    [
+      ["go.sum", ...Array.from({ length: 30 }, (_, i) => `apps/a${i}/go.sum`)],
+      {},
+      false,
+    ],
+  ])("what all hold now of %j %j is whole: %s", async (files, last, whole) => {
+    const { repository, warnings } = world({ files });
+    const { history } = repository;
+    const read = await lockedVersionsNow(
+      { logger: { warn: (message) => void warnings.push(message) } },
+      {
+        ...repository,
+        history: {
+          ...history,
+          files: async (commit) =>
+            (await history.files(commit)).map((file, at, all) =>
+              at === all.length - 1 ? { ...file, ...last } : file,
+            ),
+        },
+      },
+      OLD,
+    );
+    expect(read).toMatchObject({
+      commitSha: HEAD,
+      whole,
+      versions: [{ name: "example.com/tool", version: "v1.1.0" }],
+    });
+    expect(await lockedVersionsNow(NO_LOG, repository, HEAD)).toBeNull();
   });
 
   test("a lockfile that does not parse is left out, with a warning", async () => {

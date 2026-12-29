@@ -164,12 +164,50 @@ describe("the advisory list", () => {
         fixed: "1.4.0",
       },
     ]);
+    // Before the fix, and before what it fixes came in.
+    expect(
+      list.vulnerabilities("npm", "some", "1.2.0").map(({ id }) => id),
+    ).toEqual(["GHSA-1"]);
     expect(list.vulnerabilities("npm", "some", "2.0.1")).toEqual([]);
     expect(list.vulnerabilities("npm", "other", "1.3.5")).toEqual([]);
     expect(list.fix("npm", "some", "1.4.0")).toEqual({ id: "GHSA-2" });
   });
 
+  test("judges a version that is no SemVer, and one by a span that is none", () => {
+    const fix = (name: string, affected: string): AdvisoryLine => ({
+      kind: "fix",
+      ecosystem: "npm",
+      name,
+      id: `GHSA-${name}`,
+      version: "9.0.0",
+      flaw: { severity: "high", affected: [affected], summary: "s" },
+    });
+    const list = listOf([
+      fix("plain", ">=1.0.0 <2.0.0"),
+      fix("odd", ">=1.2.3.4 <3.6.40.1"),
+      bad("npm", "worse", [">=1.2.3.4 <=1.2.3.6"]),
+    ]);
+    const has = (name: string, version: string) =>
+      list.vulnerabilities("npm", name, version).length === 1;
+    expect(["1.2.3.4", "2.0.0.1", "text"].map((v) => has("plain", v))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(["1.2.3", "1.3.0", "3.6.41"].map((v) => has("odd", v))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(
+      ["1.2.3.3", "1.2.3.5", "1.2.3.7"].map(
+        (version) => list.malicious("npm", "worse", version) !== null,
+      ),
+    ).toEqual([false, true, false]);
+  });
+
   test.each([
+    ["npm", "1.2.3.4", "1.2.3.10"],
     ["PyPI", "1.9", "1.10"],
     ["PyPI", "2rc1", "2"],
     ["PyPI", "2", "2.post1"],

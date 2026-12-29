@@ -317,6 +317,7 @@ export const routineRunSchema = z
         "writer_unconfirmed",
         "channel_shared",
         "sharing_unconfirmed",
+        "channel_guests",
         "unchanged",
         "source_unreadable",
         "awaited_input",
@@ -325,7 +326,7 @@ export const routineRunSchema = z
       .nullable()
       .meta({
         description:
-          "Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
+          "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: the routine updates a repository's packages, and its channel has a guest or someone of another organization, or whether it does could not be told; it runs again at the next time there is none. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
       }),
     missed_count: z.int().min(0),
     manual: z.boolean().optional().meta({

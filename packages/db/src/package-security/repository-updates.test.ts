@@ -27,6 +27,7 @@ import {
   packageUpdateSessions,
   receipts,
   repositoryLockfiles,
+  repositoryVulnerablePackages,
   sessionOutcomes,
   sessionPackageNotices,
   sessionPackageVersions,
@@ -116,11 +117,16 @@ const key = (repository = repositoryId) => ({
 });
 
 /** The lockfiles as read: `names` are held, and all of them vulnerable. */
-async function lockfiles(names: string[], repository = repositoryId) {
+async function lockfiles(
+  names: string[],
+  repository = repositoryId,
+  whole = true,
+) {
   await findings.trackRepositories();
   await findings.saveLockfiles(key(repository), {
     commitSha: COMMIT,
     versions: names.map((name) => ["npm", name, "2.3.0"]),
+    whole,
   });
   await findings.saveVulnerable(
     { ...key(repository), commitSha: COMMIT },
@@ -163,12 +169,61 @@ describe("the repositories with updates", () => {
         repositoryId,
         name: `acme/${repositoryId}`,
         packages: [vulnerable("still-held")],
+        judged: true,
         lastAgentId: world.agentId,
         underWay: false,
         session: null,
         automatic: null,
       },
     ]);
+  });
+
+  test("say whether the lockfiles were read whole and judged", async () => {
+    await take(await session(true), "lib");
+    const judged = async () => (await updates()).map((row) => row.judged);
+    await findings.trackRepositories();
+    await findings.saveLockfiles(key(), {
+      commitSha: COMMIT,
+      versions: [],
+      whole: true,
+    });
+    expect(await judged()).toEqual([false]);
+    await lockfiles([]);
+    expect(await judged()).toEqual([true]);
+    await lockfiles(["lib"], repositoryId, false);
+    expect(await updates()).toMatchObject([
+      { packages: [vulnerable("lib")], judged: false },
+    ]);
+  });
+
+  test("hold as many as there are, each workspace its own", async () => {
+    const names = Array.from({ length: 9_500 }, (_, at) => `lib-${at}`);
+    await take(await session(true), "lib-0", "lib-9499");
+    const mine = world;
+    world = await packagesWorld(db);
+    await take(await session(true), "lib-0");
+    await lockfiles(["lib-0"]);
+    world = mine;
+    await lockfiles(names);
+    expect(
+      (await updates())[0]?.packages.map(({ name }) => name).sort(),
+    ).toEqual(["lib-0", "lib-9499"]);
+    const kept = await db
+      .select({ workspaceId: repositoryVulnerablePackages.workspaceId })
+      .from(repositoryVulnerablePackages)
+      .where(eq(repositoryVulnerablePackages.repositoryId, repositoryId));
+    expect(kept).toHaveLength(names.length + 1);
+    const { sessionId } = await session(true);
+    await findings.addNotices(
+      sessionId,
+      names.map((name) => vulnerable(name)),
+    );
+    expect(
+      await db.$count(
+        sessionPackageNotices,
+        eq(sessionPackageNotices.sessionId, sessionId),
+      ),
+    ).toBe(names.length);
   });
 
   test("say nothing of what only a session not seen took", async () => {
@@ -357,7 +412,11 @@ describe("what is due a look", () => {
     await findings.trackRepositories();
     expect(await claim()).toEqual([{ ...key(), commitSha: null }]);
     expect(await claim()).toEqual([]);
-    await findings.saveLockfiles(key(), { commitSha: COMMIT, versions: [] });
+    await findings.saveLockfiles(key(), {
+      commitSha: COMMIT,
+      versions: [],
+      whole: true,
+    });
     const triedBefore = (ago: string) =>
       db.update(repositoryLockfiles).set({
         triedAt: sql`now() - ${ago}::interval`,
@@ -377,11 +436,27 @@ describe("what is due a look", () => {
   test("a repository the list in use has not judged", async () => {
     await take(await session(true), "lib");
     await lockfiles(["lib"]);
-    expect(await findings.uncheckedRepositories(LIST, 10)).toEqual([]);
+    const unchecked = (sha256: string) =>
+      findings.uncheckedRepositories(sha256, 10, null);
+    expect(await unchecked(LIST)).toEqual([]);
     const next = createHash("sha256").update("two").digest("hex");
-    expect(await findings.uncheckedRepositories(next, 10)).toEqual([
+    expect(await unchecked(next)).toEqual([
       { ...key(), commitSha: COMMIT, versions: [["npm", "lib", "2.3.0"]] },
     ]);
+    // The same list judges anew what was read again, and what it failed at.
+    await findings.saveLockfiles(key(), {
+      commitSha: COMMIT,
+      versions: [["npm", "lib", "2.3.0"]],
+      whole: true,
+    });
+    expect(await unchecked(LIST)).toHaveLength(1);
+    const judged = { ...key(), commitSha: COMMIT };
+    await findings.saveVulnerable(judged, LIST, [vulnerable("lib")]);
+    expect(await unchecked(LIST)).toEqual([]);
+    await findings.forgetChecked(judged);
+    expect(await unchecked(LIST)).toHaveLength(1);
+    expect(await updates()).toMatchObject([{ judged: false }]);
+    await findings.saveVulnerable(judged, LIST, [vulnerable("lib")]);
     // Judged from lockfiles that were read again meanwhile: not kept.
     await findings.saveVulnerable(
       {
@@ -391,8 +466,34 @@ describe("what is due a look", () => {
       next,
       [],
     );
-    expect(await findings.uncheckedRepositories(next, 10)).toHaveLength(1);
+    expect(await unchecked(next)).toHaveLength(1);
     expect((await updates())[0]?.packages).toHaveLength(1);
+  });
+
+  test("the unjudged ones after another, each once", async () => {
+    const more = [
+      await packagesRepository(db, `b-${randomUUID()}`),
+      await packagesRepository(db, `c-${randomUUID()}`),
+    ];
+    for (const one of [repositoryId, ...more]) {
+      await take(await session(true, one), "lib");
+      await findings.trackRepositories();
+      await findings.saveLockfiles(key(one), {
+        commitSha: COMMIT,
+        versions: [],
+        whole: true,
+      });
+    }
+    const seen: string[] = [];
+    let after: Parameters<PackageFindingsStore["uncheckedRepositories"]>[2] =
+      null;
+    for (;;) {
+      const [one] = await findings.uncheckedRepositories(LIST, 1, after);
+      if (one === undefined) break;
+      seen.push(one.repositoryId);
+      after = one;
+    }
+    expect(seen).toEqual([repositoryId, ...more]);
   });
 
   test("the checks of an open pull request, every other minute", async () => {
@@ -423,6 +524,7 @@ describe("what a session's repositories held", () => {
     await findings.saveLockfiles(key(), {
       commitSha: COMMIT,
       versions: [["npm", "lib", "2.3.0"]],
+      whole: true,
     });
     expect(await findings.lockedOfSession(taker.sessionId)).toEqual([
       ["npm", "lib", "2.3.0"],

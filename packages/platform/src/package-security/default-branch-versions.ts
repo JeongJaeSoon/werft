@@ -72,52 +72,63 @@ export async function defaultBranchVersions(
     : mergeLockedVersions(found.flat());
 }
 
-/** The lockfiles under a commit that are read. */
+/** The lockfiles under a commit that are read, and whether those are all. */
 const lockfilesUnder = async (
   { history }: LockfileRepository,
   commitSha: string,
-): Promise<GitHubTreeFile[]> =>
-  (await history.files(commitSha))
-    .filter(
-      ({ path, size }) =>
-        isLockfile(path) && size !== null && size <= LOCKFILE_BYTES,
-    )
+): Promise<{ files: GitHubTreeFile[]; all: boolean }> => {
+  const every = (await history.files(commitSha)).filter(({ path }) =>
+    isLockfile(path),
+  );
+  const files = every
+    .filter(({ size }) => size !== null && size <= LOCKFILE_BYTES)
     .sort((a, b) => a.path.split("/").length - b.path.split("/").length)
     .slice(0, LOCKFILES);
+  return { files, all: files.length === every.length };
+};
 
-/** What one of them holds; nothing for one that does not parse. */
+/** What one of them holds; null for one that does not parse. */
 async function versionsOfFile(
   { logger }: Pick<DefaultBranchVersionsDeps, "logger">,
   repository: LockfileRepository,
   { path, sha }: GitHubTreeFile,
-): Promise<LockedVersion[]> {
+): Promise<LockedVersion[] | null> {
   const text = new TextDecoder().decode(await repository.readBlob(sha));
   try {
     return versionsInLockfile(path, text);
   } catch {
     logger.warn("A lockfile of a default branch does not parse", { path });
-    return [];
+    return null;
   }
 }
 
 /**
  * Every version the default branch's lockfiles hold now, whoever put it
- * there; null when the branch is still at `known`.
+ * there; null when the branch is still at `known`. Not `whole` where one of
+ * them does not parse, is too large, or is past the most that are read.
  */
 export async function lockedVersionsNow(
   deps: Pick<DefaultBranchVersionsDeps, "logger">,
   repository: LockfileRepository,
   known: string | null,
-): Promise<{ commitSha: string; versions: LockedVersion[] } | null> {
+): Promise<{
+  commitSha: string;
+  versions: LockedVersion[];
+  whole: boolean;
+} | null> {
   const { defaultBranch } = await repository.getRepository();
   const { commitSha } = await repository.getBranchHead(defaultBranch);
   if (commitSha === known) return null;
+  const { files, all } = await lockfilesUnder(repository, commitSha);
   const read = await Promise.all(
-    (await lockfilesUnder(repository, commitSha)).map((file) =>
-      versionsOfFile(deps, repository, file),
-    ),
+    files.map((file) => versionsOfFile(deps, repository, file)),
   );
-  return { commitSha, versions: mergeLockedVersions(read.flat()) };
+  const parsed = read.filter((versions) => versions !== null);
+  return {
+    commitSha,
+    versions: mergeLockedVersions(parsed.flat()),
+    whole: all && parsed.length === read.length,
+  };
 }
 
 async function versionsOf(
@@ -128,7 +139,7 @@ async function versionsOf(
   const { id, defaultBranch } = await repository.getRepository();
   const { history } = repository;
   const { commitSha: head } = await repository.getBranchHead(defaultBranch);
-  const lockfiles = await lockfilesUnder(repository, head);
+  const { files: lockfiles } = await lockfilesUnder(repository, head);
   if (lockfiles.length === 0) return [];
 
   const before = await history.headBefore(defaultBranch, days);
@@ -221,7 +232,9 @@ async function versionsOf(
 
   const read = await Promise.all(
     lockfiles.map(async (file) =>
-      (await counts(file)) ? versionsOfFile(deps, repository, file) : [],
+      (await counts(file))
+        ? ((await versionsOfFile(deps, repository, file)) ?? [])
+        : [],
     ),
   );
   return read.flat();

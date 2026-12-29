@@ -45,6 +45,7 @@ import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
+import type { ChannelGuestsReadable } from "../surface/ports/channel-kind-readable.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingLookup,
@@ -61,6 +62,7 @@ import type {
   RoutineTurnOn,
 } from "./ports/routine-store.ts";
 import { packagesToUpdate, type RoutinePassDeps } from "./routine-pass.ts";
+import { onlyMembersIn } from "./routine-run-place.ts";
 import {
   nextRunAt,
   readRoutineSchedule,
@@ -255,8 +257,10 @@ export function createRoutineService(deps: {
     "answerMembership" | "cachedMembership"
   >;
   channelNames: ChannelNameGate;
-  /** Asked for a look-around routine alone. */
+  /** Asked for a look-around routine, and one that updates packages. */
   sharingOf: ChannelSharingNow;
+  /** Asked for a routine that updates packages alone. */
+  guestsIn: ChannelGuestsReadable["guestsIn"];
   /** Gets the agent into a channel to watch; else why it is not taken. */
   watchChannel(
     caller: Caller,
@@ -842,9 +846,8 @@ export function createRoutineService(deps: {
   ): Promise<Parameters<RoutineStore["runNowAudited"]>[2]> => {
     const { block } = await deps.runs.placeOf(routine);
     if (block !== null) return { block };
-    if ((await packagesToUpdate(deps.runs.packageUpdates, routine)) === null) {
-      return { block: "unchanged" };
-    }
+    const updates = await packagesToUpdate(deps.runs.packageUpdates, routine);
+    if (updates.block !== null) return { block: updates.block };
     const { threadTs } = routine;
     if (
       threadTs !== null &&
@@ -924,6 +927,18 @@ export function createRoutineService(deps: {
       }
       if (place.binding.channelKind === "private_channel") {
         await requireInChannel(caller, { agentId, channelId: place.channelId });
+      }
+      if (
+        body.updates_repository_id !== undefined &&
+        !(await onlyMembersIn(deps, {
+          ...place.binding,
+          channelId: place.channelId,
+        }))
+      ) {
+        throw badRequest(
+          "channel_guests",
+          "A guest or someone of another organization is in the channel, or Slack could not say that none is: choose another channel",
+        );
       }
       if (body.thread_ts !== null) {
         const thread = await deps.threads.find({

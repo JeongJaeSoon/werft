@@ -115,6 +115,7 @@ const REFUSAL_REASON = {
   bad_day: "agent.routines.refused.schedule",
   bad_hours: "agent.routines.refused.schedule",
   sharing_unconfirmed: "agent.routines.refused.sharing_unconfirmed",
+  channel_guests: "agent.routines.refused.channel_guests",
   routine_changed: "agent.routines.refused.routine_changed",
   agent_deleted: "agent.routines.refused.agent_deleted",
 } as const satisfies Record<string, MessageKey>;

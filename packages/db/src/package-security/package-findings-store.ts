@@ -40,6 +40,14 @@ const keyOf = (row: LockfileRow) => ({
   repositoryId: row.repository_id,
 });
 
+// A statement takes only so many values, and a lockfile holds any number.
+const ROWS_AT_ONCE = 1_000;
+function* inParts<T>(rows: readonly T[]): Generator<readonly T[]> {
+  for (let at = 0; at < rows.length; at += ROWS_AT_ONCE) {
+    yield rows.slice(at, at + ROWS_AT_ONCE);
+  }
+}
+
 // How often the default branch is looked at anew: hourly, soon after a pull
 // request that updates it was merged.
 const lockfilesDue = sql`(l.tried_at <= now() - interval '1 hour'
@@ -115,10 +123,10 @@ export const createPackageFindingsStoreWith = (
     return rows.map((row) => ({ ...keyOf(row), commitSha: row.commit_sha }));
   },
 
-  async saveLockfiles({ workspaceId, repositoryId }, { commitSha, versions }) {
+  async saveLockfiles({ workspaceId, repositoryId }, read) {
     await db
       .update(repositoryLockfiles)
-      .set({ commitSha, versions, readAt: DB_NOW, checkedSha256: null })
+      .set({ ...read, readAt: DB_NOW, checkedSha256: null })
       .where(
         and(
           eq(repositoryLockfiles.workspaceId, workspaceId),
@@ -127,7 +135,7 @@ export const createPackageFindingsStoreWith = (
       );
   },
 
-  async uncheckedRepositories(sha256, limit) {
+  async uncheckedRepositories(sha256, limit, after) {
     const rows = rowsOf<
       LockfileRow & { commit_sha: string; versions: RepositoryLockedVersion[] }
     >(
@@ -136,6 +144,11 @@ export const createPackageFindingsStoreWith = (
         FROM ${repositoryLockfiles}
         WHERE commit_sha IS NOT NULL
           AND checked_sha256 IS DISTINCT FROM ${sha256}
+          AND ${
+            after === null
+              ? sql`true`
+              : sql`(workspace_id, repository_id) > (${after.workspaceId}::uuid, ${after.repositoryId})`
+          }
         ORDER BY workspace_id, repository_id LIMIT ${limit}`),
     );
     return rows.map((row) => ({
@@ -171,11 +184,25 @@ export const createPackageFindingsStoreWith = (
             eq(repositoryVulnerablePackages.repositoryId, repositoryId),
           ),
         );
-      if (packages.length === 0) return;
-      await tx
-        .insert(repositoryVulnerablePackages)
-        .values(packages.map((one) => ({ workspaceId, repositoryId, ...one })));
+      for (const some of inParts(packages)) {
+        await tx
+          .insert(repositoryVulnerablePackages)
+          .values(some.map((one) => ({ workspaceId, repositoryId, ...one })));
+      }
     });
+  },
+
+  async forgetChecked({ workspaceId, repositoryId, commitSha }) {
+    await db
+      .update(repositoryLockfiles)
+      .set({ checkedSha256: null })
+      .where(
+        and(
+          eq(repositoryLockfiles.workspaceId, workspaceId),
+          eq(repositoryLockfiles.repositoryId, repositoryId),
+          eq(repositoryLockfiles.commitSha, commitSha),
+        ),
+      );
   },
 
   async claimChecksReads(limit) {
@@ -266,22 +293,24 @@ export const createPackageFindingsStoreWith = (
   },
 
   async addNotices(sessionId, packages) {
-    await db
-      .insert(sessionPackageNotices)
-      .values(
-        packages.map(
-          ({ registry, name, version, severity, fixed, advisories }) => ({
-            sessionId,
-            registry,
-            name,
-            version,
-            severity,
-            fixed,
-            advisoryId: advisories[0]?.id ?? "",
-          }),
-        ),
-      )
-      .onConflictDoNothing();
+    for (const some of inParts(packages)) {
+      await db
+        .insert(sessionPackageNotices)
+        .values(
+          some.map(
+            ({ registry, name, version, severity, fixed, advisories }) => ({
+              sessionId,
+              registry,
+              name,
+              version,
+              severity,
+              fixed,
+              advisoryId: advisories[0]?.id ?? "",
+            }),
+          ),
+        )
+        .onConflictDoNothing();
+    }
   },
 });
 

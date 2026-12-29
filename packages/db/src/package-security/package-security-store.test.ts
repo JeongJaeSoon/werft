@@ -309,6 +309,15 @@ describe("the versions refused", () => {
 });
 
 describe("the versions taken", () => {
+  test("in one workspace are not there for the other of a reader of both", async () => {
+    await take(await packagesSession(db, world, { seen: true }), "foo");
+    const other = await packagesWorld(db);
+    const read = { workspaceId: other.workspaceId, viewer: world.viewer };
+    expect((await store.installs(all())).items).toHaveLength(1);
+    expect((await store.installs({ ...read, limit: 50 })).items).toEqual([]);
+    expect(await store.install({ ...read, ...npm("foo", "1.0.0") })).toBeNull();
+  });
+
   test("only what a seen session took is there, by its time and its count; the detail counts the rest", async () => {
     const early = await packagesSession(db, world, { seen: true, title: "a" });
     const late = await packagesSession(db, world, { seen: true, title: "b" });

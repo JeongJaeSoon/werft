@@ -34,6 +34,7 @@ export const packageSecurityKo = {
   "packageSecurity.state.checks_failing": "검사 실패",
   "packageSecurity.state.in_progress": "진행 중",
   "packageSecurity.state.in_review": "검토 대기",
+  "packageSecurity.state.unknown": "확인하지 못함",
   "packageSecurity.state.none": "업데이트 없음",
   "packageSecurity.state.blocked": "차단됨",
   "packageSecurity.state.allowed": "허용 중",
@@ -60,7 +61,7 @@ export const packageSecurityKo = {
   "packageSecurity.noAgent":
     "맡길 수 있는 에이전트가 없습니다. 에이전트의 GitHub 설정에서 이 저장소를 켜세요.",
   "packageSecurity.what":
-    "모두 업데이트하고 PR 하나를 엽니다. 병합은 사람이 합니다.",
+    "심각한 것부터 업데이트하고 PR 하나를 엽니다. 병합은 사람이 합니다.",
   "packageSecurity.start": "업데이트 맡기기",
   "packageSecurity.startAgain": "다시 맡기기",
   "packageSecurity.started": "업데이트를 맡겼습니다.",
@@ -86,7 +87,7 @@ export const packageSecurityKo = {
     "이 에이전트의 GitHub 설정에서 저장소가 꺼져 있습니다.",
   "packageSecurity.auto.routineName": "패키지 보안 업데이트",
   "packageSecurity.auto.instructions":
-    "저장소의 취약한 패키지를 모두 업데이트하고 PR 하나를 여세요.",
+    "저장소의 취약한 패키지를 업데이트하고 PR 하나를 여세요.",
   "packageSecurity.allowedBy": "허용한 사람",
   "packageSecurity.source": "판정 출처",
   "packageSecurity.onlyIfWrong": "잘못 차단된 경우에만 허용하세요.",
@@ -149,6 +150,7 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.state.checks_failing": "Checks failing",
     "packageSecurity.state.in_progress": "In progress",
     "packageSecurity.state.in_review": "Waiting for review",
+    "packageSecurity.state.unknown": "Couldn't check",
     "packageSecurity.state.none": "No updates",
     "packageSecurity.state.blocked": "Blocked",
     "packageSecurity.state.allowed": "Allowed",
@@ -175,7 +177,7 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.noAgent":
       "No agent can do this. Turn this repository on in an agent's GitHub settings.",
     "packageSecurity.what":
-      "The agent updates them all and opens one pull request. A person merges it.",
+      "The agent updates the most serious first and opens one pull request. A person merges it.",
     "packageSecurity.start": "Start update",
     "packageSecurity.startAgain": "Try again",
     "packageSecurity.started": "The update was started.",
@@ -202,7 +204,7 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
       "The repository is off in this agent's GitHub settings.",
     "packageSecurity.auto.routineName": "Package security updates",
     "packageSecurity.auto.instructions":
-      "Update every vulnerable package in the repository and open one pull request.",
+      "Update the repository's vulnerable packages and open one pull request.",
     "packageSecurity.allowedBy": "Allowed by",
     "packageSecurity.source": "Source",
     "packageSecurity.onlyIfWrong":
@@ -268,6 +270,7 @@ export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.state.checks_failing": "チェック失敗",
     "packageSecurity.state.in_progress": "進行中",
     "packageSecurity.state.in_review": "レビュー待ち",
+    "packageSecurity.state.unknown": "確認できず",
     "packageSecurity.state.none": "更新なし",
     "packageSecurity.state.blocked": "ブロック済み",
     "packageSecurity.state.allowed": "許可中",
@@ -294,7 +297,7 @@ export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.noAgent":
       "任せられるエージェントがありません。エージェントの GitHub 設定でこのリポジトリをオンにしてください。",
     "packageSecurity.what":
-      "すべて更新し、PR を1件開きます。マージは人が行います。",
+      "深刻なものから更新し、PR を1件開きます。マージは人が行います。",
     "packageSecurity.start": "更新を任せる",
     "packageSecurity.startAgain": "もう一度任せる",
     "packageSecurity.started": "更新を任せました。",
@@ -321,7 +324,7 @@ export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
       "このエージェントの GitHub 設定でリポジトリがオフになっています。",
     "packageSecurity.auto.routineName": "パッケージのセキュリティ更新",
     "packageSecurity.auto.instructions":
-      "リポジトリの脆弱なパッケージをすべて更新し、PR を1件開いてください。",
+      "リポジトリの脆弱なパッケージを更新し、PR を1件開いてください。",
     "packageSecurity.allowedBy": "許可した人",
     "packageSecurity.source": "判定元",
     "packageSecurity.onlyIfWrong":

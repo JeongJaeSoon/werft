@@ -17,6 +17,7 @@ import {
   RoutineTransitionRefusedError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionControl } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -396,9 +397,13 @@ describe("routine store", () => {
   });
 
   test("the reason check holds exactly the contracts' skip reasons and the ones named as still to come", async () => {
-    // Every RoutineSkipReason is listed: a new one fails typecheck here.
+    // Every RoutineSkipReason is listed: a new one fails typecheck here. The
+    // one left out is stored as `sharing_unconfirmed`.
     const listed: [
-      Exclude<RoutineSkipReason, (typeof ROUTINE_SKIP_REASON_VALUES)[number]>,
+      Exclude<
+        RoutineSkipReason,
+        (typeof ROUTINE_SKIP_REASON_VALUES)[number] | "channel_guests"
+      >,
     ] extends [never]
       ? true
       : false = true;
@@ -1388,9 +1393,18 @@ describe("routine store", () => {
       if (made.outcome !== "created") throw new Error(made.outcome);
       return made.routine;
     };
+    const elsewhere = await routineWorld(db, crypto.randomUUID());
+    const theirs = await store.create(
+      routineInput(elsewhere, { updatesRepositoryId }),
+    );
     const first = await make();
     const other = await created();
     const second = await make();
+    // Another workspace's of the same repository is its own.
+    expect(await store.find(elsewhere.workspaceId, theirs.id)).toMatchObject({
+      state: "on",
+    });
+    await store.remove(theirs.id);
     expect(second.updatesRepositoryId).toBe(updatesRepositoryId);
     expect(
       (await store.list(world.workspaceId, world.agentId))
@@ -1419,6 +1433,77 @@ describe("routine store", () => {
     expect(await updated()).toMatchObject([
       { sessionId: world.sessionId, repositoryId: updatesRepositoryId },
     ]);
+  });
+
+  test("a run kept from a channel with guests is stored with a reason the release before reads, and told as what it is", async () => {
+    const updatesRepositoryId = await packagesRepository(
+      db,
+      crypto.randomUUID(),
+    );
+    const updating = await created({ updatesRepositoryId });
+    const claim = await store.claim(skipDue("channel_guests", 1), {
+      routineId: updating.id,
+    });
+    expect(claim).toMatchObject({
+      run: { state: "skipped", reason: "channel_guests" },
+      routine: { state: "on", consecutiveMisses: 0 },
+      stopped: false,
+    });
+    const at = claim?.run?.scheduledAt ?? 0;
+    await db
+      .update(schema.routines)
+      .set({ nextRunAt: new Date(at + 60_000) })
+      .where(eq(schema.routines.id, updating.id));
+    const opened = await store.claim(startDue, { routineId: updating.id });
+    if (opened?.run == null) throw new Error("no run");
+    expect(await store.skipsBefore(opened.run)).toEqual([
+      { reason: "channel_guests", count: 1 },
+    ]);
+    expect(await store.skipRun(opened.run.id, "channel_guests")).toMatchObject({
+      state: "skipped",
+      reason: "channel_guests",
+    });
+
+    // Of any other routine the stored reason is what it says.
+    const other = await created();
+    await store.claim(skipDue("sharing_unconfirmed", 1), {
+      routineId: other.id,
+    });
+    const told = async (routineId: string) =>
+      (
+        await store.runPage(routineId, { viewer: RUN_READER, size: 10 })
+      ).runs.map(({ reason }) => reason);
+    expect(await told(updating.id)).toEqual([
+      "channel_guests",
+      "channel_guests",
+    ]);
+    expect(await told(other.id)).toEqual(["sharing_unconfirmed"]);
+    const stored = await db
+      .select({ reason: schema.routineRuns.reason })
+      .from(schema.routineRuns);
+    expect(stored).toEqual(Array(3).fill({ reason: "sharing_unconfirmed" }));
+  });
+
+  test("what could not be read is a miss of a look-around, and none of a routine that updates packages", async () => {
+    const updatesRepositoryId = await packagesRepository(
+      db,
+      crypto.randomUUID(),
+    );
+    const misses = async (routine: RoutineRecord) => {
+      const claim = await store.claim(skipDue("source_unreadable", 1), {
+        routineId: routine.id,
+      });
+      return [claim?.run?.reason, claim?.routine.consecutiveMisses];
+    };
+    expect(await misses(await created({ updatesRepositoryId }))).toEqual([
+      "source_unreadable",
+      0,
+    ]);
+    const watching = await created({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    expect(await misses(watching)).toEqual(["source_unreadable", 1]);
   });
 
   test("a keyed create makes one routine and its receipt; the key again answers it, with other words a conflict", async () => {

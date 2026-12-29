@@ -15,6 +15,7 @@ import {
   routineRuns,
   routines,
   sessionCarriedTurns,
+  sessionLinks,
   sessions,
   turns,
   users,
@@ -911,6 +912,58 @@ describe("a session a package update routine ran in", () => {
       .set({ state: "deleted", deletedAt: new Date(), nextRunAt: null })
       .where(eq(routines.id, routine.id));
     expect(await read()).toEqual(mayNot);
+  });
+
+  test("leaves its thread to a person's new session, which may merge; one the routine opens there again never does", async () => {
+    const { routine } = await routineRun();
+    await runningTurn(crypto.randomUUID(), { kind: "routine", id: routine.id });
+    await db
+      .update(routines)
+      .set({
+        updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
+      })
+      .where(eq(routines.id, routine.id));
+    const [closed] = await db.select().from(sessionLinks);
+    if (closed === undefined) throw new Error("no link");
+    /** A new session under the same message, the one before it closed. */
+    const opened = async (requester: { kind: string; id: string }) => {
+      await db.update(sessionLinks).set({
+        closedAt: new Date(),
+        closedReason: "completed",
+      });
+      const { sessionId } = await newPartitionedSession(
+        db,
+        crypto.randomUUID(),
+      );
+      const [first] = await db
+        .select({ agentReleaseId: sessions.agentReleaseId })
+        .from(sessions)
+        .where(eq(sessions.id, world.sessionId));
+      await db
+        .update(sessions)
+        .set({ ...first })
+        .where(eq(sessions.id, sessionId));
+      await db.insert(sessionLinks).values({
+        ...closed,
+        id: crypto.randomUUID(),
+        sessionId,
+      });
+      await db
+        .update(turns)
+        .set({ requesterKind: requester.kind, requesterId: requester.id })
+        .where(eq(turns.sessionId, sessionId));
+      return read(sessionId);
+    };
+    expect(await opened({ kind: "user", id: await person() })).toEqual({
+      offersMerge: true,
+      offersOther: true,
+      neverMerges: false,
+    });
+    expect(await opened({ kind: "routine", id: routine.id })).toEqual({
+      offersMerge: false,
+      offersOther: true,
+      neverMerges: true,
+    });
   });
 
   test("has forks, sessions that carry it on and handed work that never merge either, in any order, and those of a person's work may", async () => {
