@@ -96,10 +96,26 @@ function Secrets() {
   const [before, between, after] = t("secrets.elsewhere").split(
     /\{(?:mcp|integrations)\}/,
   );
+  const rules = (
+    <MaskingRules
+      open={rule}
+      RuleLink={RuleLink}
+      onLeave={() =>
+        void navigate({
+          to: "/settings/workspace/secrets",
+          search: secretsSearch({ tab: "rules" }),
+        })
+      }
+    />
+  );
+  // A rule's form has the page to itself, with its own way back to the list.
+  if (rule !== null) return <Page title={t("secrets.title")}>{rules}</Page>;
   return (
     <Page
       title={t("secrets.title")}
-      description={t("secrets.workspace.description")}
+      description={
+        tab === "rules" ? undefined : t("secrets.workspace.description")
+      }
       actions={listed.isSuccess && tab === "list" ? addButton("default") : null}
     >
       <OutcomeLine outcome={outcome} live />
@@ -180,18 +196,7 @@ function Secrets() {
         >
           <SecretRequests agentId={null} secrets={secrets} />
         </TabsContent>
-        <TabsContent value="rules">
-          <MaskingRules
-            open={rule}
-            RuleLink={RuleLink}
-            onLeave={() =>
-              void navigate({
-                to: "/settings/workspace/secrets",
-                search: secretsSearch({ tab: "rules" }),
-              })
-            }
-          />
-        </TabsContent>
+        <TabsContent value="rules">{rules}</TabsContent>
       </Tabs>
       {dialogs}
     </Page>

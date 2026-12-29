@@ -226,14 +226,17 @@ function RuleGroups({
         {wanted === "" ? (
           <section
             aria-label={t("maskingRules.always")}
-            className={cn(ROW, "px-4 py-3 max-md:grid-cols-[max-content_1fr]")}
+            className={cn(
+              ROW,
+              "min-h-14 items-center px-4 py-3 max-md:grid-cols-[max-content_1fr]",
+            )}
           >
             <h2 className="m-0 font-semibold text-control leading-5">
               {t("maskingRules.always")}
             </h2>
-            <Text as="span" variant="sub">
+            <span className="text-control leading-5">
               {t("maskingRules.always.what")}
-            </Text>
+            </span>
           </section>
         ) : null}
         {wanted !== "" && fileFound.length + mineFound.length === 0 ? (
@@ -299,6 +302,7 @@ function RuleGroup({
           {title}
         </h2>
         {status}
+        {action}
         {long ? (
           <Turn
             start={start}
@@ -308,7 +312,6 @@ function RuleGroup({
             onTurn={setFrom}
           />
         ) : null}
-        {action}
       </div>
       {rows.length > 0 ? (
         <ul aria-labelledby={titleId} className="m-0 mt-1 list-none p-0">
@@ -386,7 +389,9 @@ function Problem({
   return (
     <details className="group min-w-0 open:order-last open:w-full max-md:order-last max-md:w-full">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-control [&::-webkit-details-marker]:hidden">
-        <StatusText status={status}>{words}</StatusText>
+        <StatusText status={status} className="whitespace-normal">
+          {words}
+        </StatusText>
         <ChevronDown
           aria-hidden="true"
           strokeWidth={1.5}

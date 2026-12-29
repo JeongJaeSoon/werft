@@ -103,7 +103,7 @@ export function MaskingRuleForm({
   const [opened] = useState(() => rules.find(({ id }) => id === open) ?? null);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Link asChild className="w-fit max-md:hidden">
+      <Link asChild className="w-fit">
         <RuleLink
           rule={null}
           className="inline-flex min-h-8 items-center gap-1.5 text-muted-foreground"
