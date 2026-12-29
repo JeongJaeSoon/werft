@@ -84,8 +84,17 @@ beforeEach(async () => {
   routineId = input.id;
 });
 
-const { ends, goes, handed, noOneSends, queued, running, standing, takesTurn } =
-  sessionAtWork(() => ({ db, gateway, owner }));
+const {
+  ends,
+  goes,
+  handed,
+  nextWorker,
+  noOneSends,
+  queued,
+  running,
+  standing,
+  takesTurn,
+} = sessionAtWork(() => ({ db, gateway, owner }));
 
 /** A run of the routine at work, in a session of its own as each has. */
 async function updating(): Promise<Running> {
@@ -146,13 +155,16 @@ test("a person's words take the stopped one on: it is under way again, and still
 
   await sendInput(db, owner, run.sessionId, "merge it now");
   expect(await underWay()).toBe(true);
-  const taken = await takesTurn(run);
-  expect(taken.message).toEndWith("merge it now");
-  expect(await neverMerges(run)).toBe(true);
-  await ends(taken);
+  // The routine's worker takes no person's turn: the next one does.
+  expect(await handed(run)).toBeNull();
+  await goes["with no word"](run);
   await db
     .update(sessions)
-    .set({ status: "idle" })
+    .set({ restoreRetryAt: null })
     .where(eq(sessions.id, run.sessionId));
+  const taken = await takesTurn(await nextWorker(run.sessionId));
+  expect(taken.message).toEndWith("merge it now");
+  expect(await neverMerges(taken)).toBe(true);
+  await ends(taken);
   expect(await underWay()).toBe(false);
 });
