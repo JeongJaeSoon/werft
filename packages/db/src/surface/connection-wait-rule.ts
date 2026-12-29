@@ -136,14 +136,17 @@ export const waitGoesOn = (db: Database) => sql`(
 export const connectionWaitGoesOn = (db: Database, id: SQL) => sql`EXISTS (
   SELECT 1 ${fromWaits()} WHERE w.id = ${id} AND ${waitGoesOn(db)})`;
 
-/** Whether wait `id`, taken up, may still be gone on with. */
+/**
+ * Whether wait `id`, taken up, may still be gone on with: neither stopped nor
+ * overtaken by other work since.
+ */
 export async function takenUpStands(
   db: Database,
   id: string,
 ): Promise<boolean> {
   const stands = await db.execute(sql`
     SELECT 1 ${fromWaits()} WHERE w.id = ${id}::uuid AND w.state = 'going_on'
-      AND NOT ${waitWorkOver()}`);
+      AND NOT ${waitWorkOver()} AND NOT ${waitMovedOn()}`);
   return rowsOf(stands).length > 0;
 }
 

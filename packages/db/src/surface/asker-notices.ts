@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   type McpRefusal,
+  type SessionId,
   slackMcpRefusalSaid,
   slackNoticeShown,
   type UserLocale,
@@ -11,7 +12,11 @@ import { sql } from "drizzle-orm";
 import { insertConnectionWait } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
-import { askedPost, turnAskedByOutsider } from "../sessions/index.ts";
+import {
+  askedPost,
+  holdSessionKey,
+  turnAskedByOutsider,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { accountsOfWork } from "./account-use.ts";
@@ -155,6 +160,8 @@ export async function tellAsker(
       says = { server: told.server, reason: "no_account" };
     }
     if (accounts.length > 0) {
+      // The session, then the wait: as a stop takes them.
+      await holdSessionKey(tx, sessionId as SessionId);
       outside = await workHeardOutside(tx, { sessionId, asked: to.asked });
       waitId = await insertConnectionWait(tx, {
         serverId,

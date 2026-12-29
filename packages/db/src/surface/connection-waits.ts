@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
+  type SessionId,
   type SlackMessageRef,
   slackMcpWaitText,
   type UserLocale,
@@ -20,6 +21,7 @@ import {
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
+import { holdSessionKey } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { accountsOfWork } from "./account-use.ts";
@@ -68,6 +70,14 @@ export function createPostgresConnectionWaitStore(
 
     takeUp: (id) =>
       db.transaction(async (tx) => {
+        // The session, then the wait: as a stop takes them.
+        const [of] = rowsOf<{ sessionId: string }>(
+          await tx.execute(sql`
+            SELECT session_id AS "sessionId" FROM mcp_connection_waits
+            WHERE id = ${id}::uuid`),
+        );
+        if (of === undefined) return null;
+        await holdSessionKey(tx, of.sessionId as SessionId);
         const [row] = rowsOf<
           Omit<ConnectionWaitDue, "message" | "locale"> & {
             message: unknown;

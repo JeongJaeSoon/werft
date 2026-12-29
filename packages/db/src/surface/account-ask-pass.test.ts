@@ -2148,6 +2148,27 @@ describe("work that stopped for want of an account", () => {
       expect(await turns()).toEqual([]);
     });
 
+    test("a post of someone from outside that comes in after it was taken up, and before its message, keeps the message out", async () => {
+      const of = await runnable();
+      await connect();
+      const before = (await lines()).length;
+      const judged = () =>
+        run(
+          `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id, requester_auth)
+           VALUES ($1, 2, 'something else', 'queued', 'user', $2, $3)`,
+          [of.sessionId, JUN, JSON.stringify(slackLink("guest"))],
+        );
+      expect(await goOnWith({ judged })).toEqual({ wentOn: 0 });
+      expect(await turns()).toEqual([{ sequence: 2, status: "queued" }]);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+      expect((await lines()).slice(before)).toMatchObject([
+        { text: expect.stringContaining("이어서 하지 않았어요") },
+      ]);
+      await run("UPDATE turns SET status = 'completed' WHERE sequence = 2");
+      expect(await goOnWith({})).toEqual({ wentOn: 0 });
+      expect(await turns()).toHaveLength(1);
+    });
+
     test("made once its message is queued takes the message back", async () => {
       const of = await runnable();
       await connect();

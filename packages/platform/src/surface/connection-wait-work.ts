@@ -23,7 +23,8 @@ import type {
  * the news of a connection: heard twice, or by a process started since, the
  * work goes on once, its message keyed by the wait. The person who asked is
  * judged as a message of theirs is now, and the session's budget as for any.
- * Stopped by a person since it was taken up, it is not queued.
+ * Stopped by a person since it was taken up, or overtaken by other work, it is
+ * not queued.
  * What does not go on says nothing more: they are told where other work began
  * (`takeUp`), and of nothing else.
  */
@@ -122,7 +123,9 @@ export function createConnectionWaitPass(deps: {
                   : "error",
           },
         );
-        if (final) await store.end(id, "ended");
+        // Judged once more: where other work kept it out, they are told.
+        if (final && (await store.takeUp(id)) !== null)
+          await store.end(id, "ended");
       }
     }
     return { wentOn };
