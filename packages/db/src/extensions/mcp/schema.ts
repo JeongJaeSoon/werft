@@ -521,6 +521,14 @@ export const mcpConnectionWaits = pgTable(
       .$type<"waiting" | "going_on" | "went_on" | "ended">()
       .notNull()
       .default("waiting"),
+    /**
+     * Why a connection alone does not go on with it, and a person has to speak:
+     * `stopped` by one, or the agent may not carry on with it by itself, as
+     * someone from `outside` is heard in it (`carryingOnNeedsPerson`).
+     */
+    needsPerson: text("needs_person").$type<"stopped" | "outside">(),
+    /** By when whose words the work took in was last read for that. */
+    judgedAt: timestamp("judged_at", { withTimezone: true }).notNull(),
     since: timestamp({ withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
@@ -537,6 +545,10 @@ export const mcpConnectionWaits = pgTable(
     check(
       "mcp_connection_waits_account_check",
       sql`${table.account} IS NULL OR ${table.account} IN ('own', 'agent', 'workspace')`,
+    ),
+    check(
+      "mcp_connection_waits_needs_person_check",
+      sql`${table.needsPerson} IS NULL OR ${table.needsPerson} IN ('stopped', 'outside')`,
     ),
     check(
       "mcp_connection_waits_state_check",

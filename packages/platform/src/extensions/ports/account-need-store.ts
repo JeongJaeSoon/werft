@@ -33,8 +33,11 @@ export type AccountNeedStore = {
   unconnected(call: AccountNeedCall): Promise<string[]>;
   /**
    * The turn stops for want of one of `unconnected`: the person who asked is
-   * told, and the work goes on by itself once it is connected. False when
-   * `server` is none of them; again in a turn adds nothing.
+   * told. `goes_on`: the work does by itself once it is connected; `told`: they
+   * have to ask again then. False when `server` is none of them; again in a
+   * turn adds nothing.
    */
-  waitFor(call: AccountNeedCall & { server: string }): Promise<boolean>;
+  waitFor(
+    call: AccountNeedCall & { server: string },
+  ): Promise<"goes_on" | "told" | false>;
 };

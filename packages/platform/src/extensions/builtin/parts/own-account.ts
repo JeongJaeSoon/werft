@@ -11,11 +11,14 @@ export const CONNECTION_TOOL = "needs_connection";
 
 const CONNECTION_DESCRIPTION = [
   "Use this when what the person asked for needs an MCP server that is set up for you but not connected, so you have none of its tools here. Call it before you say that you cannot reach something, and only when the work stops without that server.",
-  "Call it without `server` to see which ones, then again with the one you need. Werft then tells the person privately how it gets connected, and goes on with this work by itself when it is, within a day. They do not have to ask again.",
+  "Call it without `server` to see which ones, then again with the one you need. Werft then tells the person privately, and says here whether it goes on with this work by itself once the server is connected.",
 ].join("\n\n");
 
 const WAITS =
   "Noted. Werft tells the person privately how to have it connected, and goes on with this work when it is, within a day. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest waits for a connection. Do not tell them to ask again, and in a channel do not name the server.";
+
+const ASKED_AGAIN =
+  "Noted. Werft tells the person privately that it is not connected. This work does not go on by itself once it is. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest needs a connection and that they can ask again then. In a channel do not name the server.";
 
 const DESCRIPTION = [
   "Use this when what the person asked for needs a service you have no tools for here, such as their calendar, mail, notes or documents. Some MCP servers can be used in this channel only with the account of the person asking. Call it before you say that you cannot reach something of theirs or did not find it, and also when they ask for the same thing again.",
@@ -109,12 +112,13 @@ export function ownAccountPart(deps: {
           }),
           async call({ server }, call) {
             if (server !== undefined) {
-              return (await deps.needs.waitFor({ ...call, server }))
-                ? said(WAITS)
-                : said(
+              const waits = await deps.needs.waitFor({ ...call, server });
+              return waits === false
+                ? said(
                     "Nothing noted: no such MCP server waits to be connected. Call this without `server` to see which ones do.",
                     true,
-                  );
+                  )
+                : said(waits === "goes_on" ? WAITS : ASKED_AGAIN);
             }
             const names = await deps.needs.unconnected(call);
             return {

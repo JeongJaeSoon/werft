@@ -851,6 +851,9 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.sessionHeld(tx, sessionId)) {
           return { outcome: "emergency_stopped" };
         }
+        if (await participation.goesOnStopped(tx, from)) {
+          return { outcome: "conflict" };
+        }
         const askedBy = await turnRequesterRecord(tx, input, {
           usage,
           requester,

@@ -1,8 +1,24 @@
 import { MCP_ACCOUNT_ASK_OPEN_FOR_MS } from "@werft-ai/platform";
-import { and, eq, inArray, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { mcpConnectionWaits as waits } from "../../schema.ts";
+import { rowsOf } from "../../statement-rows.ts";
+
+// A person's stop of it stands.
+const HEARD_OUTSIDE = {
+  needsPerson: sql`coalesce(${waits.needsPerson}, 'outside')`,
+};
 
 /**
  * Keeps that the work asked for in a turn stopped for want of an account of
@@ -20,18 +36,23 @@ export async function insertConnectionWait(
     requesterUserId: string;
     /** Whose connection had ended; null when there was none to use. */
     account: "own" | "agent" | "workspace" | null;
+    /** Whether someone from outside is heard in it, as it is judged now. */
+    outside: boolean;
   },
 ): Promise<string> {
-  await tx
-    .delete(waits)
-    .where(
-      and(
-        eq(waits.sessionId, wait.sessionId),
-        eq(waits.turnSequence, wait.asked),
-        eq(waits.serverId, wait.serverId),
-        or(ne(waits.state, "waiting"), lte(waits.expiresAt, DB_NOW)),
+  await tx.delete(waits).where(
+    and(
+      eq(waits.sessionId, wait.sessionId),
+      eq(waits.turnSequence, wait.asked),
+      eq(waits.serverId, wait.serverId),
+      or(
+        ne(waits.state, "waiting"),
+        lte(waits.expiresAt, DB_NOW),
+        // Stopped, and at it again since.
+        wait.outside ? undefined : isNotNull(waits.needsPerson),
       ),
-    );
+    ),
+  );
   const rows = await tx
     .insert(waits)
     .values({
@@ -41,13 +62,14 @@ export async function insertConnectionWait(
       turnSequence: wait.asked,
       requesterUserId: wait.requesterUserId,
       account: wait.account,
+      needsPerson: wait.outside ? "outside" : null,
+      judgedAt: DB_NOW,
       since: DB_NOW,
       expiresAt: sql`${DB_NOW} + make_interval(secs => ${MCP_ACCOUNT_ASK_OPEN_FOR_MS / 1000})`,
     })
     .onConflictDoUpdate({
       target: [waits.sessionId, waits.turnSequence, waits.serverId],
-      // Nothing changes: the row there is given back.
-      set: { serverId: wait.serverId },
+      set: { judgedAt: DB_NOW, ...(wait.outside && HEARD_OUTSIDE) },
     })
     .returning({ id: waits.id });
   return (rows[0] as { id: string }).id;
@@ -70,6 +92,37 @@ export async function endOldConnectionWaits(db: Database): Promise<void> {
         ),
       ),
     );
+}
+
+/** The waits whose sessions had turns begin or end since they were judged. */
+export async function connectionWaitsToJudge(
+  db: Database,
+  limit: number,
+): Promise<{ id: string; sessionId: string; asked: number; at: string }[]> {
+  return rowsOf(
+    await db.execute(sql`
+      SELECT w.id, w.session_id AS "sessionId", w.turn_sequence AS asked,
+        now()::text AS at
+      FROM mcp_connection_waits w
+      WHERE w.state = 'waiting' AND w.needs_person IS NULL AND EXISTS (
+        SELECT 1 FROM turns jt WHERE jt.session_id = w.session_id
+          AND greatest(jt.delivery_started_at, jt.ended_at) > w.judged_at)
+      ORDER BY w.judged_at, w.id LIMIT ${limit}`),
+  );
+}
+
+/** Keeps how a wait was judged `at` that time. */
+export async function judgedConnectionWait(
+  db: Database,
+  judged: { id: string; at: string; outside: boolean },
+): Promise<void> {
+  await db
+    .update(waits)
+    .set({
+      judgedAt: sql`${judged.at}::timestamptz`,
+      ...(judged.outside && HEARD_OUTSIDE),
+    })
+    .where(eq(waits.id, judged.id));
 }
 
 /**

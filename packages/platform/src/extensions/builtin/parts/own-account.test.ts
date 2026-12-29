@@ -14,9 +14,11 @@ const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 let inThread: boolean;
 let usable: string[];
 let unconnected: string[];
+let waits: "goes_on" | "told";
 let noted: unknown[];
 
 beforeEach(() => {
+  waits = "goes_on";
   inThread = true;
   usable = ["calendar", "linear"];
   unconnected = [];
@@ -38,7 +40,7 @@ const handle = createWerftMcpServer({
         waitFor: async ({ server, ...call }) => {
           if (!unconnected.includes(server)) return false;
           noted.push([server, call.sessionId, call.attemptId]);
-          return true;
+          return waits;
         },
       },
     }),
@@ -131,4 +133,11 @@ test("work that stops for a connection is noted for this call, once it names one
   const { result } = await call({ server: "tracker" }, CONNECTION_TOOL);
   expect(result?.isError).toBeUndefined();
   expect(noted).toEqual([["tracker", "session-1", "att_1"]]);
+  expect(result?.content[0]?.text).toContain("Do not tell them to ask again");
+  // Only a person's word goes on with it: nothing is promised.
+  waits = "told";
+  const told = await call({ server: "tracker" }, CONNECTION_TOOL);
+  expect(told.result?.isError).toBeUndefined();
+  expect(told.result?.content[0]?.text).toContain("they can ask again");
+  expect(told.result?.content[0]?.text).not.toContain("goes on with this work");
 });

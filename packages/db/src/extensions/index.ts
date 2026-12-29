@@ -38,9 +38,11 @@ export {
 } from "./mcp/agent-workspace-mcp.ts";
 export {
   connectionWaitNow,
+  connectionWaitsToJudge,
   endConnectionWait,
   endOldConnectionWaits,
   insertConnectionWait,
+  judgedConnectionWait,
   takeUpConnectionWait,
 } from "./mcp/connection-waits.ts";
 export {

@@ -117,6 +117,7 @@ export {
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
 export type {
+  AccountWaitsParticipation,
   HandedInput,
   HandedSessionParticipation,
   HandingSessionParticipation,

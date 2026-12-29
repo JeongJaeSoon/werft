@@ -12,8 +12,10 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  connectionWaitsToJudge,
   endConnectionWait,
   endOldConnectionWaits,
+  judgedConnectionWait,
   takeUpConnectionWait,
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -28,6 +30,7 @@ import {
   waitMovedOn,
   waitWorkGoing,
   waitWorkOver,
+  workHeardOutside,
 } from "./connection-wait-rule.ts";
 
 // Whose accounts were connected since `w` began that its work goes on with.
@@ -49,6 +52,10 @@ export function createPostgresConnectionWaitStore(
   return {
     async due(limit) {
       await endOldConnectionWaits(db);
+      for (const { at, ...wait } of await connectionWaitsToJudge(db, limit)) {
+        const outside = await workHeardOutside(db, wait);
+        await judgedConnectionWait(db, { id: wait.id, at, outside });
+      }
       return rowsOf<{ id: string }>(
         await db.execute(sql`
           SELECT w.id ${fromWaits()}
@@ -145,6 +152,10 @@ export function createPostgresConnectionWaitStore(
         if (movedOn) {
           await endConnectionWait(tx, id);
           await tellPassed(tx, wait);
+          return null;
+        }
+        if (await workHeardOutside(tx, { sessionId, asked })) {
+          await endConnectionWait(tx, id);
           return null;
         }
         const used = (await accountsOfWork(tx, { sessionId, asked })).get(

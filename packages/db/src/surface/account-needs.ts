@@ -195,7 +195,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
         const waiting = await unconnectedFor(tx, call);
         const found = waiting?.servers.find(({ name }) => name === server);
         if (waiting === null || found === undefined) return false;
-        await tellAsker(tx, {
+        const goesOn = await tellAsker(tx, {
           sessionId: call.sessionId,
           turn: waiting.turn,
           serverId: found.id,
@@ -203,7 +203,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
             ? { server, reason: "reconnect", account: "own" }
             : { server, reason: found.own ? "not_connected" : "no_account" },
         });
-        return true;
+        return goesOn ? "goes_on" : "told";
       }),
   };
 }

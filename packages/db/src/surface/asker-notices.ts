@@ -17,7 +17,10 @@ import { rowsOf } from "../statement-rows.ts";
 import { accountsOfWork } from "./account-use.ts";
 import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { connectableBy, saidToConnect } from "./connection-wait-offers.ts";
-import type { McpAccountOwner } from "./connection-wait-rule.ts";
+import {
+  type McpAccountOwner,
+  workHeardOutside,
+} from "./connection-wait-rule.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
 
@@ -112,7 +115,9 @@ function mendedBy(
  * account would mend, and would use where it is, waits for one, and goes on by
  * itself once it is there: who can connect it is told so, with the way there.
  * Not for an account of their own in a channel, where using it is theirs to
- * choose each time. Nobody else is written to.
+ * choose each time. Work with someone from outside heard in it is told of all
+ * the same, with nothing promised. Nobody else is written to.
+ * True when it waits, and would go on.
  */
 export async function tellAsker(
   tx: Database,
@@ -121,10 +126,10 @@ export async function tellAsker(
     /** The workspace's server; null for one no connection mends. */
     serverId: string | null;
   },
-): Promise<void> {
+): Promise<boolean> {
   const { sessionId, turn, told, serverId } = of;
   const to = await askerPlace(tx, of);
-  if (to === null) return;
+  if (to === null) return false;
   const locale = to.locale ?? DEFAULT_USER_LOCALE;
   // A direct message has no one else to keep it from.
   const direct = to.channelId.startsWith("D");
@@ -132,6 +137,7 @@ export async function tellAsker(
   const own = mended?.ended === "own" || told.reason === "not_connected";
   let waitId: string | null = null;
   let accounts: McpAccountOwner[] = [];
+  let outside = false;
   let says = told;
   if (
     serverId !== null &&
@@ -149,15 +155,18 @@ export async function tellAsker(
       says = { server: told.server, reason: "no_account" };
     }
     if (accounts.length > 0) {
+      outside = await workHeardOutside(tx, { sessionId, asked: to.asked });
       waitId = await insertConnectionWait(tx, {
         serverId,
         sessionId,
         asked: to.asked,
         requesterUserId: to.userId,
         account: ended,
+        outside,
       });
     }
   }
+  const goesOn = waitId !== null && !outside;
   const said = slackMcpRefusalSaid(locale, says);
   // What is not for the asker alone goes under the turn's answer.
   if (
@@ -165,12 +174,12 @@ export async function tellAsker(
     to.linkId !== null &&
     slackNoticeShown(said.tells).to === "everyone"
   ) {
-    return;
+    return goesOn;
   }
   const body = saidToConnect(
     { ...said, locale },
     { server: told.server, again: mended?.ended != null },
-    await connectableBy(tx, to, accounts),
+    outside ? undefined : await connectableBy(tx, to, accounts),
     locale,
   );
   const row = {
@@ -206,4 +215,5 @@ export async function tellAsker(
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
   if (written.length > 0) await wakeSlack(tx, "outbox");
+  return goesOn;
 }

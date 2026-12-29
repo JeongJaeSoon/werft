@@ -179,6 +179,7 @@ import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
+import { stopsAccountWaits } from "./surface/connection-wait-rule.ts";
 import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
@@ -954,6 +955,7 @@ export const createPostgresSessionStops = (db: Database) =>
       (await openSessionWaits(tx, sessionId)) +
       (await untoldAnswers(tx, sessionId)),
     ...stopsHandedOn,
+    ...stopsAccountWaits,
     async contextRestarted(tx, restart) {
       await endWaitsOfRestart(tx, restart);
       await dropFollowUpsOfRestart(tx, restart);
@@ -1258,7 +1260,12 @@ export const createPostgresTurnInterrupts = (
 ) =>
   createTurnInterruptsWith(
     db,
-    { ...continuationSources, ...slackOutsideStopNotices, ...stopsHandedOn },
+    {
+      ...continuationSources,
+      ...slackOutsideStopNotices,
+      ...stopsHandedOn,
+      ...stopsAccountWaits,
+    },
     options,
   );
 
