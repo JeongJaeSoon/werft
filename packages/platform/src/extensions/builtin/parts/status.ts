@@ -141,10 +141,18 @@ function judgeOf(
 
 type Section = { state: string } & Record<string, unknown>;
 
-const NOT_TOLD: Section = {
+const notTold = (who: string): Section => ({
   state: "not_told_here",
+  reason: `Only ${who} are told this, and only where they talk with you alone.`,
+});
+const NOT_TOLD = notTold(
+  "this agent's managers, the team it is assigned to and workspace owners",
+);
+const MANAGERS_ALONE = notTold("this agent's managers and workspace owners");
+/** What one of the session's parts says where not all may open the session. */
+const ONLY_HOW_IT_IS = {
   reason:
-    "Only this agent's managers, the teams it is assigned to and workspace owners are told this, and only where they talk with you alone.",
+    "Someone who reads this place may not open the session, so no more of it is told here.",
 };
 const OUTSIDERS: Section = {
   state: "not_told_here",
@@ -195,6 +203,21 @@ type Told = {
   attention?: readonly unknown[];
 };
 
+/** What is told where someone from outside may read: these two, on or not. */
+function connectedAtAll(facts: StatusConnections): Told {
+  const github =
+    githubStateOf(facts) === "connected" ? "connected" : "not_connected";
+  const slack = facts.slack.identity ? "connected" : "not_connected";
+  return {
+    line: `GitHub ${spoken(github)}, Slack ${spoken(slack)}.`,
+    section: {
+      state: "told",
+      github: { state: github },
+      slack: { state: slack },
+    },
+  };
+}
+
 const githubStateOf = ({ github }: StatusConnections) =>
   !github.app
     ? "not_connected"
@@ -225,6 +248,9 @@ function connectionsTold(
       (channel.conversationId !== null &&
         seen.privateChannels.has(channel.conversationId.toLowerCase())),
   );
+  /** By name to those who may read the agent, and to others how many. */
+  const named = (name: string, items: readonly unknown[]) =>
+    seen.names ? listed(name, items) : { [name]: items.length };
   const signIns = facts.mcpServers.filter(
     ({ state }) => state === "sign_in_needed",
   );
@@ -242,12 +268,10 @@ function connectionsTold(
         state: githubState,
         app: github.app ? "connected" : "not_connected",
         agent: github.agentEnabled ? "on" : "off",
-        ...(seen.names
-          ? listed(
-              "repositories",
-              github.repositories.map(({ owner, name }) => `${owner}/${name}`),
-            )
-          : {}),
+        ...named(
+          "repositories",
+          github.repositories.map(({ owner, name }) => `${owner}/${name}`),
+        ),
         // Werft's settings alone: GitHub's own rules still decide.
         approve_reviews: switchView(github.approveReviews, "REVIEW_OFF", place),
         run_workflows: switchView(github.runWorkflows, "ACTIONS_OFF", place),
@@ -261,31 +285,39 @@ function connectionsTold(
       slack: {
         state: slackState,
         app: slack.app ? "connected" : "not_connected",
-        ...(seen.names
-          ? listed(
-              "channels",
-              channels.map((channel) => ({
-                id: channel.channelId,
-                name: channel.name,
-                private: channel.private,
-                listen: channel.listen,
-              })),
-            )
-          : {}),
+        ...named(
+          "channels",
+          channels.map((channel) => ({
+            id: channel.channelId,
+            name: channel.name,
+            private: channel.private,
+            listen: channel.listen,
+          })),
+        ),
         setup: setup.slack,
       },
       mcp_servers: {
-        ...listed("servers", facts.mcpServers),
+        ...named("servers", facts.mcpServers),
         setup: setup.mcp,
       },
-      skills: { ...listed("skills", facts.skills), setup: setup.skills },
-      tools: { tools: facts.tools, setup: setup.tools },
+      skills: { ...named("skills", facts.skills), setup: setup.skills },
+      tools: { ...named("tools", facts.tools), setup: setup.tools },
     },
-    attention: signIns.map(({ name, state }) => ({
-      mcp_server: name,
-      state,
-      setup: setup.mcp,
-    })),
+    attention: seen.names
+      ? signIns.map(({ name, state }) => ({
+          mcp_server: name,
+          state,
+          setup: setup.mcp,
+        }))
+      : signIns.length === 0
+        ? []
+        : [
+            {
+              mcp_servers: signIns.length,
+              state: "sign_in_needed",
+              setup: setup.mcp,
+            },
+          ],
   };
 }
 
@@ -370,6 +402,7 @@ export function statusTool<Call extends { requestId: string }>(
     async connections(ask, judge) {
       const facts = await store.connections(ask);
       if (facts === null) return null;
+      if (ask.outsiders) return connectedAtAll(facts);
       const names = await judge.holds("agent.read");
       const channels = names
         ? await judge.privateChannels()
@@ -400,12 +433,16 @@ export function statusTool<Call extends { requestId: string }>(
         line:
           stopped.length === 0
             ? "No address was refused here lately."
-            : `${count(stopped.length, "refusal")} of an address here lately.`,
+            : !ask.opens
+              ? "An address was refused here lately."
+              : `${count(stopped.length, "refusal")} of an address here lately.`,
         section: {
           state: stopped.some(({ still }) => still !== false)
             ? "something_refused"
             : "nothing_refused",
-          ...listed("refused_here", stopped.map(stoppedView)),
+          ...(ask.opens
+            ? listed("refused_here", stopped.map(stoppedView))
+            : ONLY_HOW_IT_IS),
           allowed:
             addresses === null
               ? NOT_TOLD
@@ -435,15 +472,17 @@ export function statusTool<Call extends { requestId: string }>(
         section: {
           state: enabled ? "on" : "off",
           release_age_days: days,
-          ...listed("refused_here", stopped.map(stoppedView)),
+          ...(ask.opens
+            ? listed("refused_here", stopped.map(stoppedView))
+            : {}),
           setup: setupOf(ask.agentId).network,
         },
       };
     },
 
     async secrets(ask, judge) {
-      if (!(await judge.holds("agent.settings_read"))) {
-        return { line: "Not told here.", section: NOT_TOLD };
+      if (!(await judge.holds("agent.manage"))) {
+        return { line: "Not told here.", section: MANAGERS_ALONE };
       }
       const secrets = await store.secrets(ask);
       return {
@@ -516,6 +555,12 @@ export function statusTool<Call extends { requestId: string }>(
 
     async approvals(ask) {
       const open = await store.approvals(ask);
+      if (!ask.opens && open.length > 0) {
+        return {
+          line: "Something waits on a person.",
+          section: { state: "waiting", ...ONLY_HOW_IT_IS },
+        };
+      }
       const items = open.map((each) => ({
         what: each.what,
         kind: each.kind,
@@ -539,6 +584,12 @@ export function statusTool<Call extends { requestId: string }>(
 
     async waits(ask) {
       const waits = await store.waits(ask);
+      if (!ask.opens && waits.length > 0) {
+        return {
+          line: "You wait for something.",
+          section: { state: "waiting", ...ONLY_HOW_IT_IS },
+        };
+      }
       return {
         line:
           waits.length === 0
@@ -565,14 +616,16 @@ export function statusTool<Call extends { requestId: string }>(
       ]);
       if (session === null) {
         return {
-          line: "No task works for this thread.",
+          line: "No task of this thread to tell of here.",
           section: { state: "none" },
         };
       }
       const paused = session.admission === "paused";
       const state = paused ? "paused" : session.status;
+      const line = `The ${ask.topicId === null ? "session" : "thread's task"} is ${spoken(state)}.`;
+      if (!ask.opens) return { line, section: { state, ...ONLY_HOW_IT_IS } };
       return {
-        line: `The ${ask.topicId === null ? "session" : "thread's task"} is ${spoken(state)}.`,
+        line,
         section: {
           state,
           ...(paused && session.pauseReason !== null
@@ -611,9 +664,10 @@ export function statusTool<Call extends { requestId: string }>(
       const ask = await deps.askOf(call);
       if (ask === null) return errorResult(agentError("TURN_OVER"));
       if (error !== undefined) {
-        const stopped = ask.outsiders
-          ? null
-          : await store.stoppedOf(ask, error);
+        const stopped =
+          ask.outsiders || !ask.opens
+            ? null
+            : await store.stoppedOf(ask, error);
         return stopped === null
           ? errorResult(
               agentError("NOT_FOUND", {
@@ -644,9 +698,10 @@ export function statusTool<Call extends { requestId: string }>(
         one === null ? [] : [[each, one] as const],
       );
       if (told.length < all.length) return NO_AGENT();
-      const standing = ask.outsiders
-        ? []
-        : (await lately()).filter(({ still }) => still !== false);
+      const standing =
+        ask.outsiders || !ask.opens
+          ? []
+          : (await lately()).filter(({ still }) => still !== false);
       return answered({
         // Before the line of `secrets`: behind that name, the ids are hidden as
         // values of it in what a person reads of the session.
@@ -654,7 +709,7 @@ export function statusTool<Call extends { requestId: string }>(
           ...standing.slice(0, 5).map(stoppedView),
           ...told.flatMap(([, { attention }]) => attention ?? []),
         ],
-        werft_version: version,
+        ...(ask.outsiders ? {} : { werft_version: version }),
         ...Object.fromEntries(told.map(([each, { line }]) => [each, line])),
         more: "Give `about` for one of these in full.",
       });

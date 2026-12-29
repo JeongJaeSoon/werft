@@ -14,7 +14,8 @@ import {
 export async function slackMemberNoticeStep(
   deps: {
     db: Database;
-    slack: Pick<SlackBotSender, "postMessage">;
+    slack: Pick<SlackBotSender, "postMessage"> &
+      Required<Pick<SlackBotSender, "editMessage">>;
     botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
     consoleOrigin: string | null;
     logger: Pick<StructuredLogger, "info" | "warn">;

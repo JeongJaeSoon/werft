@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import { sourceSetOf, type WorkReadStore } from "@werft-ai/platform";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import { sessionToldTo } from "../access-control/index.ts";
 import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -126,6 +127,7 @@ export function createWorkReadStoreWith(
       const { session, workspaceId, agentId } = calling;
       if (await turnStopped(db, session, turn)) return null;
       const audiences = [];
+      const elsewhere = [];
       const giver =
         session.handedFromSessionId === null
           ? null
@@ -133,6 +135,7 @@ export function createWorkReadStoreWith(
       for (const each of giver === null ? [calling] : [calling, giver]) {
         const read = await sessionAudiences(db, each.session, each, readers);
         audiences.push(...read.audiences);
+        elsewhere.push(...(each === calling ? read.inSlack : read.audiences));
       }
       const [handoff] = await db
         .select({ id: agentHandoffs.id })
@@ -148,9 +151,23 @@ export function createWorkReadStoreWith(
         workspaceId,
         agentId,
         audiences: outside ? [{ kind: "unknown" }, ...audiences] : audiences,
+        elsewhere,
         askers,
         handed: handoff !== undefined,
       };
+    },
+
+    async openTo({ audiences, viewers, ...agent }, sessionId) {
+      const [open] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId as SessionId),
+            sessionToldTo(db, agent, audiences, viewers),
+          ),
+        );
+      return open !== undefined;
     },
 
     keepForTurn(turnId, works) {

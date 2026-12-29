@@ -15,6 +15,7 @@ const AGENT = crypto.randomUUID();
 const MANAGER = crypto.randomUUID();
 const OWNER = crypto.randomUUID();
 const TEAMMATE = crypto.randomUUID();
+const ADDED = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const GONE = crypto.randomUUID();
 const SECRET_CHANNEL = crypto.randomUUID();
@@ -27,6 +28,7 @@ const place = {
   sessionId: "session-1",
   topicId: null,
   outsiders: false,
+  opens: true,
 } satisfies Omit<StatusAsk, "alone">;
 
 const connections: StatusConnections = {
@@ -227,7 +229,9 @@ const policy = (
           ? "manager"
           : userId === TEAMMATE
             ? "team_member"
-            : null,
+            : userId === ADDED
+              ? "team_viewer"
+              : null,
     },
     sessions: {
       visibleTo: async () => true,
@@ -284,105 +288,314 @@ const asking =
       : (answer.structuredContent ?? {});
   };
 
-/** Those who may read the answer alone, and the places nobody does. */
-const PEOPLE = {
-  "a manager of the agent alone": { alone: MANAGER, manages: true },
-  "a workspace owner alone": { alone: OWNER, manages: true },
-  "someone in its team alone": { alone: TEAMMATE, manages: true },
-  "a member alone": { alone: MEMBER, manages: false },
-  "a person who left": { alone: GONE, manages: false },
-  "a channel, whoever asks": { alone: null, manages: false },
-} as const;
+/** Who reads the answer, each way an answer can be read. */
+const READERS = {
+  channel: { alone: null },
+  "channel, not all of whom may open the session": {
+    alone: null,
+    opens: false,
+  },
+  "member alone": { alone: MEMBER },
+  "someone who left": { alone: GONE },
+  "added team alone": { alone: ADDED },
+  "managing team alone": { alone: TEAMMATE },
+  "manager alone": { alone: MANAGER },
+  "owner alone": { alone: OWNER },
+  "someone from outside": { alone: null, outsiders: true, opens: false },
+  // Whatever else is said of them, someone from outside reads it too.
+  "manager, and someone from outside": { alone: MANAGER, outsiders: true },
+} as const satisfies Record<string, Partial<StatusAsk>>;
+type Reader = keyof typeof READERS;
+
+const INSIDE = (Object.keys(READERS) as Reader[]).filter(
+  (reader) => !reader.includes("outside"),
+);
+const MANAGERS: Reader[] = ["manager alone", "owner alone"];
+const MANAGING_TEAM: Reader[] = ["managing team alone", ...MANAGERS];
+const TEAMS: Reader[] = ["added team alone", ...MANAGING_TEAM];
+const OPENS = INSIDE.filter((reader) => !reader.includes("not all"));
+const EVERYONE = Object.keys(READERS) as Reader[];
+
+/** Who is told each field, by its place in an answer; `*` is any of a list. */
+const FIELDS: Record<string, readonly Reader[]> = {
+  "connections.github.state": EVERYONE,
+  "connections.slack.state": EVERYONE,
+  "connections.werft_version": INSIDE,
+  "connections.names": INSIDE,
+  "connections.github.app": INSIDE,
+  "connections.github.agent": INSIDE,
+  "connections.github.approve_reviews": INSIDE,
+  "connections.github.run_workflows": INSIDE,
+  "connections.github.merge_pull_requests": INSIDE,
+  "connections.github.repositories": INSIDE,
+  "connections.github.repositories.*": TEAMS,
+  "connections.slack.app": INSIDE,
+  "connections.slack.channels": INSIDE,
+  "connections.slack.channels.*": TEAMS,
+  "connections.mcp_servers.servers": INSIDE,
+  "connections.mcp_servers.servers.*": TEAMS,
+  "connections.skills.skills": INSIDE,
+  "connections.skills.skills.*": TEAMS,
+  "connections.tools.tools": INSIDE,
+  "connections.tools.tools.*": TEAMS,
+  "network.refused_here": OPENS,
+  "network.refused_here.*": OPENS,
+  "network.allowed.public_web_read": MANAGING_TEAM,
+  "network.allowed.addresses": MANAGING_TEAM,
+  "network.allowed.addresses.*": MANAGING_TEAM,
+  "network.allowed.blocked": MANAGING_TEAM,
+  "network.allowed.blocked.*": MANAGING_TEAM,
+  "packages.release_age_days": INSIDE,
+  "packages.refused_here": OPENS,
+  "packages.refused_here.*": OPENS,
+  "secrets.note": MANAGERS,
+  "secrets.secrets": MANAGERS,
+  "secrets.secrets.*": MANAGERS,
+  "budget.limit_usd": MANAGING_TEAM,
+  "budget.spent_usd": MANAGING_TEAM,
+  "budget.held_usd": MANAGING_TEAM,
+  "budget.month_from": MANAGING_TEAM,
+  "budget.time_zone": MANAGING_TEAM,
+  "budget.work_you_start_yourself": MANAGING_TEAM,
+  "approvals.requests": OPENS,
+  "approvals.requests.*": OPENS,
+  "waits.waits": OPENS,
+  "waits.waits.*": OPENS,
+  "session.id": OPENS,
+  "session.started_at": OPENS,
+  "session.last_active_at": OPENS,
+  "session.stopped_here": OPENS,
+  "session.stopped_here.*": OPENS,
+};
+/** What says nothing of the agent: how a part stands, and where to change it. */
+const SAID_OF_THE_PART = /(^|\.)(about|state|reason|setup)$/;
+
+/** Every field of `answer`; what stands in a list or an entry is one with it. */
+function fieldsOf(about: string, answer: object): string[] {
+  const walk = (path: string, value: unknown): string[] => {
+    if (Array.isArray(value)) {
+      return [path, ...(value.length > 0 ? [`${path}.*`] : [])];
+    }
+    const whole = path.split(".").length > 2 || path.endsWith(".setup");
+    if (value === null || typeof value !== "object" || whole) return [path];
+    return Object.entries(value).flatMap(([key, each]) =>
+      walk(`${path}.${key}`, each),
+    );
+  };
+  return Object.entries(answer).flatMap(([key, value]) =>
+    walk(`${about}.${key}`, value),
+  );
+}
+
+/** The fields nobody has said who is told of. */
+const undecidedOf = (fields: readonly string[]) =>
+  fields.filter((field) => !(field in FIELDS) && !SAID_OF_THE_PART.test(field));
+
+/** Words only one thing would put in an answer, and who may read them. */
+const WORDS: Record<string, readonly Reader[]> = {
+  "acme/api": TEAMS,
+  general: TEAMS,
+  C0PUBLIC: TEAMS,
+  notion: TEAMS,
+  linear: TEAMS,
+  "review-skill": TEAMS,
+  AskUserQuestion: TEAMS,
+  "api.stripe.com": OPENS,
+  "left-pad-refused": OPENS,
+  e_00000001: OPENS,
+  "Bash-waits": OPENS,
+  "merge it": OPENS,
+  "acme/waited": OPENS,
+  "session-1": OPENS,
+  "paused-because": OPENS,
+  "api.linear.app": MANAGING_TEAM,
+  "blocked.example": MANAGING_TEAM,
+  STRIPE_KEY: MANAGERS,
+  "keys.example": MANAGERS,
+  "Stripe live": MANAGERS,
+  "v9.9.9": INSIDE,
+};
+
+const EVERYTHING: Partial<WerftStatusStore> = {
+  connections: async () => ({
+    ...connections,
+    skills: [{ name: "review-skill", scope: "workspace" }],
+    tools: ["Read", "AskUserQuestion"],
+  }),
+  stopped: async () => [
+    ...STOPPED,
+    {
+      error: {
+        ...agentError("PACKAGES_OFF", {
+          fill: { host: "left-pad-refused" } as never,
+        }),
+        message: "left-pad-refused",
+        id: "e_00000003",
+      },
+      at: AT,
+      still: true,
+    },
+  ],
+  secrets: async () => [
+    {
+      name: "Stripe live",
+      variables: ["STRIPE_KEY"],
+      addresses: ["keys.example:443"],
+      set: true,
+    },
+  ],
+  approvals: async () => [
+    { what: "Bash-waits", kind: "permission", since: AT, who: ["requester"] },
+  ],
+  waits: async () => [
+    {
+      for: "pr_checks",
+      on: "acme/waited@abc",
+      note: "merge it",
+      state: "waiting",
+      since: AT,
+      until: AT,
+    },
+  ],
+  session: async () => ({
+    status: "running",
+    admission: "paused",
+    pauseReason: "paused-because",
+    startedAt: AT,
+    lastActiveAt: AT,
+  }),
+};
 
 describe("[보안] who is told what of an agent's standing", () => {
-  for (const [who, { alone, manages }] of Object.entries(PEOPLE)) {
-    test(`${who}: ${manages ? "" : "no "}names, addresses, secret names and amounts`, async () => {
-      const get = asking({ alone });
-      const hidden = { state: "not_told_here" };
-
-      const told = await get({ about: "connections" });
-      expect(told).toMatchObject({
-        names: manages ? "shown" : "hidden",
-        github: { state: "connected", agent: "on" },
-        slack: { state: "connected" },
-      });
-      expect(JSON.stringify(told).includes("acme/api")).toBe(manages);
-      expect(JSON.stringify(told).includes("general")).toBe(manages);
-
-      const network = await get({ about: "network" });
-      expect(network.refused_here).toMatchObject([
-        { message: expect.stringContaining("api.stripe.com"), still: true },
-        { still: false },
-      ]);
-      expect(network.allowed).toMatchObject(
-        manages
-          ? {
-              addresses: [
-                {
-                  address: "api.linear.app:443",
-                  methods: ["GET"],
-                  paths: ["/v1/*"],
-                  for: "every agent",
-                },
-              ],
-              blocked: [{ address: "blocked.example:443", for: "this agent" }],
-            }
-          : hidden,
+  for (const [reader, ask] of Object.entries(READERS) as [
+    Reader,
+    Partial<StatusAsk>,
+  ][]) {
+    test(`${reader}: each field, and each word in every way of asking`, async () => {
+      const get = asking(ask, EVERYTHING);
+      const parts = await Promise.all(
+        STATUS_ABOUT_VALUES.map(
+          async (about) => [about, await get({ about })] as const,
+        ),
+      );
+      const fields = parts.flatMap(([about, told]) =>
+        told.state === "not_told_here" ? [] : fieldsOf(about, told),
+      );
+      expect(undecidedOf(fields)).toEqual([]);
+      expect(fields.filter((field) => field in FIELDS).sort()).toEqual(
+        Object.keys(FIELDS)
+          .filter((field) => FIELDS[field]?.includes(reader))
+          .sort(),
       );
 
-      expect(await get({ about: "secrets" })).toMatchObject(
-        manages
-          ? {
-              secrets: [
-                {
-                  name: "Stripe",
-                  variables: ["STRIPE_KEY"],
-                  addresses: ["api.stripe.com:443"],
-                  set: true,
-                },
-              ],
-            }
-          : hidden,
-      );
-      expect(await get({ about: "budget" })).toMatchObject(
-        manages ? { state: "within", limit_usd: 100, spent_usd: 10 } : hidden,
-      );
-
-      // What everyone there may read.
-      expect(await get({ about: "packages" })).toMatchObject({
-        state: "on",
-        release_age_days: 7,
-      });
-      expect(await get({ about: "approvals" })).toMatchObject({
-        state: "waiting",
-        requests: [
-          {
-            what: "Bash",
-            who: [
-              "the person who asked for this",
-              "a manager of this agent, someone in a team it is assigned to, or a workspace owner",
-            ],
-          },
-        ],
-      });
-      expect(await get({ about: "waits" })).toMatchObject({
-        waits: [{ for: "pr_checks", on: "acme/api@abc", note: "merge it" }],
-      });
-      expect(await get({ about: "session" })).toMatchObject({
-        state: "running",
-        id: "session-1",
-      });
+      const inFull = JSON.stringify(parts);
+      const inShort = JSON.stringify(await get());
+      const byId = JSON.stringify(await get({ error: "e_00000001" }));
+      for (const [word, readers] of Object.entries(WORDS)) {
+        const may = readers.includes(reader);
+        expect([word, inFull.includes(word)]).toEqual([word, may]);
+        if (may) continue;
+        expect([word, inShort.includes(word)]).toEqual([word, false]);
+        // The id asked for is said back; that it is of an error is not.
+        if (word === "e_00000001") continue;
+        expect([word, byId.includes(word)]).toEqual([word, false]);
+      }
     });
   }
 
-  test("where someone from outside may read, only whether it is connected", async () => {
+  test("a field nobody decided the readers of is found, in a part or in a list of one", () => {
+    expect(
+      undecidedOf(
+        fieldsOf("connections", { github: { state: "on", topics: [1] } }),
+      ),
+    ).toEqual(["connections.github.topics", "connections.github.topics.*"]);
+    expect(undecidedOf(fieldsOf("network", { proxies: "p" }))).toEqual([
+      "network.proxies",
+    ]);
+    expect(undecidedOf(fieldsOf("quota", { left: 1 }))).toEqual(["quota.left"]);
+  });
+
+  test("where names are not told, how many there are is; a private channel is not in the number", async () => {
+    for (const alone of [MEMBER, null]) {
+      const get = asking({ alone });
+      expect(await get({ about: "connections" })).toMatchObject({
+        names: "hidden",
+        github: { repositories: 1 },
+        slack: { channels: 1 },
+        mcp_servers: { servers: 3 },
+        skills: { skills: 1 },
+        tools: { tools: 2 },
+      });
+      expect((await get()).attention).toContainEqual(
+        expect.objectContaining({ mcp_servers: 1, state: "sign_in_needed" }),
+      );
+    }
+  });
+
+  test("where not all may open the session, how it is in a word, whichever way it is asked", async () => {
+    const get = asking({ opens: false }, EVERYTHING);
+    const reason = expect.stringContaining("may not open the session");
+    const parts = {
+      network: { state: "something_refused", reason },
+      approvals: { state: "waiting", reason },
+      waits: { state: "waiting", reason },
+      session: { state: "paused", reason },
+    } as const;
+    for (const [about, told] of Object.entries(parts)) {
+      expect(await get({ about })).toMatchObject(told);
+    }
+    const { approvals: _a, waits: _w, session, network, ...rest } = await get();
+    expect([network, session]).toEqual([
+      "An address was refused here lately.",
+      "The session is paused.",
+    ]);
+    expect(rest.attention).toEqual([
+      expect.objectContaining({ mcp_servers: 1 }),
+    ]);
+    const nothing = asking(
+      { opens: false },
+      {
+        stopped: async () => [],
+        approvals: async () => [],
+        waits: async () => [],
+        session: async () => null,
+      },
+    );
+    expect(await nothing({ about: "network" })).toMatchObject({
+      state: "nothing_refused",
+    });
+    expect(await nothing({ about: "approvals" })).toMatchObject({
+      state: "none_waiting",
+    });
+    expect(await nothing({ about: "waits" })).toMatchObject({ state: "none" });
+  });
+
+  for (const place of [
+    "someone from outside",
+    "channel, not all of whom may open the session",
+  ] as const) {
+    test(`an error looked up by ${place} reads as one that never was`, async () => {
+      const get = asking(READERS[place]);
+      const none = await get({ error: "e_99999999" });
+      expect(none).toMatchObject({ error: { code: "not_found" } });
+      expect(JSON.stringify(await get({ error: "e_00000001" }))).toBe(
+        JSON.stringify(none).replaceAll("e_99999999", "e_00000001"),
+      );
+    });
+  }
+
+  test("where someone from outside may read, only whether GitHub and Slack are connected", async () => {
     const { store, asked } = storeOf();
     const get = asking({ alone: MANAGER, outsiders: true }, store);
     for (const about of STATUS_ABOUT_VALUES) {
       const told = await get({ about });
       if (about === "connections") {
-        expect(told).toMatchObject({ names: "hidden" });
-        expect(JSON.stringify(told)).not.toContain("acme/api");
+        expect(told).toEqual({
+          about,
+          state: "told",
+          github: { state: "connected" },
+          slack: { state: "connected" },
+        });
       } else {
         expect(told).toMatchObject({
           state: "not_told_here",
@@ -390,20 +603,17 @@ describe("[보안] who is told what of an agent's standing", () => {
         });
       }
     }
-    const summary = await get();
-    expect(Object.keys(summary)[0]).toBe("attention");
-    expect(summary.attention).toEqual([
-      expect.objectContaining({ mcp_server: "notion" }),
-    ]);
-    expect(await get({ error: "e_00000001" })).toEqual(
-      await get({ error: "e_99999999" }).then((none) => ({
-        ...none,
-        error: {
-          ...(none.error as object),
-          message: expect.stringContaining("e_00000001"),
-        },
-      })),
-    );
+    const { more: _, ...summary } = await get();
+    expect(summary).toEqual({
+      attention: [],
+      connections: "GitHub connected, Slack connected.",
+      ...Object.fromEntries(
+        STATUS_ABOUT_VALUES.filter((about) => about !== "connections").map(
+          (about) => [about, "Not told here."],
+        ),
+      ),
+    });
+    await get({ error: "e_00000001" });
     expect(new Set(asked)).toEqual(new Set(["connections"]));
   });
 
@@ -441,13 +651,13 @@ describe("[보안] who is told what of an agent's standing", () => {
     ).rejects.toThrow();
   });
 
-  test("a budget that stopped the work is said everywhere, its amounts only to those who manage it", async () => {
+  test("a budget that stopped the work is said to everyone inside, its amounts only to those who manage it", async () => {
     for (const [used, code] of [
       [budgetOf(100), "used_up"],
       [budgetOf(0, 0), "none"],
     ] as const) {
-      for (const { alone, manages } of Object.values(PEOPLE)) {
-        const get = asking({ alone }, { budget: async () => used });
+      for (const reader of INSIDE) {
+        const get = asking(READERS[reader], { budget: async () => used });
         const told = await get({ about: "budget" });
         expect(told).toMatchObject({
           state: code,
@@ -455,7 +665,7 @@ describe("[보안] who is told what of an agent's standing", () => {
           who: expect.any(String),
           where: expect.stringContaining("https://werft.example/agents/"),
         });
-        expect("limit_usd" in told).toBe(manages);
+        expect("limit_usd" in told).toBe(MANAGING_TEAM.includes(reader));
         expect((await get()).attention).toContainEqual(
           expect.objectContaining({ message: told.reason }),
         );
@@ -489,10 +699,7 @@ describe("what the status tool answers", () => {
         id: "e_00000001",
         still: true,
       }),
-      expect.objectContaining({
-        mcp_server: "notion",
-        state: "sign_in_needed",
-      }),
+      expect.objectContaining({ mcp_servers: 1, state: "sign_in_needed" }),
       { waits_for_a_person: expect.objectContaining({ what: "Bash" }) },
     ]);
   });
@@ -536,7 +743,7 @@ describe("what the status tool answers", () => {
       state: "connected" as const,
     }));
     const told = await asking(
-      { alone: null },
+      { alone: MANAGER },
       { connections: async () => ({ ...connections, mcpServers }) },
     )({ about: "connections" });
     expect(told.mcp_servers).toMatchObject({ servers_not_listed: 3 });

@@ -55,11 +55,6 @@ import {
   type AddressAsker,
   createAddressAskPress,
 } from "./slack-address-ask.ts";
-import {
-  slackAiLabelSuffix,
-  slackWerftCardLabel,
-  withSlackAiLabel,
-} from "./slack-ai-label.ts";
 import { createAlonePress } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
@@ -121,10 +116,8 @@ import {
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
-  slackOwnershipLostNotice,
   slackQuestionAnswers,
   slackQuestionView,
-  slackSettledCard,
 } from "./slack-prompts.ts";
 import {
   PROPOSAL_NOTICES,
@@ -330,6 +323,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     botToken: deps.botToken,
     localeOf,
     tell,
+    settle,
     edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
     failed: failedQuietly,
     handled,
@@ -365,20 +359,15 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   /**
    * Redraws a card from its request as stored, in the language it was
    * posted in, so whoever pressed and whatever the message held, the
-   * settled card is the same. With the card store, the press marks the row
-   * due and runs the drain's writer on it now, under the same lease and
-   * fence; a lease it cannot take leaves the row to the next pass.
+   * settled card is the same. The press marks the row due and runs the
+   * drain's writer on it now, under the same lease and fence; a lease it
+   * cannot take leaves the row to the next pass.
    */
-  async function settle(
-    pressed: Pressed,
-    ts: string,
-    value: SlackInteractionValue,
-  ) {
+  async function settle(pressed: Pressed, ts: string) {
     try {
       const cards = deps.outbox.cards;
-      if (cards !== undefined) {
-        const only = { channelId: pressed.channelId, messageTs: ts };
-        if (!(await cards.markDueAt(only))) return;
+      const only = { channelId: pressed.channelId, messageTs: ts };
+      if (cards !== undefined && (await cards.markDueAt(only))) {
         await settleSlackCards({
           store: cards,
           slack: deps.slack,
@@ -395,30 +384,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           deadline: Date.now() + SLACK_CARD_SETTLE_TIMING.leaseMs,
           only,
         });
-        return;
       }
-      const posted = await deps.outbox.promptCard({
-        sessionId: value.s,
-        requestId: value.r,
-        channelId: pressed.channelId,
-        messageTs: ts,
-      });
-      if (posted === null) {
-        deps.logger.warn("Slack card to update not found", {
-          agent_id: pressed.agentId,
-          session_id: value.s,
-          request_id: value.r,
-        });
-        return;
-      }
-      const guard = cardGuard(pressed, posted.conversationScope);
-      const card = await checkedAside(() => slackSettledCard(posted, guard));
-      if (card === null) return;
-      await deps.slack.updateMessage(pressed.botToken, {
-        channelId: pressed.channelId,
-        ts,
-        ...card,
-      });
     } catch (error) {
       deps.logger.warn("Slack card update failed", {
         agent_id: pressed.agentId,
@@ -871,12 +837,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return ok("view_opened");
   }
 
-  const cardOf =
-    (pressed: Pressed, payload: PressedCard) =>
-    (value: SlackInteractionValue): SettleCard =>
-    () =>
-      settle(pressed, payload.message.ts, value);
-
   async function fillView(
     pressed: Pressed,
     viewId: string,
@@ -918,7 +878,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const questions = await pendingQuestions(admitted.caller, value);
       if (questions === null) {
         const state = await standing(admitted.caller, value);
-        await cardOf(pressed, payload)(value)();
+        await settle(pressed, payload.message.ts);
         await show(slackAlreadySaid(locale, state));
         return ok("already");
       }
@@ -1119,7 +1079,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         push ? {} : { pendingRequestId: value.r },
       );
       if ("refused" in admitted) return ok(`refused:${admitted.refused}`);
-      const card = cardOf(pressed, payload)(value);
+      const card = () => settle(pressed, payload.message.ts);
       const permission = permissionAnswerOf(kind, value);
       if (permission !== null) {
         return ok(await answer(admitted, value, permission, card));
@@ -1191,36 +1151,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       await notice(pressed, went);
       return `refused:${went}`;
     }
-    try {
-      // The console is where a person links their Slack account, too.
-      const linkUrl = sessionUrl(new URL(deps.connectUrl).origin, value.s);
-      const redrawn = slackOwnershipLostNotice({
-        locale: pressed.locale,
-        sessionId: value.s,
-        turnId,
-        reason: value.o,
-        continued: true,
-        ...(linkUrl === undefined ? {} : { linkUrl }),
-      });
-      const label = slackWerftCardLabel(
-        await deps.outbox.aiLabelFor({
-          agentId: pressed.agentId,
-          sessionId: value.s,
-          turnId,
-        }),
-      );
-      await deps.slack.updateMessage(pressed.botToken, {
-        channelId: pressed.channelId,
-        ts,
-        text: redrawn.text + slackAiLabelSuffix(pressed.locale, label),
-        blocks: withSlackAiLabel(redrawn.blocks, pressed.locale, label),
-      });
-    } catch (error) {
-      deps.logger.warn("Slack notice update failed", {
-        agent_id: pressed.agentId,
-        error,
-      });
-    }
+    await settle(pressed, ts);
     return went;
   }
 
@@ -1374,7 +1305,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
                 await answer(admitted, value, body, async () => {}),
               )
             : await answer(admitted, value, body, () =>
-                settle(pressed, metadata.m, value),
+                settle(pressed, metadata.m),
               );
           handled(agentId, ok(result));
           if (metadata.h) await deps.home?.redraw(homeAtOf(pressed));

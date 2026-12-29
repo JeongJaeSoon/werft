@@ -53,6 +53,7 @@ import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { databasePolicy } from "./testing/policy.ts";
 import { seedSessionCleanup } from "./testing/session-cleanups.ts";
+import { settledNotices } from "./testing/settle-notices.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -551,6 +552,21 @@ describe("a DM session's parked turn, in its thread", () => {
         TEXT.approvalWaitContinueThread,
       ),
     );
+  });
+
+  test("and one with no linked account reads every stage there all the same", async () => {
+    const w = await world({ channel: "slack", thread: true });
+    await db
+      .delete(linkedAccounts)
+      .where(eq(linkedAccounts.userId, w.requester));
+    for (const since of [MINUTE, 5 * HOUR]) {
+      await w.parkedAgo(since);
+      await remindParkedGroups(db, ON);
+    }
+    expect((await w.rows()).map((row) => row.dedupeKey)).toEqual([
+      w.keyOf("parked", w.requester, true),
+      w.keyOf("first", w.requester, true),
+    ]);
   });
 });
 
@@ -1103,6 +1119,68 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
     ]);
   });
 
+  test("a routine's work none of the agent's managers has a Slack account for says once in its thread that it waits, and no more once it is answered", async () => {
+    const w = await inChannel("public");
+    await byRoutine(w);
+    await db.delete(linkedAccounts).where(eq(linkedAccounts.userId, w.admin));
+    for (const since of [MINUTE, 5 * HOUR, 30 * HOUR]) await pass(w, since);
+    const [row, ...more] = await w.rows();
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({
+      kind: "failure_notice",
+      dedupeKey: w.keyOf("parked", w.admin, true),
+      channelId: "C0CHAN",
+      threadTs: THREAD,
+      body: { tells: "approvalWaitParked" },
+    });
+    // It names nobody, and nothing of what is asked.
+    expect(calledIn(row!)).toBeUndefined();
+    expect(row?.body.text).not.toMatch(/Bash|ls\b|deploy/);
+
+    await db
+      .update(slackOutbox)
+      .set({ status: "sent", slackTs: "1700000000.000900" })
+      .where(eq(slackOutbox.id, row!.id));
+    expect(await settledNotices(db)).toEqual([]);
+    await db
+      .update(pendingRequests)
+      .set({ resolvedAt: new Date(), answeredAt: new Date() })
+      .where(eq(pendingRequests.sessionId, w.sessionId));
+    expect(await settledNotices(db)).toMatchObject([
+      { tells: "approvalWaitParked", standing: "over" },
+    ]);
+  });
+
+  test("and nowhere once its thread is muted, closed or its channel gone, nor again once an owner links one", async () => {
+    const quiet = {
+      muted: (w: World) =>
+        db
+          .update(sessionLinks)
+          .set({ muted: true })
+          .where(eq(sessionLinks.sessionId, w.sessionId)),
+      closed: closeThread,
+      gone: (w: World) => bind(w, { status: "gone" }),
+    };
+    for (const how of Object.values(quiet)) {
+      const w = await inChannel("public");
+      await byRoutine(w);
+      await db.delete(linkedAccounts).where(eq(linkedAccounts.userId, w.admin));
+      await how(w);
+      expect(await pass(w, MINUTE)).toEqual([]);
+    }
+
+    const w = await inChannel("public");
+    await byRoutine(w);
+    const unlinked = await db
+      .delete(linkedAccounts)
+      .where(eq(linkedAccounts.userId, w.admin))
+      .returning();
+    await pass(w, MINUTE);
+    await db.insert(linkedAccounts).values(unlinked);
+    expect(await pass(w, 2 * MINUTE)).toHaveLength(1);
+    expect(calledIn((await pass(w, 5 * HOUR))[1]!)).toEqual([w.admin]);
+  });
+
   test("a private channel's work, a routine's too, names every channel it is kept to", async () => {
     for (const code of [false, true]) {
       for (const routine of [false, true]) {
@@ -1328,10 +1406,12 @@ describe("once one person has answered, the calls to the others", () => {
             },
           },
         );
+        // The line on the park that calls nobody goes with the call.
+        const sent = (await w.rows()).filter((row) => row.status === "sent");
         const taken = await take();
         expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
           (thread
-            ? [w.keyOf("day_1", w.linkId ?? "", true)]
+            ? sent.map((row) => row.dedupeKey)
             : [
                 w.keyOf("parked", w.requester),
                 w.keyOf("day_1", w.requester),
@@ -1340,7 +1420,6 @@ describe("once one person has answered, the calls to the others", () => {
           ).sort(),
         );
         for (const claim of taken) {
-          expect(claim.body.called).toBe(true);
           expect(await cards.turnWaits(claim)).toBe(false);
         }
       }

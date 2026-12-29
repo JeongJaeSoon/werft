@@ -191,6 +191,7 @@ describe("what an agent was told of its other work", () => {
       workspaceId: ws,
       agentId,
       audiences: [expect.objectContaining({ kind: "person", userId: asker })],
+      elsewhere: [],
       askers: [asker],
       handed: false,
     });
@@ -222,6 +223,72 @@ describe("what an agent was told of its other work", () => {
       "person",
       "members",
     ]);
+    expect(read?.elsewhere.map(({ kind }) => kind)).toEqual(["members"]);
+  });
+
+  test("[보안] a session is open to a place only while all who read there may open it", async () => {
+    const installationId = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId: ws,
+      appId: "A0READS",
+      teamId: TEAM,
+      botUserId: "U0READS",
+      status: "verified",
+      verifiedAt: new Date(),
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: OWN,
+      surfaceKind: "public_channel",
+      mode: "on",
+      listen: "free",
+      status: "ready",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+      externalSharedAt: new Date(),
+    });
+    const at = { parentConversationId: conversationId } as never;
+    const shown = await running(at, {}, "workspace");
+    const narrowed = await running(at, {}, "private");
+    const here = { slackTeamId: TEAM, channelId: OWN };
+    const viewer = (userId: string) => ({
+      userId,
+      apiKeyId: null,
+      agentIds: [agentId],
+      privateChannels: [],
+    });
+    const other = idOf(await person(db, ws, "member"));
+    const channel = { kind: "workspace", ...here } as const;
+    const alone = (userId: string) =>
+      ({ kind: "person", userId, teamId: null }) as const;
+    for (const [audiences, viewers, open] of [
+      [[channel], [], [true, false]],
+      // Whoever asked may open it, and the rest of the channel may not.
+      [[channel], [viewer(asker)], [true, false]],
+      [[alone(asker)], [viewer(asker)], [true, true]],
+      [[alone(other)], [viewer(other)], [true, false]],
+      [[alone(asker)], [viewer(asker), viewer(other)], [true, false]],
+      [[{ kind: "shared_channel", ...here }], [], [false, false]],
+      [[channel, { kind: "unknown" }], [viewer(asker)], [false, false]],
+      [[], [viewer(asker)], [false, false]],
+    ] as const) {
+      const place = { workspaceId: ws, agentId, audiences, viewers };
+      expect([
+        await store().openTo(place, shown.sessionId),
+        await store().openTo(place, narrowed.sessionId),
+      ]).toEqual([...open]);
+    }
+    expect(
+      await store().openTo(
+        { workspaceId: ws, agentId, audiences: [channel], viewers: [] },
+        randomUUID(),
+      ),
+    ).toBe(false);
   });
 
   test("[보안] work another agent handed on is known as such, given by a session or in a conversation", async () => {

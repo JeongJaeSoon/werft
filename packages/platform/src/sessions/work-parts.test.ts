@@ -20,7 +20,12 @@ const call = {
   requestId: "r1",
 };
 
-type Turn = { audiences: MemoryAudience[]; askers: string[]; handed: boolean };
+type Turn = {
+  audiences: MemoryAudience[];
+  elsewhere: MemoryAudience[];
+  askers: string[];
+  handed: boolean;
+};
 const readsOf = (turn: Partial<Turn> | null) => ({
   callingTurn: async () =>
     turn === null
@@ -29,6 +34,7 @@ const readsOf = (turn: Partial<Turn> | null) => ({
           workspaceId: crypto.randomUUID(),
           agentId: crypto.randomUUID(),
           audiences: [person(asker)],
+          elsewhere: [],
           askers: [asker],
           handed: false,
           ...turn,
@@ -106,7 +112,7 @@ describe("get_status in a session", () => {
   async function told(turn: Partial<Turn>) {
     const { secrets } = await answerOf(
       sessionStatusPart({
-        reads: readsOf(turn),
+        reads: { ...readsOf(turn), openTo: async () => true },
         readers,
         store: { secrets: async () => [] } as never,
         authorization: {
@@ -132,6 +138,61 @@ describe("get_status in a session", () => {
       state: "not_told_here",
       reason: expect.stringContaining("outside the company"),
     });
+  });
+
+  /** What it was asked with, and whom the session was held up to. */
+  async function askedWith(turn: Partial<Turn>, open: boolean) {
+    const places: { audiences: unknown; viewers: unknown }[] = [];
+    const asks: unknown[] = [];
+    await answerOf(
+      sessionStatusPart({
+        reads: {
+          ...readsOf(turn),
+          openTo: async ({ audiences, viewers }, sessionId) => {
+            expect(sessionId).toBe(call.sessionId);
+            places.push({ audiences, viewers });
+            return open;
+          },
+        },
+        readers,
+        store: {
+          waits: async (ask: { opens: boolean }) => {
+            asks.push(ask.opens);
+            return [];
+          },
+        } as never,
+        authorization: {
+          privateChannelsOf: async () => ({
+            agentIds: [],
+            conversationIds: [],
+            pending: false,
+          }),
+        } as never,
+        version: "test",
+        consoleOrigin: null,
+      }),
+      { about: "waits" },
+    );
+    return { opens: asks[0], places };
+  }
+
+  test("[보안] the session is held up to whoever reads it elsewhere, and to nobody where it is read in itself alone", async () => {
+    expect(await askedWith({}, false)).toEqual({ opens: true, places: [] });
+    const elsewhere: MemoryAudience[] = [{ kind: "workspace" }, person(other)];
+    for (const open of [true, false]) {
+      expect(await askedWith({ elsewhere }, open)).toEqual({
+        opens: open,
+        places: [
+          {
+            audiences: elsewhere,
+            viewers: [
+              expect.objectContaining({ userId: asker }),
+              expect.objectContaining({ userId: other }),
+            ],
+          },
+        ],
+      });
+    }
   });
 
   test("[보안] a person is alone only where all who read are they", () => {

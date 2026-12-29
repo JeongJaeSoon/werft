@@ -360,9 +360,11 @@ export const sceneStatusPart = (
         audiences: alone
           ? [{ kind: "person", userId: "measure-person", teamId: null }]
           : [{ kind: "workspace" }],
+        elsewhere: [],
         askers: ["measure-person"],
         handed: false,
       }),
+      openTo: async () => true,
     },
     readers: { settle: async () => {} },
     store: {

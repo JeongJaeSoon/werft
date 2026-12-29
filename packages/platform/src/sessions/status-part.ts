@@ -5,7 +5,7 @@ import {
   type WerftMcpPart,
 } from "../extensions/index.ts";
 import type { MemoryAudience } from "../memory/index.ts";
-import { outsidersRead } from "./find-work-part.ts";
+import { outsidersRead, personViewer } from "./find-work-part.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { WorkReadStore } from "./ports/work-store.ts";
 
@@ -29,10 +29,40 @@ export function aloneThere(
 /** `get_status` in a session, of the session itself. */
 export function sessionStatusPart(
   deps: Omit<StatusToolDeps<WerftMcpCall>, "askOf"> & {
-    reads: Pick<WorkReadStore, "callingTurn">;
+    reads: Pick<WorkReadStore, "callingTurn" | "openTo">;
     readers: SessionPlaceReaders;
   },
 ): WerftMcpPart {
+  /** Whoever reads the session in itself has opened it; the rest are asked of. */
+  async function opensTo(
+    sessionId: string,
+    {
+      workspaceId,
+      agentId,
+      elsewhere,
+      askers,
+    }: NonNullable<Awaited<ReturnType<WorkReadStore["callingTurn"]>>>,
+  ): Promise<boolean> {
+    if (elsewhere.length === 0) return true;
+    const people = new Set(
+      [
+        ...askers,
+        ...elsewhere.flatMap((audience) =>
+          audience.kind === "person" ? [audience.userId] : [],
+        ),
+      ].map((id) => id.toLowerCase()),
+    );
+    const viewers = await Promise.all(
+      [...people].map((userId) =>
+        personViewer(deps.authorization, workspaceId, userId),
+      ),
+    );
+    return deps.reads.openTo(
+      { workspaceId, agentId, audiences: elsewhere, viewers },
+      sessionId,
+    );
+  }
+
   return {
     tools: [
       statusTool<WerftMcpCall>({
@@ -42,6 +72,7 @@ export function sessionStatusPart(
           const turn = await deps.reads.callingTurn(call);
           if (turn === null) return null;
           const { workspaceId, agentId, audiences, askers, handed } = turn;
+          const outsiders = outsidersRead(audiences);
           return {
             workspaceId,
             agentId,
@@ -49,7 +80,8 @@ export function sessionStatusPart(
             topicId: null,
             // The agent that handed the work on reads its answers too.
             alone: handed ? null : aloneThere(audiences, askers),
-            outsiders: outsidersRead(audiences),
+            outsiders,
+            opens: !outsiders && (await opensTo(call.sessionId, turn)),
           };
         },
       }),

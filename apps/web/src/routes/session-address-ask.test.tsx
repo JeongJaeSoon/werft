@@ -8,7 +8,7 @@ import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 const SESSION_ID = "0a000000-0000-4000-8000-0000000000a9";
 const AT = "2026-12-02T00:00:00.000Z";
 const BEFORE = "2026-12-01T00:00:00.000Z";
@@ -16,11 +16,11 @@ const WHY = "릴리스 노트를 읽는 데 필요합니다.";
 const ASKS = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
 const BUTTON = "api.example.com:443 허용 요청";
 
-const detail = (readable: boolean) =>
+const detail = (readable: boolean, state = "active") =>
   ({
     id: SESSION_ID,
     revision: 1,
-    admission_state: "active",
+    admission_state: state,
     status: "idle",
     runtime: null,
     repository_id: "demo",
@@ -116,6 +116,7 @@ const requested = (state: "open" | "allowed", decidedAt: string | null) => ({
 
 function routes({
   readable = true,
+  state = "active",
   result = card as unknown,
   name = ADDRESS_ASK_EVENT_TOOL,
   asked = [] as unknown[],
@@ -123,7 +124,8 @@ function routes({
   return {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me(undefined, "member")),
-    [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, detail(readable)),
+    [`GET /v1/sessions/${SESSION_ID}`]: () =>
+      json(200, detail(readable, state)),
     [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
       json(200, { answerable: true, items: [] }),
     [`GET /v1/sessions/${SESSION_ID}/events`]: offered(result, name),
@@ -160,6 +162,21 @@ describe("세션 화면: 막힌 주소의 허용을 요청하는 카드", () => 
     renderAt(
       `/sessions/${SESSION_ID}`,
       routes({ asked: [requested("open", null)] }),
+    );
+    expect(await screen.findByText("요청함")).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: BUTTON })).toHaveLength(0);
+  });
+
+  test("끝난 세션에서는 요청하지 않은 카드가 없고, 요청한 카드는 단추 없이 남는다", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, routes({ state: "closed" }));
+    await screen.findAllByText(/offer_address_request/);
+    expect(screen.queryAllByText(`에이전트가 적은 까닭: ${WHY}`)).toHaveLength(
+      0,
+    );
+    cleanup();
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes({ state: "closed", asked: [requested("open", null)] }),
     );
     expect(await screen.findByText("요청함")).toBeTruthy();
     expect(screen.queryAllByRole("button", { name: BUTTON })).toHaveLength(0);

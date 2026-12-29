@@ -71,6 +71,7 @@ async function asked() {
     topicId: null,
     alone: null,
     outsiders: false,
+    opens: true,
   };
   const told = async (
     error: ReturnType<typeof agentError>,

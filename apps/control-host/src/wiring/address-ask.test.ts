@@ -16,6 +16,7 @@ import {
   createPostgresDecisionLog,
   createPostgresEgressAllowRequestStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackOutboxStore,
   type Database,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
@@ -399,6 +400,127 @@ describe("offering the card", () => {
     const { said } = await offer(call, { why: `It needs\n\nthis: ${secret}` });
     expect(said.why).toStartWith("It needs this: ");
     expect(JSON.stringify([said, await cards()])).not.toContain(secret);
+  });
+});
+
+describe("when the card is over", () => {
+  /** Whether a card still to go goes up: Slack changes none that did. */
+  async function goesUp(): Promise<boolean> {
+    const claimed = await createPostgresSlackOutboxStore(db).claim({
+      limit: 5,
+      leaseMs: 30_000,
+    });
+    return claimed.some(({ body }) => body.tells === "addressAsk");
+  }
+  const decided = (state: string, at: string) =>
+    run(
+      "UPDATE egress_allow_requests SET state = $1, decided_at = now() + $2::interval, scope = CASE WHEN $1 = 'allowed' THEN 'agent' END, reason = CASE WHEN $1 = 'returned' THEN 'no' END",
+      [state, at],
+    );
+  const listed = (over: Record<string, unknown>) =>
+    fixtureEgressEntry(db, {
+      workspaceId: ws,
+      agentId,
+      host: HOST,
+      port: 443,
+      ...over,
+    } as never);
+
+  test.each<[string, (call: Call) => Promise<unknown>, boolean]>([
+    ["nothing happened", async () => {}, true],
+    ["it was asked for", () => press("manager"), false],
+    [
+      "that was returned",
+      async () => {
+        await press("owner");
+        await decided("returned", "0 seconds");
+      },
+      false,
+    ],
+    [
+      "that was cancelled",
+      async () => {
+        await press("owner");
+        await decided("cancelled", "0 seconds");
+      },
+      true,
+    ],
+    [
+      "one was returned before the card",
+      async () => {
+        await press("owner");
+        await decided("returned", "-1 hour");
+      },
+      true,
+    ],
+    ["an owner allowed it", () => listed({}), false],
+    ["an owner blocked it", () => listed({ kind: "block" }), false],
+    [
+      "a block of every name over it",
+      () => listed({ agentId: null, kind: "block", host: "*.example.com" }),
+      false,
+    ],
+    ["another port was allowed", () => listed({ port: 8443 }), true],
+    [
+      "another agent was allowed",
+      () => listed({ agentId: crypto.randomUUID() }),
+      true,
+    ],
+    [
+      "its turn ended",
+      ({ sessionId }) =>
+        run(
+          "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+          [sessionId],
+        ),
+      true,
+    ],
+    [
+      "another turn began",
+      ({ sessionId }) =>
+        run(
+          "INSERT INTO turns (session_id, sequence, message, status, started_at) VALUES ($1, 2, 'next', 'running', now())",
+          [sessionId],
+        ),
+      true,
+    ],
+    [
+      "its session was closed",
+      ({ sessionId }) =>
+        run("UPDATE sessions SET admission_state = 'closed' WHERE id = $1", [
+          sessionId,
+        ]),
+      false,
+    ],
+  ])("%s", async (_, happened, up) => {
+    const call = await asked("owner");
+    await refuse(call);
+    await offer(call);
+    await happened(call);
+    expect(await goesUp()).toBe(up);
+  });
+
+  test("the turn's own line of blocked addresses knows the ones its asker was shown a card about", async () => {
+    const notes = async (call: Call) => {
+      await run(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+        [call.sessionId],
+      );
+      const turns =
+        await createPostgresSlackOutboxStore(db).unansweredTurns(50);
+      return turns.find(({ sessionId }) => sessionId === call.sessionId);
+    };
+    const shown = await asked("owner");
+    await refuse(shown);
+    await offer(shown);
+    expect((await notes(shown))?.egressOffered).toEqual([
+      expect.objectContaining({ host: HOST, port: 443 }),
+    ]);
+    const none = await asked("owner");
+    await refuse(none);
+    const row = await notes(none);
+    expect(row?.egressDenied).toHaveLength(1);
+    expect(row?.egressOffered).toBeUndefined();
   });
 });
 

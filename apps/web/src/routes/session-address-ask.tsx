@@ -17,9 +17,12 @@ import { addressOf } from "./egress-allow-requests-data.ts";
 export function SessionAddressAsk({
   agentId,
   ask: { host, port, why, at },
+  over,
 }: {
   readonly agentId: string;
   readonly ask: AddressAsk;
+  /** The session is closed: nothing is offered in it any more. */
+  readonly over: boolean;
 }) {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -28,6 +31,7 @@ export function SessionAddressAsk({
     latest?.decided_at && Date.parse(latest.decided_at) < Date.parse(at)
       ? undefined
       : latest;
+  if (over && request === undefined) return null;
   return (
     <Alert className="mt-2" data-slot="session-address-ask">
       <AlertDescription className="[overflow-wrap:anywhere]">
@@ -39,14 +43,16 @@ export function SessionAddressAsk({
       </AlertDescription>
       <AlertActions>
         {request ? <RequestState request={request} /> : null}
-        <AskToAllow
-          agentId={agentId}
-          host={host}
-          port={port}
-          note={why}
-          request={request}
-          onOutcome={setOutcome}
-        />
+        {over ? null : (
+          <AskToAllow
+            agentId={agentId}
+            host={host}
+            port={port}
+            note={why}
+            request={request}
+            onOutcome={setOutcome}
+          />
+        )}
       </AlertActions>
     </Alert>
   );

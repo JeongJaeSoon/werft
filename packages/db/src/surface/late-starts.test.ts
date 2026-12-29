@@ -11,6 +11,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { settledNotices } from "../testing/settle-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // Which late starts a thread is told of, and which told ones are over.
@@ -79,9 +80,8 @@ beforeEach(async () => {
 
 const due = async () => {
   const rows = await createPostgresSlackOutboxStore(db).lateStarts?.(10);
-  return (rows ?? []).map(({ lineKey, over }) => ({ lineKey, over }));
+  return (rows ?? []).map(({ lineKey }) => lineKey);
 };
-const LATE = [{ lineKey: LINE, over: false }];
 
 const launch = (launched: string) =>
   `INSERT INTO worker_launches (execution_id, generation, session_id, backend, capacity_wait_since, launch_failure_count)
@@ -90,7 +90,7 @@ const launch = (launched: string) =>
 /** The line, as sent, with what became of the turn since. */
 const told = (status = "sent") =>
   client.query(
-    "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, session_link_id, body, dedupe_key, progress_key, status, slack_ts) VALUES ($1, $2, $3, $4, $5, 'progress', 'C0LATE', '900.000001', $6, $7, '{\"locale\":\"ja\"}', $8, $8, $9, '901.000001')",
+    'INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, session_link_id, body, dedupe_key, status, slack_ts) VALUES ($1, $2, $3, $4, $5, \'failure_notice\', \'C0LATE\', \'900.000001\', $6, $7, \'{"locale":"ja","tells":"startLate","text":"…"}\', $8, $9, \'901.000001\')',
     [
       crypto.randomUUID(),
       WORKSPACE,
@@ -115,7 +115,7 @@ describe("a request that starts late", () => {
     ],
   ])("is told when it %s", async (_why, change) => {
     await client.exec(change);
-    expect(await due()).toEqual(LATE);
+    expect(await due()).toEqual([LINE]);
   });
 
   test.each([
@@ -213,12 +213,12 @@ describe("the line of a late start", () => {
     ],
   ])("comes down once %s, and once only", async (_why, change) => {
     await told();
+    expect(await settledNotices(db)).toEqual([]);
     await client.exec(change);
-    expect(await due()).toEqual([{ lineKey: LINE, over: true }]);
-    await client.exec(
-      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, progress_key)
-       SELECT gen_random_uuid(), workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key || ':over', progress_key FROM slack_outbox`,
-    );
+    expect(await settledNotices(db)).toEqual([
+      { key: LINE, tells: "startLate", standing: "over" },
+    ]);
+    expect(await settledNotices(db)).toEqual([]);
     expect(await due()).toEqual([]);
   });
 });

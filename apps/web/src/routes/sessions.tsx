@@ -884,7 +884,11 @@ export function SessionDetailScreen() {
           }
           addressAsk={(ask) =>
             session?.agent ? (
-              <SessionAddressAsk agentId={session.agent.id} ask={ask} />
+              <SessionAddressAsk
+                agentId={session.agent.id}
+                ask={ask}
+                over={session.admission_state === "closed"}
+              />
             ) : null
           }
           unavailable={{

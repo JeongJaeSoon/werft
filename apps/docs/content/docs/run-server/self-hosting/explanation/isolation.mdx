@@ -112,7 +112,7 @@ scheduler는 `werft.egress-proxy=<installationId>` label이 붙은 실행 중 �
 
 ### forward proxy와 허용 목록
 
-forward proxy(포트 `3128`)가 API에 묻지 않고 여는 목적지는 `WORKER_GATEWAY_URL`의 host와 포트(값이 없으면 proxy가 기동을 거부한다)와, 값이 있을 때 `TRACE_INGEST_URL`의 host와 포트뿐이다. 나머지는 아래의 워크스페이스 허용 주소로만 열린다(기본값은 [egress 설정표](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)).
+forward proxy(포트 `3128`)가 API에 묻지 않고 여는 목적지는 `WORKER_GATEWAY_URL`의 host와 포트(값이 없으면 proxy가 기동을 거부한다)와, 값이 있을 때 `TRACE_INGEST_URL`의 host와 포트뿐이다. 나머지는 API에 물어 연다. 아래의 워크스페이스 허용 주소, 워크스페이스 오너가 등록한 [API 연결의 주소](/agents/network-access#api-connection-addresses), GitHub를 켠 에이전트의 [GitHub API](/integrations/github#session-github), [공개 웹 읽기](/agents/network-access#public-web-read)가 그 근거다(기본값은 [egress 설정표](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)).
 
 provider, 저장소, object store는 credential route로만 닿고, 각각 연결·저장소·object store 설정에 대한 API의 grant로 열린다. 콘솔은 이들을 허용 주소로 받지 않는다. proxy는 자기 목록을 두지 않으며 표시 없는 grant는 거절한다. 모든 목적지는 link-local(`169.254.0.0/16`, `fe80::/10`), multicast, reserved 주소, IPv4-mapped/NAT64 IPv6(`::ffff:a.b.c.d`, `64:ff9b::/96`)의 비허용 주소, `2000::/3` 밖 IPv6(`2002::/16`, `2001::/23`, `fec0::/10`), 앞자리 `0` IPv4(`010.0.0.1`)를 거부하며, API가 IdP·모델 공급자에 직접 보내는 요청도 같은 판정을 쓴다. 목록 밖 요청은 `403`, `/healthz` 외 non-absolute-form 요청은 `400`, DNS 미조회는 `502`, DNS 시간 초과는 `504`다.
 

@@ -281,14 +281,23 @@ describe("conversationStatusTool", () => {
       askers?: ConversationTurnAskers;
       member?: ChannelMembership;
       ended?: boolean;
+      task?: null;
+      open?: boolean;
     } = {},
   ) {
     const asked: StatusAsk[] = [];
+    const places: unknown[] = [];
     const door = async () => over.member ?? "member";
     const tool = conversationStatusTool({
       version: "test",
       consoleOrigin: null,
-      authorization: {} as never,
+      authorization: {
+        privateChannelsOf: async () => ({
+          agentIds: [],
+          conversationIds: [],
+          pending: false,
+        }),
+      } as never,
       store: {
         waits: async (ask: StatusAsk) => {
           asked.push(ask);
@@ -296,7 +305,8 @@ describe("conversationStatusTool", () => {
         },
       } as never,
       turns: {
-        threadTask: async () => ({ sessionId: "task-1" }) as never,
+        threadTask: async () =>
+          over.task === null ? null : ({ sessionId: "task-1" } as never),
         markInternalRead: async () => over.ended !== true,
       },
       people: createTurnPeople({
@@ -306,6 +316,10 @@ describe("conversationStatusTool", () => {
       reads: {
         conversationAudiences: async () =>
           over.audiences ?? [{ kind: "workspace" }],
+        openTo: async ({ audiences, viewers }, sessionId) => {
+          places.push({ audiences, viewers, sessionId });
+          return over.open ?? true;
+        },
       },
       readers: { settle: async () => {} },
     });
@@ -313,7 +327,7 @@ describe("conversationStatusTool", () => {
       { about: "waits" },
       { turn, requestId: "r" },
     );
-    return { ask: asked[0], told: structuredContent, isError };
+    return { ask: asked[0], places, told: structuredContent, isError };
   }
   const alone: MemoryAudience[] = [{ kind: "person", userId, teamId: null }];
   const inDm = () => turnOf({ place: { kind: "dm", personUserId: userId } });
@@ -327,10 +341,45 @@ describe("conversationStatusTool", () => {
       sessionId: "task-1",
       alone: null,
       outsiders: false,
+      opens: true,
     });
     expect((await askedIn(inDm(), { audiences: alone })).ask?.alone).toBe(
       userId,
     );
+  });
+
+  test("[보안] its task is held up to all who read there and whom it answers, and with no task there is none to", async () => {
+    const audiences: MemoryAudience[] = [
+      { kind: "workspace", slackTeamId: "T1", channelId: "C1" },
+    ];
+    const askers = { kind: "members", userIds: [other] } as const;
+    for (const open of [true, false]) {
+      const { ask, places } = await askedIn(turnOf(), {
+        audiences,
+        askers,
+        open,
+      });
+      expect(ask?.opens).toBe(open);
+      expect(places).toEqual([
+        {
+          audiences,
+          viewers: [
+            expect.objectContaining({ userId }),
+            expect.objectContaining({ userId: other }),
+          ],
+          sessionId: "task-1",
+        },
+      ]);
+    }
+    expect((await askedIn(inDm(), { audiences: alone })).places).toEqual([
+      {
+        audiences: alone,
+        viewers: [expect.objectContaining({ userId })],
+        sessionId: "task-1",
+      },
+    ]);
+    const none = await askedIn(turnOf(), { task: null, open: false });
+    expect([none.ask?.opens, none.places]).toEqual([true, []]);
   });
 
   test("[보안] nobody is alone in a turn that answers another too, or that no person asked for", async () => {

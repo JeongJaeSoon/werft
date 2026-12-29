@@ -31,6 +31,11 @@ import {
   sessionHandoffsKo,
 } from "./session-handoffs.ts";
 import {
+  sessionNoticesEn,
+  sessionNoticesJa,
+  sessionNoticesKo,
+} from "./session-notices.ts";
+import {
   sessionRecordEn,
   sessionRecordJa,
   sessionRecordKo,
@@ -81,6 +86,7 @@ export type ModuleMessageKey =
   | keyof typeof sessionFilesKo
   | keyof typeof sessionForksKo
   | keyof typeof sessionHandoffsKo
+  | keyof typeof sessionNoticesKo
   | keyof typeof sessionRecordKo
   | keyof typeof sessionRestartsKo
   | keyof typeof sessionStoppedKo
@@ -102,6 +108,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...sessionFilesKo,
     ...sessionForksKo,
     ...sessionHandoffsKo,
+    ...sessionNoticesKo,
     ...sessionRecordKo,
     ...sessionRestartsKo,
     ...sessionStoppedKo,
@@ -121,6 +128,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...sessionFilesJa,
     ...sessionForksJa,
     ...sessionHandoffsJa,
+    ...sessionNoticesJa,
     ...sessionRecordJa,
     ...sessionRestartsJa,
     ...sessionStoppedJa,
@@ -140,6 +148,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...sessionFilesEn,
     ...sessionForksEn,
     ...sessionHandoffsEn,
+    ...sessionNoticesEn,
     ...sessionRecordEn,
     ...sessionRestartsEn,
     ...sessionStoppedEn,

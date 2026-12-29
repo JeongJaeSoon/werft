@@ -11,6 +11,7 @@ import { conversationChannelOf } from "../conversations/index.ts";
 import type { SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  linkedAccounts,
   routineRuns,
   routines,
   sessionLinks,
@@ -106,12 +107,19 @@ export async function nameableThread(
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are never to be named there, `endsWait` when the turn is the
- * result of a wait.
+ * addresses are never to be named there, `egressOffered` the ones a card of
+ * the asker's already names, `endsWait` when the turn is the result of a wait.
  */
 export const slackTurnNoteColumns = {
   endsWait: turnEndsWait,
   ...turnNoteColumns,
+  egressOffered: sql<{ host: string; port: number }[] | null>`(
+    SELECT jsonb_agg(ao.body -> 'address_ask') FROM slack_outbox ao
+    WHERE ao.session_id = ${turns.sessionId}
+      AND ao.body ->> 'tells' = 'addressAsk'
+      AND ao.slack_user_id = ${linkedAccounts.externalUserId}
+      AND ao.created_at >= ${turns.createdAt}
+      AND ao.status IN ('pending', 'sending', 'sent'))`,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
 };
 

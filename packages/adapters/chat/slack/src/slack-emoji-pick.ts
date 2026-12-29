@@ -8,11 +8,7 @@ import {
   slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type { SurfaceInboundEventStore } from "@werft-ai/platform";
-import type {
-  SlackBotApi,
-  SlackBotSender,
-  SlackDirectMessageApi,
-} from "./slack-config-api.ts";
+import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackEmojiAsks, SlackEmojiCandidate } from "./slack-emoji-ask.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
@@ -22,8 +18,6 @@ export type SlackEmojiPicker = {
     agentsIn(
       input: Parameters<SlackEmojiAsks["agentsIn"]>[0],
     ): Promise<(SlackEmojiCandidate & { slackAppId: string; appId: string })[]>;
-    /** Ends the question's direct message; its ts where it went. */
-    answered(dedupeKey: string): Promise<string | null>;
   };
   inbox: Pick<SurfaceInboundEventStore, "record">;
   /** Answers at the address Slack gave with a press, seen by its person alone. */
@@ -31,9 +25,7 @@ export type SlackEmojiPicker = {
     responseUrl: string,
     message: Readonly<Record<string, unknown>>,
   ): Promise<void>;
-  slack: Pick<SlackBotApi, "channelKind"> &
-    Pick<SlackDirectMessageApi, "openDirectMessage"> &
-    Pick<SlackBotSender, "deleteMessage">;
+  slack: Pick<SlackBotApi, "channelKind">;
 };
 
 /** Slack's own host, where a press's answer goes. */
@@ -215,28 +207,8 @@ export function createEmojiPickPress(
         host.handled(agentId, host.ok("emoji_pick:failed"));
         return;
       }
-      // Asked for already: a question left standing asks for nothing more.
-      try {
-        const dm = await emoji.asks.answered(
-          slackEmojiPickKey({
-            slackAppId: app.slackAppId,
-            channelId: asked.channelId,
-            userId: input.userId,
-            value,
-          }),
-        );
-        if (dm !== null && dm !== payload.container.message_ts) {
-          await emoji.slack.deleteMessage?.(botToken, {
-            channelId: await emoji.slack.openDirectMessage(
-              botToken,
-              input.userId,
-            ),
-            ts: dm,
-          });
-        }
-      } catch (error) {
-        host.failed(pressed, error);
-      }
+      // One only its person sees goes by the press's own address; its direct
+      // message settles as any notice does.
       try {
         if (payload.response_url !== undefined) {
           await emoji.answer(payload.response_url, { delete_original: true });

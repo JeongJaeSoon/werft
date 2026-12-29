@@ -403,6 +403,18 @@ export type {
   SessionSourceParticipation,
   SourceMessage,
 } from "./source-participation.ts";
+export {
+  addressSettled,
+  goneOnFrom,
+  laterTurnBegan,
+  sessionOver,
+  sessionPutAway,
+  sessionSavedAfter,
+  sessionSourceDeletedBy,
+  sessionTakesWork,
+  sessionWrapsUp,
+  turnAnswered,
+} from "./standing-facts.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export { startFailure } from "./start-failures.ts";
 export {

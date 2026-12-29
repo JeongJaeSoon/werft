@@ -80,11 +80,18 @@ export interface WorkReadStore {
     workspaceId: string;
     agentId: string;
     audiences: MemoryAudience[];
+    /** Those of them who read it anywhere but in the session itself. */
+    elsewhere: MemoryAudience[];
     /** The people whose requests it runs; none of a run no person asked for. */
     askers: string[];
     /** Another agent handed the session its work. */
     handed: boolean;
   } | null>;
+  /** All of `audiences` and `viewers` may open the session. */
+  openTo(
+    place: Pick<WorkPlace, "workspaceId" | "agentId" | "audiences" | "viewers">,
+    sessionId: string,
+  ): Promise<boolean>;
   /** False, and nothing kept, once the turn has ended. */
   keepForTurn(
     turnId: ConversationTurnId,

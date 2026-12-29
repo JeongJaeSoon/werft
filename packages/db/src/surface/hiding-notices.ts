@@ -15,7 +15,7 @@ import {
   topicsAt,
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
-import { enqueueMemberNotice } from "./member-notices.ts";
+import { enqueueMemberNotice, HIDE_REQUEST_KEY } from "./member-notices.ts";
 
 // Whom the workspace's Slack app tells of a hiding, and of a request for one.
 // Nothing said in the conversation goes into a notice, nor what the person
@@ -171,7 +171,7 @@ export async function tellOfRefusal(
   await enqueueMemberNotice(tx, {
     workspaceId: request.workspaceId,
     userId: request.askerId,
-    sourceKey: `hide_request:${request.id}`,
+    sourceKey: `${HIDE_REQUEST_KEY}${request.id}`,
     kind: "conversation_hide_refused",
     facts,
   });
@@ -202,7 +202,7 @@ export async function tellOfRequest(
     await enqueueMemberNotice(tx, {
       workspaceId,
       userId: user_id,
-      sourceKey: `hide_request:${request.id}`,
+      sourceKey: `${HIDE_REQUEST_KEY}${request.id}`,
       kind: "conversation_hide_asked",
       facts: { requester_name, reason },
     });

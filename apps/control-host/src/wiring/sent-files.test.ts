@@ -1513,7 +1513,10 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
         await bring(() => hides(at));
         const before = methods().length;
         await settle();
-        expect(methods()).toHaveLength(before);
+        // The cleanup's own line says how it came out where it stands.
+        expect(methods().slice(before)).toEqual(
+          hides === hide ? ["chat.update"] : [],
+        );
         await nothingOfFiles(at, "no_answer");
       });
     }

@@ -46,6 +46,8 @@ export function withEveryTurnTools<
     : { ...turn, handoff_tools: [...tools, ...(turn.handoff_tools ?? [])] };
 }
 
+type TurnReach = NonNullable<Awaited<ReturnType<TurnPeople["reachOf"]>>>;
+
 type TurnReadersDeps = {
   people: TurnPeople;
   reads: Pick<WorkReadStore, "conversationAudiences">;
@@ -74,6 +76,17 @@ async function turnReaders(
   return { reach, audiences };
 }
 
+/** Whom the turn answers, as the console would show each of them its work. */
+async function turnViewers(
+  authorization: PrivateChannelReader,
+  { workspaceId, place }: ConversationToolTurn,
+  { viewer, askers }: TurnReach,
+) {
+  return place.kind === "dm"
+    ? [await personViewer(authorization, workspaceId, place.personUserId)]
+    : [...(viewer === null ? [] : [viewer]), ...askers];
+}
+
 /** `get_status` in a conversation's turn: of the agent and its thread's task. */
 export function conversationStatusTool(
   deps: Omit<
@@ -81,6 +94,7 @@ export function conversationStatusTool(
     "askOf"
   > &
     TurnReadersDeps & {
+      reads: Pick<WorkReadStore, "openTo">;
       turns: Pick<ConversationReadToolStore, "threadTask" | "markInternalRead">;
     },
 ) {
@@ -91,7 +105,13 @@ export function conversationStatusTool(
       const at = { workspaceId, agentId, topicId };
       const there = await turnReaders(deps, turn);
       if (there === null || outsidersRead(there.audiences)) {
-        return { ...at, sessionId: null, alone: null, outsiders: true };
+        return {
+          ...at,
+          sessionId: null,
+          alone: null,
+          outsiders: true,
+          opens: false,
+        };
       }
       const { reach, audiences } = there;
       // A channel shared later hears no more of what is told to members alone.
@@ -107,6 +127,17 @@ export function conversationStatusTool(
           ),
         ),
         outsiders: false,
+        opens:
+          task === null ||
+          (await deps.reads.openTo(
+            {
+              workspaceId,
+              agentId,
+              audiences,
+              viewers: await turnViewers(deps.authorization, turn, reach),
+            },
+            task.sessionId,
+          )),
       };
     },
   });
@@ -164,13 +195,7 @@ export function conversationWorkTool(
           workspaceId,
           agentId,
           audiences,
-          viewers:
-            person === null
-              ? [
-                  ...(reach.viewer === null ? [] : [reach.viewer]),
-                  ...reach.askers,
-                ]
-              : [await personViewer(deps.authorization, workspaceId, person)],
+          viewers: await turnViewers(deps.authorization, turn, reach),
           except: null,
           handsOnFrom: { conversationId, personUserId: person },
         },

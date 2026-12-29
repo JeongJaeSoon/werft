@@ -388,7 +388,7 @@ test("only the newest reply says whose answer is waited for, until it comes", as
       graceMs: 30_000,
     });
     if (claim === undefined) throw new Error("nothing due");
-    expect(claim).toMatchObject({ id, reply: true });
+    expect(claim).toMatchObject({ id, kind: "reply" });
     expect(await cards().beginSend(claim, 1_000)).not.toBeNull();
     const sent = {
       rendered: "foot:none",

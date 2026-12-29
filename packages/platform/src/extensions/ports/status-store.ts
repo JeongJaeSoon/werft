@@ -16,6 +16,11 @@ export type StatusAsk = {
   alone: string | null;
   /** Someone from outside the company may read it, or nobody can tell. */
   outsiders: boolean;
+  /**
+   * Everyone who reads the answer may open the session, so more than how it is
+   * may be told of it. True with no session.
+   */
+  opens: boolean;
 };
 
 /** Whether one kind of GitHub work is on, and where it is off. */
