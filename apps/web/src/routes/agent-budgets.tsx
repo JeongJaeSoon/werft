@@ -17,6 +17,7 @@ import {
   ItemCount,
   Meter,
   Skeleton,
+  TABLET_QUERY,
   Table,
   TableBody,
   TableCell,
@@ -47,11 +48,6 @@ import { INSTALLATION_READ } from "./execution-now.tsx";
 
 /** The rows shown before every agent is asked for. */
 const SHOWN = 20;
-/**
- * Beside the menu there is no room for the columns yet: names and badges would
- * be cut, so each agent keeps the lines a phone gives it.
- */
-const SUMMARIZED = "(48rem <= width <= 900px)";
 /** Coloured only where an agent has stopped spending the team's budget. */
 const STATE_BADGE = {
   own: "amber",
@@ -279,7 +275,9 @@ function BudgetTable({
 }) {
   const { t } = useI18n();
   const [all, setAll] = useState(false);
-  const summarized = useMediaQuery(SUMMARIZED, false);
+  // The columns would cut names and badges here, so each agent keeps the lines
+  // a phone gives it.
+  const summarized = useMediaQuery(TABLET_QUERY, false);
   const rows = agents && byUrgency(agents);
   const shown = all ? rows : rows?.slice(0, SHOWN);
   // Were every row to say "not this month", the column would tell nothing.

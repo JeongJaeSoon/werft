@@ -199,13 +199,13 @@ describe("에이전트 예산 탭", () => {
     ]);
   });
 
-  test("768~900px에서는 열 없이 휴대폰과 같은 줄과 상태만 있다", async () => {
+  test("768~1024px에서는 열 없이 휴대폰과 같은 줄과 상태만 있다", async () => {
     setSystemTime(NOW);
     const all = window.matchMedia;
     const asked: string[] = [];
     window.matchMedia = ((query: string) => {
       asked.push(query);
-      return query === "(48rem <= width <= 900px)"
+      return query === "(48rem <= width <= 64rem)"
         ? { matches: true, addEventListener() {}, removeEventListener() {} }
         : all.call(window, query);
     }) as typeof window.matchMedia;
@@ -216,7 +216,7 @@ describe("에이전트 예산 탭", () => {
           page([row("빨리 쓰는 이", 100, 85), row("문서 지기", 100, 0)]),
       });
       const budgets = await table();
-      expect(asked).toContain("(48rem <= width <= 900px)");
+      expect(asked).toContain("(48rem <= width <= 64rem)");
       expect(within(budgets).queryAllByRole("columnheader")).toEqual([]);
       // The avatar's initials come first in the cell.
       expect(cellsOf(budgets)).toEqual([
