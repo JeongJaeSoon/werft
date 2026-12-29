@@ -11,12 +11,12 @@ For day-to-day team usage (mentions, DMs, stopping work, and approval cards), se
 
 ## Connect a Slack workspace and install the agent app
 
-Use the agent's **Slack** tab (or the **Connect channel** step when creating an agent) to install the app and connect channels.
+Use the agent's **Slack** page (or the **Connect channel** step when creating an agent) to install the app and connect channels.
 
 1. **Save the App Configuration Token**: A workspace owner saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Address for Slack notifications**.
-2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When a new feature needs more permissions, [approve the app again](#approve-app-permissions-again).
+2. **Create and install the app**: Enable the agent, click **Create and install Slack app** on the **Slack** page, and finish consent in Slack. When a new feature needs more permissions, [approve the app again](#approve-app-permissions-again).
 3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, an [introduction](/integrations/slack-use#channel-introduction) is posted there once. If it ends without a post (nothing to say, the day passed, a guest is present, or the agent was not moved to answering when called because there is no response server), the first greeting is posted once instead (when the home channel is also the managing channel of the responsible team, the [publish notice card](/integrations/slack-use#publish-notice) takes the greeting's place). Nothing is posted while the channel has a guest or someone from another organization, or while that cannot be told yet; the first greeting is posted once none is confirmed. Replies to mentions are unchanged.
-4. **Add channels and defaults**: Under **Channels**, click **Add channel**, search by prefix, and connect. The switch in a channel's row (`mode`) decides whether the agent is used there. The menu (⋯) in the row > **Channel settings** holds **Listens to** (**Every message** or **Mentions only**), **Reports** (`report_mode`) and the agent's own account. Each choice saves as you pick it. A [channel shared with another organization](#shared-channels) has **Use connected tools** and **Upload files** in place of **Listens to** and the agent's own account. A private channel waiting for approval shows above the list, where an agent manager approves or rejects it. One **Propose first** switch decides whether the agent proposes on messages no one addressed to it. When it is on, the agent proposes only in channels set to **Every message**. Turn Slack DMs on or off with **One-to-one conversations** on the agent's **Settings** tab.
+4. **Add channels and defaults**: Under **Channels**, click **Add channel**, search by prefix, and connect. The switch in a channel's row (`mode`) decides whether the agent is used there. The menu (⋯) in the row > **Channel settings** holds **Listens to** (**Every message** or **Mentions only**), **Reports** (`report_mode`) and the agent's own account. Each choice saves as you pick it. A [channel shared with another organization](#shared-channels) has **Use connected tools** and **Upload files** in place of **Listens to** and the agent's own account. A private channel waiting for approval shows above the list, where an agent manager approves or rejects it. One **Propose first** switch decides whether the agent proposes on messages no one addressed to it. When it is on, the agent proposes only in channels set to **Every message**. Turn Slack DMs on or off with **One-to-one conversations** on the agent's **General** page.
 5. **Invite and approve private channels**: For public channels, the bot joins automatically when enabled. For private channels, run `/invite @<agent-slug>` in Slack, then have a manager of that agent click **Approve** on the row (workspace owners who are not managers of that agent cannot approve). After approval, when someone calls the agent in a thread, it also reads that thread's earlier messages, including those posted before the approval.
 
 When the bot cannot join a channel, the row shows a tag and retry guidance based on `membership.state`.
@@ -32,7 +32,7 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 
 When a new feature needs more Slack permissions after a Werft upgrade, approve each agent's Slack app once more in Slack. Until then only that feature is off. The agent keeps reading and answering as before.
 
-1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > Needs attention**, the **Inbox**, and the agent's **Slack** tab say so too.
+1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > Needs attention**, the **Inbox**, and the agent's **Slack** page say so too.
 2. Click **Approve in Slack** on the app and allow it in Slack. You come back to the same screen.
 3. Click **Next: app name** to go on with the apps left. You can stop at any time. Approved apps stay approved, and anyone else who can approve the rest can continue.
 
@@ -137,7 +137,7 @@ In Slack, on the console and over the API, personal keys included, a guest canno
 
 ## Channel settings and permission boundaries
 
-Agent managers manage Slack apps and channel bindings on the agent detail's Slack tab in the console. The tab's channel list also shows which Slack channels the agent is listening to now. These screens are not for API keys or scripts.
+Agent managers manage Slack apps and channel bindings on the agent detail's Slack page in the console. The page's channel list also shows which Slack channels the agent is listening to now. These screens are not for API keys or scripts.
 
 | On the screen | Purpose |
 | --- | --- |
@@ -162,7 +162,7 @@ Three switches decide what an agent may do in these channels.
 | **Use connected tools** | Allow | Turn on channel by channel | Off in both |
 | **Upload files** | Allow | Turn on channel by channel | Off in both |
 
-- **Where to turn them on**: A workspace owner uses **Channels shared with another organization** under **Settings > Connections & tools > App integrations > Slack** (`POST /v1/workspaces/{id}/shared-channels`). An agent manager opens the menu (⋯) in the channel's row > **Channel settings** on the agent's **Slack** tab. Tools and files work only when both places have them on.
+- **Where to turn them on**: A workspace owner uses **Channels shared with another organization** under **Settings > Connections & tools > App integrations > Slack** (`POST /v1/workspaces/{id}/shared-channels`). An agent manager opens the menu (⋯) in the channel's row > **Channel settings** on the agent's **Slack** page. Tools and files work only when both places have them on.
 - **With Call agents off**, no agent answers in these channels, and no routine result, notice, emoji or status is posted there. Whoever mentions an agent is asked, in a message only they see, to use a direct message. Status lines and cards already posted are changed to say that the work stopped or was cancelled.
 - **Connected tools** are MCP servers, API connections and GitHub, cloning and fetching a repository included. They use the workspace's accounts only, and are not used in work a guest or a person of another organization took part in ([refusal reasons](/agents/permissions#workspace-mcp-servers)).
 - **With Upload files off**, the files an agent makes stay in the session, and its answer gets a **Get the files in Werft** button.
@@ -258,7 +258,7 @@ An agent that answers when called and whose [**Propose first**](/integrations/sl
 - A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
 - The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. The presser is also told why when pressing again would not help, such as the channel being turned off or another task already open in the thread; a link to that task is added only for someone who may read its session. A presser who chose no Werft language is told in the agent card's. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
 
-You can also start it from the console. Open a turn on the agent's **Conversation log** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
+You can also start it from the console. Open a turn on the agent's **Conversation log** page to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 
 - Workspace owners and agent managers can see turn details.
 - A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](#link-a-slack-account) and permission to ask for tasks in that channel.
@@ -299,7 +299,7 @@ Sessions and turns created from Slack mentions, DMs, or thread replies store the
 
 API responses for sessions and turns started in a channel carry the channel name in `slack_channel`. A private channel's name is shown only to people confirmed as members of that channel. For everyone else, for API keys, and when this cannot be confirmed, `name` is `null` and `is_private` is `true`. For a DM, `slack_channel` is `null`.
 
-In the console too, a private channel's name is shown only to people in that channel. Everyone else sees "Private channel" and the channel ID. The exception is an agent's **Slack** tab: workspace owners and that agent's managers, who can approve its channels there, also see the names of the private channels the agent's app is in.
+In the console too, a private channel's name is shown only to people in that channel. Everyone else sees "Private channel" and the channel ID. The exception is an agent's **Slack** page: workspace owners and that agent's managers, who can approve its channels there, also see the names of the private channels the agent's app is in. Team members reading that page see only how many private channels they are not in, without names or IDs.
 
 ## Next steps
 

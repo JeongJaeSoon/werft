@@ -8,6 +8,7 @@ import type {
   UsageToolsResponse,
 } from "@werft-ai/contracts";
 import { contractValidators } from "@werft-ai/core/schemas";
+import { AGENT_TABS } from "../routes/agent-detail/navigation.ts";
 import { json } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { createDemoFetch, type DemoFixtures } from "./fetch.ts";
@@ -51,11 +52,12 @@ function demoRoutes() {
   );
 }
 
-/** Resolves once the app has made no new call for four turns of 25 ms. */
+/** Resolves once nothing loads and no new call was made for four turns of 25 ms. */
 async function untilQuiet(calls: readonly unknown[]) {
   for (let quiet = 0, seen = -1; quiet < 4; ) {
     await new Promise((settle) => setTimeout(settle, 25));
-    quiet = calls.length === seen ? quiet + 1 : 0;
+    const drawn = document.querySelector('[aria-busy="true"]') === null;
+    quiet = drawn && calls.length === seen ? quiet + 1 : 0;
     seen = calls.length;
   }
 }
@@ -252,6 +254,42 @@ describe("데모 픽스처", () => {
       expect(await table.findByText(name)).toBeDefined();
   });
 
+  test("에이전트의 메뉴와 외부 사이트 접속은 쪽마다 녹화한 GET만 부른다", async () => {
+    const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
+    const routes = demoRoutes();
+    const missing: string[] = [];
+    const agent = "/agents/00000000-0000-4000-8000-000200000001";
+    for (const path of [
+      ...AGENT_TABS.map((tab) => `${agent}?tab=${tab}`),
+      `${agent}?tab=routines#watching`,
+      `${agent}?tab=secrets#con-secret-log`,
+      `${agent}?tab=network#con-log`,
+      `${agent}?tab=network#con-web`,
+      ...["", "?tab=requests", "?tab=blocked", "?tab=web"].map(
+        (tab) => `/settings/workspace/network-access${tab}`,
+      ),
+    ]) {
+      cleanup();
+      const { api } = renderAt(path, routes);
+      await screen.findByRole("heading", { level: 1 });
+      await untilQuiet(api.calls);
+      for (const call of api.calls)
+        if (call.method === "GET" && !recorded.has(call.path))
+          missing.push(`${path}: ${call.path}`);
+    }
+    expect(missing).toEqual([]);
+  }, 20_000);
+
+  test("접속 기록은 데모에서도 접속한 주소와 막힌 주소를 함께 보인다", async () => {
+    renderAt(
+      "/agents/00000000-0000-4000-8000-000200000001?tab=network#con-log",
+      demoRoutes(),
+    );
+    const table = await screen.findByRole("table", { name: "접속 기록" });
+    expect(within(table).getAllByText("접속함").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("막힘").length).toBeGreaterThan(0);
+  });
+
   test("현황의 숫자는 눌러서 여는 목록의 수와 같다", async () => {
     const { day, agents, long_waits } =
       answer<OverviewResponse>("/v1/overview");
@@ -352,7 +390,7 @@ describe("데모 픽스처", () => {
     ).toContain("/v1/credential-lifetimes/existing-keys");
   });
 
-  test("에이전트 Slack 탭이 먼저 제안하기의 켜진 모습과, 첫 하루면 언제부터인지를 그린다", async () => {
+  test("에이전트의 Slack 쪽이 먼저 제안하기의 켜진 모습과, 첫 하루면 언제부터인지를 그린다", async () => {
     for (const [agent, listening] of [
       ["00000000-0000-4000-8000-000200000001", false],
       ["00000000-0000-4000-8000-000200000002", true],

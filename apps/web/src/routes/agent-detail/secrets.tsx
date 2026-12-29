@@ -7,13 +7,7 @@ import type {
   ListEgressDenialSummariesResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import {
-  EmptyState,
-  MoreLink,
-  RowAction,
-  SettingsSection,
-  Text,
-} from "@werft-ai/ui";
+import { EmptyState, MoreLink, RowAction, SettingsSection } from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
@@ -23,7 +17,6 @@ import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
 import { blockedOver } from "../network-access-rules.tsx";
-import { SecretRequests } from "../secret-requests.tsx";
 import {
   type AgentSecret,
   sameAddress,
@@ -47,16 +40,6 @@ const heldBack = (secret: AgentSecret) =>
   withoutValue(secret) || secret.overridden
     ? []
     : secret.hosts.filter(({ open, unused }) => !open && !unused);
-
-/** What stands in the place of the list for someone who may not read it. */
-export function HiddenSecrets() {
-  const { t } = useI18n();
-  return (
-    <SettingsSection title={t("secrets.title")}>
-      <Text variant="sub">{t("secrets.onlyManagers")}</Text>
-    </SettingsSection>
-  );
-}
 
 export function AgentSecrets({ agent }: { readonly agent: Agent }) {
   const { t } = useI18n();
@@ -204,31 +187,28 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
   };
 
   return (
-    <>
-      <SettingsSection
-        title={title}
-        description={t("secrets.agent.description")}
-        actions={addButton("outline")}
-      >
-        <OutcomeLine outcome={outcome} live />
-        {secrets.length === 0 ? (
-          <EmptyState framed size="sm" title={t("secrets.empty.agent")} />
-        ) : (
-          <SecretsTable
-            rows={[...own.map(ownRow), ...workspace.map(workspaceRow)]}
-          />
-        )}
-        {managesWorkspace ? (
-          <MoreLink asChild className="self-end">
-            <Link to="/settings/workspace/secrets">
-              {t("secrets.workspaceValues.go")}
-            </Link>
-          </MoreLink>
-        ) : null}
-        {dialogs}
-      </SettingsSection>
-      <SecretRequests agentId={agent.id} secrets={secrets} />
-    </>
+    <SettingsSection
+      title={title}
+      description={t("secrets.agent.description")}
+      actions={addButton("outline")}
+    >
+      <OutcomeLine outcome={outcome} live />
+      {secrets.length === 0 ? (
+        <EmptyState framed size="sm" title={t("secrets.empty.agent")} />
+      ) : (
+        <SecretsTable
+          rows={[...own.map(ownRow), ...workspace.map(workspaceRow)]}
+        />
+      )}
+      {managesWorkspace ? (
+        <MoreLink asChild className="self-start">
+          <Link to="/settings/workspace/secrets">
+            {t("secrets.workspaceValues.go")}
+          </Link>
+        </MoreLink>
+      ) : null}
+      {dialogs}
+    </SettingsSection>
   );
 }
 

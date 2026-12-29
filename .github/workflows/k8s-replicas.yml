@@ -99,11 +99,11 @@ jobs:
           retention-days: 14
 
   # A job of its own, not a last step: a job timeout cancels every step left
-  # in that job, so only another job still sees a run that hung. One open
-  # issue per signal: repeats append to it.
-  report-failure:
+  # in that job, so only another job still sees a run that hung. A green
+  # run closes the issue.
+  report:
     needs: [replicas, compose]
-    if: always() && (needs.replicas.result != 'success' || needs.compose.result != 'success')
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -112,7 +112,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Open or update the failure issue
+      - name: Bring the issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -126,5 +126,9 @@ jobs:
             echo
             echo "Reproduce with \`deploy/kind/replicas.sh\` or \`tests/test-ops-runtime/run.sh\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-k8s-replicas-failure \
-            "CI: K8s replicas failed (nightly)" body.md
+          # Sorted, `success` comes last: a pass does not close the issue the
+          # other's failure would reopen.
+          printf '%s\n' "$KIND_RESULT replicas" "$COMPOSE_RESULT compose" | sort | while read -r result check; do
+            .github/scripts/upsert-ci-issue.sh "$result" ci-k8s-replicas-failure \
+              "CI: K8s replicas failed (nightly)" body.md "$check"
+          done

@@ -118,7 +118,12 @@ const keptOf = (attemptId: string) =>
     .where(eq(egressDenials.attemptId, attemptId))
     .orderBy(egressDenials.createdAt, egressDenials.id);
 
-/** Puts the sessions under the first one's agent, in its workspace. */
+const viewer = { userId: crypto.randomUUID(), apiKeyId: null, agentIds: [] };
+
+/**
+ * Puts the sessions under the first one's agent, in its workspace, as
+ * `viewer`'s own.
+ */
 async function oneAgents(...sessionIds: string[]): Promise<string> {
   const { sessions, agents } = schema;
   const [agent] = await db
@@ -130,9 +135,18 @@ async function oneAgents(...sessionIds: string[]): Promise<string> {
     .innerJoin(agents, eq(agents.id, agentIdOfRelease(sessions.agentReleaseId)))
     .where(eq(sessions.id, sessionIds[0] ?? ""));
   if (!agent) throw new Error("the session has no agent");
+  await db.insert(schema.users).values({
+    id: viewer.userId,
+    email: `${viewer.userId}@example.invalid`,
+    displayName: "viewer",
+  });
   await db
     .update(sessions)
-    .set({ workspaceId: agent.workspaceId, agentReleaseId: agent.releaseId })
+    .set({
+      workspaceId: agent.workspaceId,
+      agentReleaseId: agent.releaseId,
+      createdByUserId: viewer.userId,
+    })
     .where(inArray(sessions.id, sessionIds));
   return agent.workspaceId;
 }
@@ -258,7 +272,7 @@ describe("a refusal the proxy reports", () => {
     const { worker, attemptId, report } = await reporting();
     await report("probe.example.com");
     const [probe] = await keptOf(attemptId);
-    const before = new Date(Date.now() - 3_600_000);
+    const before = new Date(Date.now() - 86_400_000);
     // As the api before this wrote it: no count and neither time.
     await client.query(
       "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port, created_at) VALUES ($1, $2, $3, $4, 'old.example.com', 443, $5)",
@@ -281,15 +295,15 @@ describe("a refusal the proxy reports", () => {
     const workspaceId = await oneAgents(worker.sessionId);
     const line = async () => {
       const lines = await createPostgresEgressDenialRead(db).summaries({
+        viewer,
         workspaceId,
-        address: { host: "old.example.com", port: 443 },
         limit: 10,
       });
-      return lines?.items[0];
+      return lines?.items.find((item) => item.host === "old.example.com");
     };
     expect(await line()).toMatchObject({
-      first_denied_at: before.toISOString(),
-      last_denied_at: before.toISOString(),
+      first_denied_on: before.toISOString().slice(0, 10),
+      last_denied_on: before.toISOString().slice(0, 10),
       denied_turns: 1,
     });
 
@@ -298,8 +312,8 @@ describe("a refusal the proxy reports", () => {
     expect(counted).toMatchObject({ count: 2, firstAt: null });
     expect(counted?.lastAt?.getTime()).toBeGreaterThan(before.getTime());
     expect(await line()).toMatchObject({
-      first_denied_at: before.toISOString(),
-      last_denied_at: counted?.lastAt?.toISOString(),
+      first_denied_on: before.toISOString().slice(0, 10),
+      last_denied_on: counted?.lastAt?.toISOString().slice(0, 10),
       denied_turns: 1,
     });
   });
@@ -360,11 +374,13 @@ describe("a refusal the proxy reports", () => {
       [...EGRESS_CONNECTION_DENIAL_REASONS].sort(),
     );
     const lines = await read.summaries({
+      viewer,
       workspaceId: await oneAgents(worker.sessionId),
-      address: { host: "foreign-key.example", port: 443 },
-      limit: 10,
+      limit: 100,
     });
-    expect(lines?.items[0]?.reasons).toEqual(["foreign_key"]);
+    expect(
+      lines?.items.find((item) => item.host === "foreign-key.example")?.reasons,
+    ).toEqual(["foreign_key"]);
     await expect(
       client.query(
         "UPDATE egress_denials SET reason = 'method' WHERE connection_reason = 'place'",
@@ -506,6 +522,7 @@ describe("a refusal the proxy reports", () => {
     });
     await second.report("off.example.com");
     const lines = await createPostgresEgressDenialRead(db).summaries({
+      viewer,
       workspaceId: await oneAgents(
         first.worker.sessionId,
         second.worker.sessionId,

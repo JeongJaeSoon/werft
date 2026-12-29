@@ -1,4 +1,5 @@
 import { flowEn, formsEn, sessionsEn } from "@werft-ai/react";
+import { accessLogEn } from "./access-log.ts";
 import { achievementRulesEn } from "./achievement-rules.ts";
 import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
@@ -14,6 +15,7 @@ import { agentInstructionsEn } from "./agent-instructions.ts";
 import { agentIsolationEn } from "./agent-isolation.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
+import { agentMenuEn } from "./agent-menu.ts";
 import { agentNewEn } from "./agent-new.ts";
 import { agentOverviewEn } from "./agent-overview.ts";
 import { agentPackagesEn } from "./agent-packages.ts";
@@ -92,7 +94,7 @@ export const slackEn = {
   "slack.error.refused":
     "Slack refused the request (code: {code}). Give the code to an owner.",
   "slack.error.noAnswer":
-    "Slack did not answer, so the install could not finish. Start the install again from the Slack tab.",
+    "Slack did not answer, so the install could not finish. Start the install again from the Slack page.",
   "slack.error.unknown":
     "The request could not be processed, and trying again may not help (code: {code}). Give the code to an owner.",
   "slack.error.consoleOrigin":
@@ -104,13 +106,13 @@ export const slackEn = {
   "slack.error.notInstalled":
     "Install the Slack app before connecting channels.",
   "slack.error.denied":
-    "Slack installation was declined. You can install again from the Slack tab.",
+    "Slack installation was declined. You can install again from the Slack page.",
   "slack.error.expired":
-    "The installation link expired or was already used. Install again from the Slack tab.",
+    "The installation link expired or was already used. Install again from the Slack page.",
   "slack.error.gone":
     "Slack no longer has this app. Delete it under Danger zone, then install again to create a new one.",
   "slack.error.rejected":
-    "The Slack app or workspace did not match. Start again from the Slack tab.",
+    "The Slack app or workspace did not match. Start again from the Slack page.",
   "slack.error.cursor":
     "The channel list changed. Refresh to search again from the beginning.",
   "slack.error.botUnknown":
@@ -124,13 +126,13 @@ export const slackEn = {
   "agents.flow.channels": "Connect channels",
   "slack.app": "Slack app",
   "slack.installLeft.eventsUrl":
-    "The app is installed, but with no https address to receive events, Slack events were not registered. Save an events address in the workspace Slack settings, then press Recheck on the Slack tab.",
+    "The app is installed, but with no https address to receive events, Slack events were not registered. Save an events address in the workspace Slack settings, then press Recheck on the Slack page.",
   "slack.installLeft.finalize":
-    "The app is installed, but event registration and channel joins did not finish. Recheck the events address on the Slack tab and look at the channel states.",
+    "The app is installed, but event registration and channel joins did not finish. Recheck the events address on the Slack page and look at the channel states.",
   "slack.installLeft.configError":
-    "The app is installed, but Slack refused the app's token or permissions, so the channels could not be checked. See why in the Slack tab's channel list.",
+    "The app is installed, but Slack refused the app's token or permissions, so the channels could not be checked. See why on the Slack page's channel list.",
   "slack.installLeft.joinFailed":
-    "The app is installed, but the bot could not join a channel. See why in the Slack tab's channel list.",
+    "The app is installed, but the bot could not join a channel. See why on the Slack page's channel list.",
   "slack.joinHintAuto":
     "The bot automatically joins public channels when responses are enabled. Invite the bot to private channels with /invite.",
   "slack.appId": "App ID",
@@ -169,16 +171,16 @@ export const slackEn = {
     "Slack did not answer the update of this app's settings. It may not receive newly added events. Press Recheck; otherwise the server tries again when it next starts.",
   "slack.repositoryRequired.title": "Sessions can't start from Slack",
   "slack.repositoryRequired.body":
-    "Slack sessions can't start on the current settings ({settings}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again in Settings, and new settings are made.",
+    "Slack sessions can't start on the current settings ({settings}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again under Model and instructions, and new settings are made.",
   "slack.issuerChanged.title": "Made by another Slack user",
   "slack.issuerChanged.body":
     "Slack user {previous} made this app, but the App Configuration Token now belongs to {user}. That token may not be able to install or change the app. If installing fails, register {previous}'s token again or add {user} as a collaborator on the app. If the app was already deleted in Slack, delete it under Danger zone and install again.",
   "slack.settingsUnavailable.title": "Sessions can't start from Slack",
   "slack.settingsUnavailable.body":
-    "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and new settings are made.",
+    "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. Under Model and instructions, choose a connection and model you can use and save, and new settings are made.",
   "slack.noActiveSettings.title": "No current settings",
   "slack.noActiveSettings.body":
-    "Until the first settings are in use, Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model and save, and the first settings are made.",
+    "Until the first settings are in use, Slack mentions and DMs are refused and only a notice is left in the thread. Under Model and instructions, choose a connection and model and save, and the first settings are made.",
   "slack.state.error": "Error",
   "slack.createInstall": "Create and install Slack app",
   "slack.configToken.unset":
@@ -552,7 +554,9 @@ export const en: Record<MessageKey, string> = {
   ...googleDriveEn,
   ...agentGitHubEn,
   ...agentInstructionsEn,
+  ...accessLogEn,
   ...agentAccessEn,
+  ...agentMenuEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,
   ...watchedWaitsEn,

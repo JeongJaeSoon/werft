@@ -1,4 +1,5 @@
-import { type RefObject, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import type { MessageKey } from "../../i18n/i18n.tsx";
 import type { Place } from "./placement.tsx";
 import {
   type JudgmentAnswer,
@@ -7,36 +8,83 @@ import {
   judgmentReasonOf,
 } from "./slack/judgment-reasons.ts";
 
+/** An agent's pages: `tab` in the address, the overview without one. */
 export const AGENT_TABS = [
   "overview",
-  "settings",
-  "permissions",
+  "conversations",
+  "general",
+  "instructions",
   "memory",
+  "skills",
   "routines",
-  "connect",
   "slack",
   "github",
-  "conversations",
+  "mcp",
+  "secrets",
+  "network",
+  "runtime",
+  "permissions",
+  "budget",
+  "history",
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
-/** Tabs that are gone, `tab#section` for one section, and where each now opens. */
-const MOVED = {
-  card: { tab: "settings", section: "set-basic" },
-  instructions: { tab: "settings", section: "set-instr" },
-  release: { tab: "settings", section: "set-release" },
-  access: { tab: "connect", section: "con-mcp" },
-  "settings#set-mcp": { tab: "connect", section: "con-mcp" },
-  "permissions#acc-addr": { tab: "connect", section: "con-addr" },
-  "permissions#acc-secret": { tab: "connect", section: "con-secret" },
-  "permissions#acc-web": { tab: "connect", section: "con-web" },
-  admins: { tab: "permissions", section: "acc-admins" },
-} as const satisfies Record<
-  string,
-  { readonly tab: AgentTab; readonly section: string }
->;
+/** What each page is called, in the menu and as its title. */
+export const AGENT_TAB_LABEL = {
+  overview: "agent.tabs.overview",
+  conversations: "agent.tabs.conversations",
+  general: "workspace.general",
+  instructions: "agent.tabs.instructions",
+  memory: "agent.tabs.memory",
+  skills: "agentSkills.title",
+  routines: "agent.tabs.routines",
+  slack: "agent.tabs.slack",
+  github: "agent.tabs.github",
+  mcp: "agentWorkspaceMcp.title",
+  secrets: "secrets.title",
+  network: "networkAccess.title",
+  runtime: "agent.tabs.runtime",
+  permissions: "agent.tabs.permissions",
+  budget: "agent.tabs.budget",
+  history: "agent.settingsHistory.title",
+} as const satisfies Record<AgentTab, MessageKey>;
 
-export function movedTab(tab: unknown, section: string) {
+interface Moved {
+  readonly tab: Exclude<AgentTab, "overview">;
+  readonly section?: string;
+}
+
+/**
+ * Addresses from before the pages, `tab#section` for one section, and where
+ * each now opens. Links in Slack messages and bookmarks still hold them.
+ */
+const MOVED = {
+  settings: { tab: "general" },
+  "settings#set-isolation": { tab: "runtime", section: "set-isolation" },
+  "settings#set-docker": { tab: "runtime", section: "set-docker" },
+  "settings#set-instr": { tab: "instructions", section: "set-instr" },
+  "settings#set-skills": { tab: "skills" },
+  "settings#set-mcp": { tab: "mcp" },
+  "settings#set-packages": { tab: "network", section: "set-packages" },
+  "settings#set-release": { tab: "history" },
+  "settings#set-budget": { tab: "budget" },
+  "settings#set-danger": { tab: "general", section: "set-danger" },
+  card: { tab: "general" },
+  release: { tab: "history" },
+  connect: { tab: "mcp" },
+  "connect#con-account": { tab: "mcp", section: "con-account" },
+  "connect#con-addr": { tab: "network", section: "con-log" },
+  "connect#con-secret": { tab: "secrets" },
+  "connect#con-web": { tab: "network", section: "con-web" },
+  access: { tab: "mcp" },
+  "permissions#acc-addr": { tab: "network" },
+  "permissions#acc-secret": { tab: "secrets" },
+  "permissions#acc-web": { tab: "network", section: "con-web" },
+  admins: { tab: "permissions", section: "acc-admins" },
+  "conversations#watch": { tab: "routines", section: "watching" },
+} as const satisfies Record<string, Moved>;
+
+export function movedTab(tab: unknown, section: string): Moved | undefined {
   return [`${tab}#${section}`, String(tab)]
     .filter((address): address is keyof typeof MOVED =>
       Object.hasOwn(MOVED, address),
@@ -48,7 +96,7 @@ export interface AgentSearch {
   readonly notice?: "created";
   /** Absent for the overview, so a plain agent link opens it. */
   readonly tab?: Exclude<AgentTab, "overview">;
-  /** Every judgment, in place of the Slack tab. */
+  /** Every judgment, in place of the Slack page. */
   readonly judge?: "all";
   /** That list, narrowed to this reason. */
   readonly judgment_reason?: JudgmentReason;
@@ -71,28 +119,20 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
   };
 }
 
-/** The tab holding each section a result is placed in. */
+/** The page holding each section a result is placed in. */
 export const PLACE_TAB = {
   page: undefined,
-  history: "settings",
+  history: "history",
   admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;
 
-/** Where the keyboard goes once `tab` is showing. */
-interface Landing {
-  readonly tab: AgentTab;
-  readonly target: RefObject<HTMLElement | null>;
-}
-
 /**
- * The one way the detail screen opens a tab: its own tab buttons, the buttons
- * that point at another tab, a result placed in a section and a refused
- * activation all go through `open`.
+ * The page on show, and the one way the screen opens another by itself: a
+ * result placed in a section and a refused activation go through `open`.
  *
- * The tab is held here as well as in the URL, because the URL settles a
- * render later and a result opening its tab must be visible in the same
- * render that focuses it. `setUrl` writes the URL; it replaces rather than
- * pushes, so arrowing across the tabs does not fill the back button.
+ * The page is held here as well as in the URL, because the URL settles a
+ * render later and a result opening its page must be visible in the same
+ * render that focuses it.
  */
 export function useAgentTabs(
   urlTab: AgentTab,
@@ -104,25 +144,18 @@ export function useAgentTabs(
     setSeenUrlTab(urlTab);
     setTab(urlTab);
   }
-  // A tab that has been shown once stays mounted for its lazy panel.
+  // A page shown once stays mounted, so leaving it never drops an unsaved
+  // draft; one not opened yet reads nothing.
   const [shown, setShown] = useState<readonly AgentTab[]>([urlTab]);
   useEffect(() => {
     setShown((seen) => (seen.includes(tab) ? seen : [...seen, tab]));
   }, [tab]);
-  const [landing, setLanding] = useState<Landing | null>(null);
-  useEffect(() => {
-    if (landing && landing.tab === tab) {
-      landing.target.current?.focus();
-      setLanding(null);
-    }
-  }, [landing, tab]);
 
-  const open = (next: AgentTab, focus?: RefObject<HTMLElement | null>) => {
+  const open = (next: AgentTab) => {
     setTab(next);
-    setUrl(next);
-    if (focus) setLanding({ tab: next, target: focus });
+    if (next !== urlTab) setUrl(next);
   };
-  /** A result placed in a section opens that section's tab. */
+  /** A result placed in a section opens that section's page. */
   const openPlace = (at: Place) => {
     const home = PLACE_TAB[at];
     if (home) open(home);

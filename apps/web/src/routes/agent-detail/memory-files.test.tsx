@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentMenu } from "../../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -125,7 +126,7 @@ function world(
 async function place() {
   const user = await setupUser();
   await screen.findByRole("button", { name: new RegExp(`^${PLACE}`) });
-  const own = within(screen.getByRole("tabpanel", { name: "기억" }));
+  const own = within(agentMenu(screen).page());
   const unfold = () =>
     user.click(own.getByRole("button", { name: new RegExp(`^${PLACE}`) }));
   return { user, own, unfold };
@@ -202,9 +203,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });
-    await screen.findByText(
-      "이 탭은 워크스페이스 오너와 이 에이전트의 관리자만 볼 수 있습니다.",
-    );
+    await screen.findByText("에이전트 관리자와 오너만 볼 수 있습니다.");
     expect(screen.queryByText(PLACE)).toBeNull();
     expect(api.calls.some((call) => call.path.startsWith(BASE))).toBe(false);
   });

@@ -455,7 +455,10 @@ const FIXES = {
 export function denialFix({
   last_reason,
   reasons = [],
-}: Pick<EgressDenialSummary, "last_reason" | "reasons">): MessageKey | null {
+}: {
+  readonly last_reason?: EgressDenialReason | null | undefined;
+  readonly reasons?: readonly EgressDenialReason[] | undefined;
+}): MessageKey | null {
   const why = last_reason ?? (reasons.length === 1 ? reasons[0] : undefined);
   return why !== undefined && Object.hasOwn(FIXES, why) ? FIXES[why] : null;
 }
@@ -469,48 +472,9 @@ const reasonText = (t: Translate, reason: string) =>
 /** A recorded host written as an IPv4 or IPv6 address. */
 const IP_HOST = /^\d{1,3}(\.\d{1,3}){3}$|:/;
 
-/** Why a line was refused and by which methods, for a table's cell. */
-export function denialText(
-  t: Translate,
-  { reasons = [], methods = [] }: Partial<EgressDenialSummary>,
-): string {
-  const why = reasons.map((reason) => reasonText(t, reason)).join(", ");
-  return methods.length === 0 ? why : `${why} (${methods.join(", ")})`;
-}
-
-/**
- * Why a refused line was refused, by which methods, and what to do about it.
- * Nothing from an api without them.
- */
-export function DenialLines({
-  line,
-}: {
-  readonly line: Pick<
-    EgressDenialSummary,
-    "host" | "reasons" | "methods" | "hints"
-  >;
-}) {
-  const { t } = useI18n();
-  const reasons = line.reasons ?? [];
-  const methods = line.methods ?? [];
-  return (
-    <>
-      {reasons.length === 0 ? null : (
-        <Text as="span" variant="meta">
-          {t("networkAccess.denied.reasons", {
-            reasons: reasons.map((reason) => reasonText(t, reason)).join(", "),
-          })}
-        </Text>
-      )}
-      {methods.length === 0 ? null : (
-        <Text as="span" variant="meta">
-          {t("networkAccess.denied.methods", { methods: methods.join(", ") })}
-        </Text>
-      )}
-      <DenialHints line={line} />
-    </>
-  );
-}
+/** Why an address was refused, in words. */
+export const denialReasons = (t: Translate, reasons: readonly string[]) =>
+  reasons.map((reason) => reasonText(t, reason)).join(", ");
 
 /** What to do about a refused line; a hint this console does not know is left out. */
 export function DenialHints({

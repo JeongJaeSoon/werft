@@ -88,8 +88,8 @@ describe("an ask to allow an address, with the methods its refusals were refused
     agent_id: crypto.randomUUID(),
     requested_by: null,
     note: null,
-    first_denied_at: "2026-12-16T00:00:00.000Z",
-    last_denied_at: "2026-12-16T00:05:00.000Z",
+    first_denied_on: "2026-12-16",
+    last_denied_on: "2026-12-16",
     recorded_denied_turns: 2,
     requested_at: "2026-12-16T00:06:00.000Z",
   };
