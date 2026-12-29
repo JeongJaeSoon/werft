@@ -9,6 +9,15 @@ import {
 
 export const OUTPUT_OMITTED_VALUES = ["too_large"] as const;
 
+/** Set on a file whose `path` is not its own. */
+export const heldFileNameSchema = z
+  .enum(["secret", "unchecked"])
+  .optional()
+  .meta({
+    description:
+      "Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.",
+  });
+
 /**
  * A file the session left under `out/`, as its latest committed checkpoint
  * lists it. An omitted file was over the output limits: it is listed so a
@@ -16,6 +25,7 @@ export const OUTPUT_OMITTED_VALUES = ["too_large"] as const;
  */
 export const sessionOutputSchema = z.object({
   path: z.string().min(1),
+  held: heldFileNameSchema,
   bytes: z.number().int().nonnegative(),
   sha256: sha256HexSchema.nullable(),
   omitted: z.enum(OUTPUT_OMITTED_VALUES).nullable(),

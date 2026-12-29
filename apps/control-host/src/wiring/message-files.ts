@@ -19,15 +19,20 @@ export function registerFileRoutes(
   router: ApiRouter,
   outputs: Parameters<typeof registerSessionOutputRoutes>[1],
   db: Database,
-  sessions: ServiceDeps["sessions"],
-  objects: ServiceDeps["objects"] | undefined,
+  {
+    objects,
+    ...deps
+  }: Pick<ServiceDeps, "sessions"> & {
+    checkFile: NonNullable<ServiceDeps["checkFile"]>;
+    objects: ServiceDeps["objects"] | undefined;
+  },
 ): void {
   registerSessionOutputRoutes(router, outputs);
   if (objects === undefined) return;
   registerMessageFileRoutes(
     router,
     createMessageFileService({
-      sessions,
+      ...deps,
       store: createPostgresMessageFiles(db),
       handed: createPostgresHandedFiles(db),
       objects,

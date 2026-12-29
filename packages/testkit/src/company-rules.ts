@@ -24,6 +24,7 @@ const matches = (rules: readonly Rule[], text: string) =>
 /** Rules as a text is checked by them. */
 export const companyRules = (...rules: Rule[]) => ({
   names: new Set(rules.map(({ name }) => name)),
+  blocksNoPush: rules.every(({ blocksPush = true }) => !blocksPush),
   find: async (texts: readonly string[]) =>
     texts.map((text) => matches(rules, text)),
 });

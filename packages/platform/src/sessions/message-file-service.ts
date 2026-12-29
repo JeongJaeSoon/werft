@@ -20,6 +20,8 @@ import {
   UPLOADS_OBJECT_PREFIX,
 } from "../checkpoints/index.ts";
 import { createSpoolDirectories, spoolBody } from "../disk-spool.ts";
+import type { CompanyFileCheck } from "../secrets/index.ts";
+import { checkedBody } from "./checked-body.ts";
 import type {
   HandedFileReader,
   MessageFileStore,
@@ -83,6 +85,8 @@ export function createMessageFileService(deps: {
   objects: Objects;
   /** A directory on a disk with room for a few files. */
   tempRoot: string;
+  /** Of what an agent handed over. Absent, it is given whatever it holds. */
+  checkFile?: CompanyFileCheck;
   maxBytes?: number;
 }) {
   const { store, objects } = deps;
@@ -179,7 +183,19 @@ export function createMessageFileService(deps: {
           file.object.version ?? undefined,
         ));
       if (!file || !body) throw NOT_FOUND();
-      return { path: file.path, bytes: file.bytes, body: copied(body) };
+      const { path, bytes } = file;
+      return {
+        path,
+        bytes,
+        body: copied(
+          await checkedBody(sent === null ? deps.checkFile : undefined, {
+            sessionId,
+            path,
+            bytes,
+            body,
+          }),
+        ),
+      };
     },
   };
 }

@@ -76,6 +76,19 @@ function encodingsOf(bytes: Uint8Array): string[] {
   return controls ? [] : ["euc-kr", "shift_jis", "euc-jp"].filter(reads);
 }
 
+/** How much of a file tells `startsAsMedia` what it is. */
+export const MEDIA_START_BYTES = 4096;
+
+/** Whether a file is a picture, a video or a sound, told by its start alone. */
+export const startsAsMedia = (start: Uint8Array): boolean =>
+  isMedia(start) &&
+  // The start of a text may end inside a letter.
+  [0, 1, 2, 3].every(
+    (cut) =>
+      encodingsOf(start.subarray(0, Math.max(0, start.length - cut))).length ===
+      0,
+  );
+
 const ENTITIES: Record<string, string> = {
   amp: "&",
   lt: "<",

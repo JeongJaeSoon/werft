@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   apiErrorResponseSchema,
@@ -70,8 +70,10 @@ const app = createApiApp({
       router,
       createSessionOutputService({
         checkFile: createCompanyFileCheck({
-          company: { rulesOf: async () => rules },
+          rulesOf: async () => rules,
+          pdfText: async () => null,
         }),
+        rulesOf: async () => rules,
         sessions: {
           async getSession(_actor, id) {
             if (id === UNKNOWN) {
@@ -104,8 +106,15 @@ const app = createApiApp({
               status: "ready",
               output: output as Extract<CheckpointOutput, { key: string }>,
               body: (async function* () {
-                yield REPORT.subarray(0, 4);
-                yield REPORT.subarray(4);
+                try {
+                  for (let at = 0; at < content.byteLength; at += 4) {
+                    const part = content.subarray(at, at + 4);
+                    given += part.byteLength;
+                    yield part;
+                  }
+                } finally {
+                  closed += 1;
+                }
               })(),
             };
           },
@@ -125,6 +134,10 @@ const app = createApiApp({
 });
 const asked: Array<{ id: string; query: ListSessionCheckpointsQuery }> = [];
 let rules: Awaited<ReturnType<CompanyMasking["rulesOf"]>> = null;
+/** What a file holds, how much of it was read, and how often it was let go. */
+let content: Uint8Array = REPORT;
+let given = 0;
+let closed = 0;
 
 const headers = { Authorization: bearerFor("owner-a") };
 
@@ -223,31 +236,135 @@ describe("GET /v1/sessions/{id}/outputs/{path}", () => {
     expect(sha256(body)).toBe(sha256(REPORT));
   });
 
-  test("a file with what a masking rule keeps from a push, or one the rules could not check, is 403", async () => {
-    const open = () =>
-      app.request(`/v1/sessions/${SESSION}/outputs/out%2Freport.md`, {
-        headers,
-      });
+  describe("where the workspace has masking rules", () => {
+    const open = (path = "out/report.md") =>
+      app.request(
+        `/v1/sessions/${SESSION}/outputs/${encodeURIComponent(path)}`,
+        { headers },
+      );
     const word = { name: "말", regex: /보고서/g };
-    try {
+    const report = outputs[0] as { bytes: number };
+    const size = report.bytes;
+    const refusal = async (response: Response) => {
+      expect(response.status).toBe(403);
+      const { error } = apiErrorResponseSchema.parse(await response.json());
+      expect(error.code).toBe("FORBIDDEN");
+      return error;
+    };
+    beforeEach(() => {
+      given = 0;
+      closed = 0;
+    });
+    afterEach(() => {
+      rules = null;
+      content = REPORT;
+      report.bytes = size;
+    });
+
+    test("a file with what one keeps from a push is 403 and names the rule", async () => {
       rules = companyRules(word);
-      const held = await open();
-      expect(held.status).toBe(403);
-      expect(await errorCode(held)).toBe("FORBIDDEN");
+      const error = await refusal(await open());
+      expect(error.details).toEqual({
+        reason_code: "file_secret",
+        rules: ["말"],
+      });
+      expect(error.message).toContain("말");
+      expect(closed).toBe(1);
+    });
+
+    test("one the rules could not check is 403 and says how to have it checked", async () => {
       rules = {
         names: new Set(),
         find: () => Promise.reject(new Error("late")),
       };
+      const error = await refusal(await open());
+      expect(error.details).toEqual({ reason_code: "file_unchecked" });
+      expect(error.message).toContain("CSV");
+    });
+
+    test("one too large to check is 403 once its start is read, and no more of it", async () => {
+      rules = companyRules(word);
+      content = new Uint8Array(1024 * 1024).fill(0x61);
+      report.bytes = 65 * 1024 * 1024;
+      const error = await refusal(await open());
+      expect(error.details).toEqual({ reason_code: "file_too_large" });
+      expect(error.message).toContain("CSV");
+      expect(given).toBeLessThan(8 * 1024);
+      expect(closed).toBe(1);
+    });
+
+    test("a picture of any size goes out whole", async () => {
+      rules = companyRules(word);
+      content = new Uint8Array(20 * 1024);
+      crypto.getRandomValues(content);
+      content.set(Buffer.from("\x89PNG\r\n\x1a\n\0", "latin1"));
+      report.bytes = 65 * 1024 * 1024;
+      const response = await open();
+      expect(response.status).toBe(200);
+      const body = new Uint8Array(await response.arrayBuffer());
+      expect(sha256(body)).toBe(sha256(content));
+      expect(closed).toBe(1);
+    });
+
+    test("a file the rules let through is given byte for byte", async () => {
+      rules = companyRules({ name: "없음", regex: /없는 말/g });
+      const response = await open();
+      expect(response.status).toBe(200);
+      const body = new Uint8Array(await response.arrayBuffer());
+      expect(sha256(body)).toBe(sha256(REPORT));
+    });
+
+    test("the list and the checkpoints have what one finds in a name hidden, and say the file is held", async () => {
+      rules = companyRules({ name: "말", regex: /report|chart/g });
+      const listed = listSessionOutputsResponseSchema.parse(
+        await (
+          await app.request(`/v1/sessions/${SESSION}/outputs`, { headers })
+        ).json(),
+      );
+      expect(listed.items.map(({ path, held }) => [path, held])).toEqual([
+        ["out/[Hidden value: 말].md", "secret"],
+        ["out/video.mp4", undefined],
+        ["out/[Hidden value: 말].png", "secret"],
+      ]);
       expect((await open()).status).toBe(403);
 
-      rules = companyRules({ ...word, blocksPush: false });
-      const opened = await open();
-      expect(opened.status).toBe(200);
-      const body = new Uint8Array(await opened.arrayBuffer());
-      expect(sha256(body)).toBe(sha256(REPORT));
-    } finally {
-      rules = null;
-    }
+      const change = {
+        additions: 1,
+        deletions: 0,
+        binary: false,
+        untracked: false,
+      };
+      CHECKPOINT.changes = {
+        files_changed: 2,
+        additions: 2,
+        deletions: 0,
+        more_files: 0,
+        files: [
+          { ...change, path: "a/new.md", previous_path: "a/report.md" },
+          { ...change, path: "b/chart.md", previous_path: null },
+        ],
+      };
+      try {
+        const page = listSessionCheckpointsResponseSchema.parse(
+          await (
+            await app.request(`/v1/sessions/${SESSION}/checkpoints`, {
+              headers,
+            })
+          ).json(),
+        );
+        expect(
+          page.items[0]?.changes?.files.map((file) => [
+            file.path,
+            file.previous_path,
+          ]),
+        ).toEqual([
+          ["a/new.md", "a/[Hidden value: 말].md"],
+          ["b/[Hidden value: 말].md", null],
+        ]);
+      } finally {
+        CHECKPOINT.changes = null;
+      }
+    });
   });
 
   test.each([

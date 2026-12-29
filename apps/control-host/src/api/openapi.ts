@@ -1680,6 +1680,8 @@ const WRITTEN_TO_GITHUB_NOTES = {
   BACKEND_UNAVAILABLE:
     "Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
 };
+const HELD_FILE_NOTE =
+  "Also when a masking rule of the workspace that blocks pushes found something in the file (`file_secret` in `details.reason_code`, the rules' names in `details.rules`), when the file is too large for those rules to check (`file_too_large`), or when they cannot check its form (`file_unchecked`).";
 const GITHUB_WRITE_MEMBERS_ONLY =
   "With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.";
 // Every sign-in route that takes a token (setup, invite, reset, provider).
@@ -7241,7 +7243,7 @@ export const API_ROUTE_DECLARATIONS = [
     errorCodes: { 409: ["CHECKPOINT_UNAVAILABLE"] },
     errorNotes: {
       FORBIDDEN:
-        "Also when the file has a value that a masking rule of the workspace keeps from a push (`file_secret` in `details.reason_code`), or could not be checked by those rules (`file_unchecked`).",
+        HELD_FILE_NOTE,
       NOT_FOUND:
         "Also when the path is not listed, is listed as `omitted`, or the session has no committed checkpoint.",
       CHECKPOINT_UNAVAILABLE:
@@ -7288,8 +7290,9 @@ export const API_ROUTE_DECLARATIONS = [
       download: true,
       description: "The file's bytes.",
     },
-    errors: [401, 404, 503],
+    errors: [401, 403, 404, 503],
     errorNotes: {
+      FORBIDDEN: HELD_FILE_NOTE,
       NOT_FOUND: "Also when no turn of the session lists the file.",
     },
   },

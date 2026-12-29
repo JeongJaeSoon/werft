@@ -29,6 +29,7 @@ const BY_WORKSPACE = [
   "packages/platform/src/handoffs/handoff-confirmation.ts",
   "packages/platform/src/handoffs/session-handoffs.ts",
   "packages/platform/src/memory/harvest-checks.ts",
+  "packages/platform/src/titles/session-title.ts",
   "packages/platform/src/workers/approval-words.ts",
   "packages/platform/src/workers/event-words.ts",
 ];
@@ -73,7 +74,32 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
     [
       "a session's files",
       "api/server.ts",
-      /createCompanyFileCheck\(\{ company: companyMasking \}\)/,
+      /const \{ rulesOf \} = companyMasking;\s*const checkFile = createCompanyFileCheck\(\{ rulesOf, pdfText \}\)/,
+    ],
+    [
+      "the names of a session's files, and their download",
+      "api/server.ts",
+      /createSessionOutputService\(\{[^}]*checkFile,\s*rulesOf,/,
+    ],
+    [
+      "the download of a file an agent handed over",
+      "api/server.ts",
+      /registerFileRoutes\([^{]*\{[^}]*checkFile,/,
+    ],
+    [
+      "the title a session starts with, and its turns' file names",
+      "api/server.ts",
+      /fleet: createPostgresSessionFleet\(db\),\s*rulesOf,/,
+    ],
+    [
+      "the title of a session Slack starts",
+      "slack/session-services.ts",
+      /rulesOf: wireCompanyMasking\(db\)\.rulesOf/,
+    ],
+    [
+      "the title a model gives",
+      "api/server.ts",
+      /createSessionTitler\(\{[^;]*?egressUrl: titleEgressUrl,[^;]*?rulesOf,/,
     ],
     [
       "logs",

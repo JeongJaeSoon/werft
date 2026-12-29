@@ -10,6 +10,8 @@ import {
   scopesForRole,
   type TurnDetail,
 } from "@werft-ai/contracts";
+import type { WorkspaceRulesOf } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import {
   SessionServiceError,
   type SessionToolsGate,
@@ -106,6 +108,8 @@ function setup(
     turns?: TurnRecord<TurnDetail>[];
     /** Names a Slack start channel; absent, the dep is left out. */
     slackChannels?: SessionStartChannels;
+    /** The workspace's masking rules; absent, the dep is left out. */
+    rulesOf?: WorkspaceRulesOf;
     /** Whether the start's channel lets it clone; absent, the dep is left out. */
     tools?: SessionToolsGate;
     /** Idempotency keys of messages accepted earlier. */
@@ -334,6 +338,7 @@ function setup(
     ...(options.slackChannels === undefined
       ? {}
       : { slackChannels: options.slackChannels }),
+    ...(options.rulesOf === undefined ? {} : { rulesOf: options.rulesOf }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
     limits: options.limits ?? {
       storageLimitBytes: 1e15,
@@ -471,6 +476,42 @@ describe("a session pinned to an agent release", () => {
       "@Mina moves #general to #…",
     ]);
     expect(asked).toEqual([null, null]);
+  });
+
+  test("[보안] a title cut from a text hides what the workspace's rules find; one given stays", async () => {
+    const owners: unknown[] = [];
+    const { service, caller, accepted } = setup({
+      rulesOf: async (owner) => {
+        owners.push(owner);
+        return companyRules({ name: "사번", regex: /staff-\d+/g });
+      },
+      slackChannels: {
+        named: async () => null,
+        botName: async () => null,
+        personName: async () => "staff-3",
+      },
+    });
+    const start = (given: object) =>
+      service.createSession(caller, {
+        idempotencyKey: crypto.randomUUID(),
+        body,
+        ...given,
+      });
+    await start({ body: { ...body, message: "staff-1 leaves" } });
+    await start({ titleFrom: "staff-2 leaves" });
+    await start({ titleFrom: "<@U0MINA> leaves" });
+    await start({ body: { ...body, title: "staff-4 leaves" } });
+    expect(accepted.map(({ title }) => title)).toEqual([
+      "[Hidden value: 사번] leaves",
+      "[Hidden value: 사번] leaves",
+      "@[Hidden value: 사번] leaves",
+      "staff-4 leaves",
+    ]);
+    // What the store names a message of files alone by.
+    expect(await accepted[0]?.titleIn?.("staff-5.csv")).toBe(
+      "[Hidden value: 사번].csv",
+    );
+    expect(owners).toEqual(Array(4).fill({ workspaceId: WORKSPACE }));
   });
 
   test("a start by agent_id runs the agent's active release as it is at that start", async () => {
@@ -1954,6 +1995,36 @@ describe("the Slack channel a session and its turns started in", () => {
     const one = await s.service.getTurn(s.caller, SESSION, "1");
     expect(one.slack_channel).toEqual(channel);
     expect(Object.hasOwn(one, "slackPlace")).toBe(false);
+  });
+
+  test("turns name the files sent by the workspace's rules", async () => {
+    const s = setup({
+      rulesOf: async () => companyRules({ name: "사번", regex: /staff-\d+/g }),
+      session: sessionOn(),
+      turns: [
+        {
+          ...turn("1", null),
+          sent_files: [
+            { id: "f1", path: "staff-1.csv", bytes: 1, state: "ready" },
+          ],
+        },
+      ],
+    });
+    const { items } = await s.service.listTurns(s.caller, SESSION, {
+      limit: 10,
+    });
+    const one = await s.service.getTurn(s.caller, SESSION, "1");
+    for (const shown of [items[0], one]) {
+      expect(shown?.sent_files).toEqual([
+        {
+          id: "f1",
+          path: "[Hidden value: 사번].csv",
+          bytes: 1,
+          state: "ready",
+          held: "secret",
+        },
+      ]);
+    }
   });
 
   test("asks as the signed-in person, and as no one for a key", async () => {

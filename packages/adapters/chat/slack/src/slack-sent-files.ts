@@ -175,9 +175,10 @@ export async function postSlackSentFiles(
       sessionId,
       path: file.path,
       size: bytes.byteLength,
+      start: async () => bytes,
       bytes: async () => bytes,
     });
-    if (found !== undefined && found !== "clear") return found;
+    if (found !== undefined && found.found !== "clear") return found.found;
     const id = await deps.upload(token, { name: basename(file.path), bytes });
     return id === null ? "refused" : { id };
   };

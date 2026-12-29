@@ -26,6 +26,7 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { messageTextSchema } from "../shared/message-text.ts";
+import { heldFileNameSchema } from "./output.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
@@ -150,6 +151,7 @@ export const turnSentFileSchema = z.object({
   path: z.string().min(1).meta({
     description: "Where the agent made it, from the session's workspace.",
   }),
+  held: heldFileNameSchema,
   bytes: z.number().int().nonnegative().nullable(),
   state: z.enum(HANDED_FILE_STATE_VALUES).meta({
     description:

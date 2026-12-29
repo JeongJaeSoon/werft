@@ -14,11 +14,13 @@ import {
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import {
+  createCompanyFileCheck,
   createMessageFileService,
   type MessageFileService,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -43,6 +45,7 @@ const objects = new Map<string, Uint8Array>();
 /** Who may read `SESSION` and `OTHER_SESSION` now. */
 let readers: string[];
 let storeDown = false;
+let rules: ReturnType<typeof companyRules> | null = null;
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -100,13 +103,23 @@ beforeAll(async () => {
         return (
           stored &&
           (async function* () {
-            yield stored;
+            // One buffer for every chunk, as a store may read into.
+            const chunk = new Uint8Array(4);
+            for (let at = 0; at < stored.byteLength; at += 4) {
+              const part = stored.subarray(at, at + 4);
+              chunk.set(part);
+              yield chunk.subarray(0, part.byteLength);
+            }
           })()
         );
       },
     },
     tempRoot,
     maxBytes: MAX,
+    checkFile: createCompanyFileCheck({
+      rulesOf: async () => rules,
+      pdfText: async () => null,
+    }),
   });
   app = createApiApp({
     registerRoutes: (router) => registerMessageFileRoutes(router, service),
@@ -194,6 +207,32 @@ test("a file the agent handed over is given by its last name", async () => {
     `attachment; filename="page.html"`,
   );
   expect(await response.text()).toBe("<p/>");
+});
+
+test("[보안] a file the agent handed over is held for a rule of the workspace that blocks a push", async () => {
+  readers = [PERSON];
+  objects.set("handed", new TextEncoder().encode("담당 staff-17"));
+  const { id } = await uploaded("담당 staff-17");
+  await taken(id);
+  const staff = { name: "사번", regex: /staff-\d+/g };
+  try {
+    rules = companyRules(staff);
+    const held = await download(HANDED);
+    expect(held.status).toBe(403);
+    const { error } = apiErrorResponseSchema.parse(await held.json());
+    expect(error.details).toEqual({
+      reason_code: "file_secret",
+      rules: ["사번"],
+    });
+    expect((await download(id)).status).toBe(200);
+
+    rules = companyRules({ ...staff, blocksPush: false });
+    const given = await download(HANDED);
+    expect(given.status).toBe(200);
+    expect(await given.text()).toBe("담당 staff-17");
+  } finally {
+    rules = null;
+  }
 });
 
 test("[보안] a file is given to those who may read its session, and by that session alone", async () => {

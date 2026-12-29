@@ -84,6 +84,7 @@ import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
 import { viewerFor, viewerOf } from "./session-viewer.ts";
+import { withFileNamesShown } from "./shown-files.ts";
 import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
@@ -381,7 +382,12 @@ export function sessionDetails(
 export function sessionReads(
   deps: Pick<
     SessionServiceDeps,
-    "authorization" | "reader" | "catalog" | "fleet" | "slackChannels"
+    | "authorization"
+    | "reader"
+    | "catalog"
+    | "fleet"
+    | "rulesOf"
+    | "slackChannels"
   >,
   { detailOf, runtimeFor }: ReturnType<typeof sessionDetails>,
 ) {
@@ -721,7 +727,11 @@ export function sessionReads(
       if (!page) {
         throw NOT_FOUND();
       }
-      return shownTurns(actor, page);
+      const shown = await shownTurns(actor, page);
+      return {
+        ...shown,
+        items: await withFileNamesShown(deps.rulesOf, sessionId, shown.items),
+      };
     },
 
     async getTurn(
@@ -742,9 +752,13 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      const [shown] = await shownTurnsOf(actor, [
-        await withRoutine(turn, routineAgentReader(authorization, actor)),
-      ]);
+      const [shown] = await withFileNamesShown(
+        deps.rulesOf,
+        sessionId,
+        await shownTurnsOf(actor, [
+          await withRoutine(turn, routineAgentReader(authorization, actor)),
+        ]),
+      );
       if (!shown) throw NOT_FOUND();
       return shown;
     },

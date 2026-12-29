@@ -4,6 +4,7 @@ import type {
   ListSessionOutputsResponse,
 } from "@werft-ai/contracts";
 import type { StoredOutput } from "@werft-ai/runtime-core";
+import type { WorkspaceRulesOf } from "@werft-ai/system";
 import {
   type Caller,
   NOT_FOUND,
@@ -13,8 +14,10 @@ import type {
   SessionOutputBodyResult,
   SessionOutputsResult,
 } from "../checkpoints/index.ts";
-import type { CompanyFileCheck } from "../secrets/index.ts";
+import { type CompanyFileCheck, shownFileNames } from "../secrets/index.ts";
+import { checkedBody } from "./checked-body.ts";
 import type { SessionService } from "./session-service.ts";
+import { withChangedNamesShown } from "./shown-files.ts";
 
 export interface SessionOutputSource {
   readOutputs(sessionId: string): Promise<SessionOutputsResult>;
@@ -34,10 +37,6 @@ export interface CheckpointHistorySource {
   ): Promise<ListSessionCheckpointsResponse | null>;
 }
 
-async function* once(bytes: Uint8Array) {
-  yield bytes;
-}
-
 /**
  * What a session's checkpoints hold: the `out/` files its latest committed
  * checkpoint lists and their bytes, and every checkpoint with what it
@@ -49,6 +48,8 @@ export function createSessionOutputService(deps: {
   source: SessionOutputSource & CheckpointHistorySource;
   /** Absent, a file is opened whatever it holds. */
   checkFile?: CompanyFileCheck;
+  /** Absent, files are listed by the names they have. */
+  rulesOf?: WorkspaceRulesOf;
 }) {
   const { sessions, source } = deps;
 
@@ -78,26 +79,26 @@ export function createSessionOutputService(deps: {
       if (listed.status === "none") {
         return { session_id: sessionId, checkpoint_revision: null, items: [] };
       }
+      const names = await shownFileNames(
+        deps.rulesOf,
+        sessionId,
+        listed.outputs.map(({ path }) => path),
+      );
       return {
         session_id: sessionId,
         checkpoint_revision: listed.revision,
-        items: listed.outputs.map((output) =>
-          "omitted" in output
-            ? {
-                path: output.path,
-                bytes: output.bytes,
-                sha256: null,
-                omitted: output.omitted,
-                lines: null,
-              }
+        items: listed.outputs.map((output, at) => ({
+          path: output.path,
+          bytes: output.bytes,
+          ...("omitted" in output
+            ? { sha256: null, omitted: output.omitted, lines: null }
             : {
-                path: output.path,
-                bytes: output.bytes,
                 sha256: output.sha256,
                 omitted: null,
                 lines: output.lines ?? null,
-              },
-        ),
+              }),
+          ...names[at],
+        })),
       };
     },
 
@@ -113,29 +114,15 @@ export function createSessionOutputService(deps: {
         throw NOT_FOUND();
       }
       const { output, body } = opened;
-      if (deps.checkFile === undefined) return { body, output };
-      // The bytes that were checked are those that go out.
-      let whole: Uint8Array | undefined;
-      const found = await deps.checkFile({
-        sessionId,
-        path: output.path,
-        size: output.bytes,
-        bytes: async () => {
-          whole = Buffer.concat(await Array.fromAsync(body));
-          return whole;
-        },
-      });
-      if (found !== "clear") {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          found === "secret"
-            ? "This file has a value that a masking rule of the workspace keeps from going out"
-            : "This file could not be checked by the workspace's masking rules, so it is not opened",
-          undefined,
-          { reason_code: `file_${found}` },
-        );
-      }
-      return { body: whole === undefined ? body : once(whole), output };
+      return {
+        output,
+        body: await checkedBody(deps.checkFile, {
+          sessionId,
+          path: output.path,
+          bytes: output.bytes,
+          body,
+        }),
+      };
     },
 
     async listCheckpoints(
@@ -146,7 +133,14 @@ export function createSessionOutputService(deps: {
       const readable = await requireReadable(actor, sessionId);
       const listed = await source.listCheckpoints(readable, query);
       if (listed === null) throw NOT_FOUND();
-      return listed;
+      return {
+        ...listed,
+        items: await withChangedNamesShown(
+          deps.rulesOf,
+          sessionId,
+          listed.items,
+        ),
+      };
     },
   };
 }

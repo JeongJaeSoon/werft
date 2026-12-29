@@ -13767,6 +13767,11 @@ export interface components {
                 id: string;
                 /** @description Where the agent made it, from the session's workspace. */
                 path: string;
+                /**
+                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                 * @enum {string}
+                 */
+                held?: "secret" | "unchecked";
                 bytes: number | null;
                 /**
                  * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
@@ -13987,6 +13992,11 @@ export interface components {
                 id: string;
                 /** @description Where the agent made it, from the session's workspace. */
                 path: string;
+                /**
+                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                 * @enum {string}
+                 */
+                held?: "secret" | "unchecked";
                 bytes: number | null;
                 /**
                  * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
@@ -15266,6 +15276,11 @@ export interface components {
                         id: string;
                         /** @description Where the agent made it, from the session's workspace. */
                         path: string;
+                        /**
+                         * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                         * @enum {string}
+                         */
+                        held?: "secret" | "unchecked";
                         bytes: number | null;
                         /**
                          * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
@@ -21178,6 +21193,11 @@ export interface components {
             checkpoint_revision: number | null;
             items: {
                 path: string;
+                /**
+                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                 * @enum {string}
+                 */
+                held?: "secret" | "unchecked";
                 bytes: number;
                 sha256: string | null;
                 omitted: "too_large" | null;
@@ -51189,7 +51209,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. Also when the file has a value that a masking rule of the workspace keeps from a push (`file_secret` in `details.reason_code`), or could not be checked by those rules (`file_unchecked`). */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. Also when a masking rule of the workspace that blocks pushes found something in the file (`file_secret` in `details.reason_code`, the rules' names in `details.rules`), when the file is too large for those rules to check (`file_too_large`), or when they cannot check its form (`file_unchecked`). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -51424,7 +51444,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. Also when a masking rule of the workspace that blocks pushes found something in the file (`file_secret` in `details.reason_code`, the rules' names in `details.rules`), when the file is too large for those rules to check (`file_too_large`), or when they cannot check its form (`file_unchecked`). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

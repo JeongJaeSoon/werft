@@ -20,6 +20,8 @@ export type CompanyFound = Place & {
 export type CompanyRules = {
   /** All that `find` may name. */
   readonly names: ReadonlySet<string>;
+  /** Set where none of them blocks a push: there is no file to hold then. */
+  readonly blocksNoPush?: boolean;
   /**
    * The matches in each text, in its order. Throws when it could not tell of
    * one, which is never the same as no match.

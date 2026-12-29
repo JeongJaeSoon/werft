@@ -54,12 +54,10 @@ function rulesFrom(
   finder: MaskingRuleFinder,
 ): CompanyRules | null {
   if (files.length === 0) return null;
+  const rules = files.flatMap(rulesInFile);
   return {
-    names: new Set(
-      files.flatMap((file) =>
-        rulesInFile(file).map(({ name }) => companyRuleName(name)),
-      ),
-    ),
+    names: new Set(rules.map(({ name }) => companyRuleName(name))),
+    blocksNoPush: !rules.some(({ blocks_push }) => blocks_push),
     async find(texts) {
       const byFile = await Promise.all(
         files.map((file) => finder.find(file, texts)),

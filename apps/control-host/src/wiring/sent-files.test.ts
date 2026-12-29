@@ -191,7 +191,8 @@ const wired = () => {
     access: wireAuthorization(deps),
     consoleOrigin: "https://werft.example",
     checkFile: createCompanyFileCheck({
-      company: { rulesOf: async () => rules },
+      rulesOf: async () => rules,
+      pdfText: async () => null,
     }),
     secretKey,
   };

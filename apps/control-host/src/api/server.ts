@@ -182,6 +182,7 @@ import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
+import { pdfText } from "../wiring/pdf-text.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
@@ -562,7 +563,8 @@ await startupWait(
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const companyMasking = wireCompanyMasking(db);
-const checkFile = createCompanyFileCheck({ company: companyMasking });
+const { rulesOf } = companyMasking;
+const checkFile = createCompanyFileCheck({ rulesOf, pdfText });
 const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
   "key service",
   () => openSecretBox(db, configuredKey),
@@ -774,11 +776,13 @@ const sessions = createSessionService({
   place: sessionPlace,
   tools,
   fleet: createPostgresSessionFleet(db),
+  rulesOf,
 });
 const sessionOutputs = createSessionOutputService({
   sessions,
   source: checkpoints.outputs,
   checkFile,
+  rulesOf,
 });
 const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
 const members = createMemberService({
@@ -1832,6 +1836,7 @@ const workers = createWorkerGateway({
             catalog,
             egressUrl: titleEgressUrl,
             http: oneHostOutbound(titleEgressUrl, { private: true }),
+            rulesOf,
             onError: (error, context) =>
               logger.warn(
                 "Session title not generated; the derived one stays",
@@ -2105,7 +2110,11 @@ const app = createApiApp({
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
-    registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
+    registerFileRoutes(router, sessionOutputs, db, {
+      sessions,
+      objects: skillObjects,
+      checkFile,
+    });
     registerTurnToolCallRoutes(router, {
       authorization,
       reader: sessionReader,
