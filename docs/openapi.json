@@ -13445,6 +13445,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "repository_id": {
+                        "type": "string"
                       }
                     },
                     "required": [
