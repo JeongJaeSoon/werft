@@ -45,14 +45,9 @@ const wordFor = (t: SQL, d: SQL) => sql`(
   AND (${t}.sent_by_person OR ${t}.from_person_message
     OR (${t}.requester_kind = 'api_key' AND ${d}.held_by #>> '{principal,id}' = ${t}.requester_id)))`;
 
-/**
- * Whether turn `t` goes on from a call that was allowed or a question answered,
- * and not from the turn the stop `d` ended.
- */
-const allowed = (t: SQL, d: SQL) => sql`(
+/** Whether turn `t` goes on from a call that was allowed, a question answered. */
+const allowed = (t: SQL) => sql`(
   ${t}.requester_auth #>> '{carried_from,reason}' = 'continuation'
-  AND ${t}.requester_auth #>> '{carried_from,turn}'
-    IS DISTINCT FROM ${d}.running_turn_id
   AND EXISTS (
     SELECT 1 FROM turns pt JOIN pending_requests ar ON ar.turn_id = pt.id
     WHERE pt.session_id = ${t}.session_id
@@ -120,12 +115,12 @@ const saidSince = (t: SQL, d: SQL) => sql`(${wordFor(t, d)}
  */
 const holdsOf = (session: SQL) => sql`(
   SELECT dr.request_id, dr.session_id, dr.answered_at AS held_at,
-    dr.answered_by AS held_by, NULL AS running_turn_id
+    dr.answered_by AS held_by
   FROM pending_requests dr JOIN turns dt ON dt.id = dr.turn_id
   WHERE dr.session_id = ${session} AND dr.settled_reason = ${REQUEST_DENIED}
     AND NOT ${ofRoutine(sql.raw("dt"))}
   UNION ALL
-  SELECT NULL, st.session_id, st.created_at, st.held_by, st.running_turn_id
+  SELECT NULL, st.session_id, st.created_at, st.held_by
   FROM session_stops st
   WHERE st.session_id = ${session} AND st.held_by IS NOT NULL)`;
 
@@ -187,10 +182,10 @@ export const waitsOut = (t: SQL) => sql`EXISTS (
       WHERE c.session_id = ${t}.session_id AND c.sequence IN ${runsOf(t)}
         AND CASE WHEN d.request_id IS NULL
           THEN (${wordFor(sql.raw("c"), sql.raw("d"))} OR ${newRun(sql.raw("c"))}
-              OR ${allowed(sql.raw("c"), sql.raw("d"))})
+              OR ${allowed(sql.raw("c"))})
             AND NOT ${handedBefore(t, sql.raw("d"))}
           ELSE ${wordFor(sql.raw("c"), sql.raw("d"))}
-            OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"), sql.raw("d"))} END))`;
+            OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"))} END))`;
 
 /** Whether no hold stands once the queued turn `t` is handed out. */
 export const leavesNoRest = (t: SQL) => sql`

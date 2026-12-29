@@ -354,6 +354,31 @@ describe("a stop in Slack, written before the turn it names is interrupted", () 
     },
   );
 
+  test.each([
+    ["a person's message", running],
+    ["a call that was allowed", allowed],
+  ] as const)(
+    "%s that waits to run once more since its worker was lost is none of the words that come after a stop",
+    async (_, at) => {
+      const worker = await at();
+      await goes["with no word"](worker);
+      const waiting = await queued(worker.sessionId);
+      expect(waiting).toHaveLength(1);
+      await db.insert(sessionStops).values({
+        sessionId: worker.sessionId,
+        idempotencyKey: randomUUID(),
+        kind: "stop",
+        cancelled: 0,
+        runningTurnId: null,
+        heldBy: { principal: { kind: "user", id: "a person" } } as never,
+      });
+      await noWait(worker.sessionId);
+      const next = await nextWorker(worker.sessionId);
+      expect(await handed(next)).toBeNull();
+      expect(await queued(worker.sessionId)).toEqual([]);
+    },
+  );
+
   test("a call allowed after it takes the turn it was asked in no further", async () => {
     const worker = await running();
     const requestId = await asks(worker);

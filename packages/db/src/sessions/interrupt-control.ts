@@ -378,7 +378,7 @@ export function createPostgresTurnInterrupts(
             createdAt: at,
           });
         }
-        if (whole && stops && !input.ofRestart) {
+        if (whole && stops) {
           await settleRest(tx, sessionId);
           if (parked) {
             const { actor, requestId } = scope;
