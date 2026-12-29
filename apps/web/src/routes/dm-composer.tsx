@@ -12,6 +12,7 @@ import { Button, Link, Text } from "@werft-ai/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import { KEY_SERVICE_UNUSABLE } from "../api/retry.ts";
+import { DM_TEXT_MAX } from "../auth/limits.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { retryWaitMs, type SendFailure, sendFailure } from "./dm-state.ts";
 
@@ -113,7 +114,7 @@ export function DmComposer({
   readonly budgetZero: boolean;
   readonly stopped: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client, messages } = useWerft();
   const attachments = useAttachments(`dm:${agentId}:${place}`);
   const attaching = useAttaching(attachments);
@@ -290,6 +291,13 @@ export function DmComposer({
       ) : null}
       <Composer
         disabled={shut || waiting}
+        withheld={
+          text.trim().length > DM_TEXT_MAX
+            ? t("dm.composer.tooLong", {
+                max: DM_TEXT_MAX.toLocaleString(locale),
+              })
+            : undefined
+        }
         placeholder={t("dm.composer.placeholder")}
         messages={{
           label: t("dm.composer.label"),

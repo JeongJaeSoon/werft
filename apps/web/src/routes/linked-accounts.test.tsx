@@ -292,7 +292,7 @@ describe("연동 계정", () => {
       const user = await setupUser();
       const dialog = await pick(user);
       await user.click(within(dialog).getByRole("button", { name: button }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
     },
   );
 
@@ -313,7 +313,7 @@ describe("연동 계정", () => {
       const user = await setupUser();
       const dialog = await pick(user);
       await user.click(within(dialog).getByRole("button", { name: button }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      expect((await screen.findByRole("alert")).textContent).toBe(
         KEY_SERVICE_SAID,
       );
     },
@@ -335,12 +335,6 @@ describe("연동 계정", () => {
     expect(
       await screen.findByText("Slack 사용자 U0MOCK (워크스페이스 T0MOCK)"),
     ).toBeDefined();
-    // The notice line is there, empty, before anything is announced on it.
-    const section = within(
-      document.getElementById("linked-accounts") as HTMLElement,
-    );
-    const status = section.getByRole("status");
-    expect(status.textContent).toBe("");
     const user = await setupUser();
     screen.getByRole("button", { name: "Slack" }).focus();
     // Cancelling the dialog sends nothing and gives focus back.
@@ -358,8 +352,7 @@ describe("연동 계정", () => {
     expect(api.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
     await unlinkFocused(user);
     await noneLinked();
-    expect(section.getByRole("status") === status).toBe(true);
-    expect(status.textContent).toBe("Slack 계정 연결을 해제했습니다.");
+    await screen.findByText("Slack 계정 연결을 해제했습니다.");
     // No row is left, so focus goes to the list's heading.
     await waitFor(() =>
       expect(
@@ -884,6 +877,18 @@ describe("연동 계정 — GitHub", () => {
     expect(api.calls.some((c) => c.path.includes("github-settings"))).toBe(
       false,
     );
+  });
+
+  test("이 설치에 Slack이 없으면 누르기 전에 까닭을 보이고 버튼을 막는다", async () => {
+    renderAt("/account", {
+      ...meOk,
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [], linkable_providers: ["github"] }),
+    });
+    const dialog = await pick(await setupUser());
+    within(dialog).getByText("오너가 먼저 연결해야 합니다");
+    const button = within(dialog).getByRole("button", { name: "Slack" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
   });
 
   test("연결된 GitHub 계정은 login과 commit에 들어갈 줄을 보이고 해제한다", async () => {

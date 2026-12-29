@@ -307,7 +307,7 @@ describe("연동 계정의 MCP 서버", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "동의하고 로그인" }),
     );
-    expect(await within(dialog).findByText(KEY_SERVICE_SAID)).toBeTruthy();
+    expect(await screen.findByText(KEY_SERVICE_SAID)).toBeTruthy();
   });
 
   test("a refusal keeps the dialog and says why in the person's words", async () => {
@@ -324,9 +324,7 @@ describe("연동 계정의 MCP 서버", () => {
       within(dialog).getByRole("button", { name: "동의하고 로그인" }),
     );
     expect(
-      await within(dialog).findByText(
-        /이 서버를 쓰는 에이전트가 없어 연결할 수/,
-      ),
+      await screen.findByText(/이 서버를 쓰는 에이전트가 없어 연결할 수/),
     ).toBeTruthy();
   });
 
@@ -380,7 +378,7 @@ describe("연동 계정의 MCP 서버", () => {
     });
     await user.click(again);
     expect(
-      await within(details).findByText("이 서버는 개인 계정을 받지 않습니다."),
+      await screen.findByText("이 서버는 개인 계정을 받지 않습니다."),
     ).toBeTruthy();
     refuse = false;
     await user.click(again);

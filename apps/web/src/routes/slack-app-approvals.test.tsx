@@ -760,7 +760,8 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await user.click(
       await screen.findByRole("button", { name: "Slack에서 승인: 배포 봇" }),
     );
-    expect((await screen.findByRole("alert")).textContent).not.toBe("");
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(alert.textContent).not.toBe(""));
     await waitFor(() => expect(count("link", "배포 봇")).toBe(0));
     expect(button("Slack에서 승인: 분류 봇").disabled).toBe(false);
     expect(left).toEqual([]);

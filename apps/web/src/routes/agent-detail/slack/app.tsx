@@ -4,8 +4,8 @@ import {
   Button,
   Code,
   DangerZone,
-  FieldError,
   MoreLink,
+  RefusalNote,
   RelativeTime,
   RowAction,
   RowListItem,
@@ -20,6 +20,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../../../auth/guard.tsx";
+import { ResultLine } from "../../../components/outcome.tsx";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackActionSite, SlackApp } from "./actions.ts";
 import {
@@ -65,11 +66,7 @@ export function Outcome({
 /** A failed action, beside its button; the confirm dialogs say their own. */
 function SaveError({ error }: { readonly error: unknown }) {
   const { t } = useI18n();
-  return error ? (
-    <div>
-      <FieldError>{slackFailure(error, t)}</FieldError>
-    </div>
-  ) : null;
+  return error ? <RefusalNote>{slackFailure(error, t)}</RefusalNote> : null;
 }
 
 /** Sends the Request URL to Slack again, from the given site. */
@@ -85,26 +82,35 @@ export function RecheckButton({
   return (
     <RowAction
       disabled={slack.busy || slack.pending}
+      busy={
+        recheck.isPending && recheck.variables === site && t("slack.working")
+      }
       onClick={() => recheck.mutate(site)}
     >
-      {recheck.isPending && recheck.variables === site
-        ? t("slack.working")
-        : t("slack.eventsUrl.recheck")}
+      {t("slack.eventsUrl.recheck")}
     </RowAction>
   );
 }
 
-/** A failed recheck, beside the button that asked for it. */
-export function RecheckError({
+/** The recheck at work or failed, under the button that asked for it. */
+export function RecheckResult({
   slack,
   site,
 }: {
   readonly slack: SlackApp;
   readonly site: SlackActionSite;
 }) {
+  const { t } = useI18n();
+  const { recheck } = slack;
+  const asked = recheck.variables === site;
   return (
-    <SaveError
-      error={slack.recheck.variables === site ? slack.recheck.error : null}
+    <ResultLine
+      outcome={
+        asked && recheck.error
+          ? { kind: "error", text: slackFailure(recheck.error, t) }
+          : null
+      }
+      pending={asked && recheck.isPending && t("slack.eventsUrl.checking")}
     />
   );
 }
@@ -236,11 +242,10 @@ export function SlackAppSection({
               disabled={!active || busy || tokenBlock !== null}
               aria-describedby={tokenBlock ? tokenBlockId : undefined}
               once={true}
+              busy={connect.isPending && t("slack.working")}
               onClick={() => connect.mutate()}
             >
-              {connect.isPending
-                ? t("slack.working")
-                : t("slack.createInstall")}
+              {t("slack.createInstall")}
             </Button>
           ) : null}
           <Button
@@ -333,10 +338,9 @@ export function SlackAppSection({
                   ? slack.approve()
                   : connect.mutate()
               }
+              busy={connect.isPending && t("slack.working")}
             >
-              {connect.isPending
-                ? t("slack.working")
-                : t(identity ? "slack.reinstall" : "slack.install")}
+              {t(identity ? "slack.reinstall" : "slack.install")}
             </RowAction>
             <RowMenu label={t("slack.appMenu")}>
               {(close) => (
@@ -400,7 +404,7 @@ export function SlackAppSection({
             ) : null}
           </div>
         ) : null}
-        <RecheckError slack={slack} site="app" />
+        <RecheckResult slack={slack} site="app" />
         <Text id={`${SECTION.app}-install-hint`} variant="meta">
           {t(identity ? "slack.reinstallHint" : "slack.installHint")}
         </Text>

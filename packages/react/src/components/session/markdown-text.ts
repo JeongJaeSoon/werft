@@ -16,7 +16,8 @@ export const htmlText = (value: string): string =>
 export function parseMarkdown(source: string): Root {
   try {
     return fromMarkdown(source, {
-      extensions: [gfm()],
+      // One tilde stands between the ends of a range, as in 14:00~15:00.
+      extensions: [gfm({ singleTilde: false })],
       mdastExtensions: [gfmFromMarkdown()],
     });
   } catch {

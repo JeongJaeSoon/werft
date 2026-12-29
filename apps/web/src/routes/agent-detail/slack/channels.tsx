@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { unwrap } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
@@ -16,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
-  FieldError,
   FieldLabel,
   formatTableDateTime,
   Input,
@@ -26,6 +26,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  RefusalNote,
   RowAction,
   RowList,
   RowListItem,
@@ -62,7 +63,7 @@ import {
 } from "../../../i18n/i18n.tsx";
 import { reasonCodeOf } from "../../workspace-slack.tsx";
 import type { SlackApp } from "./actions.ts";
-import { Outcome, RecheckButton, RecheckError } from "./app.tsx";
+import { Outcome, RecheckButton, RecheckResult } from "./app.tsx";
 import {
   ChannelSettingsWindow,
   type SharedUse,
@@ -335,9 +336,6 @@ function ListenRow({
                 </NativeSelectOption>
               ) : null}
             </NativeSelect>
-            {refusalId ? (
-              <Badge variant="red">{t("slack.listenRefused")}</Badge>
-            ) : null}
           </span>
           {changed ? (
             <Text as="span" variant="sub">
@@ -410,9 +408,6 @@ function ReportRow({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {refusalId ? (
-              <Badge variant="red">{t("slack.listenRefused")}</Badge>
-            ) : null}
           </span>
           {now ? (
             <Text as="span" id={nowId} variant="sub">
@@ -529,9 +524,6 @@ function AgentAccountRow({
       title={t("slack.agentAccount.column")}
       actions={
         <>
-          {refusalId ? (
-            <Badge variant="red">{t("slack.listenRefused")}</Badge>
-          ) : null}
           {guestPausedAt(row) ? (
             <RowAction
               aria-label={t("slack.agentAccount.resumeOf", { channel: name })}
@@ -680,10 +672,7 @@ export function SlackChannels({
       setPicking(false);
       await cache.invalidateQueries({ queryKey: [...key, "bindings"] });
     },
-    onError: (failure, change) => {
-      // The picker's FieldError already announces it.
-      if (change.kind === "connect")
-        notify(slackFailure(failure, t), { silent: true });
+    onError: (_failure, change) => {
       // Slack may have shared the channel since it was read.
       if (change.kind === "listen")
         void cache.invalidateQueries({ queryKey: [...key, "bindings"] });
@@ -977,39 +966,34 @@ export function SlackChannels({
   const openName = openRow ? nameOf(openRow) : "";
   const messages = (
     <>
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {update.error ? (
-        <div>
-          <FieldError id={refusalId}>
-            {refusedRow === undefined || refusedUse
-              ? slackFailure(update.error, t)
-              : update.variables?.kind === "account"
-                ? t("slack.agentAccount.failed", {
+        <RefusalNote id={refusalId}>
+          {refusedRow === undefined || refusedUse
+            ? slackFailure(update.error, t)
+            : update.variables?.kind === "account"
+              ? t("slack.agentAccount.failed", {
+                  channel: refusedRow.name,
+                  reason: agentAccountRefusal(update.error, t),
+                })
+              : t(
+                  update.variables?.kind === "listen"
+                    ? "agentSlack.listen.failed"
+                    : "slack.reportFailed",
+                  {
                     channel: refusedRow.name,
-                    reason: agentAccountRefusal(update.error, t),
-                  })
-                : t(
-                    update.variables?.kind === "listen"
-                      ? "agentSlack.listen.failed"
-                      : "slack.reportFailed",
-                    {
-                      channel: refusedRow.name,
-                      reason: slackFailure(update.error, t),
-                    },
-                  )}
-          </FieldError>
-        </div>
+                    reason: slackFailure(update.error, t),
+                  },
+                )}
+        </RefusalNote>
       ) : null}
-      {/* FieldError is an alert, so a failed answer is announced too. */}
       {resolve.error ? (
-        <div>
-          <FieldError>{slackFailure(resolve.error, t)}</FieldError>
-        </div>
+        <RefusalNote>
+          {/* The one channel action a workspace owner may not do either. */}
+          {isApiError(resolve.error, "FORBIDDEN")
+            ? t("slack.approveManagersOnly")
+            : slackFailure(resolve.error, t)}
+        </RefusalNote>
       ) : null}
     </>
   );
@@ -1282,7 +1266,7 @@ export function SlackChannels({
             />
           ) : null}
           {update.error ? (
-            <FieldError>{slackFailure(update.error, t)}</FieldError>
+            <RefusalNote>{slackFailure(update.error, t)}</RefusalNote>
           ) : null}
           <Field>
             <FieldLabel>{t("slack.search")}</FieldLabel>
@@ -1474,7 +1458,6 @@ function ChannelsLock({
             : "slack.channelsLocked.body",
         )}
       </AlertDescription>
-      {slack ? <RecheckError slack={slack} site="channels" /> : null}
       <AlertActions>
         {slack ? <RecheckButton slack={slack} site="channels" /> : null}
         <Link
@@ -1486,6 +1469,7 @@ function ChannelsLock({
           {t("slack.channelsLocked.open")}
         </Link>
       </AlertActions>
+      {slack ? <RecheckResult slack={slack} site="channels" /> : null}
     </Alert>
   );
 }

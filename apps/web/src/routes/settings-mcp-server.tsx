@@ -229,14 +229,13 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                             : "workspaceMcp.connectFor",
                           { name },
                         )}
+                        busy={actions.leaving && t("workspaceMcp.connecting")}
                         onClick={signIn}
                       >
                         {t(
-                          actions.leaving
-                            ? "workspaceMcp.connecting"
-                            : connected
-                              ? "workspaceMcp.reconnect"
-                              : "workspaceMcp.connect",
+                          connected
+                            ? "workspaceMcp.reconnect"
+                            : "workspaceMcp.connect",
                         )}
                       </RowAction>
                     ) : (
@@ -261,13 +260,10 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                       <RowAction
                         disabled={busy || needsClient}
                         aria-label={t("workspaceMcp.useOauthFor", { name })}
+                        busy={actions.leaving && t("workspaceMcp.connecting")}
                         onClick={signIn}
                       >
-                        {t(
-                          actions.leaving
-                            ? "workspaceMcp.connecting"
-                            : "workspaceMcp.useOauth",
-                        )}
+                        {t("workspaceMcp.useOauth")}
                       </RowAction>
                     ) : null}
                   </>

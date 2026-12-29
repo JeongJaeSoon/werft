@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { RepositoryConfigStatus } from "@werft-ai/contracts";
 import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -148,11 +148,12 @@ test("a refused save keeps the old choice even when Docker is unavailable", asyn
       name: "막기",
     }),
   );
-  await within(section).findByRole("alert");
+  await refusalNote();
   expect(patches).toEqual([{ docker_policy: "blocked" }]);
+  // Behind the window, which stays up with the reason beside its button.
   expect(
     choices
-      .getByRole("button", { name: "저장소 설정을 따름" })
+      .getByRole("button", { name: "저장소 설정을 따름", hidden: true })
       .getAttribute("aria-pressed"),
   ).toBe("true");
 });

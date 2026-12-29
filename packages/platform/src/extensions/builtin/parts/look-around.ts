@@ -7,6 +7,7 @@ import {
   type LookAroundTargetState,
   type LookAroundWithdrawnReason,
   PROPOSAL_BODY_MAX,
+  PROPOSAL_TITLE_MAX,
   proposalSaysTooMuch,
   TASK_INTERPRETATION_TEXT_MAX,
   type TaskProposalId,
@@ -149,7 +150,7 @@ const input = z.strictObject({
       "Whether the task would change files, GitHub or another service; false when it only reads and answers. The card says which.",
     ),
   goal: text.describe(
-    "The task's instructions, which the card does not show. Its first line names the task in short, in the channel's language; the rest says what to do and what not to do.",
+    `The task's instructions, which the card does not show. Its first line names the task in at most ${PROPOSAL_TITLE_MAX} characters, in the channel's language, as the name of a piece of work and not a sentence: a list of proposals shows it alone. The rest says what to do and what not to do.`,
   ),
   done_when: text.describe(
     "How a person would know it is done. The task gets it; the card does not show it.",

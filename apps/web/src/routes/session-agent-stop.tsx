@@ -8,12 +8,12 @@ import {
   AlertDescription,
   Button,
   formatTableDateTime,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useScopeReason } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { errorKey, isolatedLine, useI18n } from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
 
@@ -110,7 +110,7 @@ function ResumeAction({ session }: { readonly session: SessionDetail }) {
         {t("session.control.resume")}
       </Button>
       {control.error ? (
-        <FormError>{t(errorKey(control.error.code))}</FormError>
+        <RefusalNote>{t(errorKey(control.error.code))}</RefusalNote>
       ) : null}
     </>
   );

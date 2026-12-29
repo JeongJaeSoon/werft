@@ -6,8 +6,8 @@ import {
   Button,
   ConfirmDialog,
   DangerZoneRow,
-  FieldError,
   Link,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { useHasPermission, useMe } from "../../../auth/guard.tsx";
 import { settingsLine } from "../../../components/settings-id.tsx";
@@ -91,9 +91,10 @@ export function SlackAppCutShort({
             type="button"
             disabled={busy}
             once={true}
+            busy={connect.isPending && t("slack.working")}
             onClick={() => connect.mutate()}
           >
-            {t(connect.isPending ? "slack.working" : "slack.appCheck.recreate")}
+            {t("slack.appCheck.recreate")}
           </Button>
         ) : null
       }
@@ -150,7 +151,7 @@ export function SlackRemovalDialog({
       }
     >
       {mutation.error ? (
-        <FieldError>{slackFailure(mutation.error, t)}</FieldError>
+        <RefusalNote>{slackFailure(mutation.error, t)}</RefusalNote>
       ) : null}
     </ConfirmDialog>
   );

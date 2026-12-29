@@ -32,6 +32,7 @@ import {
   LinkTabs,
   NativeSelect,
   Page,
+  RefusalNote,
   RowList,
   SearchInput,
   SettingRow,
@@ -523,7 +524,7 @@ function ReasonDialog({
       consequence={t("auditView.reason.lead")}
       confirmLabel={t("auditView.read")}
       cancelLabel={t("common.cancel")}
-      confirmDisabled={!complete}
+      confirmReason={complete ? undefined : t("common.fillFirst")}
       onConfirm={() => {
         if (!complete) return;
         onConfirm({
@@ -1081,7 +1082,7 @@ function SlackSetting() {
             }
           />
           {save.error ? (
-            <Text role="alert">{t(errorKey(save.error.code))}</Text>
+            <RefusalNote>{t(errorKey(save.error.code))}</RefusalNote>
           ) : null}
           <ConfirmDialog
             open={asking}
