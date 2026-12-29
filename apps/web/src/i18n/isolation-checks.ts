@@ -1,4 +1,4 @@
-import { DOCKER_NOT_YET } from "@werft-ai/core";
+import { DOCKER_NOT_YET } from "@werft-ai/react/components";
 
 /**
  * Settings > System > Session rules, the isolation checks: `state` names a

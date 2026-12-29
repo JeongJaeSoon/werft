@@ -84,6 +84,7 @@ export function createApiPool(
 ): Pool {
   const pool = createEnforcedPool(connectionString, logger, "api", timeouts, {
     max: DEFAULT_REQUEST_CONNECTIONS,
+    keepStatements: true,
     ...(onWait === undefined ? {} : { onWait }),
   });
   return tracer === undefined ? pool : traceQueries(pool, tracer);
