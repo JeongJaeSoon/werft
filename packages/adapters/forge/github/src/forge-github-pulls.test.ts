@@ -710,6 +710,30 @@ describe("GitHub pull requests", () => {
     }
   });
 
+  test("a repository lookup answers the size GitHub gives, in kilobytes", async () => {
+    const stub = Bun.serve({
+      port: 0,
+      fetch: () =>
+        Response.json({
+          id: 7,
+          default_branch: "main",
+          private: true,
+          size: 504_321,
+        }),
+    });
+    try {
+      const forge = await appForgeAt(stub.port);
+      expect(await forge.getRepository()).toEqual({
+        id: 7,
+        defaultBranch: "main",
+        private: true,
+        sizeKilobytes: 504_321,
+      });
+    } finally {
+      await stub.stop(true);
+    }
+  });
+
   test("a failed repository lookup logs its status, not what GitHub answered", async () => {
     const warnings: Array<Record<string, unknown>> = [];
     const stub = Bun.serve({

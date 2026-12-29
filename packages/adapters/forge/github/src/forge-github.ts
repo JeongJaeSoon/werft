@@ -49,7 +49,7 @@ import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { mergeReadsOf } from "./merge-reads.ts";
 import { failure, onceFailure, statusOf } from "./once-failure.ts";
-import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
+import { pullRequestOf, repositoryOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
@@ -363,12 +363,7 @@ export function createGitHubConnection(
         const { data } = await quiet("repository lookup", () =>
           client.request("GET /repos/{owner}/{repo}", { ...target, headers }),
         );
-        return {
-          id: Number(data.id),
-          defaultBranch: data.default_branch,
-          private: data.private,
-          ...mergeMethodsOf(data),
-        };
+        return repositoryOf(data);
       },
       ...branchReadsOf(client, target, headers, quiet),
       async readTree(treeSha) {
