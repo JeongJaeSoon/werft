@@ -159,3 +159,46 @@ body {
     place-items: center;
   }
 }
+
+/* The tables of the page about access by place: on a phone each row is a block
+   of its own, titled by its first cell. The names of the columns are in the
+   header, so a screen reader does not hear them twice. */
+@media (width < 48rem) {
+  table.stacked,
+  .stacked :is(tbody, tr, td) {
+    display: block;
+  }
+  table.stacked {
+    border: 0;
+    background: none;
+  }
+  .stacked thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .stacked tbody tr {
+    border: 1px solid var(--werft-color-border);
+    border-radius: var(--werft-radius-control);
+    background: var(--werft-color-surface);
+    padding: 0.75rem 1rem;
+  }
+  .stacked tbody tr + tr {
+    margin-top: 0.75rem;
+  }
+  .stacked tbody td {
+    border: 0;
+    padding: 0.25rem 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .stacked td:first-child {
+    font-weight: var(--werft-weight-medium);
+  }
+  .stacked td:not(:first-child)::before {
+    content: attr(data-column) ": " / "";
+    color: var(--werft-color-muted-foreground);
+  }
+}

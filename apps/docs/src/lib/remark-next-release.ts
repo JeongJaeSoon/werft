@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { withAccessTables } from "./access-tables";
+import { type Node, stackTables, withAccessTables } from "./access-tables";
 import { withNextRelease } from "./upgrade-notes";
 
 /** The part of remark's processor this plugin wraps. */
@@ -15,13 +15,13 @@ export function remarkNextRelease(this: Remark) {
   const { parser } = this;
   this.parser = (text, file) => {
     // The build runs in apps/docs.
-    const page = withAccessTables(
-      file.path,
-      withNextRelease(resolve("..", ".."), file.path, text),
-    );
+    const source = withNextRelease(resolve("..", ".."), file.path, text);
+    const page = withAccessTables(file.path, source);
     // The search index and llms-full.txt cut their text out of the source by
     // the tree's positions, so both change together.
     file.value = page;
-    return parser?.(page, file);
+    const tree = parser?.(page, file);
+    if (page !== source) stackTables(tree as Node);
+    return tree;
   };
 }

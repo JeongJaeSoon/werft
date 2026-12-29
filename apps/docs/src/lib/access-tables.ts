@@ -80,3 +80,37 @@ export function withAccessTables(path: string, page: string): string {
     (_, name: keyof typeof TABLES) => TABLES[name](lang),
   );
 }
+
+/** What `stackTables` reads and sets of a markdown tree. */
+export type Node = {
+  type: string;
+  value?: string;
+  children?: Node[];
+  data?: { hProperties: Record<string, string> };
+};
+
+/**
+ * Names each cell's column on the cell, for global.css to stack the rows on a
+ * phone. Browsers may stop reading a restyled table as one, so its roles are
+ * written out.
+ */
+export function stackTables(page: Node) {
+  for (const table of page.children ?? []) {
+    if (table.type !== "table") continue;
+    table.data = { hProperties: { role: "table", className: "stacked" } };
+    const [head, ...rows] = table.children ?? [];
+    const names = head?.children?.map((cell) => cell.children?.[0]?.value);
+    for (const row of [head, ...rows]) {
+      if (row === undefined) continue;
+      row.data = { hProperties: { role: "row" } };
+      row.children?.forEach((cell, column) => {
+        cell.data = {
+          hProperties:
+            row === head
+              ? { role: "columnheader" }
+              : { role: "cell", "data-column": names?.[column] ?? "" },
+        };
+      });
+    }
+  }
+}
