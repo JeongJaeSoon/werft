@@ -1,9 +1,22 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { Caller, WorkerGateway } from "@werft-ai/platform";
+import { webSessionIdSchema } from "@werft-ai/contracts";
+import { type Caller, guestUse, type WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import {
+  createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   deletedSources,
@@ -15,6 +28,7 @@ import {
 import { turnRequestersOf } from "./sessions/attempt-requesters.ts";
 import {
   CUT_OFF_INPUT_LINE,
+  CUT_OFF_INPUTS_LINE,
   EDITED_INPUT_LINE,
 } from "./sessions/cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
@@ -51,12 +65,13 @@ afterAll(() => client.close());
 beforeEach(async () => {
   owner = await newWorkspaceAdmin(db);
   other = await person(db, owner.ownerId, "owner");
-  gateway = testWorkerGateway(db, sampleAppSessionCatalog());
+  gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
+    pending: createPostgresWorkerPendingStore(db),
+  });
 });
 
-const { goes, takesTurn, running, nextWorker, ends, handed } = sessionAtWork(
-  () => ({ db, gateway, owner }),
-);
+const { goes, takesTurn, running, nextWorker, ends, handed, asks, denies } =
+  sessionAtWork(() => ({ db, gateway, owner }));
 
 const POST = { team_id: "T1", channel_id: "C1", ts: "1.000100" };
 const FIRST = "the first message";
@@ -172,4 +187,112 @@ test("whoever wrote either message is counted in every run", async () => {
   expect([...new Set(await writersOf(twice))].sort()).toEqual(both);
   const thrice = await cutOff(twice);
   expect([...new Set(await writersOf(thrice))].sort()).toEqual(both);
+});
+
+const POST_2 = { ...POST, ts: "2.000100" };
+/** What is stored of a post after it was handed out. */
+const postIs = async (how: "deleted" | "edited", post = POST_2) => {
+  const at = {
+    workspaceId: owner.ownerId,
+    teamId: post.team_id,
+    channelId: post.channel_id,
+    ts: post.ts,
+  };
+  const now = new Date();
+  if (how === "deleted") {
+    await db.insert(deletedSources).values({ ...at, deletedAt: now });
+  } else {
+    await db.insert(editedSources).values({ ...at, editedAt: now });
+  }
+};
+const marks = (
+  { sessionId, turnId }: Running,
+  values: Partial<typeof turns.$inferInsert>,
+) =>
+  db
+    .update(turns)
+    .set(values)
+    .where(
+      and(eq(turns.sessionId, sessionId), eq(turns.sequence, Number(turnId))),
+    );
+const stops = async ({ sessionId, turnId }: Running) => {
+  const { outcome } = await createPostgresTurnInterrupts(db).interruptAtomic({
+    principal: owner,
+    sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    targetTurnId: turnId,
+  });
+  expect(outcome).toBe("accepted");
+};
+const refuses = async (worker: Running) => {
+  await denies(worker, await asks(worker));
+};
+
+describe("the words after a turn that was stopped or refused", () => {
+  // Signed in on the web: their words are a person's.
+  beforeEach(() => {
+    const webSessionId = webSessionIdSchema.parse(randomUUID());
+    if (!owner.actor) throw new Error("no owner");
+    owner = { ...owner, actor: { ...owner.actor, webSessionId } };
+  });
+
+  const LEFT_OUT = {
+    kept: async () => {},
+    deleted: () => postIs("deleted"),
+    edited: () => postIs("edited"),
+    "with a trace": (second: Running) =>
+      marks(second, { forwardAllowedAt: new Date() }),
+  };
+
+  for (const [ended, how, line] of [
+    ["stopped", stops, "stopped"],
+    ["refused", refuses, "refused"],
+  ] as const) {
+    test.each(Object.keys(LEFT_OUT) as (keyof typeof LEFT_OUT)[])(
+      `say of all a ${ended} turn was handed that it was ${line}, its own message %s`,
+      async (own) => {
+        const second = await secondWithFirst();
+        await marks(second, { sources: { direct: [POST_2], inherited: [] } });
+        await how(second);
+        await LEFT_OUT[own](second);
+        await goes["having lost its lease"](second);
+        await db
+          .update(sessions)
+          .set({ restoreRetryAt: null })
+          .where(eq(sessions.id, second.sessionId));
+        await sendInput(db, owner, second.sessionId, THIRD);
+        const { message } = await takesTurn(await nextWorker(second.sessionId));
+        const kept = own === "kept" || own === "with a trace";
+        expect(given(message)).toEqual(
+          kept ? [FIRST, SECOND, THIRD] : [FIRST, THIRD],
+        );
+        const before = message.slice(0, message.indexOf(FIRST));
+        expect(before).toContain("Do not take");
+        expect(before).toContain(line);
+        expect(message).not.toContain(CUT_OFF_INPUT_LINE);
+        expect(message).not.toContain(CUT_OFF_INPUTS_LINE);
+      },
+    );
+  }
+});
+
+test("a routine's run that may not run any more is not handed on with the next message", async () => {
+  // So the stored setting is what is read.
+  const { open } = guestUse;
+  guestUse.open = true;
+  try {
+    const second = await secondWithFirst();
+    await db
+      .update(turns)
+      .set({
+        requesterKind: "routine",
+        requesterId: randomUUID(),
+        requesterAuth: { method: "routine", slack_user_kind: "guest" },
+      })
+      .where(and(eq(turns.sessionId, second.sessionId), eq(turns.sequence, 2)));
+    expect(given((await cutOff(second)).message)).toEqual([SECOND]);
+  } finally {
+    guestUse.open = open;
+  }
 });

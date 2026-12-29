@@ -2,6 +2,7 @@ import {
   BEFORE_INPUT_TURN_REASONS,
   CUT_OFF_TURN_REASONS,
   LOST_WORKER_TURN_REASONS,
+  type ReceiptActor,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
 import { REQUEST_DENIED } from "@werft-ai/platform";
@@ -44,9 +45,14 @@ const wordFor = (t: SQL, d: SQL) => sql`(
   AND (${t}.sent_by_person OR ${t}.from_person_message
     OR (${t}.requester_kind = 'api_key' AND ${d}.held_by #>> '{principal,id}' = ${t}.requester_id)))`;
 
-/** Whether turn `t` goes on from a call that was allowed or a question answered. */
-const allowed = (t: SQL) => sql`(
+/**
+ * Whether turn `t` goes on from a call that was allowed or a question answered,
+ * and not from the turn the stop `d` ended.
+ */
+const allowed = (t: SQL, d: SQL) => sql`(
   ${t}.requester_auth #>> '{carried_from,reason}' = 'continuation'
+  AND ${t}.requester_auth #>> '{carried_from,turn}'
+    IS DISTINCT FROM ${d}.running_turn_id
   AND EXISTS (
     SELECT 1 FROM turns pt JOIN pending_requests ar ON ar.turn_id = pt.id
     WHERE pt.session_id = ${t}.session_id
@@ -114,12 +120,12 @@ const saidSince = (t: SQL, d: SQL) => sql`(${wordFor(t, d)}
  */
 const holdsOf = (session: SQL) => sql`(
   SELECT dr.request_id, dr.session_id, dr.answered_at AS held_at,
-    dr.answered_by AS held_by
+    dr.answered_by AS held_by, NULL AS running_turn_id
   FROM pending_requests dr JOIN turns dt ON dt.id = dr.turn_id
   WHERE dr.session_id = ${session} AND dr.settled_reason = ${REQUEST_DENIED}
     AND NOT ${ofRoutine(sql.raw("dt"))}
   UNION ALL
-  SELECT NULL, st.session_id, st.created_at, st.held_by
+  SELECT NULL, st.session_id, st.created_at, st.held_by, st.running_turn_id
   FROM session_stops st
   WHERE st.session_id = ${session} AND st.held_by IS NOT NULL)`;
 
@@ -144,6 +150,32 @@ export const sessionRests = (session: SQL) =>
   sql<boolean>`EXISTS (SELECT 1 ${standingHolds(session)})`;
 
 /**
+ * Whether session `s` rests where input is taken: what comes for it without a
+ * person is set aside at once, whatever still runs there, and goes with the
+ * word that ends the rest.
+ */
+export const takesSetAside = (s: "s") => sql<boolean>`(
+  (${sql.raw(s)}.admission_state = 'active'
+    OR (${sql.raw(s)}.admission_state = 'paused'
+      AND ${sql.raw(s)}.pause_reason = 'awaiting_input'))
+  AND ${sessionRests(sql`${sql.raw(s)}.id`)})`;
+
+/** Whether a hold stands that a stop by `by` would add nothing to. */
+export async function heldFor(
+  tx: Database,
+  sessionId: string,
+  by: ReceiptActor,
+): Promise<boolean> {
+  const [row] = rowsOf<{ held: boolean }>(
+    await tx.execute(sql`
+      SELECT EXISTS (SELECT 1 ${standingHolds(sql`${sessionId}::uuid`)}
+        AND (d.held_by #>> '{principal,kind}' IS DISTINCT FROM 'api_key'
+          OR d.held_by #>> '{principal,id}' = ${by.principal.id})) AS held`),
+  );
+  return row?.held === true;
+}
+
+/**
  * Whether the queued turn `t` waits out a rest: a hold stands, and `t` is
  * neither the word it waits for, nor a routine's, nor goes on with what was
  * allowed or with a person's work the platform cut off. A stop ends that work
@@ -154,11 +186,11 @@ export const waitsOut = (t: SQL) => sql`EXISTS (
     AND NOT EXISTS (SELECT 1 FROM turns c
       WHERE c.session_id = ${t}.session_id AND c.sequence IN ${runsOf(t)}
         AND CASE WHEN d.request_id IS NULL
-          THEN ((${wordFor(sql.raw("c"), sql.raw("d"))} OR ${newRun(sql.raw("c"))})
-              AND NOT ${handedBefore(t, sql.raw("d"))})
-            OR ${allowed(sql.raw("c"))}
+          THEN (${wordFor(sql.raw("c"), sql.raw("d"))} OR ${newRun(sql.raw("c"))}
+              OR ${allowed(sql.raw("c"), sql.raw("d"))})
+            AND NOT ${handedBefore(t, sql.raw("d"))}
           ELSE ${wordFor(sql.raw("c"), sql.raw("d"))}
-            OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"))} END))`;
+            OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"), sql.raw("d"))} END))`;
 
 /** Whether no hold stands once the queued turn `t` is handed out. */
 export const leavesNoRest = (t: SQL) => sql`
@@ -214,6 +246,27 @@ export async function everHeld(
   return row?.held === true;
 }
 
+/**
+ * Whether a stop names turn `sequence` of `session` as the one it ended: from
+ * when the stop is written, which may be before the interrupt is.
+ */
+export const stopNames = (session: SQL, sequence: SQL) => sql<boolean>`EXISTS (
+  SELECT 1 FROM session_stops st WHERE st.session_id = ${session}
+    AND st.kind <> 'restart' AND st.running_turn_id = ${sequence}::text)`;
+
+/** The same of one turn. */
+export async function namedByStop(
+  tx: Database,
+  turnRowId: number,
+): Promise<boolean> {
+  const [row] = rowsOf<{ named: boolean }>(
+    await tx.execute(sql`
+      SELECT ${stopNames(sql`t.session_id`, sql`t.sequence`)} AS named
+      FROM turns t WHERE t.id = ${turnRowId}`),
+  );
+  return row?.named === true;
+}
+
 /** Whether a person or a key denied a call of the turn. */
 export async function callDenied(
   tx: Database,
@@ -250,6 +303,7 @@ export async function turnStoppedBy(
         WHERE ct.session_id = ${turn.sessionId}::uuid
           AND ct.sequence = ${turn.sequence}
           AND ci.kind = 'interrupt')
+        OR ${stopNames(sql`${turn.sessionId}::uuid`, sql`${turn.sequence}`)}
         OR EXISTS (
           SELECT 1 FROM turns again
           WHERE again.session_id = ${turn.sessionId}::uuid
@@ -261,8 +315,8 @@ export async function turnStoppedBy(
 }
 
 /**
- * Whether a session paused on a call that was then denied, or whose wait was
- * stopped, has input to go on with: its last turn ended on that, and nothing
+ * Whether a session paused on a call that was then denied, or stopped while
+ * it was, has input to go on with: its last turn ended on that, and nothing
  * else wakes it.
  */
 export async function goesOnFromHold(
@@ -279,7 +333,7 @@ export async function goesOnFromHold(
                   AND dr.settled_reason = ${REQUEST_DENIED})
               OR EXISTS (SELECT 1 FROM session_stops st
                 WHERE st.session_id = dt.session_id AND st.held_by IS NOT NULL
-                  AND st.running_turn_id = dt.sequence::text))
+                  AND st.created_at > dt.delivery_started_at))
             AND NOT EXISTS (
               SELECT 1 FROM turns lt WHERE lt.session_id = dt.session_id
                 AND lt.delivery_started_at > dt.delivery_started_at))

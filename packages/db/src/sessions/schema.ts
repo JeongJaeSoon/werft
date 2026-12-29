@@ -647,6 +647,12 @@ export const turns = pgTable(
     // and decides the same. Null when no cut-off turn came right before.
     prependedTurn: integer("prepended_turn"),
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    // The work that was not saved and whose requests this turn was told with
+    // its first delivery: the turns after one, through another, by sequence.
+    // Null for a turn that was told of none, and on turns from before the
+    // columns.
+    quotedAfter: integer("quoted_after"),
+    quotedThrough: integer("quoted_through"),
     // The turn whose work this one goes on with, by its sequence, at the first
     // of them: what is said now goes where that one was asked. Null for a
     // turn that began work of its own, and on turns from before the column.

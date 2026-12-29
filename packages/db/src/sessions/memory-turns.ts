@@ -33,7 +33,7 @@ import {
 } from "./attempt-requesters.ts";
 import { sessionCleanupHid } from "./cleanup-hidden.ts";
 import { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
-import { nextTurnOf } from "./next-turn.ts";
+import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 
 /** The folders of the agent's memory a turn is handed. */
 export type TurnMemory = {
@@ -418,7 +418,7 @@ export async function memorySince(
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
   return handed === undefined
     ? NO_MEMORY
-    : memoryNow(db, { ...handed, prepended: null }, readers);
+    : memoryNow(db, { ...handed, prepended: null, quoted: null }, readers);
 }
 
 /**
@@ -433,6 +433,8 @@ export async function memoryNow(
     turn: typeof turns.$inferSelect;
     /** The cut-off turn whose input it is about to be delivered with. */
     prepended: number | null;
+    /** The work whose requests it is about to be told of. */
+    quoted: QuotedWork | null;
   },
   readers: MemoryReaders,
 ): Promise<SessionTurnMemory> {
@@ -476,6 +478,7 @@ export async function memoryNow(
       sessionId: session.id,
       sequence: turn.sequence,
       prepended: input.prepended,
+      quoted: input.quoted,
     }),
     preview: session.preview,
     conversation: false,

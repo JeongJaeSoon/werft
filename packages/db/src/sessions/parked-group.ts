@@ -46,7 +46,7 @@ import { cancelParkedRequests } from "./pending-requests.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
-import { goesOnFromHold } from "./session-rest.ts";
+import { goesOnFromHold, namedByStop } from "./session-rest.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
@@ -596,7 +596,16 @@ async function continueParkedTurn(
   group: { turnRowId: number; rows: GroupRow[] },
   at: Date,
   sources: ContinuationSources,
-): Promise<"continued" | { refused: CallerLimitDimension }> {
+): Promise<"continued" | { refused?: CallerLimitDimension }> {
+  // Stopped before it was parked: no answer takes it on.
+  if (await namedByStop(tx, group.turnRowId)) {
+    await cancelParkedRequests(
+      tx,
+      { sessionId: session.id, turnRowId: group.turnRowId },
+      at,
+    );
+    return {};
+  }
   await expireLapsedParked(tx, {
     sessionId: session.id,
     turnRowId: group.turnRowId,

@@ -20,7 +20,8 @@ export const sessionStops = pgTable(
       .references(() => sessions.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key").notNull(),
     // What the row replays: a key of one is a conflict for the others. An
-    // `interrupt` is a stop of one turn, whose replay its receipt is.
+    // `interrupt` is a stop of one turn, whose replay its receipt is: its key
+    // here is its own, so no other's is taken.
     kind: text({ enum: ["stop", "restart", "interrupt"] })
       .notNull()
       .default("stop"),
@@ -37,7 +38,7 @@ export const sessionStops = pgTable(
     ownInputOf: uuid("own_input_of"),
     // Whether that stop left turns queued that they did not ask for.
     othersWait: boolean("others_wait").notNull().default(false),
-    // How many of the session's open waits it took back, what the session had
+    // How many of the session's open waits it stopped, what the session had
     // handed to other agents counted as one.
     waits: integer().notNull().default(0),
     // The person who asked; null for a key's stop, and in rows from before.

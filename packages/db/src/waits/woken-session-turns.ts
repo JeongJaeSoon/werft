@@ -10,7 +10,8 @@ import { notTakenYet } from "../sessions/index.ts";
 export const wokenSessionTurns = () => sql`(
   SELECT woken.session_id, woken.sequence, woken.created_at,
     woken.requester_auth, ran.id, ran.terminal_reason,
-    coalesce(ran.status, 'queued') AS status
+    coalesce(ran.status, 'queued') AS status,
+    ran.sequence IS DISTINCT FROM woken.sequence AS taken_along
   FROM turns woken LEFT JOIN turns ran ON ran.session_id = woken.session_id
     AND ran.sequence = CASE
       WHEN woken.terminal_reason IS DISTINCT FROM ${TURN_TAKEN_ALONG_REASON}

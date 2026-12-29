@@ -671,7 +671,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await rests()).toBe(true);
   });
 
-  test("leaves what the work waits on: another's question, another's approval and the agent's own wait, which who controls the session takes back", async () => {
+  test("leaves what the work waits on: another's question, another's approval and the agent's own wait, of which who controls the session takes back all but the wait", async () => {
     const [turn] = await db
       .select({ id: schema.turns.id })
       .from(schema.turns)
@@ -738,7 +738,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       wait: "waiting",
     });
     expect(await stopBy(admin)).toMatchObject({ waits: 3 });
-    expect(await stands()).toEqual({ requests: [], wait: "ended" });
+    expect(await stands()).toEqual({ requests: [], wait: "waiting" });
   });
 
   describe("in a session that failed for want of its model", () => {

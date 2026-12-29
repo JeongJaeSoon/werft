@@ -902,11 +902,15 @@ export async function drainSlackOutbox(
     const cards = deps.outbox.cards;
     const { updateMessage, removeMessage, channelPlace, openDirectMessage } =
       deps.slack;
-    if (deps.removals !== undefined && removeMessage !== undefined) {
+    if (
+      deps.removals !== undefined &&
+      removeMessage !== undefined &&
+      updateMessage !== undefined
+    ) {
       try {
         await takeDownSlackPosts({
           store: deps.removals,
-          slack: { removeMessage, openDirectMessage },
+          slack: { removeMessage, updateMessage, openDirectMessage },
           botToken: botTokenOf,
           logger: deps.logger,
           deadline: statusesUntil,

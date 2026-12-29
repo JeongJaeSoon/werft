@@ -36,6 +36,7 @@ import {
   outsiderBefore,
   routineTurnClosed,
   turnAskedFromOutside,
+  turnRequestersOf,
 } from "./attempt-requesters.ts";
 
 // Who asked for the turns an attempt has run: every turn of it, not the
@@ -824,7 +825,6 @@ describe("a turn given an earlier turn's input before its own", () => {
   test("counts its own requester alone when that input was left out", async () => {
     await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
     for (const prependSkipReason of [
-      "left_trace",
       "deleted_source",
       "edited_source",
       "unreadable_web_input",
@@ -837,6 +837,33 @@ describe("a turn given an earlier turn's input before its own", () => {
         prependSkipReason,
       });
       expect((await read()).attemptRequesters).toBe("inside");
+    }
+  });
+
+  test("counts whoever asked for what it is only told of, however far back", async () => {
+    const told = { prependSkipReason: "left_trace" as const };
+    for (const [first, second, expected] of [
+      ["guest", "member", "outside"],
+      ["member", "guest", "outside"],
+      ["member", "member", "inside"],
+    ] as const) {
+      const cut = { attemptId: earlier, status: "failed" };
+      await turn(1, { ...cut, ...person(first) });
+      for (const given of [{ prependSkipReason: null }, told]) {
+        await turn(2, {
+          ...cut,
+          ...person(second),
+          ...given,
+          prependedTurn: 1,
+        });
+        await turn(3, {
+          status: "running",
+          ...person("member"),
+          prependedTurn: 2,
+          ...told,
+        });
+        expect((await read()).attemptRequesters).toBe(expected);
+      }
     }
   });
 
@@ -886,6 +913,68 @@ describe("a turn given an earlier turn's input before its own", () => {
     await turn(2, { attemptId: earlier, ...person("member"), ...given(1) });
     await turn(3, { status: "running", ...agentsOwn() });
     expect((await read()).attemptRequesters).toBe("outside");
+  });
+});
+
+describe("a turn told what was asked for in work that was not saved", () => {
+  const past = { attemptId: randomUUID(), deliveryStartedAt: new Date() };
+  const told = { quotedAfter: 1, quotedThrough: 3 };
+
+  test.each([
+    ["one of those requests", 2, { sentByPerson: true }, "outside"],
+    ["the last of them, whoever sent it", 3, {}, "outside"],
+    ["one handed on from a thread", 2, { fromPersonMessage: true }, "outside"],
+    ["one before them", 1, { sentByPerson: true }, "inside"],
+    ["one after them", 4, { sentByPerson: true }, "inside"],
+    ["one of them no person sent", 2, {}, "inside"],
+    [
+      "one that was taken back",
+      2,
+      { sentByPerson: true, status: "cancelled" },
+      "inside",
+    ],
+    [
+      "one never handed out",
+      2,
+      { sentByPerson: true, deliveryStartedAt: null },
+      "inside",
+    ],
+  ] as const)(
+    "counts who asked for %s, or not",
+    async (_, at, how, expected) => {
+      for (const sequence of [1, 2, 3, 4]) {
+        await turn(sequence, {
+          ...past,
+          ...person("member"),
+          sentByPerson: true,
+        });
+      }
+      await turn(at, {
+        ...past,
+        ...person("guest"),
+        sentByPerson: false,
+        ...how,
+      });
+      await turn(5, { status: "running", ...person("member"), ...told });
+      expect((await read()).attemptRequesters).toBe(expected);
+      // Told nothing, it is judged on itself alone.
+      await turn(5, { quotedAfter: null, quotedThrough: null });
+      expect((await read()).attemptRequesters).toBe("inside");
+    },
+  );
+
+  test("counts them before that is written on it too", async () => {
+    await turn(2, { ...past, ...person("guest"), sentByPerson: true });
+    await turn(3, { ...past, ...person("member"), sentByPerson: true });
+    await turn(4, { ...queued, ...person("member") });
+    const next = { sessionId: world.sessionId, sequence: 4, prepended: null };
+    const asked = async (quoted: { after: number; through: number } | null) =>
+      (await turnRequestersOf(db, { ...next, quoted })).map(
+        ({ sequence }) => sequence,
+      );
+    expect(await asked({ after: 1, through: 3 })).toEqual([2, 3, 4]);
+    expect(await asked({ after: 2, through: 3 })).toEqual([3, 4]);
+    expect(await asked(null)).toEqual([4]);
   });
 });
 

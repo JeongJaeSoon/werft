@@ -48,6 +48,7 @@ import {
   recordStatus,
   settleStatus,
 } from "./session-events.ts";
+import { heldFor } from "./session-rest.ts";
 import { settleRest } from "./taken-along.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
@@ -146,13 +147,16 @@ export function createPostgresSessionStops(
         sessionId: string,
         now: Date,
       ): Promise<number>;
+      /** What the session waits for, and what came of that it was not told. */
+      waitsOpen(tx: Database, sessionId: string): Promise<number>;
     },
 ): SessionStops {
   if (
     typeof participation?.queuedInputCancelled !== "function" ||
     typeof participation.contextRestarted !== "function" ||
     typeof participation.handingSessionStopped !== "function" ||
-    typeof participation.waitsTakenBack !== "function"
+    typeof participation.waitsTakenBack !== "function" ||
+    typeof participation.waitsOpen !== "function"
   ) {
     throw new Error("a stop of a session needs its surface's part");
   }
@@ -279,6 +283,8 @@ export function createPostgresSessionStops(
         } as const;
         const heldBy = holds ? receiptActorOf(input.principal) : null;
         const waitingBefore = await inputWaitBefore(tx, session, now);
+        const restedBefore =
+          heldBy !== null && (await heldFor(tx, sessionId, heldBy));
         // First what no person sent, which is kept for that word to take along.
         let cancelled = 0;
         if (heldBy !== null) {
@@ -339,6 +345,7 @@ export function createPostgresSessionStops(
         const handedOnStopped = await participation.handingSessionStopped(tx, {
           sessionId,
           askedBy: ownInputOf,
+          ...(input.restart ? { forgets: true as const } : {}),
         });
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
         let unsaved: "kept" | "lost" | null = null;
@@ -383,7 +390,8 @@ export function createPostgresSessionStops(
           await participation.contextRestarted(tx, { sessionId, now });
         }
         // What it only waited for is work too: a question, answered later,
-        // or a pull request's checks would start it again.
+        // would start it again. What it waits for outside goes on, and is kept
+        // for the word the stop waits for.
         const given =
           ownInputOf === null && !closed
             ? await cancelParkedRequests(tx, { sessionId }, now)
@@ -395,11 +403,13 @@ export function createPostgresSessionStops(
           turnRowId: null,
           at: now,
         });
-        const waits =
-          Number(handedOnStopped) +
-          (ownInputOf === null
-            ? given + (await participation.waitsTakenBack(tx, sessionId, now))
-            : 0);
+        const outside =
+          input.archived !== undefined
+            ? await participation.waitsTakenBack(tx, sessionId, now)
+            : heldBy !== null && !restedBefore
+              ? await participation.waitsOpen(tx, sessionId)
+              : 0;
+        const waits = Number(handedOnStopped) + given + outside;
         const result = {
           cancelled,
           waits,

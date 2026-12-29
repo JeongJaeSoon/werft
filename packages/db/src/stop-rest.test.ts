@@ -15,10 +15,11 @@ import {
 } from "@werft-ai/contracts";
 import { type Caller, callerFor, type WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSessionStops,
+  createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerPendingStore,
 } from "./index.ts";
@@ -86,6 +87,7 @@ const {
   handed,
   takesTurn,
   running,
+  answers,
   asks,
   nextWorker,
   ends,
@@ -103,6 +105,7 @@ async function interrupts(
   worker: Running,
   idempotencyKey: string,
   expected: "accepted" | "replayed" = "accepted",
+  half: { ofRestart?: true } = {},
 ) {
   const { outcome } = await createPostgresTurnInterrupts(db).interruptAtomic({
     principal: owner,
@@ -110,20 +113,25 @@ async function interrupts(
     idempotencyKey,
     payloadHash: idempotencyKey,
     targetTurnId: worker.turnId,
+    ...half,
   });
   expect(outcome).toBe(expected);
 }
+
+const cancels = (worker: Running, idempotencyKey: string, restart = false) =>
+  createPostgresSessionStops(db).cancelQueued({
+    principal: owner,
+    sessionId: worker.sessionId,
+    idempotencyKey,
+    ...(restart ? { restart: true as const } : {}),
+  });
 
 /** The two places a person stops the work in, as each asks the store. */
 const stops = {
   "the web": (worker: Running) => interrupts(worker, randomUUID()),
   Slack: async (worker: Running) => {
     const idempotencyKey = randomUUID();
-    const { outcome } = await createPostgresSessionStops(db).cancelQueued({
-      principal: owner,
-      sessionId: worker.sessionId,
-      idempotencyKey,
-    });
+    const { outcome } = await cancels(worker, idempotencyKey);
     expect(outcome).toBe("cancelled");
     await interrupts(worker, idempotencyKey);
   },
@@ -270,11 +278,7 @@ describe("stopped while it waits for an answer", () => {
       const worker = await waits();
       if (place === "the web") await stops[place](worker);
       else {
-        const { outcome } = await createPostgresSessionStops(db).cancelQueued({
-          principal: owner,
-          sessionId: worker.sessionId,
-          idempotencyKey: randomUUID(),
-        });
+        const { outcome } = await cancels(worker, randomUUID());
         expect(outcome).toBe("cancelled");
       }
       await noOneSends(worker.sessionId, "checks finished");
@@ -295,6 +299,214 @@ test("a stop in Slack takes back what a person had waiting", async () => {
   expect(await handed(worker)).toBeNull();
   expect(await setAside(worker.sessionId)).toEqual([]);
 });
+
+describe("a stop in Slack, written before the turn it names is interrupted", () => {
+  /** A turn that goes on with a call that was allowed. */
+  async function allowed() {
+    const worker = await running();
+    const requestId = await asks(worker);
+    await parks(worker, requestId);
+    await answers(worker, requestId, "allow");
+    const input = await handed(worker);
+    if (input) return { ...worker, turnId: input.turn_id };
+    await goes["with no word"](worker);
+    await noWait(worker.sessionId);
+    return takesTurn(await nextWorker(worker.sessionId));
+  }
+  const writes = {
+    "by one who may stop the session": async (worker: Running) => {
+      const idempotencyKey = randomUUID();
+      const { outcome } = await cancels(worker, idempotencyKey);
+      expect(outcome).toBe("cancelled");
+      return () => interrupts(worker, idempotencyKey);
+    },
+    "by one who may stop that turn alone": async (worker: Running) => {
+      await db.insert(sessionStops).values({
+        sessionId: worker.sessionId,
+        idempotencyKey: randomUUID(),
+        kind: "stop",
+        cancelled: 0,
+        runningTurnId: worker.turnId,
+        ownInputOf: randomUUID(),
+      });
+      return async () => {};
+    },
+  };
+
+  test.each(
+    (Object.keys(writes) as (keyof typeof writes)[]).flatMap((by) =>
+      (["its message", "a call that was allowed"] as const).flatMap((on) =>
+        (["is drained", "goes with no word"] as const).map(
+          (how) => [by, on, how] as const,
+        ),
+      ),
+    ),
+  )(
+    "%s: a turn on %s is not run again when its worker %s",
+    async (by, on, how) => {
+      const worker = await (on === "its message" ? running() : allowed());
+      const interrupt = await writes[by](worker);
+      if (how === "is drained") await ends(worker, TURN_WORKER_DRAINED_REASON);
+      else await goes["with no word"](worker);
+      expect(await queued(worker.sessionId)).toEqual([]);
+      await interrupt();
+      expect(await queued(worker.sessionId)).toEqual([]);
+    },
+  );
+
+  test("a call allowed after it takes the turn it was asked in no further", async () => {
+    const worker = await running();
+    const requestId = await asks(worker);
+    await writes["by one who may stop that turn alone"](worker);
+    await parks(worker, requestId);
+    await answers(worker, requestId, "allow");
+    expect(await queued(worker.sessionId)).toEqual([]);
+  });
+});
+
+describe("one Idempotency-Key for two calls", () => {
+  const calls = {
+    restart: async (worker: Running, key: string) =>
+      expect((await cancels(worker, key, true)).outcome).toBe("cancelled"),
+    interrupt: (worker: Running, key: string) => interrupts(worker, key),
+    stop: async (worker: Running, key: string) =>
+      expect((await cancels(worker, key)).outcome).toBe("cancelled"),
+  };
+
+  test.each([
+    ["restart", "interrupt"],
+    ["interrupt", "restart"],
+    ["interrupt", "stop"],
+    ["stop", "interrupt"],
+  ] as const)(
+    "%s, then %s: each is done, and what no person sent starts no turn",
+    async (first, second) => {
+      const worker = await running();
+      const key = randomUUID();
+      await calls[first](worker, key);
+      await calls[second](worker, key);
+      if (first === "restart" || second === "restart") {
+        const restarts = await db.$count(
+          sessionStops,
+          and(
+            eq(sessionStops.sessionId, worker.sessionId),
+            eq(sessionStops.kind, "restart"),
+          ),
+        );
+        expect(restarts).toBe(1);
+      }
+      await noOneSends(worker.sessionId, "checks finished");
+      expect(await queued(worker.sessionId)).toEqual([]);
+      // Asked again, each is answered as it was and does nothing more.
+      const before = await db.$count(sessionStops);
+      await cancels(worker, key, first === "restart" || second === "restart");
+      expect(await db.$count(sessionStops)).toBe(before);
+    },
+  );
+});
+
+test("a stop under the key of a restart is refused and said to be", async () => {
+  const worker = await running();
+  const key = randomUUID();
+  await cancels(worker, key, true);
+  expect((await cancels(worker, key)).outcome).toBe("conflict");
+});
+
+test("a restart of a turn at work holds nothing: what comes after it starts a turn", async () => {
+  const worker = await running();
+  const key = randomUUID();
+  await cancels(worker, key, true);
+  await interrupts(worker, key, "accepted", { ofRestart: true });
+  await noOneSends(worker.sessionId, "checks finished");
+  expect(await queued(worker.sessionId)).toEqual(["checks finished"]);
+});
+
+describe("paused while it waits for an answer", () => {
+  const paused = async () => {
+    const worker = await running();
+    await parks(worker, await asks(worker));
+    await goes["with no word"](worker);
+    await db
+      .update(sessions)
+      .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+      .where(eq(sessions.id, worker.sessionId));
+    return worker;
+  };
+  const halts = {
+    "the web": stops["the web"],
+    Slack: async (worker: Running) =>
+      expect((await cancels(worker, randomUUID())).outcome).toBe("cancelled"),
+  };
+  const says = async (worker: Running, handedOn: boolean) => {
+    const { outcome } = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      message: "do the docs instead",
+      limits: { storageLimitBytes: 1e15 },
+      ...(handedOn ? { conversationTurnId: randomUUID() as never } : {}),
+    });
+    expect(outcome).toBe("accepted");
+  };
+
+  test.each(
+    PLACES.flatMap((place) =>
+      (["sent here", "handed on from the thread"] as const).map(
+        (from) => [place, from] as const,
+      ),
+    ),
+  )("stopped in %s: a person's words %s take it on", async (place, from) => {
+    const worker = await paused();
+    await halts[place](worker);
+    await noOneSends(worker.sessionId, "checks finished");
+    expect(await standing(worker.sessionId)).toMatchObject({
+      admission: "paused",
+    });
+    expect(await queued(worker.sessionId)).toEqual([]);
+    await says(worker, from !== "sent here");
+    expect(await standing(worker.sessionId)).toMatchObject({
+      admission: "resuming",
+      listed: true,
+    });
+    expect(await queued(worker.sessionId)).toEqual(["do the docs instead"]);
+  });
+
+  test.each(["sent here", "handed on from the thread"] as const)(
+    "words %s before it is stopped on the web take it on after",
+    async (from) => {
+      const worker = await paused();
+      await says(worker, from !== "sent here");
+      await stops["the web"](worker);
+      expect(await standing(worker.sessionId)).toMatchObject({
+        admission: "resuming",
+      });
+      expect(await queued(worker.sessionId)).toEqual(["do the docs instead"]);
+    },
+  );
+});
+
+test.each(PLACES)(
+  "stopped in %s: what another agent passes on, a person behind it or not, is no person's word",
+  async (place) => {
+    const worker = await running();
+    await stops[place](worker);
+    await ends(worker);
+    await sends(worker.sessionId, "from another agent", {
+      requesterKind: "user",
+      requesterId: owner.actor?.userId ?? null,
+      requesterAuth: {
+        method: "web_session",
+        via: [{ agent_id: randomUUID() }],
+      } as never,
+      fromPersonMessage: true,
+    });
+    expect(await queued(worker.sessionId)).toEqual([]);
+    expect(await setAside(worker.sessionId)).toEqual(["from another agent"]);
+  },
+);
 
 test("a stop sent once more changes nothing after a person's words", async () => {
   const worker = await running();

@@ -168,6 +168,7 @@ function gatewayAt(
             channelsAnsweredNow: async () => [],
             readByMembersOnly: async () => false,
             threadPosts: async () => null,
+            stoppedHandoffs: async () => null,
             askedLanguage: async () => null,
             routineOn: async () => false,
             askerKind: async () => "unknown",

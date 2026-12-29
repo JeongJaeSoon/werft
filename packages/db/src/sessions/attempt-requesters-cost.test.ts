@@ -134,9 +134,9 @@ describe("whoever counted before counts still", () => {
       for (let at = sequence; ; ) {
         const { prepended = null, skipped = null } = made[at - 1] ?? {};
         if (prepended === null || prepended >= at) return;
-        if (skipped === "left_trace") return;
         if (skipped === TURN_EMERGENCY_STOPPED_REASON) return;
-        if (skipped === null) visit(prepended, false);
+        if (skipped === null || skipped === "left_trace")
+          visit(prepended, false);
         if (
           at === sequence &&
           ["continuation", "retry"].includes(skipped ?? "")

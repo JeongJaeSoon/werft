@@ -154,6 +154,7 @@ export function createSessionStop(deps: {
           idempotencyKey: input.idempotencyKey,
           body: { target_turn_id: queued.runningTurnId },
           ...(deps.fromThread ? { fromThread: true as const } : {}),
+          ...(input.restart ? { ofRestart: true as const } : {}),
         });
         interrupted = true;
       } catch (error) {

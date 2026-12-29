@@ -22,6 +22,7 @@ import {
 } from "../sessions/turn-stops.ts";
 import { moveToChannel } from "../testing/channel-session.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
+import { workerLeaves } from "../testing/launches.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import {
@@ -190,6 +191,29 @@ const otherIsHeld = async () => {
   expect(await standsAt(stays)).toEqual(["held", "work_stopped"]);
 };
 
+/** A person's stop: what came is kept, once, and goes with the next words. */
+const otherIsKept = async () => {
+  await passed(stays);
+  expect((await wake()).woken).toBe(1);
+  const kept = await lastTurn();
+  expect(kept).toMatchObject({
+    status: "cancelled",
+    terminalReason: "taken_along",
+    takenAlongBy: null,
+  });
+  expect((await wake()).woken).toBe(0);
+  expect((await lastTurn()).sequence).toBe(kept.sequence);
+  await workerLeaves(db, world.sessionId);
+  await sendInput(db, world.asker, world.sessionId, "do the docs instead");
+  const { input: words } = await handOut();
+  expect(words?.message).toContain("| fix what the checks say");
+  expect(words?.message).toEndWith("do the docs instead");
+  await endTurn(db, world.sessionId, Number(words?.turn_id), "completed");
+  await wake();
+  expect(await standsAt(stays)).toEqual(["ended", "done"]);
+  expect((await lastTurn()).status).toBe("completed");
+};
+
 describe("a person's right that goes stops their work, not the session", () => {
   test("with the turn their wait woke still in line", async () => {
     await passed(theirs);
@@ -231,7 +255,7 @@ describe("a person's right that goes stops their work, not the session", () => {
       expect(await interruptRevokedTurns(db)).toBe(1);
       await stoppedBy(world.asker);
       await turn.interrupted();
-      await otherIsHeld();
+      await otherIsKept();
     });
   }
 
@@ -244,7 +268,7 @@ describe("a person's right that goes stops their work, not the session", () => {
       const turn = await runs["the turn of their message"]();
       for (const act of acts) await act();
       await turn.interrupted();
-      await otherIsHeld();
+      await otherIsKept();
     },
   );
 
@@ -389,12 +413,12 @@ describe("a woken turn that a rest set aside", () => {
 describe("a person's stop of the leaver's turn, their right there still", () => {
   for (const [whose, run] of Object.entries(runs)) {
     test.each(["error_during_execution", "interrupted_before_input"])(
-      `${whose}, ended as %s, holds the other's wait`,
+      `${whose}, ended as %s, keeps what the other waited for`,
       async (reason) => {
         const turn = await run();
         await stoppedBy(world.asker);
         await turn.interrupted(reason);
-        await otherIsHeld();
+        await otherIsKept();
       },
     );
   }
@@ -465,6 +489,21 @@ describe("a turn stopped by someone who may stop no more than it", () => {
     await says(other, 3);
     await theirsIsHeld();
     await otherWakes();
+  });
+
+  test("its wait is held through what another agent passes on, whoever is behind it", async () => {
+    await theirsIsHeld();
+    await says(asked, 3);
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          method: "web_session",
+          via: [{ agent_id: randomUUID() }],
+        } as never,
+      })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 3)));
+    await theirsIsHeld();
   });
 
   test.each([

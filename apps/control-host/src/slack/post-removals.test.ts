@@ -4,7 +4,11 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { SlackApiError, SlackRateLimitedError } from "@werft-ai/chat-slack";
-import type { SlackNoticeName } from "@werft-ai/contracts";
+import {
+  SLACK_EMPTIED_LINES,
+  SLACK_NOTICE_MESSAGES,
+  type SlackNoticeName,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   actIn,
@@ -36,7 +40,9 @@ let topic: HidingTopic;
 let tick = 0;
 /** What Slack was asked to delete, and how it answers. */
 let deleted: string[];
-let slackSays: () => void;
+/** What Slack was asked to have a post say instead. */
+let said: { ts: string; text: string; blocks: unknown[] }[];
+let slackSays: (method: string) => void;
 let token: string | null;
 
 beforeAll(async () => {
@@ -53,6 +59,7 @@ beforeEach(async () => {
   ts = nextTs();
   topic = await hidingThread(db, world, ts);
   deleted = [];
+  said = [];
   slackSays = () => {};
   token = "test-credential";
 });
@@ -75,6 +82,7 @@ type Post = {
   at?: string;
   settled?: string;
   progressKey?: string;
+  dedupe?: string;
 };
 
 /** A post that is up in the thread; its ts. */
@@ -102,7 +110,7 @@ async function up(tells: SlackNoticeName | null, post: Post = {}) {
       ...(tells === null ? {} : { tells }),
       ...post.body,
     }),
-    `test:${randomUUID()}`,
+    post.dedupe ?? `test:${randomUUID()}`,
     at,
     post.settled === undefined ? null : "settled",
     post.settled ?? null,
@@ -115,14 +123,20 @@ async function up(tells: SlackNoticeName | null, post: Post = {}) {
 async function pass(): Promise<string[]> {
   const before = deleted.length;
   const slack = {
-    updateMessage: async () => {},
+    updateMessage: async (
+      _token: string,
+      post: { channelId: string; ts: string; text: string; blocks: unknown[] },
+    ) => {
+      slackSays("chat.update");
+      said.push(post);
+    },
     openDirectMessage: async (_token: string, user: string) => `D${user}`,
     removeMessage: async (
       _token: string,
       post: { channelId: string; ts: string },
     ) => {
       deleted.push(`${post.channelId} ${post.ts}`);
-      slackSays();
+      slackSays("chat.delete");
     },
   } as unknown as Deps["slack"];
   const botToken = async () => token;
@@ -235,41 +249,147 @@ const WAYS = [
 ] as const;
 
 test.each(WAYS)(
-  "a session %s leaves none of its notices up, and all that is no notice of its",
+  "a session %s leaves up none of its notices that wait or say work goes on, and all that is no notice of its",
   async (_, empties) => {
     const gone = [
       await up("cutTurnRetrying"),
       await up("save.failing"),
       await up("save.limit"),
       await up("codeChannelHeld"),
-      await up("workerGone"),
+      await up("workStarted"),
+      await up("continuesOnWeb"),
+      await up("needsPersonInput"),
       await up("request.permission", { kind: "input_notice" }),
+      await up("request.permission", {
+        kind: "input_notice",
+        settled: "waitStopped",
+      }),
+      await up("request.push", {
+        kind: "input_notice",
+        settled: "reject_only",
+      }),
     ];
     const asked = await up("account.ask", {
       kind: "notice",
       user: "U0PERSON",
       body: { by_dm: true },
     });
-    // The records, the agent's words, a person's, and what one person alone
-    // was shown.
-    await up("failed");
-    await up("workStarted");
-    await up("request.permission", { kind: "input_notice", settled: "denied" });
+    // The agent's words, a person's, what one person alone was shown, and the
+    // line of handed-on work, whose reader's own it is.
     await up(null, { kind: "reply" });
     await up(null, { kind: "input_notice", body: { from: "agent" } });
     await up(null, { kind: "instruction" });
     await up("workspaceToolsRequester", { kind: "notice", user: "U0PERSON" });
+    await up("cutTurnRetrying", {
+      kind: "handoff_line",
+      progressKey: `line:${randomUUID()}`,
+    });
     // Another thread's, of a session that goes on.
     await up("cutTurnRetrying", { ofSession: false, threadTs: nextTs() });
 
     await empties();
-    expect(await pass()).toEqual(
+    // More than one pass takes.
+    expect([...(await pass()), ...(await pass())].sort()).toEqual(
       [...inChannel(...gone), `DU0PERSON ${asked}`].sort(),
     );
+    expect(said).toEqual([]);
     expect(await pass()).toEqual([]);
     expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
   },
 );
+
+const EN = SLACK_EMPTIED_LINES.en;
+const OWN = SLACK_NOTICE_MESSAGES.en;
+/** A notice that says its thing is over, and what it says from then on. */
+const OVER: [string, SlackNoticeName, Post, string][] = [
+  [
+    "an allowed request",
+    "request.permission",
+    { kind: "input_notice", settled: "allowed" },
+    `✅ ${EN.allowed}`,
+  ],
+  [
+    "a request allowed for the session",
+    "request.permission",
+    { kind: "input_notice", settled: "allowedSession" },
+    `✅ ${EN.allowed}`,
+  ],
+  [
+    "an answered request",
+    "request.on_web",
+    { kind: "input_notice", settled: "answered" },
+    `✅ ${EN.answered}`,
+  ],
+  [
+    "a refused request",
+    "request.push",
+    { kind: "input_notice", settled: "denied" },
+    `🚫 ${EN.refused}`,
+  ],
+  [
+    "a request that ended with no answer",
+    "request.permission",
+    { kind: "input_notice", settled: "expired" },
+    `🛑 ${EN.over}`,
+  ],
+  ["a turn that failed", "failed", {}, `🚫 ${EN.notDone}`],
+  ["a worker that went", "workerGone", {}, `🛑 ${OWN.workerGone}`],
+  ["work that stopped", "workStopped", {}, `🛑 ${EN.stopped}`],
+  ["a session a person stopped", "sessionStopped", {}, `🛑 ${EN.stopped}`],
+  ["a wait past its days", "approvalWaitExpired", {}, `🛑 ${EN.expired}`],
+  [
+    "a routine that stopped",
+    "routinePausedIgnored",
+    {},
+    `🛑 ${EN.routineStopped}`,
+  ],
+];
+
+test.each(OVER)(
+  "%s is still told of, with nothing of the session's and nothing to press",
+  async (_, tells, post, line) => {
+    const at = await up(tells, {
+      ...post,
+      body: {
+        web_path: "/sessions/1",
+        title: WORDS,
+        blocks: [{ type: "actions", elements: [{ url: WORDS }] }],
+      },
+    });
+    await unused();
+    expect(await pass()).toEqual([]);
+    expect(said).toMatchObject([{ ts: at }]);
+    const [now] = said;
+    expect(line).toEndWith(` ${now?.text}`);
+    // The one line, in either look a notice has.
+    const shown = JSON.stringify(now?.blocks);
+    expect(shown).toContain(JSON.stringify(line).slice(1, -1));
+    expect(shown).not.toMatch(/words-|actions|button|url|https?:|<http/);
+    expect(now?.blocks).toHaveLength(1);
+    expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
+  },
+);
+
+test("a notice whose own words say only that its thing is over stays as it is", async () => {
+  await up("workerGone", { body: { text: OWN.workerGone } });
+  await up("taskFailed", { body: { text: OWN.taskFailed } });
+  await unused();
+  expect(await pass()).toEqual([]);
+  expect(said).toEqual([]);
+  expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
+});
+
+test("a notice that Slack no longer lets change is taken down", async () => {
+  const at = await up("failed");
+  await unused();
+  slackSays = (method) => {
+    if (method === "chat.update") {
+      throw new SlackApiError(method, "edit_window_closed", true);
+    }
+  };
+  expect(await pass()).toEqual(inChannel(at));
+  expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
+});
 
 test("the notices of the thread that are of no session go with the hidden conversation", async () => {
   const waiting = await up("mentionWaiting", { ofSession: false });
@@ -277,6 +397,56 @@ test("the notices of the thread that are of no session go with the hidden conver
   await deletedForGood();
   expect(await pass()).toEqual(inChannel(waiting));
 });
+
+test.each([
+  ["ended", "completed", "routineRunEnded"],
+  ["failed", "cancelled", "routineRunStopped"],
+  ["failed", "failed", "routineRunFailed"],
+  ["skipped", "completed", "routineRunSkipped"],
+] as const)(
+  "the first line of a routine's run keeps the run's thread, and says how the run came out: %s, %s",
+  async (state, status, says) => {
+    const routine = randomUUID();
+    const runId = randomUUID();
+    await run(
+      `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+         schedule, time_zone, installation_id, channel_id, state)
+       VALUES ($1, $2, $3, 'Weekly', 'report',
+         '{"kind":"daily","time":"09:00"}', 'Asia/Seoul', $4, $5, 'ended')`,
+      routine,
+      world.workspaceId,
+      world.agentId,
+      world.installationId,
+      HIDING_CHANNEL,
+    );
+    await run(
+      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, reason,
+         session_id, turn_sequence, ended_at)
+       VALUES ($1, $2, now(), $3::text,
+         CASE WHEN $3::text = 'skipped' THEN 'previous_run_open' END, $4, 1,
+         now())`,
+      runId,
+      routine,
+      state,
+      topic.sessionId,
+    );
+    await run(
+      `UPDATE turns SET status = $2, requester_kind = 'routine',
+         requester_id = $3 WHERE session_id = $1`,
+      topic.sessionId,
+      status,
+      routine,
+    );
+    const at = await up("routineLabel", {
+      kind: "routine_notice",
+      ofSession: false,
+      dedupe: `routine-run:${runId}`,
+    });
+    await deletedForGood();
+    expect(await pass()).toEqual([]);
+    expect(said).toMatchObject([{ ts: at, text: OWN[says] }]);
+  },
+);
 
 test("a post is what its last row made of it", async () => {
   const at = await up("startLate");
@@ -336,7 +506,9 @@ test.each([
       "id",
       "installation_id",
       "next_at",
+      "says",
       "slack_app_id",
+      "tells",
       "tries",
       "ts",
       "workspace_id",

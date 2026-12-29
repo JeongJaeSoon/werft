@@ -32,6 +32,7 @@ import {
 } from "./cut-turn-trace.ts";
 import { confirmedOf, namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
+import type { QuotedWork } from "./next-turn.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
 import { type CutOffBehind, readCutOffBehind } from "./put-first.ts";
@@ -152,6 +153,16 @@ export const LEFT_TRACE_LINE =
 export const LEFT_TRACES_LINE =
   "The requests before this one were cut off midway and are not run again by themselves. They may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. Those requests were, oldest first:";
 
+const LOOK_OUTSIDE_FIRST =
+  "a push or a tool call that changes something may already have been done outside, so look first.";
+
+/** The same where that turn was stopped, by itself or by a refusal: there to be
+ * known, not to be done. */
+export const STOPPED_TRACE_LINE = `The request before this one was stopped. Do not take it up again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} It was:`;
+export const STOPPED_TRACES_LINE = `The requests before this one were stopped. Do not take them up again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} They were, oldest first:`;
+export const DENIED_TRACE_LINE = `The request before this one was stopped when a call of it was refused. Do not take it up again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} It was:`;
+export const DENIED_TRACES_LINE = `The requests before this one were stopped when a call was refused. Do not take them up again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} They were, oldest first:`;
+
 /** Before the input of a cut-off turn a person asked to go on with, as it may
  * have done something outside. */
 export const CONTINUED_TRACE_LINE =
@@ -244,7 +255,12 @@ export async function deliveredTurnInput(
   );
   const first = record ?? input.turn;
   const behind = await readCutOffBehind(tx, input.turn.sessionId, first);
-  const { given, edited } = await inputsPutFirst(tx, input, behind, sources);
+  const { given, edited, stoppedBy } = await inputsPutFirst(
+    tx,
+    input,
+    behind,
+    sources,
+  );
   const stopped = await stoppedBackground(tx, input.turn);
   const lost = await lostWakeups(tx, input.turn);
   const moved = await onNewWorker(tx, input.turn, input.attemptId);
@@ -258,7 +274,7 @@ export async function deliveredTurnInput(
           sources,
         )
       : null;
-  const leftTrace: string[] = [];
+  const leftTrace: GivenInput[] = [];
   for (const { sequence, skipped, traced } of [...behind].reverse()) {
     if (!traced || !(skipped === null || skipped === "left_trace")) continue;
     // What a session started over left behind is told of by its own line.
@@ -266,8 +282,10 @@ export async function deliveredTurnInput(
     // One that work's own lines quote is not quoted twice.
     if (unsaved !== null && sequence <= unsaved.through) continue;
     const { turn, workspaceId } = input;
-    const request = await requestOf(tx, turn, sequence, workspaceId, sources);
-    if (request !== null) leftTrace.push(request);
+    const text = await requestOf(tx, turn, sequence, workspaceId, sources);
+    if (text === null) continue;
+    const by = stoppedBy.get(sequence) ?? null;
+    leftTrace.push({ sequence, text, stoppedBy: by });
   }
   const quoted = unsaved?.quotes === true || leftTrace.length > 0;
   const continuesTrace =
@@ -280,7 +298,7 @@ export async function deliveredTurnInput(
   const before = [
     ...(edited ? [EDITED_INPUT_LINE] : []),
     // Taken up again with the request that had been handed them.
-    ...(continuesTrace ? [] : putFirstLines(given)),
+    ...(continuesTrace ? [] : quotedUnder(GIVEN_LINES, given)),
   ];
   const message = [
     ...before,
@@ -297,11 +315,7 @@ export async function deliveredTurnInput(
   ].join("\n\n");
   const lines = [
     ...(unsaved === null ? [] : [unsaved.text]),
-    ...(leftTrace.length === 0
-      ? []
-      : [
-          `${leftTrace.length === 1 ? LEFT_TRACE_LINE : LEFT_TRACES_LINE}\n\n${leftTrace.join(`\n\n${NEXT_REQUEST_LINE}\n\n`)}`,
-        ]),
+    ...quotedUnder(LEFT_TRACE_LINES, leftTrace),
     ...(over === null ? [] : [START_OVER_LINE]),
     ...(over?.outsideUnknown ? [OUTSIDE_UNKNOWN_LINE] : []),
     ...(moved ? [NEW_WORKER_LINE] : []),
@@ -311,7 +325,16 @@ export async function deliveredTurnInput(
   return {
     message: [...lines, message].join("\n\n"),
     record,
-    putFirst: record === null ? null : (given.at(-1)?.sequence ?? null),
+    putFirst:
+      record === null
+        ? null
+        : ([...given, ...leftTrace]
+            .map(({ sequence }) => sequence)
+            .sort((a, b) => b - a)[0] ?? null),
+    quoted:
+      unsaved?.quotes === true && input.unsaved
+        ? { after: input.unsaved.after, through: input.unsaved.turn }
+        : null,
   };
 }
 
@@ -324,8 +347,17 @@ const GIVEN_LINES = {
   stopped: [STOPPED_INPUT_LINE, STOPPED_INPUTS_LINE],
 } as const;
 
+const LEFT_TRACE_LINES = {
+  cut: [LEFT_TRACE_LINE, LEFT_TRACES_LINE],
+  denied: [DENIED_TRACE_LINE, DENIED_TRACES_LINE],
+  stopped: [STOPPED_TRACE_LINE, STOPPED_TRACES_LINE],
+} as const;
+
 /** Those inputs, oldest first, each run of one kind under its line. */
-function putFirstLines(given: readonly GivenInput[]): string[] {
+function quotedUnder(
+  lines: typeof GIVEN_LINES | typeof LEFT_TRACE_LINES,
+  given: readonly GivenInput[],
+): string[] {
   const runs: { kind: keyof typeof GIVEN_LINES; texts: string[] }[] = [];
   for (const { text, stoppedBy } of given) {
     const kind = stoppedBy ?? "cut";
@@ -334,7 +366,7 @@ function putFirstLines(given: readonly GivenInput[]): string[] {
     else runs.push({ kind, texts: [text] });
   }
   return runs.flatMap(({ kind, texts }) => [
-    GIVEN_LINES[kind][texts.length === 1 ? 0 : 1],
+    lines[kind][texts.length === 1 ? 0 : 1],
     texts.join(`\n\n${NEXT_REQUEST_LINE}\n\n`),
   ]);
 }
@@ -343,22 +375,29 @@ function putFirstLines(given: readonly GivenInput[]): string[] {
  * The inputs of the cut-off turns behind a turn that go before its own, oldest
  * first, as each can be read now: one deleted since is left out, and of one
  * edited since the engine is told so. What was handed to a turn that was then
- * stopped was stopped with it.
+ * stopped was stopped with it, whatever became of that turn's own words:
+ * `stoppedBy` has what stopped each turn behind.
  */
 async function inputsPutFirst(
   tx: Database,
   { turn, workspaceId }: { turn: DeliveredTurn; workspaceId: string | null },
   behind: readonly CutOffBehind[],
   sources: InputSources,
-): Promise<{ given: GivenInput[]; edited: boolean }> {
+): Promise<{
+  given: GivenInput[];
+  edited: boolean;
+  stoppedBy: ReadonlyMap<number, StoppedBy>;
+}> {
   const given: GivenInput[] = [];
+  const stopped = new Map<number, StoppedBy>();
   let edited = false;
   let stoppedBy: StoppedBy = null;
   for (const { sequence, skipped, traced } of behind) {
     if (skipped === "edited_source") edited = true;
-    if (skipped !== null || traced) continue;
     const { sessionId } = turn;
     stoppedBy = (await turnStoppedBy(tx, { sessionId, sequence })) ?? stoppedBy;
+    stopped.set(sequence, stoppedBy);
+    if (skipped !== null || traced) continue;
     const [cut] = await tx
       .select({
         sessionId: turns.sessionId,
@@ -384,7 +423,7 @@ async function inputsPutFirst(
     if ("text" in read) given.push({ sequence, text: read.text, stoppedBy });
     else if (read.skip === "edited_source") edited = true;
   }
-  return { given: given.reverse(), edited };
+  return { given: given.reverse(), edited, stoppedBy: stopped };
 }
 
 /** The work a session goes on without: what comes after the turn `after` that
@@ -726,17 +765,28 @@ export type CutOffRecord = {
 export type DeliveredInput = {
   message: string;
   record: CutOffRecord | null;
-  /** The nearest cut-off turn whose input was put first, by `record`. */
+  /** The nearest cut-off turn whose input was put first or told, by `record`. */
   putFirst: number | null;
+  /** The unsaved work whose requests are quoted. */
+  quoted: QuotedWork | null;
 };
 
 export async function recordCutOff(
   tx: Database,
   turnRowId: number,
-  record: CutOffRecord | null,
+  { record, quoted }: Pick<DeliveredInput, "record" | "quoted">,
 ): Promise<void> {
-  if (record === null) return;
-  await tx.update(turns).set(record).where(eq(turns.id, turnRowId));
+  if (record === null && quoted === null) return;
+  await tx
+    .update(turns)
+    .set({
+      ...record,
+      ...(quoted && {
+        quotedAfter: quoted.after,
+        quotedThrough: quoted.through,
+      }),
+    })
+    .where(eq(turns.id, turnRowId));
 }
 
 /**

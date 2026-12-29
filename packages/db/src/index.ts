@@ -65,7 +65,9 @@ import {
   createPostgresHandoffReader as createHandoffReaderWith,
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
+  stoppedHandoffsLine,
   stopsHandedOn,
+  untoldAnswers,
   withoutUnseenCalls,
   withoutUnseenWords,
 } from "./handoffs/index.ts";
@@ -216,6 +218,7 @@ import {
   endWaitsOfHandedWork,
   endWaitsOfRestart,
   forgetWaitNotes,
+  openSessionWaits,
   recheckBudgetHeldWaits,
   runWaitWakes as runWaitWakesWith,
   sessionHasOpenWait,
@@ -827,6 +830,7 @@ const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...threadPostsParticipation,
+  stoppedHandoffs: stoppedHandoffsLine,
   askedLanguage: askedLanguageLine,
   ...routineCutTurnRequester,
   ...slackAskerKind,
@@ -912,8 +916,8 @@ export const createPostgresSessionShareStore = (db: Database) =>
   detachingShareStore(db, createSessionShareStore);
 
 /**
- * The requester's stops: cancelled input changes the thread's status, and
- * what the session waits for outside is taken back with it. A restart ends the
+ * The requester's stops: cancelled input changes the thread's status, and what
+ * the session waits for outside goes on, kept while it rests. A restart ends the
  * session's waits, to be armed again, and its thread's follow-up.
  */
 export const createPostgresSessionStops = (db: Database) =>
@@ -921,6 +925,9 @@ export const createPostgresSessionStops = (db: Database) =>
     ...continuationSources,
     queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
     waitsTakenBack: cancelSessionWaits,
+    waitsOpen: async (tx, sessionId) =>
+      (await openSessionWaits(tx, sessionId)) +
+      (await untoldAnswers(tx, sessionId)),
     ...stopsHandedOn,
     async contextRestarted(tx, restart) {
       await endWaitsOfRestart(tx, restart);

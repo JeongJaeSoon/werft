@@ -11,9 +11,9 @@ import {
 import { slackApps, slackInstallations, workspaces } from "../schema.ts";
 
 /**
- * A notice of an emptied session still up in Slack, to be taken down: where
- * the post is, never what it says or of which session it was. The row goes
- * once the post has.
+ * A notice of an emptied session still up in Slack, to be taken down or to say
+ * less: where the post is and the words of Werft's own it says from then on,
+ * never what it said or of which session it was. The row goes once that is done.
  */
 export const slackPostRemovals = pgTable(
   "slack_post_removals",
@@ -31,6 +31,10 @@ export const slackPostRemovals = pgTable(
     /** A person's Slack id for a direct message. */
     channelId: text("channel_id").notNull(),
     ts: text().notNull(),
+    /** The words the post is to say; null for one that is to go. */
+    says: text(),
+    /** The notice those words are. */
+    tells: text(),
     tries: integer().notNull().default(0),
     nextAt: timestamp("next_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true })
