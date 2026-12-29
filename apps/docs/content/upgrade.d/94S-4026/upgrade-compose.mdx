@@ -5,7 +5,7 @@
 이 릴리스는 역할을 이렇게 옮긴다.
 
 - **워크스페이스 어드민은 워크스페이스 오너가 된다.** 할 수 있는 일은 같다. 프라이머리 오너는 그대로다.
-- **팀의 리드와 팀원은 모두 그 팀의 팀 관리자가 된다.** 앞선 판에서는 팀에 든 사람이 모두 그 팀이 맡은 에이전트의 관리자였다. 그래서 올린 직후에 에이전트의 일을 잃는 사람은 없다. 담당 팀이 없던 에이전트를 모아 둔 팀만 다르다. 이 팀은 리드만 팀 관리자가 되고 나머지는 팀 멤버로 남는다. 팀 관리자는 이제 자기 팀의 사람을 넣고 빼고, 팀 관리자를 정하고, 팀 이름을 바꾼다. 앞선 판에서는 워크스페이스 어드민만 했다.
+- **팀의 리드와 팀원은 모두 그 팀의 팀 관리자가 된다.** 앞선 판에서는 팀에 든 사람이 모두 그 팀이 맡은 에이전트의 관리자였다. 그래서 올린 직후에 에이전트의 일을 잃는 사람은 없다. 담당 팀이 없던 에이전트를 모아 둔 팀만 다르다. 이 팀은 리드만 팀 관리자가 되고 나머지는 팀 멤버로 남는다([이 팀에서 달라지는 것](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)). 팀 관리자는 이제 자기 팀의 사람을 넣고 빼고, 팀 관리자를 정하고, 팀 이름을 바꾼다. 앞선 판에서는 워크스페이스 어드민만 했다.
 - **팀에 넣은 사람에게는 그 팀의 것이 열린다.** 팀이 맡은 에이전트와 그 팀에 공유한 세션을 보고 쓴다. 팀 관리자에게도 이 점을 알린다.
 - **역할이나 예외를 받은 팀의 사람은 워크스페이스 오너만 넣고 뺀다.** 앞선 판에서 팀에 준 권한 그룹도 여기에 든다. 자세한 것은 [역할이나 예외를 받은 팀](/roles-and-permissions#assigned-teams)에서 본다.
 - **이메일은 워크스페이스 오너에게만 보인다.** 자기 팀의 사람과 에이전트 관리자의 목록에서도 오너가 아니면 이름만 나온다.
@@ -25,6 +25,7 @@ migrate는 올린 뒤에 에이전트를 관리하지 못하게 되는 사람이
 - 팀 관리자는 모두 리드가 된다. 올리기 전에 누가 리드였는지는 되살리지 못한다. 앞선 판에서 리드와 팀원이 할 수 있는 일은 같다.
 - **되돌렸다가 다시 올리면 팀 멤버로 낮춰 둔 사람도 다시 팀 관리자가 된다.** 처음 올릴 때와 같은 규칙으로 옮기기 때문이다. 다시 올린 뒤에 팀마다 한 번 더 낮춘다.
 - 권한 설정에서 만든 역할과 할당은 앞선 판에서도 같은 판정을 낸다. 합치거나 바꾼 그룹이 다시 나뉘지는 않는다.
+- **`Unassigned agents` 팀의 에이전트에서 "담당 팀"에 공유한 세션은 그 팀을 고른 공유로 바뀐다.** 누가 계속 보는지는 [모든 팀이 같은 규칙을 따르는 절](#모든-팀이-같은-규칙을-따르는-릴리스)의 되돌리기에 있다.
 - 마지막의 `DELETE`는 다시 올릴 때 migration이 돌게 한다. 빠뜨리고 다시 올리면 역할이 옮겨지지 않는다.
 
 ```sql
@@ -218,6 +219,119 @@ BEGIN
 END;
 $$;
 
+CREATE CONSTRAINT TRIGGER "agent_admin_teams_keep_one"
+  AFTER DELETE OR UPDATE OF agent_id ON "agent_admin_teams"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();
+CREATE CONSTRAINT TRIGGER "agent_admins_keep_one"
+  AFTER DELETE OR UPDATE OF agent_id ON "agent_admins"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();
+
+CREATE OR REPLACE FUNCTION "agent_team_periods_follow"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  changed_at timestamptz;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
+    VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", '-infinity');
+    RETURN NULL;
+  END IF;
+  -- The clock, not the transaction's start: a session made while this waited
+  -- for the agent's row was still made for the team it leaves. Never at or
+  -- before the period it ends, should the clock have gone back.
+  SELECT greatest(clock_timestamp(), "started_at" + interval '1 microsecond') INTO changed_at
+  FROM "public"."agent_team_periods"
+  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+  INSERT INTO "public"."agent_team_changes" ("agent_id", "workspace_id", "from_team_id", "to_team_id", "changed_at")
+  VALUES (NEW."id", NEW."workspace_id", OLD."managing_team_id", NEW."managing_team_id", changed_at)
+  ON CONFLICT ("agent_id") DO UPDATE SET
+    "from_team_id" = excluded."from_team_id", "to_team_id" = excluded."to_team_id",
+    "changed_at" = excluded."changed_at", "record" = NULL,
+    "connections_reviewed_at" = NULL, "repositories_reviewed_at" = NULL,
+    "routines_reviewed_at" = NULL, "keys_reviewed_at" = NULL;
+  IF EXISTS (
+    SELECT 1 FROM "public"."member_teams"
+    WHERE "id" = OLD."managing_team_id" AND "holds_unassigned"
+  ) THEN
+    UPDATE "public"."agent_team_periods" SET "team_id" = NEW."managing_team_id"
+    WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+    RETURN NULL;
+  END IF;
+  UPDATE "public"."agent_team_periods" SET "ended_at" = changed_at
+  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+  INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
+  VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", changed_at);
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "managing_team_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  team uuid;
+  only_agent uuid;
+  emptied uuid[];
+BEGIN
+  IF TG_TABLE_NAME = 'member_team_members' THEN
+    IF TG_OP = 'UPDATE' AND NEW."removed_at" IS NULL
+      AND NEW."team_id" = OLD."team_id" AND NEW."user_id" = OLD."user_id" THEN
+      RETURN NULL;
+    END IF;
+    IF OLD."removed_at" IS NOT NULL THEN
+      RETURN NULL;
+    END IF;
+    -- Only an active person leaving can empty the team: one already disabled
+    -- held nothing, and a team with no active member stays as it was.
+    IF NOT EXISTS (
+      SELECT 1 FROM "public"."memberships" AS m
+      JOIN "public"."users" AS u ON u."id" = m."user_id"
+      WHERE m."workspace_id" = OLD."workspace_id" AND m."user_id" = OLD."user_id"
+        AND m."disabled_at" IS NULL AND u."disabled_at" IS NULL
+    ) THEN
+      RETURN NULL;
+    END IF;
+    team := OLD."team_id";
+  ELSIF TG_TABLE_NAME = 'agents' THEN
+    IF NEW."managing_team_id" = OLD."managing_team_id" THEN
+      RETURN NULL;
+    END IF;
+    team := NEW."managing_team_id";
+    only_agent := NEW."id";
+  ELSE
+    IF NEW."archived_at" IS NULL OR OLD."archived_at" IS NOT NULL THEN
+      RETURN NULL;
+    END IF;
+    team := NEW."id";
+  END IF;
+  -- Locked before the members are read: the changes above take this row
+  -- first, so two of them on one team queue here and the second reads the
+  -- first one's commit.
+  PERFORM 1 FROM "public"."member_teams" WHERE "id" = team FOR NO KEY UPDATE;
+  SELECT array_agg(a."id" ORDER BY a."id") INTO emptied
+  FROM "public"."agents" AS a
+  JOIN "public"."member_teams" AS t ON t."id" = a."managing_team_id"
+  WHERE a."managing_team_id" = team
+    AND (only_agent IS NULL OR a."id" = only_agent)
+    AND a."deleted_at" IS NULL
+    AND a."status" <> 'archived'
+    AND NOT t."holds_unassigned"
+    AND (t."archived_at" IS NOT NULL OR NOT EXISTS (
+      SELECT 1 FROM "public"."member_team_members" AS mm
+      JOIN "public"."memberships" AS m
+        ON m."workspace_id" = a."workspace_id" AND m."user_id" = mm."user_id"
+      JOIN "public"."users" AS u ON u."id" = mm."user_id"
+      WHERE mm."team_id" = t."id" AND mm."removed_at" IS NULL
+        AND m."disabled_at" IS NULL AND u."disabled_at" IS NULL
+    ));
+  IF emptied IS NOT NULL THEN
+    RAISE EXCEPTION 'agents % would be left with no admin', emptied
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME,
+        DETAIL = array_to_string(emptied, ',');
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
 DROP INDEX receipts_member_notice_idx;
 CREATE INDEX "receipts_member_notice_idx"
   ON "receipts" USING btree ("owner_id","created_at")
@@ -286,7 +400,54 @@ CREATE INDEX "grants_lookup_idx" ON "grants"
   USING btree ("workspace_id","actor_kind","actor_id","resource_kind","resource_id")
   WHERE "revoked_at" IS NULL;
 
+CREATE TEMP TABLE opened_to_team ON COMMIT DROP AS
+SELECT s."id", s."owner_id", s."workspace_id", s."handed_share_scope" IS NOT NULL AS "handed",
+  p."team_id", CASE WHEN p."ended_at" = 'infinity' THEN p."agent_id" END AS "agent_id"
+FROM "sessions" AS s
+JOIN "agent_releases" AS r ON r."id" = s."agent_release_id"
+LEFT JOIN "session_shares" AS sh ON sh."session_id" = s."id"
+JOIN "agent_team_periods" AS p ON p."agent_id" = r."agent_id"
+JOIN "member_teams" AS t ON t."id" = p."team_id" AND t."holds_unassigned"
+CROSS JOIN LATERAL (
+  SELECT greatest(s."created_at", CASE WHEN sh."scope" = 'workspace' AND sh."revision" > 0 THEN sh."updated_at" END) AS "at"
+) AS o
+WHERE p."started_at" <= o."at" AND p."ended_at" > o."at"
+  AND s."workspace_id" IS NOT NULL
+  AND coalesce(s."handed_share_scope", sh."scope", 'workspace') = 'workspace'
+  AND NOT EXISTS (
+    SELECT 1 FROM "session_cleanups" AS pu
+    WHERE pu."session_id" = s."id" AND pu."state" IN ('purging', 'purged')
+  )
+  AND (
+    SELECT pb."surface_kind"
+    FROM "conversations" AS c
+    JOIN "surface_bindings" AS pb
+      ON pb."workspace_id" = c."workspace_id" AND pb."external_surface_id" = c."channel_id"
+    JOIN "slack_installations" AS pi
+      ON pi."id" = pb."installation_id" AND pi."team_id" = c."team_id"
+    WHERE c."id" = s."parent_conversation_id" AND c."kind" = 'channel' AND pb."surface_kind" IS NOT NULL
+    ORDER BY CASE
+      WHEN pb."surface_kind" = 'private_channel' THEN CASE WHEN pb."revoked_at" IS NULL THEN 0 ELSE 2 END
+      WHEN pb."revoked_at" IS NULL AND pb."membership" = 'joined' THEN 1
+      ELSE 3 END
+    LIMIT 1
+  ) IS DISTINCT FROM 'public_channel';
+INSERT INTO "session_shares" ("session_id", "owner_id", "workspace_id", "scope")
+  SELECT "id", "owner_id", "workspace_id", 'team' FROM opened_to_team
+  ON CONFLICT ("session_id") DO UPDATE SET
+    "scope" = 'team', "updated_by" = NULL, "updated_at" = now(),
+    "revision" = "session_shares"."revision" + 1;
+DELETE FROM "session_share_targets" WHERE "session_id" IN (SELECT "id" FROM opened_to_team);
+INSERT INTO "session_share_targets" ("id", "workspace_id", "session_id", "team_id")
+  SELECT gen_random_uuid(), o."workspace_id", o."id", o."team_id" FROM opened_to_team AS o
+  UNION ALL
+  SELECT gen_random_uuid(), o."workspace_id", o."id", at."team_id"
+  FROM opened_to_team AS o
+  JOIN "agent_admin_teams" AS at ON at."agent_id" = o."agent_id" AND at."team_id" <> o."team_id";
+UPDATE "sessions" SET "handed_share_scope" = 'team'
+  WHERE "id" IN (SELECT "id" FROM opened_to_team WHERE "handed");
+
 DELETE FROM drizzle.__drizzle_migrations
-  WHERE created_at IN (1798483801000, 1798483802000, 1798483803000, 1798483804000, 1798483805000);
+  WHERE created_at IN (1798483801000, 1798483802000, 1798483803000, 1798483804000, 1798483805000, 1798515901000);
 COMMIT;
 ```

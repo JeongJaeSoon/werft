@@ -177,7 +177,7 @@ An agent's managers are the people who change its settings. Someone is a manager
 - They are a team manager of its **responsible team**. Every agent has one responsible team, which can be changed but never cleared. Anyone who is not a workspace owner can pick only a team they belong to.
 - They are a team manager of one of its **additional teams**. A workspace owner can add more teams to an agent. Costs count for the responsible team alone.
 
-**Team members** of the responsible and additional teams use the agent, see its settings and records, answer its requests, stop it in an emergency and pause its routines. They cannot change settings or turn back on what was stopped. They edit and delete the routines they made. Team members of the **holding team**, which took the agents that had no team, can only look: they cannot answer or stop.
+**Team members** of the responsible and additional teams use the agent, see its settings and records, answer its requests, stop it in an emergency and pause its routines. They cannot change settings or turn back on what was stopped. They edit and delete the routines they made. They also read the channel list on the Slack page. Private channels they are not in are only counted, without a name or an ID.
 
 When a person has several of these relations, what they can do adds up. Say the agent "Release keeper" has the platform team as its responsible team and the docs team as an additional team.
 
@@ -195,7 +195,7 @@ Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_
 | --- | --- | --- | --- |
 | Workspace owner | Yes | Yes | Yes |
 | Agent manager | Yes | Yes | Yes |
-| Team member of the responsible or an additional team (the holding team too) | Yes | Yes | No (`403`) |
+| Team member of the responsible or an additional team | Yes | Yes | No (`403`) |
 | Any other workspace member (outside) | No (`404`) | No (`404`) | No (`403`) |
 
 <Callout>
@@ -208,7 +208,6 @@ A responsible team must have at least one active team manager. The following cha
 
 - Removing the last active member from a responsible team.
 - Changing the responsible team to a team with no active team manager, or creating an agent with such a team (`reason_code: team_without_manager`; `agent_ids` is `[]` when creating).
-- Removing the last named manager or additional team from a holding-team agent (an agent of any other team can lose them all).
 
 Removing the last active team manager of a team that still has people, or making them a team member, is refused with `409 LAST_TEAM_MANAGER` even when the team is responsible for no agent. Name another team manager first.
 
@@ -298,7 +297,6 @@ Only workspace owners, the agent's managers, and the people of its responsible a
 - Web and API sessions they started, and those shared with them through `people` or `team`, stay visible after they can no longer use the agent.
 - In the API a hidden agent has `agent_hidden: true` in place of its id and name. Usage folds hidden agents into one row and keeps the totals.
 - A session's cost is shown only to people inside and to the person who started it.
-- Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and reads "Session whose title you can't see" in a workspace owner's cleanup list.
 - A [Slack guest](/integrations/slack#guest-use) cannot use agents, nor see conversations and sessions that came from Slack.
 - Someone who leaves a team stops seeing that team's sessions from the next request; open event streams close at the next check. After the responsible team changes, past sessions stay with [the team of that time](#past-team-sessions).
@@ -426,12 +424,23 @@ Each place picks the account in the order below. When an account is not connecte
 
 | Place | Account used |
 | --- | --- |
-| Slack DM, web session only you can see | [Your own account](#workspace-mcp-personal-account), the agent's account (while everyone who had a say is on the agent's side), the workspace's connection |
+| Slack DM, web session only you can see | [Your own account](#workspace-mcp-personal-account), the agent's account (while whoever started it and everyone who had a say are on the agent's side), the workspace's connection |
 | Slack channel with the agent's account turned on | The agent's account, the workspace's connection |
-| Web session only the managing team's side can see (while everyone who had a say is on the agent's side) | The agent's account, the workspace's connection |
+| Web session only the managing team's side can see (while whoever started it and everyone who had a say are on the agent's side) | The agent's account, the workspace's connection |
 | Channel without it turned on, web session the whole workspace can see | The workspace's connection |
 
-A Slack DM or a web session uses the agent's account only while everyone who had a say in the turn is on the agent's side now: its managing team, its managers or a workspace owner. Whoever asked and whoever answered both count, and a turn the agent went on with by itself or a routine started also counts the people of the session's turns before it. If even one of them cannot be confirmed, the workspace's connection is used. An API key counts as the person who made it, and a turn a routine started is the agent's own work. This is checked again at every call. A channel the session has left does not count in choosing the account.
+A Slack DM or a web session uses the agent's account only while whoever started the session and everyone who had a say in the turn are on the agent's side now: its managing team, its managers or a workspace owner. Whoever asked and whoever answered both count, and a turn the agent went on with by itself or a routine started also counts the people of the session's turns before it. If even one of them cannot be confirmed, the workspace's connection is used. An API key counts as the person who made it, and a turn a routine started is the agent's own work. This is checked again at every call. A channel the session has left does not count in choosing the account.
+
+These web sessions do not use the agent's account.
+
+| Session | To use the agent's account |
+| --- | --- |
+| Started by someone who is not on the agent's side | Someone on the agent's side starts a new session themselves |
+| Started with an API key made by someone who is not on the agent's side, or a key with no maker | Someone on the agent's side makes a new key and starts a new session with it |
+| Shared with "Responsible team" before the responsible team changed | Start a new session yourself. Or the person who started it changes who can see it to anything but "Only me", then chooses "Responsible team" again |
+| Work another agent handed on, from a session started by someone who is not on the receiving agent's side | Someone on the agent's side asks the receiving agent directly in a new session |
+
+A session that a routine of the agent's opened follows the switch of the channel the routine runs in, whoever made the routine. In a channel that is off it uses the workspace connection. A new channel starts off. When there is no other account and a tool cannot be used, the person on the agent's side who asked is told what to do below the answer, and the agent answers the same. In the API it is in the turn's `mcp_refusals` as `new_session` or `new_key`. Everyone who can see the turn sees `new_key`.
 
 - **Channel by channel**: turn it on or off in the channel list of the agent's **Slack** page. A new channel starts with it off.
 - **All public channels**: turn it on under **Channels that use the agent's account** on the agent's **MCP servers** page. It applies to public channels nobody set separately, including ones joined later. You can turn it off for single channels.

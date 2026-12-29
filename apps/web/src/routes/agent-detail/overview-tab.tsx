@@ -465,15 +465,12 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const installed =
     identities.data?.items.some((item) => item.status === "active") ?? false;
   // The channels the Slack tab lists: DMs are a binding too, but no channel.
-  const bindings = useSlackBindings(agentId).data?.items.filter(
+  const slackBindings = useSlackBindings(agentId).data;
+  const bindings = slackBindings?.items.filter(
     (row) => row.surface_kind !== "dm",
   );
   const home = bindings?.find((row) => row.home)?.external_surface_id;
-  const channels = useSlackChannelNames(
-    agentId,
-    home ? [home] : [],
-    manages && installed,
-  );
+  const channels = useSlackChannelNames(agentId, home ? [home] : [], installed);
   const homeName = home && lookedUpText(t, channels.data?.items, home);
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
@@ -503,7 +500,11 @@ function Connections({ agentId }: { readonly agentId: string }) {
       note: installed
         ? [
             bindings &&
-              t("agent.connections.channels", { count: bindings.length }),
+              t("agent.connections.channels", {
+                count:
+                  bindings.length +
+                  (slackBindings?.hidden_private_channels ?? 0),
+              }),
             homeName && `${t("slack.home")} ${homeName}`,
           ]
         : [],

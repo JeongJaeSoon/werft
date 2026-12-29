@@ -30,11 +30,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "../testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import {
@@ -256,8 +252,7 @@ describe("a channel's agent account switch", () => {
     const bound = await set(admin, agentId, "C0OPS");
     if (bound.outcome !== "set") throw new Error(bound.outcome);
     const inside = await person(workspaceId, "member");
-    await joinFixtureTeam(db, workspaceId, inside.userId);
-    await holdFixtureTeam(db, workspaceId);
+    await joinFixtureTeam(db, workspaceId, inside.userId, "member");
     const channelMember = await person(workspaceId, "member");
     for (const caller of [inside, channelMember]) {
       expect(await set(caller, agentId, "C0OPS", true)).toEqual({

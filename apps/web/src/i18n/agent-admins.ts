@@ -51,8 +51,6 @@ export const agentAdminsKo = {
   "managingTeam.pick": "담당 팀으로 정할 팀",
   "managingTeam.pickPlaceholder": "팀 고르기",
   "managingTeam.change": "변경",
-  "managingTeam.holding":
-    "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
   "managingTeam.saving": "저장하는 중…",
   "managingTeam.audience": "설정은 담당 팀, 에이전트 관리자, 오너만 봅니다.",
   "managingTeam.audience.sessions":
@@ -142,8 +140,6 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.pick": "Team to make the responsible team",
   "managingTeam.pickPlaceholder": "Pick a team",
   "managingTeam.change": "Change",
-  "managingTeam.holding":
-    "This team was made to hold unassigned agents and cannot be picked. Pick another team.",
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
     "Only the responsible team, the agent's managers and owners see its settings.",
@@ -233,8 +229,6 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.pick": "担当チームにするチーム",
   "managingTeam.pickPlaceholder": "チームを選ぶ",
   "managingTeam.change": "変更",
-  "managingTeam.holding":
-    "保管用に作られたチームなので、担当チームには選べません。ほかのチームを選んでください。",
   "managingTeam.saving": "保存中…",
   "managingTeam.audience":
     "設定を見られるのは、担当チーム、エージェント管理者、オーナーだけです。",

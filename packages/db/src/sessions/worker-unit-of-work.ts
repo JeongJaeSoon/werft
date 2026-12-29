@@ -288,8 +288,7 @@ import {
 } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
-  sessionSignInAgainOf,
-  sessionWorkspaceMcpLeftOutOf,
+  sessionMcpGoneWithoutOf,
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
@@ -1256,8 +1255,7 @@ async function bindingOf(
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
-    workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
-    signInAgain: sessionSignInAgainOf(session),
+    ...sessionMcpGoneWithoutOf(session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
     ...(await builtinToolsOf(tx, session)),

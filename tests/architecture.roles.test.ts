@@ -25,7 +25,6 @@ const ROLE_WORDS = new Set([
   "owner",
   "primary_owner",
   "team_member",
-  "team_viewer",
 ]);
 
 /** Places that compare a role with a name, and what each is for. */
@@ -76,7 +75,6 @@ const ROLES: Record<string, [count: number, what: string]> = {
   [`${ACCESS}/members.ts`]: [1, "locks the owners a disable counts"],
   [`${ACCESS}/new-admins.ts`]: [2, "whom a new owner is told to"],
   [`${ACCESS}/primary-owner.ts`]: [1, "who may be handed the ownership"],
-  [`${ACCESS}/relations.ts`]: [1, "the relations themselves"],
   [`${ACCESS}/workspace-admins.ts`]: [2, "names the owners to ask"],
   "packages/db/src/surface/hiding-notices.ts": [1, "whom a request is told to"],
   "packages/db/src/surface/mention-turn-retries.ts": [

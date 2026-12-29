@@ -16,7 +16,7 @@ import {
   emergencyStopperName,
   managingTeamName,
 } from "../agents/index.ts";
-import { findPgError, UUID } from "../control-shared.ts";
+import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -40,7 +40,6 @@ import {
   agentRelationThrough,
   hasAgentRelation,
   liveMember,
-  type TeamKind,
   withoutManager,
 } from "./relations.ts";
 import { shownName } from "./user-names.ts";
@@ -48,21 +47,17 @@ import { shownName } from "./user-names.ts";
 /**
  * Whether `teamId` may become an agent's managing team for this actor: any live
  * team of the workspace for an owner, else only one the actor is in.
- * Share-locks the team, then the actor's member row. The holding team of
- * migration 0243 is never a destination, for anyone: its agents keep their old
- * session visibility, which another agent must not get by being moved there. `keep` is
- * the agent's current team, which may stay.
+ * Share-locks the team, then the actor's member row.
  */
 export async function managingTeamAllowed(
   tx: Database,
   workspaceId: string,
   teamId: string,
   actor: { userId: string; manager: boolean },
-  keep?: string,
-): Promise<"ok" | "team_not_found" | "team_not_allowed" | "team_holding"> {
+): Promise<"ok" | "team_not_found" | "team_not_allowed"> {
   if (!UUID.test(teamId)) return "team_not_found";
   const id = teamId.toLowerCase();
-  const { liveTeams, holding } = await liveTeamsOf(tx, {
+  const liveTeams = await liveTeamsOf(tx, {
     workspaceId,
     teamIds: [id],
     lock: true,
@@ -78,10 +73,7 @@ export async function managingTeamAllowed(
       return "team_not_allowed";
     }
   }
-  if (!liveTeams.has(id)) return "team_not_found";
-  // Said only to one who could name the team anyway, so the answer does not
-  // tell anyone else which team is the holding one.
-  return id !== keep && holding.has(id) ? "team_holding" : "ok";
+  return liveTeams.has(id) ? "ok" : "team_not_found";
 }
 
 /** The agent as the API shows it, to a caller that holds its row. */
@@ -147,11 +139,7 @@ async function listAdmins(
     )
     .orderBy(asc(agentAdminTeams.createdAt), asc(agentAdminTeams.teamId));
   const [managing] = await db
-    .select({
-      teamId: memberTeams.id,
-      name: memberTeams.name,
-      holdsUnassigned: memberTeams.holdsUnassigned,
-    })
+    .select({ teamId: memberTeams.id, name: memberTeams.name })
     .from(agents)
     .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
     .where(eq(agents.id, agentId));
@@ -176,32 +164,21 @@ async function listAdmins(
     )
     .orderBy(asc(users.displayName), asc(users.id));
   // Of a team, only those it makes managers of the agent.
-  const managersIn = (teamId: string, team: TeamKind) =>
+  const managersIn = (teamId: string) =>
     members
       .filter(
         (member) =>
           member.teamId === teamId &&
-          relationHolds(
-            "agent",
-            agentRelationThrough(member.role, team, true),
-            "manager",
-          ),
+          relationHolds("agent", agentRelationThrough(member.role), "manager"),
       )
       .map((member) => member.name);
   return {
     users: people,
     teams: teams.map((team) => ({
       ...team,
-      managerNames: managersIn(team.teamId, "staffing"),
+      managerNames: managersIn(team.teamId),
     })),
-    managingTeam: {
-      teamId: managing.teamId,
-      name: managing.name,
-      managerNames: managersIn(
-        managing.teamId,
-        managing.holdsUnassigned ? "holding" : "staffing",
-      ),
-    },
+    managingTeam: { ...managing, managerNames: managersIn(managing.teamId) },
   };
 }
 
@@ -241,56 +218,6 @@ export async function actorMayManage(
     : "no";
 }
 
-async function adminRowKeys(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<string[]> {
-  const people = await tx
-    .select({ id: agentAdmins.userId })
-    .from(agentAdmins)
-    .where(
-      and(
-        eq(agentAdmins.workspaceId, workspaceId),
-        eq(agentAdmins.agentId, agentId),
-      ),
-    );
-  const teams = await tx
-    .select({ id: agentAdminTeams.teamId })
-    .from(agentAdminTeams)
-    .where(
-      and(
-        eq(agentAdminTeams.workspaceId, workspaceId),
-        eq(agentAdminTeams.agentId, agentId),
-      ),
-    );
-  return [
-    ...people.map((row) => `user:${row.id}`),
-    ...teams.map((row) => `team:${row.id}`),
-  ];
-}
-
-const KEEP_ONE = ["agent_admins_keep_one", "agent_admin_teams_keep_one"];
-
-/** Rolls back a removal that took the agent's last live manager. */
-const noLiveManager = new TxSignal("no_live_manager");
-
-/** An agent of the holding team of migration 0243, and whether anyone live manages it; null for any other. */
-async function heldAgent(
-  tx: Database,
-  agentId: string,
-): Promise<{ managed: boolean } | null> {
-  const [row] = await tx
-    .select({
-      holds: memberTeams.holdsUnassigned,
-      managed: sql<boolean>`not ${withoutManager(tx)}`,
-    })
-    .from(agents)
-    .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
-    .where(eq(agents.id, agentId));
-  return row?.holds === true ? { managed: row.managed } : null;
-}
-
 const CHANGE_OPERATION = {
   user: { add: "add_agent_manager", remove: "remove_agent_manager" },
   team: { add: "add_additional_team", remove: "remove_additional_team" },
@@ -316,19 +243,7 @@ async function change(
     const may = await actorMayManage(tx, actor, people, agentId);
     if (may === "no") return { outcome: "actor_inactive" };
     if (may === "no_agent") return { outcome: "not_found" };
-    // An agent of the holding team keeps a manager row, and someone live who
-    // manages it while it has one; any other agent has its managing team's
-    // managers, and its rows may all go. Read under the agent row lock taken
-    // above, so two removals of its last two managers queue and the second is
-    // refused here rather than by the trigger at commit.
-    const held = add ? null : await heldAgent(tx, agentId);
-    if (held) {
-      const rows = await adminRowKeys(tx, workspaceId, agentId);
-      if (rows.length === 1 && rows[0] === `${subject.kind}:${subjectId}`) {
-        return { outcome: "last_manager" };
-      }
-    }
-
+    // Every row may go: an agent has its managing team's managers.
     let changed: boolean;
     if (subject.kind === "user") {
       if (add) {
@@ -360,7 +275,7 @@ async function change(
       }
     } else if (add) {
       const [team] = await tx
-        .select({ holding: memberTeams.holdsUnassigned })
+        .select({ id: memberTeams.id })
         .from(memberTeams)
         .where(
           and(
@@ -378,8 +293,6 @@ async function change(
       if (!roleHolds(me?.role, "team.manage")) {
         return { outcome: "team_not_allowed" };
       }
-      // As a managing team, it is nobody's to name (managingTeamAllowed).
-      if (team.holding) return { outcome: "team_holding" };
       const inserted = await tx
         .insert(agentAdminTeams)
         .values({
@@ -405,13 +318,6 @@ async function change(
       changed = deleted.length > 0;
     }
 
-    if (
-      changed &&
-      held?.managed === true &&
-      (await heldAgent(tx, agentId))?.managed === false
-    ) {
-      throw noLiveManager.abort();
-    }
     if (changed) {
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,
@@ -543,10 +449,7 @@ async function assignOwnerlessOnce(
         if (!added) return { outcome: "not_ownerless" };
       } else {
         const [team] = await tx
-          .select({
-            archivedAt: memberTeams.archivedAt,
-            holding: memberTeams.holdsUnassigned,
-          })
+          .select({ archivedAt: memberTeams.archivedAt })
           .from(memberTeams)
           .where(
             and(
@@ -557,7 +460,6 @@ async function assignOwnerlessOnce(
           .for("share");
         if (!team) return { outcome: "subject_not_found" };
         if (team.archivedAt !== null) return inactive("team_archived");
-        if (team.holding) return { outcome: "team_holding" };
         // Live as read under the people locks above; someone added since
         // was not locked and does not count.
         const live = people
@@ -768,19 +670,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
       );
     },
     add: (input) => change(db, input, true),
-    // A team archive does not take the agent row, so it can commit between
-    // the count in change and the commit; the trigger then refuses there.
-    remove: (input) =>
-      change(db, input, false).catch((error: unknown) => {
-        const constraint = findPgError(error, "23514")?.constraint;
-        if (
-          noLiveManager.caught(error) ||
-          KEEP_ONE.includes(String(constraint))
-        ) {
-          return { outcome: "last_manager" as const };
-        }
-        throw error;
-      }),
+    remove: (input) => change(db, input, false),
     listOwnerless: (workspaceId, limit) =>
       listOwnerless(db, workspaceId, limit),
     assignOwnerless: (input) => assignOwnerless(db, input),

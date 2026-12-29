@@ -123,6 +123,38 @@ function write(path: string, bytes: Buffer) {
   return Bun.write(path, bytes);
 }
 
+/** What the taken image fails of its baseline; kept under OUT when it does. */
+async function compared(
+  page: Page,
+  name: string,
+  file: string,
+  taken: Buffer,
+): Promise<string[]> {
+  if (UPDATE) {
+    if (OUT) await write(join(OUT, "baseline", file), taken);
+    return [];
+  }
+  const expected = Bun.file(join(BASELINE, file));
+  if (!(await expected.exists())) {
+    if (OUT) await write(join(OUT, "actual", file), taken);
+    return [`${name}: no baseline ${file}`];
+  }
+  const result = await comparePngs(
+    page,
+    Buffer.from(await expected.arrayBuffer()),
+    taken,
+  );
+  const share = result.changed / (result.width * result.height);
+  if (!result.sizes && share <= MAX_CHANGED_SHARE) return [];
+  if (OUT) {
+    await write(join(OUT, "actual", file), taken);
+    if (result.diff) await write(join(OUT, "diff", file), result.diff);
+  }
+  return [
+    `${name}: ${result.sizes ?? `${result.changed} pixels changed (${(share * 100).toFixed(3)}%)`}`,
+  ];
+}
+
 for (const locale of LOCALES) {
   for (const width of WIDTHS) {
     test(
@@ -152,34 +184,14 @@ for (const locale of LOCALES) {
                 (node) => node.getBoundingClientRect().x,
               );
             }
-            const taken = await stableShot(page, path);
-            const file = join(locale, String(width), `${name}.png`);
-            if (UPDATE) {
-              if (OUT) await write(join(OUT, "baseline", file), taken);
-              continue;
-            }
-            const expected = Bun.file(join(BASELINE, file));
-            if (!(await expected.exists())) {
-              failures.push(`${name}: no baseline ${file}`);
-              if (OUT) await write(join(OUT, "actual", file), taken);
-              continue;
-            }
-            const result = await comparePngs(
-              page,
-              Buffer.from(await expected.arrayBuffer()),
-              taken,
+            failures.push(
+              ...(await compared(
+                page,
+                name,
+                join(locale, String(width), `${name}.png`),
+                await stableShot(page, path),
+              )),
             );
-            const share = result.changed / (result.width * result.height);
-            if (result.sizes || share > MAX_CHANGED_SHARE) {
-              failures.push(
-                `${name}: ${result.sizes ?? `${result.changed} pixels changed (${(share * 100).toFixed(3)}%)`}`,
-              );
-              if (OUT) {
-                await write(join(OUT, "actual", file), taken);
-                if (result.diff)
-                  await write(join(OUT, "diff", file), result.diff);
-              }
-            }
           }
         } finally {
           await page.context().close();
@@ -199,6 +211,82 @@ for (const locale of LOCALES) {
       TIMEOUT,
     );
   }
+}
+
+/** The first change made in each part of the roles screen. */
+const FIRST_CHANGES: Record<string, (page: Page) => Promise<unknown>> = {
+  "new-role": async (page) => {
+    await page
+      .getByRole("tab", { name: en["permissions.edit"], exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: en["permissions.createRole"], exact: true })
+      .click();
+  },
+  "role-name": async (page) => {
+    await page
+      .getByRole("tab", { name: en["permissions.edit"], exact: true })
+      .click();
+    // Beside the list on a wide screen, over it on a phone.
+    const name = page.getByRole("textbox", {
+      name: en["permissions.name"],
+      exact: true,
+    });
+    if (!(await name.isVisible()))
+      await page
+        .getByRole("table", { name: en["permissions.ownRoles"] })
+        .getByRole("button")
+        .first()
+        .click();
+    await name.fill("Audit");
+  },
+  "assigned-rule": async (page) => {
+    await page
+      .getByRole("tab", { name: en["permissions.assign"], exact: true })
+      .click();
+    const allow = page.getByRole("button", {
+      name: en["permissions.allow"],
+      exact: true,
+    });
+    if (!(await allow.first().isVisible()))
+      await page.locator("main table").getByRole("button").first().click();
+    await allow.first().click();
+  },
+};
+
+for (const width of [1440, 390] as const) {
+  test(
+    `the roles screen keeps its content once something is changed, at ${width}`,
+    async () => {
+      const failures: string[] = [];
+      for (const [name, change] of Object.entries(FIRST_CHANGES)) {
+        const page = await frozenPage(site, { locale: "en-US", width });
+        try {
+          await settle(page, "/settings/workspace/permissions");
+          await change(page);
+          const screen = `permissions-${name}`;
+          const taken = await stableShot(page, screen);
+          const height = await page
+            .locator('main [role="tabpanel"][data-state="active"]')
+            .evaluate((panel) => panel.getBoundingClientRect().height);
+          if (height < 100)
+            failures.push(`${screen}: the panel is ${height}px`);
+          failures.push(
+            ...(await compared(
+              page,
+              screen,
+              join("en-US", String(width), `${screen}.png`),
+              taken,
+            )),
+          );
+        } finally {
+          await page.context().close();
+        }
+      }
+      expect(failures).toEqual([]);
+    },
+    TIMEOUT,
+  );
 }
 
 /** The demo fixtures with the Slack piece over them. */

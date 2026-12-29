@@ -1,4 +1,4 @@
-import type { AgentId, UserId } from "@werft-ai/contracts";
+import type { AgentAccountOff, AgentId, UserId } from "@werft-ai/contracts";
 
 /** Whether anyone in a channel is a guest or of another organization. */
 export type McpChannelGuests = "absent" | "present" | "unknown";
@@ -19,14 +19,20 @@ export type McpChannelGuests = "absent" | "present" | "unknown";
  *   The agent's account only while `insideAgent`, the condition of
  *   `team_web`; the person's own is there to choose only when the turn is
  *   theirs to use it on.
+ * `todo`: what whoever asked can do to have the agent's account used, where
+ * that is known; it decides nothing.
  */
 export type McpAccountPlace =
   | { kind: "channel"; switchedOn: boolean; guests: McpChannelGuests }
   | { kind: "routine"; switchedOn: boolean; guests: McpChannelGuests }
   | { kind: "external" }
   | { kind: "team_web" }
-  | { kind: "wide_web" }
-  | { kind: "personal"; insideAgent: boolean };
+  | { kind: "wide_web"; todo?: AgentAccountOff["todo"] }
+  | {
+      kind: "personal";
+      insideAgent: boolean;
+      todo?: AgentAccountOff["todo"];
+    };
 
 /**
  * Whether a person's own account may go out in a session of this permission

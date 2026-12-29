@@ -8,8 +8,6 @@ import { startShareScope } from "./new-conversation.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const WORKSPACE_HINT =
-  "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.";
 const TEAM_HINT =
   "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.";
 const PRIVATE_HINT =
@@ -71,11 +69,11 @@ describe("who sees the session the dialog starts", () => {
     });
   }
 
-  test("nothing remembered: the line says the workspace and the request sends workspace", async () => {
+  test("nothing remembered: the line says the agent's team and the request sends workspace", async () => {
     const agent = workAgent("결제 담당");
     const { posted, session, history } = start({ agents: [agent] });
     const { user, dialog, text, shareLine } = await openDialog();
-    await waitFor(() => expect(shareLine()?.textContent).toBe(WORKSPACE_HINT));
+    await waitFor(() => expect(shareLine()?.textContent).toBe(TEAM_HINT));
     expect(shareLine()?.dataset.shareScope).toBe("workspace");
     await user.type(text, "배포 상태를 알려 주세요{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
@@ -91,20 +89,8 @@ describe("who sees the session the dialog starts", () => {
     expect(dialog.isConnected).toBe(false);
   });
 
-  test("nothing remembered, an agent whose team alone sees: the team line, and workspace sent", async () => {
-    const agent = workAgent("결제 담당", { audienceLimited: true });
-    const { posted } = start({ agents: [agent] });
-    const { user, text, shareLine } = await openDialog();
-    await waitFor(() => expect(shareLine()?.textContent).toBe(TEAM_HINT));
-    await user.type(text, "요약{Enter}");
-    await waitFor(() => expect(posted()).toHaveLength(1));
-    expect((posted()[0]?.body as { share_scope: string }).share_scope).toBe(
-      "workspace",
-    );
-  });
-
   test("teams added to the agent are named beside the one that manages it", async () => {
-    const agent = workAgent("결제 담당", { audienceLimited: true });
+    const agent = workAgent("결제 담당");
     start({ agents: [{ ...agent, audience_teams: ["정산 팀", "법무 팀"] }] });
     const { shareLine } = await openDialog();
     await waitFor(() =>
@@ -131,10 +117,9 @@ describe("who sees the session the dialog starts", () => {
 
   test("the lines are the new-session window's own words", () => {
     expect([
-      agentsKo["agent.newSession.share.workspaceHint"],
       agentsKo["agent.newSession.share.teamHint"],
       agentsKo["agent.newSession.share.privateHint"],
-    ]).toEqual([WORKSPACE_HINT, TEAM_HINT, PRIVATE_HINT]);
+    ]).toEqual([TEAM_HINT, PRIVATE_HINT]);
   });
 });
 

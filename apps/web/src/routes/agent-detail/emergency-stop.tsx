@@ -207,7 +207,14 @@ function EmergencyStopDialog({
       pendingLabel={t(
         stop ? "agent.estop.submitting" : "agent.estop.resumeSubmitting",
       )}
-      refusal={(error) => refusalText(t, error, "agent.manage", role)}
+      refusal={(error) =>
+        refusalText(
+          t,
+          error,
+          stop ? "agent.emergency_stop" : "agent.manage",
+          role,
+        )
+      }
       write={async (reason) => {
         const path = { params: { path: { id: agent.id } }, body: { reason } };
         if (stop) {
