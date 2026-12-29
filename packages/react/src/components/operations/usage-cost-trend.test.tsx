@@ -228,10 +228,28 @@ describe("비용 추이 카드", () => {
       ...response([], [bucket("2026-10-23", [], "0")]),
       unknown_price: { call_count: 3, token_count: 20 },
     };
-    withPlatform(<UsageCostTrend series={unknown} split="agent" days={7} />);
-    const figure = document.querySelector('[data-slot="cost-trend-figure"]');
-    expect(figure?.textContent).toStartWith("금액 미상");
-    expect(figure?.textContent).toContain("단가 미상 3건");
+    const none = withPlatform(
+      <UsageCostTrend series={unknown} split="agent" days={7} />,
+    );
+    const figure = () =>
+      document.querySelector('[data-slot="cost-trend-figure"]')?.textContent;
+    expect(figure()).toStartWith("금액 미상");
+    expect(figure()).toContain("단가 미상 3건");
+    // Nothing for them to be on top of.
+    expect(figure()).not.toContain("+");
+    none.unmount();
+    withPlatform(
+      <UsageCostTrend
+        series={{
+          ...unknown,
+          ...response([], [bucket("2026-10-23", [], "2")]),
+          unknown_price: unknown.unknown_price,
+        }}
+        split="agent"
+        days={7}
+      />,
+    );
+    expect(figure()).toContain("+ 단가 미상 3건");
   });
 
   test("나눔 없이 온 답(옛 서버)의 막대는 그 날 세션과 대화 비용을 더한 한 몫이다", () => {

@@ -331,6 +331,54 @@ describe("누가 시작했나 카드", () => {
     unpriced.unmount();
   });
 
+  test("사람의 대화 호출이 모두 단가 미상이면 $0.00이 아니라 금액 미상이고, 일부면 금액 아래에 수를 적는다", () => {
+    const person = (label: string, usd: string, calls?: number) => ({
+      user_id: crypto.randomUUID(),
+      label,
+      call_count: 5,
+      cost_usd: usd,
+      cost_complete: true,
+      ...(calls === undefined ? {} : { unknown_price_call_count: calls }),
+    });
+    const rows = (totals: typeof SPLIT_TOTALS) => {
+      const view = withPlatform(
+        <UsageInitiatorSplit
+          totals={totals}
+          people={[
+            person("Alice", "1.350000", 2),
+            person("Bob", "0", 3),
+            person("Carol", "0", 0),
+            // An API from before the count.
+            person("Dave", "0"),
+          ]}
+        />,
+      );
+      const read = tableRows(
+        view.getByRole("table", { name: "누가 시작했나" }),
+      ).map((cells) => [cells[0], cells[2], cells[3]]);
+      view.unmount();
+      return read;
+    };
+    expect(rows(SPLIT_TOTALS).slice(2, 6)).toEqual([
+      ["Alice", "$1.35+ 단가 미상 2건", "8%"],
+      ["Bob", "금액 미상단가 미상 3건", "—"],
+      ["Carol", "$0.00", "0%"],
+      ["Dave", "$0.00", "0%"],
+    ]);
+    // The part they are in: no amount either when it holds nothing else.
+    expect(rows(SPLIT_TOTALS)[0]).toEqual(["사람이 시작", "$13.50", "75%"]);
+    expect(
+      rows({
+        ...SPLIT_TOTALS,
+        session_by_requester: { person_usd: "0", agent_usd: "16.000000" },
+        conversation: {
+          ...SPLIT_TOTALS.conversation,
+          by_requester: { person_usd: "0", agent_usd: "2.000000" },
+        },
+      })[0],
+    ).toEqual(["사람이 시작", "금액 미상", "—"]);
+  });
+
   test("읽는 동안에도 두 줄의 이름을 둔다", () => {
     const view = withPlatform(<UsageInitiatorSplit totals={undefined} />);
     expect(

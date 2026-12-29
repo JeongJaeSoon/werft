@@ -542,7 +542,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         costSplit: (sessions, conversations) =>
           `세션 ${sessions} · 대화 ${conversations}`,
         costUnknown: (calls, tokens) =>
-          `+ 단가 미상 ${calls}건 · 토큰 ${tokens}. 금액을 알 수 없어 비용에 들어 있지 않습니다`,
+          `단가 미상 ${calls}건 · 토큰 ${tokens}. 금액을 알 수 없어 비용에 들어 있지 않습니다`,
         tokens: "토큰",
         loading: "사용량을 읽는 중",
       },
@@ -722,7 +722,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         costSplit: (sessions, conversations) =>
           `セッション ${sessions} · 会話 ${conversations}`,
         costUnknown: (calls, tokens) =>
-          `+ 単価不明 ${calls}件 · トークン ${tokens}。金額が分からないため、コストには含まれていません`,
+          `単価不明 ${calls}件 · トークン ${tokens}。金額が分からないため、コストには含まれていません`,
         tokens: "トークン",
         loading: "使用量を読み込み中",
       },
@@ -906,7 +906,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         costSplit: (sessions, conversations) =>
           `Sessions ${sessions} · conversations ${conversations}`,
         costUnknown: (calls, tokens) =>
-          `+ calls of unknown price: ${calls} · tokens ${tokens}. Their cost is not known, so it is not in this amount`,
+          `calls of unknown price: ${calls} · tokens ${tokens}. Their cost is not known, so it is not counted`,
         tokens: "Tokens",
         loading: "Loading usage",
       },

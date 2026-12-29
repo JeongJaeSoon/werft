@@ -303,6 +303,9 @@ const usagePeopleFiguresSchema = z
     // false while one of the calls is reserved, in flight or resolved
     // without a report.
     cost_complete: z.boolean(),
+    // The calls among them on a model nothing prices, which `cost_usd` holds
+    // no part of. Absent from an older server.
+    unknown_price_call_count: countSchema.optional(),
   })
   .strict();
 
@@ -634,9 +637,10 @@ const usageOutcomeFiguresSchema = z.object({
   // turn once, apart from cost_usd; false while one of them is not settled.
   conversation_cost_usd: costUsdSchema,
   conversation_cost_complete: z.boolean(),
-  // The sessions' calls no cost here holds any part of. Absent from an older
-  // server, as in the other answers below.
+  // The sessions' calls no cost here holds any part of, and those turns' own.
+  // Absent from an older server, as in the other answers below.
   unknown_price: unknownPriceFiguresSchema.optional(),
+  conversation_unknown_price_call_count: countSchema.optional(),
 });
 
 export const usageOutcomesResponseSchema = usageOutcomeFiguresSchema

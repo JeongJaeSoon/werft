@@ -619,6 +619,8 @@ export function createUsageService(deps: {
         conversation_cost_complete:
           record.conversationIncompleteCallCount === 0,
         unknown_price: unknownPriceFigures(record.unknownPrice),
+        conversation_unknown_price_call_count:
+          record.conversationUnknownPriceCallCount,
       });
       return {
         scope: query.scope,
@@ -934,6 +936,7 @@ export function createUsageService(deps: {
         call_count: row.callCount,
         cost_usd: row.costUsd,
         cost_complete: row.incompleteCallCount === 0,
+        unknown_price_call_count: row.unknownPriceCallCount,
       });
       return {
         period: {

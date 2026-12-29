@@ -387,6 +387,7 @@ export function UsageDetails({
     format,
     unpriced,
     unknownPrice: series.unknown_price,
+    known: total > 0,
   });
   const hatch = hatchNote(pieces, messages);
   const unknownDays = weekdayAverages(rows, (row) => row.unknown.total);

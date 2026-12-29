@@ -248,6 +248,8 @@ export type UsageOutcomeFiguresRecord = {
   /** The calls of the conversation turns that opened these sessions. */
   conversationCostUsd: string;
   conversationIncompleteCallCount: number;
+  /** Of those turns' calls, the ones nothing prices. */
+  conversationUnknownPriceCallCount: number;
   /** Of these sessions' calls; no cost above holds any of them. */
   unknownPrice: UnknownPriceUsageRecord;
 };
@@ -392,6 +394,8 @@ export type UsagePersonRecord = {
   callCount: number;
   costUsd: string;
   incompleteCallCount: number;
+  /** The calls nothing prices: `costUsd` holds none of them. */
+  unknownPriceCallCount: number;
 };
 
 /**

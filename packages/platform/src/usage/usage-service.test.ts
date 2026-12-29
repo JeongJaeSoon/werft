@@ -353,6 +353,7 @@ function service(
               callCount: 2,
               costUsd: "0.050000",
               incompleteCallCount: 1,
+              unknownPriceCallCount: 1,
             },
             {
               userId: null,
@@ -360,9 +361,15 @@ function service(
               callCount: 1,
               costUsd: "0.010000",
               incompleteCallCount: 0,
+              unknownPriceCallCount: 0,
             },
           ],
-          totals: { callCount: 3, costUsd: "0.060000", incompleteCallCount: 1 },
+          totals: {
+            callCount: 3,
+            costUsd: "0.060000",
+            incompleteCallCount: 1,
+            unknownPriceCallCount: 1,
+          },
         };
       },
       usageSeatTime: async (reach, period) => {
@@ -528,6 +535,7 @@ function service(
           costPerMergedPrUsd: null,
           conversationCostUsd: "0.000000",
           conversationIncompleteCallCount: 0,
+          conversationUnknownPriceCallCount: 2,
           unknownPrice: { callCount: 0, tokens: 0 },
         };
         return {
@@ -1276,10 +1284,11 @@ describe("usage service", () => {
         since,
       }),
     );
-    await service().getUsageOutcomes(
+    const outcomes = await service().getUsageOutcomes(
       user("member"),
       usageOutcomesQuerySchema.parse({ scope: "me", team_id: team, since }),
     );
+    expect(outcomes.conversation_unknown_price_call_count).toBe(2);
     expect(asked).toEqual([
       { kind: "user", ownerId: WORKSPACE, userId: USER, narrow },
       {
@@ -2113,6 +2122,7 @@ describe("usage service", () => {
           call_count: 2,
           cost_usd: "0.050000",
           cost_complete: false,
+          unknown_price_call_count: 1,
         },
         {
           user_id: null,
@@ -2120,9 +2130,15 @@ describe("usage service", () => {
           call_count: 1,
           cost_usd: "0.010000",
           cost_complete: true,
+          unknown_price_call_count: 0,
         },
       ],
-      totals: { call_count: 3, cost_usd: "0.060000", cost_complete: false },
+      totals: {
+        call_count: 3,
+        cost_usd: "0.060000",
+        cost_complete: false,
+        unknown_price_call_count: 1,
+      },
     });
     await service().getUsagePeople(user("owner"), peopleQuery(AGENT));
     expect(peopleAsked).toEqual([

@@ -89,7 +89,12 @@ import {
   requesterOf,
   requesterSplit,
 } from "./session-figures.ts";
-import { talkCost, talkFrom, talkIncomplete } from "./talk-cost.ts";
+import {
+  talkCost,
+  talkFrom,
+  talkIncomplete,
+  talkUnpriced,
+} from "./talk-cost.ts";
 import {
   type BreakdownFiguresRow,
   breakdownByModel,
@@ -440,6 +445,7 @@ type OutcomeRow = {
   pull_requests_ever: boolean;
   conversation_cost_usd: string;
   conversation_incomplete: number;
+  conversation_unpriced: number;
 };
 
 type AchievementTotalsRow = {
@@ -1053,7 +1059,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         c AS (
           SELECT ${callAgent} AS agent_id, grouping(${callAgent}) = 1 AS total,
                  coalesce(sum(${talkCost}), 0) AS cost_usd,
-                 count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete
+                 count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete,
+                 count(*) FILTER (WHERE ${talkUnpriced}) AS unpriced
           FROM ${talkFrom}
           JOIN ct ON ct.turn_id = ${conversationCalls.conversationTurnId}
           WHERE ${conversationCalls.state} <> 'released'
@@ -1088,6 +1095,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                g.cost_of_merged_sessions_usd::text AS cost_of_merged_sessions_usd,
                coalesce(c.cost_usd, 0)::text AS conversation_cost_usd,
                coalesce(c.incomplete, 0)::int AS conversation_incomplete,
+               coalesce(c.unpriced, 0)::int AS conversation_unpriced,
                CASE WHEN g.merged_pr_count > 0
                  THEN round((g.cost_usd + coalesce(c.cost_usd, 0)) / g.merged_pr_count, 6)::text
                END AS cost_per_merged_pr_usd,
@@ -1119,6 +1127,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         costPerMergedPrUsd: row.cost_per_merged_pr_usd,
         conversationCostUsd: row.conversation_cost_usd,
         conversationIncompleteCallCount: row.conversation_incomplete,
+        conversationUnknownPriceCallCount: row.conversation_unpriced,
         unknownPrice: unknownPriceOf(row, unknown),
       });
       const total = rows.find((row) => row.total);
@@ -1373,6 +1382,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         call_count: number;
         cost_usd: string;
         incomplete: number;
+        unpriced: number;
       }>(
         await db.execute(sql`
           SELECT now() AS read_at, ${until} AS until,
@@ -1381,7 +1391,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                  ${users.displayName} AS label,
                  count(*)::int AS call_count,
                  coalesce(sum(${talkCost}), 0)::text AS cost_usd,
-                 (count(*) FILTER (WHERE ${talkIncomplete}))::int AS incomplete
+                 (count(*) FILTER (WHERE ${talkIncomplete}))::int AS incomplete,
+                 (count(*) FILTER (WHERE ${talkUnpriced}))::int AS unpriced
           FROM ${talkFrom}
           LEFT JOIN ${users} ON ${users.id} = ${conversationCalls.requesterUserId}
           WHERE ${conversationCalls.createdAt} >= ${since}
@@ -1400,6 +1411,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         callCount: row.call_count,
         costUsd: row.cost_usd,
         incompleteCallCount: row.incomplete,
+        unknownPriceCallCount: row.unpriced,
       });
       return {
         readAt: new Date(total.read_at),

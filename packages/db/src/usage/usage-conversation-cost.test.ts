@@ -487,6 +487,7 @@ describe("conversation call cost on the usage reads", () => {
       callCount: 0,
       costUsd: "0",
       incompleteCallCount: 0,
+      unknownPriceCallCount: 0,
     });
   });
 

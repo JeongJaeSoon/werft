@@ -1018,6 +1018,26 @@ describe("UsageCostTable", () => {
       );
       unpriced.unmount();
     }
+    // Nor are the opening turns' own.
+    for (const [cost, said] of [
+      ["0.000000", "금액 미상 (단가 미상 2건)"],
+      ["0.500000", "$0.50 + 단가 미상 2건"],
+    ] as const) {
+      const talk = withPlatform(
+        <UsageOutcomes
+          data={{
+            ...outcomes,
+            conversation_cost_usd: cost,
+            conversation_unknown_price_call_count: 2,
+          }}
+        />,
+      );
+      expect(talk.container.textContent).toContain(
+        `작업 세션 12개 $10.00, 그 세션을 연 대화 ${said}입니다`,
+      );
+      expect(rows(talk)[1]?.[2]).toBe("$2.50 + 단가 미상 2건");
+      talk.unmount();
+    }
     // An api from before the conversation cost answers without it.
     const older = withPlatform(
       <UsageOutcomes

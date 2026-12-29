@@ -88,6 +88,7 @@ export function UsageOutcomes({
   if (!error && data?.pull_requests_ever === false) return null;
   const loading = data === undefined;
   const unpriced = data?.unknown_price?.call_count ?? 0;
+  const talkUnpriced = data?.conversation_unknown_price_call_count ?? 0;
   const rows = USAGE_OUTCOME_KINDS.map((kind) => ({
     kind,
     ...(data
@@ -156,7 +157,11 @@ export function UsageOutcomes({
                   <Value loading={loading}>
                     {row.costEachUsd === null
                       ? "—"
-                      : costWithUnknownPrice(words, row.costEachUsd, unpriced)}
+                      : costWithUnknownPrice(
+                          words,
+                          row.costEachUsd,
+                          unpriced + talkUnpriced,
+                        )}
                   </Value>
                 </GridTableCell>
               </GridTableRow>
@@ -167,7 +172,14 @@ export function UsageOutcomes({
               {messages.basis(
                 format.count(data.session_count),
                 costWithUnknownPrice(words, data.cost_usd, unpriced),
-                format.usd(data.conversation_cost_usd),
+                // An older server may send no amount: "—", not $0.00.
+                talkUnpriced === 0
+                  ? format.usd(data.conversation_cost_usd)
+                  : costWithUnknownPrice(
+                      words,
+                      data.conversation_cost_usd,
+                      talkUnpriced,
+                    ),
               )}
               {data.cost_complete && data.conversation_cost_complete
                 ? null

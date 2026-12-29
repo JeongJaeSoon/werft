@@ -258,6 +258,7 @@ export function UsageCostTrend({
                   format,
                   unpriced,
                   unknownPrice: series.unknown_price,
+                  known: costs.total > 0,
                 })}
               </Text>
               {phone ? null : (
