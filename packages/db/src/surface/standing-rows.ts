@@ -306,7 +306,8 @@ const standingOfRow = (db: Database, row: Expression) => {
  * turn's notice from before the cards, any of its turn's, waits on a person:
  * the same rule the card's buttons stay up under. A task or routine proposal's
  * [Start] stays up until it expired; a started one's post is marked by the
- * start itself, once it opened its work. Anything else holds by its rule.
+ * start itself, once it opened its work. Anything else holds by its rule,
+ * written out once: PostgreSQL plans all of it for every statement that asks.
  */
 export const rowStands = (db: Database, alias: StandingAlias) => {
   const row = ROWS[alias];
@@ -326,8 +327,8 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
     AND (${sql.raw(String(!sent))} OR ${row}.body ->> 'called' IS NOT NULL
       OR ${row}.body ->> 'tells' IN (${sqlLiterals(PARKED)}))
     THEN ${approvalRowHolds(db, row, sent)}
-  WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN
-    ${approvalDmRecipientHolds(db, row)} AND ${standingOfRow(db, row)} = 'up'
+  WHEN ${row}.dedupe_key LIKE 'session_ending:%'
+    AND (${approvalDmRecipientHolds(db, row)}) IS NOT TRUE THEN false
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
