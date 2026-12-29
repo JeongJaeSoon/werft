@@ -336,6 +336,7 @@ describe("what ends, freezes and stays as a member's access ends", () => {
               false, ${new Date(began + known * 1000).toISOString()}::timestamptz)`);
         }
         await says(false, 5);
+        await says(false, 2);
         await says(true, 3);
         expect(await standingOf(db, w)).toEqual(BEFORE);
         await says(true, 6);
@@ -352,6 +353,7 @@ describe("what ends, freezes and stays as a member's access ends", () => {
         slackSays(w, { [slack]: true }, new Date(linked.getTime() + ms));
       await off(-1);
       expect((await membership(w, idOf(newcomer))).disabledAt).toBeNull();
+      expect(await receiptsOf(w, "note_slack_deactivation")).toEqual([]);
       await off(1);
       expect((await membership(w, idOf(newcomer))).disabledVia).toBe("slack");
     });

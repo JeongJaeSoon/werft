@@ -1045,13 +1045,21 @@ integration("members, identity and takeover on PostgreSQL", () => {
       };
     }
     type LinkedOwner = Awaited<ReturnType<typeof linkedOwner>>;
-    const goesOff = (on: Database, ws: string, who: LinkedOwner) =>
+    const slackSays = (
+      on: Database,
+      ws: string,
+      who: LinkedOwner,
+      deactivated: boolean,
+      at = new Date(),
+    ) =>
       createPostgresAccessEnds(on).slackAccountsSeen({
         workspaceId: ws,
         teamId: FOLLOW_UP_TEAM,
-        at: new Date(),
-        accounts: [{ slackUserId: who.slackUserId, deactivated: true }],
+        at,
+        accounts: [{ slackUserId: who.slackUserId, deactivated }],
       });
+    const goesOff = (on: Database, ws: string, who: LinkedOwner) =>
+      slackSays(on, ws, who, true);
     const makePrimary = (ws: string, who: LinkedOwner) =>
       db
         .update(workspaces)
@@ -1081,6 +1089,25 @@ integration("members, identity and takeover on PostgreSQL", () => {
       await waiting;
       expect(await stands(ws, first.id)).toBe("disabled");
       expect(await stands(ws, second.id)).toBe("blocked");
+    });
+
+    test("an account said to be on while its going off is being kept lets the owner back in", async () => {
+      const ws = await workspace();
+      const owner = await linkedOwner(ws);
+      const began = Date.now() - 60_000;
+      const at = (second: number) => new Date(began + second * 1000);
+      await slackSays(store(), ws, owner, false, at(1));
+      const commit = await uncommitted((tx) =>
+        slackSays(tx, ws, owner, true, at(2)),
+      );
+      const waiting = slackSays(store(), ws, owner, false, at(3));
+      await lockWaiter();
+      await commit();
+      await waiting;
+      expect(await stands(ws, owner.id)).toBe("in");
+      // Last heard of as on: the older word is still older.
+      await slackSays(store(), ws, owner, true, at(2));
+      expect(await stands(ws, owner.id)).toBe("in");
     });
 
     test("an owner whose one colleague's account is being turned off is only blocked", async () => {

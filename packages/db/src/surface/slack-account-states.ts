@@ -7,10 +7,10 @@ type Told = { workspaceId: string; teamId: string; at: Date };
 
 /**
  * What is said of the accounts linked to someone, or deactivated when last
- * heard of, later than all heard before. A link is heard too: Slack signed the
- * person in with the account then, so nothing from before it is of them.
+ * heard of, not from before the link: Slack signed the person in with the
+ * account then. What is older than the last word is refused as it is kept.
  */
-const later = (
+const ofThem = (
   { workspaceId, teamId, at }: Told,
   accounts: readonly SeenAccount[],
 ): SQL => sql`
@@ -26,7 +26,6 @@ const later = (
   LEFT JOIN slack_account_states s ON s.workspace_id = ${workspaceId}::uuid
     AND s.team_id = ${teamId} AND s.slack_user_id = said.slack_user_id
   WHERE (la.id IS NOT NULL OR s.deactivated)
-    AND (s.seen_at < ${at.toISOString()}::timestamptz) IS NOT FALSE
     AND (la.verified_at <= ${at.toISOString()}::timestamptz) IS NOT FALSE`;
 
 /** Of those, what was not so before. */
@@ -49,7 +48,7 @@ export async function hearAccounts(
   told: Told,
   accounts: readonly SeenAccount[],
 ): Promise<{ slackUserId: string; userId: string | null }[]> {
-  await db.execute(sql`${kept(told)} ${later(told, accounts)} AND NOT (${NEWS})
+  await db.execute(sql`${kept(told)} ${ofThem(told, accounts)} AND NOT (${NEWS})
     ORDER BY said.slack_user_id
     ON CONFLICT (workspace_id, team_id, slack_user_id)
     DO UPDATE SET seen_at = excluded.seen_at
@@ -57,7 +56,7 @@ export async function hearAccounts(
       AND slack_account_states.deactivated = excluded.deactivated`);
   // Read after: a word another process kept in between is known here.
   const news = await db.execute(sql`
-    SELECT said.slack_user_id, la.user_id ${later(told, accounts)} AND ${NEWS}
+    SELECT said.slack_user_id, la.user_id ${ofThem(told, accounts)} AND ${NEWS}
     ORDER BY la.user_id, said.slack_user_id`);
   return rowsOf<{ slack_user_id: string; user_id: string | null }>(news).map(
     (row) => ({ slackUserId: row.slack_user_id, userId: row.user_id }),
@@ -74,7 +73,7 @@ export async function recordAccountStates(
   userId: string | null,
   accounts: readonly SeenAccount[],
 ): Promise<SeenAccount[]> {
-  const written = await tx.execute(sql`${kept(told)} ${later(told, accounts)}
+  const written = await tx.execute(sql`${kept(told)} ${ofThem(told, accounts)}
       AND ${NEWS} AND la.user_id IS NOT DISTINCT FROM ${userId}::uuid
     ORDER BY said.slack_user_id
     ON CONFLICT (workspace_id, team_id, slack_user_id)
