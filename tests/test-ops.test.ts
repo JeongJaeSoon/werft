@@ -1305,7 +1305,9 @@ exit 0
         versions: "2 300",
         "workers-up": "",
         running: "",
+        // Empty: the release is from before the table.
         "moved-files": "0",
+        "moved-records": "0",
         ...answers,
       };
       for (const [name, value] of Object.entries(all))
@@ -1341,7 +1343,12 @@ case "$*" in
   *" ps --services --status running --status restarting") tr ' ' '\\n' < "${world}/running" ;;
   *" exec -T postgres pg_dump "*) echo "-- PostgreSQL database dump complete" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
-  *"SELECT count(*) FROM model_call_archives"*) cat "${world}/moved-files" ;;
+  *"SELECT to_regclass('session_event_archives')"*) echo t ;;
+  *"SELECT to_regclass('model_call_archives')"*) [ -s "${world}/moved-files" ] && echo t || echo f ;;
+  *"SELECT count(*) FROM session_event_archives"*) cat "${world}/moved-records" ;;
+  *"SELECT count(*) FROM model_call_archives"*)
+    [ -s "${world}/moved-files" ] || { echo 'relation "model_call_archives" does not exist' >&2; exit 1; }
+    cat "${world}/moved-files" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
   *" ps -q localstack") cat "${world}/localstack" ;;
@@ -1525,6 +1532,58 @@ exec "${process.execPath}" "$@"
         ]);
         expect(await exists(carry)).toBe(false);
         expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["moved session records", true, { "moved-records": "1" }],
+      [
+        "moved session records from before the table of moved model calls",
+        true,
+        { "moved-files": "", "moved-records": "1" },
+      ],
+      ["moved model calls", true, { "moved-files": "1" }],
+      ["no moved file", false, {}],
+    ])(
+      "a recreate with no checkpoint but %s carries the bucket over: %s",
+      async (_, carried, moved) => {
+        const { upgrade, steps } = await installation({
+          "hash-running": "old",
+          sessions: "",
+          ...moved,
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain("upgrade: done");
+        expect(result.exitCode).toBe(0);
+        const ran = await steps();
+        for (const step of [
+          "object-store download",
+          "checkpoint-pins capture",
+          "object-store upload",
+          "checkpoint-pins repin",
+        ])
+          expect(ran.includes(step)).toBe(carried);
+      },
+      SHARED_MS,
+    );
+
+    test(
+      "an emptied LocalStack with only moved files named starts no writer and does not say that start lets the upgrade go ahead",
+      async () => {
+        const { upgrade, steps } = await installation({
+          "moved-files": "2",
+          "moved-records": "1",
+          sessions: "",
+          versions: "0 0",
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain(
+          "names checkpoints of 0 session(s) and 3 file(s) of moved session records and model calls; no writer was started",
+        );
+        expect(result.stderr).not.toContain("this upgrade then goes ahead");
+        expect(result.exitCode).toBe(1);
+        expect(await steps()).toEqual(["object-store versions"]);
       },
       SHARED_MS,
     );
@@ -2743,7 +2802,7 @@ exec "${bun}" "$@"
           .replace(
             "esac\nexit 0",
             // And a runtime container of another definition is running.
-            `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 4 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
+            `esac\ncase "$*" in *"SELECT DISTINCT session_id"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
           ),
         { mode: 0o755 },
       );

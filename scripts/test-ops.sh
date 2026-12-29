@@ -961,11 +961,15 @@ settings_applied() {
   rm -f "${said:?}"
 }
 
-# Sessions with a checkpoint no collection has ended, one id per line.
-uncollected_sessions() {
+database_answer() {
   ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At \
     -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
-    -c "SELECT DISTINCT session_id FROM checkpoints WHERE collected_at IS NULL ORDER BY 1" </dev/null
+    -c "$1" </dev/null
+}
+
+# Sessions with a checkpoint no collection has ended, one id per line.
+uncollected_sessions() {
+  database_answer "SELECT DISTINCT session_id FROM checkpoints WHERE collected_at IS NULL ORDER BY 1"
 }
 
 # verify-restore of the bucket against <image>, its lines into <output>.
@@ -1069,10 +1073,26 @@ deploy() {
 # the bucket out before such a recreate and puts it back before any writer
 # starts; where there is nothing to put back it stops instead.
 
-has_uncollected() {
-  local sessions
+# How many files the archive job moved out of the database. A release from
+# before a table has none of its kind.
+moved_files() {
+  local table total=0 found
+  for table in session_event_archives model_call_archives; do
+    found="$(database_answer "SELECT to_regclass('$table') IS NOT NULL")" || return 1
+    [ "$found" = t ] || continue
+    found="$(database_answer "SELECT count(*) FROM $table")" || return 1
+    total=$((total + found))
+  done
+  echo "$total"
+}
+
+# Whether the database names an object: a checkpoint's, or a moved file.
+names_objects() {
+  local sessions moved
   sessions="$(uncollected_sessions)" || die "could not list the sessions with uncollected checkpoints"
-  [ -n "$sessions" ]
+  [ -z "$sessions" ] || return 0
+  moved="$(moved_files)" || die "could not count the files of moved session records and model calls"
+  [ "$moved" != 0 ]
 }
 
 # Whether `up` leaves the running LocalStack container as it is.
@@ -1086,26 +1106,34 @@ localstack_stays() {
   [ "$want" = "localstack $have" ]
 }
 
-# The database names checkpoints and the bucket holds no object version: what
-# the API gives up at its next start. No LocalStack container counts too,
-# since a new one starts empty.
+# The database names objects and the bucket holds no object version. The API
+# gives the checkpoints up at its next start; nothing gives a moved file up.
+# No LocalStack container counts too, since a new one starts empty.
 bucket_lost() {
   local bucket="$1" usage
-  has_uncollected || return 1
+  names_objects || return 1
   [ -n "$(ops_compose ps -q localstack)" ] || return 0
   usage="$(object_store "$PROJECT" "$bucket" versions)" || die "could not read bucket $bucket in LocalStack"
   [ "${usage%% *}" = 0 ]
 }
 
 lost_bucket_refusal() {
-  die "upgrade: LocalStack's bucket $1 holds no object while the database names checkpoints of $(uncollected_sessions | grep -c . || true) session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
+  local moved named without
+  moved="$(moved_files)" || die "could not count the files of moved session records and model calls"
+  named="checkpoints of $(uncollected_sessions | grep -c . || true) session(s)"
+  without="gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead"
+  if [ "$moved" != 0 ]; then
+    named="$named and $moved file(s) of moved session records and model calls"
+    without="gives the checkpoints up (their sessions wait in recovery_required) but not the moved files, and this upgrade stays refused while the bucket is empty"
+  fi
+  die "upgrade: LocalStack's bucket $1 holds no object while the database names $named; no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout $without (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
 }
 
 # `refuse_localstack_recreate <command> [<how to go on all the same>]`: start and
 # reseed carry no object over, so neither recreates a LocalStack that runs.
 refuse_localstack_recreate() {
   local command="$1" anyway="${2:-}" from lost region
-  lost="LocalStack keeps objects in memory only, so recreating it would lose what every session saved; nothing was changed"
+  lost="LocalStack keeps objects in memory only, so recreating it would lose what every session saved and every moved session record and model call; nothing was changed"
   ! localstack_stays || return 0
   from="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' \
     "$(ops_compose ps -q localstack)")" || die "cannot tell which folder the running LocalStack was started from"
@@ -1290,7 +1318,7 @@ upgrade() {
       || die "upgrade: could not record the previous worker in $PREVIOUS_WORKER; nothing was started"
   fi
   # LocalStack as this release defines it, before any writer starts.
-  if [ "$STORE" = localstack ] && has_uncollected; then
+  if [ "$STORE" = localstack ] && names_objects; then
     if localstack_stays; then
       ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres localstack \
         || die "upgrade: postgres and LocalStack did not come up; run the same upgrade again"
@@ -1417,9 +1445,7 @@ setup_link() {
 refuse_rollback_of_moved_calls() {
   local moved
   [ "$STORE" = localstack ] || return 0
-  moved="$(ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At \
-    -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
-    -c "SELECT count(*) FROM model_call_archives" </dev/null)" \
+  moved="$(database_answer "SELECT count(*) FROM model_call_archives")" \
     || die "backup: could not tell whether model calls were moved to LocalStack; nothing was stopped"
   [ "$moved" = 0 ] \
     || die "backup: model calls were moved to LocalStack ($moved file(s)). After a rollback the days they are of may be unreadable and the next upgrade refused, so stay on this release; nothing was stopped (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-no-rollback)"
