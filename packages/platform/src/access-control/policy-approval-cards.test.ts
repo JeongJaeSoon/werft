@@ -31,7 +31,7 @@ const KEY = "019a0000-0000-7000-8000-0000000000f1";
 const PEOPLE = {
   // Started the session.
   starter: "019a0000-0000-7000-8000-0000000000c1",
-  // Asked for the turn that waits.
+  // Asked for the turn that waits, a plain member of the agent's team.
   asker: "019a0000-0000-7000-8000-0000000000c2",
   agentAdmin: "019a0000-0000-7000-8000-0000000000c3",
   owner: "019a0000-0000-7000-8000-0000000000c4",
@@ -83,7 +83,11 @@ function policy(options: {
       return AGENT;
     },
     relationTo: async (_ws, _agent, userId) =>
-      userId === PEOPLE.agentAdmin ? "manager" : null,
+      userId === PEOPLE.agentAdmin
+        ? "manager"
+        : userId === PEOPLE.asker
+          ? "team_member"
+          : null,
     async usageOf() {
       return { allowed: true, basis: "public", teamId: null };
     },
