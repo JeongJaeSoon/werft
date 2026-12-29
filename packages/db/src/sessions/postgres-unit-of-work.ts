@@ -850,7 +850,7 @@ export function createPostgresSessionUnitOfWork(
         // The session's surface holds it stopped: nothing goes in, a
         // continuation included, until it lets go.
         const ended = await inputStopped(tx, participation, sessionId, from);
-        if (ended !== null) return { outcome: ended };
+        if (ended !== null) return ended;
         const askedBy = await turnRequesterRecord(tx, input, {
           usage,
           requester,

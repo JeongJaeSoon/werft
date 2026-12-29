@@ -219,11 +219,13 @@ export async function inputStopped(
   participation: SessionInputParticipation,
   sessionId: string,
   from: InputFrom,
-): Promise<"emergency_stopped" | "conflict" | null> {
+): Promise<{ outcome: "emergency_stopped" } | { outcome: "conflict" } | null> {
   if (await participation.sessionHeld(tx, sessionId)) {
-    return "emergency_stopped";
+    return { outcome: "emergency_stopped" };
   }
-  return (await participation.goesOnStopped(tx, from)) ? "conflict" : null;
+  return (await participation.goesOnStopped(tx, from))
+    ? { outcome: "conflict" }
+    : null;
 }
 
 const NEEDS_SURFACE =
