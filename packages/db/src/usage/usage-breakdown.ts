@@ -93,8 +93,9 @@ const unknownPriceKey = (filter: UsageTotalsFilter, by: UsageBreakdownBy) =>
 const callTokens = sql`(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
   + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens})`;
 
-// The rows are few (provider_usage_session_price_unknown_idx holds them
-// alone).
+// provider_usage_session_price_unknown_idx holds these rows alone. The planner
+// reads a short period's through its sessions, and all of them for a long one,
+// where that is cheaper.
 const unknownPriceCalls = (parts: UsageParts) => sql`
     FROM ${providerUsage}
     JOIN ${parts.sessions} ON ${parts.call}
