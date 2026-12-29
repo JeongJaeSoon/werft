@@ -14498,6 +14498,13 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                classifier_limit?: {
+                    /** @enum {string} */
+                    kind: "in_a_row" | "in_all";
+                    count: number;
+                    reason: string;
+                };
                 /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
                 confirm?: {
                     server: string;
@@ -14639,6 +14646,13 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                classifier_limit?: {
+                    /** @enum {string} */
+                    kind: "in_a_row" | "in_all";
+                    count: number;
+                    reason: string;
+                };
                 /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
                 confirm?: {
                     server: string;
@@ -14777,6 +14791,13 @@ export interface components {
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
+                        reason: string;
+                    };
+                    /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                    classifier_limit?: {
+                        /** @enum {string} */
+                        kind: "in_a_row" | "in_all";
+                        count: number;
                         reason: string;
                     };
                     /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
@@ -14957,6 +14978,13 @@ export interface components {
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
+                        reason: string;
+                    };
+                    /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                    classifier_limit?: {
+                        /** @enum {string} */
+                        kind: "in_a_row" | "in_all";
+                        count: number;
                         reason: string;
                     };
                     /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */

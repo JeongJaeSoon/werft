@@ -17,7 +17,6 @@ import {
   Avatar,
   Badge,
   Button,
-  Code,
   cn,
   formatClockTime,
   formatDuration,
@@ -94,9 +93,6 @@ export function SessionsOverview({
             <TableHead scope="col" ratio={1}>
               {t("sessionList.admin.source")}
             </TableHead>
-            <TableHead scope="col" variant="nowrap" ratio={0}>
-              {t("sessionList.admin.id")}
-            </TableHead>
             {/* Never gives way to a long source beside it: a cut time says less than a cut name. */}
             <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("sessionList.admin.started")}
@@ -117,7 +113,7 @@ export function SessionsOverview({
             <Row key={session.id} session={session} now={now} usd={usd} />
           ))}
         </TableBody>
-        <TableFooter>
+        <TableFooter className="max-md:hidden">
           <TableRow>
             <TableCell />
             <TableCell />
@@ -125,9 +121,8 @@ export function SessionsOverview({
             <TableCell />
             <TableCell />
             <TableCell />
-            <TableCell />
             <TableCell variant="numeric">{costSum}</TableCell>
-            <TableCell variant="numeric" keepOnPhone={true}>
+            <TableCell variant="numeric">
               <TableSum label={costSum}>
                 {cost === null ? t("sessionList.unknown") : usd(cost)}
               </TableSum>
@@ -333,32 +328,31 @@ function Row({
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
         summary={
-          // The design's phone lines: their parts 6px apart, "·" a part of its
-          // own. The start and the cost have no column there, so a line.
-          <>
-            <span className={PHONE_LINE}>
-              <StatusText status={dot}>{status}</StatusText>
-              <WaitWords wait={wait} />
-              {detail}
-              <span aria-hidden="true">·</span>
-              <span>{agentName}</span>
-              {requester ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <SessionRequester session={session} />
-                </>
-              ) : null}
-            </span>
-            <span className={cn("mt-1", PHONE_LINE)}>
-              <TableTime
-                value={session.created_at}
-                locale={locale}
-                {...NO_STOP}
-              />
-              <span aria-hidden="true">·</span>
-              <span>{cost}</span>
-            </span>
-          </>
+          // One line, its parts 6px apart, "·" a part of its own. How long it
+          // has waited says more than when it started.
+          <span className={cn(PHONE_LINE, "[&_[data-slot=avatar]]:hidden")}>
+            <StatusText status={dot}>{status}</StatusText>
+            <WaitWords wait={wait} />
+            {detail}
+            <span aria-hidden="true">·</span>
+            <span>{agentName}</span>
+            {requester ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <SessionRequester session={session} />
+              </>
+            ) : null}
+            {wait ? null : (
+              <>
+                <span aria-hidden="true">·</span>
+                <TableTime
+                  value={session.created_at}
+                  locale={locale}
+                  {...NO_STOP}
+                />
+              </>
+            )}
+          </span>
         }
       >
         <span className="flex min-w-0 items-center gap-2">
@@ -413,11 +407,6 @@ function Row({
       <TableCell className="text-subtle-foreground" {...NO_STOP}>
         {source}
       </TableCell>
-      <TableCell variant="nowrap" {...NO_STOP}>
-        <Code className="text-subtle-foreground" title={session.id}>
-          {shortId}
-        </Code>
-      </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
         <TableTime value={session.created_at} locale={locale} {...NO_STOP} />
       </TableCell>
@@ -431,7 +420,12 @@ function Row({
         <span className="flex justify-end">
           <AdminStopButton session={session} />
           {hides ? (
-            <Button asChild variant="ghost" size="icon-sm">
+            <Button
+              asChild
+              variant="ghost"
+              size="icon-sm"
+              className="max-md:hidden"
+            >
               <Link
                 to="/sessions/hidden/new"
                 search={{ conversation: session.id }}

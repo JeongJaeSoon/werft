@@ -142,8 +142,6 @@ export const membersKo = {
     "보낸 링크로는 더 가입할 수 없습니다. 다시 초대하려면 새 링크를 만들어 보내야 합니다.",
   "members.invites.withdrawn": "{email} 초대를 거뒀습니다.",
   "members.withheld": "멤버 초대와 관리는 워크스페이스 오너가 합니다.",
-  "members.description":
-    "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.",
   "members.keys.open": "개인 API 키",
   "members.keys.title": "개인 API 키",
   "members.keys.intro":
@@ -321,7 +319,6 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "The link you sent stops working. To invite them again, create and send a new link.",
   "members.invites.withdrawn": "The invite for {email} is withdrawn.",
   "members.withheld": "Workspace owners invite and manage members.",
-  "members.description": "The workspace's people and teams. Teams own agents.",
   "members.keys.open": "Personal API keys",
   "members.keys.title": "Personal API keys",
   "members.keys.intro": "Keys {name} created. Key values are not shown here.",
@@ -503,8 +500,6 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.invites.withdrawn": "{email}への招待を取り消しました。",
   "members.withheld":
     "メンバーの招待と管理は、ワークスペースオーナーが行います。",
-  "members.description":
-    "ワークスペースのメンバーとチームです。エージェントはチームが担当します。",
   "members.keys.open": "個人 API キー",
   "members.keys.title": "個人 API キー",
   "members.keys.intro":

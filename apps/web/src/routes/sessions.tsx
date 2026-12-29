@@ -437,7 +437,7 @@ export function SessionsScreen() {
           {/* 24px under the tabs from md; below it the column's own 16. */}
           <div
             data-slot="list-toolbar"
-            className="flex flex-wrap items-center gap-2.5 max-md:*:w-full max-md:*:max-w-none md:mt-2 md:[&>*+*]:w-49.5 [&_[data-slot=native-select-wrapper]]:w-full"
+            className="flex flex-wrap items-center gap-2.5 max-md:grid max-md:grid-cols-2 max-md:*:w-full max-md:*:max-w-none max-md:[&>:first-child]:col-span-2 md:mt-2 md:[&>*+*]:w-49.5 [&_[data-slot=native-select-wrapper]]:w-full"
           >
             <SearchInput
               ref={search}

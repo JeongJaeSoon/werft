@@ -17,6 +17,7 @@ import {
   AlertDescription,
   Button,
   Code,
+  Fold,
   FormActions,
   Heading,
   IconTile,
@@ -165,10 +166,7 @@ function Transfer() {
       />
     );
   return (
-    <Page
-      title={t("settingsTransfer.title")}
-      description={t("settingsTransfer.description")}
-    >
+    <Page title={t("settingsTransfer.title")}>
       {step.at === "done" ? (
         <Done
           step={step}
@@ -337,6 +335,7 @@ function ExportSection() {
             strong
             title={t("settingsTransfer.in.asWritten")}
             hint={t("settingsTransfer.in.asWritten.hint")}
+            more={t("settingsTransfer.in.asWritten.hint.more")}
           />
         </Holds>
         <Holds title={t("settingsTransfer.out")}>
@@ -422,13 +421,17 @@ function Held({
   icon,
   title,
   hint,
+  more,
   strong = false,
 }: {
   readonly icon: "in" | "out";
   readonly title: string;
   readonly hint?: string;
+  /** What to look over, under its own press. */
+  readonly more?: string;
   readonly strong?: boolean;
 }) {
+  const { t } = useI18n();
   const Icon = icon === "in" ? Check : X;
   return (
     <li className="flex items-start gap-2">
@@ -436,7 +439,7 @@ function Held({
         aria-hidden="true"
         className="mt-0.5 size-4 shrink-0 text-muted-foreground"
       />
-      <span className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
         <Text as="span" weight={strong ? "medium" : undefined}>
           {title}
         </Text>
@@ -445,7 +448,10 @@ function Held({
             {hint}
           </Text>
         )}
-      </span>
+        {more === undefined ? null : (
+          <Fold label={t("settingsTransfer.in.asWritten.more")}>{more}</Fold>
+        )}
+      </div>
     </li>
   );
 }

@@ -1,11 +1,8 @@
 export const agentRoutinesKo = {
   "agent.tabs.routines": "루틴",
   "agent.routines.title": "루틴",
-  "agent.routines.intro":
-    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다.",
+  "agent.routines.intro": "정해진 시각마다 새 세션을 열어 하는 일입니다.",
   "agent.routines.openProposals": "열린 제안 {count}",
-  "agent.routines.hint":
-    "만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 담당 팀과 추가한 팀의 팀 멤버가, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
   "agent.routines.digest.title": "밤사이 루틴 모음",
   "agent.routines.digest.hint":
     "밤사이 실행한 루틴의 결과와 비용을 채널마다 한 번 더 모아 올립니다. 그 채널에 있는 사람은 비용도 봅니다.",
@@ -325,10 +322,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "Routines",
   "agent.routines.title": "Routines",
   "agent.routines.intro":
-    "At each scheduled time the agent is given its task in a Slack channel and opens a new session.",
+    "Work it does by opening a new session at each scheduled time.",
   "agent.routines.openProposals": "Open proposals {count}",
-  "agent.routines.hint":
-    "The agent's managers create them. Managers, the person who created one and people in the managing team or an additional team pause it; managers and the person who created it turn it on again and delete it.",
   "agent.routines.digest.title": "Overnight digest",
   "agent.routines.digest.hint":
     "Posts the results and costs of the routines that ran overnight once more, together, in each channel. People in the channel see the costs too.",
@@ -658,10 +653,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "ルーティン",
   "agent.routines.title": "ルーティン",
   "agent.routines.intro":
-    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。",
+    "決めた時刻ごとに新しいセッションを開いて行う作業です。",
   "agent.routines.openProposals": "未対応の提案 {count}",
-  "agent.routines.hint":
-    "作成はこのエージェントの管理者が行います。停止は管理者、作成した人、担当チームと追加したチームの人が、再開と削除は管理者と作成した人が行います。",
   "agent.routines.digest.title": "夜間ルーティンのまとめ",
   "agent.routines.digest.hint":
     "夜間に実行したルーティンの結果と費用を、チャンネルごとにもう一度まとめて投稿します。そのチャンネルにいる人には費用も見えます。",

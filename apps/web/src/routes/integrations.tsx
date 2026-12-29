@@ -42,9 +42,7 @@ export function IntegrationsLayout({
   return (
     <Page
       title={t("integrations.title")}
-      description={t(
-        tab === "slack" ? "workspace.slackDescription" : "github.description",
-      )}
+      description={tab === "slack" ? undefined : t("github.description")}
     >
       <LinkTabs aria-label={t("integrations.tabs")}>
         {tabs.map((entry) => (

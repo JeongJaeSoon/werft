@@ -1,4 +1,7 @@
-import type { PermissionClassifier } from "@werft-ai/contracts";
+import type {
+  ClassifierLimit,
+  PermissionClassifier,
+} from "@werft-ai/contracts";
 import { approvalInputHash, type CarriedAnswers } from "@werft-ai/runtime-core";
 
 /** The approval a let-through call ran by, for the audit. */
@@ -308,6 +311,22 @@ export function classifierOf(reason: string): PermissionClassifier {
         : trimmed.length > REASON_MAX
           ? `${trimmed.slice(0, REASON_MAX - 1)}…`
           : trimmed,
+  };
+}
+
+// What the engine puts before its reason at its denial limits: three refusals
+// in a row, or twenty in all.
+const LIMIT_NOTICE =
+  /^(\d+) (consecutive actions were blocked|actions were blocked this session)\. Please review the transcript before continuing\.\s+Latest blocked action: (\S[\s\S]*)$/;
+
+/** The engine's notice at a denial limit; undefined for words it does not know. */
+export function classifierLimitOf(reason: string): ClassifierLimit | undefined {
+  const [, count, what, why] = LIMIT_NOTICE.exec(reason) ?? [];
+  if (count === undefined || why === undefined) return;
+  return {
+    kind: what?.startsWith("consecutive") ? "in_a_row" : "in_all",
+    count: Number(count),
+    reason: why,
   };
 }
 

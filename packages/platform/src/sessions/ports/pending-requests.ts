@@ -1,6 +1,7 @@
 import {
   type AuthorizationSubject,
   type BoundaryStopReason,
+  type ClassifierLimit,
   type DeciderKey,
   type McpConfirmView,
   type ParkDeclinedRequest,
@@ -200,6 +201,8 @@ export type AskedRequest =
       rememberOffer?: { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** The engine's notice in `classifier.reason`, where the run knew it. */
+      classifierLimit?: ClassifierLimit;
       /** The MCP server itself asks about the call, with its own options. */
       confirm?: McpConfirmView;
       expiresAt: string;

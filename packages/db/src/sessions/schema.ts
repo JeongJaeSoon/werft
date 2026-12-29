@@ -818,19 +818,6 @@ export const sessionOutcomes = pgTable(
   ],
 );
 
-// One GitHub rate-limit unit the outcome refresher spends from, shared by
-// every API replica: an App installation, or the user behind a PAT.
-export const outcomeRefreshQuotas = pgTable("outcome_refresh_quotas", {
-  quotaKey: text("quota_key").primaryKey(),
-  // The last x-ratelimit-limit seen; null before the first.
-  rateLimit: integer("rate_limit"),
-  windowStart: timestamp("window_start", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  used: integer().notNull().default(0),
-  pausedUntil: timestamp("paused_until", { withTimezone: true }),
-});
-
 export const events = pgTable(
   "events",
   {
@@ -1487,4 +1474,17 @@ export const permissionGrants = pgTable("permission_grants", {
   // The attempt whose claim last carried it; null until one has.
   attemptId: text("attempt_id").references(() => attempts.id),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
+});
+
+// The turn that carries a parked one on with its answers, delivered ahead of
+// the session's other queued turns. Its own table, so turns rows stay as
+// narrow as the plans over them were tuned for.
+export const turnContinuations = pgTable("turn_continuations", {
+  turnId: bigint("turn_id", { mode: "number" })
+    .primaryKey()
+    .references(() => turns.id, { onDelete: "cascade" }),
+  parkedTurnId: bigint("parked_turn_id", { mode: "number" })
+    .notNull()
+    .unique()
+    .references(() => turns.id, { onDelete: "cascade" }),
 });
