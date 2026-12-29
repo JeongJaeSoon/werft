@@ -7,8 +7,6 @@ import type { AgentRow } from "./live-columns.ts";
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
 export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
-/** Beside an agents row: its managing team is not the holding team. */
-export const audienceLimited = sql<boolean>`exists (select 1 from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId} and not ${memberTeams.holdsUnassigned})`;
 
 /**
  * The names of the teams whose people are inside the agent `agentId`: the one
@@ -21,10 +19,13 @@ export const insideTeamNames = (
   SELECT coalesce(jsonb_agg(nt.name ORDER BY nt.id <> ${managingTeam}, nt.name), '[]') FROM ${memberTeams} nt
   WHERE nt.archived_at IS NULL AND (nt.id = ${managingTeam}
     OR nt.id IN (SELECT na.team_id FROM ${agentAdminTeams} na WHERE na.agent_id = ${agentId})))`;
-/** Beside an agents row: `insideTeamNames`, null in the holding team. */
+/**
+ * `insideTeamNames` beside an agents row. Wrapped: a column at the top of a
+ * selected expression loses its table's name, and `id` here is another's.
+ */
 export const audienceTeams = sql<
-  string[] | null
->`(case when ${audienceLimited} then ${insideTeamNames(agents.id, agents.managingTeamId)} end)`;
+  string[]
+>`(${insideTeamNames(agents.id, agents.managingTeamId)})`;
 
 /** The name of who emergency-stopped the agent, beside an agents row. */
 export const emergencyStopperName = sql<string | null>`(
@@ -45,7 +46,7 @@ export function agentOf(
   row: AgentRow,
   managingTeamName: string,
   ownerless: boolean,
-  audienceTeams: string[] | null,
+  audienceTeams: string[],
   stopperName: string | null,
   awaiting: NonNullable<Agent["awaiting_budget"]> | null,
 ): Agent {
@@ -58,8 +59,8 @@ export function agentOf(
     character: characterOf(row),
     managing_team_id: row.managingTeamId,
     managing_team_name: managingTeamName,
-    audience_limited: audienceTeams !== null,
-    ...(audienceTeams && { audience_teams: audienceTeams }),
+    audience_limited: true,
+    audience_teams: audienceTeams,
     status: row.status as Agent["status"],
     emergency_stop:
       row.emergencyStoppedAt === null || row.emergencyStopReason === null

@@ -33,7 +33,7 @@ export type UsageReading = UsageDecision & { relation: AgentStanding };
 /** An agent's own key, and a workspace owner, stand where its team does. */
 export function standingOf(facts: UsageFacts): AgentStanding {
   const relations = [
-    ...(facts.agentKey || facts.workspaceAdmin ? ["team_viewer" as const] : []),
+    ...(facts.agentKey || facts.workspaceAdmin ? ["team_member" as const] : []),
     ...(facts.named ? ["manager" as const] : []),
     ...facts.teams.map(({ relation }) => relation),
     ...(decideUsage(facts).allowed ? ["member" as const] : []),
@@ -50,7 +50,7 @@ type Column = "inside" | "usage" | "outside";
 type Row = Readonly<Record<Column, Answer>>;
 
 const columnOf = (standing: AgentStanding): Column =>
-  relationHolds("agent", standing, "team_viewer")
+  relationHolds("agent", standing, "team_member")
     ? "inside"
     : relationHolds("agent", standing, "member")
       ? "usage"
@@ -106,8 +106,6 @@ export type ReachQuestion = {
     owns: boolean;
     /** Reached as a named person or through a team it is shared with. */
     named: boolean;
-    /** Its agent is one the holding team still holds. */
-    heldAgent: boolean;
   };
 };
 
@@ -126,7 +124,7 @@ function sight(
   const follows =
     session.scope ===
     (place === "private_channel" ? "private_channel" : "workspace");
-  if (session.owns || session.named || (follows && session.heldAgent)) {
+  if (session.owns || session.named) {
     return place === "private_channel" && relation === "outside"
       ? "not_found"
       : "ok";

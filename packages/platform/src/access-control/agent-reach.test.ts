@@ -16,7 +16,7 @@ const LETTERS = {
   not_found: "n",
   dm_off: "d",
 } as const;
-const RELATIONS: readonly AgentStanding[] = ["team_viewer", "member", null];
+const RELATIONS: readonly AgentStanding[] = ["team_member", "member", null];
 
 type Row = Omit<ReachQuestion, "relation">;
 
@@ -28,8 +28,8 @@ const letters = (question: Row) =>
 
 const session = (
   scope: "workspace" | "private_channel" | "private" | "people",
-  as: { owns?: true; named?: true; heldAgent?: true } = {},
-) => ({ scope, owns: false, named: false, heldAgent: false, ...as });
+  as: { owns?: true; named?: true } = {},
+) => ({ scope, owns: false, named: false, ...as });
 const member = { place: "private_channel", channelMember: true } as const;
 const stranger = { place: "private_channel", channelMember: false } as const;
 const ownDm = { place: "dm", dm: { own: true, enabled: true } } as const;
@@ -208,7 +208,7 @@ describe("decideReach", () => {
     }
   });
 
-  test("a session's own rows: who made it, and a held agent's", () => {
+  test("a session's own rows: who made it, and its share", () => {
     const view = (
       place: "web" | "private_channel",
       as: NonNullable<Row["session"]>,
@@ -216,7 +216,7 @@ describe("decideReach", () => {
       letters({ place, channelMember: true, act: "view_session", session: as });
     expect(view("web", session("private", { owns: true }))).toBe("ooo");
     expect(view("web", session("private"))).toBe("nnn");
-    expect(view("web", session("workspace", { heldAgent: true }))).toBe("ooo");
+    expect(view("web", session("workspace"))).toBe("onn");
     // The door of a private channel wants the agent's use, whoever made it.
     expect(view("private_channel", session("private", { owns: true }))).toBe(
       "oon",
@@ -235,17 +235,16 @@ describe("standingOf", () => {
     usageTeams: [],
     teams: [],
   };
-  const inTeam = (relation: "manager" | "team_member" | "team_viewer") => ({
+  const inTeam = (relation: "manager" | "team_member") => ({
     teams: [{ teamId: "t", relation }],
   });
 
   test.each<[string, Partial<UsageFacts>, AgentStanding]>([
-    ["the agent's key", { agentKey: true }, "team_viewer"],
-    ["a workspace owner", { workspaceAdmin: true }, "team_viewer"],
+    ["the agent's key", { agentKey: true }, "team_member"],
+    ["a workspace owner", { workspaceAdmin: true }, "team_member"],
     ["one named on it", { named: true }, "manager"],
     ["one a team makes its manager", inTeam("manager"), "manager"],
     ["one of a team it is on", inTeam("team_member"), "team_member"],
-    ["one of the holding team", inTeam("team_viewer"), "team_viewer"],
     [
       "one in two teams, by the stronger",
       { teams: [...inTeam("team_member").teams, ...inTeam("manager").teams] },

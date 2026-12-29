@@ -698,20 +698,6 @@ describe("who reaches an agent, path by path", () => {
       [agentId],
     );
     expect(await relations()).toEqual(["manager", null, null]);
-    // A member of the holding team is no one to an agent not published yet.
-    const setHolding = async (holds: boolean) => {
-      await client.query(
-        "UPDATE member_teams SET holds_unassigned = $2 WHERE id = (SELECT managing_team_id FROM agents WHERE id = $1)",
-        [agentId, holds],
-      );
-      await client.query(
-        "UPDATE member_team_members SET role = $2 WHERE team_id = (SELECT managing_team_id FROM agents WHERE id = $1)",
-        [agentId, holds ? "member" : "manager"],
-      );
-    };
-    await setHolding(true);
-    expect(await relations()).toEqual([null, null, null]);
-    await setHolding(false);
     await client.query(
       "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
       [agentId, releaseId],

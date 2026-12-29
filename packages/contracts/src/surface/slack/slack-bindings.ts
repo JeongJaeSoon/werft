@@ -213,10 +213,16 @@ export const slackBindingParamsSchema = z
 
 export const SLACK_BINDING_LIST_LIMIT = 500;
 
-/** The agent's live bindings: home first, then oldest first. */
+/**
+ * The agent's live bindings: home first, then oldest first. Whoever only
+ * reads the agent's settings gets the private channels they are not in as a
+ * count alone.
+ */
 export const listSlackBindingsResponseSchema = z
   .object({
     items: z.array(surfaceBindingSchema).max(SLACK_BINDING_LIST_LIMIT),
+    /** Always sent; an older server leaves it out. */
+    hidden_private_channels: z.number().int().nonnegative().optional(),
   })
   .strict();
 

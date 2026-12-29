@@ -47,7 +47,7 @@ function authority(
   const agents: AgentAuthority = {
     agentOf: async (_workspace, resource) =>
       resource.kind === "session" ? AGENT : resource.id,
-    relationTo: async () => "team_viewer",
+    relationTo: async () => "team_member",
     agentOfRelease: async () => AGENT,
     usageOf: async (_workspace, agentId, who) => {
       asked.push({ agentId, who });
@@ -431,7 +431,7 @@ describe("usageOfRelease", () => {
       policyOf(agents).usageOfRelease?.(web.subject, WORKSPACE, RELEASE);
     expect(await seen(authority(OPEN).agents)).toEqual({
       agentId: AGENT,
-      relation: "team_viewer",
+      relation: "team_member",
     });
     expect(await seen(authority(CLOSED).agents)).toEqual({
       agentId: AGENT,

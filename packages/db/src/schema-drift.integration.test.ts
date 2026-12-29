@@ -33,10 +33,7 @@ const integrationTest = testDatabaseUrl() ? test : test.skip;
 // Listed exactly, so a migration that loses, disables or rewrites one fails
 // as well; a migration that changes one on purpose updates its line here.
 const HAND_WRITTEN = [
-  // An agent of the holding team keeps at least one manager row; checked at commit.
-  "constraint agent_admin_teams.agent_admin_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  "constraint agent_admins.agent_admins_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // Any other agent's managing team keeps an active member; checked at commit.
+  // An agent's managing team keeps an active member; checked at commit.
   "constraint agents.agents_managing_team_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent is made with a manager row; checked at commit.
   "constraint agents.agents_start_with_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
@@ -76,15 +73,13 @@ const HAND_WRITTEN = [
   "constraint users.users_keep_admin_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_primary_owner TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint workspaces.workspaces_primary_owner_is_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // An agent of the holding team keeps at least one manager row; checked at commit.
-  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 2db74d5cca130da7620bc361e5ab222f",
   // The workspace's own Slack app is no agent's identity.
   "function agent_identities_refuse_system_app() trigger language plpgsql volatility=v parallel=u body md5 3e76c7b5c2e0737902a4253dbdaabb59",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
   "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 db737d5f3eaabc9ffd18e671ab6bd4da",
   // Which team managed an agent when, written as the agent's team changes.
-  "function agent_team_periods_follow() trigger language plpgsql volatility=v parallel=u body md5 e4f99e7ce5596bb4335e755a94c1c96c",
+  "function agent_team_periods_follow() trigger language plpgsql volatility=v parallel=u body md5 599bcd7dd1124347f321ee8382f51d4c",
   // 0442: a set_agent_workspace_mcp receipt, whichever release wrote it,
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
@@ -140,8 +135,8 @@ const HAND_WRITTEN = [
   "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
   // 0624, 0670: a launch plan changes only its fill-once columns, each once.
   "function launch_plans_fill_once() trigger language plpgsql volatility=v parallel=u body md5 12100168869ab4876730696c2bd82732",
-  // Any other agent's managing team keeps an active member; checked at commit.
-  "function managing_team_keep_one() trigger language plpgsql volatility=v parallel=u body md5 4d44bc5c5492f9fcd46098fc3767f30e",
+  // An agent's managing team keeps an active member; checked at commit.
+  "function managing_team_keep_one() trigger language plpgsql volatility=v parallel=u body md5 1f20e834b074f4d1522608d2b27c06c9",
   // An account just made an owner is held until that commits.
   "function memberships_hold_new_admin() trigger language plpgsql volatility=v parallel=u body md5 783b0760f3dae5024868ab54cc1461fc",
   // Every workspace keeps a live owner; checked at commit.
@@ -182,7 +177,7 @@ const HAND_WRITTEN = [
   // 0107: retained input is charged to storage_usage; storage_charge_at_commit
   // moved the charge to the commit and holds it to the limit there.
   "function storage_usage_charge_turn() trigger language plpgsql volatility=v parallel=u body md5 6bd3ddd860cb51581176ce4a1d482abd",
-  "function team_managers_keep_one() trigger language plpgsql volatility=v parallel=u body md5 1da8fc1fcecea41003ef06f67720e07c",
+  "function team_managers_keep_one() trigger language plpgsql volatility=v parallel=u body md5 098898b7c8b9aacd1eec358e9ce7b73f",
   "function tool_call_audits_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 6c04e7ee59d15356e86f7a66ee35aa99",
   "function tool_call_audits_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 7974f1b42d74d104e14687c272e81d7b",
   "function tool_call_outcomes_add() trigger language plpgsql volatility=v parallel=u body md5 658a9e9cf14c49d749ab3d2d896981e9",
@@ -206,10 +201,7 @@ const HAND_WRITTEN = [
   "function workspace_mcp_connections_checked_server() trigger language plpgsql volatility=v parallel=u body md5 6d2f14f31773dbe86e8bebf60c4bddfe",
   "function workspaces_hold_primary_owner() trigger language plpgsql volatility=v parallel=u body md5 2e2c3f7aa2477136545cb906a7f8209c",
   "function workspaces_put_off_deletions() trigger language plpgsql volatility=v parallel=u body md5 5d5366dc1c5c3cb4e85747ae48e9b5c2",
-  // An agent of the holding team keeps at least one manager row; checked at commit.
-  "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
-  "trigger CREATE CONSTRAINT TRIGGER agent_admins_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admins DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
-  // Any other agent's managing team keeps an active member; checked at commit.
+  // An agent's managing team keeps an active member; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agents_managing_team_keep_one AFTER UPDATE OF managing_team_id ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
   // An agent is made with a manager row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agents_start_with_admin AFTER INSERT ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agents_start_with_admin() enabled=O",

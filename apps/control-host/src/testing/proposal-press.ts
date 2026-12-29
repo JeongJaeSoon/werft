@@ -46,10 +46,7 @@ import {
   taskProposals,
   users,
 } from "@werft-ai/db";
-import {
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "@werft-ai/db/testing/fixture-team";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -131,8 +128,6 @@ export async function proposalPressStage(
     .where(eq(agentReleases.id, releaseId));
   if (agent === undefined) throw new Error("no agent");
   const agentId = agent.id;
-  // A member may use the agent and does not administer it.
-  await holdFixtureTeam(db, workspaceId);
   await db.execute(
     sql`UPDATE agents SET conversation_rollout = 'on' WHERE id = ${agentId}::uuid`,
   );
@@ -259,7 +254,8 @@ export async function proposalPressStage(
     await db
       .insert(memberships)
       .values({ workspaceId, userId, role: "member" });
-    await joinFixtureTeam(db, workspaceId, userId);
+    // Inside the agent, and managing none of it.
+    await joinFixtureTeam(db, workspaceId, userId, "member");
     const slackUserId = `U${randomUUID().slice(0, 8).toUpperCase()}`;
     if (link === null) return { userId, slackUserId };
     await db.insert(linkedAccounts).values({

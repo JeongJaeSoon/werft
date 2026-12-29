@@ -343,7 +343,7 @@ function world(
         userId === USERS.agent_admin
           ? "manager"
           : (options.inside?.includes(userId) ?? false)
-            ? "team_viewer"
+            ? "team_member"
             : null,
       async usageOf(_workspaceId, agentId, who) {
         const allowed = agentId !== PRIVATE_AGENT || who.role === "owner";

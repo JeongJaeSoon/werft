@@ -284,8 +284,7 @@ beforeAll(async () => {
     "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
     [people.admin.userId],
   );
-  // The agent's managing team is a team of its own, and `other` is not on it.
-  await client.query("UPDATE member_teams SET holds_unassigned = false");
+  // `other` is not on the agent's managing team.
   await client.query("DELETE FROM member_team_members WHERE user_id <> $1", [
     people.team.userId,
   ]);

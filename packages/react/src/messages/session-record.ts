@@ -51,6 +51,10 @@ export const sessionRecordKo = {
     "{server} 계정이 연결되어 있지 않아 쓰지 못했습니다. 연결한 뒤 다시 부탁해 주세요",
   "session.record.mcpRefusal.no_account":
     "{server}에 연결된 계정이 없어 쓰지 못했습니다. 에이전트 관리자에게 연결해 달라고 해 주세요",
+  "session.record.mcpRefusal.new_session":
+    "{server}: 이 세션에서는 에이전트 계정을 쓸 수 없습니다. 새 세션을 직접 시작해 다시 부탁해 주세요",
+  "session.record.mcpRefusal.new_key":
+    "{server}: 이 API 키로는 에이전트 계정을 쓸 수 없습니다. 에이전트의 팀 사람이나 에이전트 관리자가 새 키를 만들고, 그 키로 새 세션을 시작해 주세요",
   "session.record.mcpRefusal.blocked":
     "{server}의 이 도구는 쓰지 못하게 설정되어 있습니다. 필요하면 에이전트 관리자에게 물어봐 주세요",
   "session.record.mcpRefusal.unavailable":
@@ -109,6 +113,10 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
     "{server} couldn't be used because your account isn't connected. Connect it, then ask again",
   "session.record.mcpRefusal.no_account":
     "{server} couldn't be used because no account is connected to it. Ask an agent manager to connect one",
+  "session.record.mcpRefusal.new_session":
+    "{server}: The agent's account can't be used in this session. Start a new session yourself and ask again there",
+  "session.record.mcpRefusal.new_key":
+    "{server}: The agent's account can't be used with this API key. Have someone on the agent's team or an agent manager make a new key, and start a new session with it",
   "session.record.mcpRefusal.blocked":
     "This {server} tool is set not to be used. If you need it, ask an agent manager",
   "session.record.mcpRefusal.unavailable":
@@ -169,6 +177,10 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
     "{server}のアカウントが連携されていないため、使えませんでした。連携してから、もう一度依頼してください",
   "session.record.mcpRefusal.no_account":
     "{server}に接続されたアカウントがないため、使えませんでした。エージェント管理者に接続を依頼してください",
+  "session.record.mcpRefusal.new_session":
+    "{server}: このセッションではエージェントのアカウントを使えません。ご自身で新しいセッションを開始して、もう一度依頼してください",
+  "session.record.mcpRefusal.new_key":
+    "{server}: このAPIキーではエージェントのアカウントを使えません。エージェントのチームの人かエージェント管理者が新しいキーを作り、そのキーで新しいセッションを開始してください",
   "session.record.mcpRefusal.blocked":
     "{server}のこのツールは、使わないように設定されています。必要な場合は、エージェント管理者に相談してください",
   "session.record.mcpRefusal.unavailable":

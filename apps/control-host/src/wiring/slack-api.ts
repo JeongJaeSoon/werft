@@ -4,6 +4,7 @@
 // whose output it takes. The stores a stage takes are already built when it
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
+import { SLACK_BINDING_LIST_LIMIT } from "@werft-ai/contracts";
 import {
   agentNameOf,
   createPostgresAgentStore,
@@ -626,10 +627,20 @@ export const slackActiveReleaseWarning =
 export function wireSlackBindings(
   db: Database,
   logger: StructuredLogger,
-  deps: Param<typeof createSurfaceBindingService>,
+  {
+    access,
+    ...deps
+  }: Omit<Param<typeof createSurfaceBindingService>, "guests" | "members"> & {
+    access: Pick<
+      ReturnType<typeof wireAuthorization>,
+      "channelGuests" | "channelMembers"
+    >;
+  },
 ) {
   return createSurfaceBindingService({
     ...deps,
+    guests: access.channelGuests,
+    members: access.channelMembers,
     introductions: createPostgresChannelIntroductionStore(db),
     unjoined: createPostgresUnjoinedBindings(db),
     logger,
@@ -692,6 +703,14 @@ export function wireSlackServices(
     secrets: secrets(),
     api: deps.botApi,
     members: channelMembers,
+    connected: async (workspaceId, agentId) => {
+      const rows = await deps.bindings.list(
+        workspaceId,
+        agentId,
+        SLACK_BINDING_LIST_LIMIT,
+      );
+      return new Set(rows.flatMap(({ channelId }) => channelId ?? []));
+    },
     tokenRevoked: deps.tokenRevoked,
   });
   const lastNotice = createSlackLastNotice({
