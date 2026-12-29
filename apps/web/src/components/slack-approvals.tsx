@@ -1,5 +1,4 @@
 import {
-  keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
@@ -53,8 +52,6 @@ export function slackApprovalsQuery(
           },
         }),
       ) as Promise<ListSlackAppApprovalsResponse>,
-    // Picking a filter keeps the rows on screen until its list arrives.
-    placeholderData: keepPreviousData,
   });
 }
 

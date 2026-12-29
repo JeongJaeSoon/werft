@@ -4,7 +4,7 @@ import type { UsageSeriesResponse } from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 
-const { render, within } = await setupDom();
+const { render } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
@@ -228,10 +228,66 @@ describe("비용 추이 카드", () => {
       ...response([], [bucket("2026-10-23", [], "0")]),
       unknown_price: { call_count: 3, token_count: 20 },
     };
-    withPlatform(<UsageCostTrend series={unknown} split="agent" days={7} />);
-    const figure = document.querySelector('[data-slot="cost-trend-figure"]');
-    expect(figure?.textContent).toStartWith("금액 미상");
-    expect(figure?.textContent).toContain("단가 미상 3건");
+    const none = withPlatform(
+      <UsageCostTrend series={unknown} split="agent" days={7} />,
+    );
+    const figure = () =>
+      document.querySelector('[data-slot="cost-trend-figure"]')?.textContent;
+    expect(figure()).toStartWith("금액 미상");
+    expect(figure()).toContain("단가 미상 3건");
+    // Nothing for them to be on top of.
+    expect(figure()).not.toContain("+");
+    none.unmount();
+    withPlatform(
+      <UsageCostTrend
+        series={{
+          ...unknown,
+          ...response([], [bucket("2026-10-23", [], "2")]),
+          unknown_price: unknown.unknown_price,
+        }}
+        split="agent"
+        days={7}
+      />,
+    );
+    expect(figure()).toContain("+ 단가 미상 3건");
+  });
+
+  test("대화 호출만 단가를 모르면 합계, 대화 몫, 막대, 이름이 금액 미상이고, 세션 몫은 아는 금액 그대로다", () => {
+    const talk = (call_count: number) => ({
+      conversation_unknown_price: { call_count, token_count: call_count * 10 },
+    });
+    withPlatform(
+      <UsageCostTrend
+        series={response(
+          [name("k0", "triage-bot"), name("k1", "deploy-bot")],
+          [
+            bucket("2026-10-23", ["0", "0"], "0", {
+              ...talk(3),
+              top: [
+                { key: "k0", cost_usd: "0", ...talk(3) },
+                { key: "k1", cost_usd: "0", ...talk(0) },
+              ],
+            }),
+          ],
+        )}
+        split="agent"
+        restCount={0}
+        days={7}
+      />,
+    );
+    const figure = document.querySelector(
+      '[data-slot="cost-trend-figure"]',
+    )?.textContent;
+    expect(figure).toStartWith("금액 미상");
+    expect(figure).toContain("세션 $0.00 · 대화 금액 미상");
+    expect(figure).toContain("세션당 $0.00 (대화 제외)");
+    expect(figure).toContain("단가 미상 3건 · 토큰 30");
+    expect(
+      document
+        .querySelector('[data-slot="bar-chart-plot"] button')
+        ?.getAttribute("aria-label"),
+    ).toContain("금액 미상 (단가 미상 3건)");
+    expect(names()).toEqual(["모두", "triage-bot금액 미상", "deploy-bot$0.00"]);
   });
 
   test("나눔 없이 온 답(옛 서버)의 막대는 그 날 세션과 대화 비용을 더한 한 몫이다", () => {
@@ -329,36 +385,42 @@ describe("비용 추이 카드", () => {
     );
   });
 
-  test("표 보기에서 보고 안 된 날 줄의 날짜 칸에 '보고 안 됨'이 적힌다(세 언어)", async () => {
-    const user = await setupUser();
-    const expected = { ko: "보고 안 됨", en: "not reported", ja: "未報告" };
+  test("단가를 모르는 호출은 그 날의 막대와 이름에 적고, 그런 호출뿐인 날은 $0.00이 아니라 금액 미상이다(세 언어)", () => {
+    const calls = (call_count: number) => ({
+      unknown_price: { call_count, token_count: 10 },
+    });
+    const top = (cost_usd: string, count: number) => [
+      { key: "k0", cost_usd, ...calls(count) },
+      { key: "k1", cost_usd: "0", ...calls(0) },
+    ];
+    const series = response(FOUR.slice(0, 2), [
+      bucket("2026-10-21", ["0", "0"], "0", { ...calls(3), top: top("0", 2) }),
+      bucket("2026-10-22", ["4", "0"], "0", { ...calls(2), top: top("4", 2) }),
+      // An API from before the count sends none.
+      bucket("2026-10-23", ["0", "0"], "0"),
+    ]);
+    const said = {
+      ko: [
+        "10/21 · 금액 미상",
+        "triage-bot 금액 미상",
+        "나머지 1개 금액 미상",
+        "10/22 · $4.00 + 단가 미상 2건",
+        "triage-bot $4.00 + 단가 미상 2건",
+        "10/23 · $0.00",
+      ],
+      en: ["10/21 · Cost unknown", "$4.00 +", "10/23 · $0.00"],
+      ja: ["10/21 · 金額不明", "$4.00 +", "10/23 · $0.00"],
+    };
     for (const locale of ["ko", "en", "ja"] as const) {
-      const { getByRole, unmount } = withPlatform(
-        <UsageCostTrend
-          series={response(
-            [name("k0", "triage-bot")],
-            [
-              bucket("2026-10-23", ["4"], "0"),
-              bucket("2026-10-24", ["2"], "0", { cost_complete: false }),
-            ],
-          )}
-          split="agent"
-          restCount={0}
-          days={7}
-        />,
+      const { unmount } = withPlatform(
+        <UsageCostTrend series={series} split="agent" restCount={1} days={7} />,
         locale,
       );
-      await user.click(
-        getByRole("button", {
-          name: { ko: "표", en: "Table", ja: "表" }[locale],
-        }),
-      );
-      const rows = within(getByRole("table")).getAllByRole("row");
-      const when = (row: HTMLElement | undefined) =>
-        row?.querySelector('[role="cell"] span')?.textContent;
-      // Newest first: the partial day is the first row after the head.
-      expect(when(rows[1])).toBe(`10/24 · ${expected[locale]}`);
-      expect(when(rows[2])).toBe("10/23");
+      const bars = [
+        ...document.querySelectorAll('[data-slot="bar-chart-plot"] button'),
+      ].map((bar) => bar.getAttribute("aria-label") ?? "");
+      for (const line of said[locale]) expect(bars.join("\n")).toContain(line);
+      expect(bars[0]).not.toContain("$0.00 +");
       unmount();
     }
   });
@@ -438,8 +500,7 @@ describe("비용 추이 카드", () => {
     ).toBe(true);
   });
 
-  test("90일 표는 13줄이 새것부터이고 마지막(첫 묶음) 줄은 6일, 머리 줄은 굴리는 상자 안에 붙어 있다", async () => {
-    const user = await setupUser();
+  test("90일은 막대 13개이고, 짧은 첫 묶음의 날 수는 막대가 말하는 두 날짜에 있다", () => {
     const until = Date.parse("2026-10-25T00:00:00.000Z");
     const weeks = Array.from({ length: 13 }, (_, index) => {
       const end = until - (12 - index) * 7 * DAY_MS;
@@ -456,7 +517,7 @@ describe("비용 추이 카드", () => {
         },
       );
     });
-    const { getByRole } = withPlatform(
+    withPlatform(
       <UsageCostTrend
         series={response(FOUR, weeks, "week")}
         split="agent"
@@ -464,182 +525,12 @@ describe("비용 추이 카드", () => {
         days={90}
       />,
     );
-    await user.click(getByRole("button", { name: "표" }));
-    const table = getByRole("table", { name: "비용 추이 · 에이전트별, 90일" });
-    const rows = within(table).getAllByRole("row");
-    // The head row and 13 weeks.
-    expect(rows.length).toBe(14);
-    expect(
-      within(rows[0] as HTMLElement)
-        .getAllByRole("columnheader")
-        .map((cell) => cell.textContent),
-    ).toEqual([
-      "때",
-      "합계",
-      "triage-bot",
-      "deploy-bot",
-      "review-bot",
-      "docs-bot",
-      "나머지 5개",
-    ]);
-    const firstCell = (row: HTMLElement) =>
-      within(row).getAllByRole("cell")[0]?.querySelector("span")?.textContent;
-    expect(firstCell(rows[1] as HTMLElement)).toBe("10/18–10/24 · 7일");
-    expect(firstCell(rows[13] as HTMLElement)).toBe("7/27–8/1 · 6일");
-    expect(
-      within(rows[1] as HTMLElement)
-        .getAllByRole("cell")
-        .map((cell) => cell.textContent)
-        .slice(1),
-    ).toEqual(["$8.00", "$7.00", "$0.00", "$0.00", "$0.00", "$1.00"]);
-    const head = rows[0] as HTMLElement;
-    expect(head.className.split(" ")).toContain("sticky");
-    expect(head.className.split(" ")).toContain("top-0");
-    const box = table.closest('[data-slot="cost-trend-table"]');
-    expect(box?.className.split(" ")).toContain("md:overflow-y-auto");
-    expect(box?.contains(head)).toBe(true);
-    // The note that sends the reader to the day counts stays under the table.
-    expect(box?.nextElementSibling?.textContent).toBe(
-      "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수). 추정값이라 모델 회사의 청구액과 다를 수 있습니다.",
-    );
-  });
-
-  test("휴대폰의 30일 표는 7일씩 묶고, 줄을 펴면 그 7일이 새것부터 날마다 나온다", async () => {
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: true,
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    })) as unknown as typeof window.matchMedia;
-    try {
-      const user = await setupUser();
-      const days = Array.from({ length: 30 }, (_, index) =>
-        bucket(`2026-09-${String(index + 1).padStart(2, "0")}`, [], `${index}`),
-      );
-      const { getByRole } = withPlatform(
-        <UsageCostTrend
-          series={response([], days)}
-          split="agent"
-          restCount={0}
-          days={30}
-        />,
-      );
-      await user.click(getByRole("button", { name: "표" }));
-      const [, ...rows] = within(getByRole("table")).getAllByRole("row");
-      expect(rows.length).toBe(5);
-      const newest = rows[0] as HTMLElement;
-      expect(newest.textContent).toContain("9/24–9/30");
-      expect(newest.textContent).toContain("$182.00");
-      const list = newest.querySelector("[hidden]") as HTMLElement;
-      await user.click(within(newest).getByRole("button"));
-      expect(list.hidden).toBe(false);
-      expect([...list.children].map((line) => line.textContent)).toEqual(
-        [30, 29, 28, 27, 26, 25, 24].map((day) => `9/${day}$${day - 1}.00`),
-      );
-    } finally {
-      window.matchMedia = original;
-    }
-  });
-
-  test("펼침 단추와 이름 목록은 표가 이름 열을 접는 바로 그 폭에서 나타난다", async () => {
-    const user = await setupUser();
-    const { getByRole } = withPlatform(
-      <UsageCostTrend
-        series={response(FOUR, [
-          bucket("2026-10-24", ["4", "3", "2", "1"], "5"),
-        ])}
-        split="agent"
-        restCount={9}
-        days={7}
-      />,
-    );
-    await user.click(getByRole("button", { name: "표" }));
-    const table = document.querySelector<HTMLElement>("[data-narrow-at]");
-    const at = table?.getAttribute("data-narrow-at");
-    expect(at).toBeTruthy();
-    const slots = [
-      document.querySelector("button[aria-expanded]"),
-      document.querySelector('[data-slot="cost-trend-names"]'),
-    ].map((el) => el?.closest('[data-slot="grid-table-narrow-only"]'));
-    expect(slots.every((slot) => slot !== null && slot !== undefined)).toBe(
-      true,
-    );
-    // Both come from the table's own narrow width, not a width of their own.
-    for (const slot of slots)
-      expect(slot?.className).toContain(`width<${at}px`);
-  });
-
-  test("펼침 단추의 누르는 자리는 쉐브론만이 아니라 날짜 줄 전체다", async () => {
-    const user = await setupUser();
-    const { getByRole } = withPlatform(
-      <UsageCostTrend
-        series={response(FOUR, [
-          bucket("2026-10-24", ["4", "3", "2", "1"], "5"),
-        ])}
-        split="agent"
-        restCount={9}
-        days={7}
-      />,
-    );
-    await user.click(getByRole("button", { name: "표" }));
-    const open = document.querySelector<HTMLButtonElement>(
-      "button[aria-expanded]",
-    );
-    // The button's ::after fills the date line, which is its positioned box.
-    expect(open?.className.split(" ")).toContain("after:absolute");
-    expect(open?.className.split(" ")).toContain("after:inset-0");
-    const line = open?.closest("span.relative");
-    expect(line?.textContent).toContain("10/24");
-  });
-
-  test("좁은 표의 줄은 때와 합계만 두고, 누르면 이름과 값을 펼친다", async () => {
-    const user = await setupUser();
-    const { getByRole } = withPlatform(
-      <UsageCostTrend
-        series={response(FOUR, [
-          bucket("2026-10-24", ["4", "3", "2", "1"], "5"),
-        ])}
-        split="agent"
-        restCount={9}
-        days={7}
-      />,
-    );
-    await user.click(getByRole("button", { name: "표" }));
-    const open = document.querySelector<HTMLButtonElement>(
-      "button[aria-expanded]",
-    );
-    const names = document.querySelector<HTMLElement>(
-      '[data-slot="cost-trend-names"]',
-    );
-    expect(open?.getAttribute("aria-expanded")).toBe("false");
-    expect(names?.hidden).toBe(true);
-    expect(open?.getAttribute("aria-controls")).toBe(names?.id ?? "");
-    await user.click(open as HTMLButtonElement);
-    expect(open?.getAttribute("aria-expanded")).toBe("true");
-    expect(names?.hidden).toBe(false);
-    expect(
-      [...(names?.children ?? [])].map((pair) => pair.textContent),
-    ).toEqual([
-      "triage-bot$4.00",
-      "deploy-bot$3.00",
-      "review-bot$2.00",
-      "docs-bot$1.00",
-      "나머지 9개$5.00",
-    ]);
-    // The name columns go on a narrow table, the dates and total stay.
-    const hidden = [
-      ...document.querySelectorAll('[data-slot="grid-table-row"] [role=cell]'),
-    ].map((cell) => cell.getAttribute("data-hide-narrow"));
-    expect(hidden).toEqual([
-      null,
-      null,
-      "true",
-      "true",
-      "true",
-      "true",
-      "true",
-    ]);
+    const bars = [
+      ...document.querySelectorAll('[data-slot="bar-chart-plot"] button'),
+    ].map((bar) => bar.getAttribute("aria-label") ?? "");
+    expect(bars).toHaveLength(13);
+    expect(bars[0]).toStartWith("7/27–8/1 · $8.00");
+    expect(bars[12]).toStartWith("10/18–10/24 · $8.00");
   });
 
   test("나머지 수를 모르면 '나머지'만 적는다", () => {

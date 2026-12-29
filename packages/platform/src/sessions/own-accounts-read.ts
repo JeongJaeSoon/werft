@@ -17,9 +17,9 @@ function isAskedBy(turn: TurnRecord | null, actor: Caller): boolean {
 }
 
 /**
- * The turn as `actor` reads it: where its asker's own account was not used, and
- * which calls were refused, is told to them alone, as either says how their
- * accounts stand.
+ * The turn as `actor` reads it: where its asker's own account was not used,
+ * which calls were refused, and the notices for one person are told to them
+ * alone, as each says how their accounts stand.
  */
 export function withOwnAccounts<T extends TurnRecord>(
   turn: T,
@@ -29,11 +29,15 @@ export function withOwnAccounts<T extends TurnRecord>(
     askedByUserId: _,
     own_accounts_unused: unused,
     mcp_refusals: refusals,
+    notices,
     ...rest
   } = turn;
-  if (!isAskedBy(turn, actor)) return rest as T;
+  const asked = isAskedBy(turn, actor);
+  const told = notices?.filter((notice) => asked || notice.only_you !== true);
+  const read = { ...rest, ...(told?.length && { notices: told }) };
+  if (!asked) return read as T;
   return {
-    ...rest,
+    ...read,
     ...(unused?.length && { own_accounts_unused: unused }),
     ...(refusals && { mcp_refusals: refusals }),
   } as T;

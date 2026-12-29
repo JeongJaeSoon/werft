@@ -34,6 +34,8 @@ const claim = (over: Partial<SurfaceCardClaim> = {}): SurfaceCardClaim => ({
     notice: "The agent reads this channel.",
     locale: "en",
   },
+  kind: "channel_introduction",
+  surfaceUserId: null,
   rendered: null,
   uncertainRev: 0,
   uncertain: false,

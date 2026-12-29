@@ -20,7 +20,8 @@ Invite links follow these rules:
 - Links stay valid for 7 days. Expiry times appear below the link and in the invite list, where expired invites remain marked **Expired**.
 - Emails are trimmed and compared in lower case. Inviting the same address again revokes the earlier invite so only the new link works.
 - Addresses that are already members (including suspended accounts) return `409 ALREADY_EXISTS` (`reason_code: already_member`).
-- Reactivate a deactivated member from the list instead of inviting them. An account with a password can still reactivate via a new invite and password acceptance, but provider buttons return `409`; an account that only ever used a provider cannot return through an invite (`401` on password, `409` on provider).
+- Reactivate a deactivated member from the list instead of inviting them. An account with a password can still reactivate via a new invite and password acceptance, which also releases their frozen sessions, but provider buttons return `409`; an account that only ever used a provider cannot return through an invite (`401` on password, `409` on provider).
+- An invite follows its sender's permissions. The sender must be an active workspace owner when it is accepted.
 - Each created invite writes an `invite_member` receipt.
 
 <a id="api-응답" />
@@ -73,7 +74,7 @@ If the provider side refuses, the invite stays unspent so the person can retry. 
 
 | Screen message | Response code | Cause |
 | --- | --- | --- |
-| This invite cannot be used | `410 INVITE_EXPIRED` | Revoked, replaced by a newer invite, past 7 days, or unknown token |
+| This invite cannot be used | `410 INVITE_EXPIRED` | Revoked, replaced by a newer invite, past 7 days, sender can no longer invite, or unknown token |
 | This invite was already accepted | `409 INVITE_USED` | Invite was already accepted (sign in on the login screen) |
 | You are already a member of this workspace | — | Signed-in account is already a member (log out to use another account) |
 | This account cannot join here | — | Account is outside the provider's allowed domains |
@@ -98,8 +99,8 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 ### Disable and re-enable
 
 1. Open **Manage** on the person's row, choose **Disable** and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. Their personal MCP connections are deleted. Connections they made for the workspace or an agent stay. Disconnect or reconnect any you no longer want to use: an owner does this for the workspace's, and an owner or a manager of the agent for an agent's. It also writes a `disable_member` receipt. If the person was the last active team manager of a responsible team, the screen lists the agents left without a manager. Click **Choose their managers** to name new managers, or give the responsible team a team manager. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
-3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. Their personal MCP connections are deleted. Connections they made for the workspace or an agent stay. Disconnect or reconnect any you no longer want to use: an owner does this for the workspace's, and an owner or a manager of the agent for an agent's. Disabling a member also cancels the invites they sent. If any are still waiting to be accepted, the confirmation dialog shows how many. It also writes a `disable_member` receipt. If the person was the last active team manager of a responsible team, the screen lists the agents left without a manager. Click **Choose their managers** to name new managers, or give the responsible team a team manager. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
+3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys. Canceled invites do not return either, so send new ones if they are still needed.
 
 For frozen sessions and suspending an account across the installation, see [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수).
 
