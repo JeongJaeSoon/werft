@@ -17,13 +17,13 @@ import type { HeldSpend } from "./ports/provider-exchange-ledger.ts";
  * is an estimate, not a ceiling on the settlement: a dearer model answering
  * or a fee the request did not announce (a web search) settles above it.
  * `pricedBy` is what prices the model the request asked for; one nothing
- * prices reserves no amount. The proxy counts a request's bytes as its
- * prompt tokens, which overstates them, so an estimate past the longest
- * prompt the model's rates cover (an older Claude card's 200,000 tokens, an
- * OpenAI card's own limit) is priced at that longest prompt: the request is
- * not refused for its size, and its settlement, which reports the tokens
- * used, is marked if they were past the card too. `rates` are the
- * operator's on the call's connection.
+ * prices reserves no amount. The proxy counts a request's bytes, its images
+ * and PDFs apart, as its prompt tokens, which overstates them, so an estimate
+ * past the longest prompt the model's rates cover (an older Claude card's
+ * 200,000 tokens, an OpenAI card's own limit) is priced at that longest
+ * prompt: the request is not refused for its size, and its settlement, which
+ * reports the tokens used, is marked if they were past the card too. `rates`
+ * are the operator's on the call's connection.
  */
 export function priceReservation(
   reserve: ProviderUsage,
