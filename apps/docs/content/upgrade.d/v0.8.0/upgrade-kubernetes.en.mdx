@@ -24,6 +24,7 @@ Do the ones that apply to you. Everyone takes the backup.
 3. Replace the workers with [step 2](#2-최종-worker-교체).
 
 - While they are down, the web and Slack do not answer and nobody can sign in. If api is gone for more than a minute, running turns are cut off, and a conversation's answer can be cut off sooner. Upgrade when few or no turns are running.
+- With `api.autoscaling` on, you start api after `helm upgrade` has finished, so there is no api for about 5 minutes. On the installation we tested it was 264 seconds, and 268 seconds when upgrading again after a rollback.
 - If migrate fails, fix the cause and run the same `helm upgrade` again. Do not roll back while it is stopped partway ([when migrate fails](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)).
 - **An installation that serves the console (web) separately**: upgrade `api` and the egress proxy first, and the console afterwards. A new console cannot save the shared channel, web search and channel reading settings against an earlier `api`.
 
@@ -50,4 +51,4 @@ Then go in this order. **If you run `helm rollback` without the SQL, nobody can 
 1. [Stop all the servers](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
 2. [Take a backup](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 3. Run the [rollback SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) as the DB owner role.
-4. Run `helm rollback`. With `api.autoscaling` on, start api yourself.
+4. [Run `helm rollback`](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스). With `api.autoscaling` on, roll back without `--wait` and start api yourself right away. If you do not, the web and Slack stay unanswered.

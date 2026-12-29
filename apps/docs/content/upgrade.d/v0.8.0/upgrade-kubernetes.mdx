@@ -24,6 +24,7 @@
 3. [2단계](#2-최종-worker-교체)로 worker를 바꾼다.
 
 - 내린 동안 웹과 Slack은 답하지 않고 로그인할 수 없다. api가 1분 넘게 없으면 도는 턴이 끊기고, 대화의 답은 그 전에도 끊길 수 있다. 도는 턴이 없거나 적을 때 올린다.
+- `api.autoscaling`을 켠 설치는 `helm upgrade`가 끝난 뒤에 api를 띄우므로 api가 없는 시간이 약 5분이다. 시험한 설치에서 264초, 되돌렸다가 다시 올릴 때 268초였다.
 - migrate가 실패하면 원인을 고치고 같은 `helm upgrade`를 다시 실행한다. 멈춘 채로 앞선 판으로 되돌리지 않는다([migrate가 실패하는 때](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)).
 - **콘솔(web)을 따로 서비스하는 설치**: `api`와 egress proxy를 먼저 올리고 콘솔을 나중에 올린다. 새 콘솔은 앞선 `api`에서 공유 채널, 웹 검색, 채널 읽기 설정을 저장하지 못한다.
 
@@ -50,4 +51,4 @@
 1. [서버를 모두 내린다](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
 2. [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)한다.
 3. [되돌리는 SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)을 DB 소유자 role로 돌린다.
-4. `helm rollback`한다. `api.autoscaling`을 켰으면 api를 직접 띄운다.
+4. [`helm rollback`한다](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스). `api.autoscaling`을 켰으면 `--wait` 없이 되돌리고 바로 이어서 api를 직접 띄운다. 띄우지 않으면 웹과 Slack이 계속 답하지 않는다.
