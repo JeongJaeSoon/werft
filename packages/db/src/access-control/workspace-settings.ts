@@ -1,8 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import {
-  type ReceiptOperation,
-  storedWorkspaceSettingsSchema,
-} from "@werft-ai/contracts";
+import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
   ChannelReadingSettingStore,
@@ -182,7 +179,7 @@ export function createPostgresWebFetchPreflightSetting(
  */
 function saveOf<Setting extends Record<string, unknown>>(
   db: Database,
-  operation: ReceiptOperation,
+  operation: Parameters<typeof writeSucceededReceipt>[2]["operation"],
   stored: { parse(settings: unknown): Setting },
 ) {
   return ({
