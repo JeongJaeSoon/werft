@@ -252,12 +252,25 @@ const authorizeRequestSchema = z.union([
       token: tokenSchema,
       purpose: z.literal("mcp"),
       server: mcpServerIdSchema,
+      part: z.string().min(1).max(32).optional(),
       rpc: z
         .object({
           method: z.string().min(1).max(128).nullable(),
           tool: z.string().min(1).max(128).nullable(),
         })
         .strict(),
+      // Only a tool call that answers what its server asked carries one, so
+      // a proxy newer than the API is refused no other call.
+      confirm: z
+        .object({
+          key: z.string().max(4096),
+          field: z.string().max(4096),
+          choice: z.string().max(4096),
+          state_sha256: sha256HexSchema.nullable(),
+          call_sha256: sha256HexSchema,
+        })
+        .strict()
+        .optional(),
       regrant: z.boolean().default(false),
       given: givenSchema.optional(),
     })

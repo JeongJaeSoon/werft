@@ -225,7 +225,10 @@ export function RequestAnswer({
   );
 }
 
-/** An answer with more ways to give it behind the arrow at its end. */
+/**
+ * An answer with more ways to give it behind the arrow at its end. With no
+ * `onClick` none of them is the plain one, and the whole button opens them.
+ */
 export function RequestSplitAnswer({
   menuLabel,
   menu,
@@ -237,6 +240,26 @@ export function RequestSplitAnswer({
   /** An answer is on its way: the arrow opens nothing. */
   readonly busy: boolean;
 }): JSX.Element {
+  if (props.onClick === undefined) {
+    return (
+      <RowMenu
+        label={props["aria-label"] ?? menuLabel}
+        disabled={busy}
+        trigger={{
+          variant: "default",
+          className: ANSWER,
+          children: (
+            <>
+              {props.children}
+              <ChevronDown aria-hidden="true" />
+            </>
+          ),
+        }}
+      >
+        {menu}
+      </RowMenu>
+    );
+  }
   return (
     <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_2rem] @max-[35rem]:grid-cols-[minmax(0,1fr)_3rem]">
       <Button

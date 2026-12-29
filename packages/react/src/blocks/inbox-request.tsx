@@ -17,7 +17,7 @@ import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
 import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
-import { AllowAnswer, RequestCall } from "./request-row.tsx";
+import { AllowAnswer, plainAllow, RequestCall } from "./request-row.tsx";
 import { openedTitle, requestTitle } from "./request-words.tsx";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
@@ -217,10 +217,18 @@ export function InboxRowAnswer({
     request.answerable === false
   )
     return null;
+  const plain = plainAllow(request);
+  // Its detail has every option to pick from.
+  if (plain === null) return null;
   const { text } = requestTitle(t, request);
   const answer = (action: "allow" | "deny") => () => {
     if (!pending)
-      send({ request_id: request.request_id, kind: "permission", action });
+      send({
+        request_id: request.request_id,
+        kind: "permission",
+        action,
+        ...(action === "allow" ? plain : {}),
+      });
   };
   return (
     <>
@@ -304,16 +312,16 @@ function PermissionBody({
               </RequestAnswer>
               <AllowAnswer
                 {...sending}
-                rules={request.session_allow}
+                request={request}
                 busy={blocked}
-                onAllow={(forSession) => {
+                onAllow={(allow) => {
                   if (blocked) return;
                   setDenying(false);
                   send({
                     request_id: request.request_id,
                     kind: "permission",
                     action: "allow",
-                    ...(forSession ? { remember: "session" as const } : {}),
+                    ...allow,
                   });
                 }}
               >

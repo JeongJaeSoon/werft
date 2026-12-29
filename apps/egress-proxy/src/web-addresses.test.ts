@@ -201,12 +201,12 @@ describe("what goes into a tool", () => {
     expect(JSON.stringify(proxy.asked)).not.toContain("inputHash");
   });
 
-  test("has no such digest when another reader could find other arguments in it", async () => {
+  test("goes nowhere when another reader could find other arguments in it", async () => {
     const proxy = before(() => Response.json(result("ok")));
-    await proxy.call({ text: "one" }, { Arguments: { text: "two" } });
-    expect(proxy.asked.map(({ digest }) => digest)).not.toContain(
-      approvalInputHash("mcp__notes__look", { text: "one" }),
-    );
+    const more = { Arguments: { text: "two" } };
+    expect((await proxy.call({ text: "one" }, more)).ok).toBe(false);
+    expect(proxy.asked).toEqual([]);
+    expect(proxy.sent()).toBe(0);
   });
 
   test("goes nowhere when it cannot be told", async () => {

@@ -208,6 +208,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "rows go once their work is done, or within about a day": [
     "achievement_judgment_exchanges",
     "auth_attempt_windows",
+    "conversation_topic_sessions",
     "execution_queue_samples",
     "github_app_manifest_states",
     "github_installation_states",
@@ -321,6 +322,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "skill_repositories",
     "skill_repository_skills",
     "workspace_mcp_connections",
+    "workspace_mcp_server_icons",
     "workspace_mcp_servers",
     "workspace_permission_policies",
     "workspaces",

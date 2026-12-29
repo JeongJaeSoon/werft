@@ -132,6 +132,8 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | api | `hooks.slack.com` | `443` | When the question of which agent to ask with an emoji is removed after the pick |
 | Out | api | Model list of a model connection (`GET /v1/models`) | Port of the connection address | When the list is read in the console |
 | Out | api | Workspace MCP server (connection check and sign-in) | Port of the server URL | When an MCP server is registered |
+| Out | api, egress proxy | `drivemcp.googleapis.com`, `docsmcp.googleapis.com`, `sheetsmcp.googleapis.com` | `443` | When [Google Drive](/integrations/google-drive) is registered |
+| Out | api | `accounts.google.com`, `oauth2.googleapis.com` (sign-in metadata, issuing and revoking tokens) | `443` | When an account is connected to Google Drive |
 | Out | api | The destination connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) (logs, metrics and traces of the Werft server and Claude Code) | Port of the address | When a monitoring tool is connected |
 | Out | egress proxy | The targets of the four categories above, and DNS | Ports of the targets | As much as agents use |
 | In | GitHub | The api webhook address | Port of the entry point | When a GitHub App is registered |

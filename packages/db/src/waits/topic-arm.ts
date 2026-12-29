@@ -9,6 +9,7 @@ import {
 import {
   type ConversationWaitArm,
   type ConversationWaitStore,
+  type ConversationWaitTarget,
   expiresAtOnArm,
   waitExpired,
 } from "@werft-ai/platform";
@@ -55,6 +56,35 @@ async function wokenByWait(
       WHERE e.conversation_turn_id = ${turnId}::uuid`),
   );
   return row === undefined ? null : recordOf(row);
+}
+
+/**
+ * Whether a task of the topic's thread goes on with the pull request's
+ * reviews by itself: a second wait would answer each of them twice.
+ */
+async function taskFollowsReviews(
+  tx: Database,
+  turnId: string,
+  target: Extract<ConversationWaitTarget, { pullRequestNumber: number }>,
+): Promise<boolean> {
+  const found = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM conversation_turns ct
+      JOIN conversation_topics tp ON tp.id = ct.topic_id
+      JOIN session_links sl ON sl.workspace_id = ct.workspace_id
+        AND sl.agent_id = ct.agent_id
+        AND sl.channel_id = tp.slack_channel_id
+        AND sl.thread_id = tp.slack_thread_ts
+        AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
+      JOIN agent_waits w ON w.session_id = sl.session_id
+        AND w.follows_reviews AND w.state <> 'ended'
+        AND w.target_kind = 'pr_review'
+        AND w.repository_id = ${target.repositoryId}
+        AND w.pull_request_number = ${target.pullRequestNumber}
+      WHERE ct.id = ${turnId}::uuid
+      LIMIT 1`),
+  );
+  return found.length > 0;
 }
 
 const notHeld = new TxSignal<ConversationWaitArm>("wait_turn_not_held");
@@ -138,6 +168,12 @@ export function createPostgresConversationWaitStore(
             wokenBy?.endReason === "restarted"
           ) {
             return refused("cancelled_by_person");
+          }
+          if (
+            input.target.kind === "pr_review" &&
+            (await taskFollowsReviews(tx, input.armedTurnId, input.target))
+          ) {
+            return refused("task_follows_reviews");
           }
           const now = await dbNow(tx);
           const byWokenTurn = wokenBy !== null;

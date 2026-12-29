@@ -135,8 +135,8 @@ const STRETCH_CHARS = 700;
 const MERGED_CHARS = 1_400;
 const FOLD_MAX_TOKENS = 2_400;
 /** Calls one folding makes, at most; the next turn's end goes on from there. */
-export const TALK_FOLD_PASSES = 20;
-export const TALK_FOLD_LEASE_MS = 3 * 60_000;
+const TALK_FOLD_PASSES = 20;
+const TALK_FOLD_LEASE_MS = 3 * 60_000;
 const FOLD_TRIES = 3;
 /** The stretch of messages Slack holds no more, none of them answered. */
 const NOTHING_SAID = "-";
@@ -185,7 +185,7 @@ export function messagesToFold(
 }
 
 /** The fixed rules of a talk's summary. Nothing of the talk goes here. */
-export function talkFoldSystem(of: "messages" | "stretches"): string {
+function talkFoldSystem(of: "messages" | "stretches"): string {
   const chars = of === "messages" ? STRETCH_CHARS : MERGED_CHARS;
   return [
     "You keep the notes an AI agent has of its one-to-one conversation with a person, so that days later it still understands what was talked about. You only write the notes; you never answer anything in the conversation.",

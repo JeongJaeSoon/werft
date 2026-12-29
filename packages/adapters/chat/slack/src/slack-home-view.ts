@@ -222,7 +222,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     empty: "이제 남은 것이 없어요.",
     unread:
       "비공개 채널에서 맡긴 일 가운데 지금 확인하지 못해 보여 주지 못한 것이 있어요. 잠시 뒤 홈 탭을 다시 열어 주세요.",
-    accounts: "내 계정 연결",
+    accounts: "연동 계정",
     manage: "관리",
     linked: "연결됨",
     notLinked: "연결 안 됨",

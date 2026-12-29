@@ -19,6 +19,7 @@ import {
   TOOL_DETAIL_NAMES,
   TOOL_VERB_VALUES,
 } from "../shared/present-action.ts";
+import { mcpConfirmViewSchema } from "./mcp-confirm.ts";
 
 export const pendingQuestionOptionSchema = z.object({
   option_id: z.string().min(1),
@@ -145,6 +146,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
       description:
         "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
     }),
+    confirm: mcpConfirmViewSchema.optional().meta({
+      description:
+        "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+    }),
     session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
       description:
         'What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.',
@@ -191,6 +196,10 @@ export const settledRequestSchema = z.object({
     )
     .optional()
     .meta({ description: "Only for `answered`: what was picked." }),
+  choice: z.string().optional().meta({
+    description:
+      "Only for `allowed`, of a request with `confirm`: the `value` of the option chosen.",
+  }),
 });
 export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),

@@ -259,7 +259,6 @@ export {
 } from "./turn-sources.ts";
 export { keptTurnWords } from "./turn-words.ts";
 export {
-  createTalkToldStoreWith,
   draftMemoryRead,
   recordTaskDraft,
   webTaskDrafted,

@@ -66,8 +66,10 @@ export function DmTalkScreen({
           openThread === null ? (
             <>
               <ThreadsHead renderBack={toTalk(agentId)} />
-              {/* Room for what a row paints past its words. */}
-              <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
+              {/* Room for what a row paints past its words. `basis-0`, not
+                  `flex-1`: the frame is as tall as this at least, and by a
+                  percentage it would be the whole list. */}
+              <div className="-mx-2 min-h-0 grow basis-0 overflow-y-auto px-2">
                 <DmThreadList agentId={agentId} />
               </div>
             </>

@@ -309,21 +309,28 @@ describe("a pull request's reviews and their authors' permission", () => {
         review(1),
         review(2, { submitted_at: undefined, state: "PENDING" }),
         review(3, { user: { login: "acme[bot]", type: "Bot" } }),
-        review(4, { user: null }),
+        review(4, { user: null, body: " \n" }),
       ],
     });
     const submittedAt = new Date("2026-12-20T10:00:00Z");
     const state = "APPROVED";
     expect(await reads.listPullRequestReviews(7, 2)).toEqual({
       reviews: [
-        { id: 1, author: { login: "mina", isBot: false }, state, submittedAt },
+        {
+          id: 1,
+          author: { login: "mina", isBot: false },
+          state,
+          submittedAt,
+          hasBody: true,
+        },
         {
           id: 3,
           author: { login: "acme[bot]", isBot: true },
           state,
           submittedAt,
+          hasBody: true,
         },
-        { id: 4, author: null, state, submittedAt },
+        { id: 4, author: null, state, submittedAt, hasBody: false },
       ],
       more: false,
     });
@@ -334,6 +341,23 @@ describe("a pull request's reviews and their authors' permission", () => {
       per_page: 100,
       page: 2,
     });
+  });
+
+  test("whether a review comments on any line is one small read of that review", async () => {
+    const COMMENTS =
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments";
+    for (const found of [[], [{ id: 31 }]]) {
+      const { reads, asked } = readsWith(() => new Response(null), {
+        [COMMENTS]: found,
+      });
+      expect(await reads.reviewHasComments(7, 5)).toBe(found.length > 0);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.parameters).toMatchObject({
+        pull_number: 7,
+        review_id: 5,
+        per_page: 1,
+      });
+    }
   });
 
   test("a full page says there may be more, whatever was left out of it", async () => {

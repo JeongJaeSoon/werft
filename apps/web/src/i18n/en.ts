@@ -41,6 +41,7 @@ import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
 import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
+import { googleDriveEn } from "./google-drive.ts";
 import { hiddenConversationsEn } from "./hidden-conversations.ts";
 import { homeEn } from "./home.ts";
 import { inboxEn } from "./inbox.ts";
@@ -555,6 +556,7 @@ export const en: Record<MessageKey, string> = {
   ...githubEn,
   ...githubDeliveriesEn,
   ...githubUserLinkEn,
+  ...googleDriveEn,
   ...agentGitHubEn,
   ...agentInstructionsEn,
   ...agentAccessEn,

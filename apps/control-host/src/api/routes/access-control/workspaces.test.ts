@@ -5,7 +5,6 @@ import {
   auditRetentionResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
-  personalMcpReviewResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   renameWorkspaceResponseSchema,
   slackGuestResponseSchema,
@@ -22,7 +21,6 @@ import {
   type GitHubSetupSkipSettingStore,
   guestUse,
   type NewAgentPackagesSettingStore,
-  type PersonalMcpReviewSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
   type SharedChannelsSettingStore,
@@ -178,26 +176,6 @@ const sharedChannels: SharedChannelsSettingStore = {
   },
 };
 
-const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
-const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
-const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
-const personalMcpReview: PersonalMcpReviewSettingStore = {
-  async reviewAll(workspaceId) {
-    return reviewAll.get(workspaceId) === true;
-  },
-  async setReviewAll({ workspaceId, actorUserId, principal, enabled }) {
-    if (storageDown) {
-      throw Object.assign(new Error("connection refused"), {
-        code: "ECONNREFUSED",
-      });
-    }
-    if (!reviewAll.has(workspaceId)) return null;
-    reviewAll.set(workspaceId, enabled);
-    reviewWrites.push({ principal, actorUserId });
-    return REVIEW_RECEIPT;
-  },
-};
-
 const names = new Map<string, string>();
 const RENAME_RECEIPT = "019a0000-0000-7000-8000-00000000f004";
 const workspaceName: WorkspaceNameStore = {
@@ -235,7 +213,6 @@ const app = createApiApp({
       githubSetupSkip,
       channelReading,
       sharedChannels,
-      personalMcpReview,
     }),
 });
 
@@ -1013,71 +990,7 @@ test("only an admin sets what agents do in channels shared with another organiza
   expect(sharedChannelsWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
 });
 
-function setPersonalMcpReview(
-  auth: { cookie: string } | { key: true } | null,
-  body: unknown,
-  workspaceId = WORKSPACE,
-) {
-  return app.request(`/v1/workspaces/${workspaceId}/personal-mcp-review`, {
-    method: "POST",
-    headers: {
-      ...(auth !== null && "cookie" in auth ? { Cookie: auth.cookie } : {}),
-      ...(auth !== null && "key" in auth
-        ? { Authorization: `Bearer ${key.plaintext}` }
-        : {}),
-      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-      "Content-Type": "application/json",
-    },
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
-}
-
-test("an admin turns the review of personal connection results on and off, with the receipt of each change", async () => {
-  for (const enabled of [true, false]) {
-    recorded.length = 0;
-    reviewWrites.length = 0;
-    const response = await setPersonalMcpReview(
-      { cookie: cookieFor("admin") },
-      { personal_mcp_review_all: enabled },
-    );
-    expect(response.status).toBe(200);
-    expect(
-      personalMcpReviewResponseSchema.parse(await response.json()),
-    ).toEqual({ personal_mcp_review_all: enabled, receipt_id: REVIEW_RECEIPT });
-    expect(reviewAll.get(WORKSPACE)).toBe(enabled);
-    expect(recorded).toEqual([
-      expect.objectContaining({
-        action: "workspace.manage",
-        resource: { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
-      }),
-    ]);
-    expect(reviewWrites).toEqual([
-      {
-        actorUserId: expect.any(String),
-        principal: expect.objectContaining({
-          actor: expect.objectContaining({
-            userId: reviewWrites[0]?.actorUserId,
-          }),
-        }),
-      },
-    ]);
-  }
-});
-
-test("a member or an API key is refused the review switch before the body is read, and it stays as it was", async () => {
-  reviewAll.set(WORKSPACE, false);
-  reviewWrites.length = 0;
-  for (const auth of [{ cookie: cookieFor("member") }, { key: true as const }])
-    for (const body of [{ personal_mcp_review_all: true }, "not json"]) {
-      const response = await setPersonalMcpReview(auth, body);
-      expect(response.status, JSON.stringify(auth)).toBe(403);
-      expect(await errorCode(response)).toBe("FORBIDDEN");
-    }
-  expect(reviewAll.get(WORKSPACE)).toBe(false);
-  expect(reviewWrites).toEqual([]);
-});
-
-test("an API key is refused the review switch and the shared channels' even by a policy that allows it, so the actor stays a person", async () => {
+test("an API key is refused the shared channels' switches even by a policy that allows it, so the actor stays a person", async () => {
   const allowing: AuthorizationPolicy = {
     authorize: async () => ({
       outcome: "allow",
@@ -1104,92 +1017,28 @@ test("an API key is refused the review switch and the shared channels' even by a
         githubSetupSkip,
         channelReading,
         sharedChannels,
-        personalMcpReview,
       }),
   });
-  reviewAll.set(WORKSPACE, false);
-  reviewWrites.length = 0;
   sharedChannelsWrites.length = 0;
-  for (const [path, body] of [
-    ["personal-mcp-review", { personal_mcp_review_all: true }],
-    [
-      "shared-channels",
-      {
+  const response = await permissive.request(
+    `/v1/workspaces/${WORKSPACE}/shared-channels`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key.plaintext}`,
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
         shared_channel_calls: true,
         shared_channel_tools: true,
         shared_channel_files: true,
-      },
-    ],
-  ] as const) {
-    const response = await permissive.request(
-      `/v1/workspaces/${WORKSPACE}/${path}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${key.plaintext}`,
-          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      },
-    );
-    expect(response.status).toBe(403);
-    expect(await errorCode(response)).toBe("FORBIDDEN");
-  }
-  expect(reviewAll.get(WORKSPACE)).toBe(false);
-  expect(reviewWrites).toEqual([]);
+      }),
+    },
+  );
+  expect(response.status).toBe(403);
+  expect(await errorCode(response)).toBe("FORBIDDEN");
   expect(sharedChannelsWrites).toEqual([]);
-});
-
-test("the review switch takes a boolean and nothing else", async () => {
-  for (const body of [
-    { personal_mcp_review_all: "true" },
-    {},
-    { personal_mcp_review_all: true, extra: 1 },
-  ]) {
-    const response = await setPersonalMcpReview(
-      { cookie: cookieFor("admin") },
-      body,
-    );
-    expect(response.status, JSON.stringify(body)).toBe(400);
-  }
-  expect(
-    (
-      await setPersonalMcpReview(
-        { cookie: cookieFor("admin") },
-        `{"personal_mcp_review_all":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
-      )
-    ).status,
-  ).toBe(413);
-  expect(reviewAll.get(WORKSPACE)).toBe(false);
-});
-
-test("the review switch needs a session and a workspace that is the caller's", async () => {
-  const body = { personal_mcp_review_all: true };
-  expect((await setPersonalMcpReview(null, body)).status).toBe(401);
-  expect(
-    (
-      await setPersonalMcpReview(
-        { cookie: cookieFor("admin") },
-        body,
-        OTHER_WORKSPACE,
-      )
-    ).status,
-  ).toBe(404);
-  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
-  expect(
-    (await setPersonalMcpReview({ cookie: orphan }, body, OTHER_WORKSPACE))
-      .status,
-  ).toBe(404);
-  expect(reviewAll.get(WORKSPACE)).toBe(false);
-  storageDown = true;
-  try {
-    expect(
-      (await setPersonalMcpReview({ cookie: cookieFor("admin") }, body)).status,
-    ).toBe(503);
-  } finally {
-    storageDown = false;
-  }
 });
 
 function rename(

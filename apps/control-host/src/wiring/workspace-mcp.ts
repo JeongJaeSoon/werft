@@ -1,5 +1,6 @@
 import {
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresMcpConfirmStore,
   createPostgresWorkspaceMcpEgressStore,
   type Database,
 } from "@werft-ai/db";
@@ -9,6 +10,7 @@ import {
   createAgentWorkspaceMcpService,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
+import { workerAnswerLogs } from "../api/gateway-wiring.ts";
 import type { wireAuthorization } from "./authorization.ts";
 
 /** An agent's own switches, denies and connections on the workspace's servers. */
@@ -31,9 +33,15 @@ export function wireMcpEgress(
     ReturnType<typeof wireAuthorization>,
     "channelGuests" | "guestPauses"
   >,
+  authorization: AuthorizationPolicy,
 ) {
   return {
     store: createPostgresWorkspaceMcpEgressStore(db),
+    confirms: {
+      store: createPostgresMcpConfirmStore(db),
+      authorization,
+      onJudgeError: workerAnswerLogs(logger).onAnswerJudgeError,
+    },
     agentAccount: {
       guestsIn: access.channelGuests.guestsIn,
       pause: access.guestPauses.pause,

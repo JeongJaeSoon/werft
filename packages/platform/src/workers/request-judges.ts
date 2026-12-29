@@ -5,6 +5,7 @@ import type {
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { turnNoApprover } from "../access-control/index.ts";
 import { switchedOff } from "../action/index.ts";
+import { mcpConfirmToStore } from "./mcp-egress/mcp-confirm.ts";
 import {
   WorkerGatewayError,
   type WorkerGatewayStatus,
@@ -37,12 +38,40 @@ export const requestJudges = (
   switchedOff: (call) => switchedOff(switches, call),
 });
 
+/**
+ * Not retryable: the worker denies the call at once rather than hold the
+ * engine for an answer no one may give.
+ */
+export const noApproverRefusal = (scheduled = false) =>
+  new WorkerGatewayError(
+    API_ERROR_DEFINITIONS.NO_APPROVER.status as WorkerGatewayStatus,
+    "NO_APPROVER",
+    scheduled
+      ? "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send or ask."
+      : "No one may answer this request where its session was asked, so it is refused without waiting",
+  );
+
 /** What the judges say of one request, as its registration takes it. */
 export async function judgedRequest(
-  judges: RequestJudges,
+  judges: RequestJudges & {
+    workspaceMcp?: Parameters<typeof mcpConfirmToStore>[0];
+  },
   { sessionId, attemptId }: { sessionId: string; attemptId: string },
   { turn_id: turnId, request }: RegisterPendingRequest,
 ) {
+  const asked = request.kind === "permission" ? request.confirm : undefined;
+  const confirm =
+    asked === undefined || request.kind !== "permission"
+      ? undefined
+      : judges.workspaceMcp === undefined
+        ? null
+        : await mcpConfirmToStore(
+            judges.workspaceMcp,
+            { sessionId, attemptId },
+            { ...request, confirm: asked },
+          );
+  // The worker gives the call up at once, as for a request no one may answer.
+  if (confirm === null) throw noApproverRefusal();
   const noApprover =
     (await judges.noApprover?.({ sessionId, attemptId, turnId })) ?? null;
   const off =
@@ -55,6 +84,7 @@ export async function judgedRequest(
       : null;
   return {
     judged: {
+      ...(confirm === undefined ? {} : { confirm }),
       ...(noApprover === null ? {} : { noApprover }),
       ...(off === null ? {} : { switchedOff: true as const }),
     },

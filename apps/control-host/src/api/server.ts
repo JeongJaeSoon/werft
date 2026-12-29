@@ -64,7 +64,6 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  createPostgresWorkspaceMcpStore,
   createRepositoryNetworkCarry,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
@@ -104,7 +103,6 @@ import {
   createConversationRuntimeTurns,
   createExtensionBundleService,
   createGitHubAppService,
-  createGitHubMcpServer,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
@@ -159,12 +157,12 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
-  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
   wireGitHubGate,
   wireGitHubManifestConverter,
+  wireGitHubMcp,
   wireGitHubRegistry,
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
@@ -275,6 +273,7 @@ import { routeEgressReports } from "./egress/egress-forward.ts";
 import { extensionDepsFor, skillServiceOn } from "./extension-deps.ts";
 import {
   egressTrustSource,
+  mcpStoresFor,
   repositorySkillGate,
   turnHandOut,
   workerAnswerLogs,
@@ -342,7 +341,6 @@ import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
-import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
@@ -461,6 +459,7 @@ import { startTelemetryIngest } from "./tracing-startup.ts";
 import { refuseUnseenAgents } from "./unseen-agents.ts";
 import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
+import { registerWorkspaceRoutesOn } from "./workspace-routes-wiring.ts";
 
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
@@ -1189,10 +1188,10 @@ const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   const own = await installationHosts();
   return own === null ? null : new Set(own);
 };
-const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
+const mcpStores = mcpStoresFor(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
-  store: workspaceMcpStore,
+  ...mcpStores,
   secretStoreOn: secretKey !== null,
   remote: {
     // A server from before the network column: public rules.
@@ -1285,8 +1284,8 @@ carryOperatorPrivateOnStart({
     carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
   },
   mcpServers: {
-    rows: () => workspaceMcpStore.unjudged(),
-    carry: workspaceMcpStore.carryOperatorPrivate,
+    rows: () => mcpStores.store.unjudged(),
+    carry: mcpStores.store.carryOperatorPrivate,
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
@@ -1447,7 +1446,7 @@ const agentGitHub = createAgentGitHubService({
   selection: githubRepositories.selection,
   pinned: { apps: githubAppStore, pins: githubPins },
 });
-const agentWorkspaceMcp = wireAgentMcp(db, authorization, workspaceMcpStore);
+const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
 const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
@@ -1478,11 +1477,12 @@ const repositoryAttachments = createRepositoryAttachmentService({
   context: githubGateStore,
   catalog,
 });
-const githubMcp = createGitHubMcpServer({
+const githubMcp = wireGitHubMcp({
+  db,
+  logger,
   store: githubMcpStore,
   tools,
   authorization,
-  ...githubMcpLogs(logger),
   services: (bound) => ({
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
@@ -1693,7 +1693,7 @@ const foldTalk = wireTalkFolding(
   { ...judging, ...slackLookups.postTexts },
   judgeEgressUrl,
 );
-const conversationReads = wireConversationReads({
+const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackLookups,
   ...slackLookups.postTexts,
   ...slackReads,
@@ -1765,7 +1765,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access),
+    ...wireMcpEgress(db, logger, access, authorization),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,

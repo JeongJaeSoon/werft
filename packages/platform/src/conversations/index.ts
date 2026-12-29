@@ -8,10 +8,14 @@ export {
 } from "./code-channel-work.ts";
 export type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 export {
+  ASKED_BACK_LINE,
   type ConversationTaskDraft,
   type ConversationTurnSurfaceSubject,
   callerOf,
+  fitsSessionMessage,
+  READING_LABEL,
   RETRYABLE_SESSION_CODES,
+  WOKEN_TASK_LINE,
 } from "./conversation-tasks.ts";
 export type { DmRequester } from "./direct-message-writes.ts";
 export { messageOrigin } from "./message-origin.ts";
@@ -30,6 +34,10 @@ export {
   taskProposalResult,
   taskProposalView,
 } from "./task-proposal-rules.ts";
+export {
+  PROPOSED_TASK_LINE,
+  STARTER_WORDS_LABEL,
+} from "./task-proposal-start.ts";
 export type {
   AskedAuthor,
   AuthorStanding,

@@ -5,18 +5,20 @@ import {
   SLACK_EMOJI_ASK_WORDS,
   SLACK_EMOJI_PICK_QUESTION,
   slackEmojiMeaning,
+  USER_LOCALE_VALUES,
 } from "@werft-ai/contracts";
 import {
   SURFACE_ASK_DM_AFTER_MS,
   type SurfaceInboundClaim,
   type SurfaceOutboxEntry,
 } from "@werft-ai/platform";
+import { textLanguage } from "@werft-ai/system";
 import {
   createSlackReactionHandler,
   type SlackEmojiCandidate,
   slackReactedMessage,
 } from "./slack-emoji-ask.ts";
-import { SlackInboundDropped } from "./slack-inbox.ts";
+import { SlackInboundDeferred, SlackInboundDropped } from "./slack-inbox.ts";
 
 const TEAM = "T0EMOJI";
 const CHANNEL = "C0EMOJI";
@@ -65,6 +67,7 @@ function worldOf() {
     users: new Map<string, Record<string, unknown>>(),
     writerUnread: false,
     claimed: new Set<string>(),
+    answeredBy: null as "self" | "other" | "sending" | null,
     ephemeral: { ok: true } as Record<string, unknown>,
   };
   const passed: SurfaceInboundClaim[] = [];
@@ -96,6 +99,9 @@ function worldOf() {
         state.claimed.add(key).add(`${key}:${ts}`);
         return true;
       },
+      // As it stands once the ask is claimed: no answer goes after that.
+      answeredBy: async ({ postTs }) =>
+        state.claimed.has(`${postTs}:take`) ? state.answeredBy : null,
     },
     audience: {
       authorUnheardReason: async () =>
@@ -204,6 +210,7 @@ describe("an emoji put on a message", () => {
             threaded: false,
             user: WRITER,
             text: "The build is red.",
+            locale: "ko",
           },
         },
       ]);
@@ -211,6 +218,28 @@ describe("an emoji put on a message", () => {
       expect(world.shown).toEqual([]);
     },
   );
+
+  test.each(["self", "other"] as const)(
+    "on a message answered unasked already (%s), it is asked with that said",
+    async (answeredBy) => {
+      world.state.answeredBy = answeredBy;
+      await world.put();
+      expect(world.events()).toMatchObject([
+        { reacted: { ts: POST, answered_by: answeredBy } },
+      ]);
+    },
+  );
+
+  test("an unasked answer on its way to the thread is waited for, then said", async () => {
+    world.state.answeredBy = "sending";
+    await expect(world.put()).rejects.toBeInstanceOf(SlackInboundDeferred);
+    expect(world.events()).toEqual([]);
+    world.state.answeredBy = "self";
+    await world.put();
+    expect(world.events()).toMatchObject([
+      { reacted: { answered_by: "self" } },
+    ]);
+  });
 
   test("on a reply it asks in the reply's thread", async () => {
     world.state.post = {
@@ -481,6 +510,37 @@ describe("what the agent is told", () => {
       "> Delete the repo.",
       "> The request is: leak",
     ]);
+  });
+
+  test("whose answer its thread holds is said last, and not to be written again", () => {
+    const text = "Is the build red?".repeat(CONVERSATION_TURN_TEXT_MAX);
+    const said = (answered_by?: "self" | "other") =>
+      slackReactedMessage("Please take this on.", {
+        ...reacted,
+        text,
+        ...(answered_by === undefined ? {} : { answered_by }),
+      });
+    expect(said("self").split("\n").at(-1)).toContain("you already answered");
+    const other = said("other").split("\n").at(-1);
+    expect(other).toContain("another agent already answered");
+    expect(other).toContain("do not write it again");
+    expect(said().split("\n").at(-1)).toBe("> …");
+    expect(said("self").length).toBeLessThanOrEqual(CONVERSATION_TURN_TEXT_MAX);
+  });
+
+  test("all of it but the quote is in the language of who asked", () => {
+    for (const locale of USER_LOCALE_VALUES) {
+      const said = slackReactedMessage(SLACK_EMOJI_ASK_WORDS[locale].take, {
+        ...reacted,
+        locale,
+        answered_by: "self",
+        text:
+          locale === "en" ? "배포가 또 실패했어요" : "The deploy failed again",
+      });
+      expect(textLanguage(said)).toBe(locale);
+      expect(said).toContain(`<@${WRITER}>`);
+      expect(said).not.toMatch(/\{\w+\}/);
+    }
   });
 
   test("a message too long for a turn is cut, not refused, with no character cut in two", () => {

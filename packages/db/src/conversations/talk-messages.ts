@@ -14,6 +14,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  finalAnswers,
   firstTurnSources,
   fromSessions,
   sessionAlias,
@@ -248,14 +249,14 @@ export async function talkThreads(
     title_sources: unknown;
     status: string;
     updated_at: Date | string;
-    result: string | null;
-    result_sources: unknown;
+    turn_id: string | null;
+    turn_sources: unknown;
   }>(
     await tx.execute(sql`
       SELECT work.topic_id, ${taskTitle(s)} AS title,
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
-        ${s}.status, ${s}.updated_at, done.result, done.sources AS result_sources
+        ${s}.status, ${s}.updated_at, done.id AS turn_id, done.sources AS turn_sources
       ${fromSessions("sessions")}
       JOIN (
         SELECT tp.id AS topic_id, COALESCE(tp.session_id,
@@ -265,9 +266,7 @@ export async function talkThreads(
           AND NOT ${topicHidden("tp")}
         OFFSET 0) work ON work.session_id = ${s}.id
       LEFT JOIN LATERAL (
-        SELECT left(t.result_json ->> 'result', ${THREAD_RESULT_CHARS}) AS result,
-          t.sources
-        FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
+        SELECT t.id, t.sources FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
           AND NOT ${handedUnknownMemory(sql`t.session_id`)}
         ORDER BY t.sequence DESC LIMIT 1) done ON true
       WHERE ${sessionVisibleTo(tx, {
@@ -279,12 +278,18 @@ export async function talkThreads(
       ORDER BY ${s}.updated_at DESC, ${s}.id
       LIMIT ${limit}`),
   );
+  const turnOf = ({ turn_id }: { turn_id: string | null }) =>
+    turn_id === null ? [] : [Number(turn_id)];
+  const answers = await finalAnswers(tx, rows.flatMap(turnOf));
   return rows.map((row) => {
     const titled = sourceSetOf(row.title_sources);
-    const came = sourceSetOf(row.result_sources);
+    const came = sourceSetOf(row.turn_sources);
+    const [answer] = turnOf(row).map((id) => answers.get(id));
     // Past its list, a deleted source would not be seen.
     const title = titled.overflow ? null : row.title;
-    const result = came.overflow ? null : row.result;
+    const result = came.overflow
+      ? null
+      : (answer?.slice(0, THREAD_RESULT_CHARS) ?? null);
     const sources: SourceKey[] = [
       ...(title === null ? [] : [...titled.direct, ...titled.inherited]),
       ...(result === null ? [] : [...came.direct, ...came.inherited]),

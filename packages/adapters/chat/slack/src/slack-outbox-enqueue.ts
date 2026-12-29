@@ -1,4 +1,5 @@
 import {
+  addEventText,
   agentBudgetUrl,
   BUDGET_ACCOUNT_NOTICE,
   type BudgetZeroReader,
@@ -320,7 +321,8 @@ export function saidBetweenQuestions(
       after = true;
       if (calls[index] === asks) parts = [];
     } else if (text !== null && text.trim() !== "") {
-      parts = after ? [text] : [...parts, text];
+      if (after) parts = [];
+      addEventText(parts, payload);
       after = false;
     }
   }

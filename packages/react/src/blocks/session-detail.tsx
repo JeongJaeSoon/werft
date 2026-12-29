@@ -79,8 +79,8 @@ import {
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
+import { focusLost } from "./focus-lost.ts";
 import { LaunchRecords } from "./launch-records.tsx";
-import { focusLost } from "./request-focus.ts";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
 import {

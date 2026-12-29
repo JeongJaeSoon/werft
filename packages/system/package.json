@@ -13,6 +13,7 @@
     "./ip-address": "./src/ip-address.ts",
     "./log-forward": "./src/log-forward.ts",
     "./log-record": "./src/log-record.ts",
+    "./mcp-confirm": "./src/mcp-confirm.ts",
     "./package-advisories": "./src/package-advisories.ts",
     "./redaction": "./src/redaction.ts",
     "./trace-id": "./src/trace-id.ts",

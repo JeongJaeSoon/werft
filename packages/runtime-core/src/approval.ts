@@ -1,4 +1,5 @@
 import type {
+  McpConfirmRequest,
   PendingQuestion,
   PermissionClassifier,
   QuestionAnswer,
@@ -90,6 +91,12 @@ export type ApprovalRequested = {
        * refusal stands.
        */
       refusedBefore?: true;
+      /**
+       * The call is already out, and its MCP server asks a person before it
+       * runs it. An allow names one of the server's options (`choice`), and
+       * no grant or session allow answers it.
+       */
+      confirm?: McpConfirmRequest;
     }
   | {
       kind: "question";
@@ -124,6 +131,8 @@ export type ApprovalAnswer =
       inputHash: string;
       kind: "selected";
       optionKind: "allow_once";
+      /** The MCP server's option the person chose, for a `confirm`. */
+      choice?: string;
       remember?: { scope: "session"; rules: readonly RememberRule[] };
       message?: string;
     }

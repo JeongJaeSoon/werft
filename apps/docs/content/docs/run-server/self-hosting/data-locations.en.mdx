@@ -14,9 +14,9 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | ID | What remains | Where | Secret redaction | When it is deleted |
 | --- | --- | --- | --- | --- |
 | D1 | Text a person sent (turn input, queue) | PostgreSQL | None. Stored as is | When cleanup of unused sessions, if turned on, removes it. Off by default |
-| D2 | Session events (answers, tool input and output, questions and permission requests) | PostgreSQL | Yes. Only known secret shapes and the secrets that run received are redacted | When the archive job moves them or session cleanup (off by default) removes them |
+| D2 | Session events (answers, tool input and output, questions and permission requests) | PostgreSQL | Yes. Only known secret shapes and the secrets that run received are redacted. A picture or PDF a tool read is kept as its kind and size, and a very long text keeps only its start and end. An agent's answer is kept whole, however long | When the archive job moves them or session cleanup (off by default) removes them |
 | D3 | Archived session events | bucket `session-archive/` | Same as D2 | When session cleanup (off by default) removes them. The archive job is a dry run by default and moves nothing until that is turned off |
-| D4 | Tool call summary (name, time, outcome) | PostgreSQL | Holds no body | Not deleted |
+| D4 | Tool call summary (name, time, outcome), and the outcome, times, and token counts of model calls | PostgreSQL. The archive job moves old model calls to bucket `model-call-archive/` | Holds no body | Not deleted |
 | D5 | Tool permission audit (tool, decision, hash and size of the input) | PostgreSQL | Holds no input body | Not deleted |
 | D6 | Receipts (change requests and results) and permission decisions | PostgreSQL | Holds no secret values | Not deleted. The audit log screen shows only those within the set period |
 | D7 | Blocked addresses (host, port) | PostgreSQL | Holds no path or body | Not deleted |

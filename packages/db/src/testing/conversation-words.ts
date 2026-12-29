@@ -459,24 +459,21 @@ export async function rowsHolding(
     await db.execute(sql`
       SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`),
   );
-  const found: [string, number][] = [];
-  // PGlite's stack holds no union of every table at once.
-  for (let from = 0; from < tables.length; from += TABLES_AT_ONCE) {
-    const rows = rowsOf<{ name: string; n: number }>(
-      await db.execute(
-        sql.join(
-          tables.slice(from, from + TABLES_AT_ONCE).map(
-            ({ name }) => sql`
-              SELECT ${`${name}.`} || kv.key AS name, count(*)::int AS n
-              FROM ${sql.identifier(name)} t, jsonb_each_text(to_jsonb(t)) kv
-              WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`,
-          ),
-          sql` UNION ALL `,
-        ),
+  const found: { name: string; n: number }[] = [];
+  // PGlite runs out of stack on one union of every table.
+  const AT_ONCE = 100;
+  for (let from = 0; from < tables.length; from += AT_ONCE) {
+    const unions = tables.slice(from, from + AT_ONCE).map(
+      ({ name }) => sql`
+        SELECT ${`${name}.`} || kv.key AS name, count(*)::int AS n
+        FROM ${sql.identifier(name)} t, jsonb_each_text(to_jsonb(t)) kv
+        WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`,
+    );
+    found.push(
+      ...rowsOf<{ name: string; n: number }>(
+        await db.execute(sql.join(unions, sql` UNION ALL `)),
       ),
     );
-    found.push(...rows.map(({ name, n }): [string, number] => [name, n]));
   }
-  return Object.fromEntries(found);
+  return Object.fromEntries(found.map(({ name, n }) => [name, n]));
 }
-const TABLES_AT_ONCE = 100;

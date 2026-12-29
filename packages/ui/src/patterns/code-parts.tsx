@@ -18,6 +18,7 @@ import { commandLines, type Run } from "./command-lines.ts";
 import { CopyButton } from "./copy-button.tsx";
 import {
   linesTaken,
+  type OutputCut,
   type OutputInk,
   type OutputLine,
   type OutputRun,
@@ -49,6 +50,8 @@ export interface CodeLabels {
   readonly failed: string;
   /** Where the record itself was cut: "여기서 3,000자가 기록에서 빠졌습니다". */
   readonly cut: (characters: number) => string;
+  /** The same when it says how long the whole was. */
+  readonly cutOf: (characters: number, total: number) => string;
 }
 
 const CodeLabelsContext = createContext<CodeLabels | null>(null);
@@ -287,6 +290,17 @@ const DIFF: Readonly<
   removed: "-mx-3 bg-code-removed px-3",
 };
 
+function CutLine({ line }: { readonly line: OutputCut }): JSX.Element {
+  const labels = useCodeLabels();
+  return (
+    <span className="my-2 block select-none whitespace-normal border-code-line border-y border-dashed py-1 text-center font-sans text-caption text-muted-foreground">
+      {line.total === null
+        ? labels.cut(line.characters)
+        : labels.cutOf(line.characters, line.total)}
+    </span>
+  );
+}
+
 function OutputText({
   lines,
   columns,
@@ -296,7 +310,6 @@ function OutputText({
   readonly columns: boolean;
   readonly className?: string | undefined;
 }): JSX.Element {
-  const labels = useCodeLabels();
   return (
     <pre
       data-slot="output-text"
@@ -314,13 +327,8 @@ function OutputText({
     >
       {lines.map((line, index) =>
         line.kind === "cut" ? (
-          <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: lines of one fixed text.
-            key={index}
-            className="my-2 block select-none whitespace-normal border-code-line border-y border-dashed py-1 text-center font-sans text-caption text-muted-foreground"
-          >
-            {labels.cut(line.characters)}
-          </span>
+          // biome-ignore lint/suspicious/noArrayIndexKey: lines of one fixed text.
+          <CutLine key={index} line={line} />
         ) : (
           <span
             // biome-ignore lint/suspicious/noArrayIndexKey: lines of one fixed text.
@@ -360,6 +368,8 @@ export function OutputPart({
   );
   const bad = failed || (exitCode ?? 0) !== 0;
   const long = linesTaken(shown) > FOLD_PAST;
+  // Folded, the place it was cut is out of sight.
+  const cut = lines.find((line) => line.kind === "cut");
   return (
     <div ref={part} data-slot="output-part" className={cn(PART, className)}>
       {bad ? (
@@ -385,6 +395,7 @@ export function OutputPart({
               {open ? labels.showLess : labels.showAllBefore(lineCount(shown))}
             </Unfold>
           ) : null}
+          {long && !open && cut ? <CutLine line={cut} /> : null}
           <OutputText
             lines={lines}
             columns={columns}

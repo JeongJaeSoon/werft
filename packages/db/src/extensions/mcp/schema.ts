@@ -1,8 +1,11 @@
 import {
   MCP_RESERVED_SERVER_NAMES,
   type McpAskChoice,
+  PHOTO_CONTENT_TYPE_VALUES,
+  type PhotoContentType,
 } from "@werft-ai/contracts";
 import type {
+  WorkspaceMcpHeldAccount,
   WorkspaceMcpHeldToolList,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
@@ -316,6 +319,12 @@ export const workspaceMcpConnections = pgTable(
      * list is for that person alone.
      */
     toolList: jsonb("tool_list").$type<WorkspaceMcpHeldToolList>(),
+    /**
+     * The account the server knows this connection by, and whether it is a
+     * service account, whose key then renews the access token. Like the list,
+     * it says nothing once the connection's generation is another.
+     */
+    account: jsonb().$type<WorkspaceMcpHeldAccount>(),
   },
   (table) => [
     primaryKey({
@@ -348,6 +357,30 @@ export const workspaceMcpConnections = pgTable(
     check(
       "workspace_mcp_connections_connected_check",
       sql`${table.state} = 'none' OR ${table.connectedAt} IS NOT NULL`,
+    ),
+  ],
+);
+
+// The icon a server names for itself, as the API fetched and checked it when it
+// read the tools: people see this copy, never the server's address.
+export const workspaceMcpServerIcons = pgTable(
+  "workspace_mcp_server_icons",
+  {
+    serverId: uuid("server_id")
+      .primaryKey()
+      .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
+    contentType: text("content_type").$type<PhotoContentType>().notNull(),
+    bytes: bytea().notNull(),
+    /** The start of the bytes' sha256, for the address a browser caches by. */
+    version: text().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "workspace_mcp_server_icons_content_type_check",
+      sql`${table.contentType} IN (${sqlLiterals(PHOTO_CONTENT_TYPE_VALUES)})`,
     ),
   ],
 );
@@ -400,6 +433,11 @@ export const mcpAccountAsks = pgTable(
       .$type<"needed" | "open" | "chosen" | "dropped">()
       .notNull()
       .default("open"),
+    /**
+     * The turn's answer tells of something else it was asked, so its words
+     * stay in the thread. False when it had nothing but this to say.
+     */
+    answeredRest: boolean("answered_rest").notNull().default(true),
     openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     chosen: text().$type<McpAskChoice>(),

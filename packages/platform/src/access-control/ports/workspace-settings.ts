@@ -162,22 +162,6 @@ export interface SharedChannelsSettingStore {
   }): Promise<string | null>;
 }
 
-export interface PersonalMcpReviewSettingStore {
-  /** Off unless a `true` is stored, and for a workspace that does not exist. */
-  reviewAll(workspaceId: string): Promise<boolean>;
-  /**
-   * Saves the setting with its `set_personal_mcp_review_all` receipt and
-   * returns the receipt's id. Null when the workspace does not exist or
-   * `actorUserId` is no longer an active admin of it when the write commits.
-   */
-  setReviewAll(input: {
-    workspaceId: string;
-    actorUserId: string;
-    principal: Principal;
-    enabled: boolean;
-  }): Promise<string | null>;
-}
-
 export type RenameWorkspaceResult =
   /** receiptId is null when the workspace already had the name. */
   | { outcome: "renamed"; receiptId: string | null }

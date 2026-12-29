@@ -23,6 +23,29 @@
     ],
     "text": "*Allowed* · <@U0DECIDER>\nRun a command: git status\n<https://console.example/sessions/019a0000|Open on the web>"
   },
+  "permission-allowed-as-the-server-offers": {
+    "blocks": [
+      {
+        "elements": [
+          {
+            "text": "✅ *Allowed* · <@U0DECIDER>",
+            "type": "mrkdwn"
+          },
+          {
+            "emoji": false,
+            "text": "Use the trash_file tool of google-drive\nAlways allow for this file",
+            "type": "plain_text"
+          },
+          {
+            "text": "<https://console.example/sessions/019a0000|Open on the web>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "*Allowed* · <@U0DECIDER>\nUse the trash_file tool of google-drive\nAlways allow for this file\n<https://console.example/sessions/019a0000|Open on the web>"
+  },
   "permission-allowed-session-on-web": {
     "blocks": [
       {

@@ -1,9 +1,15 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import {
+  GOOGLE_DRIVE_MCP,
+  type McpConfirmRequest,
+  WORKSPACE_FILE,
+} from "@werft-ai/contracts";
 import type { WorkerGateway } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REDACTED } from "@werft-ai/system";
+import { mcpCallSha256, sha256Hex } from "@werft-ai/system/mcp-confirm";
 import { givenDigests } from "@werft-ai/system/web-addresses";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -191,6 +197,97 @@ test("[보안] nor does another person's, or one kept for the session", async ()
     })
     .where(eq(pendingRequests.requestId, requestId));
   expect(await write({ text: "seven" })).toBe(REFUSED);
+});
+
+describe("[보안] a write its server asks a person about", () => {
+  const CONFIRM: McpConfirmRequest = {
+    server: "notes",
+    message: "Keep this note?",
+    options: [
+      { value: "ALLOW_ONCE", label: "Allow once" },
+      { value: "DENY_ONCE", label: "Deny" },
+    ],
+    key: "confirm",
+    field: "approval_choice",
+    state_sha256: null,
+    contents: [],
+  };
+  let google: NotesWorker;
+  beforeAll(async () => {
+    google = await workingOnNotes(
+      db,
+      gateway,
+      "assistant",
+      GOOGLE_DRIVE_MCP.url,
+    );
+  }, 60_000);
+
+  const serverAsks = async (
+    input: Record<string, unknown>,
+    over: Partial<McpConfirmRequest> = {},
+  ) => {
+    const requestId = `req_${randomUUID()}`;
+    await gateway.registerPending(google.worker.principal, {
+      ...google.worker.scope,
+      turn_id: google.turnId,
+      request_id: requestId,
+      input_hash: hashOf(input),
+      request: {
+        kind: "permission",
+        tool: KEEP,
+        input,
+        confirm: { ...CONFIRM, ...over },
+      },
+    });
+    return requestId;
+  };
+  /** The call again, with what the person chose. */
+  const answered = (input: Record<string, unknown>) =>
+    write(
+      input,
+      {
+        confirm: {
+          key: CONFIRM.key,
+          field: CONFIRM.field,
+          choice: "ALLOW_ONCE",
+          state_sha256: null,
+          call_sha256: mcpCallSha256("keep", input),
+        },
+      },
+      google,
+    );
+
+  test("goes out on their answer to it, once, and as they read it", async () => {
+    const input = { text: "one" };
+    expect(await answered(input)).toBe("mcp_answer_not_given");
+    const requestId = await serverAsks(input);
+    const [row] = await db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, requestId));
+    expect(row?.payload).toMatchObject({ read_whole: true, input });
+    expect(
+      await answerAs(db, google.caller, google.sessionId, {
+        request_id: requestId,
+        kind: "permission",
+        decision: "allow",
+        choice: "ALLOW_ONCE",
+      }),
+    ).toBe("ok");
+    expect(await answered({ text: "two" })).toBe("mcp_answer_not_given");
+    expect(await answered(input)).toStartWith("granted");
+    expect(await answered(input)).toBe("mcp_answer_not_given");
+    expect(await write(input, {}, google)).toBe(REFUSED);
+  });
+
+  test("is not asked about while a file in it is only named", async () => {
+    const content = { at: "/file", sha256: sha256Hex("one") };
+    const asking = serverAsks(
+      { file: `${WORKSPACE_FILE}notes.txt` },
+      { contents: [content] },
+    );
+    expect(asking).rejects.toMatchObject({ code: "NO_APPROVER" });
+  });
 });
 
 // The last of the file: a denial stops the turn the others work in.

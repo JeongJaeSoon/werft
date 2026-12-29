@@ -165,6 +165,8 @@ export type ConversationTopicTurn = {
   overflow: boolean;
   /** A tool of it read what only an internal channel's turn is given. */
   readInternal: boolean;
+  /** It held the agent's notes of its DM, or what it held was not kept. */
+  toldNotes: boolean;
 };
 
 /**

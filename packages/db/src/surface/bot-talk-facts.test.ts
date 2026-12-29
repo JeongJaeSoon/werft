@@ -94,7 +94,16 @@ async function botTurn(
     parent_tool_use_id: "call-x",
   });
   if (said.reply !== undefined) {
-    await event("assistant", { type: "assistant", text: said.reply });
+    // As a long answer is stored: in two parts.
+    await event("assistant", {
+      type: "assistant",
+      text: said.reply.slice(0, 3),
+    });
+    await event("assistant", {
+      type: "assistant",
+      text: said.reply.slice(3),
+      continues: true,
+    });
   }
 }
 

@@ -154,9 +154,9 @@ export type UnsolicitedTurnStart =
   // The rollout is not `on`: `shadow` records the judgment and no more.
   | { outcome: "rollout_off" }
   | { outcome: "channel_stopped" }
-  | { outcome: "unknown_agent" }
-  | { outcome: "unknown_conversation" }
-  | { outcome: "no_active_release" }
+  // A person handed the post to an agent since: that one answers it.
+  | { outcome: "handed" }
+  | { outcome: "unknown_agent" | "unknown_conversation" | "no_active_release" }
   | { outcome: "connection_unavailable" }
   | { outcome: "too_long" };
 
@@ -1132,7 +1132,7 @@ export function createConversationRuntimeTurns(deps: {
 
   // Called before the caller looks at the queue, so a change right after the
   // look still ends the wait.
-  const watch = (stop?: AbortSignal) => {
+  const watch = (looked: Date, stop?: AbortSignal) => {
     if (deps.wakeup === undefined || !deps.wakeup.listening) {
       return {
         wait: (until: number) =>
@@ -1157,7 +1157,7 @@ export function createConversationRuntimeTurns(deps: {
         // The lookup only ever ends the wait sooner: however long it takes,
         // the wait is over by the cap, a notice or a stop.
         const timed = (
-          deps.queue.nextTimedChange?.() ?? Promise.resolve(null)
+          deps.queue.nextTimedChange?.(looked) ?? Promise.resolve(null)
         ).then((at) => {
           if (at === null) return capped;
           const due = at.getTime() - now().getTime();
@@ -1388,7 +1388,7 @@ export function createConversationRuntimeTurns(deps: {
       for (;;) {
         if (input.stop?.aborted === true) return null;
         const at = now();
-        const change = watch(input.stop);
+        const change = watch(at, input.stop);
         try {
           const leased = await deps.queue.lease({
             runtimeId: input.runtimeId,

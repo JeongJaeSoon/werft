@@ -511,6 +511,16 @@ describe("no secret value leaves the server", () => {
         },
       ],
     ]);
+    // What a writing tool was asked for may be done already.
+    const writing = serverOf([
+      {
+        tools: (tools.tools ?? []).map((tool) => ({ ...tool, writes: true })),
+      },
+    ]);
+    const wrote = await writing("tools/call", { name: "broken" });
+    expect(JSON.stringify(wrote.result)).toMatch(
+      /may be done already.*before you call/,
+    );
     // A logger that throws does not take the answer with it.
     const quiet = serverOf([tools], () => {
       throw new Error("logger down");

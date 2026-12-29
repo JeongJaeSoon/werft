@@ -985,6 +985,71 @@ describe("PendingRequestRegistry", () => {
     expect(gateway.settled[0]?.outcome).toBe("expired");
   });
 
+  describe("a confirmation an MCP server asks for", () => {
+    const confirm = {
+      server: "drive",
+      message: "Allow this action?",
+      options: [{ value: "ALLOW_ONCE", label: "Allow once" }],
+      key: "approval_choice",
+      field: "approval_choice",
+      state_sha256: null,
+      contents: [],
+    };
+    const asked = (requestId: string): ApprovalRequested => {
+      const base = approval(requestId, "mcp__drive__create_file", {});
+      return base.kind === "permission" ? { ...base, confirm } : base;
+    };
+
+    test("is registered with the server's question, and the person's choice reaches the run", async () => {
+      const harness = registry();
+      const decision = harness.ask(asked("req-choice"));
+      void harness.ask(permission("req-plain"));
+      await harness.idFor("req-choice");
+      await harness.idFor("req-plain");
+      const [question, plain] = harness.gateway.registered();
+      expect(question?.request).toMatchObject({ confirm });
+      expect(plain?.request).not.toHaveProperty("confirm");
+      await harness.answer({
+        request_id: "req-choice",
+        kind: "permission",
+        decision: "allow",
+        choice: "ALLOW_ONCE",
+      });
+      expect(await decision).toEqual({
+        kind: "selected",
+        optionKind: "allow_once",
+        choice: "ALLOW_ONCE",
+      });
+    });
+
+    test("does not end the turn when nobody answers it, as any other request does", async () => {
+      for (const [request, ends] of [
+        [asked("req-goes-on"), 0],
+        [permission("req-ends"), 1],
+      ] as const) {
+        const gateway = new FakeWorkerGateway();
+        const register = gateway.registerPending.bind(gateway);
+        gateway.registerPending = async (sent) => ({
+          ...(await register(sent)),
+          expires_in_ms: 5,
+        });
+        let ended = 0;
+        const harness = registry({
+          gateway,
+          onExpired: () => {
+            ended += 1;
+          },
+        });
+        expect(await harness.ask(request)).toMatchObject({
+          kind: "cancelled",
+          reason: "expired",
+        });
+        await waitFor(() => gateway.settled.length === 1, "settlement");
+        expect(ended).toBe(ends);
+      }
+    });
+  });
+
   test("never waits longer than the gateway takes answers", async () => {
     const gateway = new FakeWorkerGateway();
     gateway.registerPending = async (request) => ({

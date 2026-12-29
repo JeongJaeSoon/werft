@@ -162,6 +162,11 @@ type Pending = {
    * to no resumed turn.
    */
   refusedCall: boolean;
+  /**
+   * An MCP server asks about a call already out: unanswered, the server is
+   * told no and the turn goes on.
+   */
+  turnGoesOn: boolean;
   tool: string;
   toolCallId: string;
   settle: (decision: ApprovalDecisionPayload) => Promise<AnswerResult>;
@@ -287,6 +292,8 @@ export class PendingRequestRegistry {
         request.kind === "permission" &&
         request.classifier !== undefined &&
         checkpointer === undefined,
+      turnGoesOn:
+        request.kind === "permission" && request.confirm !== undefined,
       tool: request.tool.name,
       toolCallId: request.toolCallId,
       settle: answer,
@@ -515,7 +522,7 @@ export class PendingRequestRegistry {
           reason: "expired",
           message: `No answer arrived within ${Math.round((entry.deadline - entry.openedAt) / 1000)}s`,
         });
-        this.options.onExpired?.();
+        if (!entry.turnGoesOn) this.options.onExpired?.();
       },
       Math.max(0, entry.deadline - performance.now()),
     );
@@ -711,6 +718,9 @@ export class PendingRequestRegistry {
             ...(request.classifier === undefined
               ? {}
               : { classifier: request.classifier }),
+            ...(request.confirm === undefined
+              ? {}
+              : { confirm: request.confirm }),
             ...(this.options.policyDigest === undefined
               ? {}
               : { policy_digest: this.options.policyDigest }),
@@ -1063,6 +1073,7 @@ export class PendingRequestRegistry {
           ? {
               kind: "selected",
               optionKind: "allow_once",
+              ...(answer.choice === undefined ? {} : { choice: answer.choice }),
               ...(answer.reason === undefined
                 ? {}
                 : { message: answer.reason }),

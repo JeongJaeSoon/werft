@@ -1,4 +1,5 @@
 import {
+  REQUEST_BODY_MAX_BYTES,
   type SessionEvent,
   TOOL_DECISIONS_PER_APPEND_MAX,
   type ToolDecisionReport,
@@ -6,9 +7,16 @@ import {
   type WorkerScope,
   workerEventSchema,
 } from "@werft-ai/contracts";
-import { isRetryable, type WorkerGatewayClient } from "@werft-ai/runtime-core";
+import {
+  type EventCodec,
+  isRetryable,
+  type WorkerGatewayClient,
+} from "@werft-ai/runtime-core";
 
-type Queued = { event: WorkerEvent; turnId: string | null };
+import { answerParts, fittedEvent, jsonBytes } from "./event-size.ts";
+import type { SecretScrubber } from "./secret-scrubber.ts";
+
+type Queued = { event: WorkerEvent; bytes: number; turnId: string | null };
 type QueuedAudit = {
   report: ToolDecisionReport;
   turnId: string;
@@ -18,8 +26,12 @@ type QueuedAudit = {
 
 export type EventPublisherOptions = {
   gateway: Pick<WorkerGatewayClient, "appendEvents">;
+  /** Masks what goes out, for the reasons `scrubbingGateway` gives. */
+  scrubber: Pick<SecretScrubber, "forReader">;
   /** The fence as it stands now; the turn id moves with the turn loop. */
   scope: () => WorkerScope;
+  /** Tells an answer's text; without it an answer too large to send is cut. */
+  eventCodec?: () => EventCodec | undefined;
   /**
    * Told the moment a write is refused for good, so the host stops the engine
    * then instead of at the end of the turn — an owner-loss refusal especially.
@@ -46,6 +58,8 @@ const DEFAULT_RETRY_DELAY_MS = 500;
 // Far more calls than one turn waits on at once.
 const TOOL_USES_REMEMBERED = 1_000;
 const AUDITS_QUEUED_MAX = 2_000;
+/** What the events of one request may take; the tool judgments have the rest. */
+const EVENTS_MAX_BYTES = REQUEST_BODY_MAX_BYTES * 0.75;
 
 /**
  * Turns projected frames into the attempt's durable event stream.
@@ -58,7 +72,9 @@ const AUDITS_QUEUED_MAX = 2_000;
  */
 export class EventPublisher {
   private readonly gateway: Pick<WorkerGatewayClient, "appendEvents">;
+  private readonly scrubber: Pick<SecretScrubber, "forReader">;
   private readonly scope: () => WorkerScope;
+  private readonly eventCodec: () => EventCodec | undefined;
   private readonly onFailed: (error: unknown) => void;
   private readonly onAuditsDropped: (count: number) => void;
   private readonly maxBatchSize: number;
@@ -81,7 +97,9 @@ export class EventPublisher {
 
   constructor(options: EventPublisherOptions) {
     this.gateway = options.gateway;
+    this.scrubber = options.scrubber;
     this.scope = options.scope;
+    this.eventCodec = options.eventCodec ?? (() => undefined);
     this.onFailed = options.onFailed ?? (() => {});
     this.onAuditsDropped = options.onAuditsDropped ?? (() => {});
     this.maxBatchSize = options.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE;
@@ -113,18 +131,28 @@ export class EventPublisher {
       // The projection's own `id` is a per-frame cursor, not this stream's;
       // the gateway assigns the public cursor when it stores the event.
       const { id: _cursor, ...payload } = event;
-      this.queue.push({
-        event: workerEventSchema.parse({
-          ...payload,
-          occurred_at: occurredAt,
-          source_sequence: this.nextSequence,
-          ...(index > 0 || maskedSecrets === undefined
-            ? {}
-            : { masked_secrets: maskedSecrets }),
-        }),
-        turnId,
+      const whole = workerEventSchema.parse({
+        ...payload,
+        occurred_at: occurredAt,
+        source_sequence: this.nextSequence,
+        ...(index > 0 || maskedSecrets === undefined
+          ? {}
+          : { masked_secrets: maskedSecrets }),
       });
-      this.nextSequence += 1;
+      // Masked before it is cut: half a value would not be found.
+      const masked = this.scrubber.forReader(whole);
+      for (const part of answerParts(
+        masked,
+        EVENTS_MAX_BYTES,
+        this.eventCodec(),
+      )) {
+        const fitted = fittedEvent(
+          { ...part, source_sequence: this.nextSequence },
+          EVENTS_MAX_BYTES,
+        );
+        this.queue.push({ event: fitted, bytes: jsonBytes(fitted), turnId });
+        this.nextSequence += 1;
+      }
     }
     this.wake();
     this.kick();
@@ -294,26 +322,38 @@ export class EventPublisher {
     while (this.sendable()) {
       const batch = this.leadingBatch();
       const turnId = batch[0]?.turnId ?? null;
-      const carried =
+      const due =
         turnId === null
           ? []
           : this.audits
               .filter((audit) => audit.turnId === turnId)
               .slice(0, TOOL_DECISIONS_PER_APPEND_MAX);
-      if (carried.some((audit) => audit.whole !== undefined)) {
-        await Promise.all(carried.map((audit) => audit.whole));
+      if (due.some((audit) => audit.whole !== undefined)) {
+        await Promise.all(due.map((audit) => audit.whole));
         // Abandoned meanwhile: nothing more is written.
         if (this.failure !== undefined) return;
       }
+      const request = {
+        ...this.scope(),
+        turn_id: turnId,
+        batch_key: this.batchKey(batch),
+        events: batch.map((entry) => entry.event),
+      };
+      const reports: ToolDecisionReport[] = [];
+      let room =
+        REQUEST_BODY_MAX_BYTES - jsonBytes({ ...request, tool_decisions: [] });
+      const carried = due.filter((audit) => {
+        const report = this.scrubber.forReader(audit.report);
+        const bytes = jsonBytes(report) + 1;
+        if (bytes > room) return false;
+        room -= bytes;
+        reports.push(report);
+        return true;
+      });
       try {
         const response = await this.gateway.appendEvents({
-          ...this.scope(),
-          turn_id: turnId,
-          batch_key: this.batchKey(batch),
-          events: batch.map((entry) => entry.event),
-          ...(carried.length === 0
-            ? {}
-            : { tool_decisions: carried.map((audit) => audit.report) }),
+          ...request,
+          ...(reports.length === 0 ? {} : { tool_decisions: reports }),
         });
         this.acceptedThroughValue = response.accepted_through;
         this.queue.splice(0, batch.length);
@@ -341,14 +381,17 @@ export class EventPublisher {
     }
   }
 
-  /** The longest run of queued events that share one turn, capped by batch size. */
+  /** The longest run of queued events that share one turn and fit one request. */
   private leadingBatch(): Queued[] {
     const head = this.queue[0];
     if (head === undefined) return [];
     const batch: Queued[] = [];
+    let bytes = 0;
     for (const entry of this.queue) {
       if (entry.turnId !== head.turnId) break;
       if (batch.length >= this.maxBatchSize) break;
+      bytes += entry.bytes + 1;
+      if (batch.length > 0 && bytes > EVENTS_MAX_BYTES) break;
       if (
         this.heldAfter !== undefined &&
         entry.event.source_sequence > this.heldAfter

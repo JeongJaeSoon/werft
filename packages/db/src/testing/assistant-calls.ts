@@ -5,6 +5,7 @@ import type { WorkerGateway } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import {
   createPostgresAssistantWebAddresses,
+  createPostgresMcpConfirmStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
@@ -18,6 +19,7 @@ import {
 import { dmTalkWorld } from "./dm-talk.ts";
 import { dmWork } from "./dm-work.ts";
 import { testWorkerGateway } from "./gateway.ts";
+import { databasePolicy } from "./policy.ts";
 import { claimLaunch } from "./sessions.ts";
 import { testSessionCatalog } from "./spec-pins.ts";
 
@@ -29,6 +31,10 @@ export const callGateway = (db: Database) =>
       store: createPostgresWorkspaceMcpEgressStore(db),
       credentialFor: async () => ({ kind: "none" }),
       tools: async () => ({ refused: null, shared: false }),
+      confirms: {
+        store: createPostgresMcpConfirmStore(db),
+        authorization: databasePolicy(db),
+      },
     },
     werftMcp: { grantKey: async () => new Uint8Array(32), tools: [] },
     webAddresses: createPostgresAssistantWebAddresses(db),
@@ -42,11 +48,11 @@ export async function workingOnNotes(
   db: Database,
   gateway: WorkerGateway,
   kind: "assistant" | "agent",
+  url = "https://notes.example.com/mcp",
 ) {
   const world = await dmTalkWorld(db, kind);
   const { workspaceId } = world;
   const serverId = randomUUID();
-  const url = "https://notes.example.com/mcp";
   const readAt = new Date();
   await db.insert(workspaceMcpServers).values({
     toolsReadAt: readAt,

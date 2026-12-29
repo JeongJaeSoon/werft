@@ -172,6 +172,7 @@ import {
   enqueueApprovalWaitLine,
   takeApprovalStage,
 } from "./surface/approval-wait-notices.ts";
+import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
@@ -323,6 +324,7 @@ export * from "./conversations/session-parents.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { createPostgresTopicSessionLedger } from "./conversations/topic-session-ledger.ts";
 export { createPostgresTalkFoldStore } from "./conversations/topic-summaries.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
 export { slackIdOfWaitAsker };
@@ -490,6 +492,7 @@ export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/judgment-exchanges.ts";
 export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.ts";
 export * from "./sessions/lease-reconcile.ts";
+export * from "./sessions/mcp-confirms.ts";
 export * from "./sessions/mcp-egress.ts";
 export { createPostgresMessageFiles } from "./sessions/message-files.ts";
 export * from "./sessions/neutral-fields.ts";
@@ -838,6 +841,7 @@ const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...threadPostsParticipation,
+  askedLanguage: askedLanguageLine,
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
@@ -1282,6 +1286,7 @@ export {
   repositoriesSection,
 } from "./github/setting-section.ts";
 export { archiveModelCalls } from "./limits/model-call-archives.ts";
+export { movedCallsUnread } from "./limits/moved-call-readers.ts";
 export { memoryCeilingSection } from "./memory/setting-section.ts";
 export type {
   ArchivedObjectSource,
@@ -1363,6 +1368,7 @@ export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
+export * from "./surface/mcp-connection-impact.ts";
 export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
 export { createPostgresHideAskReader } from "./surface/notice-locale.ts";

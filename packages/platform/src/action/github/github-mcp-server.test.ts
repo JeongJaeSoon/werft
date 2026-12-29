@@ -193,7 +193,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    getMergeConditions: unused,
     listPullRequestReviews: unused,
+    reviewHasComments: unused,
+    replyToReviewComment: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
@@ -320,6 +323,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           return answer("merge", actor, sessionId, await readBody(), number);
         },
       },
+      followReviews: async () => {},
       githubWork: createGitHubWorkService({
         authorization,
         gate,
@@ -523,6 +527,7 @@ describe("tools/list", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "check_github_switches",
       "list_repositories",
       "attach_repository",
@@ -536,6 +541,7 @@ describe("tools/list", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "dispatch_workflow",
       "rerun_workflow",
       "check_github_switches",
@@ -1905,6 +1911,8 @@ describe("a session a routine opened", () => {
       readsOnly: true,
     });
     const reads = new Set<string>([
+      "read_ci_log",
+      "read_merge_status",
       "check_github_switches",
       "list_repositories",
       "attach_repository",

@@ -184,11 +184,12 @@ describe("a DM read as one talk", () => {
     await ended(asked.sessionId, 2, "Only in the thread.");
     // It failed, and what ran in its place is the answer.
     await client.query(
-      `INSERT INTO turns (session_id, sequence, message, status, asked_sequence, ended_at, result_json)
-       VALUES ($1, 3, 'go on', 'failed', 1, now(), '{}'),
-         ($1, 4, 'go on', 'completed', 1, now(), '{"result":"Found three."}')`,
+      `INSERT INTO turns (session_id, sequence, message, status, asked_sequence, ended_at)
+       VALUES ($1, 3, 'go on', 'failed', 1, now()),
+         ($1, 4, 'go on', 'queued', 1, NULL)`,
       [asked.sessionId],
     );
+    await ended(asked.sessionId, 4, "Found three.");
     expect(linesOf(await talkOf(dm))).toEqual([
       "look into it",
       "> Found two.",

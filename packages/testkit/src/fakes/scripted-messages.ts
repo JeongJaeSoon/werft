@@ -184,8 +184,13 @@ export function planOf(
       const block = blocks[at];
       if (block?.type !== "text" || block.text === undefined) continue;
       // The first marker: an Agent step's prompt carries the subagent's
-      // spec inside this one, escaped as a JSON string.
-      const marker = block.text.indexOf(SPEC_MARKER);
+      // spec inside this one, escaped as a JSON string. A conversation turn
+      // that starts anew holds the messages before it, specs and all, ahead
+      // of the line its own begins on.
+      const marker = block.text.indexOf(
+        SPEC_MARKER,
+        block.text.lastIndexOf("\n[now] "),
+      );
       if (marker < 0) continue;
       const spec = JSON.parse(
         firstJsonObject(block.text.slice(marker + SPEC_MARKER.length)),

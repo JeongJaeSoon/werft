@@ -38,7 +38,7 @@ const LIMITS = { storageLimitBytes: 1e15 };
 let client: PGlite;
 let db: Database;
 let gateway: WorkerGateway;
-/** The workspace of the session's agent, whose switch the tests turn. */
+/** The workspace of the session's agent. */
 let workspaceId: string;
 /** Whose session it is, who alone approves its posts. */
 let requesterUserId: string;
@@ -228,20 +228,17 @@ async function finish(worker: TestWorker, turnId: string) {
   });
 }
 
-/** The workspace's switch that has every personal result reviewed. */
-async function reviewAll(on: boolean): Promise<void> {
-  await client.query(
-    "UPDATE workspaces SET settings = jsonb_set(settings, '{personal_mcp_review_all}', to_jsonb($2::boolean)) WHERE id = $1",
-    [workspaceId, on],
-  );
-}
-
 const posts = () => createPostgresThreadPostStore(db);
 const callOf = (worker: TestWorker) => ({
   sessionId: worker.scope.session_id,
   attemptId: worker.scope.attempt_id,
 });
-const listed = (worker: TestWorker) => posts().listed(callOf(worker));
+/** As a release that let posts go unread kept an attempt it told so. */
+const listedUnmarked = (worker: TestWorker) =>
+  client.query(
+    "UPDATE thread_personal_sessions SET unmarked_attempt_id = $2 WHERE session_id = $1",
+    [worker.scope.session_id, worker.scope.attempt_id],
+  );
 const post = (worker: TestWorker, text: string) =>
   posts().post({
     ...callOf(worker),
@@ -308,15 +305,13 @@ const postedTexts = async () =>
     .filter((row) => row.kind === "thread_post")
     .map((row) => row.text);
 
-describe("an attempt whose engine listed the post tool as allowed, refused a post once the session posts after review", () => {
-  test("is handed no next turn: the turn stays queued for the attempt the next claim binds, which resumes the session's checkpoint, lists the tool marked and runs that very turn; refused twice, the engine is started again once", async () => {
+describe("an attempt whose engine an earlier release listed the post tool to as allowed, refused a post", () => {
+  test("is handed no next turn: the turn stays queued for the attempt the next claim binds, which resumes the session's checkpoint and runs that very turn; refused twice, the engine is started again once", async () => {
     const sessionId = await attachedSession();
     const first = await claim(sessionId);
-    expect(await listed(first.worker)).toBe("allow");
+    await listedUnmarked(first.worker);
     expect((await poll(first.worker)).input?.turn_id).toBe("1");
 
-    // An admin turns the switch on while the first engine runs.
-    await reviewAll(true);
     expect(await post(first.worker, "The result.")).toBe("unreviewed");
     expect(await post(first.worker, "The result, again.")).toBe("unreviewed");
     expect(await postedTexts()).toEqual([]);
@@ -355,8 +350,8 @@ describe("an attempt whose engine listed the post tool as allowed, refused a pos
     expect(second.worker.scope.attempt_id).not.toBe(
       first.worker.scope.attempt_id,
     );
-    // The engine started again reads the entry as it is now: marked.
-    expect(await listed(second.worker)).toBe("review");
+    // The mark is the first engine's alone: this one reads the entry as it is
+    // now and asks.
     expect((await poll(second.worker)).input).toMatchObject({
       turn_id: "2",
       message: expect.stringMatching(/post it again$/),
@@ -382,9 +377,8 @@ describe("an attempt whose engine listed the post tool as allowed, refused a pos
   test("still holds the turn it runs: a poll again in that turn hands the same turn back", async () => {
     const sessionId = await attachedSession();
     const first = await claim(sessionId);
-    await listed(first.worker);
+    await listedUnmarked(first.worker);
     await poll(first.worker);
-    await reviewAll(true);
     expect(await post(first.worker, "The result.")).toBe("unreviewed");
 
     const again = await poll(first.worker);
@@ -397,8 +391,10 @@ describe("an attempt nothing asked to go", () => {
   test("takes the session's next turn as before, with no post refused", async () => {
     const sessionId = await attachedSession();
     const first = await claim(sessionId);
-    expect(await listed(first.worker)).toBe("allow");
     await poll(first.worker);
+    // One its person has yet to approve asks for no other engine.
+    expect(await post(first.worker, "The result.")).toBe("unapproved");
+    await approve(first.worker, "The result.");
     expect(await post(first.worker, "The result.")).toBe("posted");
     await finish(first.worker, "1");
     await send(sessionId, "and tomorrow?");
@@ -413,38 +409,18 @@ describe("an attempt nothing asked to go", () => {
       [first.worker.scope.attempt_id, false],
     ]);
   });
-
-  test("takes it too when the way to post turned looser: listed under review, the switch off since, its engine is not started again", async () => {
-    const sessionId = await attachedSession();
-    await reviewAll(true);
-    const first = await claim(sessionId);
-    expect(await listed(first.worker)).toBe("review");
-    await poll(first.worker);
-    await reviewAll(false);
-    expect(await post(first.worker, "The result.")).toBe("posted");
-    await finish(first.worker, "1");
-    await send(sessionId, "and tomorrow?");
-
-    const next = await poll(first.worker);
-    expect(next.input).toMatchObject({ turn_id: "2" });
-    expect("draining" in next).toBe(false);
-    expect(await attemptsOf(sessionId)).toEqual([
-      [first.worker.scope.attempt_id, false],
-    ]);
-  });
 });
 
 describe("an attempt that lost its session", () => {
   test("asks no attempt to go, its own row or the one that holds the session now, and the new attempt takes the next turn", async () => {
     const sessionId = await attachedSession();
     const first = await claim(sessionId);
-    expect(await listed(first.worker)).toBe("allow");
+    await listedUnmarked(first.worker);
     await poll(first.worker);
     await finish(first.worker, "1");
     await send(sessionId, "and tomorrow?");
     await confirmExecutionGone(db, first.worker.executionId);
     const second = await claim(sessionId);
-    await reviewAll(true);
 
     // The old engine's late call, and the ask its refusal would make.
     expect(await post(first.worker, "The result.")).toBe("fenced");

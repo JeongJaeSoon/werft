@@ -1,21 +1,20 @@
 import {
   CLOSING_ADMISSION_STATES,
-  finalReplyText,
   type HandoffEndReason,
   type HandoffId,
   TURN_AGENT_DELETED_REASON,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
-  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import { maskSecrets } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
 import { type SQL, sql } from "drizzle-orm";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  answersSaid,
   budgetRefusedOnTurn,
   cancelQueuedInput,
+  finalAnswers,
   mayGoOnFromCut,
   ownTurn,
   parkStanding,
@@ -98,14 +97,32 @@ type EndedWork = {
   budget_refused: boolean;
 };
 
-/** What the turn answered last, as Slack posts a turn's answer. */
-async function answerOf(tx: Database, turnId: number): Promise<string> {
-  const said = await answersSaid(tx, [turnId]);
-  return finalReplyText(
-    said.map(({ payload, neutral }) => ({
-      payload: withStoredNeutralFields(payload, neutral),
-    })),
+const answerOf = async (tx: Database, turnId: number): Promise<string> =>
+  (await finalAnswers(tx, [turnId])).get(turnId) ?? "";
+
+/** What a session answered last, and that with its secrets hidden. */
+export type CheckedAnswer = { answer: string; masked: string };
+
+/**
+ * The answer the handoff's work would end with now. All of it is masked, since
+ * a cut leaves a piece of a secret that no rule knows. Done ahead of the
+ * transaction: a long one may take seconds, and holds no row meanwhile.
+ */
+export async function checkedAnswer(
+  db: Database,
+  id: HandoffId,
+): Promise<CheckedAnswer | null> {
+  const [last] = rowsOf<{ turn_id: number }>(
+    await db.execute(sql`
+      SELECT last.id::int AS turn_id
+      FROM agent_handoffs u JOIN sessions s ON s.id = u.receiver_session_id
+        ${lastTurn()}
+      WHERE u.id = ${id}::uuid AND u.state = 'working'
+        AND last.status = 'completed'`),
   );
+  if (last === undefined) return null;
+  const answer = await answerOf(db, last.turn_id);
+  return { answer, masked: await checkedAside(() => maskSecrets(answer)) };
 }
 
 function endOf(work: EndedWork, answer: string): HandoffEndReason {
@@ -185,12 +202,14 @@ async function holdStopped(tx: Database, id: HandoffId): Promise<boolean> {
  * that has moved on meanwhile is left: it is judged again under the lock. With
  * the work of a session that was cut off, or stopped by a denial, end the
  * input in line there and what it waits for, so neither has it go on with work
- * that is over.
+ * that is over. Work that answered since `checked` was read waits for the next
+ * look.
  */
 export async function settleHandoff(
   tx: Database,
   { goesOn, endWaits }: HandoffEndParts,
   id: HandoffId,
+  checked: CheckedAnswer | null,
 ): Promise<void> {
   const held = await holdStopped(tx, id);
   const handoff = await lockHandoff(tx, { id });
@@ -200,7 +219,9 @@ export async function settleHandoff(
   const { state } = handoff;
   let ended = cutOff;
   if (state === "working") {
-    ended = (await settleWork(tx, goesOn, handoff, cutOff)) || cutOff;
+    const settled = await settleWork(tx, goesOn, handoff, cutOff, checked);
+    if (settled === "unchecked") return;
+    ended = settled || cutOff;
   } else if (state === "asking" || state === "held") {
     ended = await settleAsking(tx, handoff, cutOff);
   } else return;
@@ -276,13 +297,17 @@ export async function endUnanswered(
   await moveHandoff(tx, handoff, { state: "ended", reason: "not_answered" });
 }
 
-/** Ends work that is over; false for one that went on meanwhile. */
+/**
+ * Ends work that is over; false for one that went on meanwhile, "unchecked"
+ * for one whose answer is not the one that was checked.
+ */
 async function settleWork(
   tx: Database,
   goesOn: SessionGoesOn,
   handoff: HandoffRow,
   cutOff: boolean,
-): Promise<boolean> {
+  checked: CheckedAnswer | null,
+): Promise<boolean | "unchecked"> {
   const { id, receiverSessionId } = handoff;
   if (receiverSessionId === null) return false;
   const [work] = rowsOf<EndedWork>(
@@ -304,10 +329,11 @@ async function settleWork(
     work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
   const reason = endOf(work, answer);
   if (reason === "done") {
+    if (checked?.answer !== answer) return "unchecked";
     await writeMessage(tx, id, {
       kind: "result",
       writtenKey: `turn:${work.sequence}`,
-      text: maskSecrets(answer),
+      text: checked.masked,
       read: await readInSession(tx, receiverSessionId, work.sequence),
     });
   }

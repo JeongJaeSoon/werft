@@ -9,7 +9,6 @@ import {
   webAddressOf,
 } from "@werft-ai/system/web-addresses";
 import type { EgressGrant } from "./credential-grant.ts";
-import { hasLookalike } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
 
 /**
@@ -40,8 +39,9 @@ function jsonOf(text: string): unknown {
 
 /**
  * What an MCP call, as it is sent, puts into its tool: its addresses by
- * digest, and the digest an approval of the call is kept under. None for one
- * whose arguments another parser could read elsewhere than they are shown.
+ * digest, and the digest an approval of the call is kept under. `body` is as
+ * `mcpCallOf` let it through: it has no name another parser could take for
+ * the arguments.
  */
 export function toolInputOf(
   server: string,
@@ -53,14 +53,10 @@ export function toolInputOf(
   const { name, ...put } = isRecord(params) ? params : {};
   return {
     given: givenDigests({ ...rest, put }),
-    ...(hasLookalike(put, ["arguments"])
-      ? {}
-      : {
-          inputHash: approvalInputHash(
-            `mcp__${server}__${name}`,
-            put.arguments ?? {},
-          ),
-        }),
+    inputHash: approvalInputHash(
+      `mcp__${server}__${name}`,
+      put.arguments ?? {},
+    ),
   };
 }
 

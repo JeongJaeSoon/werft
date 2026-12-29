@@ -144,6 +144,11 @@ export class TurnApprovals {
     const pending = this.askable(answer);
     if (pending === undefined) return;
     const turnId = this.deps.turn?.turnId;
+    // Its call is already out, so the turn cannot be set aside and made again.
+    if (request.kind === "permission" && request.confirm !== undefined) {
+      pending.request(request, answer);
+      return;
+    }
     // A person answers it in their own right: nothing held here does.
     const own =
       request.kind === "permission" &&

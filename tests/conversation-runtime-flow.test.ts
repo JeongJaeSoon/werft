@@ -856,6 +856,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
         answer: result.text,
       };
     }
@@ -910,6 +911,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
       };
     };
     await serve(first);
@@ -1001,6 +1003,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
       };
       return result.outcome;
     };

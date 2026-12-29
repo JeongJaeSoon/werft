@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   type BootstrapClaimRequest,
   CONVERSATION_TOOL_SERVER,
+  GOOGLE_DRIVE_MCP,
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
@@ -715,6 +716,22 @@ describe("claimFingerprint", () => {
     }
     expect(claude.fingerprint(marked)).toEqual(claude.fingerprint(plain));
     expect(claude.fingerprint(asking)).toEqual(claude.fingerprint(plain));
+    // The parts come from the address registered, not from the name.
+    const drive = profileOf({
+      name: "files",
+      endpoint: GOOGLE_DRIVE_MCP.url,
+    });
+    expect(drive.bundle.mcpServers).toEqual([
+      expect.objectContaining({
+        url: "http://egress-proxy:3129/mcp/files",
+        parts: [
+          "http://egress-proxy:3129/mcp/files/docs",
+          "http://egress-proxy:3129/mcp/files/sheets",
+        ],
+      }),
+    ]);
+    const named = profileOf({ name: GOOGLE_DRIVE_MCP.name });
+    expect(named.bundle.mcpServers[0]?.parts).toBeUndefined();
   });
 });
 

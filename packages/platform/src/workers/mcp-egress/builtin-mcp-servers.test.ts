@@ -126,6 +126,9 @@ describe("the built-in MCP server list", () => {
     expect(
       claimedMcpServers(list, session, worker).map((server) => server.name),
     ).toEqual(["docs", GITHUB_MCP_SERVER, WERFT_MCP_SERVER, "extra"]);
+    expect(
+      await decide(fenced, { ...request("extra"), part: "docs" }),
+    ).toMatchObject({ kind: "refused", code: "FORBIDDEN" });
   });
 
   test("a claim names the workspace servers, then github, then werft last; a workspace server named werft is left out", () => {

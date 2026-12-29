@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
+  canonicalJson,
   quotedText,
   type SessionEvent,
   THREAD_POST_REQUEST_TOOL,
@@ -69,10 +70,12 @@ import { localToolNames, localToolRelay } from "./local-tools.ts";
 import {
   approvalView,
   noteUndeliveredEvent,
+  personView,
   QUESTION_TOOL,
   rememberView,
   sdkAnswers,
 } from "./mapper.ts";
+import type { McpAsk, McpAskAnswer } from "./mcp-ask.ts";
 import {
   CLAUDE_PROFILE_DIGEST_SCHEME,
   CLAUDE_RESTORABLE_SCHEMES,
@@ -154,15 +157,16 @@ export function claudeProfileConfig(
       : { repositoryClaudeMd: { contents: bundle.repoInstructions.text } }),
     settingSources: [],
     tools: [...config.tools],
-    ...componentConfig(bundle),
+    ...componentConfig(bundle, config.cwd),
   };
 }
 
 function componentConfig(
   bundle: RuntimeStart["bundle"],
+  workspaceRoot: string,
 ): Pick<ClaudeProfileConfig, "identities" | "mcpServers" | "plugins"> {
   const mcp = withLocalTools(
-    mcpConfig(bundle.mcpServers),
+    mcpConfig(bundle.mcpServers, workspaceRoot),
     bundle.localToolServers ?? [],
   );
   const bundles = bundle.extensions ?? [];
@@ -220,6 +224,7 @@ function engineProfile(
 
 function mcpConfig(
   servers: RuntimeStart["bundle"]["mcpServers"],
+  workspaceRoot: string,
 ): Pick<ClaudeProfileConfig, "identities" | "mcpServers"> {
   if (servers.length === 0) return {};
   return {
@@ -232,9 +237,12 @@ function mcpConfig(
         remoteMcpRelay({
           name: s.name,
           url: s.url,
+          ...(s.parts === undefined ? {} : { parts: s.parts }),
           token: s.token,
           tools: exposedMcpTools(s),
-          ...(s.platform === true ? { platform: true } : {}),
+          ...(s.platform === true
+            ? { platform: true }
+            : { files: { workspaceRoot } }),
           ...(s.asks === undefined ? {} : { asks: s.asks }),
         }),
       ]),
@@ -517,6 +525,8 @@ class ClaudeContractRun implements AgentRun {
   private readonly awaitingCall: AwaitingCall[] = [];
   private readonly outbox: RuntimeEvent[] = [];
   private readonly unaskedCalls = new Map<string, number>();
+  /** Calls whose event went out and that a person was asked about. */
+  private readonly askedCalls = new Set<string>();
   private readonly emitted = new Set<string>();
   private readonly answered = new Set<string>();
   /** Notes handed to the engine whose call has not settled yet: tool by call id. */
@@ -534,6 +544,7 @@ class ClaudeContractRun implements AgentRun {
   ) {
     this.driver = start({
       onPermission: (request) => this.ask(request),
+      onMcpAsk: (ask) => this.askForServer(ask),
       noteSettled: (toolUseId, delivered) => {
         const tool = this.notes.get(toolUseId);
         if (tool === undefined) return;
@@ -853,6 +864,67 @@ class ClaudeContractRun implements AgentRun {
     return decision;
   }
 
+  /** What an MCP server asks about a call that is already out. */
+  private async askForServer(ask: McpAsk): Promise<McpAskAnswer> {
+    const askedAt = performance.now();
+    const { confirm, input, signal, tool, toolUseId } = ask;
+    const inputHash = approvalInputHash(tool, input);
+    const { field, key, message, options } = confirm;
+    const whole = [input, [field, key, message, options]] as const;
+    let shown: typeof whole;
+    try {
+      shown = personView(whole);
+    } catch (error) {
+      if (!(error instanceof SecretFilterError)) throw error;
+      return {
+        refused:
+          "The server asked for a person's confirmation, and nobody was asked: the call or the question could not be checked for secrets, so a person cannot be shown it. Call it again; if it is refused again, call it with less text.",
+      };
+    }
+    // What a person agrees to is the call as it goes out, and an option as
+    // the server wrote it.
+    if (canonicalJson(shown) !== canonicalJson(whole)) {
+      return {
+        refused:
+          "The server asked for a person's confirmation, and nobody was asked: part of the call or of the question is hidden from people, as a password, key or token is.",
+      };
+    }
+    const approval: ApprovalRequested = {
+      kind: "permission",
+      localId: randomUUID(),
+      toolCallId: toolUseId,
+      tool: { name: tool, input },
+      inputHash,
+      askedAt,
+      display: shown[0],
+      confirm,
+    };
+    const answered = this.channel.request(approval, signal);
+    this.offer(approval);
+    const answer = await answered;
+    this.unhold(approval.localId);
+    if (this.withdrawnByEngine(approval.localId)) {
+      this.push({
+        type: "approval.resolved",
+        localId: approval.localId,
+        outcome: "withdrawn",
+      });
+    }
+    if (answer.kind === "selected") {
+      if (answer.optionKind === "reject_once") {
+        return { refused: personDenial(answer.message) };
+      }
+      if (answer.choice !== undefined) return { choice: answer.choice };
+    }
+    const why =
+      answer.kind === "cancelled"
+        ? (answer.message ?? CANCELLED[answer.reason])
+        : CANCELLED.refused;
+    return {
+      refused: `The server asked for a person's confirmation, and nobody gave it: ${why}.`,
+    };
+  }
+
   private noteUndelivered(
     tool: string,
     toolUseId: string,
@@ -915,7 +987,13 @@ class ClaudeContractRun implements AgentRun {
   }
 
   private offer(request: ApprovalRequested): void {
-    if (this.takeCall(request.toolCallId)) {
+    // A server asks about a call that may have been asked about before it
+    // went out, so its event is known to be there.
+    const seen =
+      request.kind === "permission" &&
+      request.confirm !== undefined &&
+      this.askedCalls.has(request.toolCallId);
+    if (seen || this.takeCall(request.toolCallId)) {
       this.emit(request);
       return;
     }
@@ -1043,6 +1121,7 @@ class ClaudeContractRun implements AgentRun {
   private takeCall(toolCallId: string): boolean {
     const count = this.unaskedCalls.get(toolCallId) ?? 0;
     if (count === 0) return false;
+    this.askedCalls.add(toolCallId);
     if (count === 1) this.unaskedCalls.delete(toolCallId);
     else this.unaskedCalls.set(toolCallId, count - 1);
     return true;

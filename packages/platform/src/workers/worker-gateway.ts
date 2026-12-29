@@ -268,7 +268,11 @@ import {
   publicRegistry,
 } from "./private-upstream.ts";
 import { readyLeftOut } from "./ready-left-out.ts";
-import { judgedRequest, type RequestJudges } from "./request-judges.ts";
+import {
+  judgedRequest,
+  noApproverRefusal,
+  type RequestJudges,
+} from "./request-judges.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -469,7 +473,7 @@ export function createWorkerGateway(
     /** Absent, the assistant's calls to the built-in tools are not served. */
     webAddresses?: Pick<AssistantWebAddresses, "keepGiven">;
     onMcpReceiptError?: (error: unknown) => void;
-    onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
+    onAnswerJudgeError?: NonNullable<Parameters<typeof standingAnswers>[4]>;
     // Called when the note on why a model was cut could not be written; the
     // cut stands either way, and a lost note is not retried by a later regrant.
     onModelCutError?: (
@@ -2764,15 +2768,7 @@ export function createWorkerGateway(
       });
       if (result.outcome === "switched_off") throw refusedAsOff();
       if (result.outcome === "no_approver") {
-        // Not retryable: the worker denies the call at once rather than
-        // hold the engine for an answer no one may give.
-        throw new WorkerGatewayError(
-          409,
-          "NO_APPROVER",
-          result.scheduled
-            ? "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send or ask."
-            : "No one may answer this request where its session was asked, so it is refused without waiting",
-        );
+        throw noApproverRefusal(result.scheduled);
       }
       if (result.outcome === "turn_not_found") {
         throw new WorkerGatewayError(

@@ -207,6 +207,10 @@ export const OTEL_METRICS = {
     name: "werft.malicious_packages.blocked",
     unit: "{package}",
   },
+  conversation_topic_sessions_moved_total: {
+    name: "werft.conversation.topic_sessions.moved",
+    unit: "{turn}",
+  },
 } as const satisfies Record<string, { name: string; unit: string }>;
 
 export type FamilyName = keyof typeof OTEL_METRICS;

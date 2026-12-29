@@ -40,6 +40,7 @@ const NAMED_TO_THOSE_TOLD = {
     "getHiddenConversation",
     "getSkillRepositoryUsage",
     "getSlackOverduePurges",
+    "getWorkspaceMcpImpact",
     "hideConversation",
     "listAdminSessions",
     "listAgentBudgets",
@@ -65,6 +66,8 @@ const NAMED_TO_THOSE_TOLD = {
     "putWorkspaceSkillAttachment",
     "recheckDeletedSlackApp",
     "retrySlackEventsUpdates",
+    "turnOnAssistant",
+    "updateAssistant",
     "updateSlackSettings",
   ],
   "it takes audit_log.read, a right over the workspace's whole log": [

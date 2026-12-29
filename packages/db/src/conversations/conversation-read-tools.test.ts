@@ -1789,7 +1789,16 @@ describe("the read tools' store on PostgreSQL", () => {
       sources: [read],
       overflow: false,
       readInternal: false,
+      // What it was told is not kept: it may have been anything.
+      toldNotes: true,
     });
+    await db
+      .update(conversationTurns)
+      .set({ told: { sources: { direct: [], inherited: [] }, notes: false } })
+      .where(eq(conversationTurns.id, first.turnId));
+    expect(
+      (await store_.previousTurn({ ...ask, turnId: second }))?.toldNotes,
+    ).toBe(false);
     expect(await store_.markInternalRead(first.turnId)).toBe(true);
     expect(
       (await store_.previousTurn({ ...ask, turnId: second }))?.readInternal,
