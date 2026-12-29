@@ -24,6 +24,7 @@ import {
   type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
   type StartWorkspaceMcpOAuthResponse,
+  type TurnOnPersonalMcpToolsRequest,
   type UserId,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
@@ -72,6 +73,9 @@ import {
   refused,
   remoteCall,
   SAVED_SINCE,
+  toolRefused,
+  UNCHECKED,
+  WOULD_DISCONNECT,
 } from "./refusals.ts";
 import {
   authorizationUrl,
@@ -89,6 +93,7 @@ import {
 import { mcpAddressUnfinished, mcpAddressWithQuery } from "./server-shape.ts";
 import {
   personalMcpConnectionViewOf,
+  toolChangesView,
   workspaceMcpServerViewOf,
 } from "./server-view.ts";
 
@@ -140,12 +145,6 @@ export type WorkspaceMcpServiceDeps = {
   now?: () => Date;
   newId?: () => string;
 };
-
-const UNCHECKED = () =>
-  refused(
-    "connection_unchecked",
-    "A workspace owner has to connect this server first: its address is not checked in this installation yet",
-  );
 
 /** Where a server's requests go: the check under way for an unchecked one. */
 const reached = (server: WorkspaceMcpServerRecord) => ({
@@ -287,15 +286,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
     if (saved.outcome === "stale") throw SAVED_SINCE();
     if (saved.outcome === "would_disconnect") {
-      throw new SessionServiceError(
-        "BAD_REQUEST",
-        "This disconnects the connections made with what it takes out",
-        undefined,
-        {
-          reason_code: "connections_would_disconnect",
-          connections: saved.connections,
-        },
-      );
+      throw WOULD_DISCONNECT(saved.connections);
     }
     if (saved.outcome === "unsupported_kind") {
       throw refused(
@@ -1083,14 +1074,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         },
       });
       if (saved.outcome === "stale") throw SAVED_SINCE();
-      if (saved.outcome === "tool_unknown") {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          `tool_choices.${saved.tool}: tool_unknown`,
-          undefined,
-          { field: `tool_choices.${saved.tool}`, reason_code: "tool_unknown" },
-        );
-      }
+      if ("tool" in saved) throw toolRefused("tool_choices", saved);
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
       return { server: view(saved.record), receipt_id: saved.receiptId };
     },
@@ -1169,7 +1153,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       caller: Caller,
       serverId: string,
       { check, subject }: Writer,
-    ): Promise<WorkspaceMcpServerRecord> {
+    ): Promise<{
+      record: WorkspaceMcpServerRecord;
+      changes: ReturnType<typeof toolChangesView>;
+    }> {
       const record = await existingChecked(caller, serverId, subject);
       const token = await connectedToken(record, subject);
       const listed = await remoteCall(() => listedNow(record, { token }));
@@ -1184,7 +1171,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       if (saved.outcome === "stale") throw CONNECTION_CHANGED();
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
-      return saved.record;
+      return { record: saved.record, changes: toolChangesView(saved.changes) };
     },
   };
   // Saving a token, signing in, reading the tools and disconnecting are the
@@ -1300,7 +1287,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
     ): Promise<WorkspaceMcpServer> {
       const writer = await workspaceWriter(caller);
-      return view(await readAgain(caller, serverId, writer));
+      const { record, changes } = await readAgain(caller, serverId, writer);
+      return { ...view(record), ...changes };
     },
 
     /**
@@ -1343,7 +1331,27 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
     ): Promise<PersonalMcpConnection> {
       const writer = await personalWriter(caller, serverId);
-      return personal(await readAgain(caller, serverId, writer));
+      const { record, changes } = await readAgain(caller, serverId, writer);
+      return { ...personal(record), ...changes };
+    },
+
+    /** Turns on tools that are off in the caller's own list. */
+    async turnOnPersonalTools(
+      caller: Caller,
+      serverId: string,
+      { tools }: TurnOnPersonalMcpToolsRequest,
+    ): Promise<PersonalMcpConnection> {
+      const { check } = await personalWriter(caller, serverId);
+      const saved = await store.turnOnOwnTools({
+        ...check,
+        subject: { kind: "user", userId: check.actorUserId as UserId },
+        workspaceId: caller.ownerId,
+        serverId,
+        tools,
+      });
+      if ("tool" in saved) throw toolRefused("tools", saved);
+      if (saved.outcome !== "saved") throw notDone(saved.outcome);
+      return personal(saved.record);
     },
 
     async startPersonalOAuth(
@@ -1418,13 +1426,17 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
     },
 
-    /** Reads the server's tools again with the agent's own connection. */
+    /**
+     * Reads the server's tools again with the agent's own connection, and
+     * answers what changed: `agent_connection` of the agent's tab says it.
+     */
     async refreshAgentTools(
       caller: Caller,
       agentId: string,
       serverId: string,
-    ): Promise<void> {
-      await readAgain(caller, serverId, await agentWriter(caller, agentId));
+    ): Promise<ReturnType<typeof toolChangesView>> {
+      const writer = await agentWriter(caller, agentId);
+      return (await readAgain(caller, serverId, writer)).changes;
     },
 
     /**

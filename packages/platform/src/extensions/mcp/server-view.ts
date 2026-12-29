@@ -1,5 +1,7 @@
 import {
   type McpConnectionAccount,
+  type McpToolChanges,
+  type McpToolOffReason,
   type PersonalMcpConnection,
   WORKSPACE_MCP_UNLISTABLE_HINTS,
   type WorkspaceMcpServer,
@@ -12,10 +14,12 @@ import {
   droppedToolAllows,
   type ListedWorkspaceMcpTool,
   toolListIsWhole,
+  type WorkspaceMcpHeldToolList,
   type WorkspaceMcpServerRecord,
 } from "../ports/workspace-mcp-store.ts";
 import { iconView } from "./server-icon.ts";
 import { whyNoSessionCarries } from "./session-extension-order.ts";
+import type { McpToolListChanges, McpToolsOff } from "./tool-changes.ts";
 
 /** The account a connection is of, where the server said. */
 export const accountView = ({
@@ -48,15 +52,45 @@ const person = (value: { userId: string; displayName: string } | null) =>
 export function workspaceMcpToolRulesOf(
   record: Pick<
     WorkspaceMcpServerRecord,
-    "toolDefault" | "toolsReadOnly" | "toolChoices"
+    "toolDefault" | "toolsReadOnly" | "toolChoices" | "toolsOff"
   >,
 ): WorkspaceMcpToolRules {
   return {
     toolDefault: record.toolDefault,
     readOnly: record.toolsReadOnly,
     choices: record.toolChoices,
+    off: Object.keys(record.toolsOff),
   };
 }
+
+/** What reading the tools again found, in its answer; nothing on a first read. */
+export const toolChangesView = (
+  changes: McpToolListChanges | "unfinished" | null,
+): { tool_changes?: McpToolChanges } => {
+  if (changes === null) return {};
+  const {
+    added,
+    nowWrites: now_writes,
+    nowReads: now_reads,
+    removed,
+  } = changes === "unfinished"
+    ? { added: [], nowWrites: [], nowReads: [], removed: [] }
+    : changes;
+  return {
+    tool_changes: {
+      added,
+      now_writes,
+      now_reads,
+      removed,
+      ...(changes === "unfinished" ? { unfinished: true } : {}),
+    },
+  };
+};
+
+export const toolsUnreadView = ({
+  toolsUnread,
+}: WorkspaceMcpServerRecord["connection"]) =>
+  toolsUnread === null ? {} : { tools_unread: toolsUnread };
 
 /** A default a later release stored lets as much through as `read_only`. */
 export const toolDefaultView = (value: string) =>
@@ -91,8 +125,12 @@ function toolView(
     choice:
       choice === undefined ? null : choice === "allow" ? "allow" : "block",
     allowed: workspaceMcpToolBlocker(rules, tool.name, []) === null,
+    ...offView(record.toolsOff, tool.name),
   };
 }
+
+const offView = (off: McpToolsOff, tool: string) =>
+  Object.hasOwn(off, tool) ? { off: off[tool] } : {};
 
 export function workspaceMcpServerViewOf(
   record: WorkspaceMcpServerRecord,
@@ -147,6 +185,7 @@ export function workspaceMcpServerViewOf(
     ...droppedAllowsView(record),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
+    ...toolsUnreadView(connection),
     ...sessionLeftOutView({
       entry: {
         id: record.id,
@@ -198,6 +237,40 @@ function sessionLeftOutView(
 export const heldToolCount = ({ connection }: WorkspaceMcpServerRecord) =>
   connection.toolList?.tools.length ?? null;
 
+/**
+ * The tools off in a person's own list, and whether they may turn each on:
+ * only one that is off by their own list, and that the workspace's rules then
+ * let through.
+ */
+export function ownToolsOff(
+  record: Pick<
+    WorkspaceMcpServerRecord,
+    "toolDefault" | "toolChoices" | "toolsOff"
+  >,
+  list: WorkspaceMcpHeldToolList | null,
+): { name: string; reason: McpToolOffReason; canTurnOn: boolean }[] {
+  const own = list?.off ?? {};
+  return (list?.tools ?? []).flatMap(({ name, readOnly }) => {
+    const mine = Object.hasOwn(own, name) ? own[name] : undefined;
+    const theirs = Object.hasOwn(record.toolsOff, name)
+      ? record.toolsOff[name]
+      : undefined;
+    const reason = mine ?? theirs;
+    if (reason === undefined) return [];
+    const rules = workspaceMcpToolRulesOf({
+      ...record,
+      toolsReadOnly: readOnly ? [name] : [],
+    });
+    return [
+      {
+        name,
+        reason,
+        canTurnOn: workspaceMcpToolBlocker(rules, name, []) === null,
+      },
+    ];
+  });
+}
+
 /** A server read with a person's own connection, as that person sees it. */
 export function personalMcpConnectionViewOf(
   record: WorkspaceMcpServerRecord,
@@ -206,6 +279,7 @@ export function personalMcpConnectionViewOf(
   const { connection } = record;
   // A row left by a disconnect still names the kind it had.
   const authKind = connection.state === "none" ? null : connection.authKind;
+  const off = ownToolsOff(record, connection.toolList);
   return {
     server_id: record.id,
     name: record.name,
@@ -224,5 +298,15 @@ export function personalMcpConnectionViewOf(
     tool_count: heldToolCount(record),
     bearer_last4: authKind === "bearer" ? record.bearerLast4 : null,
     ...(unusable ? { unusable } : {}),
+    ...toolsUnreadView(connection),
+    ...(off.length === 0
+      ? {}
+      : {
+          tools_off: off.map(({ name, reason, canTurnOn }) => ({
+            name,
+            reason,
+            can_turn_on: canTurnOn,
+          })),
+        }),
   };
 }

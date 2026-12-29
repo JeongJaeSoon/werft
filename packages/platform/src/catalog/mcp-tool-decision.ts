@@ -49,10 +49,13 @@ export type WorkspaceMcpToolDefault = "allow_all" | "read_only";
 export type WorkspaceMcpToolChoice = "allow" | "block";
 /**
  * Who keeps a workspace server's tool from an agent's sessions.
- * `look_around`: the turn is a look-around run's, which only reads.
+ * `not_turned_on`: the server listed or changed it since its tools were first
+ * read, and no one turned it on. `look_around`: the turn is a look-around
+ * run's, which only reads.
  */
 export type WorkspaceMcpToolBlocker =
   | "agent"
+  | "not_turned_on"
   | "admin"
   | "server_default"
   | "look_around";
@@ -68,13 +71,16 @@ export type WorkspaceMcpToolRules = {
   readOnly: readonly string[];
   /** An owner's word by tool; a value this release does not know blocks. */
   choices: Readonly<Record<string, string>>;
+  /** The tools that are off until a person turns them on. */
+  off: readonly string[];
 };
 
 /**
  * Who blocks `tool` (a bare name) for an agent, or null when its sessions
- * may call it. An agent's block wins over everything, an owner's word over
- * the server's default, and the default lets a tool through when it is
- * `allow_all` or the server marked the tool read-only.
+ * may call it. An agent's block wins over everything, then a tool not turned
+ * on yet is off, then an owner's word wins over the server's default, and the
+ * default lets a tool through when it is `allow_all` or the server marked the
+ * tool read-only.
  */
 export function workspaceMcpToolBlocker(
   rules: WorkspaceMcpToolRules,
@@ -82,6 +88,7 @@ export function workspaceMcpToolBlocker(
   agentBlocked: readonly string[],
 ): WorkspaceMcpToolBlocker | null {
   if (agentBlocked.includes(tool)) return "agent";
+  if (rules.off.includes(tool)) return "not_turned_on";
   const choice = Object.hasOwn(rules.choices, tool)
     ? rules.choices[tool]
     : undefined;

@@ -11,6 +11,32 @@ export const refused = (reasonCode: string, message: string) =>
     reason_code: reasonCode,
   });
 
+export const UNCHECKED = () =>
+  refused(
+    "connection_unchecked",
+    "A workspace owner has to connect this server first: its address is not checked in this installation yet",
+  );
+
+/** A tool the request names under `field` that the save refused. */
+export const toolRefused = (
+  field: string,
+  { outcome, tool }: { outcome: string; tool: string },
+) =>
+  new SessionServiceError(
+    "BAD_REQUEST",
+    `${field}.${tool}: ${outcome}`,
+    undefined,
+    { field: `${field}.${tool}`, reason_code: outcome },
+  );
+
+export const WOULD_DISCONNECT = (connections: number) =>
+  new SessionServiceError(
+    "BAD_REQUEST",
+    "This disconnects the connections made with what it takes out",
+    undefined,
+    { reason_code: "connections_would_disconnect", connections },
+  );
+
 /** A refusal from the remote server, by what the owner can do about it. */
 function remoteRefusal(error: WorkspaceMcpRemoteError): SessionServiceError {
   if (error.reason === "installation_hosts_pending") {

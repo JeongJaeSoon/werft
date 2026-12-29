@@ -58,6 +58,7 @@ import {
   heldServer,
   listedColumns,
   lockedConnection,
+  RECONNECTED,
   signsInWith,
   subjectOfReceipt,
   writeReceipt,
@@ -438,8 +439,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...DISCONNECTED,
-            state: "active",
+            ...RECONNECTED,
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
             generation: sql`${workspaceMcpConnections.generation} + 1`,
@@ -773,8 +773,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...DISCONNECTED,
-            state: "active",
+            ...RECONNECTED,
             generation,
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
@@ -1106,8 +1105,7 @@ export function createPostgresWorkspaceMcpStore(
           await tx
             .update(workspaceMcpConnections)
             .set({
-              ...DISCONNECTED,
-              state: "active",
+              ...RECONNECTED,
               connectedByUserId:
                 bearerToken === null ? null : input.actorUserId,
               connectedAt: DB_NOW,
@@ -1205,7 +1203,7 @@ export function createPostgresWorkspaceMcpStore(
       });
     },
 
-    ...toolListWrites(db),
+    ...toolListWrites(db, writeSystemReceipt),
     ...serviceAccountWrites({
       transaction: (work) => secretTransaction(db, sealed(), work),
       writeSecretInTx,
@@ -1232,7 +1230,11 @@ export function createPostgresWorkspaceMcpStore(
         if (save.result !== null) {
           await tx
             .update(workspaceMcpServers)
-            .set({ toolDefault: input.toolDefault, toolChoices: save.words })
+            .set({
+              toolDefault: input.toolDefault,
+              toolChoices: save.words,
+              toolsOff: save.off,
+            })
             .where(eq(workspaceMcpServers.id, server.id));
           receiptId = await writeSucceededReceipt(tx, input.principal, {
             operation: "set_workspace_mcp_tools",

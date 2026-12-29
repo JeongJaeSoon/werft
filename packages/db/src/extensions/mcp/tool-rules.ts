@@ -1,10 +1,16 @@
+import { type McpToolsUnread, mcpPartsOf } from "@werft-ai/contracts";
 import {
+  type McpToolMarks,
+  type McpToolsOff,
+  WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
   toolListIsWhole,
+  unreadMcpTools,
   type WorkspaceMcpHeldToolList,
   type WorkspaceMcpListedTools,
   type WorkspaceMcpServerStore,
   type WorkspaceMcpToolRules,
+  workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
@@ -21,7 +27,13 @@ type RuleColumns = Pick<
   | "toolsReadOnly"
   | "toolsHintsReadAt"
   | "toolsReadAt"
+  | "toolsOff"
 >;
+
+const marksHold = (row: RuleColumns) =>
+  row.toolsHintsReadAt !== null &&
+  row.toolsReadAt !== null &&
+  row.toolsHintsReadAt.getTime() === row.toolsReadAt.getTime();
 
 /**
  * The read-only marks, when they were read with the list as it is now: a
@@ -29,20 +41,41 @@ type RuleColumns = Pick<
  * counts as one that writes.
  */
 export function toolsReadOnlyOf(row: RuleColumns): string[] {
-  return row.toolsHintsReadAt !== null &&
-    row.toolsReadAt !== null &&
-    row.toolsHintsReadAt.getTime() === row.toolsReadAt.getTime()
-    ? row.toolsReadOnly
-    : [];
+  return marksHold(row) ? row.toolsReadOnly : [];
 }
+
+/** The workspace's list, by tool, as `mcpToolListChanges` compares it. */
+export function serverToolMarks(row: ListColumns): McpToolMarks {
+  const readOnly = marksHold(row) ? new Set(row.toolsReadOnly) : null;
+  return new Map(
+    row.tools.map(({ name }) => [name, readOnly?.has(name) ?? null]),
+  );
+}
+
+export const listToolMarks = (
+  list: Pick<WorkspaceMcpHeldToolList, "tools">,
+): McpToolMarks =>
+  new Map(list.tools.map(({ name, readOnly }) => [name, readOnly]));
 
 export function toolRulesOf(row: RuleColumns): WorkspaceMcpToolRules {
   return {
     toolDefault: row.toolDefault,
     readOnly: toolsReadOnlyOf(row),
     choices: row.toolChoices,
+    off: Object.keys(row.toolsOff),
   };
 }
+
+/** Whether the workspace's rules let through a tool of someone's own list. */
+export const ownToolAllowed = (
+  row: RuleColumns,
+  { name, readOnly }: { name: string; readOnly: boolean },
+): boolean =>
+  workspaceMcpToolBlocker(
+    { ...toolRulesOf(row), readOnly: readOnly ? [name] : [] },
+    name,
+    [],
+  ) === null;
 
 /**
  * What the server listed to an agent's or a person's connection as it is now.
@@ -65,9 +98,45 @@ type ListColumns = RuleColumns &
   Pick<typeof workspaceMcpServers.$inferSelect, "tools" | "toolsIncomplete">;
 
 /**
+ * The list last read for a connection's subject, with whatever credential it
+ * had then; null when none was read, or not to its end.
+ */
+export function wholeListOf(
+  server: ListColumns,
+  connection: Pick<
+    typeof workspaceMcpConnections.$inferSelect,
+    "subject" | "toolList"
+  >,
+): McpToolMarks | null {
+  if (connection.subject === SUBJECT) {
+    return server.toolsReadAt === null || server.toolsIncomplete !== null
+      ? null
+      : serverToolMarks(server);
+  }
+  const list = connection.toolList;
+  return list === null || list.incomplete !== null ? null : listToolMarks(list);
+}
+
+/** `unreadMcpTools` for a connection as it is now. */
+export function unreadToolsOf(
+  server: ListColumns & { url: string },
+  connection: typeof workspaceMcpConnections.$inferSelect,
+): McpToolsUnread | null {
+  const { seenTools, generation, state, subject } = connection;
+  if (state === "none" || seenTools?.generation !== generation) return null;
+  const readWithIt = subject === SUBJECT || heldToolListOf(connection) !== null;
+  return unreadMcpTools(
+    readWithIt ? wholeListOf(server, connection) : null,
+    seenTools,
+    Object.keys(mcpPartsOf(server.url)),
+  );
+}
+
+/**
  * The server's row with the tools it lists to an agent's or a person's
- * connection in place of the workspace's, under the same rules. No tool while
- * that list has not been read with the connection as it is now.
+ * connection in place of the workspace's, under the same rules, with a
+ * person's own that are off. No tool while that list has not been read with
+ * the connection as it is now.
  */
 export function listedTo<Row extends ListColumns>(
   row: Row,
@@ -84,6 +153,7 @@ export function listedTo<Row extends ListColumns>(
     toolsHintsReadAt: readAt,
     toolsReadAt: readAt,
     toolsIncomplete: list?.incomplete ?? null,
+    toolsOff: { ...row.toolsOff, ...list?.off },
   };
 }
 
@@ -145,8 +215,9 @@ export async function agentOnlyToolsOf(
 }
 
 /**
- * What a save of the server's tool rules comes to: the words it keeps, and
- * its receipt's `result`, null when it changes nothing. `dropped_allows`
+ * What a save of the server's tool rules comes to: the words it keeps, the
+ * tools still off, which are those it gives no word, and its receipt's
+ * `result`, null when it changes nothing. `dropped_allows`
  * names the tools whose allow went because the server lists them no more, to
  * the workspace's connection or to an agent's own.
  */
@@ -179,7 +250,20 @@ export async function toolRulesSave(
   if (unknown !== undefined) {
     return { outcome: "tool_unknown" as const, tool: unknown };
   }
-  const after = { tool_default: input.toolDefault, tool_choices: words };
+  const off = Object.fromEntries(
+    Object.entries(server.toolsOff).filter(
+      ([name]) => !Object.hasOwn(input.choices, name),
+    ),
+  );
+  const offInReceipt = (names: McpToolsOff) =>
+    Object.keys(names).length === 0
+      ? {}
+      : { tools_off: Object.keys(names).sort() };
+  const after = {
+    tool_default: input.toolDefault,
+    tool_choices: words,
+    ...offInReceipt(off),
+  };
   const before = {
     tool_default: server.toolDefault,
     tool_choices: Object.fromEntries(
@@ -187,10 +271,12 @@ export async function toolRulesSave(
         .sort()
         .map((name) => [name, server.toolChoices[name]]),
     ),
+    ...offInReceipt(server.toolsOff),
   };
   return {
     outcome: "saved" as const,
     words,
+    off,
     result:
       JSON.stringify(before) === JSON.stringify(after)
         ? null

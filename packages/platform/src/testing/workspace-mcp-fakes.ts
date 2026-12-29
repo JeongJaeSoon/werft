@@ -269,6 +269,7 @@ const NO_CONNECTION: WorkspaceMcpServerRecord["connection"] = {
   grantedScope: null,
   refreshFailedAt: null,
   toolList: null,
+  toolsUnread: null,
   account: null,
 };
 
@@ -398,6 +399,7 @@ export function memoryWorkspaceMcpStore(
           toolDefault: "read_only",
           toolsReadOnly: [],
           toolChoices: {},
+          toolsOff: {},
           defaultInstall: true,
           createdBy: personOf(input.actorUserId),
           createdAt: new Date("2026-11-15T00:00:00.000Z"),
@@ -749,7 +751,11 @@ export function memoryWorkspaceMcpStore(
       stored.record.toolsReadOnly = input.tools
         .filter((tool) => tool.readOnly)
         .map((tool) => tool.name);
-      return { outcome: "saved", record: copy(stored) };
+      // The Postgres store's tests cover what a second read finds.
+      return { outcome: "saved", record: copy(stored), changes: null };
+    },
+    async turnOnOwnTools() {
+      throw new Error("the memory store keeps the workspace's connection only");
     },
     async setToolRules(input) {
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };

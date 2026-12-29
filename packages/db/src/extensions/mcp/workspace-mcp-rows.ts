@@ -29,6 +29,7 @@ export async function writeReceipt(
     | "set_workspace_mcp_credential"
     | "connect_workspace_mcp_server"
     | "disconnect_workspace_mcp_server"
+    | "read_workspace_mcp_tools"
     | "set_workspace_mcp_tools",
   result: Record<string, unknown>,
   on: WorkspaceMcpSubject = WORKSPACE_MCP_WORKSPACE,
@@ -167,5 +168,13 @@ export const DISCONNECTED = {
   refreshFailedAt: null,
   // What the server listed to the credential that goes.
   toolList: null,
+  seenTools: null,
   account: null,
 };
+
+const { toolList: _kept, ...replaced } = DISCONNECTED;
+/**
+ * For a write that puts another credential in: the list read with the one
+ * before stays, for the next read to say what changed.
+ */
+export const RECONNECTED = { ...replaced, state: "active" as const };

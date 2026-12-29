@@ -36,7 +36,7 @@ export {
   MCP_TOOL_METHODS,
   type McpCallRule,
 } from "./mcp/call-decision.ts";
-export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
+export { seenMcpTools, WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
   mcpAddressInFile,
   mcpServerNeed,
@@ -48,6 +48,7 @@ export {
   type SessionAttachment,
   sessionAttachments,
 } from "./mcp/session-attachments.ts";
+export type { McpSeenTools } from "./mcp/tool-changes.ts";
 export {
   type InstallationHostsCause,
   installationHostsRefusal,

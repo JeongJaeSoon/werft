@@ -81,6 +81,7 @@ type RideRow = Pick<
   | "toolsHintsReadAt"
   | "toolsReadAt"
   | "toolsIncomplete"
+  | "toolsOff"
   | "createdAt"
 > & {
   /** The agent's `agent_workspace_mcp_servers` row for it, if any. */
@@ -98,6 +99,7 @@ const rideColumns = {
   toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
   toolsReadAt: workspaceMcpServers.toolsReadAt,
   toolsIncomplete: workspaceMcpServers.toolsIncomplete,
+  toolsOff: workspaceMcpServers.toolsOff,
   createdAt: workspaceMcpServers.createdAt,
   agentOn: agentWorkspaceMcpServers.serverId,
 };
@@ -474,6 +476,9 @@ async function listOf(
           [],
         ) === null,
       agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
+      ...(Object.hasOwn(row.toolsOff, tool.name)
+        ? { off: row.toolsOff[tool.name] }
+        : {}),
     })),
   }));
 }
