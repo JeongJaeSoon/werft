@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -1039,6 +1047,166 @@ describe("backup.sh writers", () => {
     expect(result.stderr).toContain(`what it wrote is in ${out}/${names[0]}`);
   }, 30_000);
 });
+
+describe("backup.sh database dump", () => {
+  const END = "-- PostgreSQL database dump complete";
+  let dir: string;
+  let out: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "backup-dump-"));
+    out = join(dir, "backups");
+    await mkdir(join(dir, "bin"));
+    // Everything a backup asks answers, and pg_dump exits 0 whatever it wrote.
+    const stubs = {
+      docker: `#!/bin/bash
+case "$*" in
+  *" ps -q --status running postgres") echo pg1 ;;
+  *" exec -T postgres sh -c "*) echo postgres ;;
+  *" exec -T postgres pg_dump "*) cat "${dir}/dump" ;;
+  *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
+  *"SELECT count(*) FROM checkpoints"*) echo 0 ;;
+  *" exec -T postgres psql "*) echo "2026-01-01 00:00:00+00" ;;
+  *" exec -T postgres postgres --version") echo "postgres (PostgreSQL) 16" ;;
+esac
+`,
+      bun: "#!/bin/sh\nexit 0\n",
+    };
+    for (const [name, body] of Object.entries(stubs))
+      await writeFile(join(dir, "bin", name), body, { mode: 0o755 });
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  async function backupOf(dump: string) {
+    await writeFile(join(dir, "dump"), dump);
+    const result = await bash(
+      `PATH="${join(dir, "bin")}:$PATH" AWS_REGION=r AWS_ACCESS_KEY_ID=unused AWS_SECRET_ACCESS_KEY=unused \
+        scripts/backup.sh --project fixture --out "${out}" --object-store env`,
+      repoRoot,
+    );
+    return { ...result, names: await readdir(out) };
+  }
+
+  test.each([
+    ["ends at its completion line", `SELECT 1;\n--\n${END}\n--\n\n`],
+    [
+      "has psql's \\unrestrict after it",
+      `SELECT 1;\n--\n${END}\n--\n\n\\unrestrict k\n\n`,
+    ],
+  ])(
+    "a dump that %s is a backup",
+    async (_, dump) => {
+      const result = await backupOf(dump);
+      expect(result.stderr).toContain("backup: done");
+      expect(result.exitCode).toBe(0);
+      expect(result.names).toHaveLength(1);
+      expect(result.names[0]).toMatch(/^backup-\d{8}T\d{6}Z$/);
+    },
+    30_000,
+  );
+
+  test.each([
+    ["stops partway", "CREATE TABLE t (body text);\nCOPY t FROM stdin;\nhal"],
+    ["is empty", ""],
+    [
+      "only quotes the completion line in a row",
+      `COPY t (a, b) FROM stdin;\n1\t${END}\n`,
+    ],
+  ])(
+    "a dump that %s and exits 0 is not",
+    async (_, dump) => {
+      const result = await backupOf(dump);
+      expect(result.stderr).toContain("db.sql is incomplete");
+      expect(result.exitCode).toBe(1);
+      expect(result.names).toHaveLength(1);
+      expect(result.names[0]).toMatch(/\.failed$/);
+    },
+    30_000,
+  );
+});
+
+/**
+ * Ctrl-C at a terminal is SIGINT to the whole foreground process group. What
+ * the installed compose does with it is printed, so a run's log records it.
+ */
+(process.env.DOCKER_BACKEND_TEST === "1" ? describe : describe.skip)(
+  "backup.sh interrupted on a real compose project",
+  () => {
+    const project = `backup-int-${randomUUID().slice(0, 8)}`;
+    let dir: string;
+    let compose: string;
+
+    const sh = async (command: string) => {
+      const result = await bash(command, repoRoot);
+      if (result.exitCode !== 0) throw new Error(result.stderr);
+      return result.stdout;
+    };
+
+    beforeAll(async () => {
+      dir = await mkdtemp(join(tmpdir(), "backup-int-"));
+      const override = join(dir, "port.yml");
+      // Any free port: a CI job's own PostgreSQL holds 5432.
+      await writeFile(
+        override,
+        'services:\n  postgres:\n    ports: !override ["127.0.0.1::5432"]\n',
+      );
+      const mirror = process.env.CI ? "-f tests/e2e/compose.ci-mirror.yml" : "";
+      compose = `docker compose -p ${project} -f infra/compose.yml ${mirror} -f "${override}"`;
+      await sh(`${compose} up -d --wait postgres`);
+      await sh(
+        `${compose} exec -T postgres psql -q -v ON_ERROR_STOP=1 -U postgres -d sessions -c \
+          "CREATE TABLE ballast AS SELECT g, repeat(md5(g::text), 8) FROM generate_series(1, 1000000) g"`,
+      );
+    }, 180_000);
+
+    afterAll(async () => {
+      await bash(`${compose} down -v`, repoRoot);
+      await rm(dir, { force: true, recursive: true });
+    }, 60_000);
+
+    test("leaves no backup under the final name", async () => {
+      const out = join(dir, "backups");
+      const run = Bun.spawn(
+        [
+          "bash",
+          "scripts/backup.sh",
+          "--project",
+          project,
+          "--out",
+          out,
+          "--object-store",
+          "env",
+          // Other suites' workers on this daemon are no writers of this one.
+          "--allow-running-writers",
+        ],
+        { cwd: repoRoot, detached: true, stderr: "pipe", stdout: "ignore" },
+      );
+      const stderr = new Response(run.stderr).text();
+      const dumped = async () => {
+        const [name] = await readdir(out).catch(() => []);
+        if (name === undefined) return 0;
+        const dump = Bun.file(join(out, name, "db.sql"));
+        return (await dump.exists()) ? dump.size : 0;
+      };
+      while ((await dumped()) < 1_000_000 && run.exitCode === null)
+        await Bun.sleep(10);
+      expect(run.exitCode).toBeNull();
+      process.kill(-run.pid, "SIGINT");
+      const exitCode = await run.exited;
+      const names = await readdir(out);
+      const code = run.signalCode ?? exitCode;
+      console.log(
+        `backup.sh interrupted by Ctrl-C (compose ${(await sh("docker compose version --short")).trim()}): exit ${code}, left ${names.join(" ")}\n${await stderr}`,
+      );
+      expect(exitCode).not.toBe(0);
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/\.(failed|partial)$/);
+    }, 90_000);
+  },
+);
 
 describe("verify-restore bundle chain", () => {
   let dir: string;
