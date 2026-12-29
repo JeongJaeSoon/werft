@@ -574,7 +574,7 @@ export async function advanceCheckpointPointer(
     now: Date;
     versionsHeld: boolean;
     transcriptBytes?: number | undefined;
-    runtime?: RuntimeFingerprint;
+    runtime?: RuntimeFingerprint | undefined;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
     outputs?: readonly { key: string; bytes: number }[];
@@ -849,9 +849,7 @@ async function parkOnApprovalCheckpoint(
       ? {}
       : { transcriptBytes: checkpoint.transcriptBytes }),
     ...(promotedRuntime === null ? {} : { runtime: promotedRuntime }),
-    ...(checkpoint.remoteBaseCommit === null
-      ? {}
-      : { remoteBaseCommit: checkpoint.remoteBaseCommit }),
+    remoteBaseCommit: checkpoint.remoteBaseCommit ?? undefined,
     remoteBaseAttached: checkpoint.remoteBaseAttached,
   });
   if (advanced.outcome !== "committed") return false;
@@ -2574,9 +2572,7 @@ export function createPostgresWorkerUnitOfWork(
             changedOutputs: input.checkpointChangedOutputs,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
             remoteBaseAttached: input.checkpointRemoteBaseAttached,
-            ...(input.checkpointRuntime === undefined
-              ? {}
-              : { runtime: input.checkpointRuntime }),
+            runtime: input.checkpointRuntime,
             changes: input.checkpointChanges,
           });
           if (advanced.outcome === "not_next") {
@@ -2878,9 +2874,7 @@ export function createPostgresWorkerUnitOfWork(
           changedOutputs: input.checkpointChangedOutputs,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
           remoteBaseAttached: input.checkpointRemoteBaseAttached,
-          ...(input.checkpointRuntime === undefined
-            ? {}
-            : { runtime: input.checkpointRuntime }),
+          runtime: input.checkpointRuntime,
           changes: input.checkpointChanges,
         });
         if (advanced.outcome === "not_next") {
