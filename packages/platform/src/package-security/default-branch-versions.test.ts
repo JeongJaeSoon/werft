@@ -34,6 +34,8 @@ function world(options: {
   between?: Set<string> | null;
   oldSha?: string;
   files?: string[];
+  /** Whether GitHub lists every file. */
+  listed?: boolean;
 }) {
   const pullsOf = new Map<string, GitHubCommitPullRequest[]>();
   const merged = new Map<
@@ -89,12 +91,14 @@ function world(options: {
       );
     },
     history: {
-      files: async (commit) =>
-        paths.map((path) => ({
+      files: async (commit) => ({
+        files: paths.map((path) => ({
           path,
           sha: commit === HEAD ? `${path}@now` : (options.oldSha ?? "before"),
           size: 10,
         })),
+        whole: options.listed ?? true,
+      }),
       headBefore: async () =>
         options.before === undefined ? { commitSha: OLD } : options.before,
       commitsBetween: async () =>
@@ -267,39 +271,46 @@ describe("what is read", () => {
   });
 
   test.each([
-    [["go.sum"], {}, true],
-    [["README.md", "go.sum"], {}, true],
-    [["go.sum", "package-lock.json"], {}, false],
-    [["go.sum", "apps/a/go.sum"], { size: 21 * 1024 * 1024 }, false],
+    [["go.sum"], {}, true, true],
+    [["README.md", "go.sum"], {}, true, true],
+    [["go.sum"], {}, false, false],
+    [["go.sum", "package-lock.json"], {}, true, false],
+    [["go.sum", "apps/a/go.sum"], { size: 21 * 1024 * 1024 }, true, false],
     [
       ["go.sum", ...Array.from({ length: 30 }, (_, i) => `apps/a${i}/go.sum`)],
       {},
+      true,
       false,
     ],
-  ])("what all hold now of %j %j is whole: %s", async (files, last, whole) => {
-    const { repository, warnings } = world({ files });
-    const { history } = repository;
-    const read = await lockedVersionsNow(
-      { logger: { warn: (message) => void warnings.push(message) } },
-      {
-        ...repository,
-        history: {
-          ...history,
-          files: async (commit) =>
-            (await history.files(commit)).map((file, at, all) =>
-              at === all.length - 1 ? { ...file, ...last } : file,
-            ),
+  ])(
+    "what all hold now of %j %j, all listed: %s, is whole: %s",
+    async (files, last, listed, whole) => {
+      const { repository, warnings } = world({ files, listed });
+      const { history } = repository;
+      const read = await lockedVersionsNow(
+        { logger: { warn: (message) => void warnings.push(message) } },
+        {
+          ...repository,
+          history: {
+            ...history,
+            files: async (commit) => {
+              const tree = await history.files(commit);
+              const lastFile = tree.files.at(-1);
+              if (lastFile) Object.assign(lastFile, last);
+              return tree;
+            },
+          },
         },
-      },
-      OLD,
-    );
-    expect(read).toMatchObject({
-      commitSha: HEAD,
-      whole,
-      versions: [{ name: "example.com/tool", version: "v1.1.0" }],
-    });
-    expect(await lockedVersionsNow(NO_LOG, repository, HEAD)).toBeNull();
-  });
+        OLD,
+      );
+      expect(read).toMatchObject({
+        commitSha: HEAD,
+        whole,
+        versions: [{ name: "example.com/tool", version: "v1.1.0" }],
+      });
+      expect(await lockedVersionsNow(NO_LOG, repository, HEAD)).toBeNull();
+    },
+  );
 
   test("a lockfile that does not parse is left out, with a warning", async () => {
     const { ask, warnings } = world({

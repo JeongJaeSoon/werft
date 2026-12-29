@@ -77,14 +77,13 @@ const lockfilesUnder = async (
   { history }: LockfileRepository,
   commitSha: string,
 ): Promise<{ files: GitHubTreeFile[]; all: boolean }> => {
-  const every = (await history.files(commitSha)).filter(({ path }) =>
-    isLockfile(path),
-  );
+  const tree = await history.files(commitSha);
+  const every = tree.files.filter(({ path }) => isLockfile(path));
   const files = every
     .filter(({ size }) => size !== null && size <= LOCKFILE_BYTES)
     .sort((a, b) => a.path.split("/").length - b.path.split("/").length)
     .slice(0, LOCKFILES);
-  return { files, all: files.length === every.length };
+  return { files, all: tree.whole && files.length === every.length };
 };
 
 /** What one of them holds; null for one that does not parse. */
@@ -105,7 +104,8 @@ async function versionsOfFile(
 /**
  * Every version the default branch's lockfiles hold now, whoever put it
  * there; null when the branch is still at `known`. Not `whole` where one of
- * them does not parse, is too large, or is past the most that are read.
+ * them does not parse, is too large, or is past the most that are read, or
+ * where GitHub did not list every file.
  */
 export async function lockedVersionsNow(
   deps: Pick<DefaultBranchVersionsDeps, "logger">,
@@ -148,7 +148,7 @@ async function versionsOf(
   let since: Set<string> | null = null;
   if (before !== "unmoved") {
     const { commitSha } = before;
-    const [files, commits] = await Promise.all([
+    const [{ files }, commits] = await Promise.all([
       history.files(commitSha),
       history.commitsBetween(commitSha, head, COMMITS),
     ]);

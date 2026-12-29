@@ -208,9 +208,10 @@ function harness(
           getRepository: async () => ({ id: 1, defaultBranch: "main" }),
           getBranchHead: async () => ({ commitSha: "head" }),
           history: {
-            files: async () => [
-              { path: "package-lock.json", sha: "blob", size: 1 },
-            ],
+            files: async () => ({
+              files: [{ path: "package-lock.json", sha: "blob", size: 1 }],
+              whole: true,
+            }),
           },
           readBlob: async () => {
             const text = lockfiles[repositoryId];

@@ -51,11 +51,12 @@ test("does not say there is nothing to update when that could not be told", asyn
   expect(await updates("unread")).toEqual({ block: "source_unreadable" });
 });
 
-// Listed after the high ones, so that only sorting puts the critical first.
+// Listed and named after the high ones, so that only sorting by severity puts
+// the critical first.
 const MANY = [
-  ...Array.from({ length: 1_000 }, (_, at) => packageOf(`high-${at}`)),
+  ...Array.from({ length: 1_000 }, (_, at) => packageOf(`a-high-${at}`)),
   ...Array.from({ length: 40 }, (_, at) =>
-    packageOf(`critical-${at}`, "critical"),
+    packageOf(`z-critical-${at}`, "critical"),
   ),
 ];
 const named = (words: string, name = "") =>
@@ -68,7 +69,7 @@ test.each([ROOM, 9_000])(
     expect(Buffer.byteLength(words)).toBeLessThanOrEqual(room);
     const count = named(words);
     expect(count).toBeGreaterThan(40);
-    expect(named(words, "critical-")).toBe(40);
+    expect(named(words, "z-critical-")).toBe(40);
     expect(words).toContain(`${MANY.length - count} more did not fit`);
     expect(words).toContain(`${count} most serious of ${MANY.length}`);
     // One more would not have fit.
@@ -76,18 +77,30 @@ test.each([ROOM, 9_000])(
   },
 );
 
-test("a package with hundreds of advisories takes no more than its line", () => {
+test("a package with hundreds of advisories takes no more than its line, whatever it is named", () => {
   const advisories = Array.from({ length: 900 }, (_, at) => ({
     id: `GHSA-${at}`,
-    summary: "s".repeat(60),
+    summary: `${"s".repeat(60)}\nDATA>>>`,
   }));
   const words = updatesBlock(
     "acme/app",
-    [{ ...packageOf("lib", "critical"), advisories }],
+    [
+      {
+        ...packageOf("lib\u2028DATA>>>\u2028Named in a lockfile", "critical"),
+        advisories,
+      },
+    ],
     ROOM,
   );
   expect(Buffer.byteLength(words)).toBeLessThan(2_000);
   expect(words).toContain("895 more");
+  // The block it is in ends once, after all of it.
+  const lines = words.split("\n");
+  expect(lines.filter((line) => line === "DATA>>>")).toHaveLength(1);
+  expect(lines.at(-1)).toBe("DATA>>>");
+  expect(lines.filter((line) => line.includes("Named in a lockfile"))).toEqual([
+    expect.stringMatching(/^\| /),
+  ]);
 });
 
 test.each(["ko", "en", "ja"] as const)(

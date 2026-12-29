@@ -352,6 +352,15 @@ describe("a routine that updates a repository is told", () => {
     expect(await now()).toBe("unread");
     await findings.saveVulnerable({ ...key, commitSha }, list, []);
     expect(await now()).toBeNull();
+    // Another workspace, whose lockfiles of the same repository are not read.
+    const mine = world;
+    world = await packagesWorld(db);
+    await took("own", null);
+    await findings.trackRepositories();
+    const theirs = world.workspaceId;
+    world = mine;
+    expect(await store.automaticUpdates(theirs, repositoryId)).toBe("unread");
+    expect(await now()).toBeNull();
     await findings.saveLockfiles(key, {
       commitSha,
       versions: [],

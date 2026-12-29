@@ -203,6 +203,7 @@ describe("the repositories with updates", () => {
     world = await packagesWorld(db);
     await take(await session(true), "lib-0");
     await lockfiles(["lib-0"]);
+    const theirs = world.workspaceId;
     world = mine;
     await lockfiles(names);
     expect(
@@ -213,6 +214,12 @@ describe("the repositories with updates", () => {
       .from(repositoryVulnerablePackages)
       .where(eq(repositoryVulnerablePackages.repositoryId, repositoryId));
     expect(kept).toHaveLength(names.length + 1);
+    await findings.forgetChecked({
+      workspaceId: theirs,
+      repositoryId,
+      commitSha: COMMIT,
+    });
+    expect(await updates()).toMatchObject([{ judged: true }]);
     const { sessionId } = await session(true);
     await findings.addNotices(
       sessionId,
