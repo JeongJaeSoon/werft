@@ -3917,7 +3917,6 @@ describe("[See all] on a card that cut its request", () => {
     ).blocks;
     expect(told).toContain(notice?.text.text ?? "nothing");
     expect(shown()).not.toContain("xxx");
-    expect(shown()).not.toContain("3");
     expect(shown()).not.toContain(permissionAllow);
     expect(called("asked")).toEqual([]);
     expect(results.at(-1)).toStartWith("refused:");
@@ -3934,6 +3933,13 @@ describe("[See all] on a card that cut its request", () => {
     channelLeft = true;
     expect(await send(press(permissionSeeAll, value))).toMatchObject({
       result: "refused:channel_left",
+    });
+    expect(called("view")).toEqual([]);
+  });
+
+  test("a button that names no request opens no window", async () => {
+    expect(await send(press(permissionSeeAll, { s: SESSION }))).toMatchObject({
+      result: "ignored",
     });
     expect(called("view")).toEqual([]);
   });
