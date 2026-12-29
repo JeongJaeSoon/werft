@@ -338,13 +338,9 @@ describe("work its person was shown a draft of", () => {
 });
 
 describe("the conversation is told once of what is not begun", () => {
-  test.each([
-    [0, 1, 2],
-    [1, 0, 2],
-    [2, 1, 0],
-  ])(
-    "in one post, naming each message by its link, oldest first, whichever is come to first (%i, %i, %i)",
-    async (...order) => {
+  test.each([{ order: [0, 1, 2] }, { order: [1, 0, 2] }, { order: [2, 1, 0] }])(
+    "in one post, naming each message by its link, oldest first, whichever is come to first ($order)",
+    async ({ order }) => {
       const dm = await world.person();
       const { sessionId } = await work.askedFor(dm, "write the report");
       const first = await askedInSlack(dm, "3 days");
