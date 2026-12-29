@@ -891,6 +891,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "names git ls-files to fail it, in the temporary repository it pushes from",
   "packages/adapters/runtimes/claude/src/engine-memory.integration.test.ts":
     "lists the transcript directory of its own temporary engine home",
+  "packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts":
+    "names git ls-files in the shell lines it has judged, in its own temporary workspace",
   "tests/checkpoint-pins.test.ts":
     "lists the objects it wrote to its own temporary directory",
   "tests/conversation-runtime-flow.test.ts":

@@ -1,6 +1,5 @@
 import {
   presentPendingRequest,
-  type ToolDetailName,
   type ToolVerb,
   type UserLocale,
   WORKSPACE_ROOT,
@@ -80,27 +79,10 @@ export const SLACK_SUMMARY_MESSAGES: Readonly<
   },
 };
 
-const SLACK_DETAIL_LABELS: Readonly<
-  Record<UserLocale, Record<ToolDetailName, string>>
-> = {
-  ko: {
-    change: "바뀌는 것",
-    reason: "이유",
-    title: "제목",
-    openedBy: "연 사람",
-  },
-  ja: {
-    change: "変わるもの",
-    reason: "理由",
-    title: "タイトル",
-    openedBy: "作成者",
-  },
-  en: {
-    change: "Change",
-    reason: "Why",
-    title: "Title",
-    openedBy: "Opened by",
-  },
+const SLACK_REASON_LABEL: Readonly<Record<UserLocale, string>> = {
+  ko: "이유",
+  ja: "理由",
+  en: "Why",
 };
 
 const SLACK_FOLDER_COPY: Readonly<
@@ -135,8 +117,8 @@ export type ToolSummary = {
   excerpt: string | null;
   /** The folder the call was made in, with its label, when it depends on it. */
   folder?: { label: string; value: string };
-  /** The other named values with their labels, in the view model's order. */
-  details?: { label: string; value: string }[];
+  /** Why the agent runs a command, in its own words. */
+  reason?: { label: string; value: string };
 };
 
 const clip = (value: string, max: number) => {
@@ -152,24 +134,19 @@ export const namedValue = ({
   value: string;
 }) => `${label} · ${value}`;
 
-/**
- * The card's sections for a request: `line`, then one row per named value.
- * A row that repeats the target says it, so the line keeps the verb alone.
- */
+/** The card's sections for a request: `line`, then one row per named value. */
 export function summaryRows(
-  summary: ToolSummary,
+  { folder, reason }: ToolSummary,
   line: string,
   text: (value: string) => unknown,
 ): unknown[] {
-  const repeated = summary.details?.some((d) => d.value === summary.target);
-  const rows = [
-    ...(summary.folder === undefined ? [] : [summary.folder]),
-    ...(summary.details ?? []),
-  ].map(namedValue);
-  return [
-    repeated ? summary.verb : line,
-    ...(rows.length > 0 ? [rows.join("\n")] : []),
-  ].map((value) => ({ type: "section", text: text(value) }));
+  const rows = [folder, reason].flatMap((named) =>
+    named === undefined ? [] : [namedValue(named)],
+  );
+  return [line, ...(rows.length > 0 ? [rows.join("\n")] : [])].map((value) => ({
+    type: "section",
+    text: text(value),
+  }));
 }
 
 /**
@@ -191,10 +168,8 @@ export function summarizeToolRequest(
   }
   const { folder } = presented;
   const copy = SLACK_FOLDER_COPY[locale];
-  const details = (presented.details ?? []).map(({ name, value }) => ({
-    label: SLACK_DETAIL_LABELS[locale][name],
-    value,
-  }));
+  // The other details are what decides a call, which the card lists itself.
+  const reason = presented.details?.find(({ name }) => name === "reason");
   return {
     verb: clip(verb, VERB_MAX),
     target: presented.target,
@@ -212,6 +187,8 @@ export function summarizeToolRequest(
                   : folder,
           },
         }),
-    ...(details.length === 0 ? {} : { details }),
+    ...(reason === undefined
+      ? {}
+      : { reason: { label: SLACK_REASON_LABEL[locale], value: reason.value } }),
   };
 }

@@ -150,13 +150,6 @@ export type WorkspacePolicy = {
    */
   shellWrappers: string[];
   /**
-   * The only allowed programs in auto mode: one whose shapes carved out of
-   * the allow are all refused. Every other allowed program has a shape a
-   * person or the classifier judges, and the rule syntax cannot carve a
-   * flag out of an allow, so in auto that program goes to the classifier.
-   */
-  autoShellAllow: string[];
-  /**
    * How the Claude adapter reads `refused.envFile*` in auto mode, where a
    * sample is no reason to ask a person. Outside auto the whole pattern asks.
    */
@@ -182,8 +175,8 @@ export type WorkspacePolicy = {
     /** The other ends that ask, in a shell line and of the Read tool. */
     ends: string[];
     /**
-     * What the shell completes a line with (`\*` is a literal star). A line
-     * with one anywhere asks as it does outside auto, whatever name it holds.
+     * What the shell completes a line with (`\*` is a literal star). A name
+     * one completes asks, whatever it is.
      */
     expansions: string[];
   };
@@ -236,7 +229,6 @@ const SHAPE = {
   rgHidden: { ask: "list", letterBeforeUU: "text" },
   dev: { commands: "list", ask: "list" },
   shellWrappers: "list",
-  autoShellAllow: "list",
   autoEnvFiles: {
     samples: "list",
     starts: "list",

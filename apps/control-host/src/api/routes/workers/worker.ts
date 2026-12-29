@@ -236,6 +236,9 @@ export function registerWorkerRoutes(
   call("/attached-environment", (principal, body) =>
     gateway.attachedEnvironment(principal, body),
   );
+  call("/private-repositories", (principal, body) =>
+    gateway.privateRepositories(principal, body),
+  );
   call("/image-packages", (principal, body) =>
     gateway.imagePackages(principal, body),
   );

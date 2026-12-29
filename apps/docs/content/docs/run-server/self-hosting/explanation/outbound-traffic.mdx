@@ -53,7 +53,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 설정했다면 tr
 
 워크스페이스 오너가 [공개 웹 읽기](/agents/network-access#public-web-read)를 켜면 표에 없는 공개 주소도 이름으로 접속할 때 읽기 전용(`GET`, `HEAD`, `OPTIONS`)으로 열린다. 이때도 요청의 주소와 헤더에 값을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열린다. 기본은 꺼짐이다.
 
-허용 주소로 나가는 LLM 서비스 호출은 모델 연결(사내 litellm 등)을 거치지 않으므로 Werft의 사용량과 비용에 잡히지 않는다. `api.github.com`을 허용하면 GitHub를 끈 에이전트의 세션이 자기 token으로 GitHub API를 직접 부를 수 있고, 이 호출은 Werft의 push 정책과 검사, 기록을 거치지 않는다. GitHub를 켠 에이전트의 세션은 허용하지 않아도 [GitHub App의 읽기 전용 token](/integrations/github#session-github)으로 부르고, 자기 token은 떼어 내고 보낸다.
+허용 주소로 나가는 LLM 서비스 호출은 모델 연결(사내 litellm 등)을 거치지 않으므로 Werft의 사용량과 비용에 잡히지 않는다. `api.github.com`을 허용하면 GitHub를 끈 에이전트의 세션이 자기 token으로 GitHub API를 직접 부를 수 있고, 이 호출은 Werft의 push 정책과 검사, 기록을 거치지 않는다. GitHub를 켠 에이전트의 세션은 허용하지 않아도 [GitHub App의 읽기 전용 token](/integrations/github#session-github)으로 부르고, 자기 token은 떼어 내고 보낸다. 허용 주소에 더하지 않은 GitHub API는 읽기만 된다.
 
 ## 시스템이 에이전트 대신 통과시키는 통신 [#brokered]
 

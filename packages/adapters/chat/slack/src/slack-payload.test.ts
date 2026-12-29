@@ -54,6 +54,7 @@ import {
   slackSettledCard,
 } from "./slack-prompts.ts";
 import { publishDmEntry } from "./slack-publish-notice.ts";
+import { slackRequestView } from "./slack-request-window.ts";
 import {
   type SlackRoutineDraft,
   slackExpiredRoutineProposalMessage,
@@ -127,7 +128,7 @@ const free: PendingQuestion = {
 const permission = (
   input: unknown,
   extra: Partial<Extract<SlackPrompt, { kind: "permission" }>> = {},
-): SlackPrompt => ({
+): Extract<SlackPrompt, { kind: "permission" }> => ({
   kind: "permission",
   sessionId: SESSION,
   requestId: "toolu_1",
@@ -156,6 +157,15 @@ const confirm = (
   lasting_days: 90,
 });
 const TRASH = { tool: "mcp__google-drive__trash_file", confirm };
+const REVIEW = permission(
+  {
+    body: "The retry never gives up. ".repeat(120),
+    number: 12,
+    event: "REQUEST_CHANGES",
+    commit_id: COMMIT,
+  },
+  { tool: "mcp__github__submit_review" },
+);
 
 describe("Slack payload fixtures: cards", () => {
   test("open request cards in every language", () => {
@@ -255,6 +265,12 @@ describe("Slack payload fixtures: cards", () => {
         ),
         options("en"),
       ),
+      "permission-cut": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackPromptMessage(REVIEW, options(locale)),
+        ]),
+      ),
       "permission-bare": slackPromptMessage(permission({ command: "ls" }), {
         locale: "ko",
         requesterSlackUserId: null,
@@ -320,6 +336,23 @@ describe("Slack payload fixtures: cards", () => {
         ]),
       ),
     });
+  });
+
+  test("the window with a request whole, in every language", () => {
+    const place = { s: SESSION, r: "toolu_1", c: "C0OPS", m: "1.2", t: "1.1" };
+    expectFixture(
+      "request-window",
+      Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRequestView(REVIEW, place, {
+            locale,
+            requesterSlackUserId: null,
+            linkUrl: LINK,
+          }),
+        ]),
+      ),
+    );
   });
 
   const base = {

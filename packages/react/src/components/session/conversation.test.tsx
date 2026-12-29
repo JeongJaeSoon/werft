@@ -36,10 +36,8 @@ const APPROVAL: ApprovalCardMessages = {
   input: "input",
   inputNames: {
     tool: "Tool",
-    change: "Change",
     reason: "Why",
-    title: "Title",
-    openedBy: "Opened by",
+    rest: "Rest",
   },
   expires: (at) => `expires ${at}`,
   expired: "expired",
