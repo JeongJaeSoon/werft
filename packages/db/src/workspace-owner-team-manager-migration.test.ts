@@ -13,18 +13,26 @@ import {
   type FormerAction,
   judgeFormerPolicy,
 } from "@werft-ai/testkit/former-permission-policy";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresPermissionStore,
   readPermissionSources,
 } from "./access-control/permission-store.ts";
 import { teamManagersMadeAt } from "./access-control/primary-owner.ts";
+import { sessionVisibleTo } from "./access-control/session-shares.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
+import * as schema from "./schema.ts";
 import { readCatalog } from "./schema-drift.ts";
 import { migrationsWhere } from "./testing/migrations-through.ts";
 import { acting } from "./testing/people.ts";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+  sessionPinColumns,
+} from "./testing/spec-pins.ts";
 import {
   ROLE_MIGRATIONS,
   UPGRADE_GUIDES,
@@ -776,5 +784,145 @@ describe("going back by the guide's SQL", () => {
       [...MANAGE, "own: plain"].sort(),
     );
     expect((await w.roles())["workspace: primary"]).toBe("owner");
+  }, 60_000);
+
+  // The previous release's answer to which sessions every member may see.
+  const FORMER_OPEN = `
+    SELECT s.id FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    LEFT JOIN session_shares sh ON sh.session_id = s.id
+    JOIN agent_team_periods p ON p.agent_id = r.agent_id
+    JOIN member_teams t ON t.id = p.team_id AND t.holds_unassigned
+    WHERE coalesce(s.handed_share_scope, sh.scope, 'workspace') = 'workspace'
+      AND greatest(s.created_at, CASE WHEN sh.scope = 'workspace' AND sh.revision > 0 THEN sh.updated_at END) >= p.started_at
+      AND greatest(s.created_at, CASE WHEN sh.scope = 'workspace' AND sh.revision > 0 THEN sh.updated_at END) < p.ended_at`;
+
+  test("opens no session shared with a team to those outside it, and those in the team keep it", async () => {
+    const w = await before();
+    await w.up();
+    const db = drizzle(w.client, { schema }) as unknown as Database;
+    const agentOf = async (managing: string) => {
+      const releaseId = await makeFixtureRelease(db, { workspaceId: w.ws });
+      const { agentId } = await releaseAgent(db, releaseId);
+      await db
+        .update(schema.agents)
+        .set({ managingTeamId: managing })
+        .where(eq(schema.agents.id, agentId));
+      return { releaseId, agentId };
+    };
+    const session = async (
+      agentReleaseId: string,
+      set: Partial<typeof schema.sessions.$inferInsert> = {},
+      scope?: "private" | "workspace",
+    ) => {
+      const id = randomUUID();
+      await db.insert(schema.sessions).values({
+        id,
+        ownerId: w.ws,
+        workspaceId: w.ws,
+        repoUrl: "https://example.invalid/r.git",
+        branch: "main",
+        createdByUserId: w.people.heldLead,
+        agentReleaseId,
+        ...sessionPinColumns(),
+        ...set,
+      });
+      if (scope !== undefined) {
+        await db
+          .insert(schema.sessionShares)
+          .values({ sessionId: id, ownerId: w.ws, workspaceId: w.ws, scope });
+      }
+      return id;
+    };
+    const kept = await agentOf(w.teams.held);
+    const moved = await agentOf(w.teams.held);
+    const other = await agentOf(w.teams.extra);
+    await db.insert(schema.agentAdminTeams).values({
+      workspaceId: w.ws,
+      agentId: kept.agentId,
+      teamId: w.teams.extra,
+    });
+    const at = { teamId: "T0BACK", channelId: "C0BACK" };
+    const installationId = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId: w.ws,
+      appId: "A0BACK",
+      teamId: at.teamId,
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: w.ws,
+      agentId: kept.agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: at.channelId,
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: ["session.read", "session.submit"],
+      ceilingDisclosure: "full",
+    });
+    await db
+      .insert(schema.channelContexts)
+      .values({ id: randomUUID(), workspaceId: w.ws, ...at });
+    const parentConversationId = randomUUID();
+    await db.insert(schema.conversations).values({
+      id: parentConversationId,
+      workspaceId: w.ws,
+      agentId: kept.agentId,
+      kind: "channel",
+      ...at,
+    });
+    const ids = {
+      never: await session(kept.releaseId),
+      shared: await session(kept.releaseId, {}, "workspace"),
+      handed: await session(
+        kept.releaseId,
+        { handedShareScope: "workspace" },
+        "private",
+      ),
+      private: await session(kept.releaseId, {}, "private"),
+      public: await session(kept.releaseId, { parentConversationId }),
+      moved: await session(moved.releaseId),
+      other: await session(other.releaseId),
+    };
+    await db
+      .update(schema.agents)
+      .set({ managingTeamId: w.teams.extra })
+      .where(eq(schema.agents.id, moved.agentId));
+    const seenBy = async (who: Who) => {
+      const rows = await db
+        .select({ id: schema.sessions.id })
+        .from(schema.sessions)
+        .where(
+          sessionVisibleTo(db, {
+            userId: w.people[who],
+            apiKeyId: null,
+            agentIds: [kept, moved, other].map(({ agentId }) => agentId),
+          } as never),
+        );
+      return Object.entries(ids).flatMap(([name, id]) =>
+        rows.some((row) => row.id === id) ? [name] : [],
+      );
+    };
+    const READERS = ["plain", "heldMate", "extra", "heldLead"] as const;
+    const seen = async () =>
+      Object.fromEntries(
+        await Promise.all(READERS.map(async (who) => [who, await seenBy(who)])),
+      );
+    const now = await seen();
+    expect(now).toEqual({
+      plain: ["public"],
+      heldMate: ["never", "shared", "handed", "public", "moved"],
+      extra: ["never", "shared", "handed", "public", "other"],
+      heldLead: Object.keys(ids),
+    });
+
+    await w.client.exec(wayBackFromRoles());
+    const open = await w.client.query<{ id: string }>(FORMER_OPEN);
+    expect(open.rows.map(({ id }) => id)).toEqual([ids.public]);
+    // Up again, the shares are still the team's, and nobody's who had none.
+    await w.up();
+    expect(await seen()).toEqual(now);
   }, 60_000);
 });

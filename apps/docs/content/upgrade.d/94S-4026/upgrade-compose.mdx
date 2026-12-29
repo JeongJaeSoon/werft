@@ -25,6 +25,7 @@ migrate는 올린 뒤에 에이전트를 관리하지 못하게 되는 사람이
 - 팀 관리자는 모두 리드가 된다. 올리기 전에 누가 리드였는지는 되살리지 못한다. 앞선 판에서 리드와 팀원이 할 수 있는 일은 같다.
 - **되돌렸다가 다시 올리면 팀 멤버로 낮춰 둔 사람도 다시 팀 관리자가 된다.** 처음 올릴 때와 같은 규칙으로 옮기기 때문이다. 다시 올린 뒤에 팀마다 한 번 더 낮춘다.
 - 권한 설정에서 만든 역할과 할당은 앞선 판에서도 같은 판정을 낸다. 합치거나 바꾼 그룹이 다시 나뉘지는 않는다.
+- **`Unassigned agents` 팀의 에이전트에서 "담당 팀"에 공유한 세션은 그 팀을 고른 공유로 바뀐다.** 누가 계속 보는지는 [모든 팀이 같은 규칙을 따르는 절](#모든-팀이-같은-규칙을-따르는-릴리스)의 되돌리기에 있다.
 - 마지막의 `DELETE`는 다시 올릴 때 migration이 돌게 한다. 빠뜨리고 다시 올리면 역할이 옮겨지지 않는다.
 
 ```sql
@@ -398,6 +399,53 @@ ALTER TABLE "grants"
 CREATE INDEX "grants_lookup_idx" ON "grants"
   USING btree ("workspace_id","actor_kind","actor_id","resource_kind","resource_id")
   WHERE "revoked_at" IS NULL;
+
+CREATE TEMP TABLE opened_to_team ON COMMIT DROP AS
+SELECT s."id", s."owner_id", s."workspace_id", s."handed_share_scope" IS NOT NULL AS "handed",
+  p."team_id", CASE WHEN p."ended_at" = 'infinity' THEN p."agent_id" END AS "agent_id"
+FROM "sessions" AS s
+JOIN "agent_releases" AS r ON r."id" = s."agent_release_id"
+LEFT JOIN "session_shares" AS sh ON sh."session_id" = s."id"
+JOIN "agent_team_periods" AS p ON p."agent_id" = r."agent_id"
+JOIN "member_teams" AS t ON t."id" = p."team_id" AND t."holds_unassigned"
+CROSS JOIN LATERAL (
+  SELECT greatest(s."created_at", CASE WHEN sh."scope" = 'workspace' AND sh."revision" > 0 THEN sh."updated_at" END) AS "at"
+) AS o
+WHERE p."started_at" <= o."at" AND p."ended_at" > o."at"
+  AND s."workspace_id" IS NOT NULL
+  AND coalesce(s."handed_share_scope", sh."scope", 'workspace') = 'workspace'
+  AND NOT EXISTS (
+    SELECT 1 FROM "session_cleanups" AS pu
+    WHERE pu."session_id" = s."id" AND pu."state" IN ('purging', 'purged')
+  )
+  AND (
+    SELECT pb."surface_kind"
+    FROM "conversations" AS c
+    JOIN "surface_bindings" AS pb
+      ON pb."workspace_id" = c."workspace_id" AND pb."external_surface_id" = c."channel_id"
+    JOIN "slack_installations" AS pi
+      ON pi."id" = pb."installation_id" AND pi."team_id" = c."team_id"
+    WHERE c."id" = s."parent_conversation_id" AND c."kind" = 'channel' AND pb."surface_kind" IS NOT NULL
+    ORDER BY CASE
+      WHEN pb."surface_kind" = 'private_channel' THEN CASE WHEN pb."revoked_at" IS NULL THEN 0 ELSE 2 END
+      WHEN pb."revoked_at" IS NULL AND pb."membership" = 'joined' THEN 1
+      ELSE 3 END
+    LIMIT 1
+  ) IS DISTINCT FROM 'public_channel';
+INSERT INTO "session_shares" ("session_id", "owner_id", "workspace_id", "scope")
+  SELECT "id", "owner_id", "workspace_id", 'team' FROM opened_to_team
+  ON CONFLICT ("session_id") DO UPDATE SET
+    "scope" = 'team', "updated_by" = NULL, "updated_at" = now(),
+    "revision" = "session_shares"."revision" + 1;
+DELETE FROM "session_share_targets" WHERE "session_id" IN (SELECT "id" FROM opened_to_team);
+INSERT INTO "session_share_targets" ("id", "workspace_id", "session_id", "team_id")
+  SELECT gen_random_uuid(), o."workspace_id", o."id", o."team_id" FROM opened_to_team AS o
+  UNION ALL
+  SELECT gen_random_uuid(), o."workspace_id", o."id", at."team_id"
+  FROM opened_to_team AS o
+  JOIN "agent_admin_teams" AS at ON at."agent_id" = o."agent_id" AND at."team_id" <> o."team_id";
+UPDATE "sessions" SET "handed_share_scope" = 'team'
+  WHERE "id" IN (SELECT "id" FROM opened_to_team WHERE "handed");
 
 DELETE FROM drizzle.__drizzle_migrations
   WHERE created_at IN (1798483801000, 1798483802000, 1798483803000, 1798483804000, 1798483805000, 1798484401000);

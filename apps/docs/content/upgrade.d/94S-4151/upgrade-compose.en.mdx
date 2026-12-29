@@ -35,7 +35,7 @@ On the agents this team is responsible for, and the agents it was added to, they
 - Rename shared sessions that someone else started.
 - **Team members can change who can see a session that an API key started.** They cannot change it for a session that a person started.
 - See this team's agents as their own in the overview and the timeline.
-- A shared web session in which only people inside the team have spoken uses the agent's connected MCP account first.
+- A shared web session that someone inside the team started, and in which only people inside the team have spoken, uses the agent's connected MCP account first.
 
 ##### Who sees shared sessions [#공유한-세션을-보는-사람]
 
@@ -45,6 +45,27 @@ On the agents this team is responsible for, and the agents it was added to, they
 - If someone outside the team must keep seeing a session, the person who started it adds them by name in [who can see it](/sessions/start).
 - If another team should have an agent, change its responsible team before you upgrade. The new team then sees past sessions too. If you change it after the upgrade, past sessions stay with the team before ([when the responsible team changes](/agents/permissions#change-team)).
 
+##### Sessions that use the agent's MCP account [#agent-account-sessions]
+
+**Web sessions and sessions started through the API use the agent's MCP account only while whoever started them and everyone who spoke are inside the agent now.** Inside means the people of the responsible team and of additional teams, the agent's managers and workspace owners. It is the same for the agents of every team. Slack channels with the agent's account turned on, and sessions that a routine of the agent's opened, use it as they are.
+
+If an MCP server is connected only with the agent's account, its tools are missing from the sessions below after the upgrade. Where the workspace has a connection too, that one is used.
+
+- **Automated work that runs with an API key made by someone who is not inside**: someone on the agent's team or an agent manager makes a new key, puts it in the job, and has it start a new session. The same goes for a key whose maker left the team. Before you upgrade, check who made the key each job uses. The turn's `mcp_refusals` says `new_key` when this is what to do.
+- Web sessions started by someone who is not inside: someone inside starts a new session themselves.
+- Sessions shared before the responsible team changed: start a new session, or have the person who started it share it with the present team again.
+- Sessions of work another agent handed on: someone inside asks the receiving agent directly.
+
+The full table is under [the agent's account](/agents/permissions#workspace-mcp-agent-account).
+
 ##### If you go back to the earlier release [#앞선-판으로-되돌리면]
 
 The SQL for going back in [the section on the renamed roles](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) undoes this change as well. The team, its agents and its people stay, and a primary owner whom the upgrade made team manager stays as a lead of this team.
+
+**The SQL for going back changes sessions of this team's agents that are shared with "Responsible team" to be shared with this team by name.** That includes sessions shared before the upgrade and past sessions of agents that moved to another team. In the earlier release too, they do not open to people outside the team.
+
+- Whoever started it, the people of this team and the people of teams now added to that agent still see it.
+- Agent managers and workspace admins who are not in the team do not see these sessions after you go back. Add anyone who must see them to the team, or have the person who started the session add them by name in [who can see it](/sessions/start).
+- Sessions started in a public channel stay as they are.
+- This sharing stays after you upgrade again. To have the responsible team see a session, the person who started it chooses that again.
+- **Do not leave out or change parts of the SQL.** Without this step, these sessions open to every member of the workspace.

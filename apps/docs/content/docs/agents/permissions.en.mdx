@@ -178,6 +178,7 @@ An agent's managers are the people who change its settings. Someone is a manager
 - They are a team manager of one of its **additional teams**. A workspace owner can add more teams to an agent. Costs count for the responsible team alone.
 
 **Team members** of the responsible and additional teams use the agent, see its settings and records, answer its requests, stop it in an emergency and pause its routines. They cannot change settings or turn back on what was stopped. They edit and delete the routines they made.
+
 When a person has several of these relations, what they can do adds up. Say the agent "Release keeper" has the platform team as its responsible team and the docs team as an additional team.
 
 - A team manager of the platform team who is a team member of the docs team manages "Release keeper".
@@ -421,12 +422,23 @@ Each place picks the account in the order below. When an account is not connecte
 
 | Place | Account used |
 | --- | --- |
-| Slack DM, web session only you can see | [Your own account](#workspace-mcp-personal-account), the agent's account (while everyone who had a say is on the agent's side), the workspace's connection |
+| Slack DM, web session only you can see | [Your own account](#workspace-mcp-personal-account), the agent's account (while whoever started it and everyone who had a say are on the agent's side), the workspace's connection |
 | Slack channel with the agent's account turned on | The agent's account, the workspace's connection |
-| Web session only the managing team's side can see (while everyone who had a say is on the agent's side) | The agent's account, the workspace's connection |
+| Web session only the managing team's side can see (while whoever started it and everyone who had a say are on the agent's side) | The agent's account, the workspace's connection |
 | Channel without it turned on, web session the whole workspace can see | The workspace's connection |
 
-A Slack DM or a web session uses the agent's account only while everyone who had a say in the turn is on the agent's side now: its managing team, its managers or a workspace owner. Whoever asked and whoever answered both count, and a turn the agent went on with by itself or a routine started also counts the people of the session's turns before it. If even one of them cannot be confirmed, the workspace's connection is used. An API key counts as the person who made it, and a turn a routine started is the agent's own work. This is checked again at every call. A channel the session has left does not count in choosing the account.
+A Slack DM or a web session uses the agent's account only while whoever started the session and everyone who had a say in the turn are on the agent's side now: its managing team, its managers or a workspace owner. Whoever asked and whoever answered both count, and a turn the agent went on with by itself or a routine started also counts the people of the session's turns before it. If even one of them cannot be confirmed, the workspace's connection is used. An API key counts as the person who made it, and a turn a routine started is the agent's own work. This is checked again at every call. A channel the session has left does not count in choosing the account.
+
+These web sessions do not use the agent's account.
+
+| Session | To use the agent's account |
+| --- | --- |
+| Started by someone who is not on the agent's side | Someone on the agent's side starts a new session themselves |
+| Started with an API key made by someone who is not on the agent's side, or a key with no maker | Someone on the agent's side makes a new key and starts a new session with it |
+| Shared with "Responsible team" before the responsible team changed | Start a new session yourself. Or the person who started it changes who can see it to anything but "Only me", then chooses "Responsible team" again |
+| Work another agent handed on, from a session started by someone who is not on the receiving agent's side | Someone on the agent's side asks the receiving agent directly in a new session |
+
+A session that a routine of the agent's opened uses the agent's account whoever made the routine. When there is no other account and a tool cannot be used, the person on the agent's side who asked is told what to do below the answer, and the agent answers the same. In the API it is in the turn's `mcp_refusals` as `new_session` or `new_key`. Everyone who can see the turn sees `new_key`.
 
 - **Channel by channel**: turn it on or off in the channel list of the agent's **Slack** tab. A new channel starts with it off.
 - **All public channels**: turn it on under **Channels that use the agent's account** in the agent's **Connections** tab. It applies to public channels nobody set separately, including ones joined later. You can turn it off for single channels.

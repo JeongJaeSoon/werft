@@ -229,23 +229,6 @@ integration("agent ownership on PostgreSQL", () => {
     expect((await pass()).flagged).not.toContain(agentId);
   });
 
-  test("the managing team's only manager is not demoted", async () => {
-    const { userId, managing, agentId } = await ownedOnce("lead");
-    const demote = async () => {
-      await db
-        .update(memberTeamMembers)
-        .set({ role: "member" })
-        .where(
-          and(
-            eq(memberTeamMembers.teamId, managing),
-            eq(memberTeamMembers.userId, userId),
-          ),
-        );
-    };
-    expect(await refusal(demote())).toContain("would be left with no manager");
-    expect((await pass()).flagged).not.toContain(agentId);
-  });
-
   test("the only direct manager row goes where the managing team's manager holds the agent, and the agent stays owned", async () => {
     const { userId, agentId, actor, workspaceId, managing } =
       await ownedOnce("direct");

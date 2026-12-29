@@ -285,6 +285,46 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .where(eq(schema.sessionShares.sessionId, sessionId));
   }
 
+  /** The session was asked for in a public channel: open to the workspace. */
+  async function askedInPublicChannel() {
+    const agentId = await agentOfRelease(db, releaseId);
+    const installationId = crypto.randomUUID();
+    const at = { teamId: "T0SHARES", channelId: "C0SHARES" };
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId: "A0SHARES",
+      teamId: at.teamId,
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: at.channelId,
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: ["session.read", "session.submit"],
+      ceilingDisclosure: "full",
+    });
+    await db
+      .insert(schema.channelContexts)
+      .values({ id: crypto.randomUUID(), workspaceId, ...at });
+    const parentConversationId = crypto.randomUUID();
+    await db.insert(schema.conversations).values({
+      id: parentConversationId,
+      workspaceId,
+      agentId,
+      kind: "channel",
+      ...at,
+    });
+    await db
+      .update(sessions)
+      .set({ parentConversationId })
+      .where(eq(sessions.id, sessionId));
+  }
+
   const listed = async (who: Who, query = "") => {
     const response = await send(
       "GET",
@@ -441,18 +481,13 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     await addMember("creator", "member");
     await addMember("teammate", "member");
     await addMember("outsider", "member");
-    // Every session runs an agent; with every member inside it (plain members
-    // of its managing team, so none administers it), the share alone decides
-    // who sees a session.
-    const managingTeamId = await fixtureTeam(db, workspaceId);
-    for (const who of ["creator", "teammate", "outsider"] as const) {
-      await db.insert(memberTeamMembers).values({
-        id: crypto.randomUUID(),
-        workspaceId,
-        teamId: managingTeamId,
-        userId: ids[who],
-      });
-    }
+    // The teammate and the outsider are outside the agent's team.
+    await db.insert(memberTeamMembers).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      teamId: await fixtureTeam(db, workspaceId),
+      userId: ids.creator,
+    });
     teamId = crypto.randomUUID();
     await db
       .insert(memberTeams)
@@ -479,6 +514,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     const body = createSessionResponseSchema.parse(await created.json());
     sessionId = body.session_id;
     receiptId = body.receipt_id;
+    await askedInPublicChannel();
   });
 
   test("a workspace-wide session is everyone's", async () => {
@@ -499,19 +535,10 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     });
     expect(await listed("creator", "?relation=started")).toEqual([sessionId]);
     expect(await counted("creator", "?relation=started")).toBe(1);
-    // Neither started by nor shared by name with the agent's own people, whose
-    // charge it is.
-    for (const [relation, seen] of [
-      ["started", []],
-      ["shared", []],
-      ["assigned", [sessionId]],
-    ] as const) {
-      expect(await listed("teammate", `?relation=${relation}`)).toEqual([
-        ...seen,
-      ]);
-      expect(await counted("teammate", `?relation=${relation}`)).toBe(
-        seen.length,
-      );
+    // Seen by the whole workspace, so under `all` and nowhere else.
+    for (const relation of ["started", "shared", "assigned"]) {
+      expect(await listed("teammate", `?relation=${relation}`)).toEqual([]);
+      expect(await counted("teammate", `?relation=${relation}`)).toBe(0);
     }
     expect(await counted("teammate")).toBe(1);
   });
@@ -539,7 +566,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     });
   });
 
-  test("everyone in the agent's team sees a workspace-wide session and is offered its answers, as its creator and an owner are (94S-798)", async () => {
+  test("everyone sees a workspace-wide session; only its creator, owner are offered its answers (94S-798)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -555,8 +582,8 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       { who: "owner", listed: true, ...unknown },
       { who: "admin", listed: true, ...unknown },
       { who: "creator", listed: true, ...unknown },
-      { who: "teammate", listed: true, ...unknown },
-      { who: "outsider", listed: true, ...unknown },
+      { who: "teammate", listed: false, ...unknown },
+      { who: "outsider", listed: false, ...unknown },
     ]);
     const refusals = await db
       .select({ actor: authzDecisions.actorUserId })
@@ -592,7 +619,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     return { who, status: response.status, code, details };
   }
 
-  test("everyone in the agent's team sees a workspace-wide session and renames it, as its creator and an owner do (94S-804)", async () => {
+  test("everyone sees a workspace-wide session; only its creator, owner rename it (94S-804)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -603,12 +630,17 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     ] as const) {
       got.push(await renaming(who));
     }
+    const refused = {
+      status: 403,
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    };
     expect(got).toEqual([
       { who: "owner", status: 200, title: "named by owner" },
       { who: "admin", status: 200, title: "named by admin" },
       { who: "creator", status: 200, title: "named by creator" },
-      { who: "teammate", status: 200, title: "named by teammate" },
-      { who: "outsider", status: 200, title: "named by outsider" },
+      { who: "teammate", ...refused },
+      { who: "outsider", ...refused },
     ]);
     const detail = await send(
       "GET",
@@ -616,7 +648,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       asCookie(cookies.teammate),
     );
     expect(((await detail.json()) as { title: string }).title).toBe(
-      "named by outsider",
+      "named by creator",
     );
   });
 
@@ -717,11 +749,11 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       asCookie(cookies.teammate),
     );
     expect(detail.status).toBe(200);
-    // The teammate sees it and, one of the agent's team, is offered its
-    // answers; the owner, outside the share, does not even see it.
+    // The teammate sees it but is not offered its creator's answers; the
+    // owner, outside the team, does not even see it.
     expect(await answering("teammate")).toEqual({
       who: "teammate",
-      listed: true,
+      listed: false,
       answer: 404,
       code: "NOT_FOUND",
       reason: undefined,
@@ -741,7 +773,10 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       code: "NOT_FOUND",
     });
     // Renaming follows the same lines.
-    expect(await renaming("teammate")).toMatchObject({ status: 200 });
+    expect(await renaming("teammate")).toMatchObject({
+      status: 403,
+      details: { reason_code: "role" },
+    });
     expect(await renaming("owner")).toMatchObject({ status: 404 });
     expect(await renaming("creator")).toMatchObject({ status: 200 });
     for (const [, call] of surfaces) {

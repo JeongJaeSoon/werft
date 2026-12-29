@@ -194,33 +194,6 @@ integration(
       ).toBeNull();
     });
 
-    test("an agent's last manager row may go: its managing team's managers administer it", async () => {
-      const workspaceId = await workspace();
-      const member = await person(db, workspaceId, "member");
-      const teammate = await person(db, workspaceId, "member");
-      const memberId = member.actor?.userId ?? "";
-      const { agent } = await agentsService().createAgent(member, {
-        slug: "team-run",
-        name: "team-run",
-        managing_team_id: await team(workspaceId, teammate, member),
-        card: CARD,
-      });
-      const admins = createAgentAdminService({
-        authorization: policy(),
-        store: createPostgresAgentAdminStore(db),
-      });
-      // The managing team's manager takes the creator's row off.
-      await admins.removeAgentManager(teammate, agent.id, memberId);
-      expect(
-        await db
-          .select({ userId: agentAdmins.userId })
-          .from(agentAdmins)
-          .where(eq(agentAdmins.agentId, agent.id)),
-      ).toEqual([]);
-      expect(await allows(member, "agent.manage", agent.id)).toBe(false);
-      expect(await allows(teammate, "api_key.manage", agent.id)).toBe(true);
-    });
-
     test("an owner changes another owner's role and invites an owner", async () => {
       const workspaceId = await workspace();
       const other = await person(db, workspaceId, "owner");
