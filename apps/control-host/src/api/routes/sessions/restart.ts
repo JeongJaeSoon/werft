@@ -1,4 +1,5 @@
 import {
+  restartSessionQuerySchema,
   restartSessionResponseSchema,
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
@@ -10,7 +11,12 @@ import {
   type SessionStops,
 } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { mapped, requireIdempotencyKey, requireParams } from "../errors.ts";
+import {
+  mapped,
+  requireIdempotencyKey,
+  requireParams,
+  requireQuery,
+} from "../errors.ts";
 
 /**
  * `POST /v1/sessions/{id}/restart`: the stop a thread's `!restart` makes, for
@@ -25,11 +31,15 @@ export function registerRestartRoutes(
   const service = createSessionStop({ authorization, stops, interrupts });
   apiRoute(router, "restartSession", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
+    const query = requireQuery(context, restartSessionQuerySchema);
     const idempotencyKey = requireIdempotencyKey(context);
     const restarted = await mapped(async () => {
       const result = await service.restart(context.get("caller"), params.id, {
         idempotencyKey,
         refusals: "thrown",
+        ...(query.discard_unsaved === "true"
+          ? { discardUnsaved: true as const }
+          : {}),
       });
       switch (result.outcome) {
         case "restarted":
