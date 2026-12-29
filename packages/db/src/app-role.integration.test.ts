@@ -324,7 +324,7 @@ integration("the role the apps connect as, on a real server", () => {
   });
 
   describe("a right a hand gave that the run's REVOKEs cannot take back", () => {
-    // The statement the refusal tells the administrator to run, between its
+    // The statement the refusal tells the owner to run, between its
     // "run" and the "before" that follows.
     const toRun = (error: Error | null) =>
       /have a database administrator run (.*) before the apps connect/.exec(
@@ -372,7 +372,7 @@ integration("the role the apps connect as, on a real server", () => {
         "CREATE",
       ],
     ])(
-      "%s stops the run, and what it tells the administrator to run lets the next one through",
+      "%s stops the run, and what it tells the owner to run lets the next one through",
       async (_what, give, named) => {
         const name = (
           await migrating.query<{ name: string }>(

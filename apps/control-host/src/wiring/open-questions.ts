@@ -67,7 +67,7 @@ export function slackOpenQuestions(deps: {
         app.slackAppId,
       );
       if (token === null) return "no_bot_token";
-      // Slack still gives a post an admin deleted here.
+      // Slack still gives a post an owner deleted here.
       const deleted = await deletedPosts(
         { workspaceId, teamId, channelId },
         turns

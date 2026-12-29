@@ -185,7 +185,7 @@ for (const engine of ENGINES) {
       key: () => Promise<Record<string, string>>;
     };
 
-    /** A member (or admin) of the workspace, inside the agent, signed in. */
+    /** A member (or owner) of the workspace, inside the agent, signed in. */
     async function person(role: "member" | "admin" = "member") {
       const userId = randomUUID();
       await db.insert(users).values({
@@ -443,7 +443,7 @@ for (const engine of ENGINES) {
       }
     });
 
-    test("opened as private: only its creator sees it, another member and an admin get not_found; the creator's next /v1/auth/me says private", async () => {
+    test("opened as private: only its creator sees it, another member and an owner get not_found; the creator's next /v1/auth/me says private", async () => {
       const ada = await person();
       const bob = await person();
       const admin = await person("admin");

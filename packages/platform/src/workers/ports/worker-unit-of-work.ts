@@ -361,7 +361,7 @@ export type EgressAuthorization =
   // stopped (interrupted, cancelled, emergency stopped) or a stop of it was
   // accepted. Its next turn, on the same attempt, goes out again.
   | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
-  // The attempt still owns its session, but an admin emergency-stopped the
+  // The attempt still owns its session, but an owner emergency-stopped the
   // session's whole workspace: nothing goes out until it is turned on again.
   | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
 

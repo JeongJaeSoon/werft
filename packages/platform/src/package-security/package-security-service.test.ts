@@ -38,7 +38,7 @@ const person = (role: WorkspaceRole) =>
     "r",
   );
 
-// A key holding every scope, made by an admin: still no role of its own.
+// A key holding every scope, made by an owner: still no role of its own.
 const adminsKey = callerFor(
   {
     kind: "api_key",
@@ -362,7 +362,7 @@ describe("having an agent update a repository", () => {
     });
   });
 
-  test("starts one session however many admins ask at once, and lets go of the repository after", async () => {
+  test("starts one session however many owners ask at once, and lets go of the repository after", async () => {
     const { service: packages, started, claimed } = service(null, [row("app")]);
     const start = (key: string) =>
       packages.startUpdate(person("admin"), key, START);
@@ -374,7 +374,7 @@ describe("having an agent update a repository", () => {
     expect((await start("d")).started).toBe(false);
   });
 
-  test("starts none when another admin's began between the look and the hold", async () => {
+  test("starts none when another owner's began between the look and the hold", async () => {
     const {
       service: packages,
       started,
@@ -418,7 +418,7 @@ describe("having an agent update a repository", () => {
 });
 
 describe("package security", () => {
-  test("is an admin's alone: no member, no key", async () => {
+  test("is an owner's alone: no member, no key", async () => {
     for (const caller of [person("member"), adminsKey]) {
       const { service: packages, viewers, allowed, ended } = service(MALWARE);
       const { reason: _, ...install } = ALLOW;
@@ -445,7 +445,7 @@ describe("package security", () => {
     }
   });
 
-  test("reads as the admin asking", async () => {
+  test("reads as the owner asking", async () => {
     const admin = person("admin");
     const { service: packages, viewers } = service(MALWARE);
     expect(await packages.block(admin, ALLOW)).toMatchObject({
@@ -485,7 +485,7 @@ describe("package security", () => {
     );
   });
 
-  test("lets nothing in that the admin sees no refusal of", async () => {
+  test("lets nothing in that the owner sees no refusal of", async () => {
     const admin = person("admin");
     const { service: packages, allowed } = service(null);
     await expect(packages.allow(admin, ALLOW)).rejects.toMatchObject({

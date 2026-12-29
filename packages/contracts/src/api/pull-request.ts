@@ -420,7 +420,7 @@ export const RETIRED_PULL_REQUEST_REFUSAL_VALUES = [
 /**
  * `result` of an `open_pull_request`, `update_pull_request`,
  * `comment_pull_request` or `merge_pull_request` receipt, and of the
- * `close_pull_request` that an admin's close and the close of one the session
+ * `close_pull_request` that an owner's close and the close of one the session
  * did not open leave. Fields the attempt never learned are null.
  */
 export const pullRequestReceiptResultSchema = z.object({

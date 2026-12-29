@@ -294,7 +294,7 @@ describe("conversation turns (0345)", () => {
     expect(await engagements()).toHaveLength(0);
   });
 
-  test("an admin delete removes the conversation's turns, counts them, and a turn under way writes no result", async () => {
+  test("an owner delete removes the conversation's turns, counts them, and a turn under way writes no result", async () => {
     const turnId = await begun({ engage: "1700000000.001000" });
     const callId = await call(turnId);
     const place = {
@@ -333,7 +333,7 @@ describe("conversation turns (0345)", () => {
     expect(fragments.filter((f) => f.kind === "engagement")).toHaveLength(0);
   });
 
-  test("an admin delete marks a message only a turn read, unless a turn of a session holds it", async () => {
+  test("an owner delete marks a message only a turn read, unless a turn of a session holds it", async () => {
     await begun({ sources: ["1700000000.001100", "1700000000.001200"] });
     expect(await removeAllRecords(db, conversationId)).toMatchObject({
       counts: { turns: 1, marked: 2 },
@@ -521,7 +521,7 @@ describe("conversation turns (0345)", () => {
         receipt: { inputId: oldId },
       });
     });
-    test("an admin delete leaves a web input's turn row with its input", async () => {
+    test("an owner delete leaves a web input's turn row with its input", async () => {
       const taken = await take("key-3", "kept");
       if (taken.outcome !== "taken") throw new Error(taken.outcome);
       await begun();

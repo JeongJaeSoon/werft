@@ -331,7 +331,7 @@ describe("a turn asked for on the console or with a personal key", () => {
     expect((await read()).attemptRequesters).toBe("outside");
   });
 
-  test("an admin's counts by what their linked account is known to be", async () => {
+  test("an owner's counts by what their linked account is known to be", async () => {
     for (const [told, asRead, together] of [
       ["guest", "guest", "outside"],
       ["external", "external", "outside"],
@@ -349,7 +349,7 @@ describe("a turn asked for on the console or with a personal key", () => {
     }
   });
 
-  test("an admin's counts the same once the agent goes on by itself, and for whether it may", async () => {
+  test("an owner's counts the same once the agent goes on by itself, and for whether it may", async () => {
     for (const [told, outsider] of [
       ["guest", true],
       ["external", true],

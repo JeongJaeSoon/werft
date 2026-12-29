@@ -82,7 +82,7 @@ const workspaceId = randomUUID();
 const AGENTS = { a: randomUUID(), b: randomUUID(), c: randomUUID() };
 const PEOPLE = {
   admin: randomUUID(),
-  /** An admin of agent A alone. */
+  /** An owner of agent A alone. */
   lead: randomUUID(),
   member: randomUUID(),
   other: randomUUID(),
@@ -364,11 +364,11 @@ test.each([
   ["member", "me", ["ownA", "dm"]],
   ["lead", "all", ["ownA", "openA"]],
   ["lead", "me", []],
-  // The member's direct message is theirs, not even the admin's.
+  // The member's direct message is theirs, not even the owner's.
   ["admin", "all", ["ownA", "openA", "openB"]],
   ["admin", "me", []],
 ] as const)(
-  "a member is told of their own calls, an agent's admin of the agent's too, and the workspace's admin of every agent's, wherever they ask: %s, %s",
+  "a member is told of their own calls, an agent's manager of the agent's too, and the workspace's owner of every agent's, wherever they ask: %s, %s",
   async (who, scope, seen) => {
     const it = await calls();
     const query = `scope=${scope}&period=24h`;
@@ -396,7 +396,7 @@ test.each([
   },
 );
 
-test("only the admin is told of connections with no call they may see, and each connection's figures are of the calls the asker sees", async () => {
+test("only the owner is told of connections with no call they may see, and each connection's figures are of the calls the asker sees", async () => {
   await calls();
   const told = async (who: Person) =>
     (
@@ -603,7 +603,7 @@ test("a channel recorded as private is told of to nobody not known to be in it",
   }
 });
 
-/** Calls neither the agent's admin nor the workspace's may see. */
+/** Calls neither the agent's manager nor the workspace's may see. */
 async function hiddenCalls() {
   const secret = await session("other", "secret plan");
   await narrow(secret);
@@ -745,7 +745,7 @@ const EVERY_AGENT = {
 test.each([
   ["lead", "me", { named: ["agent-a"], ids: [AGENTS.a] }],
   ["lead", "all", { named: ["agent-a"], ids: [AGENTS.a] }],
-  // None of the calls is the admin's own.
+  // None of the calls is the owner's own.
   ["admin", "me", { named: [], ids: [] }],
   ["admin", "all", EVERY_AGENT],
 ] as const)(
@@ -889,7 +889,7 @@ async function titledSessions(added: boolean) {
       }),
   };
 }
-// A lead's calls are read one by one, and an admin's month from its days.
+// A lead's calls are read one by one, and an owner's month from its days.
 const month = (who: Person, query: string) =>
   keptBy(who, query, ["all"], ["30d"]);
 const TITLES = SHUT_OUT.flatMap((who) =>
@@ -971,7 +971,7 @@ test("recording began, for everyone and whatever they pick, with the workspace's
   }
 });
 
-test("another agent's number finds an agent's admin nothing, and an execution's is looked for only for the workspace's admin", async () => {
+test("another agent's number finds an agent's manager nothing, and an execution's is looked for only for the workspace's owner", async () => {
   const it = await calls();
   const found = async (who: Person, number: string) =>
     (await read(who, `/find?number=${number}`, modelCallFindResponseSchema))

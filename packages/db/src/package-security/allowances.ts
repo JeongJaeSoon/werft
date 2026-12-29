@@ -130,7 +130,7 @@ export async function allowPackage(
 
 /**
  * Ends every allowance of the version for that reason, not the one named
- * alone: two admins may each have let it in at once.
+ * alone: two owners may each have let it in at once.
  */
 export async function endPackageAllowance(
   db: Database,

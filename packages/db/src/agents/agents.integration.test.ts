@@ -518,8 +518,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     await team([removedFromTeam], { removed: true });
 
     // Seeded agents have no release: drafts, until one is archived. The
-    // fixture team has no lead, so only the two the admin administers have
-    // someone; the admin's role counts for none of the others.
+    // fixture team has no lead, so only the two the owner administers have
+    // someone; the owner's role counts for none of the others.
     expect(await agentsService.countAgents(owner)).toEqual({
       counts: {
         all: 6,
@@ -569,8 +569,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       [direct ?? "", viaTeam ?? ""].sort().reverse(),
     );
 
-    // A disabled member administers nothing, as the admin list says. A second
-    // admin keeps the workspace a live one.
+    // A disabled member administers nothing, as the owner list says. A second
+    // owner keeps the workspace a live one.
     await person(workspaceId, "admin");
     await db
       .update(memberships)
@@ -666,7 +666,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     }
   });
 
-  test("a page's summaries say what reading each agent and its admins one by one says", async () => {
+  test("a page's summaries say what reading each agent and its owners one by one says", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");
     const agentsService = service();
@@ -1218,7 +1218,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     ]);
     await clearSessionCleanup(db, hidden);
 
-    // A member outside the agents lists neither; as one of its admins, the
+    // A member outside the agents lists neither; as one of its owners, the
     // agent and its card.
     expect(
       counts(
@@ -2590,10 +2590,10 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     ).toBe("ALREADY_EXISTS");
   });
 
-  test("an admin offboarded after the decision cannot write", async () => {
+  test("an owner offboarded after the decision cannot write", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");
-    // A second admin, so the workspace keeps a live one.
+    // A second owner, so the workspace keeps a live one.
     await person(workspaceId, "admin");
     const store = createPostgresAgentStore(db);
     await db

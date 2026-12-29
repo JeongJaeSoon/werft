@@ -90,7 +90,7 @@ const pressed = () =>
     .map((item) => [item.textContent, item.getAttribute("aria-pressed")]);
 
 describe("app shell", () => {
-  // The admin side. The overview is the workspace admins' alone; members and
+  // The owner side. The overview is the workspace owners' alone; members and
   // settings are the managers'. A member reaches their own settings from the
   // account menu.
   const ADMIN_ROWS = [
@@ -99,7 +99,7 @@ describe("app shell", () => {
     ["세션 관리", "/sessions"],
     ["사용량", "/operations/usage"],
     ["성과", "/achievements"],
-    ["구성원·팀", "/members"],
+    ["멤버·팀", "/members"],
     ["감사 기록", "/audit-log"],
     ["워크스페이스 설정", "/settings/workspace"],
   ];
@@ -114,7 +114,7 @@ describe("app shell", () => {
     ["admin", me(undefined, "admin"), ADMIN_ROWS],
     ["member", memberMe(), MEMBER_ROWS],
   ] as const) {
-    test(`the admin side an ${role} sees`, async () => {
+    test(`the owner side an ${role} sees`, async () => {
       renderAt("/agents", { "GET /v1/auth/me": () => json(200, signedInAs) });
       const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
       await waitFor(() =>
@@ -127,7 +127,7 @@ describe("app shell", () => {
     });
   }
 
-  test("an open console drops the admin rows once told its rights changed, with no reload", async () => {
+  test("an open console drops the manager rows once told its rights changed, with no reload", async () => {
     let signedInAs = me();
     let push = (_frame: string) => {};
     renderAt("/agents", {
@@ -194,8 +194,8 @@ describe("app shell", () => {
     });
   }
 
-  // The settings pages take the admin rows' place in the list.
-  test("a settings page stays on the admin side, listing the settings", async () => {
+  // The settings pages take the manager rows' place in the list.
+  test("a settings page stays on the owner side, listing the settings", async () => {
     renderAt("/settings/workspace/login", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await waitFor(() =>
@@ -211,7 +211,7 @@ describe("app shell", () => {
   });
 
   for (const [role, signedInAs, first, title] of [
-    ["an admin", me(), "/", "현황"],
+    ["an owner", me(), "/", "현황"],
     ["a member", memberMe(), "/agents", "에이전트 관리"],
   ] as const) {
     test(`the switch takes ${role} to each side's first row`, async () => {
@@ -268,13 +268,13 @@ describe("app shell", () => {
   test("the person's row reads the name and the role, and holds the address for a hover", async () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
-    const row = within(region).getByRole("button", { name: "Owner · 어드민" });
+    const row = within(region).getByRole("button", { name: "Owner · 오너" });
     expect(row.dataset.slot).toBe("app-nav-item");
     expect(row.getAttribute("title")).toBe("owner@example.com");
     // A row of the list's shape, not a pill.
     expect(row.className.split(" ")).toContain("rounded-control");
     expect(row.className.split(" ")).not.toContain("rounded-full");
-    expect(row.textContent).toBe("OWOwner · 어드민");
+    expect(row.textContent).toBe("OWOwner · 오너");
   });
 
   test("the avatar shows the given name of a Korean name", async () => {
@@ -351,11 +351,11 @@ describe("app shell", () => {
     const user = await setupUser();
     await user.click(
       within(region).getByRole("button", {
-        name: "Owner · 구성원",
+        name: "Owner · 멤버",
       }),
     );
     const menu = screen.getByRole("menu", {
-      name: "Owner · 구성원",
+      name: "Owner · 멤버",
     });
     expect(
       within(menu)
@@ -408,7 +408,7 @@ describe("app shell", () => {
     });
   }
 
-  test("a member opening the admin side's teams lands on their own, under work, with no trail", async () => {
+  test("a member opening the owner side's teams lands on their own, under work, with no trail", async () => {
     const { history } = renderAt("/members/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
@@ -650,7 +650,7 @@ describe("app shell", () => {
       json(200, { items: [], next_cursor: null, open_count: 1 }),
   };
 
-  test("an admin's badges count what only an admin can settle, and never another's session waiting for an answer", async () => {
+  test("an owner's badges count what only an owner can settle, and never another's session waiting for an answer", async () => {
     renderAt(
       "/",
       {
@@ -747,7 +747,7 @@ describe("app shell", () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const trigger = within(region).getByRole("button", {
-      name: "Owner · 어드민",
+      name: "Owner · 오너",
     });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -756,10 +756,10 @@ describe("app shell", () => {
     const user = await setupUser();
     await user.click(trigger);
     const menu = screen.getByRole("menu", {
-      name: "Owner · 어드민",
+      name: "Owner · 오너",
     });
     expect(within(menu).getByText("owner@example.com")).toBeDefined();
-    expect(within(menu).getByText("어드민 · Acme")).toBeDefined();
+    expect(within(menu).getByText("오너 · Acme")).toBeDefined();
     // Each submenu item shows its current value after the label.
     expect(
       within(menu)
@@ -969,10 +969,10 @@ describe("app shell", () => {
       "세션 관리",
       "사용량",
       "성과",
-      "구성원·팀",
+      "멤버·팀",
       "감사 기록",
       "워크스페이스 설정",
-      "OWOwner · 어드민",
+      "OWOwner · 오너",
     ]);
   });
 
@@ -1006,7 +1006,7 @@ describe("app shell", () => {
     expect(document.activeElement === trigger).toBe(true);
 
     await user.click(trigger);
-    await user.click(screen.getByRole("link", { name: "구성원·팀" }));
+    await user.click(screen.getByRole("link", { name: "멤버·팀" }));
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -1144,7 +1144,7 @@ describe("folding the sidebar", () => {
     ).toEqual(Array(8).fill("svg"));
     const region = within(sidebar).getByRole("region", { name: "사용자 메뉴" });
     const person = within(region).getByRole("button", {
-      name: "Owner · 어드민",
+      name: "Owner · 오너",
     });
     expect((person.firstElementChild as HTMLElement).dataset.slot).toBe(
       "avatar",
@@ -1201,9 +1201,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu)).toEqual([
-        ["고객지원 팀 · 구성원", `/teams?team=${teams[0]?.id}`],
-        ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
-        ["플랫폼 팀 · 구성원", `/teams?team=${teams[2]?.id}`],
+        ["고객지원 팀 · 팀 멤버", `/teams?team=${teams[0]?.id}`],
+        ["문서 팀 · 팀 관리자", `/teams?team=${teams[1]?.id}`],
+        ["플랫폼 팀 · 팀 멤버", `/teams?team=${teams[2]?.id}`],
         ["내 팀 1개 더", "/teams"],
         ["모든 팀 보기", "/teams"],
         ...ACCOUNT_ITEMS,
@@ -1219,7 +1219,9 @@ describe("my teams in the account menu", () => {
     const read = () => api.calls.some((call) => call.path === "/v1/my-teams");
     expect(read()).toBe(false);
     const { menu } = await openMenu();
-    await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 구성원" });
+    await within(menu).findByRole("menuitem", {
+      name: "고객지원 팀 · 팀 멤버",
+    });
     expect(read()).toBe(true);
   });
 
@@ -1247,9 +1249,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu)).toEqual([
-        ["고객지원 팀 · 구성원", `/teams?team=${teams[0]?.id}`],
-        ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
-        ["플랫폼 팀 · 구성원", `/teams?team=${teams[2]?.id}`],
+        ["고객지원 팀 · 팀 멤버", `/teams?team=${teams[0]?.id}`],
+        ["문서 팀 · 팀 관리자", `/teams?team=${teams[1]?.id}`],
+        ["플랫폼 팀 · 팀 멤버", `/teams?team=${teams[2]?.id}`],
         ["모든 팀 보기 · 5", "/teams"],
         ...ACCOUNT_ITEMS,
       ]),
@@ -1273,9 +1275,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu).map(([text]) => text)).toEqual([
-        "고객지원 팀 · 구성원",
-        "문서 팀 · 리드",
-        "플랫폼 팀 · 구성원",
+        "고객지원 팀 · 팀 멤버",
+        "문서 팀 · 팀 관리자",
+        "플랫폼 팀 · 팀 멤버",
         "내 팀 1개 더",
         "모든 팀 보기",
         ...ACCOUNT_ITEMS.map(([text]) => text),
@@ -1289,7 +1291,7 @@ describe("my teams in the account menu", () => {
     const { user, menu } = await openMenu();
     await user.click(
       await within(menu).findByRole("menuitem", {
-        name: "고객지원 팀 · 구성원",
+        name: "고객지원 팀 · 팀 멤버",
       }),
     );
     expect(history.location.pathname).toBe("/teams");
@@ -1390,7 +1392,7 @@ describe("focus after a page change", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner · 어드민",
+        name: "Owner · 오너",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -1434,7 +1436,7 @@ describe("focus after a page change", () => {
       const user = await setupUser();
       await user.click(
         await screen.findByRole("button", {
-          name: "Owner · 어드민",
+          name: "Owner · 오너",
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -1459,7 +1461,7 @@ describe("focus after a page change", () => {
       }));
       await screen.findByRole("region", { name: "SSO 로그인" });
       expect(
-        screen.getByRole("button", { name: "비상 어드민 로그인" }),
+        screen.getByRole("button", { name: "프라이머리 오너 로그인" }),
       ).toBeDefined();
       expect(screen.queryByRole("textbox", { name: "이메일" }) === null).toBe(
         true,
@@ -1600,7 +1602,7 @@ describe("focus after a page change", () => {
 describe("who the cache belongs to", () => {
   const MATE_ID = "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b";
   const mate = () => {
-    // An admin too: a member's sidebar has no badge a leftover could show.
+    // An owner too: a member's sidebar has no badge a leftover could show.
     const base = me();
     return {
       ...base,
@@ -1710,7 +1712,7 @@ describe("who the cache belongs to", () => {
     });
     await screen.findByRole("link", agentsRow(1));
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "Owner · 어드민" }));
+    await user.click(screen.getByRole("button", { name: "Owner · 오너" }));
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
     await screen.findByText("로그아웃했습니다.");
     // Mate signs in elsewhere in this browser; the cookie is theirs now.

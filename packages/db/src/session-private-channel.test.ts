@@ -728,9 +728,9 @@ describe("private_channel sessions on the reads", () => {
     expect(await sees(requester, [])).toBe(false);
   });
 
-  // The admin list is how an audit read finds one, so it keeps
+  // The owner list is how an audit read finds one, so it keeps
   // the row, as metadata alone.
-  test("the admin list keeps it as metadata, with nothing that names its channel or thread", async () => {
+  test("the owner list keeps it as metadata, with nothing that names its channel or thread", async () => {
     const rows = await createPostgresSessionShareStore(db).listForAdmin(
       ws,
       100,

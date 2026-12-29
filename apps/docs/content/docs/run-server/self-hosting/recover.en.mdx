@@ -1,20 +1,20 @@
 ---
 title: "Recovery (sessions & sign-in)"
-description: "Recover stalled sessions with explicit decisions or regain admin access after an SSO outage"
+description: "Recover stalled sessions with explicit decisions or regain owner access after an SSO outage"
 pageId: "P18"
 docType: "Task"
 audience: "Incident recovery operators"
-outcome: "Recover stalled sessions or regain admin access after an SSO or sign-in outage"
+outcome: "Recover stalled sessions or regain owner access after an SSO or sign-in outage"
 ---
 
 ## What you will do [#무엇을-하게-되나]
 
-Diagnose stalled sessions (restore failures, startup failures, or unknown turn outcomes) and apply an explicit recovery decision, or regain console access via the emergency admin or recovery CLI when an IdP or SSO outage locks everyone out.
+Diagnose stalled sessions (restore failures, startup failures, or unknown turn outcomes) and apply an explicit recovery decision, or regain console access via the primary owner or recovery CLI when an IdP or SSO outage locks everyone out.
 
 ## Before you begin [#준비물]
 
 - **Session recovery**: Session details, worker/scheduler/reconciler logs, an API key with `sessions:recover` (`abandon` and `start_fresh` are also allowed for users with `sessions:write`), and verification of the latest checkpoint and external tool side effects. Even after storage recovers, Werft never auto-retries an `outcome_unknown` turn.
-- **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target admin email if issuing a reset token.
+- **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target owner email if issuing a reset token.
 - **Changing the master key**: The current key you backed up, a maintenance window in which the api and slack can be stopped, and permission to exec into the `maintenance` container (Compose) or the reconciler Pod (Kubernetes).
 
 ## Steps [#단계]
@@ -95,22 +95,22 @@ After `abandon` or `confirm_completed`, resume if `result.resumable` is `true`, 
 
 #### Close a session without an API key [#api-key-없이-세션-내리기]
 
-When you must bring a session down without an API key (for example, an idle worker holding node capacity), find the session ID via the `werft.session-id` label, and have a workspace admin bring it down from their sign-in. No command on the server does it.
+When you must bring a session down without an API key (for example, an idle worker holding node capacity), find the session ID via the `werft.session-id` label, and have a workspace owner bring it down from their sign-in. No command on the server does it.
 
 ```bash
 docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
 kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
-- **An open session in the console's session list**: press **Admin stop** at the end of its row and enter a reason. A running turn ends as failed, and the requester cannot resume the session.
+- **An open session in the console's session list**: press **Owner stop** at the end of its row and enter a reason. A running turn ends as failed, and the requester cannot resume the session.
 - **A session the list does not show** (outside your share scope, or in a private channel): [revoke its execution grant](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한) by its session id.
 - **A `recovery_required` session**: use the `close` recovery decision above.
 
-If no admin can sign in, start with the sign-in recovery in step 2 below.
+If no owner can sign in, start with the sign-in recovery in step 2 below.
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the emergency admin is also the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) and knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
+If the primary owner is also the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) and knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
 
 1. Inspect the current sign-in state (`password_login`, `emergency_admin.eligible`, `providers`).
 
@@ -132,13 +132,13 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. If no admin has a password, issue a 60-minute single-use reset token to an active admin (whose oldest active membership is admin; never paste the token into logs or tickets). This command also brings back an emergency admin who forgot their password. While password sign-in is closed, passwords are reset only with this command.
+3. If no owner has a password, issue a 60-minute single-use reset token to an active owner (whose oldest active membership is owner; never paste the token into logs or tickets). This command also brings back an emergency admin who forgot their password. While password sign-in is closed, passwords are reset only with this command.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. That admin sets a new password of at least 12 characters via the API. On success, all existing sessions for that admin are revoked and they become the emergency admin. The emergency admin is the one person who can still sign in with a password while password sign-in is closed, and cannot be disabled, demoted or have their password unlinked until another admin takes the role. Whoever held it before can no longer sign in with a password while password sign-in is closed.
+4. That owner sets a new password of at least 12 characters via the API. On success, all existing sessions for that owner are revoked and they become the primary owner. The emergency admin is the one person who can still sign in with a password while password sign-in is closed, and cannot be disabled, demoted or have their password unlinked until another owner takes the role. Whoever held it before can no longer sign in with a password while password sign-in is closed.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -148,11 +148,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. Only the primary owner can fix and re-enable a provider. If the primary owner cannot sign in, name another admin with the command below. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. Only the primary owner can fix and re-enable a provider. If the primary owner cannot sign in, name another owner with the command below. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active owner as primary owner. The previous one stays an owner. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -163,7 +163,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active admin has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
+The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active owner has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
 
 ### 3. Change the master key [#3-마스터-키-바꾸기]
 
@@ -224,7 +224,7 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
      - For a stored integration secret, enter it again or delete it.
      - For a CA key, issue a new CA with **Replace now** under **Certificate for inspecting HTTPS** in the console ([Allowed addresses](/agents/network-access)). If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Click **Replace now** once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
      - For a Slack app's secrets, fix them by the kind of app:
-       - An app made by hand (`manual`): the screen for entering the secret again is not ready yet. Until then, as an exception, call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an admin sign-in session.
+       - An app made by hand (`manual`): the screen for entering the secret again is not ready yet. Until then, as an exception, call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an owner sign-in session.
        - An app the platform created: the API refuses to write its secrets with `403 server_managed_secret`. If the bot token is broken, install the app again from the agent's Slack page (the install writes a new bot token). If the signing secret or client secret is broken, delete the app in the console, create it again there, and install it again.
        - If a platform app's bot token and its signing secret or client secret are broken together, the delete still finishes. It discards the bot token it cannot open along with the other secrets, so the app does not stay in `deleting`. Slack has not revoked that bot token, so revoke it yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps), then create the app again in the console and install it again.
   4. Stop the api and slack again (check neither is running, as in step 1 of the outer list, "Confirm the api and slack are stopped").
@@ -264,22 +264,22 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 0 | Succeeded (including no-op) |
 | 1 | Unexpected error (such as DB connection failure) |
 | 2 | Usage error or missing `DATABASE_URL` |
-| 3 | No matching provider or eligible active admin |
+| 3 | No matching provider or eligible active owner |
 
 ## Troubleshooting [#자주-막히는-곳]
 
 | Symptom | Cause and action |
 | --- | --- |
 | `incompatible_checkpoint` retry fails again | Retried without restoring compatible runtime/config. Restore runtime then `retry_restore`, or use `start_fresh` |
-| `reset-password` exits 3 | No active admin (by oldest active membership) matches that email. Check **Members** |
+| `reset-password` exits 3 | No active owner (by oldest active membership) matches that email. Check **Members** |
 | Password sign-in still closed after disabling provider | Another provider is still enabled. Run `enable-password` |
-| Reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed or issuer/recipient admin status changed. Use `login-recovery.ts reset-password` |
+| Reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed or issuer/recipient owner status changed. Use `login-recovery.ts reset-password` |
 | Repeated failures return `429` | Password sign-in rate-limit window triggered. Wait and retry |
 
 ## Roll back [#되돌리기]
 
 - **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
-- **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same admin invalidates the previous one.
+- **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same owner invalidates the previous one.
 - **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. Once going back has finished, you may start them with the old key. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. If a row opens under neither key, going back stops at the same row with exit code 1 too.
 
 ## Next steps [#다음에-읽을-곳]

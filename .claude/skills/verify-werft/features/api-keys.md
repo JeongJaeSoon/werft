@@ -1,6 +1,6 @@
 # API key
 
-구성원은 웹 로그인 cookie로 `POST /v1/api-keys`를 불러 개인 key와 에이전트 key를 낸다([access-control.md](./access-control.md) d). 호출자는 `Authorization: Bearer <key>`로 `/v1`을 부르고, key가 가진 scope 밖의 동작은 403, 폐기된 key는 401을 받는다.
+멤버는 웹 로그인 cookie로 `POST /v1/api-keys`를 불러 개인 key와 에이전트 key를 낸다([access-control.md](./access-control.md) d). 호출자는 `Authorization: Bearer <key>`로 `/v1`을 부르고, key가 가진 scope 밖의 동작은 403, 폐기된 key는 401을 받는다.
 
 ## Sub-features
 

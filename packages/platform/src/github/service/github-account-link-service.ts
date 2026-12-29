@@ -78,7 +78,7 @@ export async function githubOAuthOf(
   };
 }
 
-/** A workspace manager in a signed-in console session; `what` names the setting. */
+/** A workspace owner in a signed-in console session; `what` names the setting. */
 export async function requireGitHubConsoleManager(
   authorization: AuthorizationPolicy,
   caller: Caller,
@@ -101,7 +101,7 @@ export async function requireGitHubConsoleManager(
 
 /**
  * The App and client secret people link their GitHub accounts with. An
- * admin signed in to the console sets both.
+ * owner signed in to the console sets both.
  */
 export function createGitHubAccountLinkService(deps: {
   authorization: AuthorizationPolicy;

@@ -304,7 +304,7 @@ async function raiseAlert(
   },
   tell: TellOfPackageAlert,
 ): Promise<void> {
-  // The sessions that took it while no admin let it in.
+  // The sessions that took it while no owner let it in.
   const took = sql`
     FROM ${sessionPackageVersions} v
     JOIN ${sessions} ON ${sessions.id} = v.session_id
@@ -341,7 +341,7 @@ async function raiseAlert(
       await tx.execute(sql`
         SELECT m.user_id, m.admin FROM (
           SELECT ${memberships.userId} AS user_id,
-            ${memberships.role} IN (${sqlLiterals(rolesHolding("workspace.manage"))}) AS admin
+            ${memberships.role} IN (${sqlLiterals(rolesHolding("workspace.manage"))}) AS owner
           FROM ${memberships}
           WHERE ${memberships.workspaceId} = ${workspaceId}
             AND ${memberships.disabledAt} IS NULL

@@ -66,8 +66,8 @@ async function members(workspaceId: string, count: number, role = "member") {
 }
 
 /**
- * A workspace with an admin and an agent its managing team of `size`
- * members administers, with no admin row of its own; the team in user id
+ * A workspace with an owner and an agent its managing team of `size`
+ * members administers, with no manager row of its own; the team in user id
  * order.
  */
 async function world(size: number) {
@@ -99,17 +99,17 @@ test("[보안] the candidates are those the answer and its write let answer, and
   const cast: Record<string, Caller> = {};
   for (const [name, role] of [
     ["admin", "admin"],
-    ["agent admin", "member"],
+    ["agent manager", "member"],
     ["requester", "member"],
     ["member", "member"],
-    ["admin off the workspace", "admin"],
-    ["admin whose account is off", "admin"],
-    ["agent admin off the workspace", "member"],
+    ["owner off the workspace", "admin"],
+    ["owner whose account is off", "admin"],
+    ["agent manager off the workspace", "member"],
   ] as const) {
     cast[name] = await person(db, w.workspaceId, role);
   }
   const id = (name: string) => idOf(cast[name] as Caller);
-  for (const name of ["agent admin", "agent admin off the workspace"]) {
+  for (const name of ["agent manager", "agent manager off the workspace"]) {
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId: w.workspaceId,
@@ -119,8 +119,8 @@ test("[보안] the candidates are those the answer and its write let answer, and
   }
   const off = { disabledAt: new Date() };
   for (const name of [
-    "admin off the workspace",
-    "agent admin off the workspace",
+    "owner off the workspace",
+    "agent manager off the workspace",
   ]) {
     await db
       .update(memberships)
@@ -130,7 +130,7 @@ test("[보안] the candidates are those the answer and its write let answer, and
   await db
     .update(users)
     .set(off)
-    .where(eq(users.id, id("admin whose account is off")));
+    .where(eq(users.id, id("owner whose account is off")));
 
   const at: RequestPlace = {
     workspaceId: w.workspaceId,
@@ -175,7 +175,7 @@ test("[보안] the candidates are those the answer and its write let answer, and
     });
     if (locked === "ok") judged.writes.push(name);
   }
-  const may = ["admin", "agent admin", "requester"];
+  const may = ["admin", "agent manager", "requester"];
   expect(judged).toEqual({ found: may, answers: may, writes: may });
 });
 

@@ -603,7 +603,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
 
   test("a NOTIFY on the channel reaches an open console stream as one sessions frame", async () => {
     const sessionId = await createdSession();
-    // The stream is a signed-in person's: the owner's admin, not its key.
+    // The stream is a signed-in person's: the owner's owner, not its key.
     const response = await consoleApp.request(
       ...asPerson("/v1/console/stream", {
         headers: { Authorization: bearerFor(owner) },

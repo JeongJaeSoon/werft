@@ -99,7 +99,7 @@ export const auditEventSchema = z
       .optional()
       .meta({
         description:
-          "Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one. Both are null, with no `target.id` either, for who may not list that member's keys.",
+          "Only on the `revoke_api_key` receipt of an owner revoking a member's key: the key's name and the reason given. The name is null for a key without one. Both are null, with no `target.id` either, for who may not list that member's keys.",
       }),
     egress_block: z.literal(true).optional().meta({
       description:

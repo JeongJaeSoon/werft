@@ -100,7 +100,7 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
 
 /**
  * Why nothing of the session is written to GitHub now, whoever asks. An
- * admin's own close of a pull request goes through after an admin's end.
+ * owner's own close of a pull request goes through after an owner's end.
  */
 const writeStopOf = (
   context: GitHubSessionContext,

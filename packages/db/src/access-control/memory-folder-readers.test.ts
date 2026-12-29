@@ -243,7 +243,7 @@ describe("a session that was handed a folder of the agent's memory", () => {
           view: names.filter((name) => !reads(name)),
           teams: [
             says(reads("maker") && reads("mate")),
-            // The admin who made it leads it.
+            // The owner who made it leads it.
             says(reads("newcomer") && reads("admin")),
             says(!held),
           ],
@@ -405,7 +405,7 @@ describe("the files the agent's managers are told of", () => {
   });
 
   // Last: it hands the agent over.
-  test("with another team managing the agent, the old team's folder is that team's and the workspace's admins' alone", async () => {
+  test("with another team managing the agent, the old team's folder is that team's and the workspace's owners' alone", async () => {
     const id = await session(["team"]);
     await db
       .update(agents)

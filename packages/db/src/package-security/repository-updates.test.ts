@@ -485,7 +485,7 @@ describe("a version found to be malicious after it was taken", () => {
       ).map(({ userId, kind }) => [userId, kind]),
     );
 
-  test("raises one alert, and tells the admins and who started the sessions once", async () => {
+  test("raises one alert, and tells the owners and who started the sessions once", async () => {
     await ownApp();
     const member = await person(db, world.workspaceId, "member");
     const bystander = await person(db, world.workspaceId, "member");
@@ -520,7 +520,7 @@ describe("a version found to be malicious after it was taken", () => {
     expect(notices.has(idOf(bystander))).toBe(false);
   });
 
-  test("is not raised for one an admin had let in, or in a workspace that never took it", async () => {
+  test("is not raised for one an owner had let in, or in a workspace that never took it", async () => {
     await store.allow({
       workspaceId: world.workspaceId,
       version: BAD,
@@ -535,7 +535,7 @@ describe("a version found to be malicious after it was taken", () => {
     expect(await store.alerts(reader())).toEqual([]);
   });
 
-  test("leaves once an admin of its workspace resolves it, and stays away", async () => {
+  test("leaves once an owner of its workspace resolves it, and stays away", async () => {
     await take(await session(true), "foo-utils");
     await findings.raiseAlerts([BAD]);
     const [alert] = await store.alerts(reader());

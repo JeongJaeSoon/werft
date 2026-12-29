@@ -140,7 +140,7 @@ export const createRoutineRequestSchema = z
       .default(null),
     updates_repository_id: repositoryIdSchema.optional().meta({
       description:
-        "The repository whose packages a `task` routine keeps updated. Only for a workspace admin.",
+        "The repository whose packages a `task` routine keeps updated. Only for a workspace owner.",
     }),
   })
   .strict();

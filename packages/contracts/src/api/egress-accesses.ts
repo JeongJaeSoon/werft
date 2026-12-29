@@ -11,7 +11,7 @@ import {
 // query, a header or a body.
 
 /**
- * How it went out. `forward`: an address an admin allowed. `repository`: a git
+ * How it went out. `forward`: an address an owner allowed. `repository`: a git
  * clone or fetch of a catalog repository. `packages`: a public package
  * registry.
  */

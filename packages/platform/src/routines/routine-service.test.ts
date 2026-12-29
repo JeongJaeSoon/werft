@@ -665,7 +665,7 @@ describe("a routine that updates a repository's packages", () => {
       }),
     );
 
-  test("is made by an admin alone, of a repository the agent has on, as a task in a channel", async () => {
+  test("is made by an owner alone, of a repository the agent has on, as a task in a channel", async () => {
     const maker = world([startIn(BINDING, MAKER), readAgent(MAKER)]);
     expect(await make(maker)).toBe("FORBIDDEN role");
     const admin = world([startIn(BINDING, MAKER), readAgent(MAKER), manage]);

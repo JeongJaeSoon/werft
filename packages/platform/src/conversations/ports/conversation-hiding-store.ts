@@ -144,7 +144,7 @@ export type HiddenChange =
   | { outcome: "done" }
   | { outcome: "not_found" }
   | { outcome: "wrong_state"; state: HiddenConversationState }
-  /** Hidden by an admin who could not see it: the primary owner's to do. */
+  /** Hidden by an owner who could not see it: the primary owner's to do. */
   | { outcome: "primary_owner_only" };
 
 export interface ConversationHidingStore {

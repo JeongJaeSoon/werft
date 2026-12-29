@@ -5,7 +5,7 @@ export const linkedKo = {
     "Slack과 GitHub에서 내 이름과 권한으로 일하게 합니다. MCP 서버의 내 계정은 개인 대화와 나만 보기 세션에서만 씁니다.",
   "linked.connectLeft": "계정 연결 ({count})",
   "linked.connectBody":
-    "MCP 서버는 연결하지 않으면 에이전트나 워크스페이스의 계정을 씁니다. 저장한 로그인 정보는 어드민도 볼 수 없습니다.",
+    "MCP 서버는 연결하지 않으면 에이전트나 워크스페이스의 계정을 씁니다. 저장한 로그인 정보는 오너도 볼 수 없습니다.",
   "linked.empty": "연결한 계정이 없습니다",
   "linked.emptyBody": "‘계정 연결’을 누르면 연결할 수 있는 서비스가 나옵니다.",
   "linked.noneLeft": "더 연결할 수 있는 서비스가 없습니다.",
@@ -15,21 +15,21 @@ export const linkedKo = {
   "linked.mcp.signIn": "내 계정으로 로그인합니다",
   "linked.mcp.paste": "내 토큰을 붙여 넣습니다",
   "linked.mcp.either": "로그인하거나 토큰을 넣습니다",
-  "linked.mcp.blocked": "어드민이 먼저 준비해야 합니다",
+  "linked.mcp.blocked": "오너가 먼저 준비해야 합니다",
   "linked.mcp.toolsUnread": "도구를 읽지 못함",
   "linked.signedInAs":
     "지금 {name}({email}) 님으로 로그인해 있습니다. 여기서 연결하는 계정은 이 사람에게 연결됩니다.",
   "linked.use.github": "commit에 공동 작성자로 들어갑니다",
   "linked.github.author":
     "commit의 작성자는 GitHub App입니다. 개인 세션(나만 보기, DM)에서도 같고, 내 이름은 공동 작성자로 들어갑니다. GitHub의 토큰은 저장하지 않습니다.",
-  "linked.github.unset": "어드민이 사용자 연결을 켜야 합니다",
+  "linked.github.unset": "오너가 사용자 연결을 켜야 합니다",
   "linked.github.starting": "GitHub로 이동하는 중…",
   "linked.github.coAuthor": "commit에 들어가는 줄",
   "linked.github.unlinked": "GitHub 계정 연결을 해제했습니다.",
   "linked.github.cancelled":
     "GitHub 계정 연결을 마치지 못했습니다 — 다시 시도하세요.",
   "linked.use.slack": "내 권한으로 요청하고 답합니다",
-  "linked.slack.unset": "어드민이 먼저 연결해야 합니다",
+  "linked.slack.unset": "오너가 먼저 연결해야 합니다",
   "linked.starting": "Slack으로 이동하는 중…",
   "linked.slackAccount": "Slack 사용자 {user} (워크스페이스 {team})",
   "linked.slackNamed": "{user} · {team}",
@@ -63,7 +63,7 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
     "Lets work in Slack and GitHub go under your name and permissions. Your own account on an MCP server is used only in DMs and “Only me” sessions.",
   "linked.connectLeft": "Connect account ({count})",
   "linked.connectBody":
-    "An MCP server you do not connect uses the agent's or the workspace's account. Admins cannot see the sign-in you store.",
+    "An MCP server you do not connect uses the agent's or the workspace's account. Owners cannot see the sign-in you store.",
   "linked.empty": "No account is connected",
   "linked.emptyBody":
     "Press “Connect account” to see the services you can connect.",
@@ -73,20 +73,20 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.mcp.signIn": "Sign in with your account",
   "linked.mcp.paste": "Paste your token",
   "linked.mcp.either": "Sign in or paste a token",
-  "linked.mcp.blocked": "An admin must set it up first",
+  "linked.mcp.blocked": "An owner must set it up first",
   "linked.mcp.toolsUnread": "Tools not read",
   "linked.signedInAs":
     "You are signed in as {name} ({email}). Accounts you link here are linked to this person.",
   "linked.use.github": "Named as co-author of commits",
   "linked.github.author":
     "The GitHub App is the author of every commit, in your personal sessions (Only me and DMs) too. You are named as co-author. No GitHub token is stored.",
-  "linked.github.unset": "An admin must turn it on first",
+  "linked.github.unset": "An owner must turn it on first",
   "linked.github.starting": "Going to GitHub…",
   "linked.github.coAuthor": "Line in commits",
   "linked.github.unlinked": "Unlinked the GitHub account.",
   "linked.github.cancelled": "GitHub linking was not completed — try again.",
   "linked.use.slack": "Ask and answer as yourself",
-  "linked.slack.unset": "An admin must connect it first",
+  "linked.slack.unset": "An owner must connect it first",
   "linked.starting": "Going to Slack…",
   "linked.slackAccount": "Slack user {user} (workspace {team})",
   "linked.slackNamed": "{user} · {team}",
@@ -122,7 +122,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
     "Slack と GitHub で自分の名前と権限で作業できるようにします。MCP サーバーの自分のアカウントは、個人の会話と「自分だけ」のセッションでのみ使います。",
   "linked.connectLeft": "アカウントを接続（{count}）",
   "linked.connectBody":
-    "MCP サーバーは、接続しなければエージェントかワークスペースのアカウントを使います。保存したログイン情報は管理者も見られません。",
+    "MCP サーバーは、接続しなければエージェントかワークスペースのアカウントを使います。保存したログイン情報はオーナーも見られません。",
   "linked.empty": "接続したアカウントはありません",
   "linked.emptyBody":
     "「アカウントを接続」を押すと、接続できるサービスが表示されます。",
@@ -132,21 +132,21 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.mcp.signIn": "自分のアカウントでログイン",
   "linked.mcp.paste": "自分のトークンを貼り付け",
   "linked.mcp.either": "ログインまたはトークン入力",
-  "linked.mcp.blocked": "先に管理者の準備が必要です",
+  "linked.mcp.blocked": "先にオーナーの準備が必要です",
   "linked.mcp.toolsUnread": "ツール未読み込み",
   "linked.signedInAs":
     "現在 {name}（{email}）さんとしてログインしています。ここで連携するアカウントは、このユーザーに連携されます。",
   "linked.use.github": "コミットに共同作成者で表示",
   "linked.github.author":
     "コミットの作成者は GitHub App です。個人のセッション（自分だけ、DM）でも同じで、自分の名前は共同作成者として入ります。GitHub のトークンは保存しません。",
-  "linked.github.unset": "管理者が有効にすると連携できます",
+  "linked.github.unset": "オーナーが有効にすると連携できます",
   "linked.github.starting": "GitHub に移動しています…",
   "linked.github.coAuthor": "コミットに入る行",
   "linked.github.unlinked": "GitHub アカウントの連携を解除しました。",
   "linked.github.cancelled":
     "GitHub 連携が完了しませんでした。もう一度お試しください。",
   "linked.use.slack": "自分の権限で依頼し、回答",
-  "linked.slack.unset": "先に管理者の接続が必要です",
+  "linked.slack.unset": "先にオーナーの接続が必要です",
   "linked.starting": "Slack に移動しています…",
   "linked.slackAccount": "Slack ユーザー {user}（ワークスペース {team}）",
   "linked.slackNamed": "{user} · {team}",
@@ -171,7 +171,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.github.unlinkHint":
     "あなたが依頼したターンの commit に共同作成者として入らなくなります。再び使うには、GitHub の同意画面から連携し直してください。",
   "linked.unavailable":
-    "この環境では Slack アカウント連携を利用できません。運用担当者にお問い合わせください。",
+    "この環境では Slack アカウント連携を利用できません。運用者にお問い合わせください。",
   "linked.cancelled":
     "Slack 連携が完了しませんでした。もう一度お試しください。",
   "linked.back": "連携アカウントへ戻る",

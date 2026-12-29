@@ -98,7 +98,7 @@ export function workspaceMcpOutbound(
   return outboundUnder(workspaceMcpPolicy(), request);
 }
 
-/** The console page an authorization server sends the admin back to. */
+/** The console page an authorization server sends the owner back to. */
 export function workspaceMcpRedirectUri(
   consoleOrigin: string | null,
   serverId: string,

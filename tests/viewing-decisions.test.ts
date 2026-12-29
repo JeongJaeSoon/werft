@@ -154,7 +154,7 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/audit/events":
     "audit_log.read: the record of who opened what, a turn by its number, no content",
   "/v1/admin/frozen-sessions":
-    "member.manage: a frozen private session waits for an admin, no title",
+    "member.manage: a frozen private session waits for an owner, no title",
   "/v1/agents/{id}/memory/files": [
     [`${DB}/memory/file-rows.ts`, "memoryFileReadBy("],
   ],

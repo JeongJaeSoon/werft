@@ -296,7 +296,7 @@ describe("a version known to be malicious, with no wait set", () => {
       const refused = await get(bad);
       expect(refused.status).toBe(403);
       expect(refused.text).toMatch(
-        /@v?1\.1(\.0)?(-java)? is known to be malicious \(MAL-.+\) and is not installed here\. Use another version, or another package\. An admin can review it in Package security\./,
+        /@v?1\.1(\.0)?(-java)? is known to be malicious \(MAL-.+\) and is not installed here\. Use another version, or another package\. An owner can review it in Package security\./,
       );
       expect(seen()).toEqual([]);
       expect(held).toEqual([
@@ -327,7 +327,7 @@ describe("a version known to be malicious, with no wait set", () => {
       const [listed, file] = [await get(listing.evil), await get(evilFile)];
       expect([listed.status, file.status]).toEqual([403, 403]);
       expect(listed.text).toContain(
-        `Every version of ${evil} is known to be malicious (MAL-${evil}) and is not installed here. Use another package. An admin can review it in Package security.`,
+        `Every version of ${evil} is known to be malicious (MAL-${evil}) and is not installed here. Use another package. An owner can review it in Package security.`,
       );
       expect(file.text).toContain("so use another package");
       expect(held.map(({ version }) => version)).toEqual([
@@ -337,7 +337,7 @@ describe("a version known to be malicious, with no wait set", () => {
       expect(seen()).toEqual([]);
     });
 
-    test(`${registry}: a version an admin let in is taken, and the package's others stay refused`, async () => {
+    test(`${registry}: a version an owner let in is taken, and the package's others stay refused`, async () => {
       const file: FakePackageFile = {
         body: bad.endsWith(".info")
           ? JSON.stringify({ Version: "v1.1.0", Time: MONTH?.toISOString() })

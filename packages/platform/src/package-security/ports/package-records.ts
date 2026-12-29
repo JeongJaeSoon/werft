@@ -39,7 +39,7 @@ export type PackageInstall = {
 /** Why the packages route refuses a version. */
 export type PackageHoldReason = "known_malware" | "release_too_new";
 
-/** A version an admin let in, as the packages route is told of it. */
+/** A version an owner let in, as the packages route is told of it. */
 export type PackageAllowance = {
   registry: string;
   package: string;

@@ -544,7 +544,7 @@ export function createRoutineService(deps: {
     );
   };
 
-  /** Only an admin has an agent keep a repository's packages updated. */
+  /** Only an owner has an agent keep a repository's packages updated. */
   const requireMayUpdate = async (
     caller: Caller,
     agentId: string,

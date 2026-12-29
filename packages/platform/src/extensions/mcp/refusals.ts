@@ -11,7 +11,7 @@ export const refused = (reasonCode: string, message: string) =>
     reason_code: reasonCode,
   });
 
-/** A refusal from the remote server, by what the admin can do about it. */
+/** A refusal from the remote server, by what the owner can do about it. */
 function remoteRefusal(error: WorkspaceMcpRemoteError): SessionServiceError {
   if (error.reason === "installation_hosts_pending") {
     // The outbound refusal names no cause. Most often a component is still

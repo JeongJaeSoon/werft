@@ -377,7 +377,7 @@ describe("which apps need an approval", () => {
     expect((await w.list("?page=3")).items).toEqual([]);
   });
 
-  test("an admin is read every app, anyone else only those they administer, and someone who administers none is refused", async () => {
+  test("an owner is read every app, anyone else only those they administer, and someone who administers none is refused", async () => {
     await w.list();
     await w.list("", agentAdmin);
     expect(w.listed.asked).toEqual([

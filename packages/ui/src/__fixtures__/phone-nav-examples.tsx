@@ -27,7 +27,7 @@ import { ItemCount } from "../primitives/item-count.tsx";
 
 /*
  * The phone's frame as the console draws it at 390, in the prototype's words:
- * a work page's header with its [New conversation], an admin page's header
+ * a work page's header with its [New conversation], an owner page's header
  * with the way back, the tab line with the inbox current, and the rows of the
  * "More" page. The header and the tab line are put in the flow here, and
  * shown at every width, so each can be measured where it stands.
@@ -94,11 +94,11 @@ export function PhoneNavExamples(): JSX.Element {
             <PhoneMenuRow
               asChild={true}
               lead={<PhoneMenuTile icon={<Users />} />}
-              title="구성원·팀"
+              title="멤버·팀"
               description="사람, 팀, 초대"
               chevron={true}
             >
-              <a href="#members">구성원·팀</a>
+              <a href="#members">멤버·팀</a>
             </PhoneMenuRow>
           </li>
           <li>
@@ -106,7 +106,7 @@ export function PhoneNavExamples(): JSX.Element {
               lead={<Avatar initials="서윤" size="lg" />}
               title="정서윤"
               description="seoyun@hanbit.example"
-              end={<Badge variant="gray">어드민</Badge>}
+              end={<Badge variant="gray">오너</Badge>}
             />
           </li>
           <li>

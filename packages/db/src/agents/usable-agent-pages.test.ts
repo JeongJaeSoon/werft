@@ -139,7 +139,7 @@ describe("usable agents read on in pages", () => {
     await db
       .insert(memberTeams)
       .values({ id: outside, workspaceId: ws, name: "outside team" });
-    // A managing team must keep an admin: the workspace admin leads it.
+    // A managing team must keep an owner: the workspace owner leads it.
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId: ws,

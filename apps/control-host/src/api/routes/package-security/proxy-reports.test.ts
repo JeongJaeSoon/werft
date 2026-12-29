@@ -226,7 +226,7 @@ describe("what the proxy asks for", () => {
     expect((await routes().ask(PATHS.advisories)).status).toBe(204);
   });
 
-  test("the versions an admin let in, by the token's hash", async () => {
+  test("the versions an owner let in, by the token's hash", async () => {
     const asked: Uint8Array[] = [];
     const letIn = { ...LEFT_PAD, reason: "known_malware" as const };
     const { ask } = routes({

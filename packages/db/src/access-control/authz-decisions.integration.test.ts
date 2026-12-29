@@ -551,7 +551,7 @@ integration("authz_decisions on PostgreSQL", () => {
     return userId;
   }
 
-  test("only an active admin writes the retention into the workspace settings", async () => {
+  test("only an active owner writes the retention into the workspace settings", async () => {
     const workspaceId = await workspace({ kill_switch: true });
     const store = createPostgresAuditRetention(db);
     const set = (adminUserId: string, days: number, id = workspaceId) =>

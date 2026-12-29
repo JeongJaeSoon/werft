@@ -236,7 +236,7 @@ describe("the rest of the wait", () => {
     expect(some.status).toBe(403);
     expect(await some.json()).toEqual({
       error:
-        "p@1.0.1 is known to be malicious (MAL-2026-1) and is not installed here. Use another version, or another package. An admin can review it in Package security.",
+        "p@1.0.1 is known to be malicious (MAL-2026-1) and is not installed here. Use another version, or another package. An owner can review it in Package security.",
     });
     const every = { id: "MAL-2026-2", everyVersion: true };
     expect(
@@ -245,12 +245,12 @@ describe("the rest of the wait", () => {
         every,
       ).text(),
     ).toBe(
-      "example.com/m@v1.0.0 is known to be malicious (MAL-2026-2) and is not installed here. Every version of it is, so use another package. An admin can review it in Package security.\n",
+      "example.com/m@v1.0.0 is known to be malicious (MAL-2026-2) and is not installed here. Every version of it is, so use another package. An owner can review it in Package security.\n",
     );
     expect(
       await maliciousReply({ registry: "crates", name: "p" }, every).text(),
     ).toBe(
-      "Every version of p is known to be malicious (MAL-2026-2) and is not installed here. Use another package. An admin can review it in Package security.\n",
+      "Every version of p is known to be malicious (MAL-2026-2) and is not installed here. Use another package. An owner can review it in Package security.\n",
     );
   });
 

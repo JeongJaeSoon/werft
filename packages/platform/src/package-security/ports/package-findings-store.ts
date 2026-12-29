@@ -71,7 +71,7 @@ export type PackageFindingsStore = {
   ): Promise<PackageVersion[]>;
   /**
    * Raises an alert in each workspace that took a version now known to be
-   * malicious without an admin having let it in, and tells its admins and
+   * malicious without an owner having let it in, and tells its owners and
    * those who started the sessions. Once a workspace and version.
    */
   raiseAlerts(

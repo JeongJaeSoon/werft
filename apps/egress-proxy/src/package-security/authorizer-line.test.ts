@@ -177,7 +177,7 @@ describe("the default branch's versions", () => {
   });
 });
 
-describe("the versions an admin let in", () => {
+describe("the versions an owner let in", () => {
   const letIn = {
     registry: "npm",
     package: "a",

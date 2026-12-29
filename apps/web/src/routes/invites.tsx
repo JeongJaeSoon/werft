@@ -49,7 +49,7 @@ export function InvitesScreen() {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const invites = useQuery({ ...invitesQuery(client), enabled: manages });
-  // The head's invite button is gone when this read fails, as on 구성원.
+  // The head's invite button is gone when this read fails, as on 멤버.
   const probe = useQuery({ ...firstMembersQuery(client), enabled: manages });
 
   if (!manages) return null;

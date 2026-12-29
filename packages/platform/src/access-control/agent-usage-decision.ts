@@ -9,10 +9,10 @@ import type { AgentUsageScope } from "@werft-ai/contracts";
  * when several hold:
  * - `public`: the agent is open to the workspace.
  * - `team`: a live member of a team the private agent lists.
- * - `workspace`: a workspace admin.
- * - `agent_admin`: the agent's admin, directly, through a lent team, or as a
+ * - `workspace`: a workspace owner.
+ * - `agent_admin`: the agent's manager, directly, through a lent team, or as a
  *   member of its managing team (only its lead in the holding team).
- * - `manager`: a live member of its managing team who is not its admin.
+ * - `manager`: a live member of its managing team who is not its owner.
  * - `agent_key`: a key bound to this very agent.
  */
 export const USAGE_BASIS_VALUES = [
@@ -40,9 +40,9 @@ export type UsageFacts = {
   directAdmin: boolean;
   /** Live teams the requester is in that the agent lists as users. */
   usageTeams: readonly string[];
-  /** Live teams lent to the agent as admins that the requester is in. */
+  /** Live teams lent to the agent as owners that the requester is in. */
   adminTeams: readonly string[];
-  /** The live managing team, when the requester is in it as its admin. */
+  /** The live managing team, when the requester is in it as its owner. */
   managingAdmin: string | null;
   /** The live managing team, when the requester is in it. */
   managingMember: string | null;

@@ -20,7 +20,7 @@ import type {
 } from "./ports/agent-proactive-store.ts";
 
 // The one place that says who may turn an agent's speaking first on or off:
-// `binding.manage`, held by workspace admins and the agent's own admins, the
+// `binding.manage`, held by workspace owners and the agent's own managers, the
 // same right that changes a channel's setting.
 const MANAGE = "binding.manage";
 

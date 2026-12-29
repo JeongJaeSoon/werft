@@ -221,7 +221,7 @@ export function createSlackSecretService(deps: {
 
     /**
      * A manual app's own values. An app the platform created keeps secrets
-     * only the server writes: an admin who knew its signing secret could
+     * only the server writes: an owner who knew its signing secret could
      * sign events as Slack and act as any member.
      */
     async setAppSecret(

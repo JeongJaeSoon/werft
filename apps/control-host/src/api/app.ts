@@ -141,7 +141,7 @@ const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 
 // Authenticated routes whose documented body is larger than the default; the
 // route passes the same limit to parseJsonBody. Only a console session of a
-// workspace admin gets it; anyone else reads no more than the default, and a
+// workspace owner gets it; anyone else reads no more than the default, and a
 // member saving an agent does so within it.
 function largeBodyLimit(
   route: string,
@@ -287,7 +287,7 @@ export class ApiHttpError extends CodedError<ApiErrorCode> {
 
 // A lost connection or a pool line that stopped moving (isConnectionFailure;
 // a line that moves is waited out, never answered), insufficient resources (53xxx:
-// too many connections, disk full), operator intervention (57xxx: admin
+// too many connections, disk full), operator intervention (57xxx: owner
 // shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,
 // 55P03 a lock_timeout: nothing it wrote landed, so the same request can
@@ -767,7 +767,7 @@ function useErrorHandlers(
         path: context.req.path,
       });
       // Whoever asked reads this; why the key service is not usable is for
-      // admins, in the installation's status.
+      // owners, in the installation's status.
       return errorResponse(
         context,
         503,

@@ -80,7 +80,7 @@ function service(manager: boolean) {
 
 describe("the overview service", () => {
   test.each([
-    [true, "a workspace admin reads every agent's"],
+    [true, "a workspace owner reads every agent's"],
     [false, "anyone else reads those of the agents they administer"],
   ])("everyAgent %p: %s", async (manager) => {
     const { overview, caller, readers } = service(manager);

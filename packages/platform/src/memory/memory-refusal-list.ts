@@ -42,7 +42,7 @@ export type MemoryHeldReader = {
 };
 
 /**
- * An agent's harvest refusals and held revisions, for its admins: a refusal
+ * An agent's harvest refusals and held revisions, for its managers: a refusal
  * never with its body or hash, a held revision's body one at a time. Managing
  * the agent does not open a folder: what is in a person's, a team's or a
  * private channel's is there for those it is for alone.
@@ -132,7 +132,7 @@ export async function memoryManager(
 
 /**
  * Who reads what a harvest left out of an agent's memory folder: whoever
- * manages the agent (admins and the agent's own admins), never a key.
+ * manages the agent (managers and the agent's own managers), never a key.
  */
 export function createMemoryRefusalListService(
   deps: ManagerDeps & { store: MemoryRefusalListStore },

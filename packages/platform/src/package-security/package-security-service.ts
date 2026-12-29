@@ -91,7 +91,7 @@ const sessionsView = (row: PackageSessions) => ({
 });
 
 /**
- * What an admin sees of the packages sessions took and were refused, and what
+ * What an owner sees of the packages sessions took and were refused, and what
  * they let in. Every read that names a session goes by who is asking.
  */
 export function createPackageSecurityService(deps: {
@@ -106,7 +106,7 @@ export function createPackageSecurityService(deps: {
   const newId = deps.newId ?? (() => crypto.randomUUID());
   const now = deps.now ?? Date.now;
 
-  /** The admin asking, by what they may see. */
+  /** The owner asking, by what they may see. */
   async function reading(caller: Caller) {
     await requirePermitted(authorization, caller, "workspace.manage", {
       kind: "workspace",
@@ -118,7 +118,7 @@ export function createPackageSecurityService(deps: {
     };
   }
 
-  /** The signed-in admin changing something, and the receipt it leaves. */
+  /** The signed-in owner changing something, and the receipt it leaves. */
   async function changing(caller: Caller) {
     const reader = await reading(caller);
     const userId = caller.actor?.userId;

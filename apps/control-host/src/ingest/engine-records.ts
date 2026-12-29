@@ -1,4 +1,4 @@
-// What an engine wrote about itself, on its way to the connection an admin
+// What an engine wrote about itself, on its way to the connection an owner
 // made for it. Whose it is comes from the credential's own row. Each record
 // is written twice, as the worker is not trusted and what may go is settled
 // when it is sent: once with nothing in it but what is known before it is

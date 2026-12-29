@@ -55,7 +55,7 @@ const CATALOG = testSessionCatalog({
 });
 
 for (const engine of ENGINES) {
-  describe(`a workspace admin's execution revocation (${engine})`, () => {
+  describe(`a workspace owner's execution revocation (${engine})`, () => {
     let db: Database;
     let close = async () => {};
 
@@ -102,7 +102,7 @@ for (const engine of ENGINES) {
         .where(and(eq(events.sessionId, sessionId), eq(events.type, "system")))
         .orderBy(asc(events.id));
 
-    test("reaches only a session of the admin's own workspace", async () => {
+    test("reaches only a session of the owner's own workspace", async () => {
       const store = createPostgresExecutionRevocationAdmin(db);
       const { sessionId, workspaceId } = await workspaceSession("own");
       const other = await workspaceSession("other");
@@ -145,7 +145,7 @@ for (const engine of ENGINES) {
       expect(subtypes).toEqual([EXECUTION_REVOKED, EXECUTION_RESTORED]);
     });
 
-    test("behind a private channel, its audit rows carry ids, state and the admin's kind only", async () => {
+    test("behind a private channel, its audit rows carry ids, state and the owner's kind only", async () => {
       const store = createPostgresExecutionRevocationAdmin(db);
       const { sessionId, workspaceId } = await workspaceSession("private");
       await db.insert(sessionShares).values({
@@ -218,7 +218,7 @@ for (const engine of ENGINES) {
       expect(revoked.outcome).toBe("revoked");
     };
 
-    test("an admin cannot lift the operator's revocation and writes nothing trying; the operator can", async () => {
+    test("an owner cannot lift the operator's revocation and writes nothing trying; the operator can", async () => {
       const store = createPostgresExecutionRevocationAdmin(db);
       const { sessionId, workspaceId } = await workspaceSession("operator");
       await operatorRevokes(sessionId);
@@ -268,7 +268,7 @@ for (const engine of ENGINES) {
       expect(await eventIds(sessionId)).toEqual(eventsBefore);
     });
 
-    test("an admin lifts an admin's revocation, and so does the operator", async () => {
+    test("an owner lifts an owner's revocation, and so does the operator", async () => {
       const store = createPostgresExecutionRevocationAdmin(db);
       const { sessionId, workspaceId } = await workspaceSession("admin");
       expect((await store.revoke(input(workspaceId, sessionId))).outcome).toBe(

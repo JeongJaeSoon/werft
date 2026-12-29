@@ -217,7 +217,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         { outcome: "last_admin" },
         error(
           "LAST_AGENT_ADMIN",
-          "This is the agent's last admin; add another person or team first",
+          "This is the agent's last manager; add another person or team first",
           409,
         ),
       ],
@@ -387,7 +387,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "subject_changing" },
       error(
         "REVISION_CONFLICT",
-        "The team's members kept changing while it was being named; try again",
+        "The people in the team kept changing while it was being named; try again",
         409,
       ),
     ],

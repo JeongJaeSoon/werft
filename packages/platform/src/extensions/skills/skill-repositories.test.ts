@@ -833,7 +833,7 @@ describe("registering a skill repository", () => {
     expect(listedFor).toEqual([1, 2]);
   });
 
-  test("only an owner or admin in a console session registers, and nothing is read for anyone else", async () => {
+  test("only an owner in a console session registers, and nothing is read for anyone else", async () => {
     const { service, state, rows } = setup();
     expect(
       await refusal(service.register(caller("admin", "api"), { url: URL })),

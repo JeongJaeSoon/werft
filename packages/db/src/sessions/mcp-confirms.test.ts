@@ -68,7 +68,7 @@ let client: PGlite;
 let db: Database;
 let gateway: WorkerGateway;
 let world: AskingWorld;
-/** Asked for the turn; no admin of anything. */
+/** Asked for the turn; no owner of anything. */
 let member: Caller;
 let admin: Caller;
 /** Whose connection the session's calls use now. */
@@ -409,7 +409,7 @@ describe("the choice", () => {
     expect(await answer(run, asked, "ALLOW_ONCE")).toBe("ok");
   });
 
-  test("a lasting one on the workspace's account is an admin's alone, on the web and in Slack; the one call stays the requester's", async () => {
+  test("a lasting one on the workspace's account is an owner's alone, on the web and in Slack; the one call stays the requester's", async () => {
     const run = await started();
     const asked = await ask(run);
     const lasting = "ALLOW_RESOURCE_ALWAYS";
@@ -437,7 +437,7 @@ describe("the choice", () => {
     ["at another address than Google's", ELSEWHERE, FIELD],
     ["of another question than Google's", GOOGLE_DRIVE_MCP.url, "decision"],
   ])(
-    "one %s is an admin's alone, whatever its words say",
+    "one %s is an owner's alone, whatever its words say",
     async (_name, url, field) => {
       connected = { url };
       const run = await started();
@@ -459,7 +459,7 @@ describe("the choice", () => {
     },
   );
 
-  test("one at another address goes out with nothing once who gave it is no admin", async () => {
+  test("one at another address goes out with nothing once who gave it is no owner", async () => {
     connected = { url: ELSEWHERE };
     const run = await started();
     expect(await answer(run, await ask(run), "ALLOW_ONCE", admin)).toBe("ok");
@@ -480,7 +480,7 @@ describe("the choice", () => {
     expect(await answer(run, asked, "ALLOW_ONCE")).not.toBe("ok");
   });
 
-  test("a lasting one given by an admin who is one no more goes out with nothing", async () => {
+  test("a lasting one given by an owner who is one no more goes out with nothing", async () => {
     const run = await started();
     const lasting = "ALLOW_RESOURCE_ALWAYS";
     expect(await answer(run, await ask(run), lasting, admin)).toBe("ok");

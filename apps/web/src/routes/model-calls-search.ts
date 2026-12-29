@@ -21,7 +21,7 @@ import { operationsSearch } from "./operations-search.ts";
 
 /**
  * What the model calls tab keeps in the address, so that a reload, a link and
- * going back show the same calls. `scope` is the other tabs' own. An admin's
+ * going back show the same calls. `scope` is the other tabs' own. An owner's
  * `installation` is the workspace, and anyone else's the agents they manage.
  */
 export interface ModelCallsSearch {

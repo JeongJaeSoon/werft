@@ -52,7 +52,7 @@
 # A release that read keys from Secrets Manager gets the fake GitHub App's
 # key handed into its secrets service after stage 1 comes up, and the keys
 # of its connections and repositories are stored as the first owner before
-# the migrate: the migrate makes every owner an admin, whom a release with
+# the migrate: the migrate makes every owner an owner, whom a release with
 # the owner role no longer lets write installation settings. The migrate
 # retires its catalog MCP servers with their stored values, so none is stored
 # for them.
@@ -333,10 +333,10 @@ built=()
 dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
   { tail -50 "$out/migrate.log" >&2; exit 1; }
 echo migrate >>"$out/applied"
-# A release that still has the owner role reads the first owner as an admin
+# A release that still has the owner role reads the first owner as an owner
 # now and refuses its owner-only settings writes until stage 4 replaces it: a
-# connection's key, not a repository's, which it lets an admin write. A
-# release from after owner merged into admin takes the write; the value is the
+# connection's key, not a repository's, which it lets an owner write. A
+# release from after owner merged into owner takes the write; the value is the
 # placeholder the seed stored, so the connection's key stays as it was. The
 # cookie goes on stdin, not in a process listing.
 expected=403

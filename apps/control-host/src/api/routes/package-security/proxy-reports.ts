@@ -26,7 +26,7 @@ export const PACKAGE_SECURITY_PATHS = {
   advisories: "/package-advisories",
   /** The versions the session's default branches already hold. */
   defaultBranch: "/default-branch-versions",
-  /** The refused versions an admin of the session's workspace let in. */
+  /** The refused versions an owner of the session's workspace let in. */
   allowances: "/package-allowances",
 } as const;
 

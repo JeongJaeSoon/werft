@@ -79,7 +79,7 @@ type Member = { user_id: string; display_name: string; role: string };
 const members = (
   fixtures.responses["/v1/members"] as { json: { items: Member[] } }
 ).json.items;
-/** A member the fixtures let the viewer make an admin. */
+/** A member the fixtures let the viewer make an owner. */
 const found = members.find((member) => member.display_name === "김도현");
 if (!found) throw new Error("the fixtures lost 김도현");
 const doHyun = found;
@@ -95,7 +95,7 @@ const changed = (route: Route) =>
     body: JSON.stringify({ ...doHyun, role: "admin" }),
   });
 
-/** Opens /members, asks to make 김도현 an admin and returns the confirm button. */
+/** Opens /members, asks to make 김도현 an owner and returns the confirm button. */
 async function roleConfirm(page: Page) {
   await page.goto(`${site.url}/members`);
   await page

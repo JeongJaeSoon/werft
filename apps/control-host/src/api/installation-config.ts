@@ -118,7 +118,7 @@ export function installationConfigStoreOf(db: Database) {
   };
 }
 
-/** The admins' view of the installation settings, and saving them. */
+/** The owners' view of the installation settings, and saving them. */
 export function createInstallationConfigAdmin(deps: {
   authorization: AuthorizationPolicy;
   source: InstallationConfigSource;

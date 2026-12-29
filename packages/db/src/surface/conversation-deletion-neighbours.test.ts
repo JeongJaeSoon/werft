@@ -141,8 +141,8 @@ test("deleting a conversation changes no row of its neighbours", async () => {
     const keptOn = await carriedOn(db, world, mine.sessionId, world.admin);
 
     const marks = new Map([
-      ["a copy the admin kept", [kept]],
-      ["a session carried on that the admin kept", [keptOn]],
+      ["a copy the owner kept", [kept]],
+      ["a session carried on that the owner kept", [keptOn]],
     ]);
     const beside = async (
       name: string,
@@ -171,7 +171,7 @@ test("deleting a conversation changes no row of its neighbours", async () => {
     );
     await beside("the member's DM", world, await hidingDm(db, world));
     await beside(
-      "the admin's DM",
+      "the owner's DM",
       world,
       await hidingDm(db, world, world.admin),
     );

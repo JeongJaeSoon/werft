@@ -37,7 +37,7 @@ export type PackageJudge = ReturnType<typeof createPackageJudge>;
 
 /**
  * Whether one package's versions may be installed. A version known to be
- * malicious is not, unless an admin let it in; a young one waits, but for one
+ * malicious is not, unless an owner let it in; a young one waits, but for one
  * let in, one that fixes a serious vulnerability, or one that is, by its hash,
  * the one a lockfile on the team's default branch holds.
  */

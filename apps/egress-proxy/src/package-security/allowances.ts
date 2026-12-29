@@ -45,7 +45,7 @@ const MAX_ANSWER_BYTES = 1024 * 1024;
 const LISTING_MS = 5_000;
 
 /**
- * Asks the server what an admin of the token's workspace lets in though it is
+ * Asks the server what an owner of the token's workspace lets in though it is
  * refused. No answer is none: what is refused stays refused.
  */
 export function createPackageAllowanceReader(options: {

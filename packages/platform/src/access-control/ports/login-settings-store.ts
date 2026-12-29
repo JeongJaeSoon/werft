@@ -38,11 +38,11 @@ export type SetPasswordLoginResult =
       sessionsRevoked: number;
     }
   | { outcome: "unchanged"; settings: LoginSettingsRecord }
-  /** No provider is on: nobody but the emergency admin could come in. */
+  /** No provider is on: nobody but the primary owner could come in. */
   | { outcome: "no_provider" }
   /** None is named, or the one named can no longer sign in with a password. */
   | { outcome: "no_emergency_admin" }
-  /** The owner asking would not get back in: no provider account, not the emergency admin. */
+  /** The owner asking would not get back in: no provider account, not the primary owner. */
   | { outcome: "locks_out_actor" };
 
 export type SetEmergencyAdminResult =
@@ -75,7 +75,7 @@ export interface LoginSettingsStore {
   hasProviderAccount(userId: string): Promise<boolean>;
   /**
    * `emergency_only` ends, in the same transaction, the password sessions
-   * of everyone but the emergency admin.
+   * of everyone but the primary owner.
    */
   setPasswordLogin(input: {
     value: PasswordLogin;

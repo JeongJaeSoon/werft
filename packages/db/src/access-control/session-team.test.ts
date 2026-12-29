@@ -287,7 +287,7 @@ describe("a session shared with the team, as its agent changes teams", () => {
     });
     if (next.outcome !== "created") throw new Error(next.outcome);
     await joinTeam(db, w.people.owner, next.team.id, w.people.outsider);
-    // Deleted: its people and the admins no longer see it either, nor do its
+    // Deleted: its people and the owners no longer see it either, nor do its
     // people read what was used in its time.
     expect(await w.seers(row)).toEqual(["starter"]);
     expect(await w.spansOf("a")).toEqual([]);
@@ -333,7 +333,7 @@ describe("a session shared with the team, as its agent changes teams", () => {
     const w = await world();
     await w.moveTo("a");
     const row = await w.session();
-    // Someone stays, so the team keeps an admin.
+    // Someone stays, so the team keeps an owner.
     await joinTeam(db, w.people.owner, w.teams.a, w.people.outsider);
     await w.moveTo("b");
     // For the teams named, and none is.

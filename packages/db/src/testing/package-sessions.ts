@@ -1,5 +1,5 @@
 // Test fixtures only: a workspace whose sessions take public packages, some of
-// them shared with the admin who reads and some not.
+// them shared with the owner who reads and some not.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Caller, SessionViewer } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
@@ -23,9 +23,9 @@ export type PackagesWorld = {
   agentId: string;
   admin: Caller;
   adminId: string;
-  /** Another admin, who started the sessions. */
+  /** Another owner, who started the sessions. */
   starter: Caller;
-  /** The admin, as the policy judges them. */
+  /** The owner, as the policy judges them. */
   viewer: SessionViewer;
 };
 
@@ -72,7 +72,7 @@ export async function packagesRepository(
 
 /**
  * A session of the starter with a packages token. A `private` one is theirs
- * alone, so the admin does not see it.
+ * alone, so the owner does not see it.
  */
 export async function packagesSession(
   db: Database,

@@ -337,7 +337,7 @@ export type CredentialProxyOptions = {
   packageAdvisories?: () => AdvisoryList | null;
   /** What the lockfiles on a session's default branches hold. */
   defaultBranchVersions?: DefaultBranchReader;
-  /** The refused versions an admin of the token's workspace let in. */
+  /** The refused versions an owner of the token's workspace let in. */
   packageAllowances?: PackageAllowanceReader;
   /** Where the end of each model call that went out is reported; nowhere when absent. */
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;

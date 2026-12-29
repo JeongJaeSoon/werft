@@ -25,7 +25,7 @@ type ReplyRow = { id: string; at_text: string; agent_id: string };
 /**
  * Conversation turns that replied, newest first, in the public channels the
  * viewer sees: no DM and no private channel is asked for, so theirs are left
- * out for every reader, admins too, and a channel no binding names as public
+ * out for every reader, owners too, and a channel no binding names as public
  * counts as private.
  */
 export async function timelineReplies(

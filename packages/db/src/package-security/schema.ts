@@ -104,7 +104,7 @@ export const sessionPackageVersions = pgTable(
   ],
 );
 
-// A version an admin lets in though it is refused, until `until` or until
+// A version an owner lets in though it is refused, until `until` or until
 // someone takes that back. `*` is every version of the package.
 export const packageAllowances = pgTable(
   "package_allowances",

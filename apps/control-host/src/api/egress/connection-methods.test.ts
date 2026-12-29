@@ -74,7 +74,7 @@ afterEach(async () => {
   await client.close();
 });
 
-/** A running session, its workspace's admin and its agent's administrator. */
+/** A running session, its workspace's owner and its agent's manager. */
 async function running() {
   const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
   const worker = await claimedSession(db, gateway, testCaller(randomUUID()));
@@ -288,7 +288,7 @@ test("[보안] a workspace's key goes with reads, with what an allowed address o
   expect(await send(key, "GET")).toBe("sent");
 });
 
-test("[보안] an agent's key goes only with requests an admin opened: by an allowed address, or by the workspace's key of its name at its address", async () => {
+test("[보안] an agent's key goes only with requests an owner opened: by an allowed address, or by the workspace's key of its name at its address", async () => {
   const theirs = await save(world.admin, null);
   const mine = await save(world.agentAdmin, world.agentId);
   expect(await send(mine, "GET")).toBe("sent");
@@ -312,7 +312,7 @@ test("[보안] an agent's key goes only with requests an admin opened: by an all
   expect(await send(named, "POST")).toBe("method");
 });
 
-test("[보안] an agent's key an admin saved goes with what it opens itself, an allowed address opens, or the workspace's key of its name opens", async () => {
+test("[보안] an agent's key an owner saved goes with what it opens itself, an allowed address opens, or the workspace's key of its name opens", async () => {
   const mine = await save(world.admin, world.agentId);
   expect(await send(mine, "GET")).toBe("sent");
   expect(await send(mine, "POST")).toBe("method");

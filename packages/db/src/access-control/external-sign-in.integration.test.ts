@@ -265,7 +265,7 @@ integration("external sign-in first-entry rules", () => {
     expect(await methodsOf(rita)).toHaveLength(0);
   });
 
-  test("the emergency admin is linked by address too, and keeps the password", async () => {
+  test("the primary owner is linked by address too, and keeps the password", async () => {
     const sam = await account("sam@example.com", "admin");
     await db.update(loginSettings).set({ emergencyAdminUserId: sam });
     try {

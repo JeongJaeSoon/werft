@@ -787,7 +787,7 @@ function sourced<V extends (typeof v)[keyof typeof v]>(variant: V) {
     source_sequence: z.number().int().positive().max(INT4_MAX),
     occurred_at: timestampSchema,
     // How many values shaped like a credential the worker masked out of what
-    // it sends here. Counted for the agent's admins and never part of the
+    // it sends here. Counted for the agent's managers and never part of the
     // event a client reads. A server older than the field drops it, and an
     // older worker leaves it out.
     masked_secrets: z.number().int().positive().max(INT4_MAX).optional(),

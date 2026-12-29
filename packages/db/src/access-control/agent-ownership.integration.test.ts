@@ -182,7 +182,7 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(agentId)).toBeInstanceOf(Date);
   }
 
-  test("disabling the account of the only admin flags the agent", async () => {
+  test("disabling the account of the only manager flags the agent", async () => {
     const { userId, agentId } = await ownedOnce("direct");
     await db
       .update(users)
@@ -191,7 +191,7 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(agentId);
   });
 
-  test("disabling the membership of the only admin flags the agent", async () => {
+  test("disabling the membership of the only manager flags the agent", async () => {
     const { userId, agentId, workspaceId } = await ownedOnce("direct");
     await db
       .update(memberships)
@@ -253,7 +253,7 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(agentId);
   });
 
-  test("the only direct admin row goes where the managing team's member holds the agent, and the agent stays owned", async () => {
+  test("the only direct manager row goes where the managing team's member holds the agent, and the agent stays owned", async () => {
     const { userId, agentId, actor } = await ownedOnce("direct");
     const removed = await admins().remove({
       actor,
@@ -266,7 +266,7 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(agentId)).toBeNull();
   });
 
-  test("in the holding team, removing the only direct admin is refused; beside an admin team no one is live in, it goes and flags the agent", async () => {
+  test("in the holding team, removing the only direct manager is refused; beside an additional team no one is live in, it goes and flags the agent", async () => {
     const { userId, agentId, actor, workspaceId, managing } =
       await ownedOnce("direct");
     await hold(managing);
@@ -283,7 +283,7 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(agentId);
   });
 
-  test("removing or archiving the only admin team flags the agent", async () => {
+  test("removing or archiving the only additional team flags the agent", async () => {
     // In the holding team, whose member does not hold the agent.
     const removedCase = await ownedOnce("admin_team");
     await hold(removedCase.managing);
@@ -369,7 +369,7 @@ integration("agent ownership on PostgreSQL", () => {
     return ctx;
   }
 
-  test("adding an admin user or an admin team clears the mark at the next pass", async () => {
+  test("adding a manager user or an additional team clears the mark at the next pass", async () => {
     // Both flagged before either is named: flagging runs a pass of its own.
     const byUser = await flagged();
     const byTeam = await flagged();
@@ -437,7 +437,7 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(ctx.agentId)).toBeNull();
   });
 
-  test("an admin added then removed before the next pass keeps the same period", async () => {
+  test("a manager added then removed before the next pass keeps the same period", async () => {
     const ctx = await flagged();
     const first = await since(ctx.agentId);
     await admins().add({

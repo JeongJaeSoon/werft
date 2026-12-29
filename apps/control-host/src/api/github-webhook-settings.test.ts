@@ -131,7 +131,7 @@ function admin(
 }
 
 describe("the GitHub webhook settings service", () => {
-  test("is the signed-in admin's: a member and an admin's API key read, save and send nothing", async () => {
+  test("is the signed-in owner's: a member and an owner's API key read, save and send nothing", async () => {
     const {
       admin: service,
       saves,

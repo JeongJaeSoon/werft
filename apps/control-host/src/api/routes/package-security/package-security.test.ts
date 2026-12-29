@@ -48,7 +48,7 @@ describe("the package security lists", () => {
     ]);
   });
 
-  test("refuse a filter they do not have, and a caller who is no admin", async () => {
+  test("refuse a filter they do not have, and a caller who is no owner", async () => {
     const api = app({
       blocks: refused("FORBIDDEN"),
       installs: refused("FORBIDDEN"),
@@ -100,7 +100,7 @@ describe("the repositories with updates", () => {
     }
   });
 
-  test("answer 400 for a query they cannot read, 403 for no admin and 404 for one not listed", async () => {
+  test("answer 400 for a query they cannot read, 403 for no owner and 404 for one not listed", async () => {
     const api = (code: "FORBIDDEN" | "NOT_FOUND") =>
       app({
         updates: refused(code),
@@ -188,7 +188,7 @@ describe("resolving an alert", () => {
       headers,
     });
 
-  test("answers with nothing, 403 for no admin and 404 for one that is not there", async () => {
+  test("answers with nothing, 403 for no owner and 404 for one that is not there", async () => {
     const id = crypto.randomUUID();
     const resolved: string[] = [];
     const response = await resolve(
@@ -246,7 +246,7 @@ describe("one package version", () => {
     expect(asked).toEqual([REFUSED, VERSION]);
   });
 
-  test("answers 400 for no version, 403 for no admin and 404 for one not listed", async () => {
+  test("answers 400 for no version, 403 for no owner and 404 for one not listed", async () => {
     for (const [path, fields] of [
       ["block", REFUSED],
       ["install", VERSION],
@@ -284,7 +284,7 @@ describe("letting a version in", () => {
     expect(await response.json()).toEqual(allowance);
   });
 
-  test("refuses a body that names no reason or is too large, a caller who is no admin and a version not refused", async () => {
+  test("refuses a body that names no reason or is too large, a caller who is no owner and a version not refused", async () => {
     expect((await allow({}, VERSION)).status).toBe(400);
     const large = { ...REFUSED, name: "n".repeat(2 * 1024 * 1024) };
     expect((await allow({}, large)).status).toBe(413);
@@ -318,7 +318,7 @@ describe("refusing a version again", () => {
     expect(ended).toEqual([id]);
   });
 
-  test("refuses an id that is none, a caller who is no admin and one that lets nothing in", async () => {
+  test("refuses an id that is none, a caller who is no owner and one that lets nothing in", async () => {
     expect((await end({}, "not-an-id")).status).toBe(404);
     expect((await end({ endAllowance: refused("FORBIDDEN") })).status).toBe(
       403,

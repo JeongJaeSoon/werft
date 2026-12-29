@@ -64,7 +64,7 @@ export const modelsKo = {
   "agent.modelRemoved.title":
     "{connection} 연결의 사용할 모델에서 {model} 모델이 빠졌습니다",
   "agent.modelRemoved.text":
-    "이 에이전트로는 새 세션이 시작되지 않습니다. 이 모델로 실행 중인 턴은 끝까지 실행되고, 그 세션의 다음 메시지부터는 멈춘 채 기다립니다. 어드민이 설정 > 시스템 설정 > AI 모델에서 이 모델을 다시 켠 뒤, 멈춘 세션에 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하면 새 세션은 그 모델로 시작하고, 멈춘 세션도 메시지를 한 번 더 보내면 그 모델로 이어서 실행됩니다.",
+    "이 에이전트로는 새 세션이 시작되지 않습니다. 이 모델로 실행 중인 턴은 끝까지 실행되고, 그 세션의 다음 메시지부터는 멈춘 채 기다립니다. 오너가 설정 > 시스템 설정 > AI 모델에서 이 모델을 다시 켠 뒤, 멈춘 세션에 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하면 새 세션은 그 모델로 시작하고, 멈춘 세션도 메시지를 한 번 더 보내면 그 모델로 이어서 실행됩니다.",
 
   "agentCard.judgmentModel": "판단 모델",
   "agentCard.judgmentModelCard": "카드 모델 사용 ({model})",
@@ -142,7 +142,7 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
   "agent.modelRemoved.title":
     "Model {model} was taken off the models in use of connection {connection}",
   "agent.modelRemoved.text":
-    "This agent starts no new session. A turn already running on this model runs to its end, and from its session's next message on the session stays stopped and the messages wait. After an admin turns the model back on under Settings > System > AI models, a stopped session runs again, starting with the messages that waited, only once one more message is sent to it. Changing the model to one the connection offers in the Settings tab and saving starts new sessions on that model, and a stopped session runs on it too once one more message is sent to it.",
+    "This agent starts no new session. A turn already running on this model runs to its end, and from its session's next message on the session stays stopped and the messages wait. After an owner turns the model back on under Settings > System > AI models, a stopped session runs again, starting with the messages that waited, only once one more message is sent to it. Changing the model to one the connection offers in the Settings tab and saving starts new sessions on that model, and a stopped session runs on it too once one more message is sent to it.",
 
   "agentCard.judgmentModel": "Judgment model",
   "agentCard.judgmentModelCard": "Use the card's model ({model})",
@@ -172,9 +172,9 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
   "settings.keyService.refused":
     "キーサービス (AWS KMS) が {when} から保存した認証情報を開く要求を拒否しています。",
   "settings.keyService.kept":
-    "使用中の接続が続くのは長くても 1 時間で、その後はモデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まります。初めて使う認証情報と新しく保存する認証情報は、すぐにエラーになります。つながると自動で再開します。続く場合は、サーバー運用者にサーバーと AWS の接続を確認してもらってください。",
+    "使用中の接続が続くのは長くても 1 時間で、その後はモデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まります。初めて使う認証情報と新しく保存する認証情報は、すぐにエラーになります。つながると自動で再開します。続く場合は、サーバーの運用者にサーバーと AWS の接続を確認してもらってください。",
   "settings.keyService.stopped":
-    "モデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まるか、新しい認証情報を保存できません。サーバー運用者がキーを使えるように戻すと、自動で再開します。",
+    "モデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まるか、新しい認証情報を保存できません。サーバーの運用者がキーを使えるように戻すと、自動で再開します。",
   "settings.connections.sections": "このページの項目",
   "settings.connections.section": "接続",
   "settings.connections.provider": "提供元",
@@ -220,7 +220,7 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
   "agent.modelRemoved.title":
     "モデル {model} が接続 {connection} の「使用するモデル」から外れました",
   "agent.modelRemoved.text":
-    "このエージェントでは新しいセッションを開始できません。このモデルで実行中のターンは最後まで実行され、そのセッションは次のメッセージから止まったまま待機します。管理者が「設定 > システム設定 > AI モデル」でこのモデルをもう一度オンにしたあと、止まったセッションにメッセージをもう一度送ったときに、待機していたメッセージから順に再開します。設定タブでモデルを接続が提供するものに変更して保存すると、新しいセッションはそのモデルで開始し、止まったセッションもメッセージをもう一度送ればそのモデルで再開します。",
+    "このエージェントでは新しいセッションを開始できません。このモデルで実行中のターンは最後まで実行され、そのセッションは次のメッセージから止まったまま待機します。オーナーが「設定 > システム設定 > AI モデル」でこのモデルをもう一度オンにしたあと、止まったセッションにメッセージをもう一度送ったときに、待機していたメッセージから順に再開します。設定タブでモデルを接続が提供するものに変更して保存すると、新しいセッションはそのモデルで開始し、止まったセッションもメッセージをもう一度送ればそのモデルで再開します。",
 
   "agentCard.judgmentModel": "判断モデル",
   "agentCard.judgmentModelCard": "カードのモデルを使う ({model})",

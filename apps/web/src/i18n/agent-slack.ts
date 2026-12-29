@@ -31,7 +31,7 @@ export const agentSlackKo = {
   "slack.appCheck.cutShort":
     '만들다가 끊겨서 앱이 생겼는지 알 수 없습니다. Slack에 "{name}" 앱이 있으면 삭제한 뒤 다시 만드세요.',
   "slack.appCheck.askAdmin":
-    "만들다가 끊겼습니다. 어드민이 콘솔에서 다시 만듭니다.",
+    "만들다가 끊겼습니다. 오너가 콘솔에서 다시 만듭니다.",
   "slack.appCheck.recreate": "다시 만들기",
   "slack.appCheck.left":
     "앱을 삭제했지만 Slack에 남아 있습니다. Slack에서 삭제한 뒤 [다시 확인]을 누르세요.",
@@ -79,7 +79,7 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.cutShort":
     'Creation was cut short, so the app may or may not exist. If Slack has a "{name}" app, delete it, then create it again.',
   "slack.appCheck.askAdmin":
-    "Creation was cut short. An admin creates the app again in the console.",
+    "Creation was cut short. An owner creates the app again in the console.",
   "slack.appCheck.recreate": "Create again",
   "slack.appCheck.left":
     "The app was deleted here but is still in Slack. Delete it in Slack, then select Check again.",
@@ -127,7 +127,7 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.cutShort":
     "作成が途中で止まり、アプリができたかどうか分かりません。Slack に「{name}」アプリがあれば削除してから、作り直してください。",
   "slack.appCheck.askAdmin":
-    "作成が途中で止まりました。管理者がコンソールで作り直します。",
+    "作成が途中で止まりました。オーナーがコンソールで作り直します。",
   "slack.appCheck.recreate": "作り直す",
   "slack.appCheck.left":
     "アプリを削除しましたが、Slack に残っています。Slack で削除してから [再確認] を押してください。",

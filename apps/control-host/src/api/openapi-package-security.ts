@@ -93,7 +93,7 @@ const UPDATE = {
 
 const WHOSE =
   "`sessions` lists the latest hundred of those the caller may read, `session_count` counts them all, and `hidden_session_count` is how many more there are that the caller may not read: nothing else is told of those. A deleted or hidden session is in none of them.";
-const COMMON = { tag: "Admin", auth: "session", screenPending: true } as const;
+const COMMON = { tag: "Owner", auth: "session", screenPending: true } as const;
 const READ_ERRORS = [400, 401, 403, 503];
 
 export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
@@ -104,7 +104,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "listRepositoryUpdates",
     summary: "The repositories whose packages have security updates",
     description:
-      "Admins. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, with the version that fixes each, the critical ones first; one leaves the list once the lockfiles no longer hold it. What only other sessions took is not in it. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review`, `none`. `session` and `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` none of those the caller may read is. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. It changes nothing.",
+      "Owners. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, with the version that fixes each, the critical ones first; one leaves the list once the lockfiles no longer hold it. What only other sessions took is not in it. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review`, `none`. `session` and `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` none of those the caller may read is. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. It changes nothing.",
     query: "ListRepositoryUpdatesQuery",
     success: {
       status: 200,
@@ -126,7 +126,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "getRepositoryUpdate",
     summary: "One repository's security updates and who can make them",
     description:
-      "Admins. The row `GET /v1/admin/package-security/updates` lists; 404 for one it would not list. `agents` are those the caller may use whose settings name the repository, the one that last worked in it first.",
+      "Owners. The row `GET /v1/admin/package-security/updates` lists; 404 for one it would not list. `agents` are those the caller may use whose settings name the repository, the one that last worked in it first.",
     query: "RepositoryUpdateQuery",
     success: {
       status: 200,
@@ -146,7 +146,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "startRepositoryUpdate",
     summary: "Have an agent update a repository's vulnerable packages",
     description:
-      "Admins, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/admin/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another admin is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
+      "Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/admin/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
     body: "StartRepositoryUpdateRequest",
     success: {
       status: 200,
@@ -176,7 +176,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     path: "/v1/admin/package-security/alerts",
     operationId: "listPackageAlerts",
     summary: "Packages taken that are now known to be malicious",
-    description: `Admins. Every version a session of the workspace took that was found to be malicious afterwards, the latest found first, until an admin resolves it. Whoever's session took it, its name, version and times are told: \`created_at\` is when it was found to be. ${WHOSE} It changes nothing.`,
+    description: `Owners. Every version a session of the workspace took that was found to be malicious afterwards, the latest found first, until an owner resolves it. Whoever's session took it, its name, version and times are told: \`created_at\` is when it was found to be. ${WHOSE} It changes nothing.`,
     success: {
       status: 200,
       schema: "ListPackageAlertsResponse",
@@ -206,7 +206,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "resolvePackageAlert",
     summary: "Resolve an alert about a malicious package",
     description:
-      "Admins, signed in. The alert leaves `GET /v1/admin/package-security/alerts` for every admin and is not raised again for that version. Writes a `resolve_package_alert` receipt. 404 for one that is not there or was resolved.",
+      "Owners, signed in. The alert leaves `GET /v1/admin/package-security/alerts` for every owner and is not raised again for that version. Writes a `resolve_package_alert` receipt. 404 for one that is not there or was resolved.",
     success: { status: 204, description: "The alert is resolved." },
     errors: [401, 403, 404, 503],
     idempotent: false,
@@ -218,7 +218,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "listPackageBlocks",
     summary: "The package versions sessions were refused",
     description:
-      "Admins. One row for each version refused, the latest refusal first. A `known_malware` one is listed whoever's session asked for it, with its name, version and time and nothing of the session; `advisory_id` names what says so, and `version` is `*` where every version of the package is refused. A `release_too_new` one is listed by the sessions the caller may read alone, until `available_at`, when it can be taken; that is null where the registry does not say when the version was published. `allowance` is set while an admin lets the version in. `filter` keeps one reason, or with `allowed` those let in now. It changes nothing.",
+      "Owners. One row for each version refused, the latest refusal first. A `known_malware` one is listed whoever's session asked for it, with its name, version and time and nothing of the session; `advisory_id` names what says so, and `version` is `*` where every version of the package is refused. A `release_too_new` one is listed by the sessions the caller may read alone, until `available_at`, when it can be taken; that is null where the registry does not say when the version was published. `allowance` is set while an owner lets the version in. `filter` keeps one reason, or with `allowed` those let in now. It changes nothing.",
     query: "ListPackageBlocksQuery",
     success: {
       status: 200,
@@ -234,7 +234,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     path: "/v1/admin/package-security/block",
     operationId: "getPackageBlock",
     summary: "One refused package version and the sessions refused it",
-    description: `Admins. The row \`GET /v1/admin/package-security/blocks\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
+    description: `Owners. The row \`GET /v1/admin/package-security/blocks\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
     query: "PackageBlockQuery",
     success: {
       status: 200,
@@ -251,7 +251,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "listPackageInstalls",
     summary: "The package versions sessions took",
     description:
-      "Admins. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `q` is looked for in the package's name, whatever the case. It changes nothing.",
+      "Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `q` is looked for in the package's name, whatever the case. It changes nothing.",
     query: "ListPackageInstallsQuery",
     success: {
       status: 200,
@@ -267,7 +267,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     path: "/v1/admin/package-security/install",
     operationId: "getPackageInstall",
     summary: "One package version taken and the sessions that took it",
-    description: `Admins. The row \`GET /v1/admin/package-security/installs\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
+    description: `Owners. The row \`GET /v1/admin/package-security/installs\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
     query: "PackageInstallQuery",
     success: {
       status: 200,
@@ -284,7 +284,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "allowPackage",
     summary: "Let a refused package version in",
     description:
-      "Admins, signed in. From now on the workspace's sessions can take a version `GET /v1/admin/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`, or for 7 days without one. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.",
+      "Owners, signed in. From now on the workspace's sessions can take a version `GET /v1/admin/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`, or for 7 days without one. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.",
     body: "AllowPackageRequest",
     success: {
       status: 200,
@@ -307,7 +307,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "endPackageAllowance",
     summary: "Refuse a package version again",
     description:
-      "Admins, signed in. The version is refused again from its next download on; what sessions took by then stays. Writes an `end_package_allowance` receipt. 404 for one that ran out or was taken back.",
+      "Owners, signed in. The version is refused again from its next download on; what sessions took by then stays. Writes an `end_package_allowance` receipt. 404 for one that ran out or was taken back.",
     success: { status: 204, description: "The version is refused again." },
     errors: [401, 403, 404, 503],
     idempotent: false,

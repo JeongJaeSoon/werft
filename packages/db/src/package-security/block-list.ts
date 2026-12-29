@@ -50,7 +50,7 @@ const refusedIn = (workspaceId: string) =>
  * malicious one is counted from every session of the workspace, one that is
  * too new from those the viewer sees and only until it can be taken. One of
  * unknown age is old enough at the latest a whole wait after it was refused,
- * and stays while an admin lets it in.
+ * and stays while an owner lets it in.
  */
 function blocked(
   db: Database,

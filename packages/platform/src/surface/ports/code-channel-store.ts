@@ -145,7 +145,7 @@ export interface CodeChannelStore {
    * Moves the work to the channel, in one transaction: its thread's link
    * closes, the channel is the agent's and approved as the origin was, and the
    * work's new link is of the channel. `gone`: the work ended, or left its
-   * thread, while Slack was asked. `hidden`: an admin hid it meanwhile, and the
+   * thread, while Slack was asked. `hidden`: an owner hid it meanwhile, and the
    * ask waits with the channel as it is. `kinds` is what Slack says of the two
    * now.
    */
@@ -183,7 +183,7 @@ export interface CodeChannelStore {
   unsaidOfEnd(id: CodeChannelId): Promise<CodeChannelUnsaid>;
   archived(id: CodeChannelId): Promise<void>;
   /**
-   * Channels whose conversation an admin hid and the primary owner deleted,
+   * Channels whose conversation an owner hid and the primary owner deleted,
    * once the deletion is carried out: to archive, with nothing told. While it
    * is only hidden, no step above takes its channel.
    */
@@ -195,7 +195,7 @@ export interface CodeChannelStore {
   shut(id: CodeChannelId, failed?: string): Promise<void>;
   /**
    * What a channel is to an event from it: a code channel, when it opened, or
-   * was given up without, whether its work goes on, and whether an admin hid
+   * was given up without, whether its work goes on, and whether an owner hid
    * that; `opening` while an ask of the app's waits for Slack, whose channel
    * may be this one; else null.
    */

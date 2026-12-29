@@ -30,7 +30,7 @@ export function openEgressRequestsQuery(client: ApiClient, enabled: boolean) {
 }
 
 /**
- * How many requests are open, for the workspace managers only: they are the
+ * How many requests are open, for the workspace owners only: they are the
  * ones who decide, and anyone else asks for nothing.
  */
 export function useOpenEgressRequestCount(): number {

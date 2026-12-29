@@ -282,7 +282,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         ),
       );
 
-  test("setup: an owner, a member who makes an agent, an admin", async () => {
+  test("setup: an owner, a member who makes an agent, an owner", async () => {
     const boot = await send(
       "POST",
       "/v1/auth/bootstrap",
@@ -335,7 +335,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
   let personalKey = "";
   let agentKeyId = "";
 
-  test("an agent's admin issues a named key bound to it, and no other key", async () => {
+  test("an agent's manager issues a named key bound to it, and no other key", async () => {
     const bound = await issue(asCookie(cookies.member), {
       kind: "agent",
       name: "  ci-deploy  ",
@@ -464,7 +464,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     }
   });
 
-  test("an admin's personal key reads no receipt on an agent's settings; the admin's cookie does", async () => {
+  test("an owner's personal key reads no receipt on an agent's settings; the owner's cookie does", async () => {
     const issued = await issue(asCookie(cookies.admin), {
       kind: "personal",
       scopes: ["sessions:read"],
@@ -650,7 +650,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     expect(await list(cookies.other)).toEqual([]);
     // A listing asks nothing it would record a denial for.
     expect((await decisionsFor("api_key.manage")).length).toBe(denialsBefore);
-    // The admin's agent key; nobody's personal key but their own.
+    // The owner's agent key; nobody's personal key but their own.
     expect(
       (await list(cookies.owner)).every((key) => key.kind === "agent"),
     ).toBe(true);

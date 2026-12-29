@@ -163,7 +163,7 @@ describe("연동 계정의 MCP 서버", () => {
     }
   });
 
-  test("a server an admin has not made ready is listed with the reason, and cannot be picked", async () => {
+  test("a server an owner has not made ready is listed with the reason, and cannot be picked", async () => {
     const { api } = renderAt(
       "/account",
       routes([
@@ -187,7 +187,7 @@ describe("연동 계정의 MCP 서버", () => {
       const button = within(dialog).getByRole("button", { name });
       expect(button.getAttribute("aria-disabled")).toBe("true");
       expect(button.closest("li")?.textContent).toContain(
-        "어드민이 먼저 준비해야 합니다",
+        "오너가 먼저 준비해야 합니다",
       );
       await user.click(button);
       expect(screen.getByRole("dialog") === dialog).toBe(true);
@@ -195,7 +195,7 @@ describe("연동 계정의 MCP 서버", () => {
     expect(writes(api.calls)).toEqual([]);
   });
 
-  test("a sign-in an admin has not made ready leaves a token to paste", async () => {
+  test("a sign-in an owner has not made ready leaves a token to paste", async () => {
     renderAt("/account", routes([server({ sign_in_ready: false })]));
     const dialog = await agreement(await setupUser());
     expect(within(dialog).getByLabelText("내 토큰")).toBeTruthy();

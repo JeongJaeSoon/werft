@@ -157,7 +157,7 @@ function tabNumbers(open: StatusCounts, ended: StatusCounts): TabNumbers {
 export interface SessionTabCounts {
   /** Of the sessions listed. */
   readonly listed: TabNumbers;
-  /** Of those an admin cannot see, which the server counts for no one else. */
+  /** Of those an owner cannot see, which the server counts for no one else. */
   readonly hidden: TabNumbers | undefined;
 }
 

@@ -98,7 +98,7 @@ function bearerServer(): WorkspaceMcpServer {
     connection: {
       ...UNCONNECTED,
       state: "active",
-      connected_by: { user_id: USER_ID, display_name: "Admin Kim" },
+      connected_by: { user_id: USER_ID, display_name: "Owner Kim" },
       connected_at: AT,
     },
     tools: [],
@@ -185,7 +185,7 @@ describe("워크스페이스 MCP 서버", () => {
     const tracker = within(await pageOf("tracker")).getByRole("region", {
       name: "이 계정으로 동작함",
     });
-    expect(tracker.textContent).toContain("Admin Kim");
+    expect(tracker.textContent).toContain("Owner Kim");
     expect(tracker.textContent).toContain("wxyz");
   });
 
@@ -892,7 +892,7 @@ describe("워크스페이스 MCP 서버", () => {
     expect(headings).toContain("워크스페이스 서버");
     expect(headings).not.toContain("설치 카탈로그");
     // Not in any copy either, the page description included.
-    expect(document.body.textContent).toContain("어드민이 등록하고 인증합니다");
+    expect(document.body.textContent).toContain("오너가 등록하고 인증합니다");
     expect(document.body.textContent).not.toContain("카탈로그");
   });
 });

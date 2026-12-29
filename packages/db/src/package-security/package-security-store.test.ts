@@ -445,7 +445,7 @@ describe("a refused version let in", () => {
     const first = await allow("bar-helper");
     expect(await allow("bar-helper")).toEqual(first);
     expect(await changes()).toHaveLength(1);
-    // As two admins who allowed it in the same moment leave it.
+    // As two owners who allowed it in the same moment leave it.
     await db.insert(packageAllowances).values({
       ...first,
       id: randomUUID(),
@@ -457,7 +457,7 @@ describe("a refused version let in", () => {
     expect(await asked(taker)).toEqual([]);
   });
 
-  test("another workspace's admin takes nothing back", async () => {
+  test("another workspace's owner takes nothing back", async () => {
     const taker = await packagesSession(db, world, { seen: true });
     const made = await allow("bar-helper");
     expect(await end(made.id, randomUUID())).toBe(false);

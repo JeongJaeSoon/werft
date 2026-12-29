@@ -135,7 +135,7 @@ async function findUserId(db: Database, email: string) {
   return row?.id ?? null;
 }
 
-// The demo admin when it is live, else the longest-standing live admin.
+// The demo owner when it is live, else the longest-standing live owner.
 async function liveAdmin(db: Database, preferEmail: string) {
   const rows = await db
     .select({
@@ -159,8 +159,8 @@ async function liveAdmin(db: Database, preferEmail: string) {
 /**
  * Adds whichever demo account is missing and leaves every existing row
  * alone, so running it again changes nothing. An empty installation gets
- * the admin the way a bootstrap would; anything else is invited and
- * accepted, as an admin inviting from the web console would.
+ * the owner the way a bootstrap would; anything else is invited and
+ * accepted, as an owner inviting from the web console would.
  */
 export async function seedDemoAccounts(
   db: Database,
@@ -214,7 +214,7 @@ export async function seedDemoAccounts(
     if (!admin) {
       // Bootstrapping here would be recovery, which ends every session.
       throw new Error(
-        "the installation has users but no live admin to invite the demo accounts",
+        "the installation has users but no live owner to invite the demo accounts",
       );
     }
     const store = createPostgresInviteStore(db);
@@ -231,7 +231,7 @@ export async function seedDemoAccounts(
       { kind: "web" },
       randomUUID(),
     );
-    // The admin's invite as the console's: the policy decides, the store keeps it.
+    // The owner's invite as the console's: the policy decides, the store keeps it.
     const { actor, decision } = await managingWrite(
       createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),

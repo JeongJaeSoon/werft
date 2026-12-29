@@ -383,7 +383,7 @@ integration("turns withheld for a deleted Slack source on PostgreSQL", () => {
       listed: [[null, deleted]],
       pending: [],
     });
-    // What is stored is kept: only an admin's delete removes it.
+    // What is stored is kept: only an owner's delete removes it.
     const [kept] = await db
       .select({ message: turns.message, title: sessions.title })
       .from(turns)

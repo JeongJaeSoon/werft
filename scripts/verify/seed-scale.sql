@@ -9,7 +9,7 @@
 \set ON_ERROR_STOP 1
 BEGIN;
 
--- The template agent has an admin row, which every copy takes.
+-- The template agent has a manager row, which every copy takes.
 CREATE TEMP TABLE scale_agent ON COMMIT DROP AS
 SELECT id, workspace_id FROM agents a
 WHERE slug NOT LIKE 'scale-%' AND deleted_at IS NULL
@@ -30,7 +30,7 @@ SELECT
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM scale_ctx WHERE session_id IS NULL OR agent_id IS NULL OR team_id IS NULL OR key_id IS NULL) THEN
-    RAISE EXCEPTION 'seed-scale: create one session, agent (with an admin), team and personal key through the API first';
+    RAISE EXCEPTION 'seed-scale: create one session, agent (with a manager), team and personal key through the API first';
   END IF;
 END $$;
 
@@ -59,7 +59,7 @@ FROM scale_ctx c,
      LATERAL (SELECT id FROM users WHERE email LIKE 'scale-%' ORDER BY email LIMIT :team_members) u
 WHERE c.fresh;
 
--- Agents with no release, as a draft is. An agent is made with an admin,
+-- Agents with no release, as a draft is. An agent is made with a manager,
 -- checked at commit: each new one takes the template agent's.
 WITH made AS (
   INSERT INTO agents
