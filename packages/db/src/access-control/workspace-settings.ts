@@ -1,12 +1,18 @@
-import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
+import { isDeepStrictEqual } from "node:util";
+import {
+  type ReceiptOperation,
+  storedWorkspaceSettingsSchema,
+} from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
   ChannelReadingSettingStore,
   GitHubSetupSkipSettingStore,
   NewAgentPackagesSettingStore,
+  Principal,
   PublicWebReadSettingStore,
   RenameWorkspaceResult,
   RoleAction,
+  SavedSetting,
   SharedChannelsSettingStore,
   SlackGuestSetting,
   SlackGuestSettingStore,
@@ -170,49 +176,71 @@ export function createPostgresWebFetchPreflightSetting(
   };
 }
 
-export function createPostgresWebSearchSetting(
+/**
+ * A save of a setting made of several values. The values not in `change` are
+ * neither written nor assumed: they are read under the row's lock.
+ */
+function saveOf<Setting extends Record<string, unknown>>(
   db: Database,
-): WebSearchSettingStore {
-  return {
-    async setWebSearch({
-      workspaceId,
-      actorUserId,
-      principal,
-      enabled,
-      domains,
-    }) {
-      return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
-        const [before] = await tx
-          .select({
-            enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'web_search' = 'true'::jsonb, false)`,
-            domains: sql<unknown>`${workspaces.settings} -> 'web_search_domains'`,
-          })
-          .from(workspaces)
-          .where(eq(workspaces.id, workspaceId))
-          .for("update");
-        if (before === undefined) return null;
-        await tx
-          .update(workspaces)
-          .set({
-            settings: sql`${workspaces.settings} || jsonb_build_object('web_search', ${enabled}::boolean, 'web_search_domains', ${JSON.stringify(domains)}::jsonb)`,
-          })
-          .where(eq(workspaces.id, workspaceId));
-        return writeSucceededReceipt(tx, principal, {
-          operation: "set_web_search",
-          resource: { kind: "workspace", id: workspaceId },
-          workspaceId,
-          result: {
-            web_search_before: before.enabled,
-            web_search_after: enabled,
-            web_search_domains_before: before.domains ?? null,
-            web_search_domains_after: domains,
-          },
-        });
+  operation: ReceiptOperation,
+  stored: { parse(settings: unknown): Setting },
+) {
+  return ({
+    workspaceId,
+    actorUserId,
+    principal,
+    change,
+  }: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    change: { [Name in keyof Setting]?: Setting[Name] | undefined };
+  }): Promise<SavedSetting<Setting> | null> =>
+    db.transaction(async (tx) => {
+      if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+      const [row] = await tx
+        .select({ settings: workspaces.settings })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .for("update");
+      if (row === undefined) return null;
+      const before = stored.parse(row.settings);
+      const setting = { ...before, ...change } as Setting;
+      await tx
+        .update(workspaces)
+        .set({
+          settings: sql`${workspaces.settings} || ${JSON.stringify(change)}::jsonb`,
+        })
+        .where(eq(workspaces.id, workspaceId));
+      const receiptId = await writeSucceededReceipt(tx, principal, {
+        operation,
+        resource: { kind: "workspace", id: workspaceId },
+        workspaceId,
+        result: Object.fromEntries(
+          Object.keys(setting)
+            .filter((name) => !isDeepStrictEqual(before[name], setting[name]))
+            .flatMap((name) => [
+              [`${name}_before`, before[name]],
+              [`${name}_after`, setting[name]],
+            ]),
+        ),
       });
-    },
-  };
+      return { setting, receiptId };
+    });
 }
+
+export const createPostgresWebSearchSetting = (
+  db: Database,
+): WebSearchSettingStore => ({
+  setWebSearch: saveOf(
+    db,
+    "set_web_search",
+    storedWorkspaceSettingsSchema.pick({
+      web_search: true,
+      web_search_domains: true,
+    }),
+  ),
+});
 
 export function createPostgresPublicWebReadSetting(
   db: Database,
@@ -365,78 +393,30 @@ export function createPostgresWorkspaceNameStore(
   };
 }
 
-export function createPostgresChannelReadingSetting(
+export const createPostgresChannelReadingSetting = (
   db: Database,
-): ChannelReadingSettingStore {
-  return {
-    async setChannelReading({ workspaceId, actorUserId, principal, setting }) {
-      return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
-        const [row] = await tx
-          .select({ settings: workspaces.settings })
-          .from(workspaces)
-          .where(eq(workspaces.id, workspaceId))
-          .for("update");
-        if (row === undefined) return null;
-        const before = storedWorkspaceSettingsSchema.parse(row.settings);
-        await tx
-          .update(workspaces)
-          .set({
-            settings: sql`${workspaces.settings} || ${JSON.stringify(setting)}::jsonb`,
-          })
-          .where(eq(workspaces.id, workspaceId));
-        return writeSucceededReceipt(tx, principal, {
-          operation: "set_channel_reading",
-          resource: { kind: "workspace", id: workspaceId },
-          workspaceId,
-          result: {
-            channel_history_days_before: before.channel_history_days,
-            channel_history_days_after: setting.channel_history_days,
-            channel_history_posts_before: before.channel_history_posts,
-            channel_history_posts_after: setting.channel_history_posts,
-            channel_search_before: before.channel_search,
-            channel_search_after: setting.channel_search,
-          },
-        });
-      });
-    },
-  };
-}
+): ChannelReadingSettingStore => ({
+  setChannelReading: saveOf(
+    db,
+    "set_channel_reading",
+    storedWorkspaceSettingsSchema.pick({
+      channel_history_days: true,
+      channel_history_posts: true,
+      channel_search: true,
+    }),
+  ),
+});
 
-export function createPostgresSharedChannelsSetting(
+export const createPostgresSharedChannelsSetting = (
   db: Database,
-): SharedChannelsSettingStore {
-  return {
-    async setSharedChannels({ workspaceId, actorUserId, principal, setting }) {
-      return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
-        const [row] = await tx
-          .select({ settings: workspaces.settings })
-          .from(workspaces)
-          .where(eq(workspaces.id, workspaceId))
-          .for("update");
-        if (row === undefined) return null;
-        const before = storedWorkspaceSettingsSchema.parse(row.settings);
-        await tx
-          .update(workspaces)
-          .set({
-            settings: sql`${workspaces.settings} || ${JSON.stringify(setting)}::jsonb`,
-          })
-          .where(eq(workspaces.id, workspaceId));
-        return writeSucceededReceipt(tx, principal, {
-          operation: "set_shared_channels",
-          resource: { kind: "workspace", id: workspaceId },
-          workspaceId,
-          result: {
-            shared_channel_calls_before: before.shared_channel_calls,
-            shared_channel_calls_after: setting.shared_channel_calls,
-            shared_channel_tools_before: before.shared_channel_tools,
-            shared_channel_tools_after: setting.shared_channel_tools,
-            shared_channel_files_before: before.shared_channel_files,
-            shared_channel_files_after: setting.shared_channel_files,
-          },
-        });
-      });
-    },
-  };
-}
+): SharedChannelsSettingStore => ({
+  setSharedChannels: saveOf(
+    db,
+    "set_shared_channels",
+    storedWorkspaceSettingsSchema.pick({
+      shared_channel_calls: true,
+      shared_channel_tools: true,
+      shared_channel_files: true,
+    }),
+  ),
+});
