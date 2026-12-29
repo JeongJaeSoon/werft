@@ -146,7 +146,7 @@ Another owner can revoke the primary owner's key too. Only a signed-in owner can
 | --- | --- |
 | `403 FORBIDDEN` | A `member` called an action only workspace owners may take |
 | `403 SELF_PROTECTED` | Attempted to change your own role or disable yourself |
-| `409 LAST_OWNER` | Attempted to demote or disable the only `owner` (make someone else an owner first) |
+| `409 LAST_OWNER` | Attempted to demote or disable the last `owner` who can log in; blocked owners are not counted (make someone else an owner first) |
 | `409 ACCOUNT_DISABLED` | Attempted to change role or re-enable a suspended account |
 | `409 MEMBER_DISABLED` | Attempted to change the role of a disabled member (re-enable first) |
 
