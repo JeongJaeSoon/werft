@@ -3,7 +3,7 @@
 // and what goes on with it (connection-waits.ts).
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { insideAgent } from "../access-control/index.ts";
+import { insideAgent, memberSignsIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, turns } from "../schema.ts";
 import {
@@ -128,6 +128,7 @@ export const waitMendedBy = (db: Database, account: McpAccountOwner) => {
 /** Whether `w` waits still, and its work would go on with an account. */
 export const waitGoesOn = (db: Database) => sql`(
   w.state = 'waiting' AND w.expires_at > now() AND w.needs_person IS NULL
+  AND ${memberSignsIn(sql`l.workspace_id`, sql`w.requester_user_id`)}
   AND NOT ${waitWorkOver()} AND NOT ${waitMovedOn()}
   AND (${waitMendedBy(db, "own")} OR ${waitMendedBy(db, "agent")}
     OR ${waitMendedBy(db, "workspace")}))`;

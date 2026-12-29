@@ -20,6 +20,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   agentAdminDmReaderHolds,
   approvalDmRecipientHolds,
+  memberSignsIn,
 } from "../access-control/index.ts";
 import { pushRequestWaiting } from "../action/index.ts";
 import { proposalStateOfTurn } from "../conversations/index.ts";
@@ -288,10 +289,8 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     JOIN linked_accounts la ON la.workspace_id = ${row}.workspace_id
       AND la.provider = 'slack' AND la.external_tenant = ri.team_id
       AND la.external_user_id = ${row}.slack_user_id AND la.status = 'active'
-    JOIN memberships m ON m.workspace_id = la.workspace_id
-      AND m.user_id = la.user_id
-      AND m.disabled_at IS NULL AND m.blocked_at IS NULL
-    WHERE ri.id = ${row}.installation_id)`,
+    WHERE ri.id = ${row}.installation_id
+      AND ${memberSignsIn(sql`la.workspace_id`, sql`la.user_id`)})`,
   };
 };
 
