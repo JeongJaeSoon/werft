@@ -1782,11 +1782,14 @@ const EXAMPLE_HIDDEN_CONVERSATION = {
   hidden_at: "2026-12-24T10:00:00Z",
   hidden_by_user_id: EXAMPLE_USER_ID,
   delete_reason: null,
+  delete_by_user_id: null,
   delete_after: null,
   deleted_at: null,
   deletion_released_at: null,
   name_id: EXAMPLE_SESSION_ID,
   restorable: false,
+  deletion_cancellable: false,
+  primary_owner_told: true,
   conversation: null,
 };
 const EXAMPLE_ROUTINE = {
@@ -3196,7 +3199,7 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT:
         "A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).",
       REQUEST_STALE:
-        "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden.",
+        "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or the person is shown another number of sessions with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden, or not in the person's list.",
     },
     errorCodes: {
       409: [
@@ -3469,7 +3472,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Turn the engine's WebSearch on or off and set its domain list (owner)",
     description:
-      "Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Writes a `set_web_search` receipt with the values before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.",
+      "Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Send at least one of the two values; the one left out stays as it is. Writes a `set_web_search` receipt with each value that changed, before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.",
     auth: "session",
     body: "WebSearchRequest",
     requestExample: {
@@ -3566,7 +3569,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Set how the workspace's agents read Slack channels (owner)",
     description:
-      "How far back (`channel_history_days`, 7 days at first) and how many posts at a time (`channel_history_posts`, 50 at first) a conversation reads a channel its agent is in; it may go on to earlier posts from there. `channel_search` (true at first) is whether an agent someone calls in Slack may search every public channel, those it is not in too; while false, agents read only the channels they are in, and no agent can be turned on by itself (PUT /v1/agents/{id}/channel-search). A conversation turn that starts reading after the change goes by the new values. Writes a `set_channel_reading` receipt with the values before and after. The current values are in `workspace.settings` of GET /v1/auth/me.",
+      "How far back (`channel_history_days`, 7 days at first) and how many posts at a time (`channel_history_posts`, 50 at first) a conversation reads a channel its agent is in; it may go on to earlier posts from there. `channel_search` (true at first) is whether an agent someone calls in Slack may search every public channel, those it is not in too; while false, agents read only the channels they are in, and no agent can be turned on by itself (PUT /v1/agents/{id}/channel-search). A conversation turn that starts reading after the change goes by the new values. Send at least one of the three values; the ones left out stay as they are. Writes a `set_channel_reading` receipt with each value that changed, before and after. The current values are in `workspace.settings` of GET /v1/auth/me.",
     auth: "session",
     body: "ChannelReadingRequest",
     requestExample: {
@@ -3596,7 +3599,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Set what agents may do in Slack channels shared with another organization (owner)",
     description:
-      "`shared_channel_calls` (true at first) is whether members may call agents in Slack channels shared with another organization; while false, no agent posts anything there, routine results included, and only the person who called is told. `shared_channel_tools` (false at first) is whether an agent's managers may turn on connected tools for such a channel: MCP servers, GitHub and API connections, on the workspace's own accounts alone. `shared_channel_files` (false at first) is the same for the files an agent made. Both are then turned on channel by channel (`shared_tools` and `shared_files` in PATCH /v1/agents/{id}/slack-bindings), and neither holds while `shared_channel_calls` is false. A channel keeps its own values while the workspace has them off. A channel with an invitation to another organization still pending counts as shared, and so does one Slack does not answer about. Applies from the next call. Writes a `set_shared_channels` receipt with the values before and after. The current values are in `workspace.settings` of GET /v1/auth/me.",
+      "`shared_channel_calls` (true at first) is whether members may call agents in Slack channels shared with another organization; while false, no agent posts anything there, routine results included, and only the person who called is told. `shared_channel_tools` (false at first) is whether an agent's managers may turn on connected tools for such a channel: MCP servers, GitHub and API connections, on the workspace's own accounts alone. `shared_channel_files` (false at first) is the same for the files an agent made. Both are then turned on channel by channel (`shared_tools` and `shared_files` in PATCH /v1/agents/{id}/slack-bindings), and neither holds while `shared_channel_calls` is false. A channel keeps its own values while the workspace has them off. A channel with an invitation to another organization still pending counts as shared, and so does one Slack does not answer about. Applies from the next call. Send at least one of the three values; the ones left out stay as they are. Writes a `set_shared_channels` receipt with each value that changed, before and after. The current values are in `workspace.settings` of GET /v1/auth/me.",
     auth: "session",
     body: "SharedChannelsRequest",
     requestExample: {
@@ -6818,7 +6821,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "The hidden conversations, last hidden first",
     description:
-      "Owners, signed in. The primary owner gets every one. Another owner gets those they may see, and those they hid without seeing: the latter with `conversation: null`, by id and time alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back.",
+      "Owners, signed in. The primary owner gets every one. Another owner gets those they may see, and those they hid without seeing: the latter with `conversation: null`, by id and time alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back, `deletion_cancellable` where they may call its booked deletion off.",
     auth: "session",
     query: "ListHiddenConversationsQuery",
     success: {
@@ -6836,7 +6839,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "One hidden conversation",
     description:
-      "Owners, signed in. As one row of `GET /v1/workspace/hidden-conversations`; `404` for one not in the caller's list.",
+      "Owners, signed in. As one row of `GET /v1/workspace/hidden-conversations`; `404` for one not in the caller's list. An owner who is not the primary owner also gets `primary_owner_told`: whether the primary owner can be told in Slack of a deletion they book.",
     auth: "session",
     success: {
       status: 200,
@@ -6867,7 +6870,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Book the deletion of a hidden conversation, seven days from now",
     description:
-      "The primary owner, signed in. Until `delete_after` it can be called off with `DELETE` on this path; from then on it cannot be undone. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack and what agents remember. `session_count` is how many sessions you saw listed with it: nothing is booked when another was hidden with it since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.",
+      "Owners, signed in, for a conversation in their list of hidden ones; `404` for any other. Until `delete_after` the owner who booked it and the primary owner can call it off with `DELETE` on this path; from then on it cannot be undone. When another owner books it, the primary owner is told in Slack, if the workspace's app is connected and they linked their account. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, what agents remember and what was copied into other conversations. `session_count` is how many sessions you saw listed with it, `0` where `conversation` is null: nothing is booked when the list has changed since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.",
     auth: "session",
     body: "ScheduleConversationDeletionRequest",
     requestExample: {
@@ -6880,9 +6883,9 @@ export const API_ROUTE_DECLARATIONS = [
     errorCodes: { 409: ["REQUEST_STALE"] },
     errorNotes: {
       FORBIDDEN:
-        "You are not the workspace's primary owner, or the current password is wrong.",
+        "You are not an owner of the workspace, or the current password is wrong.",
       REQUEST_STALE:
-        "A deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than `session_count` (`sessions_changed`).",
+        "A deletion is already booked or under way (`details.reason_code: wrong_state`), or you are shown another number of sessions with it than `session_count` (`sessions_changed`).",
     },
     idempotent: false,
   },
@@ -6893,7 +6896,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Call off the deletion of a hidden conversation",
     description:
-      "The primary owner, signed in, until its `delete_after`. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.",
+      "The owner who booked it and the primary owner, signed in, until its `delete_after`; another owner gets `403` with `details.reason_code` `scheduled_by_another`, unless the one who booked it is an owner no more: then every owner who has it in their list may. When the primary owner calls off another owner's, that owner is told in Slack. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.",
     auth: "session",
     success: { status: 204, description: "The deletion is called off." },
     errors: [401, 403, 404, 409, 503],
@@ -7293,7 +7296,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "The session's checkpoints and what each changed",
     description:
-      "Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.",
+      "Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. `withheld` counts those of `more_files` that are not named because the request they came of was deleted in Slack, with why. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.",
     scope: "read",
     auth: "session",
     query: "ListSessionCheckpointsQuery",

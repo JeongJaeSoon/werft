@@ -92,9 +92,12 @@ export type HiddenConversationRow = {
   /** Null when hidden again after a restore. */
   hiddenByUserId: string | null;
   deleteReason: ConversationDeleteReason | null;
+  deleteByUserId: string | null;
   deleteAfter: Date | null;
   deletedAt: Date | null;
   deletionReleasedAt: Date | null;
+  /** Its deletion is booked, and the reader may call it off. */
+  callableOff: boolean;
   nameId: string;
   /** Null for one the reader hid without seeing it. */
   conversation: HidingConversation | null;
@@ -145,9 +148,16 @@ export type HiddenChange =
   | { outcome: "not_found" }
   | { outcome: "wrong_state"; state: HiddenConversationState }
   /** Hidden by an owner who could not see it: the primary owner's to do. */
-  | { outcome: "primary_owner_only" };
+  | { outcome: "primary_owner_only" }
+  /** No owner any more, whatever they were when the caller checked. */
+  | { outcome: "owner_only" }
+  /** Booked by another owner: theirs to call off, or the primary owner's. */
+  | { outcome: "scheduled_by_another" };
 
 export interface ConversationHidingStore {
+  isPrimaryOwner(
+    person: Pick<HidingReader, "workspaceId" | "userId">,
+  ): Promise<boolean>;
   preview(input: HidingReader & { ref: HidingRef }): Promise<HidingPreview>;
   /**
    * Hides the conversation with every session opened from it and every copy
@@ -163,13 +173,13 @@ export interface ConversationHidingStore {
   ): Promise<HideResult>;
   restore(input: HidingAct & { hiddenId: string }): Promise<HiddenChange>;
   /**
-   * Books the deletion of a hidden conversation, days from now, for the
-   * primary owner who just proved who they are, by a proof its receipt uses
-   * up. `primary_owner_only` when the role moved since the caller checked it;
-   * `sessions_changed` when not `sessionCount` sessions are hidden with it.
+   * Books the deletion of a hidden conversation of the owner's list, days from
+   * now, with every session hidden with it. They just proved who they are, by
+   * a proof its receipt uses up. `sessions_changed` when they are shown not
+   * `sessionCount` sessions; nothing says that there are others.
    */
   scheduleDeletion(
-    input: Pick<HidingAct, "workspaceId" | "userId"> & {
+    input: Pick<HidingAct, "workspaceId" | "userId" | "viewer"> & {
       principal: Caller;
       hiddenId: string;
       reason: ConversationDeleteReason;
@@ -181,10 +191,11 @@ export interface ConversationHidingStore {
   >;
   /**
    * Calls off a booked deletion whose days are not over; the conversation
-   * stays hidden. For the primary owner, as the caller has checked.
+   * stays hidden. For the owner who booked it and the primary owner, and for
+   * every owner who has it in their list once who booked it is one no more.
    */
   cancelDeletion(
-    input: Omit<HidingAct, "viewer" | "all"> & { hiddenId: string },
+    input: Omit<HidingAct, "all"> & { hiddenId: string },
   ): Promise<HiddenChange>;
   list(
     input: HidingReader & { cursor: string | undefined; limit: number },
@@ -192,6 +203,8 @@ export interface ConversationHidingStore {
   find(
     input: HidingReader & { hiddenId: string },
   ): Promise<HiddenConversationRow | null>;
+  /** Whether a booking would be told to the primary owner in Slack now. */
+  tellsPrimaryOwner(workspaceId: string): Promise<boolean>;
 
   /** The requests that wait, oldest first. */
   requests(workspaceId: string): Promise<HideRequestRow[]>;

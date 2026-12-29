@@ -91,7 +91,7 @@ export async function requireReauthActionPermitted(
       if (!authorization) {
         throw new SessionServiceError(
           "FORBIDDEN",
-          "A conversation is deleted from the primary owner's session",
+          "A conversation is deleted from an owner's session",
         );
       }
       await requirePermitted(authorization, caller, "conversation.delete", {

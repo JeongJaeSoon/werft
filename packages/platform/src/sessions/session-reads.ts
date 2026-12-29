@@ -568,7 +568,9 @@ export function sessionReads(
         });
         if (page === null) throw NOT_FOUND();
         for (const frame of page.items) {
-          const deleted = frame.data.source_deleted_at !== undefined;
+          const deleted =
+            frame.data.source_deleted_at !== undefined ||
+            frame.data.files_withheld !== undefined;
           if (frame.event === "assistant" || frame.event === "tool_use") {
             const call = eventToolCall(frame.data.data);
             if (call === null || calls.has(call.id)) continue;

@@ -179,6 +179,7 @@ describe("GET /v1/sessions/{id}/outputs", () => {
           lines: null,
         },
       ],
+      withheld: null,
     });
   });
 
@@ -192,6 +193,7 @@ describe("GET /v1/sessions/{id}/outputs", () => {
       session_id: NO_CHECKPOINT,
       checkpoint_revision: null,
       items: [],
+      withheld: null,
     });
   });
 

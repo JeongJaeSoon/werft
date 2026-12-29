@@ -77,7 +77,12 @@ export function createSessionOutputService(deps: {
       const listed = await source.readOutputs(sessionId);
       if (listed.status === "unavailable") unavailable(listed.reason);
       if (listed.status === "none") {
-        return { session_id: sessionId, checkpoint_revision: null, items: [] };
+        return {
+          session_id: sessionId,
+          checkpoint_revision: null,
+          items: [],
+          withheld: listed.withheld ?? null,
+        };
       }
       const names = await shownFileNames(
         deps.rulesOf,
@@ -87,6 +92,7 @@ export function createSessionOutputService(deps: {
       return {
         session_id: sessionId,
         checkpoint_revision: listed.revision,
+        withheld: listed.withheld ?? null,
         items: listed.outputs.map((output, at) => ({
           path: output.path,
           bytes: output.bytes,

@@ -18,6 +18,7 @@ import {
   MESSAGE_FILES_OBJECT_DIRECTORY,
   sessionObjectPrefix,
   UPLOADS_OBJECT_PREFIX,
+  type WithheldFilesReader,
 } from "../checkpoints/index.ts";
 import { createSpoolDirectories, spoolBody } from "../disk-spool.ts";
 import type { CompanyFileCheck } from "../secrets/index.ts";
@@ -82,6 +83,7 @@ export function createMessageFileService(deps: {
   sessions: Pick<SessionService, "getSession">;
   store: MessageFileStore;
   handed: HandedFileReader;
+  withheld: WithheldFilesReader;
   objects: Objects;
   /** A directory on a disk with room for a few files. */
   tempRoot: string;
@@ -165,9 +167,20 @@ export function createMessageFileService(deps: {
     }> {
       await deps.sessions.getSession(actor, sessionId);
       const sent = await store.ofSession(sessionId, fileId);
+      const handed =
+        sent === null ? await deps.handed.handed(sessionId, fileId) : null;
+      const turn = (sent ?? handed)?.turn;
+      if (turn === undefined) throw NOT_FOUND();
+      const withheld = await deps.withheld.withheldFiles(sessionId);
+      if (
+        withheld.turn(turn) !== null ||
+        (handed && withheld.output(handed.path, { turn }) !== null)
+      ) {
+        throw NOT_FOUND();
+      }
       const file =
         sent === null
-          ? await deps.handed.handed(sessionId, fileId)
+          ? handed
           : {
               path: sent.name,
               bytes: sent.bytes,

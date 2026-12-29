@@ -1530,15 +1530,53 @@ describe("deleting a hidden conversation after signing in again", () => {
     await mark(true);
   });
 
-  test("the primary owner's alone: a role that moved while they signed in books nothing", async () => {
+  test("[보안] an owner books one in their own list, and one that is not there is told apart from none by nobody", async () => {
     const id = await hidden();
+    await nameOwner(PAT);
+    const booking = async (hiddenId: string) =>
+      refusalOf(
+        await (
+          await answered(await begin(hiddenId), a, {
+            ...SAM_AT_A,
+            auth_time: nowSeconds(),
+          })
+        )([sam.session]),
+      );
+    const elsewhere = await booking(id);
+    expect(elsewhere).toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(await booking(randomUUID())).toEqual(elsewhere);
+    expect(await booked(id)).toEqual(UNBOOKED);
+
+    await db
+      .update(schema.hiddenConversations)
+      .set({ hiddenByUserId: sam.id })
+      .where(eq(schema.hiddenConversations.id, id));
     const finish = await answered(await begin(id), a, {
       ...SAM_AT_A,
       auth_time: nowSeconds(),
     });
-    await nameOwner(PAT);
-    expect((await finish([sam.session])).status).toBe(403);
-    expect((await begin(id)).status).toBe(403);
+    expect((await finish([sam.session])).status).toBe(200);
+    expect((await booked(id))?.by).toBe(sam.id);
+  });
+
+  test("[보안] who stopped being an owner while they signed in books nothing", async () => {
+    const at = { sub: "deleter-at-a", email: "deleter@example.com" };
+    const demoted = await joinAtA(at);
+    const id = await hidden();
+    await db
+      .update(schema.hiddenConversations)
+      .set({ hiddenByUserId: demoted.id })
+      .where(eq(schema.hiddenConversations.id, id));
+    const finish = await answered(await begin(id, demoted.session), a, {
+      ...at,
+      auth_time: nowSeconds(),
+    });
+    await db
+      .update(schema.memberships)
+      .set({ role: "member" })
+      .where(eq(schema.memberships.userId, demoted.id));
+    expect((await finish([demoted.session])).status).toBe(403);
+    expect((await begin(id, demoted.session)).status).toBe(403);
     expect(await booked(id)).toEqual(UNBOOKED);
   });
 

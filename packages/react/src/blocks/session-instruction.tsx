@@ -200,7 +200,7 @@ export function Instruction({
           </div>
         </details>
         <div className="mx-auto w-fit max-w-full">
-          <UnreadFiles files={turn.unread_files} />
+          <UnreadFiles turn={turn} />
         </div>
       </>
     );
@@ -253,7 +253,7 @@ export function Instruction({
           />
         ) : null
       }
-      footer={<UnreadFiles files={turn.unread_files} />}
+      footer={<UnreadFiles turn={turn} />}
     >
       {words}
     </ChatMessage>

@@ -91,7 +91,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
   pending_requests:
-    "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
+    "request_id attempt_id kind -payload -decided_payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
 
   // What its sessions leave beside their own rows.
   achievement_judgment_exchanges: "exchange_id reserve connection_id",
@@ -110,6 +110,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   session_achievements:
     "owner_id agent_release_id -title link -evidence_id -payload -review_note",
   session_cleanups: "state share_scope slack_notice deferred_reason",
+  // On the sessions that go on from it: the places of its messages, and a
+  // digest of each file attached to them.
+  session_file_origins: "team_id channel_id ts file_id file_sha256",
   session_forks:
     "owner_id request_key source_manifest_ref source_manifest_sha256 source_manifest_version status failure_reason copied -first_input origin",
   session_links:

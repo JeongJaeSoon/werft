@@ -66,11 +66,11 @@ function useChannelReading(onOutcome: OnOutcome, saved: MessageKey) {
     channel_search: workspace?.settings.channel_search ?? true,
   };
   const save = useMutation<unknown, ApiError, Partial<ChannelReadingSetting>>({
-    mutationFn: (changed) =>
+    mutationFn: (body) =>
       unwrap(
         client.POST("/v1/workspaces/{id}/channel-reading", {
           params: { path: { id: workspace?.id ?? "" } },
-          body: { ...stored, ...changed },
+          body,
         }),
       ),
     onMutate: () => onOutcome(null),
@@ -115,14 +115,20 @@ export function ChannelReading({
       channel_history_days: Number(shown("channel_history_days")),
       channel_history_posts: Number(shown("channel_history_posts")),
     };
-    const bad = (Object.keys(CHANNEL_HISTORY) as HistoryField[]).filter(
+    const fields = Object.keys(CHANNEL_HISTORY) as HistoryField[];
+    const bad = fields.filter(
       (field) =>
         !Number.isInteger(value[field]) ||
         value[field] < 1 ||
         value[field] > CHANNEL_HISTORY[field].max,
     );
     setRefused(bad);
-    if (bad.length === 0) save.mutate(value, { onSuccess: () => setDraft({}) });
+    const changed = fields.filter((field) => value[field] !== stored[field]);
+    if (bad.length > 0 || changed.length === 0) return;
+    save.mutate(
+      Object.fromEntries(changed.map((field) => [field, value[field]])),
+      { onSuccess: () => setDraft({}) },
+    );
   };
 
   const field = (

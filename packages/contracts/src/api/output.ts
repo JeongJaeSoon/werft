@@ -35,11 +35,37 @@ export const sessionOutputSchema = z.object({
   }),
 });
 
+/**
+ * What was deleted in Slack that some of a session's files came of: the
+ * message that started it, a later request, or a request of the session this
+ * one was copied from. Or that session, or the one that handed it the work,
+ * was emptied, and nothing says any more what its files came of.
+ */
+export const FILES_WITHHELD_VALUES = [
+  "session_request",
+  "later_request",
+  "copied_request",
+  "source_emptied",
+] as const;
+export type FilesWithheld = (typeof FILES_WITHHELD_VALUES)[number];
+
+/** The one reason said of several: the one that takes the most. */
+export const saidOfWithheld = (
+  reasons: Iterable<FilesWithheld>,
+): FilesWithheld | null => {
+  const given = new Set(reasons);
+  return FILES_WITHHELD_VALUES.find((reason) => given.has(reason)) ?? null;
+};
+
 export const listSessionOutputsResponseSchema = z.object({
   session_id: sessionIdSchema,
   // Null while the session has no committed checkpoint; `items` is then empty.
   checkpoint_revision: revisionSchema.nullable(),
   items: z.array(sessionOutputSchema),
+  withheld: z.enum(FILES_WITHHELD_VALUES).nullable().optional().meta({
+    description:
+      "Why some of the session's files, these or those of its messages, are given to nobody: the request they came of was deleted in Slack, or it is not known any more. `session_request`: the message that started the session, which takes all of them. `later_request`: one that came after. `copied_request`: one of the session this one was copied from. `source_emptied`: the session this one was copied from, or was handed its work by, is emptied, so nothing says what the files it brought came of. Null when every file is given. Absent from a server older than the field.",
+  }),
 });
 
 export const sessionOutputParamsSchema = sessionIdParamsSchema.extend({

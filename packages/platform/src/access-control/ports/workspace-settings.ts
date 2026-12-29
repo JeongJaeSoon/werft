@@ -1,7 +1,10 @@
 import type {
+  ChannelReadingRequest,
   ChannelReadingSetting,
+  SharedChannelsRequest,
   SharedChannelsSetting,
-  WebSearchDomains,
+  WebSearchRequest,
+  WebSearchSetting,
 } from "@werft-ai/contracts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
 import type { Principal } from "../policy.ts";
@@ -71,20 +74,25 @@ export interface WebFetchPreflightSettingStore {
   }): Promise<string | null>;
 }
 
+/** Every value of a setting as stored after a save, and the save's receipt. */
+export interface SavedSetting<Setting> {
+  setting: Setting;
+  receiptId: string;
+}
+
 export interface WebSearchSettingStore {
   /**
-   * Saves the switch and the domain list with their `set_web_search`
-   * receipt and returns the receipt's id. Null when the workspace does not
-   * exist or `actorUserId` is no longer an active owner of it when the write
-   * commits.
+   * Saves the values `change` names, the switch, the domain list or both, and
+   * leaves the other as stored. The `set_web_search` receipt holds what
+   * changed, before and after. Null when the workspace does not exist or
+   * `actorUserId` is no longer an active owner of it when the write commits.
    */
   setWebSearch(input: {
     workspaceId: string;
     actorUserId: string;
     principal: Principal;
-    enabled: boolean;
-    domains: WebSearchDomains | null;
-  }): Promise<string | null>;
+    change: WebSearchRequest;
+  }): Promise<SavedSetting<WebSearchSetting> | null>;
 }
 
 export interface PublicWebReadSettingStore {
@@ -134,32 +142,34 @@ export interface GitHubSetupSkipSettingStore {
 
 export interface ChannelReadingSettingStore {
   /**
-   * Saves how the workspace's agents read Slack channels with its
-   * `set_channel_reading` receipt and returns the receipt's id. Null when the
-   * workspace does not exist or `actorUserId` is no longer an active owner of
-   * it when the write commits.
+   * Saves the values `change` names of how the workspace's agents read Slack
+   * channels and leaves the rest as stored. The `set_channel_reading` receipt
+   * holds what changed, before and after. Null when the workspace does not
+   * exist or `actorUserId` is no longer an active owner of it when the write
+   * commits.
    */
   setChannelReading(input: {
     workspaceId: string;
     actorUserId: string;
     principal: Principal;
-    setting: ChannelReadingSetting;
-  }): Promise<string | null>;
+    change: ChannelReadingRequest;
+  }): Promise<SavedSetting<ChannelReadingSetting> | null>;
 }
 
 export interface SharedChannelsSettingStore {
   /**
-   * Saves what the workspace's agents may do in Slack channels shared with
-   * another organization with its `set_shared_channels` receipt and returns the
-   * receipt's id. Null when the workspace does not exist or `actorUserId` is no
+   * Saves the values `change` names of what the workspace's agents may do in
+   * Slack channels shared with another organization and leaves the rest as
+   * stored. The `set_shared_channels` receipt holds what changed, before and
+   * after. Null when the workspace does not exist or `actorUserId` is no
    * longer an active owner of it when the write commits.
    */
   setSharedChannels(input: {
     workspaceId: string;
     actorUserId: string;
     principal: Principal;
-    setting: SharedChannelsSetting;
-  }): Promise<string | null>;
+    change: SharedChannelsRequest;
+  }): Promise<SavedSetting<SharedChannelsSetting> | null>;
 }
 
 export type RenameWorkspaceResult =

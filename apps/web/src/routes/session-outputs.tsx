@@ -41,6 +41,7 @@ import {
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
+  Lock,
   MessageSquare,
 } from "lucide-react";
 import { useEffect } from "react";
@@ -316,7 +317,9 @@ export function changedFilesOf(
   let files = new Map<string, ChangedFile>();
   for (const item of line.reverse()) {
     if (item.changes === null) continue;
-    if (item.changes.more_files > 0) partial = true;
+    // The tab says why the withheld ones are missing.
+    const { more_files, withheld } = item.changes;
+    if (more_files > (withheld?.files ?? 0)) partial = true;
     for (const change of item.changes.files) {
       const moved = change.previous_path;
       const before =
@@ -551,6 +554,25 @@ function listed(query: {
   return query.isPending && query.fetchStatus === "idle" ? 0 : undefined;
 }
 
+const WITHHELD = {
+  session_request: {
+    why: "session.outputs.withheld.session_request",
+    files: "session.outputs.withheld.session_request.files",
+  },
+  later_request: {
+    why: "session.outputs.withheld.later_request",
+    files: "session.outputs.withheld.later_request.files",
+  },
+  copied_request: {
+    why: "session.outputs.withheld.copied_request",
+    files: "session.outputs.withheld.copied_request.files",
+  },
+  source_emptied: {
+    why: "session.outputs.withheld.source_emptied",
+    files: "session.outputs.withheld.source_emptied.files",
+  },
+} as const;
+
 /**
  * The outputs tab, one list: the files the session changed, its pull
  * requests and reviews, its pushes, then its `out/` files; achievements and
@@ -588,6 +610,7 @@ export function SessionOutputsPanel({
   useEffect(() => onSummary?.({ count, refused }), [onSummary, count, refused]);
   const files = <SessionOutputs session={session} />;
   const repository = hasRepository(session);
+  const withheld = outputs.data?.withheld ?? null;
   return (
     <>
       {/* One list across its parts: a line under every row but the last. */}
@@ -597,12 +620,25 @@ export function SessionOutputsPanel({
         <SessionPullRequests session={session} outcomes={outcomes} />
         <SessionGitHubWork session={session} work={work} />
         {repository ? files : null}
+        {withheld === null ? null : (
+          <OutputRows>
+            <OutputRow
+              icon={Lock}
+              title={
+                <span className="block whitespace-normal font-normal text-muted-foreground">
+                  {t(WITHHELD[withheld].why)}
+                </span>
+              }
+              meta={t(WITHHELD[withheld].files)}
+            />
+          </OutputRows>
+        )}
       </div>
       <SessionAchievements session={session} />
       <SessionGitHubRefusals session={session} />
       <SessionAttribution session={session} />
       {/* Only once every list answered empty: a slow or failed one is not "none". */}
-      {count === 0 ? (
+      {count === 0 && withheld === null ? (
         <Text variant="meta">{t("session.outputs.empty")}</Text>
       ) : null}
     </>

@@ -365,10 +365,11 @@ async function failed(
       'exited', now(), now(), ${said})`);
   await db.execute(sql`
     INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
-      kind, payload, input_hash, expires_at, resolved_at, answered_at,
-      settled_at, answer, tool_use_id)
+      kind, payload, decided_payload, input_hash, expires_at, resolved_at,
+      answered_at, settled_at, answer, tool_use_id)
     SELECT ${randomUUID()}, session_id, id, ${attemptId}, 'permission',
-      ${JSON.stringify({ path })}::jsonb, 'hash', now(), now(), now(), now(),
+      ${JSON.stringify({ path })}::jsonb, ${JSON.stringify({ path })}::jsonb,
+      'hash', now(), now(), now(), now(),
       ${JSON.stringify({ decision: "deny", message: word })}::jsonb,
       ${randomUUID()}
     FROM turns WHERE session_id = ${sessionId}::uuid LIMIT 1`);
@@ -457,18 +458,20 @@ export async function rowsHolding(
     await db.execute(sql`
       SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`),
   );
-  const found = rowsOf<{ name: string; n: number }>(
-    await db.execute(
-      sql.join(
-        tables.map(
-          ({ name }) => sql`
-            SELECT ${`${name}.`} || kv.key AS name, count(*)::int AS n
-            FROM ${sql.identifier(name)} t, jsonb_each_text(to_jsonb(t)) kv
-            WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`,
-        ),
-        sql` UNION ALL `,
+  const found: { name: string; n: number }[] = [];
+  // One statement over every table is more than PGlite has memory to plan.
+  for (let at = 0; at < tables.length; at += 50) {
+    const some = tables.slice(at, at + 50).map(
+      ({ name }) => sql`
+        SELECT ${`${name}.`} || kv.key AS name, count(*)::int AS n
+        FROM ${sql.identifier(name)} t, jsonb_each_text(to_jsonb(t)) kv
+        WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`,
+    );
+    found.push(
+      ...rowsOf<(typeof found)[number]>(
+        await db.execute(sql.join(some, sql` UNION ALL `)),
       ),
-    ),
-  );
+    );
+  }
   return Object.fromEntries(found.map(({ name, n }) => [name, n]));
 }

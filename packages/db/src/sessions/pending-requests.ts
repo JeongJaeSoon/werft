@@ -96,7 +96,9 @@ import {
   closedWithWait,
   heldAfterExpiry,
   ranOutBeside,
+  takesAnswers,
 } from "./pending-status.ts";
+import { readableRequests, type WithheldTurns } from "./readable-requests.ts";
 import {
   insertAcceptance,
   insertReceipt,
@@ -513,7 +515,7 @@ export function answerableRefs(
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
     .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
     .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .where(and(where, answerable(DB_NOW), sourceKept(sources)))
+    .where(and(where, answerable(DB_NOW), takesAnswers(), sourceKept(sources)))
     .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId))
     .limit(limit);
 }
@@ -619,7 +621,13 @@ export async function openPlaces(
         .from(pendingRequests)
         .$dynamic(),
       sources,
-      and(eq(sessions.ownerId, ownerId), answerable(DB_NOW), where, half),
+      and(
+        eq(sessions.ownerId, ownerId),
+        answerable(DB_NOW),
+        takesAnswers(),
+        where,
+        half,
+      ),
     );
   // Two halves, each read from an index of its own rather than from every
   // request ever asked: those not yet resolved, and those held past their
@@ -729,12 +737,14 @@ type PendingRequestSources = Pick<
   | "answerPostDeleted"
   | "nameAnswerPosts"
 > &
-  DenialSources;
+  DenialSources & { withheldTurns: WithheldTurns };
 
 /**
  * The pending requests, with the surface's part in sources: a request lists
  * its session's title as served, none of a turn whose instruction was
- * deleted, and an answer carries a parked turn on with its sources.
+ * deleted, and an answer carries a parked turn on with its sources. One over
+ * a tool of a turn whose files are given to nobody is shown while a person
+ * can answer it, so the turn does not wait for good, and not after.
  */
 export function createPostgresPendingRequests(
   db: Database,
@@ -750,6 +760,11 @@ export function createPostgresPendingRequests(
   if (typeof sources.handingSessionStopped !== "function") {
     throw new Error("a denial needs the part of the work handed on");
   }
+  if (typeof sources.withheldTurns !== "function") {
+    throw new Error("the requests need which turns' files are withheld");
+  }
+  const readable = (sessionId: string) =>
+    readableRequests(db, sources.withheldTurns, sessionId);
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
       const [row] = await db
@@ -798,7 +813,7 @@ export function createPostgresPendingRequests(
       const [row] = await db
         .select({
           payload: pendingRequests.payload,
-          decidedPayload: pendingRequests.decidedPayload,
+          kept: pendingRequests.decidedPayload,
           answer: pendingRequests.answer,
           answeredBy: pendingRequests.answeredBy,
           answeredAt: pendingRequests.answeredAt,
@@ -809,15 +824,15 @@ export function createPostgresPendingRequests(
           settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
+          turn: turns.sequence,
         })
         .from(pendingRequests)
         .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+        .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
         .where(ownedRequest(ownerId, sessionId, requestId))
         .limit(1);
       if (!row) return null;
-      const payload = (
-        row.open ? row.payload : (row.decidedPayload ?? row.payload)
-      ) as {
+      const payload = (row.open ? row.payload : (row.kept ?? row.payload)) as {
         kind?: string;
         tool?: unknown;
         input?: unknown;
@@ -862,6 +877,18 @@ export function createPostgresPendingRequests(
         expiresAt: row.expiresAt.toISOString(),
       };
       if (payload.kind === "permission" && typeof payload.tool === "string") {
+        if (state !== "open") {
+          const held = await sources.withheldTurns(db, sessionId);
+          if (held.all !== null || held.turns.has(row.turn)) {
+            return {
+              ...base,
+              kind: "permission",
+              tool: payload.tool,
+              input: {},
+              context: {},
+            };
+          }
+        }
         const input = payload.input ?? null;
         const confirm = mcpConfirmOf(payload);
         const classifier = permissionClassifierSchema.safeParse(
@@ -910,7 +937,11 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
-        and(eq(pendingRequests.sessionId, sessionId), answerable(DB_NOW)),
+        and(
+          eq(pendingRequests.sessionId, sessionId),
+          answerable(DB_NOW),
+          takesAnswers(),
+        ),
       );
       return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
@@ -918,6 +949,7 @@ export function createPostgresPendingRequests(
     async listStopCancelled(ownerId, sessionId) {
       // One read per reason, so each item says which stop cancelled it.
       const listed = [];
+      const shown = await readable(sessionId);
       for (const reason of REQUEST_STOP_REASONS) {
         if (reason === REQUEST_CANCELLED_BY_DENIAL) continue;
         const rows = await openRows(
@@ -927,6 +959,7 @@ export function createPostgresPendingRequests(
             eq(pendingRequests.sessionId, sessionId),
             eq(sessions.ownerId, ownerId),
             eq(pendingRequests.settledReason, reason),
+            shown,
           ),
         );
         for (const row of rows) {
@@ -947,6 +980,7 @@ export function createPostgresPendingRequests(
           eq(pendingRequests.sessionId, sessionId),
           eq(sessions.ownerId, ownerId),
           wasDecided(db),
+          await readable(sessionId),
         ),
         SETTLED_REQUESTS_MAX,
         DECIDED_LAST_FIRST,
@@ -970,6 +1004,7 @@ export function createPostgresPendingRequests(
         and(
           eq(sessions.ownerId, ownerId),
           answerable(DB_NOW),
+          takesAnswers(),
           requestIds === undefined
             ? undefined
             : inArray(pendingRequests.requestId, [...requestIds]),
