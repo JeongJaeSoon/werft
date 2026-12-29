@@ -14,6 +14,7 @@ import {
   type WaitItem,
 } from "@werft-ai/contracts/watches-api";
 import {
+  type AccountNoticeService,
   InvalidCursorError,
   type SessionRestartService,
   SessionServiceError,
@@ -68,6 +69,7 @@ const app = (
   markSeen: MarkSeen = unused,
   restarts: Partial<SessionRestartService> = {},
   names: { hiddenAgentRefs?: HiddenAgentRefs } = {},
+  accounts: Partial<Pick<AccountNoticeService, "answer">> = {},
 ) =>
   createApiApp({
     identity,
@@ -79,6 +81,7 @@ const app = (
         { markSeen: (caller, id) => markSeen(caller, "waits", id) },
         { list: unused, rearm: unused, ...restarts },
         { markSeen: (caller, id) => markSeen(caller, "session-endings", id) },
+        { answer: unused, ...accounts },
       ),
   });
 
@@ -184,6 +187,62 @@ describe.each([["waits"], ["session-endings"]])(
     });
   },
 );
+
+describe("POST /v1/account-asks/{id}/answer", () => {
+  const post = (
+    accounts: Partial<Pick<AccountNoticeService, "answer">>,
+    body: unknown,
+    { id = WAIT as string, csrf = true } = {},
+  ) =>
+    app({}, unused, {}, {}, accounts).request(`/v1/account-asks/${id}/answer`, {
+      method: "POST",
+      headers: { ...signedIn(csrf), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  test("passes the answer on, only with the CSRF header and a body that is one", async () => {
+    const asked: unknown[] = [];
+    const accounts = {
+      answer: async (_caller: unknown, ...answered: unknown[]) => {
+        asked.push(answered);
+      },
+    };
+    const response = await post(accounts, { choice: "use" });
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect(
+      (await post(accounts, { choice: "use" }, { csrf: false })).status,
+    ).toBe(403);
+    expect((await post(accounts, { choice: "use" }, { id: "x" })).status).toBe(
+      404,
+    );
+    // What Slack once offered, too, and is not offered here.
+    for (const body of [
+      {},
+      { choice: "allow" },
+      { choice: "use", remember: true },
+    ]) {
+      expect((await post(accounts, body)).status).toBe(400);
+    }
+    const large = { choice: "x".repeat(2 ** 21) };
+    expect((await post(accounts, large)).status).toBe(413);
+    expect(asked).toEqual([[WAIT, { choice: "use" }]]);
+  });
+
+  test("keeps the service's refusals", async () => {
+    for (const [code, status] of [
+      ...REFUSALS,
+      ["REQUEST_EXPIRED", 409],
+    ] as const) {
+      const answer = async () => {
+        throw new SessionServiceError(code, "refused");
+      };
+      expect((await post({ answer }, { choice: "decline" })).status).toBe(
+        status,
+      );
+    }
+  });
+});
 
 describe("a session's restarts", () => {
   const SESSION: string = crypto.randomUUID();

@@ -50,6 +50,7 @@ test("a session has only these tools of Werft's own", () => {
     "hand_off_work_confirmed",
     "list_handoff_agents",
     "move_to_code_channel",
+    "needs_connection",
     "needs_own_account",
     "open_thread_file",
     "people_in_thread",

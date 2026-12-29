@@ -22,6 +22,12 @@ export {
   lockAskedSlackScopes,
   saveAskedSlackScopes,
 } from "./asked-slack-scopes.ts";
+export {
+  askedPost,
+  otherWorkSince,
+  workGoing,
+  workStopped,
+} from "./asked-work.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
@@ -112,6 +118,7 @@ export {
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
 export type {
+  AccountWaitsParticipation,
   HandedInput,
   HandedSessionParticipation,
   HandingSessionParticipation,
@@ -331,7 +338,12 @@ export {
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
-export { nextMcpTurn, userSubjectOf } from "./session-mcp-audience.ts";
+export {
+  askedAgainMcpTurn,
+  nextMcpTurn,
+  runningMcpTurn,
+  userSubjectOf,
+} from "./session-mcp-audience.ts";
 export {
   adoptParent,
   holdSessionKey,

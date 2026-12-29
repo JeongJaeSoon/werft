@@ -71,7 +71,6 @@ import {
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
   stoppedHandoffsLine,
-  stopsHandedOn,
   untoldAnswers,
   withoutUnseenCalls,
   withoutUnseenWords,
@@ -217,6 +216,7 @@ import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
 import { withSentFiles, withUnsentFiles } from "./surface/slack-sent-files.ts";
 import { withStoppedThreadPosts } from "./surface/stopped-thread-posts.ts";
+import { stopsWork } from "./surface/stopped-work.ts";
 import { threadPostsParticipation } from "./surface/thread-post-words.ts";
 import {
   slackIdOfWaitAsker,
@@ -969,6 +969,8 @@ export const createPostgresManagingTeamStore = (db: Database) =>
 
 export { createPostgresAccountAskPassStore } from "./surface/account-ask-pass.ts";
 export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
+export { createPostgresAccountNoticeStore } from "./surface/account-notices.ts";
+export { createPostgresConnectionWaitStore } from "./surface/connection-waits.ts";
 
 /** The session shares: a narrower share detaches the session's channel threads. */
 export const createPostgresSessionShareStore = (db: Database) =>
@@ -987,7 +989,7 @@ export const createPostgresSessionStops = (db: Database) =>
     waitsOpen: async (tx, sessionId) =>
       (await openSessionWaits(tx, sessionId)) +
       (await untoldAnswers(tx, sessionId)),
-    ...stopsHandedOn,
+    ...stopsWork,
     async contextRestarted(tx, restart) {
       await endWaitsOfRestart(tx, restart);
       await dropFollowUpsOfRestart(tx, restart);
@@ -1225,7 +1227,7 @@ export const createPostgresSessionPurge = (
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, {
     ...continuationSources,
-    ...stopsHandedOn,
+    ...stopsWork,
     withheldTurns: judgedTurnsOf,
   });
 
@@ -1292,7 +1294,7 @@ export const createPostgresTurnInterrupts = (
 ) =>
   createTurnInterruptsWith(
     db,
-    { ...continuationSources, ...slackOutsideStopNotices, ...stopsHandedOn },
+    { ...continuationSources, ...slackOutsideStopNotices, ...stopsWork },
     options,
   );
 

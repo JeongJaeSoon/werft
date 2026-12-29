@@ -1491,8 +1491,9 @@ describe("the built-in werft MCP server on stored rows", () => {
           name !== WERFT_PROPOSE_TASK_TOOL &&
           name !== "report_repository_commands" &&
           // This session answers in no channel's thread, and has none to move
-          // from.
+          // from; and it lacks no connection.
           name !== "needs_own_account" &&
+          name !== "needs_connection" &&
           name !== WERFT_CODE_CHANNEL_TOOL,
       ),
     );
