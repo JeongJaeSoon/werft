@@ -91,8 +91,8 @@ async function wantedVersions(
         taken_name text, taken_version text))`;
 }
 
-// The two below stop at the first row that answers. `OFFSET 0` and `IS TRUE`
-// keep them asked a row at a time over hashed lists: as joins they would read
+// What asks for a session's packages stops at the first row that answers.
+// `OFFSET 0` and `IS TRUE` keep it asked a row at a time over hashed lists: as joins they would read
 // every version of every session.
 
 /** Whether a session of `took` that is `which` took the wanted version `w`. */
@@ -156,7 +156,7 @@ export function readRepositoryUpdates(
           WHERE ${sessions.ownerId} = ${workspaceId}
             AND ${repositoryId === undefined ? sql`true` : sql`r.repository_id = ${repositoryId}`}
             AND EXISTS (SELECT 1 FROM ${sessionPackageVersions} v
-              WHERE v.session_id = ${sessions.id})
+              WHERE v.session_id = ${sessions.id} OFFSET 0)
             AND NOT ${sessionCleanedUp(sessions.id)}
         ), shown AS MATERIALIZED (
           SELECT w.repository_id, w.registry, w.name, w.version,

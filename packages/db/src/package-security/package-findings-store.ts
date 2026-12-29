@@ -78,7 +78,7 @@ export const createPackageFindingsStoreWith = (
     const which =
       sessionId === undefined
         ? sql`EXISTS (SELECT 1 FROM ${sessionPackageVersions} v
-            WHERE v.session_id = ${sessions.id})`
+            WHERE v.session_id = ${sessions.id} OFFSET 0)`
         : eq(sessions.id, sessionId);
     // One looked at in the last minutes is not due again for every report.
     await db.execute(sql`

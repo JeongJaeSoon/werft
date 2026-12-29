@@ -131,11 +131,14 @@ export async function manyPackageSessions(
       SELECT s.id, ${workspaceId}, ${workspaceId}::uuid, 'private', 1
       FROM (SELECT id, row_number() OVER (ORDER BY id) AS n FROM sessions
         WHERE owner_id = ${workspaceId}) s WHERE s.n % 5 = 0`);
+    // A session's rows lie together, as its reports write them: a read that
+    // looks for them from the first row on is then as slow as it can be.
     await tx.execute(sql`
       INSERT INTO session_package_versions (session_id, registry, name, version, installed_at)
       SELECT s.id, 'npm', 'lib-' || n, '2.3.0', now() - n * interval '1 hour'
       FROM sessions s, generate_series(1, ${PACKAGES}::int) n
-      WHERE s.owner_id = ${workspaceId}`);
+      WHERE s.owner_id = ${workspaceId}
+      ORDER BY s.id, n`);
     await tx.execute(sql`
       INSERT INTO package_versions (registry, name, version)
       SELECT 'npm', 'lib-' || n, v || '.3.0'

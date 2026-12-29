@@ -41,7 +41,11 @@ const viewOf = (row: Row): PackageInstallRow => ({
   advisoryId: row.advisory_id,
 });
 
-/** The versions taken, one row each, by the sessions the viewer sees alone. */
+/**
+ * The versions taken, one row each, by the sessions the viewer sees alone.
+ * `OFFSET 0` keeps the packages of a session looked up by its id: as a join
+ * they may be read from the first row on for each session.
+ */
 const installed = (
   db: Database,
   { workspaceId, viewer }: { workspaceId: string; viewer: SessionViewer },
@@ -51,7 +55,7 @@ const installed = (
     SELECT ${sessions.id} FROM ${sessions}
     WHERE ${sessions.ownerId} = ${workspaceId}
       AND EXISTS (SELECT 1 FROM ${sessionPackageVersions} v
-        WHERE v.session_id = ${sessions.id} AND ${which})
+        WHERE v.session_id = ${sessions.id} AND ${which} OFFSET 0)
       AND ${shownTo(db, viewer)}
   )
   SELECT i.*, a.advisory_id, ${microsecondText(sql`i.installed_at`)} AS at_text
