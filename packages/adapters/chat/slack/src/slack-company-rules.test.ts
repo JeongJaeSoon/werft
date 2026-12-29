@@ -248,7 +248,7 @@ describe("a card is drawn again by its workspace's rules", () => {
       logger: { info: () => {}, warn: () => {} },
       consoleOrigin: null,
       company: by,
-      foot: () => Promise.resolve({ rendered: null as never, foot: null }),
+      foot: () => Promise.resolve({ rendered: "foot:", foot: null }),
       batchSize: 10,
       deadline: 1_000,
       now: () => 0,

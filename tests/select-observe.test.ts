@@ -138,6 +138,7 @@ describe("newList", () => {
       "apps/web/src/routes/workspace-shell-split.test.tsx",
       "apps/worker/src/conversation/wording.test.ts",
       "apps/worker/src/main.test.ts",
+      "apps/worker/src/worker-log-lines.test.ts",
       "packages/adapters/chat/slack/src/slack-agent-sender.test.ts",
       "packages/adapters/forge/github/src/github-writes.test.ts",
       "packages/client/src/boundary.test.ts",
