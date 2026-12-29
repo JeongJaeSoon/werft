@@ -122,9 +122,10 @@ In a workspace with the Slack app installed, when your company deactivates a Sla
 
 - It acts only when Slack answers that the account is deactivated. Leaving a channel or the app, disconnecting Slack, or a failed check of Slack disables nobody.
 - A person who also linked another live Slack account is not disabled. Owners are only told.
-- The primary owner, the only owner, and whoever holds the [emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) are not disabled. Only their login and personal API keys are blocked. Their role stays, and their row shows **Login blocked**. Once the role goes to another owner, they are disabled.
+- The primary owner, the last owner who can log in, and whoever holds the [emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) are not disabled. Only their login and personal API keys are blocked. Their role stays, and their row shows **Login blocked**. Once another owner who can log in takes their place, they are disabled about a minute later. [The server operator gives the place](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) of a blocked primary owner to another owner.
+- Blocked owners are left out when the owners who can log in are counted, so disabling someone or changing a role is refused where it would leave only blocked owners.
 - The block ends when another owner chooses **Lift login block** under **Manage**, or when the Slack account is active again. Personal API keys do not return. Where password sign-in is turned off, the emergency login still works while blocked.
-- When the only owner is blocked, they cannot get in with a password either. The server operator creates a reset token with the [recovery command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and setting a new password with it ends the block.
+- A blocked owner cannot get in with a password either. If no other owner can lift the block, the server operator creates a reset token with the [recovery command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and setting a new password with it ends the block. Blocking cancels every reset token the person had, so create it after the block.
 - A disabled member does not return on their own when the Slack account is active again. An owner re-enables them. Someone an owner re-enabled or unblocked is not turned off again for the same deactivation.
 
 For frozen sessions and suspending an account across the installation, see [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수).

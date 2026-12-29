@@ -68,7 +68,12 @@ import {
   moveEmergencyLogin,
   passwordOpenTo,
 } from "./login-settings.ts";
-import { landingOf, MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
+import {
+  landingOf,
+  MEMBERSHIP_ON,
+  revokePasswordLinks,
+  signInBlocked,
+} from "./member-blocks.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
   recordPrimaryOwnerReset,
@@ -461,16 +466,7 @@ export async function issuePasswordReset(
     if (verdict === "primary_owner") {
       return { outcome: "primary_owner" };
     }
-    await tx
-      .update(passwordResets)
-      .set({ revokedAt: DB_NOW })
-      .where(
-        and(
-          eq(passwordResets.userId, input.userId),
-          isNull(passwordResets.usedAt),
-          isNull(passwordResets.revokedAt),
-        ),
-      );
+    await revokePasswordLinks(tx, input.userId);
     const [row] = await tx
       .insert(passwordResets)
       .values({
@@ -564,16 +560,7 @@ export async function writeOperatorPasswordLink(
   { userId, workspaceId }: { userId: string; workspaceId: string },
   link: OperatorPasswordLink,
 ): Promise<Date> {
-  await tx
-    .update(passwordResets)
-    .set({ revokedAt: DB_NOW })
-    .where(
-      and(
-        eq(passwordResets.userId, userId),
-        isNull(passwordResets.usedAt),
-        isNull(passwordResets.revokedAt),
-      ),
-    );
+  await revokePasswordLinks(tx, userId);
   const [row] = await tx
     .insert(passwordResets)
     .values({

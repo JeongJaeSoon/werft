@@ -635,6 +635,7 @@ export {
 } from "./sessions/mcp-confirm.ts";
 export * from "./workers/mcp-egress/refusal-told.ts";
 export {
+  sameIssuer,
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";

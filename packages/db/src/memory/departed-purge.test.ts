@@ -17,6 +17,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
+import { meanwhile } from "../testing/departing-member.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
@@ -167,6 +168,42 @@ test("somebody enabled again keeps theirs, and leaving again starts the days ane
   await w.setAccess(true);
   await pass();
   expect(await w.left()).toEqual(ALL);
+});
+
+test("somebody enabled again as the files are about to go keeps them", async () => {
+  const w = await world();
+  await w.setAccess(true);
+  await w.daysPass(91);
+  const racing = meanwhile(db, () => w.setAccess(false));
+  expect(await purgeDepartedMemory(racing, "disabled")).toBe(0);
+  expect((await w.left())?.files).toEqual(ALL.files);
+});
+
+test("a file of the agent's that was sorted into their folder goes, unless it was written to since", async () => {
+  const w = await world();
+  for (const [path, sorted] of [
+    ["as-sorted.md", 2],
+    ["written-since.md", 1],
+  ] as const) {
+    await w.file(w.theirs, path);
+    await db.execute(sql`
+      INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_user_id)
+      SELECT id, 2, 'title', 'body', ${"b".repeat(64)}, 'clean', ${w.leaver}::uuid
+      FROM memory_documents
+      WHERE workspace_id = ${w.workspaceId}::uuid AND path = ${path}`);
+    await db.execute(sql`
+      UPDATE memory_documents SET scope = 'agent', current_revision = 2,
+        sorted_revision = ${sorted}
+      WHERE workspace_id = ${w.workspaceId}::uuid AND path = ${path}`);
+  }
+  await w.setAccess(true);
+  await w.daysPass(90);
+  await pass();
+  expect((await w.left())?.files).toEqual([
+    "shared.md",
+    "stayers.md",
+    "written-since.md",
+  ]);
 });
 
 test("for somebody an earlier release disabled, the days start as the first pass ends the rest", async () => {

@@ -126,11 +126,15 @@ export async function mcpSignIn(
   return refresh;
 }
 
-/** Links a Slack account of the workspace's team to the person; its id. */
+/**
+ * Links a Slack account of the workspace's team to the person, an hour ago
+ * unless told: what Slack said before says nothing of them. Its id.
+ */
 export async function slackLink(
   db: Database,
   who: Caller,
   teamId: string = FOLLOW_UP_TEAM,
+  verifiedAt: Date = new Date(Date.now() - HOUR),
 ): Promise<string> {
   const externalUserId = `U${randomUUID().slice(0, 8).toUpperCase()}`;
   await db.insert(linkedAccounts).values({
@@ -141,9 +145,31 @@ export async function slackLink(
     externalTenant: teamId,
     externalUserId,
     verifiedVia: "slack_oidc",
-    verifiedAt: sql`now()`,
+    verifiedAt,
   });
   return externalUserId;
+}
+
+/** `db`, where `first` commits just before the first transaction begins. */
+export function meanwhile(
+  db: Database,
+  first: () => Promise<unknown>,
+): Database {
+  let before: typeof first | null = first;
+  const begun = async () => {
+    const run = before;
+    before = null;
+    await run?.();
+  };
+  return new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      if (key !== "transaction") return value.bind(target);
+      return (...args: unknown[]) =>
+        begun().then(() => Reflect.apply(value, target, args));
+    },
+  });
 }
 
 /** A web session and a personal API key of the person. */

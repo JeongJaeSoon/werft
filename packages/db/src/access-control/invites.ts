@@ -471,6 +471,7 @@ async function changeMemberRole(
         ...memberColumns,
         membershipDisabledAt: memberships.disabledAt,
         userDisabledAt: users.disabledAt,
+        blockedAt: memberships.blockedAt,
       })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
@@ -510,11 +511,15 @@ async function changeMemberRole(
         ? { outcome: "unchanged", member }
         : { outcome: verdict.reason };
     }
-    const otherLiveAdmins = locked.filter(
+    // One who can sign in: a blocked owner cannot.
+    const anotherOwner = locked.some(
       (row) =>
-        isWorkspaceManager(row.role) && live(row) && row.userId !== userId,
+        isWorkspaceManager(row.role) &&
+        live(row) &&
+        row.blockedAt === null &&
+        row.userId !== userId,
     );
-    if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
+    if (isWorkspaceManager(target.role) && !anotherOwner) {
       return { outcome: "last_owner" };
     }
     // They are an owner and the role differs, so this would demote them.

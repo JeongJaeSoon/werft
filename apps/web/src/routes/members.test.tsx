@@ -505,7 +505,7 @@ describe("멤버 화면", () => {
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
     expect(await toastAlert(true)).toBe(
-      "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+      "로그인할 수 있는 다른 오너가 없어 역할을 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
     );
   });
 
@@ -1151,7 +1151,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     expect(await itemRule(user, "Boss", "비활성화")).toEqual({
       refused: true,
       reason:
-        "하나뿐인 오너는 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+        "로그인할 수 있는 다른 오너가 없어 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
     });
     expect(await itemRule(user, "Mate", "비활성화")).toEqual({
       refused: false,
@@ -1262,7 +1262,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     expect(await itemRule(user, "Boss", CHANGE_TO.member)).toEqual({
       refused: true,
       reason:
-        "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+        "로그인할 수 있는 다른 오너가 없어 역할을 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
     });
     expect((await itemRule(user, "Mate", CHANGE_TO.admin)).refused).toBe(false);
 
@@ -1271,10 +1271,10 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const item = within(menu).getByRole("menuitem", { name: "비활성화" });
     expect(item.getAttribute("aria-disabled")).toBe("true");
     expect(item.textContent).toContain(
-      "하나뿐인 오너는 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+      "로그인할 수 있는 다른 오너가 없어 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
     );
     expect(descriptionOf(item)).toBe(
-      "하나뿐인 오너는 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+      "로그인할 수 있는 다른 오너가 없어 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
     );
     // Escape closes the menu and gives the keyboard back to the ⋯ button.
     await user.keyboard("{Escape}");

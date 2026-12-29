@@ -12,7 +12,7 @@ import { memberships, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyLoginOf, liftBlockAsSystem } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import { DEPARTED_AT } from "./member-blocks.ts";
+import { DEPARTED_AT, revokePasswordLinks } from "./member-blocks.ts";
 import {
   type AccessCutParts,
   cutOff,
@@ -38,10 +38,17 @@ export type AccessEndsParts = AccessCutParts & {
     person: Person,
     notice: MemberAccessNotice,
   ): Promise<void>;
-  /** Writes what Slack says of the accounts; which it had not said before. */
+  /** Keeps when Slack spoke of the accounts; of which it said a new thing. */
+  hearAccounts(
+    db: Database,
+    told: { workspaceId: string; teamId: string; at: Date },
+    accounts: readonly SeenAccount[],
+  ): Promise<{ slackUserId: string; userId: string | null }[]>;
+  /** Keeps what is new of those that are still `userId`'s, and answers it. */
   recordAccountStates(
     tx: Database,
-    of: { workspaceId: string; teamId: string; at: Date },
+    told: { workspaceId: string; teamId: string; at: Date },
+    userId: string | null,
     accounts: readonly SeenAccount[],
   ): Promise<SeenAccount[]>;
   /** What a cut would still end, of the person `m` in its workspace. */
@@ -77,11 +84,12 @@ const receiptOf = (
 
 /**
  * Whether the workspace cannot do without the person now: its primary owner,
- * its one live owner, or who alone signs in with a password.
+ * an owner beside whom no other can sign in, or who alone signs in with a
+ * password.
  */
 async function needed(tx: Database, person: Person, held: Held) {
   return (
-    (held.target?.role === "owner" && held.otherLiveOwners === 0) ||
+    (held.target?.role === "owner" && held.otherOpenOwners === 0) ||
     emergencyLoginOf(held.settings) === person.userId ||
     (await isPrimaryOwner(tx, person.userId, person.workspaceId))
   );
@@ -120,7 +128,10 @@ async function disable(
   });
 }
 
-/** Ends their sign-ins and keeps new ones out; the role and the rest stay. */
+/**
+ * Ends their sign-ins and keeps new ones out; the role and the rest stay. A
+ * password link made before goes too: only one made after lets them back in.
+ */
 async function block(
   tx: Database,
   person: Person,
@@ -136,6 +147,9 @@ async function block(
         eq(memberships.userId, person.userId),
       ),
     );
+  // `hold` has the user row, which whoever makes a link takes for update: it
+  // was made before and is seen here, or is made after the block.
+  await revokePasswordLinks(tx, person.userId);
   const ended = await endSignIns(tx, person.userId, person.workspaceId);
   await parts.writeReceipt(
     tx,
@@ -157,7 +171,8 @@ async function hasOtherSlack(tx: Database, { workspaceId, userId }: Person) {
       AND NOT EXISTS (
         SELECT 1 FROM slack_account_states s
         WHERE s.workspace_id = la.workspace_id AND s.team_id = la.external_tenant
-          AND s.slack_user_id = la.external_user_id AND s.deactivated)
+          AND s.slack_user_id = la.external_user_id AND s.deactivated
+          AND s.seen_at >= la.verified_at)
     LIMIT 1`);
   return rowsOf(rows).length > 0;
 }
@@ -183,40 +198,28 @@ export function createPostgresAccessEnds(
 ): AccessEnds {
   return {
     async slackAccountsSeen(input) {
-      const { workspaceId, teamId } = input;
-      const accounts = [
-        ...new Map(input.accounts.map((a) => [a.slackUserId, a])).values(),
-      ];
-      if (accounts.length === 0) return;
-      const listed = sql`${JSON.stringify(accounts)}::jsonb`;
-      // Of those linked to someone, or said to be off before: what is new.
-      const news = rowsOf<{ slack_user_id: string; user_id: string | null }>(
-        await db.execute(sql`
-          SELECT a ->> 'slackUserId' AS slack_user_id, la.user_id
-          FROM jsonb_array_elements(${listed}) a
-          LEFT JOIN linked_accounts la ON la.workspace_id = ${workspaceId}::uuid
-            AND la.provider = 'slack' AND la.external_tenant = ${teamId}
-            AND la.external_user_id = a ->> 'slackUserId'
-            AND la.status = 'active'
-          LEFT JOIN slack_account_states s ON s.workspace_id = ${workspaceId}::uuid
-            AND s.team_id = ${teamId} AND s.slack_user_id = a ->> 'slackUserId'
-          WHERE (la.id IS NOT NULL OR s.deactivated)
-            AND coalesce(s.deactivated, false) <> (a ->> 'deactivated')::boolean
-          ORDER BY la.user_id, slack_user_id`),
-      );
-      const said = new Map(accounts.map((a) => [a.slackUserId, a]));
-      await eachOf([...new Set(news.map((row) => row.user_id))], (userId) =>
+      const { workspaceId } = input;
+      if (input.accounts.length === 0) return;
+      const news = await parts.hearAccounts(db, input, input.accounts);
+      const said = new Map(input.accounts.map((a) => [a.slackUserId, a]));
+      await eachOf([...new Set(news.map((row) => row.userId))], (userId) =>
         db.transaction(async (tx) => {
           const theirs = news.flatMap((row) =>
-            row.user_id === userId ? (said.get(row.slack_user_id) ?? []) : [],
+            row.userId === userId ? (said.get(row.slackUserId) ?? []) : [],
           );
           // Nobody's now: kept, so that its next deactivation is a new one.
           if (userId === null) {
-            return parts.recordAccountStates(tx, input, theirs);
+            return parts.recordAccountStates(tx, input, null, theirs);
           }
           const person = { workspaceId, userId };
           const held = await hold(tx, person);
-          const changed = await parts.recordAccountStates(tx, input, theirs);
+          // An account that went to somebody else meanwhile is not among them.
+          const changed = await parts.recordAccountStates(
+            tx,
+            input,
+            userId,
+            theirs,
+          );
           if (changed.some((account) => !account.deactivated)) {
             await liftBlockAsSystem(tx, person, "slack");
           }

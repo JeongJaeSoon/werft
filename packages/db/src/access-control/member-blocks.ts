@@ -1,7 +1,8 @@
 import type { LiveMembership, MembershipRole } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { memberships } from "../schema.ts";
+import { memberships, passwordResets } from "../schema.ts";
 
 /** When both a membership and its account are off, the later of the two. */
 export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
@@ -14,6 +15,26 @@ export const MEMBERSHIP_ON = {
   blockedAt: null,
   blockedVia: null,
 };
+
+/**
+ * Ends the person's open password link, if any. Ask with their user row
+ * locked, for share at least: whoever makes one takes it for update.
+ */
+export async function revokePasswordLinks(
+  tx: Database,
+  userId: string,
+): Promise<void> {
+  await tx
+    .update(passwordResets)
+    .set({ revokedAt: DB_NOW })
+    .where(
+      and(
+        eq(passwordResets.userId, userId),
+        isNull(passwordResets.usedAt),
+        isNull(passwordResets.revokedAt),
+      ),
+    );
+}
 
 /**
  * Whether signing in and making a personal API key are off for the person: a

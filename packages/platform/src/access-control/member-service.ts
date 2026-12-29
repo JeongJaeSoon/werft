@@ -25,7 +25,7 @@ const REFUSALS = {
   last_owner: () =>
     new SessionServiceError(
       "LAST_OWNER",
-      "The workspace must keep at least one live owner",
+      "The workspace must keep at least one owner who can sign in",
     ),
   emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,

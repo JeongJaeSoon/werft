@@ -51,10 +51,11 @@ export const slackPeopleKinds = pgTable(
 );
 
 /**
- * Whether Slack last said a linked account is deactivated, and when it said
- * so (`seen_at` as above). Deactivated on a row that said it already is the
- * same deactivation, which was acted on once. Kept past the link and the
- * install; an account never seen deactivated may have no row.
+ * Whether Slack last said a linked account is deactivated, and when it last
+ * spoke of it (`seen_at` as above), the same thing again too: an older word
+ * changes nothing. Deactivated on a row that said it already is the same
+ * deactivation, which was acted on once, unless the account was linked since.
+ * Kept past the link and the install.
  */
 export const slackAccountStates = pgTable(
   "slack_account_states",

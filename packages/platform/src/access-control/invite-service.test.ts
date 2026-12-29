@@ -385,7 +385,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       { outcome: "last_owner" },
       error(
         "LAST_OWNER",
-        "The workspace must keep at least one live owner",
+        "The workspace must keep at least one owner who can sign in",
         409,
       ),
     ],

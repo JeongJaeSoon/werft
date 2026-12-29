@@ -448,6 +448,10 @@ describe("what a notice says", () => {
       "管理者がいなくなったエージェント: Docs、Ops。この人が送った招待 2 件が取り消されました。",
     );
     expect(of("blocked", "ko")).toContain("비활성화하지 않고");
+    // What the one told can do: only the operator moves that role for them.
+    expect(of("blocked", "ko")).toContain("서버 운영자에게 다른 오너를");
+    expect(of("blocked", "en")).toContain("ask the server operator");
+    expect(of("blocked", "ja")).toContain("サーバーの運用者に");
     expect(of("still_in", "ko")).toContain("아무것도 바꾸지 않았습니다");
   });
 

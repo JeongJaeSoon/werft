@@ -7,14 +7,17 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAccessEnds,
+  createPostgresInviteStore,
   createPostgresMemberStore,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { memberships, receipts, users } from "./schema.ts";
+import { rowsOf } from "./statement-rows.ts";
 import {
   type DepartingMember,
   departingMember,
+  meanwhile,
   signedIn,
   slackLink,
   standingOf,
@@ -192,6 +195,55 @@ describe("what ends, freezes and stays as a member's access ends", () => {
     );
   });
 
+  test("a check leaves alone somebody enabled again as it runs", async () => {
+    const w = await departingMember(db, key);
+    await press(w, true);
+    // Something is left, so the check has them on its list.
+    await signedIn(db, w.member);
+    const racing = meanwhile(db, () => press(w, false));
+    expect(await createPostgresAccessEnds(racing).endLeftovers()).toBe(0);
+    expect(await standingOf(db, w)).toMatchObject({
+      web_sessions: 1,
+      personal_keys: 1,
+    });
+  });
+
+  test("what they asked for as a Slack account, before it was linked to them, ends too", async () => {
+    const w = await departingMember(db, key);
+    const ws = sql`workspace_id = ${w.workspaceId}::uuid`;
+    const as = sql`'slack_user'`;
+    await db.execute(sql`UPDATE conversation_turns
+      SET requester_kind = ${as}, requester_id = ${w.slackUserId} WHERE ${ws}`);
+    await db.execute(sql`UPDATE conversation_follow_ups
+      SET asked_by_kind = ${as}, asked_by_id = ${w.slackUserId} WHERE ${ws}`);
+    await db.execute(sql`UPDATE agent_waits
+      SET asked_by_kind = ${as}, asked_by_id = ${w.slackUserId} WHERE ${ws}`);
+    await press(w, true);
+    expect(await standingOf(db, w)).toEqual(AFTER);
+  });
+
+  test("a code channel they asked for and that is not open yet is not opened", async () => {
+    const w = await departingMember(db, key);
+    await db.transaction(async (tx) => {
+      // The session, the install and the link it names are not under test.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+          installation_id, origin_link_id, origin_channel_id, origin_thread_ts,
+          origin_private, requested_by, requested_slack_user_id, locale)
+        VALUES (gen_random_uuid(), ${w.workspaceId}::uuid, ${w.agentId}::uuid,
+          gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'C0ORIGIN',
+          '900.1', false, ${w.userId}::uuid, ${w.slackUserId}, 'ko')`);
+    });
+    await press(w, true);
+    const asked = await db.execute(sql`
+      SELECT state, refusal FROM code_channels
+      WHERE requested_by = ${w.userId}::uuid`);
+    expect(rowsOf(asked)).toEqual([
+      { state: "refused", refusal: "not_permitted" },
+    ]);
+  });
+
   describe("a Slack account that was deactivated", () => {
     test("ends what the button ends, and says it was Slack", async () => {
       const byButton = await departingMember(db, key);
@@ -260,6 +312,113 @@ describe("what ends, freezes and stays as a member's access ends", () => {
       await slackSays(w, { [w.slackUserId]: false }, new Date(now));
       await slackSays(w, { [w.slackUserId]: true }, new Date(now - 1000));
       expect((await membership(w, w.userId)).disabledAt).toBeNull();
+    });
+
+    test.each([
+      ["nothing was known before", null],
+      ["it was known to be on", 1],
+    ])(
+      "one said to be on stays on whatever comes late, where %s",
+      async (_case, known) => {
+        const w = await departingMember(db, key);
+        const began = Date.now() - 60_000;
+        const says = (deactivated: boolean, second: number) =>
+          slackSays(
+            w,
+            { [w.slackUserId]: deactivated },
+            new Date(began + second * 1000),
+          );
+        if (known !== null) {
+          await db.execute(sql`
+            INSERT INTO slack_account_states
+              (workspace_id, team_id, slack_user_id, deactivated, seen_at)
+            VALUES (${w.workspaceId}::uuid, ${FOLLOW_UP_TEAM}, ${w.slackUserId},
+              false, ${new Date(began + known * 1000).toISOString()}::timestamptz)`);
+        }
+        await says(false, 5);
+        await says(true, 3);
+        expect(await standingOf(db, w)).toEqual(BEFORE);
+        await says(true, 6);
+        expect((await membership(w, w.userId)).disabledVia).toBe("slack");
+      },
+    );
+
+    test("what was said before the account was linked is not of the person it is linked to", async () => {
+      const w = await departingMember(db, key);
+      const newcomer = await person(db, w.workspaceId, "member");
+      const linked = new Date(Date.now() - 60_000);
+      const slack = await slackLink(db, newcomer, FOLLOW_UP_TEAM, linked);
+      const off = (ms: number) =>
+        slackSays(w, { [slack]: true }, new Date(linked.getTime() + ms));
+      await off(-1);
+      expect((await membership(w, idOf(newcomer))).disabledAt).toBeNull();
+      await off(1);
+      expect((await membership(w, idOf(newcomer))).disabledVia).toBe("slack");
+    });
+
+    test("an account known to be off from before it was linked disables the person when it is said again, and is no way in left", async () => {
+      const w = await departingMember(db, key);
+      const newcomer = await person(db, w.workspaceId, "member");
+      const slack = await slackLink(db, newcomer);
+      const known = (minutes: number) => sql`
+        INSERT INTO slack_account_states
+          (workspace_id, team_id, slack_user_id, deactivated, seen_at)
+        VALUES (${w.workspaceId}::uuid, ${FOLLOW_UP_TEAM}, ${slack}, true,
+          now() - ${minutes} * interval '1 minute')`;
+      await db.execute(known(120));
+      await slackSays(w, { [slack]: true });
+      expect((await membership(w, idOf(newcomer))).disabledVia).toBe("slack");
+
+      // Linked to somebody since, it is one Slack has not turned off.
+      const other = await slackLink(db, w.member, "T0OTHER");
+      await db.execute(sql`
+        INSERT INTO slack_account_states
+          (workspace_id, team_id, slack_user_id, deactivated, seen_at)
+        VALUES (${w.workspaceId}::uuid, 'T0OTHER', ${other}, true,
+          now() - interval '2 hours')`);
+      await slackSays(w, { [w.slackUserId]: true });
+      expect((await membership(w, w.userId)).disabledAt).toBeNull();
+    });
+
+    test("whose the account is, is asked again once they are held", async () => {
+      const w = await departingMember(db, key);
+      const other = await person(db, w.workspaceId, "member");
+      const racing = meanwhile(db, async () => {
+        await unlink(w.slackUserId);
+        await db.execute(sql`
+          INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+            external_tenant, external_user_id, verified_via, verified_at)
+          VALUES (gen_random_uuid(), ${w.workspaceId}::uuid,
+            ${idOf(other)}::uuid, 'slack', ${FOLLOW_UP_TEAM},
+            ${w.slackUserId}, 'slack_oidc', now() - interval '1 minute')`);
+      });
+      await createPostgresAccessEnds(racing).slackAccountsSeen({
+        workspaceId: w.workspaceId,
+        teamId: FOLLOW_UP_TEAM,
+        at: new Date(),
+        accounts: [{ slackUserId: w.slackUserId, deactivated: true }],
+      });
+      expect((await membership(w, w.userId)).disabledAt).toBeNull();
+      expect((await membership(w, idOf(other))).disabledAt).toBeNull();
+      // Said again, it is of whoever has it now.
+      await slackSays(w, { [w.slackUserId]: true });
+      expect((await membership(w, w.userId)).disabledAt).toBeNull();
+      expect((await membership(w, idOf(other))).disabledVia).toBe("slack");
+    });
+
+    test("an account they took off, or linked in another workspace, does not disable them", async () => {
+      const w = await departingMember(db, key);
+      const there = await departingMember(db, key);
+      await db.insert(memberships).values({
+        workspaceId: there.workspaceId,
+        userId: w.userId,
+        role: "member",
+      });
+      await slackSays(there, { [w.slackUserId]: true });
+      await unlink(w.slackUserId);
+      await slackSays(w, { [w.slackUserId]: true });
+      expect((await membership(w, w.userId)).disabledAt).toBeNull();
+      expect((await membership(there, w.userId)).disabledAt).toBeNull();
     });
 
     test("an account that is not in the answer, or is nobody's, disables nobody", async () => {
@@ -342,6 +501,99 @@ describe("what ends, freezes and stays as a member's access ends", () => {
       expect(await ends().disableBlocked()).toBe(1);
     });
 
+    test("another account of theirs going off leaves a blocked owner blocked", async () => {
+      const w = await oneOwner();
+      await slackSays(w, { [w.slackUserId]: true });
+      const other = await slackLink(db, w.member, "T0OTHER");
+      await ends().slackAccountsSeen({
+        workspaceId: w.workspaceId,
+        teamId: "T0OTHER",
+        at: new Date(),
+        accounts: [{ slackUserId: other, deactivated: true }],
+      });
+      expect((await membership(w, w.userId)).blockedVia).toBe("slack");
+      expect(await receiptsOf(w, "unblock_member")).toEqual([]);
+    });
+
+    test("of owners who all go off, one after the other or in one answer, the last is only blocked, and a blocked one is no owner left", async () => {
+      const stands = async (w: DepartingMember, who: string) => {
+        const row = await membership(w, who);
+        return row.disabledAt ? "disabled" : row.blockedAt ? "blocked" : "in";
+      };
+      const inOne = await departingMember(db, key);
+      const adminSlack = await slackLink(db, inOne.admin);
+      await slackSays(inOne, {
+        [inOne.slackUserId]: true,
+        [adminSlack]: true,
+      });
+      expect(
+        [
+          await stands(inOne, inOne.userId),
+          await stands(inOne, idOf(inOne.admin)),
+        ].sort(),
+      ).toEqual(["blocked", "disabled"]);
+
+      // The primary owner is blocked, whoever else is there; then the other.
+      const w = await departingMember(db, key);
+      await db.execute(sql`
+        UPDATE workspaces SET primary_owner_user_id = ${idOf(w.admin)}::uuid
+        WHERE id = ${w.workspaceId}::uuid`);
+      const primary = await slackLink(db, w.admin);
+      await slackSays(w, { [primary]: true });
+      await slackSays(w, { [w.slackUserId]: true });
+      expect(await stands(w, idOf(w.admin))).toBe("blocked");
+      expect(await stands(w, w.userId)).toBe("blocked");
+      expect(await ends().disableBlocked()).toBe(0);
+      await slackSays(w, { [primary]: false });
+      expect(await ends().disableBlocked()).toBe(1);
+      expect(await stands(w, w.userId)).toBe("disabled");
+      expect(await stands(w, idOf(w.admin))).toBe("in");
+    });
+
+    test("a console change that would leave only blocked owners is refused, in either scope and for a role", async () => {
+      const w = await departingMember(db, key);
+      const block = (who: string, blockedAt: Date | null) =>
+        db
+          .update(memberships)
+          .set({ blockedAt, blockedVia: blockedAt && "slack" })
+          .where(
+            and(
+              eq(memberships.workspaceId, w.workspaceId),
+              eq(memberships.userId, who),
+            ),
+          );
+      const disabling = (scope: "membership" | "account") =>
+        createPostgresMemberStore(db).setAccess({
+          decision: allowFor(acting(w.admin)),
+          actor: acting(w.admin),
+          userId: w.userId,
+          scope,
+          disabled: true,
+          reason: null,
+          receiptId: randomUUID(),
+        });
+      const demoting = () =>
+        createPostgresInviteStore(db).changeMemberRole({
+          decision: allowFor(acting(w.admin)),
+          actor: acting(w.admin),
+          userId: w.userId,
+          role: "member",
+          receiptId: randomUUID(),
+        });
+      // Blocked while the request that asks was under way.
+      await block(idOf(w.admin), new Date());
+      expect((await disabling("membership")).outcome).toBe("last_owner");
+      expect((await disabling("account")).outcome).toBe("last_owner");
+      expect((await demoting()).outcome).toBe("last_owner");
+      expect(await standingOf(db, w)).toEqual(BEFORE);
+
+      // A blocked owner is not who keeps the workspace open: they may go.
+      await block(idOf(w.admin), null);
+      await block(w.userId, new Date());
+      expect((await demoting()).outcome).toBe("changed");
+      expect((await disabling("account")).outcome).toBe("changed");
+    });
+
     test("Slack turning the account on again, or another owner, lets a blocked owner back; no key comes back", async () => {
       const bySlack = await oneOwner();
       await slackSays(bySlack, { [bySlack.slackUserId]: true });
@@ -400,6 +652,12 @@ describe("what ends, freezes and stays as a member's access ends", () => {
       ).not.toBeNull();
     });
   });
+
+  const unlink = (slackUserId: string) =>
+    db.execute(sql`
+      UPDATE linked_accounts SET status = 'revoked', revoked_at = now(),
+        revoked_reason = 'unlinked'
+      WHERE external_user_id = ${slackUserId}`);
 
   /** The person links the same Slack account again after they are back. */
   async function relink(w: DepartingMember) {

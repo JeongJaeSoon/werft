@@ -20,7 +20,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { slackLink } from "../testing/departing-member.ts";
+import { meanwhile, slackLink } from "../testing/departing-member.ts";
 import { FOLLOW_UP_TEAM } from "../testing/follow-ups.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
@@ -63,8 +63,30 @@ afterEach(async () => {
   await client.close();
 });
 
-const slackSays = (deactivated: boolean) =>
-  createPostgresAccessEnds(db).slackAccountsSeen({
+/** What signing in through the provider as `subject`, with the owner's verified address, answers. */
+const signInThrough = async (
+  provider: Awaited<ReturnType<typeof seedLoginProvider>>,
+  subject: string,
+) =>
+  (
+    await signInWithExternalIdentity(db, {
+      provider: { id: provider.id, configRevision: provider.configRevision },
+      kind: "oidc",
+      issuer: ISSUER,
+      subject,
+      email: `${idOf(owner)}@example.invalid`,
+      displayName: "Owner",
+      jitRole: "member",
+      ownsEmail: true,
+      newUserId: randomUUID(),
+      newLoginMethodId: randomUUID(),
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+      session: session(),
+    })
+  ).outcome;
+const slackSays = (deactivated: boolean, on: Database = db) =>
+  createPostgresAccessEnds(on).slackAccountsSeen({
     workspaceId,
     teamId: FOLLOW_UP_TEAM,
     at: new Date(),
@@ -157,27 +179,7 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
       subject,
       confirmed: true,
     });
-    const throughProvider = async () =>
-      (
-        await signInWithExternalIdentity(db, {
-          provider: {
-            id: provider.id,
-            configRevision: provider.configRevision,
-          },
-          kind: "oidc",
-          issuer: ISSUER,
-          subject,
-          email: `${idOf(owner)}@example.invalid`,
-          displayName: "Owner",
-          jitRole: "member",
-          ownsEmail: true,
-          newUserId: randomUUID(),
-          newLoginMethodId: randomUUID(),
-          receiptId: randomUUID(),
-          requestId: randomUUID(),
-          session: session(),
-        })
-      ).outcome;
+    const throughProvider = () => signInThrough(provider, subject);
     // An invite to another workspace is one more way to a session.
     const elsewhere = randomUUID();
     await db
@@ -224,6 +226,16 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
     expect(await makesKey(owner)).toBe("issued");
   });
 
+  test("does not come in by their verified address, through a sign-in of a provider that is not theirs yet", async () => {
+    const provider = await seedLoginProvider(db, { issuer: ISSUER });
+    await slackSays(true);
+    const subject = randomUUID();
+    expect(await signInThrough(provider, subject)).toBe("rejected");
+    expect(await db.select().from(loginMethods)).toEqual([]);
+    await slackSays(false);
+    expect(await signInThrough(provider, subject)).toBe("signed_in");
+  });
+
   test("still signs in with the one password that closed passwords leave", async () => {
     await closePasswords(idOf(owner));
     await slackSays(true);
@@ -266,6 +278,30 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
       (await db.select().from(apiKeys)).map((key) => key.revokedAt !== null),
     ).toEqual([true]);
   });
+
+  test.each([
+    ["before Slack said so", false],
+    ["as it was said", true],
+  ])(
+    "does not get in by an operator's link made %s, but by one made after",
+    async (_when, asSaid) => {
+      const email = `${idOf(owner)}@example.invalid`;
+      const early = link();
+      const make = () => issueOperatorPasswordReset(db, { ...early, email });
+      if (!asSaid) await make();
+      await slackSays(true, asSaid ? meanwhile(db, make) : db);
+      expect(await blocked(owner)).toBe(true);
+      expect(await useLink(early.tokenHash)).toBeNull();
+      expect(await blocked(owner)).toBe(true);
+
+      const late = link();
+      await issueOperatorPasswordReset(db, { ...late, email });
+      // Said again, the same deactivation takes no link away.
+      await slackSays(true);
+      expect(await useLink(late.tokenHash)).toMatchObject({ outcome: "reset" });
+      expect(await blocked(owner)).toBe(false);
+    },
+  );
 
   test("stays out when the password was set through another owner's link", async () => {
     const other = await person(db, workspaceId, "owner");

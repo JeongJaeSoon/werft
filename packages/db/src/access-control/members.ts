@@ -29,7 +29,9 @@ import {
   exists,
   gt,
   inArray,
+  isNotNull,
   isNull,
+  ne,
   notInArray,
   or,
   sql,
@@ -172,8 +174,26 @@ export async function holdForAccess(
     )
     .orderBy(asc(memberships.userId), asc(memberships.workspaceId))
     .for("update", { of: memberships });
+  // Asked again now that the memberships are held, as a suspension holds them:
+  // the joined user rows may be from before one that committed meanwhile.
+  const suspended = new Set(
+    (
+      await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            inArray(
+              users.id,
+              locked.map((row) => row.userId),
+            ),
+            isNotNull(users.disabledAt),
+          ),
+        )
+    ).map((row) => row.id),
+  );
   const live = (row: (typeof locked)[number]) =>
-    row.membershipDisabledAt === null && row.userDisabledAt === null;
+    row.membershipDisabledAt === null && !suspended.has(row.userId);
   return {
     settings,
     accounts,
@@ -182,14 +202,36 @@ export async function holdForAccess(
     target: locked.find(
       (row) => row.userId === userId && row.workspaceId === workspaceId,
     ),
-    otherLiveOwners: locked.filter(
+    /** The workspace's other owners who can sign in: a blocked one cannot. */
+    otherOpenOwners: locked.filter(
       (row) =>
         row.workspaceId === workspaceId &&
         isWorkspaceManager(row.role) &&
         live(row) &&
+        row.blockedAt === null &&
         row.userId !== userId,
     ).length,
   };
+}
+
+/** Whether an owner of the workspace other than `userId` can sign in. */
+async function openOwner(tx: Database, workspaceId: string, userId: string) {
+  const [row] = await tx
+    .select({ id: users.id })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.role, "owner"),
+        ne(memberships.userId, userId),
+        isNull(memberships.disabledAt),
+        isNull(memberships.blockedAt),
+        isNull(users.disabledAt),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /** Ends every web session of the user, and their personal keys in the workspace. */
@@ -341,7 +383,7 @@ async function setAccess(
     accessRefusal,
   );
   return decided(async (tx) => {
-    const { settings, accounts, locked, live, target, otherLiveOwners } =
+    const { settings, accounts, locked, live, target, otherOpenOwners } =
       await holdForAccess(tx, {
         userId,
         actorUserId: actor.userId,
@@ -396,7 +438,7 @@ async function setAccess(
         disabled &&
         current === null &&
         isWorkspaceManager(target.role) &&
-        otherLiveOwners === 0
+        otherOpenOwners === 0
       ) {
         return { outcome: "last_owner" };
       }
@@ -409,7 +451,8 @@ async function setAccess(
       // whichever workspace the change starts from. Disabled memberships
       // count too: an owner whose membership is off is still an owner.
       // Otherwise the actor manages every workspace the account is live in
-      // and stays a live owner there, so none loses its last owner this way.
+      // and stays a live owner there, so none loses its last owner this way;
+      // an actor who is blocked there is asked about below.
       const touched = locked.filter((row) => row.userId === userId);
       const reached = touched.filter(
         (row) => row.membershipDisabledAt === null || managesMembers(row.role),
@@ -417,6 +460,17 @@ async function setAccess(
       current = accounts.find((row) => row.id === userId)?.disabledAt ?? null;
       const elsewhere = reached.some((row) => !managing.has(row.workspaceId));
       if (elsewhere) return { outcome: "elsewhere" };
+      if (disabled && current === null) {
+        for (const row of touched) {
+          if (
+            row.membershipDisabledAt === null &&
+            isWorkspaceManager(row.role) &&
+            !(await openOwner(tx, row.workspaceId, userId))
+          ) {
+            return { outcome: "last_owner" };
+          }
+        }
+      }
     }
     if ((current !== null) === disabled) {
       return { outcome: "unchanged", member: memberRecord(target) };

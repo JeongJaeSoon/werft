@@ -266,7 +266,7 @@
 | `edited_sources` | `surface` | Wache |
 | `session_links` | `surface` | Wache |
 | `slack_app_cleanups` | `surface` | Wache. Werft에서 닫았지만 Slack에 아직 남은 앱. 앱 id와 다음에 시도할 때만 두고, Slack에서 없어지면 지운다 |
-| `slack_account_states` | `surface` | Wache. 연결된 Slack 계정이 비활성화되었다고 Slack이 마지막으로 말했는지와 그때. id와 여부만 두고, 연결이나 설치가 없어져도 남긴다. `surface/slack-account-states.ts`가 쓴다 |
+| `slack_account_states` | `surface` | Wache. 연결된 Slack 계정이 비활성화되었다고 Slack이 마지막으로 말했는지와 그 말을 들은 때. 같은 말을 다시 들어도 때를 고친다. id와 여부만 두고, 연결이나 설치가 없어져도 남긴다. `surface/slack-account-states.ts`가 쓴다 |
 | `slack_app_questions` | `surface` | Wache. 에이전트의 Slack 앱이 1:1을 처음 여는 사람에게 보여 주는 추천 질문. 앱마다 한 행이고, 공개된 소개 글로만 만든다. 어느 소개 글로 만들었고 Slack에 어디까지 보냈는지를 해시로 둔다 |
 | `slack_apps` | `surface` | Wache |
 | `slack_channel_kind_checks` | `surface` | Wache. 정기 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |

@@ -35,10 +35,10 @@ export const membersKo = {
   "members.noPrimaryOwner":
     "이 워크스페이스에는 프라이머리 오너가 없습니다. 운영자 명령으로 프라이머리 오너를 정하세요.",
   "members.disableLastAdmin":
-    "하나뿐인 오너는 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+    "로그인할 수 있는 다른 오너가 없어 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
   "members.roleSelf": "자기 자신의 역할은 바꿀 수 없습니다.",
   "members.roleLastAdmin":
-    "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+    "로그인할 수 있는 다른 오너가 없어 역할을 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
   "members.roleAccountDisabled":
     "계정이 정지된 사람의 역할은 바꿀 수 없습니다 — 계정 정지를 먼저 풀어야 합니다.",
   "members.enableAccountDisabled":
@@ -246,10 +246,10 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.noPrimaryOwner":
     "This workspace has no primary owner. Name one with the operator command.",
   "members.disableLastAdmin":
-    "The only owner cannot be disabled — make someone else an owner first.",
+    "No other owner can log in, so this one cannot be disabled — make someone else an owner first.",
   "members.roleSelf": "You cannot change your own role.",
   "members.roleLastAdmin":
-    "The only owner's role cannot change — make someone else an owner first.",
+    "No other owner can log in, so this one's role cannot change — make someone else an owner first.",
   "members.roleAccountDisabled":
     "A suspended account's role cannot change — lift the suspension first.",
   "members.enableAccountDisabled":
@@ -459,10 +459,10 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.noPrimaryOwner":
     "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
   "members.disableLastAdmin":
-    "唯一のオーナーは無効化できません。先にほかの人をオーナーにしてください。",
+    "ログインできるオーナーがほかにいないため、無効化できません。先にほかの人をオーナーにしてください。",
   "members.roleSelf": "自分自身のロールは変更できません。",
   "members.roleLastAdmin":
-    "唯一のオーナーのロールは変更できません。先にほかの人をオーナーにしてください。",
+    "ログインできるオーナーがほかにいないため、ロールを変更できません。先にほかの人をオーナーにしてください。",
   "members.roleAccountDisabled":
     "アカウントが停止中のユーザーのロールは変更できません。先にアカウントの停止を解除してください。",
   "members.enableAccountDisabled":

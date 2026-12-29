@@ -511,7 +511,8 @@ export const memberViewSchema = z
  * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
  * reason), or `unchanged` when it would answer 200 and change nothing. A list
  * never says `last_owner`: only two owners demoting or disabling each other at
- * once reach it, and the write's row locks decide.
+ * once reach it, or a caller whose own sign-in is blocked, and the write's row
+ * locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",

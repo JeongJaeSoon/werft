@@ -14,8 +14,9 @@ import { roleHolds } from "./permission-policy.ts";
  * No count of the workspace's owners goes in. With yourself refused and every
  * change made by a live owner, the actor of any change to an owner is another
  * live owner, so the target is never the last one. Only two owners demoting or
- * disabling each other at once get there, and the write sees that under its
- * row locks (`last_owner`); a constraint trigger refuses the same at commit.
+ * disabling each other at once get there, or an actor whose own sign-in is
+ * blocked, who does not count as an owner left. The write sees both under its
+ * row locks (`last_owner`); a constraint trigger keeps a live owner at commit.
  */
 
 export function managesMembers(role: string): boolean {

@@ -85,7 +85,8 @@ export interface AccessEnds {
    * the sign-ins of whom the workspace cannot do without; and lifts such a
    * block where Slack says the account is back. Only for accounts Slack named:
    * one missing from an answer says nothing. `at` is when the answer was asked
-   * for: an older one changes nothing a later one said.
+   * for: one older than the last word on the account, or than its link to the
+   * person, changes nothing.
    */
   slackAccountsSeen(input: {
     workspaceId: string;
