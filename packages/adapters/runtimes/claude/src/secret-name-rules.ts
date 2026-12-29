@@ -49,21 +49,23 @@ const TEXT_READS = [
   ...texts.map((command) => `${command}*`),
   ...gitReaders.filter((verb) => verb !== CAT_FILE).map(gitRead),
 ];
-/** `sed` opens a file right after these too. */
-const SED_FILES = ["sed*r", "sed*R"];
-/** A name written onto an option (`grep -nf.env`). */
-const ON_AN_OPTION = ["", ...clusterLetters].map((letter) => `-${letter}f`);
+/** The same, a rare place being held whatever `git` does. */
+const TEXT_COMMANDS = [...texts.map((command) => `${command}*`), "git *"];
+/** `sed` opens a file right after `r` and `R` too; this one is held whatever the command. */
+const AFTER_CAPITAL_R = "*R";
+/** A name written onto an option (`grep -nf.env`), whatever the command. */
+const ON_AN_OPTION = ["", ...clusterLetters].map((letter) => `*-${letter}f`);
 
 const ENV_REFUSALS = each(
   [
     ...FILE_LINES,
     ...GIT_FILE_LINES,
     gitRead(CAT_FILE),
-    ...each(TEXT_READS, [" ", "/", "="]),
-    ...each([...texts.map((command) => `${command}*`), "git *"], [":"]),
+    ...each(TEXT_READS, [" ", "/", "=", "r"]),
+    ...each(TEXT_COMMANDS, [":"]),
+    AFTER_CAPITAL_R,
     `${gitRead("show")}HEAD:*`,
-    ...SED_FILES,
-    ...ON_AN_OPTION.map((option) => `*${option}`),
+    ...ON_AN_OPTION,
   ],
   ended([envFile, ...envSecretNames]),
 );
@@ -89,7 +91,9 @@ const OTHER_REFUSALS = [
     [
       ...openers.map((command) => `${command} *`),
       gitRead(CAT_FILE),
-      ...each(TEXT_READS, [" ", "/", "=", ":", "r", "R", "f"]),
+      ...each(TEXT_READS, [" ", "/"]),
+      ...each(TEXT_COMMANDS, ["=", ":", "r", "f"]),
+      AFTER_CAPITAL_R,
       ...COMPLETED.map((mark) => `*${mark}`),
       ...each(TEXT_LINES, [...MAYBE_TEXT, '"', "'"]),
     ],
@@ -160,10 +164,7 @@ const WRITTEN_ENV_ASKS = [
       ),
     ]),
   ),
-  ...each(
-    each([...readers.map((command) => `${command} *`), "git *"], ON_AN_OPTION),
-    [`${envFile}*`],
-  ),
+  ...each(ON_AN_OPTION, [`${envFile}*`]),
 ];
 
 /**
@@ -180,10 +181,7 @@ const COMPLETED_ENV_ASKS = [
       [
         ...FILE_LINES,
         "git *add *",
-        ...each(
-          [...texts.map((command) => `${command}*`), "git *"],
-          [" ", "/", "=", ":", '"', "'"],
-        ),
+        ...each(TEXT_COMMANDS, [" ", "/", "=", ":", '"', "'"]),
       ],
       [`${envFile}*${mark}*`],
     ),

@@ -23,13 +23,15 @@ import { tryRealpath } from "./working-folder.ts";
  * refused at the rule stage in every mode, before any prompt, `canUseTool` or
  * auto classifier. An `ask` goes to a person even in auto. The rest of the
  * policy's shell list is judged: outside auto it is an `ask`; in auto it gets
- * no rule and no program has an allow, so the classifier decides it. File writes have no such switch (an Edit rule cannot hand a path to the
+ * no rule and no program has an allow, so the classifier decides it. File
+ * writes have no such switch (an Edit rule cannot hand a path to the
  * classifier without dropping the workspace allow, which would also let a
  * shell redirect run unjudged), so every edit path the policy keeps stays an
  * `ask` or a `deny`; in auto a sample of the secret env file is taken out of
- * its ask and the workspace allow covers it. A compound command (`a && b`, `a; b`, `a | b`, `$(b)`) is split
- * by the engine and every part has to match an allow rule; one part outside
- * asks for the whole, and one part a deny rule names refuses the whole. The engine resolves symlinks before it matches a
+ * its ask and the workspace allow covers it. A compound command (`a && b`,
+ * `a; b`, `a | b`, `$(b)`) is split by the engine and every part has to match
+ * an allow rule; one part outside asks for the whole, and one part a deny rule
+ * names refuses the whole. The engine resolves symlinks before it matches a
  * path rule, so a link inside the workspace that points out is judged by where
  * it leads, and it checks a redirect target the same way.
  *
