@@ -425,6 +425,8 @@ export const slackEn = {
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
+  "slack.approveManagersOnly":
+    "Only this agent's managers can approve or reject it. Ask an agent manager.",
   "slack.inactive": "Inactive",
   "slack.channelMenu": "{channel} menu",
   "slack.channelSettings": "Channel settings",

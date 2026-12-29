@@ -426,6 +426,8 @@ export const slackKo = {
   "slack.approve": "승인",
   "slack.approveChannel": "채널 승인: {channel}",
   "slack.approved": "채널을 승인했습니다.",
+  "slack.approveManagersOnly":
+    "이 에이전트의 관리자만 승인하거나 거절할 수 있습니다. 에이전트 관리자에게 요청하세요.",
   "slack.inactive": "비활성",
   "slack.channelMenu": "{channel} 메뉴",
   "slack.channelSettings": "채널 설정",

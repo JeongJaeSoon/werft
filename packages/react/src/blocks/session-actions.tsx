@@ -184,6 +184,21 @@ export function useRefusal(refusal: SessionActionProps["refusal"]) {
   };
 }
 
+/**
+ * What a refused answer says. Who may give one depends on where the request
+ * came up, so a 403 names those people rather than the owner every other 403
+ * points to: in a DM the owner may not answer either.
+ */
+export function useAnswerRefusal(refusal: SessionActionProps["refusal"]) {
+  const { t } = useBlockText();
+  const refused = useRefusal(refusal);
+  return (error: ApiError) =>
+    error.code === "FORBIDDEN" &&
+    [undefined, "role"].includes(reasonCode(error) as string | undefined)
+      ? t("session.answer.notAnswerer")
+      : refused(error);
+}
+
 type RecoveryKey = "abandon" | "retryRestore" | "startFresh";
 
 const RECOVERY_TEXT = {
@@ -1318,6 +1333,8 @@ export function SessionComposer({
   const failure = decide.error ?? answer.error ?? send.error;
   const waiting = useSlowPending(sending);
   const refused = useRefusal(refusal);
+  const answerRefused = useAnswerRefusal(refusal);
+  const sendRefused = waits === undefined ? refused : answerRefused;
   const [notice, setNotice] = useState<Outcome | null>(null);
   // A session parked for a person's answer still takes messages: they run
   // once the answer carries its work on.
@@ -1402,7 +1419,8 @@ export function SessionComposer({
     const field = root?.querySelector<HTMLElement>("textarea:not(:disabled)");
     // A refusal shows under the field; with the field off (the session
     // stopped meanwhile) it shows on the notice, where focus goes.
-    if (refusal && !field) setNotice({ kind: "error", text: refused(refusal) });
+    if (refusal && !field)
+      setNotice({ kind: "error", text: sendRefused(refusal) });
     // Focus must land on something seen.
     if (!field) {
       setNotice((current) =>
@@ -1444,7 +1462,7 @@ export function SessionComposer({
           failure && notice?.kind !== "error"
             ? filesUnavailable(failure)
               ? t("attach.lost")
-              : refused(failure)
+              : sendRefused(failure)
             : undefined
         }
         attaching={attaching}

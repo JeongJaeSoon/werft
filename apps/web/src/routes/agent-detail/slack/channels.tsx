@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { unwrap } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { DoneNotice } from "@werft-ai/react/components";
 import {
@@ -985,7 +985,12 @@ export function SlackChannels({
         </RefusalNote>
       ) : null}
       {resolve.error ? (
-        <RefusalNote>{slackFailure(resolve.error, t)}</RefusalNote>
+        <RefusalNote>
+          {/* The one channel action a workspace owner may not do either. */}
+          {isApiError(resolve.error, "FORBIDDEN")
+            ? t("slack.approveManagersOnly")
+            : slackFailure(resolve.error, t)}
+        </RefusalNote>
       ) : null}
     </>
   );

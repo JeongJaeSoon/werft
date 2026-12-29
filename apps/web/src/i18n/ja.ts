@@ -423,6 +423,8 @@ export const slackJa = {
   "slack.approve": "承認",
   "slack.approveChannel": "チャンネルを承認: {channel}",
   "slack.approved": "チャンネルを承認しました。",
+  "slack.approveManagersOnly":
+    "承認や却下はこのエージェントの管理者だけができます。エージェント管理者に依頼してください。",
   "slack.inactive": "無効",
   "slack.channelMenu": "{channel} のメニュー",
   "slack.channelSettings": "チャンネルの設定",

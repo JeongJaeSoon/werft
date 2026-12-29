@@ -24,7 +24,10 @@ import {
   useArrival,
 } from "./request-row.tsx";
 import { openedTitle, requestTitle } from "./request-words.tsx";
-import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
+import {
+  type SessionActionProps,
+  useAnswerRefusal,
+} from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
 import { withoutRepeats } from "./session-chat-lines.ts";
 import { useBlockText } from "./text.ts";
@@ -66,7 +69,7 @@ function useRequestAnswer(
   }: Pick<InboxRequestProps, "refusal" | "onSend" | "onSettled">,
 ) {
   const answer = useAnswer(sessionId);
-  const refused = useRefusal(refusal);
+  const refused = useAnswerRefusal(refusal);
   const [error, setError] = useState<string | undefined>();
   // `isPending` shows only after the next render: a second press or submit in
   // the same tick would send again, and its refusal would hide the first's success.

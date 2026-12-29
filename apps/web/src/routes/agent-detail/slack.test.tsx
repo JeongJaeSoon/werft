@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   agentAdminReads,
   MANAGER_ACTIONS,
@@ -4330,6 +4330,21 @@ describe("Slack private channel states", () => {
     ]);
     await waitFor(() =>
       expect(screen.queryByText("승인 대기") === null).toBe(true),
+    );
+  });
+
+  test("someone who stopped being a manager is sent to the agent's managers, not to the owner", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, pending] }),
+      [`POST ${PATH}/slack-bindings/${PRIVATE_ID}/approve`]: () =>
+        apiError(403, "FORBIDDEN", "no"),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: /^채널 승인/ }));
+    expect((await refusalNote()).textContent).toBe(
+      "이 에이전트의 관리자만 승인하거나 거절할 수 있습니다. 에이전트 관리자에게 요청하세요.",
     );
   });
 
