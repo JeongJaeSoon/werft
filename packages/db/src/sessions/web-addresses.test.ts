@@ -24,13 +24,14 @@ import { webAddresses } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { idOf, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
-  dropWrittenAddressesOfAssistant,
   keepGivenToTool,
   keepMetAddresses,
   keepSentAddresses,
@@ -467,24 +468,48 @@ test("[보안] what stays of deleted sessions goes with their person", async () 
 });
 
 test("[보안] what stays of deleted sessions goes with the assistant, and nothing stays of those deleted after it", async () => {
-  const all = async () =>
-    rowsOf(await db.execute(sql`SELECT 1 FROM written_web_addresses`)).length;
   const [first, later] = [await session(), await session()];
   await first.given({ note: MADE });
   await later.given({ note: MADE });
   await purge(first.sessionId);
-  // Of another agent's deletion nothing here goes.
-  await dropWrittenAddressesOfAssistant(db, randomUUID());
-  expect(await written()).toHaveLength(1);
-  const admin = await person(db, world.workspaceId, "admin");
-  const removed = await createPostgresAgentStore(db).archive({
-    principal: admin,
+  const elsewhere = randomUUID();
+  await db.execute(sql`
+    INSERT INTO users (id, email, display_name)
+    VALUES (${elsewhere}::uuid, ${`${elsewhere}@example.invalid`}, 'else')`);
+  await db.execute(sql`
+    INSERT INTO written_web_addresses (person_id, digest)
+    SELECT ${elsewhere}::uuid, digest FROM written_web_addresses
+    WHERE person_id = ${dm.userId}::uuid`);
+  const agentId = randomUUID();
+  await fixtureAgent(db, {
+    id: agentId,
     workspaceId: world.workspaceId,
-    agentId: world.agentId,
-    deletedBy: idOf(admin),
+    managingTeamId: await fixtureTeam(db, world.workspaceId),
+    slug: "other",
+    name: "other",
+    status: "active",
   });
-  expect(removed.outcome).toBe("archived");
-  expect(await all()).toBe(0);
+  const admin = await person(db, world.workspaceId, "admin");
+  const remove = async (id: string) =>
+    (
+      await createPostgresAgentStore(db).archive({
+        principal: admin,
+        workspaceId: world.workspaceId,
+        agentId: id,
+        deletedBy: idOf(admin),
+      })
+    ).outcome;
+  const people = async () =>
+    rowsOf<{ id: string }>(
+      await db.execute(
+        sql`SELECT person_id::text AS id FROM written_web_addresses`,
+      ),
+    ).map(({ id }) => id);
+
+  expect(await remove(agentId)).toBe("archived");
+  expect(await people()).toContain(dm.userId);
+  expect(await remove(world.agentId)).toBe("archived");
+  expect(await people()).toEqual([elsewhere]);
   await purge(later.sessionId);
-  expect(await all()).toBe(0);
+  expect(await people()).toEqual([elsewhere]);
 });
