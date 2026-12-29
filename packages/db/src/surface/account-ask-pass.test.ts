@@ -1753,6 +1753,19 @@ describe("work that stopped for want of an account", () => {
       expect(await goesOn()).toBe(false);
     });
 
+    test("nor does the turn that took it on, lost once it was stopped", async () => {
+      const of = await directSession();
+      await stop(of, "user");
+      await carriedOn(of, "boundary_stop");
+      await stopAsked(of, { turn: 2, ownOnly: true });
+      await run(
+        "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost', ended_at = now() WHERE sequence = 2",
+      );
+      await connect();
+      expect(await goesOn()).toBe(false);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+    });
+
     test("they are still asked about their own account, and their answer is carried out", async () => {
       const of = await threadSession();
       await need(of);
