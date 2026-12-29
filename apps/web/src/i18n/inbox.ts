@@ -24,6 +24,7 @@ export const inboxKo = {
   "inbox.account.choose": "내 {server} 계정을 이 일에 쓸까요?",
   "inbox.account.connect": "{server} 연결이 필요합니다",
   "inbox.account.reconnect": "{server}에 다시 연결해야 합니다",
+  "inbox.account.unknown": "{server} 계정을 확인해야 합니다",
   "inbox.account.choose.detail":
     "{session} 작업이 내 {server} 계정을 써도 되는지 기다립니다. 쓰면 답을 스레드에 올리기 전에 먼저 보여 줍니다.",
   "inbox.account.connect.detail":
@@ -128,6 +129,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.account.choose": "Use your {server} account for this work?",
   "inbox.account.connect": "{server} needs to be connected",
   "inbox.account.reconnect": "{server} needs to be connected again",
+  "inbox.account.unknown": "Your {server} account needs a look",
   "inbox.account.choose.detail":
     "{session} is waiting to hear whether it can use your {server} account. If it does, you see each answer before it is posted to the thread.",
   "inbox.account.connect.detail":
@@ -233,6 +235,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.account.choose": "この作業に自分の{server}アカウントを使いますか？",
   "inbox.account.connect": "{server}への接続が必要です",
   "inbox.account.reconnect": "{server}への再接続が必要です",
+  "inbox.account.unknown": "{server}アカウントの確認が必要です",
   "inbox.account.choose.detail":
     "{session}の作業が、あなたの{server}アカウントを使ってよいか回答を待っています。使う場合、回答はスレッドに投稿する前に表示します。",
   "inbox.account.connect.detail":

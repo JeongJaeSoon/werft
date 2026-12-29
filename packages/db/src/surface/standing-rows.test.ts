@@ -212,17 +212,17 @@ async function routine(state: "on" | "paused" | "ended") {
     state,
   );
 }
-const account = (state: string, expires: string) =>
+const account = (state: string, expires: string, offered = "review,decline") =>
   run(
     `INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id,
        session_id, turn_sequence, requester_user_id, requester_slack_user_id,
        slack_team_id, slack_channel_id, slack_thread_ts, offered, state,
        opened_at, expires_at)
      VALUES ($1, $2, $3, gen_random_uuid(), $4, 1, $5, 'U0ASKER', 'T0ASKING',
-       $6, $7, '{personal}', $8, now() - interval '2 hours',
+       $6, $7, string_to_array($10, ','), $8, now() - interval '2 hours',
        now() + $9::interval)
      ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
-       expires_at = EXCLUDED.expires_at`,
+       expires_at = EXCLUDED.expires_at, offered = EXCLUDED.offered`,
     ASK,
     world.workspaceId,
     agentId,
@@ -232,6 +232,7 @@ const account = (state: string, expires: string) =>
     THREAD,
     state,
     expires,
+    offered,
   );
 
 const wait = (state: "waiting" | "held" | "ended") => () =>
@@ -592,8 +593,17 @@ const SCENES: [string, Scene][] = [
     { ...everyone, after: () => account("dropped", "1 hour"), comes: "over" },
   ],
   [
-    "a person's account awaited, expired",
-    { ...everyone, after: () => account("open", "-1 minute"), comes: "over" },
+    "a person's account awaited, not connected in time",
+    {
+      ...everyone,
+      before: () => account("open", "1 hour", "decline"),
+      after: () => account("open", "-1 minute", "decline"),
+      comes: "over",
+    },
+  ],
+  [
+    "a person's account awaited, whether to use it still unanswered",
+    { ...everyone, after: () => account("open", "-1 minute"), comes: null },
   ],
   [
     "a wait's, over",
