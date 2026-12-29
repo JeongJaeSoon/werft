@@ -109,13 +109,15 @@ export type DmNotStartedReason = (typeof DM_NOT_STARTED_REASON_VALUES)[number];
  * files stay in the DM. `no_right`: its person may not start the agent's
  * sessions. `budget`: the agent has none left for the month. `stopped`: an
  * emergency stop is on. `unclear`: the message does not say what to do, and
- * there is no draft of it to start. `failed`: any other reason.
+ * there is no draft of it to start. `late`: over a day had passed since it was
+ * decided or its draft started. `failed`: any other reason.
  */
 export const DM_TASK_REFUSED_VALUES = [
   "no_right",
   "budget",
   "stopped",
   "unclear",
+  "late",
   "failed",
 ] as const;
 export type DmTaskRefused = (typeof DM_TASK_REFUSED_VALUES)[number];

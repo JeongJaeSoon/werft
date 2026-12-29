@@ -54,6 +54,8 @@ export const dmKo = {
     "긴급 정지되어 일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있습니다.",
   "dm.taskRefused.failed":
     "일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 다시 부탁해 보십시오.",
+  "dm.taskRefused.late":
+    "시작하기로 한 지 24시간이 지나 일을 시작하지 않았습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 아직 필요하면 다시 부탁해 주십시오.",
   "dm.taskRefused.unclear":
     "할 일이 분명하지 않아 아직 시작하지 않았습니다. 무엇을 할지 한 문장으로 적어 주십시오.",
   "dm.draft.title": "할 일을 이렇게 정리했습니다. 이대로 시작할까요?",
@@ -172,6 +174,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "The work did not start: an emergency stop is on. Your message and files are still in this conversation.",
   "dm.taskRefused.failed":
     "The work did not start. Your message and files are still in this conversation, so you can ask again.",
+  "dm.taskRefused.late":
+    "The work was not started: more than 24 hours had passed since it was taken on. Your message and files are still in this conversation, so ask again if you still need it.",
   "dm.taskRefused.unclear":
     "Not started yet: it is not clear what to do. Write what you want done in one sentence.",
   "dm.draft.title": "This is what I understood. Start it as it is?",
@@ -293,6 +297,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "緊急停止中のため、作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っています。",
   "dm.taskRefused.failed":
     "作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っているので、もう一度頼んでみてください。",
+  "dm.taskRefused.late":
+    "始めると決めてから24時間が過ぎたため、作業を開始しませんでした。書いた内容と添付ファイルはこの会話に残っているので、まだ必要でしたらもう一度頼んでください。",
   "dm.taskRefused.unclear":
     "何をするのかがはっきりしないため、まだ開始していません。してほしいことを一文で書いてください。",
   "dm.draft.title": "作業内容をこのようにまとめました。このまま開始しますか？",

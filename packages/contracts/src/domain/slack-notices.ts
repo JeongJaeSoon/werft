@@ -195,6 +195,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskChannel: "이 채널에서는 작업을 시작할 수 없어요",
   taskNoRight: "이 요청으로는 작업을 시작할 권한이 없어요",
   taskFailed: "작업을 시작하지 못했어요.",
+  taskLate:
+    "시작하기로 한 지 24시간이 지나 시작하지 않았어요. 아직 필요하면 다시 부탁해 주세요.",
   // Replies that waited too long on a task still opening. {people} are their
   // writers' mentions.
   replyUndelivered: "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
@@ -689,6 +691,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskChannel: "このチャンネルでは作業を始められません",
     taskNoRight: "このリクエストでは作業を始める権限がありません",
     taskFailed: "作業を始められませんでした。",
+    taskLate:
+      "始めると決めてから24時間が過ぎたため、始めませんでした。まだ必要でしたら、もう一度頼んでください。",
     replyUndelivered:
       "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
@@ -1077,6 +1081,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
     taskFailed: "The task couldn't be started.",
+    taskLate:
+      "Not started, as more than 24 hours had passed since it was taken on. If you still need it, please ask again.",
     replyUndelivered:
       "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:

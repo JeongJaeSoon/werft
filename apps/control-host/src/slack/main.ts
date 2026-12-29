@@ -706,6 +706,15 @@ export function slackConversationTasks(deps: {
       ),
   };
   const notices = createOutboxSlackNoticeSink(deps.outbox);
+  const reads = wireTaskReads({
+    db,
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    appStore: apps,
+    secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    logger,
+    access: { authorization, channelMembers },
+  });
   const tasks = {
     ...shared,
     threads: createThreadSessionRouter({
@@ -715,15 +724,7 @@ export function slackConversationTasks(deps: {
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
     repositoriesOf: agentRepositoriesOn(db, deps.catalog),
-    ...wireTaskReads({
-      db,
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
-      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      appStore: apps,
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      logger,
-      access: { authorization, channelMembers },
-    }),
+    ...reads,
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(
@@ -751,6 +752,7 @@ export function slackConversationTasks(deps: {
   };
   const routes = {
     ...shared,
+    ...reads,
     codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };

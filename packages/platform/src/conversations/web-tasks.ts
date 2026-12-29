@@ -75,6 +75,8 @@ type PendingWebAsk = {
   timeZone: string | null;
   /** As `PendingConversationTask.stopped`. */
   stopped: boolean;
+  /** As `PendingConversationTask.late`. */
+  late: boolean;
 };
 
 export type PendingWebTask = PendingWebAsk & {
@@ -279,6 +281,7 @@ async function openWebTask(
   }
   if (drafted?.shown && drafted.shown.acceptedBody === null) return "offered";
   if (task.stopped) return told("failed", "stopped", null, "emergency_stopped");
+  if (task.late) return told("failed", "late", "taskLate", "late");
   if (task.releaseId === null || !readable(task.sources)) {
     return told("failed", "failed", "taskFailed", "turn_unbound");
   }
@@ -491,6 +494,7 @@ export async function routeWebTurn(
     return settle("voided", null, "source_deleted");
   }
   if (route.stopped) return settle("failed", null, "emergency_stopped");
+  if (route.late) return settle("failed", "taskLate", "late");
   if (!readable(route.sources)) {
     return settle("failed", "routeFailed", "sources_unreadable");
   }

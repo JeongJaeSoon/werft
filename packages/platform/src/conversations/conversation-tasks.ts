@@ -143,6 +143,11 @@ export type PendingConversationTask = {
    * started, the stop over or not, and `settle` says so in the thread.
    */
   stopped: boolean;
+  /**
+   * Decided, or started from its draft, over a day ago: it is not begun, and
+   * `settle` with `taskLate` says so once for all such work of its topic.
+   */
+  late: boolean;
 };
 
 /**
@@ -363,6 +368,7 @@ async function openPendingTask(
     return told("voided", null, "source_deleted");
   }
   if (task.stopped) return told("failed", null, "emergency_stopped");
+  if (task.late) return told("failed", "taskLate", "late");
   const { thread, subject } = task;
   if (
     subject === null ||

@@ -513,6 +513,11 @@ export type SurfaceOutboxBody = {
    * written once the post has its ts; `text` is the agent's words above them.
    */
   proposals?: { proposal_id: TaskProposalId; title: string; goal: string }[];
+  /**
+   * On a `taskLate` line: the asks it names, each with when it was written and
+   * the link to its post.
+   */
+  not_started?: { turn_id: string; at: string; url: string }[];
   /** On a `channel_introduction`: the line the card ends with, if it owes one. */
   notice?: string;
   /**

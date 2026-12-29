@@ -23,6 +23,8 @@ export async function markInput(
     /** The message already had the session take work again. */
     takenOn: boolean;
     foundBySearch: AnswerChannelsRead | null;
+    /** As `AcceptSessionInput.staysPrivate`, from this input on. */
+    staysPrivate: boolean;
   },
 ): Promise<boolean> {
   const inLine = await stillQueued(
@@ -44,6 +46,7 @@ export async function markInput(
         input.foundBySearch,
         session.foundBySearch,
       ),
+      ...(input.staysPrivate ? { staysPrivate: true } : {}),
       ...(inLine ? { updatedAt: new Date() } : {}),
     })
     .where(eq(sessions.id, session.id));

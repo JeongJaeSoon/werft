@@ -380,7 +380,8 @@ const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running'
 const TASK_REFUSED = sql`CASE
   WHEN ${TASK_UNSETTLED} AND NOT ${PASS_DUE} THEN 'failed'
   WHEN ct.decision = 'route_to_task' AND ${WEB_TURN}
-    AND ct.task_effect IN ('refused', 'failed') THEN 'failed'
+    AND ct.task_effect IN ('refused', 'failed')
+    THEN coalesce(ct.task_refused, 'failed')
   ELSE ct.task_refused END AS task_refused`;
 
 /**

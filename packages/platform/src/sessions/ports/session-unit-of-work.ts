@@ -325,6 +325,9 @@ export type AppendMessageInput = {
   // As `AcceptSessionInput.foundBySearch`: the session's answers say so from
   // here on, beside any it was opened with.
   foundBySearch?: AnswerChannelsRead;
+  // As `AcceptSessionInput.staysPrivate`, from this message on: one given to a
+  // session its person alone sees.
+  staysPrivate?: true;
   /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a

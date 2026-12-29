@@ -978,6 +978,7 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           takenOn: takesOn !== null,
           foundBySearch: input.foundBySearch ?? null,
+          staysPrivate: input.staysPrivate === true,
         });
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };

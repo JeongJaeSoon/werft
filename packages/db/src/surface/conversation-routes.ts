@@ -59,6 +59,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
+import { lateAsksOf, tellLateWork, workLate } from "./late-work.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { emojiAboutTs } from "./slack-emoji-asks.ts";
@@ -277,13 +278,14 @@ export function createPostgresConversationRoutes(
           thread_ts: string | null;
           floor: boolean;
           stopped: boolean;
+          late: boolean;
           about_ts: string | null;
         }
       >(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.routed_session_id, t.sources, t.trace_context,
-            t.given_up_at IS NOT NULL AS stopped,
+            t.given_up_at IS NOT NULL AS stopped, ${workLate(sql`t`)} AS late,
             c.kind AS conversation_kind, c.person_user_id,
             (SELECT sb.id FROM surface_bindings sb
               WHERE sb.installation_id = t.slack_installation_id
@@ -347,6 +349,7 @@ export function createPostgresConversationRoutes(
         floor: turn.floor,
         traceContext: turn.trace_context,
         stopped: turn.stopped,
+        late: turn.late,
       } as PendingConversationRoute;
     },
 
@@ -483,6 +486,8 @@ export function createPostgresConversationRoutes(
       line: SlackNoticeMessage | null,
       mirror: ConversationRouteTaskThread | null,
     ) {
+      const late =
+        line === "taskLate" ? await lateAsksOf(db, route.topicId) : [];
       return db.transaction(async (tx) => {
         // After a hand-off of this turn writing its input, or before it
         // starts: the receipt read below is then the last word.
@@ -506,6 +511,7 @@ export function createPostgresConversationRoutes(
           route.turnId,
           effect,
           handedInput(route),
+          line === "taskLate" ? "late" : null,
         );
         await releaseKeptTurnRequest(tx, route.turnId);
         if (written === undefined) return false;
@@ -531,6 +537,11 @@ export function createPostgresConversationRoutes(
             agentId: route.agentId,
           }))
         ) {
+          return true;
+        }
+        if (told === "taskLate") {
+          const at = { ...thread, appId: thread.appId };
+          await tellLateWork(tx, { ...route, at }, late);
           return true;
         }
         let post: {

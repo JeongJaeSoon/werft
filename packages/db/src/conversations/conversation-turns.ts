@@ -181,10 +181,12 @@ export async function recordRouteEffect(
   turnId: ConversationTurnId,
   effect: ConversationRouteEffect,
   handedInput: SQL,
+  refused: DmTaskRefused | null = null,
 ) {
   return rowsOf<EffectRecorded>(
     await tx.execute(sql`
-      UPDATE conversation_turns SET task_effect = ${effect}
+      UPDATE conversation_turns
+      SET task_effect = ${effect}, task_refused = ${refused}
       WHERE id = ${turnId}::uuid AND decision = 'route_to_task'
         AND task_effect IS NULL
         AND (${effect} = 'routed' OR NOT ${handedInput})

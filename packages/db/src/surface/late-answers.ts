@@ -37,10 +37,12 @@ export const lateAnswer = (row: SQL, session: Expression) => sql`(
 /**
  * Whether outbox row `row` posts to a DM the answer of a turn that ended more
  * than a day ago: the DM is told nothing that old, and the web has it. Counted
- * from the turn's end, so what took days to do is posted once it is done.
+ * from the turn's end, so what took days to do is posted once it is done. That
+ * work was too old to begin is no answer: the DM is told.
  */
 export const lateInDm = (row: SQL) => sql`(CASE
   WHEN ${row}.channel_id NOT LIKE 'D%' OR ${row}.dedupe_key LIKE 'after_turn:%'
+    OR ${row}.body ->> 'tells' IS NOT DISTINCT FROM 'taskLate'
     THEN false
   WHEN ${row}.kind = 'conversation_reply' THEN coalesce((
     SELECT ct.ended_at FROM conversation_turns ct

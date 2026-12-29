@@ -124,6 +124,7 @@ export const TASK_REFUSED: Readonly<Record<DmTaskRefused, MessageKey>> = {
   budget: "dm.taskRefused.budget",
   stopped: "dm.taskRefused.stopped",
   unclear: "dm.taskRefused.unclear",
+  late: "dm.taskRefused.late",
   failed: "dm.taskRefused.failed",
 };
 
