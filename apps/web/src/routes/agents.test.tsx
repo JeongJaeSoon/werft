@@ -30,6 +30,7 @@ import {
   RECEIPT_ID,
   USER_ID,
 } from "../test-support/fake-api.ts";
+import { ASSISTANT_ID, fakeAssistant } from "../test-support/fake-assistant.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { act, fireEvent, render, renderAt, screen, waitFor, within } =
@@ -580,6 +581,88 @@ describe("에이전트 목록", () => {
       "$132.75",
     );
     expect(cells[7]?.dataset.variant).toBe("numeric");
+  });
+
+  describe("비서가 있는 목록", () => {
+    const { agents, costs } = costedAgents();
+    const spent = 5_250_000;
+    const routes = (
+      assistant: ReturnType<typeof fakeAssistant> | null,
+      listed: readonly unknown[] = agents,
+    ) => ({
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: listed, next_cursor: null }),
+      "GET /v1/agents/counts": () =>
+        json(200, {
+          counts: {
+            all: listed.length,
+            assigned: 0,
+            active: 0,
+            draft: 0,
+            inactive: 0,
+            without_manager: 0,
+            awaiting_budget: 1,
+          },
+        }),
+      "GET /v1/assistant": () => json(200, { assistant }),
+      "GET /v1/usage/agent-costs": async (request: Request) => {
+        const read = (await costs(request).json()) as {
+          items: { agent_id: string; cost_micros: number }[];
+        };
+        if (request.url.includes(ASSISTANT_ID))
+          read.items.push({ agent_id: ASSISTANT_ID, cost_micros: spent });
+        return json(200, read);
+      },
+    });
+    const rows = () =>
+      screen.getByRole("table").querySelectorAll("tbody tr").length;
+    const wholeList = () =>
+      within(
+        screen.getByRole("navigation", { name: "에이전트 관리" }),
+      ).getByRole("link", { name: /^전체/ }).textContent;
+    const sum = () =>
+      document.querySelector("tfoot [data-slot=table-sum]")?.textContent;
+
+    test("켜져 있으면 전체의 수는 비서까지 센 줄의 수이고, 비서의 비용은 그 줄과 합계에 든다", async () => {
+      renderAt("/agents", routes(fakeAssistant()));
+      await waitFor(() => expect(cellsOf("비서")[7]).toBe("$5.25"));
+      expect(rows()).toBe(5);
+      expect(wholeList()).toBe("전체 5");
+      expect(
+        screen.getByRole("button", { name: /^전체/ }).textContent,
+      ).toContain("5");
+      // 96.40 + 0 + 36.35, and the assistant's 5.25.
+      expect(sum()).toBe("$138.00");
+    });
+
+    test("켜지 않았으면 수와 합계는 에이전트만의 것이다", async () => {
+      renderAt("/agents", routes(null));
+      await waitFor(() => expect(sum()).toBe("$132.75"));
+      expect(wholeList()).toBe("전체 4");
+    });
+
+    test("예산으로 거르면 비서는 예산이 0이어도 줄과 합계에서 빠지고, 고르기의 수에도 없다", async () => {
+      renderAt(
+        "/agents",
+        routes(
+          fakeAssistant({ awaiting_budget: { owners: [], more_owners: 0 } }),
+        ),
+      );
+      await waitFor(() => expect(sum()).toBe("$138.00"));
+      fireEvent.change(screen.getByRole("combobox", { name: "예산" }), {
+        target: { value: "0" },
+      });
+      await waitFor(() => expect(sum()).toBe("$132.75"));
+      expect(document.querySelector("[data-slot=assistant-row]")).toBeNull();
+      expect(screen.getByRole("option", { name: "예산 0 (1)" })).toBeDefined();
+    });
+
+    test("에이전트가 없어도 켜진 비서는 한 줄로 나오고 전체는 1이다", async () => {
+      renderAt("/agents", routes(fakeAssistant(), []));
+      await waitFor(() => expect(cellsOf("비서")[7]).toBe("$5.25"));
+      expect(rows()).toBe(1);
+      expect(wholeList()).toBe("전체 1");
+    });
   });
 
   test("the agents list keeps search and team on the left", async () => {
@@ -1671,7 +1754,9 @@ describe("에이전트 목록 페이지", () => {
     [
       ...screen
         .getByRole("table")
-        .querySelectorAll("tbody tr a[href^='/agents/']"),
+        .querySelectorAll(
+          "tbody tr:not([data-slot=assistant-row]) a[href^='/agents/']",
+        ),
     ].map((link) => link.textContent);
   const nav = () => screen.queryByRole("navigation", { name: "페이지 이동" });
   const range = (from: number, to: number) =>

@@ -5,6 +5,7 @@ import type {
   Agent,
   AgentActivation,
   AgentListItem,
+  Assistant,
   CountAgentsResponse,
 } from "@werft-ai/contracts";
 import { usageAgentCostsQuery } from "@werft-ai/core";
@@ -69,7 +70,10 @@ import {
   published,
 } from "../components/agent-state.tsx";
 import { ADMINISTERED_LIST_LIMIT } from "../components/assigned-agents.ts";
-import { AssistantTableRow } from "../components/assistant.tsx";
+import {
+  AssistantTableRow,
+  useListedAssistant,
+} from "../components/assistant.tsx";
 import {
   CursorListFailure,
   isPaged,
@@ -91,6 +95,12 @@ import {
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
+/** How many the whole list shows: the server's count leaves the assistant out. */
+const listedCount = (
+  counts: CountAgentsResponse["counts"],
+  assistant: ReturnType<typeof useListedAssistant>,
+) => counts.all + (assistant ? 1 : 0);
+
 /**
  * Every agent, the ones waiting for a manager, for those who name one, and the
  * Slack apps to approve, for those who manage an agent.
@@ -105,6 +115,7 @@ export function AgentTabs({
 }) {
   const { client } = useWerft();
   const counts = useQuery(agentCountsQuery(client)).data?.counts;
+  const assistant = useListedAssistant();
   const namesAdmins = useHasPermission("agent.without_manager.assign");
   const approvals = useSlackApprovals();
   if (!namesAdmins && approvals.access !== "some") return null;
@@ -113,7 +124,11 @@ export function AgentTabs({
       label="agents.title"
       current={current}
       tabs={[
-        { to: "/agents", label: "agents.tabs.all", count: counts?.all },
+        {
+          to: "/agents",
+          label: "agents.tabs.all",
+          count: counts && listedCount(counts, assistant),
+        },
         ...(namesAdmins
           ? [
               {
@@ -316,6 +331,7 @@ function AgentList({
   // Workspace managers are the ones who name a successor.
   const canAssign = useHasPermission("agent.without_manager.assign");
   const setsAssistant = useHasPermission("workspace.manage");
+  const assistant = useListedAssistant();
   return (
     <div className="flex flex-col gap-4">
       {canAssign &&
@@ -413,7 +429,10 @@ function AgentList({
             value={scope}
             onValueChange={(next) => pickScope(next as typeof scope)}
           >
-            <SegmentedControlItem value="all" count={counts.all}>
+            <SegmentedControlItem
+              value="all"
+              count={listedCount(counts, assistant)}
+            >
               {t("agents.tabs.all")}
             </SegmentedControlItem>
             <SegmentedControlItem value="assigned" count={counts.assigned}>
@@ -438,7 +457,7 @@ function AgentList({
           : t("agents.shown", { count: shown })}
       </output>
       {paged ? (
-        counts.all === 0 ? (
+        listedCount(counts, assistant) === 0 ? (
           <EmptyState
             title={t("agents.empty")}
             action={
@@ -468,11 +487,13 @@ function AgentList({
               paged={isPaged(listed)}
               picked={picked}
               onClear={clear}
-              withAssistant={
+              assistant={
                 scope === "all" &&
                 from === 1 &&
                 picked === null &&
                 query.trim() === ""
+                  ? assistant
+                  : undefined
               }
             />
             <CursorListFailure list={pages} />
@@ -563,10 +584,10 @@ function AgentsIn({
   paged,
   picked,
   onClear,
-  withAssistant = false,
+  assistant,
 }: {
-  /** The start of the whole list, where the assistant stands first. */
-  readonly withAssistant?: boolean;
+  /** Given at the start of the whole list, where the assistant stands first. */
+  readonly assistant?: Assistant | null | undefined;
   /** The list after the search. */
   readonly agents: readonly AgentListItem[];
   readonly paged: boolean;
@@ -575,7 +596,7 @@ function AgentsIn({
   readonly onClear: () => void;
 }) {
   const { t } = useI18n();
-  if (agents.length === 0) {
+  if (agents.length === 0 && !assistant) {
     if (picked === "budget")
       return <EmptyState title={t("budgetZero.filterEmpty")} />;
     return picked === "team" ? (
@@ -599,9 +620,7 @@ function AgentsIn({
       />
     );
   }
-  return (
-    <AgentTable agents={agents} paged={paged} withAssistant={withAssistant} />
-  );
+  return <AgentTable agents={agents} paged={paged} assistant={assistant} />;
 }
 
 /**
@@ -611,21 +630,19 @@ function AgentsIn({
 function AgentTable({
   agents,
   paged,
-  withAssistant,
+  assistant,
 }: {
-  readonly withAssistant: boolean;
+  readonly assistant: Assistant | null | undefined;
   readonly agents: readonly AgentListItem[];
   readonly paged: boolean;
 }) {
   const { t, locale } = useI18n();
   const costSum = t(paged ? "pagination.costSum" : "agents.costSum");
   const { client } = useWerft();
-  const costs = useQuery(
-    usageAgentCostsQuery(
-      client,
-      agents.map((agent) => agent.id),
-    ),
+  const ids = [...(assistant ? [assistant] : []), ...agents].map(
+    ({ id }) => id,
   );
+  const costs = useQuery(usageAgentCostsQuery(client, ids));
   const micros = new Map(
     costs.data?.items.map((item) => [item.agent_id, item.cost_micros]),
   );
@@ -647,7 +664,7 @@ function AgentTable({
     // The design shows a dash for no spend; a screen reader hears the amount.
     return amount === 0 ? <Dash label={usd(0)} /> : usd(amount);
   };
-  const shown = agents.flatMap((agent) => micros.get(agent.id) ?? []);
+  const shown = ids.flatMap((id) => micros.get(id) ?? []);
   const table = (
     <TableContainer label={t("agents.title")}>
       <Table stackOnPhone={true}>
@@ -680,7 +697,12 @@ function AgentTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {withAssistant ? <AssistantTableRow /> : null}
+          {assistant === undefined ? null : (
+            <AssistantTableRow
+              assistant={assistant}
+              cost={assistant ? costOf(assistant.id) : <Dash />}
+            />
+          )}
           {agents.map((agent) => {
             const description =
               agent.description ?? agent.summary?.version.role;

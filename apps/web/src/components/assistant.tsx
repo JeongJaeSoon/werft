@@ -91,16 +91,28 @@ export function AssistantPhoneRow(): ReactNode {
 }
 
 /**
- * The assistant over the agents an owner lists, on or not: it is in none of
- * their lists. It leads to where it is turned on and set.
+ * The assistant as an owner's list of every agent shows it: null while it is
+ * not turned on, undefined where the list has no row for it.
  */
-export function AssistantTableRow(): ReactNode {
-  const { t } = useI18n();
+export function useListedAssistant(): Assistant | null | undefined {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
   const read = useQuery({ ...assistantQuery(client), enabled: manages });
-  if (!manages || read.data === undefined) return null;
-  const { assistant } = read.data;
+  return manages ? read.data?.assistant : undefined;
+}
+
+/**
+ * The assistant over the agents an owner lists, on or not: the API lists it
+ * among none of them. It leads to where it is turned on and set.
+ */
+export function AssistantTableRow({
+  assistant,
+  cost,
+}: {
+  readonly assistant: Assistant | null;
+  readonly cost: ReactNode;
+}): ReactNode {
+  const { t } = useI18n();
   const state = <AssistantState assistant={assistant} />;
   return (
     <TableRow data-slot="assistant-row" className="relative cursor-pointer">
@@ -138,9 +150,7 @@ export function AssistantTableRow(): ReactNode {
       <TableCell variant="nowrap">
         <Dash />
       </TableCell>
-      <TableCell variant="numeric">
-        <Dash />
-      </TableCell>
+      <TableCell variant="numeric">{cost}</TableCell>
     </TableRow>
   );
 }

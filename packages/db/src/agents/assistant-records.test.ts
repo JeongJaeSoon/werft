@@ -176,6 +176,15 @@ test("what each person spent on the assistant is counted under their name, with 
   expect(JSON.stringify(rows)).not.toContain("of the assistant");
 });
 
+test("the cost beside each listed agent is answered for the assistant too", async () => {
+  const costs = await createPostgresUsageReader(db).agentCosts(
+    world.workspaceId,
+    [world.agentId],
+    new Date(Date.now() - 86_400_000),
+  );
+  expect([...costs]).toEqual([[world.agentId, 1_000_000]]);
+});
+
 test("nothing said to the assistant is handed to a monitoring tool", async () => {
   const other = await world.person();
   const { turnId } = await other.writeOnWeb("look into it");

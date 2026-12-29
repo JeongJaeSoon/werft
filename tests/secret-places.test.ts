@@ -134,12 +134,8 @@ const PLACES: Readonly<Record<string, Place>> = {
     "the workspace Slack app's tokens and secrets",
   ),
   "packages/db/src/sessions/web-address-key.ts": at(
-    2,
-    "the key the assistant's web addresses are compared with",
-  ),
-  "packages/db/src/index.ts": at(
-    1,
-    "makes that key as the assistant is turned on",
+    3,
+    "the key the assistant's web addresses are compared with, made as the assistant is turned on",
   ),
   "apps/control-host/src/api/agent-setting-routes.ts": at(
     0,
