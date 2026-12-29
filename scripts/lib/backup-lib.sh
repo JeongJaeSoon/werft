@@ -132,6 +132,40 @@ psql_in() {
   compose "$project" exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -U "$user" -d "$db" "$@"
 }
 
+# The container addresses an installation reported are refused to private
+# connections for five minutes, whoever has them by then. This forgets them
+# where no container of it is up; nothing private is opened until every
+# component of the new ones has reported. An app the scripts cannot see (on
+# another host, in another project) shows as a connection, and then the rows
+# stay. The lock is taken first: whoever connects after the look waits and
+# writes its row into the emptied table.
+FORGET_ADDRESSES_SQL="BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE installation_component_addresses, installation_host_addresses IN ACCESS EXCLUSIVE MODE;
+DO \$\$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_stat_activity
+             WHERE datname = current_database() AND pid <> pg_backend_pid()
+               AND coalesce(backend_type, 'client backend') = 'client backend') THEN
+    RAISE EXCEPTION 'the database has another connection';
+  END IF;
+  DELETE FROM installation_component_addresses;
+  DELETE FROM installation_host_addresses;
+END \$\$;
+COMMIT;"
+
+# `forget_addresses <psql command>`: runs it, a few times since a health check
+# or a psql just gone may still show. Never fails: the rows that stay run out
+# by themselves.
+forget_addresses() {
+  local said="" attempt
+  for attempt in 1 2 3; do
+    [ "$attempt" = 1 ] || sleep 1
+    said="$("$@" <<<"$FORGET_ADDRESSES_SQL" 2>&1)" && return 0
+  done
+  log "the addresses of the earlier containers were not cleared (${said//$'\n'/ }); a private connection to one of them can be refused for up to 5 minutes"
+}
+
 # The published host port of one service's container port, as a number.
 published_port() {
   local project="$1" service="$2" port="$3" found
