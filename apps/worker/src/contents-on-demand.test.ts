@@ -356,6 +356,8 @@ describe("a repository cloned without old contents", () => {
   });
 
   test("gets all of them at once with the command the agent is told", async () => {
+    // The session's rules refuse `git -c`.
+    expect(DOWNLOAD_OLD_CONTENTS).not.toContain("git -");
     await prepare(true);
     const download = () =>
       Bun.spawn(["sh", "-c", DOWNLOAD_OLD_CONTENTS], { cwd: workspace }).exited;

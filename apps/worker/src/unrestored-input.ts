@@ -44,9 +44,13 @@ export const STARTED_OVER_DAMAGED_INPUT_LINE =
 /**
  * Downloads what is missing of HEAD's history in one request. Git itself asks
  * for one version at a time as `git blame` goes back, which takes minutes.
+ *
+ * `--refetch` keeps git from telling origin about commits it has, which could
+ * make origin leave out their contents. It is not `git -c`, which the
+ * session's permission rules refuse.
  */
 export const DOWNLOAD_OLD_CONTENTS =
-  "git rev-list --objects --missing=print HEAD | sed -n 's/^?//p' | git -c fetch.negotiationAlgorithm=noop -c maintenance.auto=false fetch --quiet --no-tags --no-write-fetch-head --stdin origin";
+  "git rev-list --objects --missing=print HEAD | sed -n 's/^?//p' | git fetch --refetch --no-auto-maintenance --quiet --no-tags --no-write-fetch-head --stdin origin";
 
 /** The line of a session whose repository was cloned without old contents. */
 export const CONTENTS_ON_DEMAND_INPUT_LINE = [
