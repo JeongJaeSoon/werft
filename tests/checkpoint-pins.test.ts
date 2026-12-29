@@ -1402,6 +1402,8 @@ describe("archived session events through backup → restore", () => {
       sessionId: randomUUID(),
       sha256: sha256Hex(bytes),
       versionId: put.version,
+      day: "2026-01-02",
+      count: 2,
     } satisfies ArchiveRow;
   }
 
@@ -1995,6 +1997,8 @@ async function archiveOf(
   return {
     table: "session_event_archives",
     sessionId,
+    day: "2026-01-02",
+    count: 1,
     ...(await heldObject(objects, objectKey)),
   };
 }

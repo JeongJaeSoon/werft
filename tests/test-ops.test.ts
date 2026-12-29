@@ -3740,6 +3740,25 @@ exec "${process.execPath}" "\${args[@]}"
       30_000,
     );
 
+    test("an upgrade on S3 looks for no lost file and takes no approval of them", async () => {
+      await deployedOnOld("s3");
+      const list = join(dir, "list");
+      await writeFile(list, "a-file 2026-01-02 1 calls\n");
+      const approving = await run(
+        ["upgrade", join(dir, "release.json"), "--approve-lost-files", list],
+        env,
+      );
+      expect(approving.stderr).toContain(
+        "--approve-lost-files is for LocalStack, which loses its files in a restart; this installation is on s3",
+      );
+      expect(approving.exitCode).toBe(1);
+      expect(await dockerCalls()).not.toContain(" stop ");
+      const result = await upgrade();
+      expect(result.stderr).toContain("upgrade: done");
+      // Nor does it ask the database which moved files there are.
+      expect(await dockerCalls()).not.toContain("session_event_archives");
+    }, 30_000);
+
     test("an upgrade that finds a file of moved model calls unreadable stops nothing and offers no approval", async () => {
       await deployedOnOld("localstack");
       await writeFile(
