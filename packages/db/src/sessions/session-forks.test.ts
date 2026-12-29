@@ -206,7 +206,7 @@ function copiedCheckpoint(forkId: string): ForkedCheckpoint {
     model: TEST_MODEL,
     outputs: [{ bytes: 7, key }],
     outputsDigest: digest(),
-    outputPaths: ["out/a.md"],
+    takenOutputs: [{ path: "out/a.md", sha256: null }],
     runtime: RUNTIME,
     runtimeProfileScheme: 2,
     transcriptBytes: 1234,
@@ -550,7 +550,7 @@ describe("opening a fork's session", () => {
         transcriptBytes: 1234,
         outputsRecorded: true,
         outputsDigest: fork.checkpoint.outputsDigest,
-        changedOutputs: ["out/a.md"],
+        changedOutputs: [{ path: "out/a.md", sha256: null }],
         collectedAt: null,
       },
     ]);

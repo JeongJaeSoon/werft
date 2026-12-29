@@ -1640,6 +1640,24 @@ describe("the session's changed files", () => {
     expect(changedFilesOf(items, current, complete).partial).toBe(true);
   });
 
+  test.each([
+    [
+      "files not named for a deleted request alone make no part of a list",
+      2,
+      false,
+    ],
+    ["more left out than those are still a part", 5, true],
+  ] as const)("%s", (_, more, partial) => {
+    const one = checkpoint(1, null, [change("a.ts", 1, 0)], more);
+    const changes = one.changes && {
+      ...one.changes,
+      withheld: { reason: "later_request" as const, files: 2 },
+    };
+    expect(changedFilesOf([{ ...one, changes }], 1, true).partial).toBe(
+      partial,
+    );
+  });
+
   test("with no checkpoint there is nothing", () => {
     expect(changedFilesOf([], null, true)).toEqual({
       files: [],

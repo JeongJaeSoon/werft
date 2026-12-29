@@ -41,6 +41,7 @@ import type {
 } from "../../catalog/index.ts";
 import type { CheckpointPointer } from "../../checkpoints/ports/checkpoint-store.ts";
 import type {
+  ChangedOutput,
   CheckpointChanges,
   CheckpointOutputObject,
 } from "../../checkpoints/ports/checkpoint-verifier.ts";
@@ -668,7 +669,7 @@ export type FinalizeInput = {
   checkpointTranscriptBytes?: number;
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
-  checkpointChangedOutputs?: readonly string[];
+  checkpointChangedOutputs?: readonly ChangedOutput[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;
@@ -715,7 +716,7 @@ export type CommitCheckpointInput = {
   checkpointTranscriptBytes?: number;
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
-  checkpointChangedOutputs?: readonly string[];
+  checkpointChangedOutputs?: readonly ChangedOutput[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;

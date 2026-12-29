@@ -198,7 +198,8 @@ export type ChatItem =
         readonly text: string;
         readonly error: boolean;
       } | null;
-      readonly withheld?: true;
+      /** `files`: the turn's files are, and what its tools said with them. */
+      readonly withheld?: true | "files";
       /**
        * The call never ran (`tool_result.not_run`): it was refused before it
        * started, or its turn stopped before it, as one that goes on in a new
@@ -701,6 +702,9 @@ export function chatItems(
         name: call.name,
         input: call.input,
         result: null,
+        ...(frame.filesWithheld === undefined
+          ? {}
+          : { withheld: "files" as const }),
       });
     }
   }

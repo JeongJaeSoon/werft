@@ -209,6 +209,7 @@ import {
 } from "./surface/wait-notices.ts";
 import {
   withheldChanges,
+  withoutWithheldCalls,
   withoutWithheldFiles,
   withoutWithheldNames,
 } from "./surface/withheld-files.ts";
@@ -739,12 +740,12 @@ export const createPostgresSessionReader = (
     },
     async readEvents(ownerId, sessionId, query, readBy) {
       const page = await reader.readEvents(ownerId, sessionId, query);
-      return (
-        page && {
-          ...page,
-          items: await withoutUnseenCalls(db, sessionId, page.items, readBy),
-        }
-      );
+      if (!page) return page;
+      const items = await withoutWithheldCalls(db, sessionId, page.items);
+      return {
+        ...page,
+        items: await withoutUnseenCalls(db, sessionId, items, readBy),
+      };
     },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);

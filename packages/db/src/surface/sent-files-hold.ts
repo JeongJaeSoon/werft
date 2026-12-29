@@ -8,7 +8,7 @@ import {
   sessionHiddenByAdmin,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { withheldFilesOf } from "./withheld-files.ts";
+import { withheldOf } from "./withheld-files.ts";
 
 /**
  * What holds back the files of turn `turn` of link `link`'s session, whatever
@@ -45,8 +45,8 @@ export async function sentFilesHeld(
   );
   if (row?.held) return row.held;
   // They go up together, so one that nobody is given keeps the others back.
-  const withheld = await withheldFilesOf(db, sessionId);
-  return withheld.turn(turn) ||
+  const withheld = await withheldOf(db, sessionId);
+  return withheld.turn(turn) !== null ||
     row?.paths.some((path) => withheld.output(path, { turn }) !== null)
     ? "gone"
     : null;

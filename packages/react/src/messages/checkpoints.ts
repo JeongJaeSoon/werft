@@ -18,6 +18,8 @@ export const checkpointsKo = {
   "session.checkpoints.untracked": "새 파일 · 줄 수 안 셈",
   "session.checkpoints.renamed": "{from} → {to}",
   "session.checkpoints.others": "외 {count}개",
+  "session.checkpoints.withheld":
+    "관련된 요청의 글이 Slack에서 삭제되어 파일 {count}개의 이름을 표시하지 않습니다.",
 } as const;
 
 export const checkpointsEn: Record<keyof typeof checkpointsKo, string> = {
@@ -40,6 +42,8 @@ export const checkpointsEn: Record<keyof typeof checkpointsKo, string> = {
   "session.checkpoints.untracked": "New file · lines not counted",
   "session.checkpoints.renamed": "{from} → {to}",
   "session.checkpoints.others": "{count} more",
+  "session.checkpoints.withheld":
+    "Files not named because a related request was deleted in Slack: {count}",
 };
 
 export const checkpointsJa: Record<keyof typeof checkpointsKo, string> = {
@@ -62,4 +66,6 @@ export const checkpointsJa: Record<keyof typeof checkpointsKo, string> = {
   "session.checkpoints.untracked": "新規ファイル · 行数は数えない",
   "session.checkpoints.renamed": "{from} → {to}",
   "session.checkpoints.others": "ほか {count} 件",
+  "session.checkpoints.withheld":
+    "関連する依頼のメッセージが Slack で削除されたため、ファイル {count} 件の名前は表示しません。",
 };

@@ -21,6 +21,7 @@ import {
   sha256,
 } from "./checkpoint-support.ts";
 import {
+  changedOutputs,
   checkpointOutputObjects,
   checkpointOutputsDigest,
 } from "./ports/checkpoint-verifier.ts";
@@ -188,7 +189,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
       model: fork.source.model,
       outputs: checkpointOutputObjects(manifest.outputs),
       outputsDigest: checkpointOutputsDigest(manifest.outputs),
-      outputPaths: (manifest.outputs ?? []).map(({ path }) => path),
+      takenOutputs: changedOutputs([], manifest.outputs ?? []),
       runtime: manifest.runtime,
       runtimeProfileScheme: fork.source.runtimeProfileScheme,
       transcriptBytes: transcriptBytes(transcriptParts(manifest.transcripts)),

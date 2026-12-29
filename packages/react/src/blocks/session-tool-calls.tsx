@@ -80,7 +80,13 @@ export function ToolCalls({
             status={<CallEnd call={call} />}
           >
             {call.withheld ? (
-              <Text variant="meta">{t("session.sourceDeleted")}</Text>
+              <Text variant="meta">
+                {t(
+                  call.withheld === "files"
+                    ? "session.toolWordsWithheld"
+                    : "session.sourceDeleted",
+                )}
+              </Text>
             ) : (
               <CallView
                 tool={call.name}

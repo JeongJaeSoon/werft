@@ -17,6 +17,7 @@ export { messageOrigin } from "./message-origin.ts";
 export {
   mergeSources,
   placeSource,
+  readSources,
   SESSION_READ_TOO_MUCH,
   SOURCE_SET_LIMIT,
   type SourceKey,

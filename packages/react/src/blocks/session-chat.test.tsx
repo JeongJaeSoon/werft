@@ -312,6 +312,26 @@ describe("chatItems for a turn whose Slack message was deleted", () => {
     ]);
   });
 
+  test("[보안] a turn whose files are withheld keeps what was said, and its tools say why their words are not shown", () => {
+    const marked = [
+      EVENTS[0]!,
+      {
+        ...frame("2", "1", "1", {
+          event: "tool_use",
+          data: {
+            type: "assistant",
+            tool_call: { id: "tu-1", name: "Read", input: {} },
+          },
+        }),
+        filesWithheld: "later_request" as const,
+      },
+    ];
+    expect(shape(chatItems(marked, undefined, format))).toEqual([
+      ["reply", "Secret answer", false],
+      ["tool", "Read", {}, null, "files"],
+    ]);
+  });
+
   test("a frame marked withheld hides the instruction of turns read before the delete", () => {
     const later = {
       ...frame("5", "1", "2", {
@@ -2243,6 +2263,24 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
       folded.querySelector("details [data-slot='session-unread-files']"),
     ).toBeNull();
     expect(unread(folded)).toEqual(said);
+  });
+
+  test("[보안] a turn whose files are not shown says why, once", () => {
+    const said = (fields: Parameters<typeof show>[0]) =>
+      show({
+        message: packed,
+        requester: asked("user", {}),
+        created_by: person,
+        ...fields,
+      }).querySelector("[data-slot='session-withheld-files']")?.textContent;
+    expect(said({})).toBeUndefined();
+    expect(said({ files_withheld: "later_request" })).toStartWith(
+      "관련된 요청의 글이 Slack에서 삭제되어",
+    );
+    // Its own message was deleted: its words say so.
+    expect(
+      said({ files_withheld: "later_request", source_deleted_at: DELETED_AT }),
+    ).toBeUndefined();
   });
 
   test("work a person only started is a line naming them that opens to its goal, never their words", () => {

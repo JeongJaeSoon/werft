@@ -18,6 +18,7 @@ import { createGitBundle } from "@werft-ai/testkit/git-bundle";
 import {
   type CommitCheckpointInput,
   finalizeCheckpoint,
+  nothingWithheld,
   structuralBundleVerifier,
 } from "../testing/checkpoints.ts";
 import {
@@ -136,6 +137,7 @@ beforeEach(() => {
     codecs: { [runtime.engine]: codec },
     objects,
     store: checkpoints.store,
+    withheld: nothingWithheld,
     workspaceBundles: structuralBundleVerifier,
   });
 });
@@ -1572,8 +1574,53 @@ describe("reading outputs", () => {
       await service.verifyAttemptManifest({ checkpoint, fence }),
     ).toMatchObject({
       status: "verified",
-      changedOutputs: ["out/video.mp4", "out/new.md"],
+      changedOutputs: [
+        { path: "out/video.mp4", sha256: null },
+        { path: "out/new.md", sha256: made.sha256 },
+      ],
     });
+  });
+
+  test("[보안] nothing is listed or opened where nothing says what is withheld", async () => {
+    const { report } = await commitReport();
+    const unguarded = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      objectProtection: "unversioned",
+      objects,
+      store: checkpoints.store,
+      workspaceBundles: structuralBundleVerifier,
+    });
+    expect((await unguarded.readOutputs(sessionId)).status).toBe("unavailable");
+    expect((await unguarded.openOutput(sessionId, report.path)).status).toBe(
+      "unavailable",
+    );
+  });
+
+  test("[보안] what is withheld is judged once the checkpoint to list is known", async () => {
+    await commitReport();
+    const asked: string[] = [];
+    const guarded = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      objectProtection: "unversioned",
+      objects,
+      store: {
+        ...checkpoints.store,
+        async readPointer(id) {
+          const pointer = await checkpoints.store.readPointer(id);
+          asked.push("pointer");
+          return pointer;
+        },
+      },
+      withheld: {
+        async withheldFiles() {
+          asked.push("withheld");
+          return { unnamed: [], turn: () => null, output: () => null };
+        },
+      },
+      workspaceBundles: structuralBundleVerifier,
+    });
+    await guarded.readOutputs(sessionId);
+    expect(asked).toEqual(["pointer", "withheld"]);
   });
 
   test("[보안] a withheld output is neither listed nor opened, and says why", async () => {
@@ -1586,8 +1633,8 @@ describe("reading outputs", () => {
       store: checkpoints.store,
       withheld: {
         withheldFiles: async () => ({
-          ofTurns: null,
-          turn: () => false,
+          unnamed: [],
+          turn: () => null,
           output(path, of) {
             asked.push([path, of]);
             return path === report.path ? "later_request" : null;
@@ -1639,6 +1686,7 @@ describe("reading outputs", () => {
     const { checkpoint } = await commitReport();
     objects.remove(checkpoint.manifest_ref);
     const unversioned = createCheckpointService({
+      withheld: nothingWithheld,
       codecs: { [runtime.engine]: codec },
       objectProtection: "unversioned",
       objects,
@@ -1658,6 +1706,7 @@ describe("reading outputs", () => {
   test("an unversioned key overwritten with other bytes ends the stream with an error before its last chunk", async () => {
     const { report } = await commitReport();
     const unversioned = createCheckpointService({
+      withheld: nothingWithheld,
       codecs: { [runtime.engine]: codec },
       objectProtection: "unversioned",
       objects,
@@ -1682,6 +1731,7 @@ describe("reading outputs", () => {
     const { report } = await commitReport();
     objects.remove(report.key);
     const unversioned = createCheckpointService({
+      withheld: nothingWithheld,
       codecs: { [runtime.engine]: codec },
       objectProtection: "unversioned",
       objects,

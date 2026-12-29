@@ -57,8 +57,8 @@ export type ApiCheckpointServiceDependencies = Pick<
   | "objectProtection"
   | "objects"
   | "store"
-  | "withheld"
 > & {
+  readonly withheld: NonNullable<CheckpointServiceDependencies["withheld"]>;
   /** Tests observe the git the verifier starts; the product path never passes this. */
   readonly gitRunner?: GitCommandRunner;
   /** Address space per verifying git process; unset keeps the verifier's default. */
@@ -100,7 +100,7 @@ export function createApiCheckpointService(
         },
       ),
     store: deps.store,
-    ...(deps.withheld && { withheld: deps.withheld }),
+    withheld: deps.withheld,
     workspaceBundles:
       deps.workspaceBundles ??
       createGitWorkspaceBundleVerifier({

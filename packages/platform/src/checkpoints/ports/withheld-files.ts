@@ -6,10 +6,16 @@ import type { FilesWithheld } from "@werft-ai/contracts";
  * session's file asks here.
  */
 export interface WithheldFiles {
-  /** Of the files its messages brought and its answers handed over; null: none. */
-  readonly ofTurns: FilesWithheld | null;
-  /** Whether the files that came with the turn, or that it handed over, are. */
-  turn(sequence: number): boolean;
+  /**
+   * Why files its messages brought, its answers handed over or its
+   * checkpoints name are left out; empty when none is.
+   */
+  readonly unnamed: readonly FilesWithheld[];
+  /**
+   * Why the files that came with the turn, or that it handed over, are, and
+   * what its tools were called with; null when they are not.
+   */
+  turn(sequence: number): FilesWithheld | null;
   /**
    * Why the out/ file is, null when it is not. `key` is its object's, which
    * tells the revision that wrote it; `turn`, of a copy the turn handed over:

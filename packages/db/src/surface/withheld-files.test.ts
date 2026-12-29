@@ -10,7 +10,13 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { TurnRecord } from "@werft-ai/platform";
+import {
+  type ChangedOutput,
+  readSources,
+  type SourceKey,
+  storedSourceSet,
+  type TurnRecord,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -42,16 +48,21 @@ import {
   slackStart,
   THIRD_TS,
 } from "../testing/slack-acceptance.ts";
+import {
+  heldOutputs,
+  outputWithheld,
+  revisionsOfTurns,
+  type SessionRequests,
+  turnsOfDeleted,
+} from "./file-origins.ts";
 import { sentFilesHeld } from "./sent-files-hold.ts";
 import { createPostgresSessionFiles } from "./session-files.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
-import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 import {
-  outputWithheld,
-  revisionsOfTurns,
-  turnsOfDeleted,
-  withoutWithheldFiles,
-} from "./withheld-files.ts";
+  createPostgresSlackSourceMarkStore,
+  purgeUnknownSlackSourceMarks,
+} from "./slack-source-marks.ts";
+import { withoutWithheldFiles } from "./withheld-files.ts";
 
 let client: PGlite;
 let db: Database;
@@ -74,8 +85,12 @@ async function lay(statement: SQL) {
   }
 }
 
-const array = (paths: readonly string[] | null) =>
-  paths === null ? sql`NULL` : sql`${`{${paths.join(",")}}`}::text[]`;
+/** Paths, each with what is in it after a "=", or nothing said of that. */
+const outputs = (paths: readonly string[]): ChangedOutput[] =>
+  paths.map((one) => {
+    const [path = "", content] = one.split("=");
+    return { path, sha256: content ?? null };
+  });
 
 /** The checkpoint of a turn, with the out/ paths it wrote. */
 const checkpoint = (
@@ -90,7 +105,8 @@ const checkpoint = (
       lines_deleted)
     VALUES (${of}::uuid, ${revision}, 'm', ${"a".repeat(64)},
       (SELECT id FROM turns WHERE session_id = ${of}::uuid
-        AND sequence = ${turn}), ${array(paths)}, 1, 2, 3)`);
+        AND sequence = ${turn}),
+      ${paths && JSON.stringify(outputs(paths))}::jsonb, 1, 2, 3)`);
 
 const sent = (turn: number, path: string) => {
   const id = randomUUID();
@@ -135,7 +151,7 @@ async function given(of = sessionId) {
     paths: ["out/a.md", "out/b.md", "out/c.md", "out/both.md"].filter(
       (path) => files.output(path) === null,
     ),
-    turns: [1, 2, 3].filter((turn) => !files.turn(turn)),
+    turns: [1, 2, 3].filter((turn) => files.turn(turn) === null),
   };
 }
 const EVERYTHING = {
@@ -193,14 +209,126 @@ describe("[보안] a deleted request takes its files from everyone", () => {
     expect(await given()).toEqual({ paths: ["out/a.md"], turns: [1] });
   });
 
-  test("a message a turn only read takes nothing", async () => {
-    const read = "1792800000.000900";
-    await lay(sql`
-      UPDATE turns SET sources = jsonb_set(sources, '{direct}',
-        sources->'direct' || ${JSON.stringify([slackPlaceAt(read)])}::jsonb)
+  test("a message a turn only read takes nothing; one it was asked by does", async () => {
+    const [read, asked] = ["1792800000.000900", "1792800000.000950"];
+    const at = (ts: string): SourceKey => ({
+      inputId: null,
+      place: { teamId: SLACK_TEAM, channelId: SLACK_CHANNEL, ts },
+    });
+    const stored = storedSourceSet({
+      direct: [...readSources([at(read)]), at(asked)],
+      inherited: [],
+      overflow: false,
+    });
+    await lay(sql`UPDATE turns SET sources = ${JSON.stringify(stored)}::jsonb
       WHERE session_id = ${sessionId}::uuid AND sequence = 2`);
     await deleted(read);
     expect(await given()).toEqual(EVERYTHING);
+    await deleted(asked);
+    expect(await given()).toEqual({
+      paths: ["out/a.md", "out/c.md"],
+      turns: [1, 3],
+    });
+  });
+
+  // The turn's own place is the event of the emoji, or the answer to a
+  // question the agent asked back; the message asked by is among its sources.
+  test.each([
+    ["an emoji was put on", "1792800000.000700"],
+    ["the agent had asked back about", "1792800000.000750"],
+  ])("the message %s takes what it asked for", async (_, own) => {
+    const about = "1792800000.000650";
+    const work = createPostgresSessionUnitOfWork(db);
+    const at = {
+      topic: { topicId: stage.topicId, engagement: "bound" as const },
+      sources: {
+        direct: [slackPlaceAt(own), slackPlaceAt(about)],
+        inherited: [],
+      },
+      standings: [],
+    };
+    await work.appendInputAtomic(
+      slackReply(stage, sessionId, {
+        idempotencyKey: "about",
+        origin: slackOriginAt(own, at),
+      }),
+    );
+    await checkpoint(sessionId, 3, 4, ["out/d.md"]);
+    await deleted(about);
+    expect((await withheld()).output("out/d.md")).toBe("later_request");
+    expect(await given()).toEqual(EVERYTHING);
+
+    const other = await slackAcceptanceStage(db);
+    const made = await work.acceptInputAtomic(
+      slackStart(other, {
+        origin: slackOriginAt(own, {
+          ...at,
+          topic: { topicId: other.topicId, engagement: "mention" },
+        }),
+      }),
+    );
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const started = made.response.session_id;
+    await checkpoint(started, 0, 1, ["out/a.md"]);
+    expect((await withheld(started)).output("out/a.md")).toBeNull();
+    stage = other;
+    await deleted(about);
+    expect((await withheld(started)).output("out/a.md")).toBe(
+      "session_request",
+    );
+  });
+
+  test("a request known by the input alone takes its own", async () => {
+    const [input, ts] = [randomUUID(), "1792800000.000950"];
+    await lay(sql`
+      INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, requester_kind, requester_id, slack_team_id, slack_channel_id,
+        slack_ts, client_message_id, slack_mirror, body)
+      VALUES (${input}::uuid, ${stage.workspaceId}::uuid,
+        ${randomUUID()}::uuid, ${stage.topicId}::uuid, 950, 'user',
+        ${stage.userId}, ${SLACK_TEAM}, ${SLACK_CHANNEL}, ${ts}, ${input},
+        'pending', 'x')`);
+    await lay(sql`
+      UPDATE turns SET slack_message = NULL,
+        sources = ${JSON.stringify({ direct: [{ input_id: input }], inherited: [] })}::jsonb
+      WHERE session_id = ${sessionId}::uuid AND sequence = 2`);
+    await lay(sql`
+      INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+        deleted_at)
+      VALUES (${stage.workspaceId}::uuid, ${SLACK_TEAM}, ${SLACK_CHANNEL},
+        ${ts}, now())`);
+    expect((await withheld()).output("out/b.md")).toBe("later_request");
+  });
+
+  test("what it made goes by any name, and what another then made of it stays", async () => {
+    await lay(sql`DELETE FROM checkpoints
+      WHERE session_id = ${sessionId}::uuid`);
+    await checkpoint(sessionId, 0, 1, ["out/a.md=first"]);
+    // The second copies the first's file, and writes one of its own.
+    await checkpoint(sessionId, 1, 2, ["out/same.md=first", "out/b.md=second"]);
+    // The third renames that, copies the first's, and writes one after it.
+    await checkpoint(sessionId, 2, 3, [
+      "out/renamed.md=second",
+      "out/again.md=first",
+      "out/c.md=third",
+    ]);
+    await deleted(SECOND_TS);
+    const files = await withheld();
+    const why = (name: string) => files.output(`out/${name}.md`);
+    expect(["same", "b", "renamed"].map(why)).toEqual(
+      Array(3).fill("later_request"),
+    );
+    expect(["a", "again", "c"].map(why)).toEqual([null, null, null]);
+  });
+
+  test("it stays withheld once the marks nothing knows are cleared away", async () => {
+    await deleted(FIRST_TS);
+    await purgeUnknownSlackSourceMarks(db, {
+      limit: 100,
+      dryRun: false,
+      retentionMs: -60_000,
+    });
+    expect(await given()).toEqual(NOTHING);
   });
 
   test("files of before the paths were kept go by the revision that wrote them", async () => {
@@ -256,12 +384,35 @@ describe("[보안] a deleted request's files are withheld in", () => {
     await handed(sessionId, 2, second);
     await handed(second, 1, third);
     await deleted(THIRD_TS);
-    expect((await withheld(third)).turn(1)).toBe(false);
+    expect((await withheld(third)).turn(1)).toBeNull();
     await deleted(SECOND_TS);
     for (const id of [second, third]) {
       expect((await withheld(id)).output("out/a.md")).toBe("session_request");
-      expect((await withheld(id)).turn(1)).toBe(true);
+      expect((await withheld(id)).turn(1)).toBe("session_request");
     }
+  });
+
+  test("work handed on before it, whose own requests nobody knows", async () => {
+    const receiver = randomUUID();
+    await copyRow(receiver);
+    await lay(sql`
+      INSERT INTO turns (session_id, sequence, message, status)
+      SELECT ${receiver}::uuid, n, 'x', 'completed'
+      FROM generate_series(1, 2) n`);
+    await checkpoint(receiver, 0, 2, ["out/a.md"]);
+    await lay(sql`
+      INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+        receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+        asked_by_user_id, person_wrote_at, state, receiver_session_id,
+        opened_at)
+      VALUES (${randomUUID()}::uuid, ${stage.workspaceId}::uuid,
+        ${randomUUID()}::uuid, ${randomUUID()}::uuid, ${sessionId}::uuid, 1,
+        'k', ${stage.userId}::uuid, now(), 'working', ${receiver}::uuid,
+        now())`);
+    expect((await withheld(receiver)).output("out/a.md")).toBeNull();
+    // A word the giver passed on since may be of it.
+    await deleted(SECOND_TS);
+    expect((await withheld(receiver)).output("out/a.md")).not.toBeNull();
   });
 
   test("work handed on by an answer that opened no session", async () => {
@@ -277,9 +428,9 @@ describe("[보안] a deleted request's files are withheld in", () => {
         ${stage.conversationId}::uuid, ${stage.topicId}::uuid,
         ${randomUUID()}::uuid, ${asked}, 'k', ${stage.userId}::uuid, now(), 'working',
         ${receiver}::uuid, now())`);
-    expect((await withheld(receiver)).turn(1)).toBe(false);
+    expect((await withheld(receiver)).turn(1)).toBeNull();
     await deleted(asked);
-    expect((await withheld(receiver)).turn(1)).toBe(true);
+    expect((await withheld(receiver)).turn(1)).toBe("session_request");
   });
 
   test("a copy of a session emptied since, whose requests nobody knows", async () => {
@@ -348,13 +499,91 @@ describe("[보안] every read of a session's files leaves them out", () => {
     expect(await withoutWithheldFiles(db, sessionId, turns)).toEqual(turns);
     await deleted(SECOND_TS);
     const [second, third] = await withoutWithheldFiles(db, sessionId, turns);
-    expect(second).toEqual({ turn_id: "2" } as never);
+    const files_withheld = "later_request";
+    expect(second).toEqual({ turn_id: "2", files_withheld } as never);
     expect(third).toMatchObject({
+      files_withheld,
       files: [file],
       sent_files: [{ path: "out/c.md" }],
     });
     expect(third?.sent_files).toHaveLength(1);
     expect(third && "unsent_files" in third).toBe(false);
+  });
+
+  test("what its tools were told and said, in every turn that goes on with it", async () => {
+    // Approved after its worker was gone: the platform asked, not the person.
+    await lay(sql`
+      INSERT INTO turns (session_id, sequence, message, status, channel,
+        asked_sequence, sources)
+      SELECT session_id, 4, 'go on', 'completed', channel, 2,
+        jsonb_build_object('direct', '[]'::jsonb, 'inherited',
+          sources->'direct')
+      FROM turns WHERE session_id = ${sessionId}::uuid AND sequence = 2`);
+    const event = (turn: number, type: string, payload: object) =>
+      lay(sql`
+        INSERT INTO events (session_id, turn_id, type, payload)
+        SELECT ${sessionId}::uuid, id, ${type}, ${JSON.stringify(payload)}::jsonb
+        FROM turns WHERE session_id = ${sessionId}::uuid
+          AND sequence = ${turn}`);
+    for (const turn of [3, 4]) {
+      const id = `call-${turn}`;
+      await event(turn, "tool_use", {
+        type: "assistant",
+        text: `writing for ${turn}`,
+        tool_call: {
+          id,
+          name: "Write",
+          input: { file_path: `out/of-${turn}.md`, content: `kept-${turn}` },
+        },
+      });
+      await event(turn, "tool_result", {
+        tool_result: {
+          tool_call_id: id,
+          is_error: false,
+          text: `wrote out/of-${turn}.md`,
+        },
+      });
+      await event(turn, "assistant", {
+        type: "assistant",
+        parent_tool_use_id: id,
+        text: `a subagent saw out/of-${turn}.md`,
+      });
+      await event(turn, "system", {
+        type: "system",
+        subtype: "workspace_paths_not_restored",
+        paths: [`out/of-${turn}.md`],
+        count: 1,
+      });
+      await event(turn, "assistant", {
+        type: "assistant",
+        text: `done with ${turn}`,
+      });
+    }
+    const read = async () =>
+      (
+        await createPostgresSessionReader(db).readEvents(
+          stage.workspaceId,
+          sessionId,
+          { limit: 50, maxBytes: 1_000_000 },
+        )
+      )?.items.flatMap(({ data }) => (data.turn_id === null ? [] : data)) ?? [];
+    expect(JSON.stringify(await read())).not.toContain("files_withheld");
+    await deleted(SECOND_TS);
+    const events = await read();
+    expect(events.map((one) => [one.turn_id, one.files_withheld])).toEqual([
+      ...Array(5).fill(["3", undefined]),
+      ...Array(4).fill(["4", "later_request"]),
+      ["4", undefined],
+    ]);
+    const of = (turn: string) =>
+      JSON.stringify(events.filter(({ turn_id }) => turn_id === turn));
+    expect(of("3")).toContain("kept-3");
+    expect(of("4")).not.toContain("kept-4");
+    expect(of("4")).not.toContain("out/");
+    // What the agent told the person is said still, and which tool it used.
+    expect(of("4")).toContain("writing for 4");
+    expect(of("4")).toContain("done with 4");
+    expect(of("4")).toContain("Write");
   });
 
   test("the turns as they are read", async () => {
@@ -425,18 +654,73 @@ describe("[보안] every read of a session's files leaves them out", () => {
     expect([await held(2), await held(3)]).toEqual(["gone", null]);
   });
 
-  test("the names in its checkpoints, which count them still", async () => {
-    for (const [revision, path] of [
-      [0, "src/a.ts"],
-      [1, "src/b.ts"],
-      [2, "src/b.ts"],
-    ] as const) {
-      await lay(sql`
-        INSERT INTO checkpoint_file_changes (session_id, revision, position,
-          path, additions, deletions, "binary", untracked)
-        VALUES (${sessionId}::uuid, ${revision}, 0, ${path}, 2, 3, false,
-          false)`);
+  test("one of them that another's answer sends to Slack", async () => {
+    await sent(3, "out/b.md");
+    const held = () =>
+      sentFilesHeld(db, {
+        sessionId: sessionId as never,
+        linkId: randomUUID(),
+        turn: 3,
+      });
+    expect(await held()).toBeNull();
+    await deleted(SECOND_TS);
+    expect(await held()).toBe("gone");
+  });
+
+  const change = (revision: number, path: string, before?: string) =>
+    lay(sql`
+      INSERT INTO checkpoint_file_changes (session_id, revision, position,
+        path, previous_path, additions, deletions, "binary", untracked)
+      VALUES (${sessionId}::uuid, ${revision}, 0, ${path}, ${before ?? null},
+        2, 3, false, false)`);
+  const listed = async () =>
+    (
+      await createCheckpointHistorySource(db).listCheckpoints(
+        sessionId as never,
+        { limit: 10 },
+      )
+    )?.items.map(({ changes }) => changes?.files.map(({ path }) => path));
+
+  test("the names of files nobody can tell from its own", async () => {
+    // It says it changed more than are listed: any other may be one.
+    await lay(sql`UPDATE checkpoints SET changed_files = 5
+      WHERE session_id = ${sessionId}::uuid AND revision = 1`);
+    await change(1, "src/b.ts");
+    await change(2, "src/c.ts");
+    expect(await listed()).toEqual([["src/c.ts"], ["src/b.ts"], []]);
+    await deleted(SECOND_TS);
+    expect(await listed()).toEqual([[], [], []]);
+  });
+
+  test("the name one had before it was renamed, and has since", async () => {
+    await change(0, "src/a.ts");
+    await change(1, "src/new.ts", "src/old.ts");
+    await change(2, "src/newer.ts", "src/new.ts");
+    await checkpoint(sessionId, 3, 3, []);
+    await change(3, "src/old.ts");
+    await deleted(SECOND_TS);
+    expect(await listed()).toEqual([[], [], [], ["src/a.ts"]]);
+  });
+
+  test("the names alone of a session that made no other file, and says why", async () => {
+    await lay(sql`UPDATE checkpoints SET changed_outputs = '[]'
+      WHERE session_id = ${sessionId}::uuid`);
+    for (const revision of [0, 1, 2]) {
+      await change(revision, `src/r${revision}.ts`);
     }
+    expect((await withheld()).unnamed).toEqual([]);
+    await deleted(SECOND_TS);
+    expect(await listed()).toEqual([["src/r2.ts"], [], ["src/r0.ts"]]);
+    expect((await withheld()).unnamed).toEqual(["later_request"]);
+    await deleted(FIRST_TS);
+    expect(await listed()).toEqual([[], [], []]);
+    expect((await withheld()).unnamed).toEqual(["session_request"]);
+  });
+
+  test("the names in its checkpoints, which count them still", async () => {
+    await change(0, "src/a.ts");
+    await change(1, "src/b.ts");
+    await change(2, "src/b.ts");
     const changes = async () =>
       (
         await createCheckpointHistorySource(db).listCheckpoints(
@@ -635,10 +919,10 @@ describe("the judgment itself", () => {
 
   test("a revision holds the turns since the one before it", () => {
     const revisions = [
-      { revision: 0, turn: 1, outputs: [] },
-      { revision: 1, turn: 4, outputs: [] },
-      { revision: 2, turn: 5, outputs: [] },
-      { revision: 3, turn: null, outputs: [] },
+      { revision: 0, turn: 1 },
+      { revision: 1, turn: 4 },
+      { revision: 2, turn: 5 },
+      { revision: 3, turn: null },
     ];
     const marked = (turns: number[]) =>
       revisionsOfTurns(revisions, new Set(turns)).map((one) => one.revision);
@@ -647,38 +931,77 @@ describe("the judgment itself", () => {
     expect(marked([9])).toEqual([3]);
   });
 
+  /** A session whose turns were each asked by the message named. */
+  const asked = (places: string[], over = {}): SessionRequests => ({
+    id: "s",
+    workspaceId: "w",
+    turns: places.map((place, index) => ({
+      ...turn(index + 1),
+      places: [place],
+    })),
+    emptied: false,
+    origins: [],
+    handed: null,
+    copied: null,
+    ...over,
+  });
+  const second = (place: string) => place === "second";
+
   test("a copy's file goes by the revision of the session that wrote it", () => {
-    const level = (marked: number[], taken: string[] | null) => ({
-      id: "s",
-      all: false,
-      marked: marked.map((revision) => ({
-        revision,
-        turn: 2,
-        from: 2,
-        outputs: null,
-      })),
-      taken,
-    });
-    // The first two were copied from; nothing says what the copies took.
-    const levels = [level([], null), level([], null), level([1], [])];
+    const from = asked(["first", "second"]);
+    const copy = asked([], { id: "c", copied: { from, through: 1 } });
+    const again = asked([], { id: "d", copied: { from: copy, through: 1 } });
+    // Nothing says what the copies took.
+    const held = heldOutputs(
+      again,
+      second,
+      new Map([
+        [
+          "s",
+          [0, 1].map((revision) => ({
+            revision,
+            turn: revision + 1,
+            outputs: [],
+            files: 0,
+          })),
+        ],
+      ]),
+    );
     const at = (revision: number) => ({
       key: `sessions/s/checkpoints/0000000001/fork/0000000001/fork/000000000${revision}/a/b`,
     });
-    expect(outputWithheld(levels, "out/a", at(0))).toBeNull();
-    expect(outputWithheld(levels, "out/a", at(1))).toBe("copied_request");
+    expect(outputWithheld(held, "out/a", at(0))).toBeNull();
+    expect(outputWithheld(held, "out/a", at(1))).toBe("copied_request");
   });
 
-  test("a copy handed over before a deleted request changed it is given", () => {
-    const levels = [
-      {
-        id: "s",
-        all: false,
-        marked: [{ revision: 2, turn: 3, from: 3, outputs: ["out/a"] }],
-        taken: [],
-      },
-    ];
-    expect(outputWithheld(levels, "out/a", { turn: 2 })).toBeNull();
-    expect(outputWithheld(levels, "out/a", { turn: 4 })).toBe("later_request");
-    expect(outputWithheld(levels, "out/a")).toBe("later_request");
+  test("one handed over before a deleted request changed it is given", () => {
+    const held = heldOutputs(
+      asked(["first", "other", "second", "last"]),
+      second,
+      new Map([
+        [
+          "s",
+          [{ revision: 2, turn: 3, outputs: outputs(["out/a"]), files: 0 }],
+        ],
+      ]),
+    );
+    // The revision may hold any turn since the one before it: the first.
+    expect(held.paths.get("out/a")?.since).toBe(1);
+    const later = heldOutputs(
+      asked(["first", "other", "second", "last"]),
+      second,
+      new Map([
+        [
+          "s",
+          [
+            { revision: 1, turn: 2, outputs: [], files: 0 },
+            { revision: 2, turn: 3, outputs: outputs(["out/a"]), files: 0 },
+          ],
+        ],
+      ]),
+    );
+    expect(outputWithheld(later, "out/a", { turn: 2 })).toBeNull();
+    expect(outputWithheld(later, "out/a", { turn: 4 })).toBe("later_request");
+    expect(outputWithheld(later, "out/a")).toBe("later_request");
   });
 });

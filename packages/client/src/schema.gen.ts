@@ -2678,7 +2678,7 @@ export interface paths {
         };
         /**
          * The hidden conversations, last hidden first
-         * @description Owners, signed in. The primary owner gets every one. Another owner gets those they may see, and those they hid without seeing: the latter with `conversation: null`, by id and time alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back.
+         * @description Owners, signed in. The primary owner gets every one. Another owner gets those they may see, and those they hid without seeing: the latter with `conversation: null`, by id and time alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back, `deletion_cancellable` where they may call its booked deletion off.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -2706,7 +2706,7 @@ export interface paths {
         };
         /**
          * One hidden conversation
-         * @description Owners, signed in. As one row of `GET /v1/workspace/hidden-conversations`; `404` for one not in the caller's list.
+         * @description Owners, signed in. As one row of `GET /v1/workspace/hidden-conversations`; `404` for one not in the caller's list. An owner who is not the primary owner also gets `primary_owner_told`: whether the primary owner can be told in Slack of a deletion they book.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -2752,14 +2752,14 @@ export interface paths {
         put?: never;
         /**
          * Book the deletion of a hidden conversation, seven days from now
-         * @description Owners, signed in, for a conversation in their list of hidden ones; `404` for any other. Until `delete_after` the owner who booked it and the primary owner can call it off with `DELETE` on this path; from then on it cannot be undone. When another owner books it, the primary owner is told in Slack. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, what agents remember and what was copied into other conversations. `session_count` is how many sessions you saw listed with it, `0` where `conversation` is null: nothing is booked when the list has changed since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.
+         * @description Owners, signed in, for a conversation in their list of hidden ones; `404` for any other. Until `delete_after` the owner who booked it and the primary owner can call it off with `DELETE` on this path; from then on it cannot be undone. When another owner books it, the primary owner is told in Slack, if the workspace's app is connected and they linked their account. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, what agents remember and what was copied into other conversations. `session_count` is how many sessions you saw listed with it, `0` where `conversation` is null: nothing is booked when the list has changed since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["scheduleConversationDeletion"];
         /**
          * Call off the deletion of a hidden conversation
-         * @description The owner who booked it and the primary owner, signed in, until its `delete_after`; another owner gets `403` with `details.reason_code` `scheduled_by_another`. When the primary owner calls off another owner's, that owner is told in Slack. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.
+         * @description The owner who booked it and the primary owner, signed in, until its `delete_after`; another owner gets `403` with `details.reason_code` `scheduled_by_another`, unless the one who booked it is an owner no more: then every owner who has it in their list may. When the primary owner calls off another owner's, that owner is told in Slack. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3108,7 +3108,7 @@ export interface paths {
         };
         /**
          * The session's checkpoints and what each changed
-         * @description Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.
+         * @description Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. `withheld` counts those of `more_files` that are not named because the request they came of was deleted in Slack, with why. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -13577,6 +13577,11 @@ export interface components {
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
             }[];
+            /**
+             * @description Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves a file out because the request it came of was deleted in Slack, as `withheld` of `GET /v1/sessions/{id}/outputs` tells which. Absent otherwise, and from a server before the field.
+             * @enum {string}
+             */
+            files_withheld?: "session_request" | "later_request" | "copied_request";
             /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
@@ -13797,6 +13802,11 @@ export interface components {
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
             }[];
+            /**
+             * @description Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves a file out because the request it came of was deleted in Slack, as `withheld` of `GET /v1/sessions/{id}/outputs` tells which. Absent otherwise, and from a server before the field.
+             * @enum {string}
+             */
+            files_withheld?: "session_request" | "later_request" | "copied_request";
             /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
@@ -13923,6 +13933,11 @@ export interface components {
                  */
                 source_deleted_at?: string;
                 /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
+                /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
                  */
@@ -13969,6 +13984,11 @@ export interface components {
                  */
                 source_deleted_at?: string;
                 /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
+                /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
                  */
@@ -14010,6 +14030,11 @@ export interface components {
                  * @description Present on an event of a turn whose instruction Slack deleted (the turn's `source_deleted_at`): its text is left out. An `assistant` or `tool_use` keeps its `type` and the tool call's `id` and `name`, with an empty `input`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` an empty `input`; a `result` its `type`, `subtype`, `usage`, `turn` (with a null `terminal_reason`) and `runtime`; an engine's `system` event its `type` and `engine_event`, the platform's own as it is; an `error` its `code`, with a fixed `message`; a `status` event no `title`. Absent otherwise. A client that already streamed the event reads it again to see it withheld.
                  */
                 source_deleted_at?: string;
+                /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -14053,6 +14078,11 @@ export interface components {
                  */
                 source_deleted_at?: string;
                 /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
+                /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
                  */
@@ -14076,6 +14106,11 @@ export interface components {
                  * @description Present on an event of a turn whose instruction Slack deleted (the turn's `source_deleted_at`): its text is left out. An `assistant` or `tool_use` keeps its `type` and the tool call's `id` and `name`, with an empty `input`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` an empty `input`; a `result` its `type`, `subtype`, `usage`, `turn` (with a null `terminal_reason`) and `runtime`; an engine's `system` event its `type` and `engine_event`, the platform's own as it is; an `error` its `code`, with a fixed `message`; a `status` event no `title`. Absent otherwise. A client that already streamed the event reads it again to see it withheld.
                  */
                 source_deleted_at?: string;
+                /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -14113,6 +14148,11 @@ export interface components {
                  * @description Present on an event of a turn whose instruction Slack deleted (the turn's `source_deleted_at`): its text is left out. An `assistant` or `tool_use` keeps its `type` and the tool call's `id` and `name`, with an empty `input`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` an empty `input`; a `result` its `type`, `subtype`, `usage`, `turn` (with a null `terminal_reason`) and `runtime`; an engine's `system` event its `type` and `engine_event`, the platform's own as it is; an `error` its `code`, with a fixed `message`; a `status` event no `title`. Absent otherwise. A client that already streamed the event reads it again to see it withheld.
                  */
                 source_deleted_at?: string;
+                /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -14163,6 +14203,11 @@ export interface components {
                  */
                 source_deleted_at?: string;
                 /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
+                /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
                  */
@@ -14193,6 +14238,11 @@ export interface components {
                  * @description Present on an event of a turn whose instruction Slack deleted (the turn's `source_deleted_at`): its text is left out. An `assistant` or `tool_use` keeps its `type` and the tool call's `id` and `name`, with an empty `input`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` an empty `input`; a `result` its `type`, `subtype`, `usage`, `turn` (with a null `terminal_reason`) and `runtime`; an engine's `system` event its `type` and `engine_event`, the platform's own as it is; an `error` its `code`, with a fixed `message`; a `status` event no `title`. Absent otherwise. A client that already streamed the event reads it again to see it withheld.
                  */
                 source_deleted_at?: string;
+                /**
+                 * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.
+                 * @enum {string}
+                 */
+                files_withheld?: "session_request" | "later_request" | "copied_request";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -14988,6 +15038,11 @@ export interface components {
                          */
                         state: "ready" | "preparing" | "too_large" | "missing";
                     }[];
+                    /**
+                     * @description Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves a file out because the request it came of was deleted in Slack, as `withheld` of `GET /v1/sessions/{id}/outputs` tells which. Absent otherwise, and from a server before the field.
+                     * @enum {string}
+                     */
+                    files_withheld?: "session_request" | "later_request" | "copied_request";
                     /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
                     slack_late_answers?: string[];
                     /**
@@ -15292,6 +15347,8 @@ export interface components {
             /** Format: uuid */
             name_id: string;
             restorable: boolean;
+            deletion_cancellable?: boolean;
+            primary_owner_told?: boolean;
             conversation: {
                 session_id: string | null;
                 topic_id: string | null;
@@ -20921,6 +20978,12 @@ export interface components {
                         untracked: boolean;
                     }[];
                     more_files: number;
+                    /** @description How many of `more_files` are left out because the request they came of was deleted in Slack, and which one, as `withheld` of `GET /v1/sessions/{id}/outputs` tells them apart. Null when none is. Absent from a server older than the field. */
+                    withheld?: {
+                        /** @enum {string} */
+                        reason: "session_request" | "later_request" | "copied_request";
+                        files: number;
+                    } | null;
                 } | null;
             }[];
             next_cursor: string | null;
@@ -48338,6 +48401,8 @@ export interface operations {
                      *           "deletion_released_at": null,
                      *           "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "restorable": false,
+                     *           "deletion_cancellable": false,
+                     *           "primary_owner_told": true,
                      *           "conversation": null
                      *         }
                      *       ],
@@ -48455,6 +48520,8 @@ export interface operations {
                      *       "deletion_released_at": null,
                      *       "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *       "restorable": false,
+                     *       "deletion_cancellable": false,
+                     *       "primary_owner_told": true,
                      *       "conversation": null
                      *     }
                      */
@@ -48617,6 +48684,8 @@ export interface operations {
                      *       "deletion_released_at": null,
                      *       "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *       "restorable": false,
+                     *       "deletion_cancellable": false,
+                     *       "primary_owner_told": true,
                      *       "conversation": null
                      *     }
                      */

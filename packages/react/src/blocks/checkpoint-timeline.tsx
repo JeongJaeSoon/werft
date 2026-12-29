@@ -493,7 +493,8 @@ function CheckpointCard({
   const { changes } = item;
   const files = changes?.files ?? [];
   const shown = files.slice(0, CARD_FILES);
-  const others = (changes?.files_changed ?? 0) - shown.length;
+  const withheld = changes?.withheld?.files ?? 0;
+  const others = (changes?.files_changed ?? 0) - shown.length - withheld;
   const status = item.current
     ? t("session.checkpoints.current")
     : item.retired
@@ -535,7 +536,7 @@ function CheckpointCard({
           ...figures(t, item, turn, repository),
         ])}
       </div>
-      {shown.length === 0 ? null : (
+      {shown.length + withheld === 0 ? null : (
         <ul className="m-0 mt-2 grid list-none gap-1 border-t p-0 pt-2 text-caption leading-4">
           {shown.map((file) => (
             <li key={file.path} className="flex min-w-0 justify-between gap-3">
@@ -565,6 +566,14 @@ function CheckpointCard({
           {others > 0 ? (
             <li data-slot="checkpoint-more" className="text-muted-foreground">
               {t("session.checkpoints.others", { count: others })}
+            </li>
+          ) : null}
+          {withheld > 0 ? (
+            <li
+              data-slot="checkpoint-withheld"
+              className="text-muted-foreground"
+            >
+              {t("session.checkpoints.withheld", { count: withheld })}
             </li>
           ) : null}
         </ul>

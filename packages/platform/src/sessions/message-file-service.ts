@@ -169,7 +169,7 @@ export function createMessageFileService(deps: {
       if (turn === undefined) throw NOT_FOUND();
       const withheld = await deps.withheld.withheldFiles(sessionId);
       if (
-        withheld.turn(turn) ||
+        withheld.turn(turn) !== null ||
         (handed && withheld.output(handed.path, { turn }) !== null)
       ) {
         throw NOT_FOUND();

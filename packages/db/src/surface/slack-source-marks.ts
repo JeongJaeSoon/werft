@@ -68,8 +68,9 @@ export type SlackSourceMarkColumns = {
 
 /**
  * Whether Werft keeps something that points at the marked message, so its
- * mark stays: an input or engagement row of any agent in the workspace, or a
- * turn, Slack outbox row or channel summary line with it among its sources.
+ * mark stays: an input or engagement row of any agent in the workspace, a
+ * turn, Slack outbox row or channel summary line with it among its sources, or
+ * a session whose files came of it.
  */
 export function knownSlackSource(mark: SlackSourceMarkColumns): SQL {
   return sql`(EXISTS (
@@ -85,6 +86,12 @@ export function knownSlackSource(mark: SlackSourceMarkColumns): SQL {
       AND e.channel_id = ${mark.channelId}
       AND e.ts = ${mark.ts})
     OR ${sourceSetHoldsMark(mark)}
+    OR EXISTS (
+    SELECT 1 FROM session_file_origins o
+    WHERE o.workspace_id = ${mark.workspaceId}
+      AND o.team_id = ${mark.teamId}
+      AND o.channel_id = ${mark.channelId}
+      AND o.ts = ${mark.ts})
     OR EXISTS (
     SELECT 1 FROM channel_summary_line_sources s
     WHERE s.workspace_id = ${mark.workspaceId}

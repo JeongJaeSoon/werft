@@ -62,14 +62,34 @@ export function BriefText({ brief }: { readonly brief: Brief }) {
   );
 }
 
-/** The files that came with the turn's message and its agent could not read. */
-export function UnreadFiles({
+/** The files of the turn's message its agent could not read, and that some are not shown. */
+export function UnreadFiles({ turn }: { readonly turn: TurnSummary }) {
+  const { t } = useBlockText();
+  // The words of a turn whose own message was deleted say so already.
+  const withheld = turn.files_withheld !== undefined && !turn.source_deleted_at;
+  const unread = turn.unread_files;
+  if (!withheld && unread === undefined) return null;
+  return (
+    <>
+      {withheld ? (
+        <p
+          data-slot="session-withheld-files"
+          className="min-w-0 text-caption text-muted-foreground"
+        >
+          {t("session.withheldFiles")}
+        </p>
+      ) : null}
+      {unread === undefined ? null : <Unread files={unread} />}
+    </>
+  );
+}
+
+function Unread({
   files,
 }: {
-  readonly files: TurnSummary["unread_files"];
+  readonly files: NonNullable<TurnSummary["unread_files"]>;
 }) {
   const { t } = useBlockText();
-  if (files === undefined) return null;
   return (
     <FileReasons
       slot="session-unread-files"

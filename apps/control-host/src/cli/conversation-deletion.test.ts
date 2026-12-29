@@ -17,8 +17,11 @@ import { bucketServer } from "../testing/bucket-server.ts";
 import {
   bookedByAnOwner,
   carriedOut,
+  copiedThread,
   holding,
   markedConversations,
+  messageDeleted,
+  withheldOf,
 } from "../testing/deleted-conversation.ts";
 import { runSessionPurge } from "./session-purge.ts";
 
@@ -36,6 +39,53 @@ afterAll(async () => {
   await client.close();
 });
 
+/** The daily job, on these objects. */
+const purged = (
+  objects: ReturnType<typeof createMemoryCheckpointObjectStore>,
+) =>
+  runSessionPurge({
+    environment: {
+      ...records.environment,
+      CHECKPOINT_OBJECT_PROTECTION: "locked",
+      DATABASE_URL: "postgres://unused",
+    },
+    logger: quiet,
+    connect: async () => ({
+      db,
+      objects: createCheckpointCollector({
+        codecs: API_CHECKPOINT_CODECS,
+        collector: objects,
+        objectProtection: "locked",
+        objects,
+        store: createPostgresCheckpointStore(db),
+        uploads: createPostgresMessageFiles(db),
+      }),
+      close: async () => {},
+    }),
+  });
+
+test("[보안] a copy left out of the deletion withholds the file of a message deleted once its source is gone", async () => {
+  const world = await hidingWorld(db);
+  const [asked, other] = ["1710000011.000100", "1710000012.000100"];
+  const mine = await copiedThread(db, world, asked);
+  const beside = await copiedThread(db, world, other);
+  const both = () =>
+    Promise.all([mine, beside].map(({ copy }) => withheldOf(db, copy)));
+  await bookedByAnOwner(
+    db,
+    world,
+    "disabled",
+    [mine.sessionId, beside.sessionId],
+    [mine.copy, beside.copy],
+  );
+  await carriedOut(db, "disabled", () =>
+    purged(createMemoryCheckpointObjectStore({ versioned: true })),
+  );
+  expect(await both()).toEqual([null, null]);
+  await messageDeleted(db, world, "disabled", asked);
+  expect(await both()).toEqual(["copied_request", null]);
+});
+
 test("[보안] seven days after an owner deleted them, no row, object or upload holds a word of a thread or a DM, and what is beside them is as it was", async () => {
   const world = await hidingWorld(db);
   const objects = createMemoryCheckpointObjectStore({ versioned: true });
@@ -49,28 +99,7 @@ test("[보안] seven days after an owner deleted them, no row, object or upload 
   expect(moved).toHaveLength(1);
 
   await bookedByAnOwner(db, world, "disabled", marked.delete);
-  await carriedOut(db, "disabled", () =>
-    runSessionPurge({
-      environment: {
-        ...records.environment,
-        CHECKPOINT_OBJECT_PROTECTION: "locked",
-        DATABASE_URL: "postgres://unused",
-      },
-      logger: quiet,
-      connect: async () => ({
-        db,
-        objects: createCheckpointCollector({
-          codecs: API_CHECKPOINT_CODECS,
-          collector: objects,
-          objectProtection: "locked",
-          objects,
-          store: createPostgresCheckpointStore(db),
-          uploads: createPostgresMessageFiles(db),
-        }),
-        close: async () => {},
-      }),
-    }),
-  );
+  await carriedOut(db, "disabled", () => purged(objects));
 
   expect(await holding(db, objects, marked.word)).toEqual({
     rows: {},

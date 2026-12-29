@@ -18,6 +18,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   bootGeneration,
   budgetExceeded,
+  type ChangedOutput,
   type CheckpointChanges,
   type CheckpointStateInput,
   type CheckpointStateResult,
@@ -570,7 +571,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
-    changedOutputs?: readonly string[] | undefined;
+    changedOutputs?: readonly ChangedOutput[] | undefined;
     remoteBaseCommit?: string | undefined;
     changes?: CheckpointChanges | undefined;
   },

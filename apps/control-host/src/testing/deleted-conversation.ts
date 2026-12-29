@@ -8,11 +8,16 @@ import {
   createPostgresConversationDeletion,
   createPostgresConversationHiding,
   createPostgresMessageFiles,
+  createPostgresSlackSourceMarkStore,
+  createWithheldFilesReader,
   type Database,
 } from "@werft-ai/db";
 import { putWords, rowsHolding } from "@werft-ai/db/testing/conversation-words";
 import {
   actIn,
+  copyOf,
+  HIDING_CHANNEL,
+  HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
   hidingDm,
@@ -177,12 +182,65 @@ async function movedModelCall(
 
 type Records = Parameters<typeof createPostgresConversationHiding>[1];
 
+const FILE = "out/report.md";
+
+/**
+ * The owner's own copy of a thread's session, which holds a file of the
+ * message that asked for it.
+ */
+export async function copiedThread(
+  db: Database,
+  world: HidingWorld,
+  ts: string,
+): Promise<{ sessionId: string; copy: string }> {
+  const { sessionId } = await hidingThread(db, world, ts);
+  const place = { team_id: HIDING_TEAM, channel_id: HIDING_CHANNEL, ts };
+  await db.execute(sql`
+    UPDATE turns SET slack_message = ${JSON.stringify(place)}::jsonb,
+      sources = ${JSON.stringify({ direct: [place], inherited: [] })}::jsonb
+    WHERE session_id = ${sessionId}::uuid`);
+  const saved = (id: string, turn: ReturnType<typeof sql>) =>
+    db.execute(sql`
+      INSERT INTO checkpoints (session_id, revision, manifest_ref,
+        manifest_sha256, turn_id, changed_outputs)
+      VALUES (${id}::uuid, 1, ${`sessions/${id}/checkpoints/1`},
+        ${"a".repeat(64)}, ${turn},
+        ${JSON.stringify([{ path: FILE, sha256: "b".repeat(64) }])}::jsonb)`);
+  await saved(
+    sessionId,
+    sql`(SELECT id FROM turns WHERE session_id = ${sessionId}::uuid)`,
+  );
+  const copy = await copyOf(db, world, sessionId, world.admin);
+  await saved(copy, sql`NULL`);
+  return { sessionId, copy };
+}
+
+/** Why the copy gives its file to nobody; null when it gives it. */
+export const withheldOf = async (db: Database, copy: string) =>
+  (await createWithheldFilesReader(db).withheldFiles(copy)).output(FILE);
+
+/** Slack says that the message is gone. */
+export const messageDeleted = (
+  db: Database,
+  world: HidingWorld,
+  records: Records,
+  ts: string,
+) =>
+  createPostgresSlackSourceMarkStore(db, records).markDeleted({
+    workspaceId: world.workspaceId,
+    teamId: HIDING_TEAM,
+    channelId: HIDING_CHANNEL,
+    ts,
+    at: new Date(),
+  });
+
 /** An owner hides each and books its deletion; seven days go by. */
 export async function bookedByAnOwner(
   db: Database,
   world: HidingWorld,
   records: Records,
   ids: readonly string[],
+  keep: string[] = [],
 ): Promise<string[]> {
   const hiding = createPostgresConversationHiding(db, records);
   const act = () => actIn(world, world.admin);
@@ -196,7 +254,7 @@ export async function bookedByAnOwner(
       ...act(),
       ref: { by: "id", id },
       reason: "sensitive",
-      keep: [],
+      keep,
     });
     if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
     const { hiddenId } = hidden;

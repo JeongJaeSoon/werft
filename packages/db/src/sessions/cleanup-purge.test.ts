@@ -328,6 +328,10 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     JOIN agents a ON a.id = r.agent_id
     WHERE s.id = ${id}`);
   await db.execute(sql`
+    INSERT INTO session_file_origins (session_id, workspace_id, scope)
+    SELECT session_id, workspace_id, 'known' FROM session_opened_files
+    WHERE session_id = ${id}`);
+  await db.execute(sql`
     INSERT INTO session_sent_files (id, session_id, turn_sequence, attempt_id,
       link_id, position, path)
     VALUES (gen_random_uuid(), ${id}, 1, ${attemptId}, gen_random_uuid(), 1,
@@ -1461,6 +1465,7 @@ describe("ending a purge", () => {
 
     // The first run stops part way: its surface's part fails.
     const stopping: SessionPurgeParticipation = {
+      async begin() {},
       async clear() {
         throw new Error("stopped");
       },

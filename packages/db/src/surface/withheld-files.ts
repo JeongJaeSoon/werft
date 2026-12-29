@@ -1,4 +1,11 @@
-import type { FilesWithheld } from "@werft-ai/contracts";
+import {
+  eventToolCall,
+  type FilesWithheld,
+  type SessionEventPayload,
+  type SseEvent,
+  saidOfWithheld,
+  unrestoredPathsOf,
+} from "@werft-ai/contracts";
 import {
   FORK_REVISION,
   type TurnRecord,
@@ -7,333 +14,240 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { fromSessions, fromTurns } from "../sessions/index.ts";
+import { withheldEventPayload } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  type Deleted,
+  deletedIn,
+  type HeldOutputs,
+  heldOutputs,
+  type JudgedTurns,
+  judgeTurns,
+  outputWithheld,
+  type Revisions,
+  requestsOf,
+  revisionsOf,
+  revisionsOfTurns,
+  type SessionRequests,
+} from "./file-origins.ts";
 
-// A session's files go with the requests they came of. A request is the Slack
-// message a turn was asked by, or the one its reaction or proposal stood on;
-// what a turn only read is none, so another person's message it read takes no
-// file with it. Once a request is deleted, so is everything that may have come
-// of it, for everyone; nothing is removed here.
+// A session's files go with the requests they came of (file-origins.ts). Once
+// a request is deleted, so is everything that may have come of it, for
+// everyone; nothing is removed here.
 
-/** How one turn goes on with another's request. */
-export type TurnLink = {
-  sequence: number;
-  /** Whether its own request is known: a Slack message, the web or the API. */
-  known: boolean;
-  asked: number | null;
-  prepended: number | null;
-  takenAlongBy: number | null;
-};
-
-/**
- * The turns that came of the deleted ones: those that go on with one, those
- * that took one along, and those whose request nobody knows, after one. In a
- * session that does work another handed on, `handedLater` says that a later
- * request of the giver's was deleted, which any word it passed on may be of.
- */
-export function turnsOfDeleted(
-  turns: readonly TurnLink[],
-  deleted: ReadonlySet<number>,
-  handedLater = false,
-): ReadonlySet<number> {
-  const found = new Set(deleted);
-  const took = new Map<number, number[]>();
-  for (const { sequence, takenAlongBy } of turns) {
-    if (takenAlongBy === null) continue;
-    took.set(takenAlongBy, [...(took.get(takenAlongBy) ?? []), sequence]);
-  }
-  for (let before = -1; before !== found.size; ) {
-    before = found.size;
-    const first = handedLater ? 1 : Math.min(...found);
-    for (const turn of turns) {
-      const from = [
-        turn.asked,
-        turn.prepended,
-        ...(took.get(turn.sequence) ?? []),
-      ];
-      if (
-        from.some((one) => one !== null && found.has(one)) ||
-        (!turn.known && turn.sequence > first)
-      ) {
-        found.add(turn.sequence);
-      }
-    }
-  }
-  return found;
-}
-
-/** A checkpoint of a session, in the order they were made. */
-export type RevisionOfTurn = {
-  revision: number;
-  /** Null when it names no turn: any since the one before may be in it. */
-  turn: number | null;
-  /** `checkpoints.changed_outputs`. */
-  outputs: readonly string[] | null;
-};
-
-/** A revision made while a turn of a deleted request may have worked. */
-type Marked = RevisionOfTurn & { from: number };
-
-export function revisionsOfTurns(
-  revisions: readonly RevisionOfTurn[],
-  withheld: ReadonlySet<number>,
-): Marked[] {
-  let last = 0;
-  return revisions.flatMap((one) => {
-    // One committed again onto the turn before is that turn's still.
-    const from = Math.min(last + 1, one.turn ?? Number.POSITIVE_INFINITY);
-    const to = one.turn ?? Number.POSITIVE_INFINITY;
-    last = one.turn ?? last;
-    return [...withheld].some((turn) => from <= turn && turn <= to)
-      ? [{ ...one, from }]
-      : [];
-  });
-}
-
-/** A session, or one it was copied from, as its files are judged by it. */
-type Level = {
-  id: string;
-  /** Everything in it, for the message that started it. */
-  all: boolean;
-  marked: readonly Marked[];
-  /** The out/ paths the copy took from the next level; null: not recorded. */
-  taken: readonly string[] | null;
-};
-
-/**
- * Where an output's object was written: how many copies ago, and by which
- * revision there. A copy keeps the path below the directory of its own first
- * checkpoint, so a copy's copy has two of them.
- */
-function writtenAt(key: string): { ago: number; revision: number } | null {
-  const path = key.split("/checkpoints/")[1]?.split("/") ?? [];
-  let ago = 0;
-  while (path[ago * 2 + 1] === "fork") ago += 1;
-  const revision = Number(path[ago * 2]);
-  return Number.isInteger(revision) ? { ago, revision } : null;
-}
-
-/** Why the levels withhold the out/ path, the session's own first. */
-export function outputWithheld(
-  levels: readonly Level[],
-  path: string,
-  { key, turn }: { key?: string; turn?: number } = {},
-): FilesWithheld | null {
-  const at = key === undefined ? null : writtenAt(key);
-  for (const [ago, level] of levels.entries()) {
-    const why =
-      ago > 0 ? "copied_request" : level.all ? "session_request" : null;
-    if (level.all) return why;
-    for (const { revision, from, outputs } of level.marked) {
-      if (ago === 0 && turn !== undefined && from > turn) continue;
-      const its =
-        outputs !== null
-          ? outputs.includes(path)
-          : // Not recorded: what was there before the revision is not its.
-            at === null ||
-            at.ago < ago ||
-            (at.ago === ago && at.revision >= revision);
-      if (its) return why ?? "later_request";
-    }
-    if (level.taken !== null && !level.taken.includes(path)) return null;
-  }
-  return null;
-}
-
-/** Whether Slack, or an owner, deleted the message at the place. */
-const deletedAt = (workspace: SQL, team: SQL, channel: SQL, ts: SQL) => sql`
-  EXISTS (SELECT 1 FROM deleted_sources d
-    WHERE d.workspace_id = ${workspace} AND d.team_id = ${team}
-      AND d.channel_id = ${channel} AND d.ts = ${ts})`;
-
-// The inputs turn `t` was asked by, among the sources it names: a message its
-// tools read names one of another turn, or none.
-const ownInputs = sql`(SELECT i.* FROM jsonb_array_elements(
-    CASE WHEN jsonb_typeof(t.sources->'direct') = 'array'
-      THEN t.sources->'direct' ELSE '[]'::jsonb END) k
-  JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid
-  WHERE i.turn_id = t.id OR (i.turn_id IS NULL AND t.slack_message IS NULL))`;
-
-const deletedTurns = async (db: Database, sessionId: string) =>
-  rowsOf<{ sequence: number }>(
-    await db.execute(sql`
-      SELECT t.sequence ${fromTurns("t")} JOIN sessions s ON s.id = t.session_id
-      WHERE t.session_id = ${sessionId}::uuid AND (${deletedAt(
-        sql`s.workspace_id`,
-        sql`t.slack_message->>'team_id'`,
-        sql`t.slack_message->>'channel_id'`,
-        sql`t.slack_message->>'ts'`,
-      )} OR EXISTS (SELECT 1 FROM ${ownInputs} i WHERE ${deletedAt(
-        sql`i.workspace_id`,
-        sql`i.slack_team_id`,
-        sql`i.slack_channel_id`,
-        sql`i.slack_ts`,
-      )}))`),
-  ).map(({ sequence }) => sequence);
-
-const linksOf = async (db: Database, sessionId: string) =>
-  rowsOf<TurnLink>(
-    await db.execute(sql`
-      SELECT t.sequence, t.asked_sequence AS asked,
-        t.taken_along_by AS "takenAlongBy",
-        CASE WHEN t.prepend_skip_reason IS NULL
-          OR t.prepend_skip_reason IN ('continuation', 'retry')
-          THEN t.prepended_turn END AS prepended,
-        (t.slack_message IS NOT NULL OR t.asked_sequence IS NOT NULL
-          OR coalesce(t.channel IN ('web', 'api'), false)
-          OR EXISTS (SELECT 1 FROM ${ownInputs} i)) AS known
-      ${fromTurns("t")} WHERE t.session_id = ${sessionId}::uuid
-      ORDER BY t.sequence`),
-  );
-
-const revisionsOf = async (db: Database, sessionId: string) =>
-  rowsOf<RevisionOfTurn>(
-    await db.execute(sql`
-      SELECT c.revision, t.sequence AS turn, c.changed_outputs AS outputs
-      FROM checkpoints c LEFT JOIN turns t ON t.id = c.turn_id
-      WHERE c.session_id = ${sessionId}::uuid ORDER BY c.revision`),
-  );
+const array = (values: Iterable<string | number>, of: "int" | "text") =>
+  sql`ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify([...values])}::jsonb)::${sql.raw(of)})`;
 
 type Judged = {
-  all: boolean;
-  turns: ReadonlySet<number>;
-  copiedFrom: { id: string; revision: number } | null;
+  session: SessionRequests;
+  deleted: Deleted;
+  revisions: Revisions;
+  own: JudgedTurns;
+  held: HeldOutputs;
 };
 
-/** The session's own requests, and for handed work those of who gave it. */
-async function judge(db: Database, sessionId: string): Promise<Judged | null> {
-  const [session] = rowsOf<{
-    source_id: string | null;
-    source_revision: number | null;
-    emptied: boolean;
-    giver_id: string | null;
-    giver_turn: number | null;
-    call_deleted: boolean;
-  }>(
-    await db.execute(sql`
-      SELECT s.forked_from_session_id AS source_id,
-        s.forked_from_revision AS source_revision,
-        (s.source_deleted_at IS NOT NULL AND EXISTS (
-          SELECT 1 FROM session_cleanups c
-          WHERE c.session_id = s.id AND c.state = 'purged')) AS emptied,
-        h.giver_session_id AS giver_id, h.giver_turn_sequence AS giver_turn,
-        coalesce(${deletedAt(
-          sql`h.workspace_id`,
-          sql`tp.slack_team_id`,
-          sql`tp.slack_channel_id`,
-          sql`h.giver_source_ts`,
-        )}, false) AS call_deleted
-      ${fromSessions("s")}
-      LEFT JOIN agent_handoffs h ON h.receiver_session_id = s.id
-      LEFT JOIN conversation_topics tp ON tp.id = h.giver_topic_id
-      WHERE s.id = ${sessionId}::uuid`),
-  );
-  if (session === undefined) return null;
-  const { source_id, source_revision, giver_id, giver_turn } = session;
-  const giver = giver_id === null ? null : await judge(db, giver_id);
-  const given = giver_turn ?? 0;
-  const copiedFrom =
-    source_id === null || source_revision === null
-      ? null
-      : { id: source_id, revision: source_revision };
-  // One emptied keeps no word of which request was deleted.
-  if (
-    session.emptied ||
-    session.call_deleted ||
-    giver?.all ||
-    giver?.turns.has(given)
-  ) {
-    return { all: true, turns: new Set(), copiedFrom };
-  }
-  const deleted = new Set(await deletedTurns(db, sessionId));
-  const later = [...(giver?.turns ?? [])].some((turn) => turn > given);
-  const turns =
-    deleted.size === 0 && !later
-      ? deleted
-      : turnsOfDeleted(await linksOf(db, sessionId), deleted, later);
-  return { all: deleted.has(1), turns, copiedFrom };
+const whyOfTurn = (own: JudgedTurns, turn: number): FilesWithheld | null =>
+  own.all ? "session_request" : own.turns.has(turn) ? "later_request" : null;
+
+/** Null when no file of the session is withheld, as of most. */
+async function judged(db: Database, sessionId: string): Promise<Judged | null> {
+  const session = await requestsOf(db, sessionId);
+  if (session === null) return null;
+  const deleted = await deletedIn(db, session);
+  const own = judgeTurns(session, deleted);
+  if (own.turns.size === 0 && !own.all && session.copied === null) return null;
+  const revisions = await revisionsOf(db, session);
+  const held = heldOutputs(session, deleted, revisions);
+  return { session, deleted, revisions, own, held };
 }
 
-/** The session and those it was copied from, as far as any withholds a file. */
-async function levelsOf(
+/** Of a session's checkpoints, the changed files nobody is told the name of. */
+type ChangesHeld = {
+  held(revision: number, path: string): FilesWithheld | null;
+  /** Why some are; empty when none is. */
+  why: readonly FilesWithheld[];
+};
+
+/**
+ * A revision that may be a deleted request's names no file, and in the others
+ * each path one of those changed is left out, and what it was renamed to
+ * since. Where one of those names not all it changed, no other names any.
+ */
+async function changesHeld(
   db: Database,
-  sessionId: string,
-): Promise<{ levels: Level[]; turns: ReadonlySet<number> }> {
-  const levels: Level[] = [];
-  const own = await judge(db, sessionId);
-  let at = own && { ...own, id: sessionId, through: Number.POSITIVE_INFINITY };
+  { session, deleted, revisions, own: ownTurns, held }: Judged,
+): Promise<ChangesHeld> {
+  const named = (revisions.get(session.id) ?? []).filter(
+    ({ files }) => (files ?? 0) > 0,
+  );
+  const every = (why: FilesWithheld): ChangesHeld => ({
+    held: () => why,
+    why: named.length > 0 ? [why] : [],
+  });
+  if (ownTurns.all) return every("session_request");
+  const paths = new Map<string, FilesWithheld>();
+  const own = new Set<number>();
+  const chain: string[] = [];
+  let through = Number.POSITIVE_INFINITY;
+  let told = false;
+  let at: SessionRequests | null = session;
   while (at !== null) {
-    const { all, turns, copiedFrom, id, through } = at;
-    const revisions =
-      turns.size === 0 && copiedFrom === null ? [] : await revisionsOf(db, id);
-    const first = revisions.find(({ revision }) => revision === FORK_REVISION);
-    levels.push({
-      id,
-      all,
-      // What a copy was given is no turn's of its own.
-      marked: revisionsOfTurns(
-        revisions.filter(
-          (one) =>
-            one.revision <= through && (copiedFrom === null || one !== first),
-        ),
-        turns,
-      ),
-      taken: copiedFrom === null ? [] : (first?.outputs ?? null),
-    });
-    if (all || copiedFrom === null) break;
-    const source = await judge(db, copiedFrom.id);
-    at = source && { ...source, ...copiedFrom, through: copiedFrom.revision };
+    const { id, copied, origins }: SessionRequests = at;
+    const why = id === session.id ? "later_request" : "copied_request";
+    // What it was copied from has no list of them any more.
+    if (
+      origins.some(
+        ({ scope, place }) =>
+          scope === "copied" && (place === null || deleted(place)),
+      )
+    ) {
+      return every("copied_request");
+    }
+    const { all, turns } = judgeTurns(at, deleted, told);
+    const upTo = through;
+    const made = (revisions.get(id) ?? []).filter(
+      ({ revision }) =>
+        revision <= upTo && (copied === null || revision !== FORK_REVISION),
+    );
+    const marked = all ? made : revisionsOfTurns(made, turns);
+    if (id === session.id) for (const one of marked) own.add(one.revision);
+    if (all && marked.length === 0) return every(why);
+    chain.unshift(id);
+    if (marked.length > 0) {
+      const rows = rowsOf<{ named: boolean; paths: string[] }>(
+        await db.execute(sql`
+          SELECT c.changed_files IS NOT NULL
+              AND c.changed_files = count(f.path) AS named,
+            array_remove(array_agg(f.path) || array_agg(f.previous_path), NULL)
+              AS paths
+          FROM checkpoints c LEFT JOIN checkpoint_file_changes f
+            ON f.session_id = c.session_id AND f.revision = c.revision
+          WHERE c.session_id = ${id}::uuid AND c.revision = ANY(${array(
+            marked.map(({ revision }) => revision),
+            "int",
+          )})
+          GROUP BY c.revision, c.changed_files`),
+      );
+      if (rows.some((row) => !row.named)) return every(why);
+      for (const path of rows.flatMap((row) => row.paths)) {
+        if (!paths.has(path)) paths.set(path, why);
+      }
+    }
+    if (all || copied === null) break;
+    told = origins.some(({ scope }) => scope === "known");
+    through = copied.through;
+    at = copied.from;
   }
-  return { levels, turns: own?.turns ?? new Set() };
-}
-
-/** Whether a message or an answer of the turns has a file; null: of any. */
-async function turnsHaveFiles(
-  db: Database,
-  sessionId: string,
-  turns: ReadonlySet<number> | null,
-): Promise<boolean> {
-  const among = (sequence: SQL) =>
-    turns === null
-      ? sql``
-      : sql`AND ${sequence} = ANY(${`{${[...turns].join(",")}}`}::int[])`;
-  const [row] = rowsOf<{ any: boolean }>(
-    await db.execute(sql`
-      SELECT EXISTS (SELECT 1 FROM message_files m
-          WHERE m.session_id = ${sessionId}::uuid ${among(sql`m.turn_sequence`)})
-        OR EXISTS (SELECT 1 FROM session_sent_files f
-          WHERE f.session_id = ${sessionId}::uuid ${among(sql`f.turn_sequence`)})
-        AS any`),
-  );
-  return row?.any === true;
-}
-
-export async function withheldFilesOf(
-  db: Database,
-  sessionId: string,
-): Promise<WithheldFiles> {
-  const { levels, turns } = await levelsOf(db, sessionId);
-  const all = levels[0]?.all === true;
-  const has =
-    (all || turns.size > 0) &&
-    (await turnsHaveFiles(db, sessionId, all ? null : turns));
+  if (paths.size > 0) {
+    const renamed = rowsOf<{ path: string; previous: string }>(
+      await db.execute(sql`
+        SELECT f.path, f.previous_path AS previous
+        FROM checkpoint_file_changes f
+        WHERE f.session_id::text = ANY(${array(chain, "text")})
+          AND f.previous_path IS NOT NULL
+        ORDER BY array_position(${array(chain, "text")}, f.session_id::text),
+          f.revision, f.position`),
+    );
+    for (const { path, previous } of renamed) {
+      const why = paths.get(previous);
+      if (why !== undefined && !paths.has(path)) paths.set(path, why);
+    }
+  }
+  const whyOf = (path: string) => paths.get(path) ?? outputWithheld(held, path);
+  const listed =
+    paths.size + held.paths.size + held.unnamed.length === 0
+      ? []
+      : rowsOf<{ path: string }>(
+          await db.execute(sql`
+            SELECT DISTINCT p.path FROM checkpoint_file_changes f
+            CROSS JOIN LATERAL (VALUES (f.path), (f.previous_path)) p(path)
+            WHERE f.session_id = ${session.id}::uuid AND p.path IS NOT NULL
+              AND (p.path LIKE 'out/%'
+                OR p.path = ANY(${array(paths.keys(), "text")}))`),
+        );
   return {
-    ofTurns: !has ? null : all ? "session_request" : "later_request",
-    turn: (sequence) => all || turns.has(sequence),
-    output: (path, of) => outputWithheld(levels, path, of),
+    held: (revision, path) =>
+      own.has(revision) ? "later_request" : whyOf(path),
+    why: [
+      ...listed.flatMap(({ path }) => whyOf(path) ?? []),
+      ...(named.some(({ revision }) => own.has(revision))
+        ? ["later_request" as const]
+        : []),
+    ],
   };
 }
+
+/** Why files of its messages and its answers are; empty when none is. */
+async function whyOfTurns(
+  db: Database,
+  found: Judged,
+): Promise<FilesWithheld[]> {
+  const { session, own, held } = found;
+  const rows = rowsOf<{ turn: number; path: string | null }>(
+    await db.execute(sql`
+      SELECT DISTINCT m.turn_sequence AS turn, NULL AS path FROM message_files m
+      WHERE m.session_id = ${session.id}::uuid AND m.turn_sequence IS NOT NULL
+      UNION SELECT f.turn_sequence, f.path FROM session_sent_files f
+      WHERE f.session_id = ${session.id}::uuid`),
+  );
+  return rows.flatMap(
+    ({ turn, path }) =>
+      whyOfTurn(own, turn) ??
+      (path === null ? null : outputWithheld(held, path, { turn })) ??
+      [],
+  );
+}
+
+type Answer = Pick<WithheldFiles, "turn" | "output">;
+const NONE: Answer = { turn: () => null, output: () => null };
+const answerOf = (found: Judged | null): Answer =>
+  found === null
+    ? NONE
+    : {
+        turn: (sequence) => whyOfTurn(found.own, sequence),
+        output: (path, of) => outputWithheld(found.held, path, of),
+      };
+
+/** The judgment without why names are left out, which few have to say. */
+export const withheldOf = async (
+  db: Database,
+  sessionId: string,
+): Promise<Answer> => answerOf(await judged(db, sessionId));
+
+export const createWithheldFilesReader = (
+  db: Database,
+): WithheldFilesReader => ({
+  async withheldFiles(sessionId) {
+    const found = await judged(db, sessionId);
+    const why =
+      found === null
+        ? []
+        : [
+            ...(await whyOfTurns(db, found)),
+            ...(await changesHeld(db, found)).why,
+          ];
+    return { ...answerOf(found), unnamed: [...new Set(why)] };
+  },
+});
+
+const judgedTurnsOf = async (
+  db: Database,
+  sessionId: string,
+): Promise<JudgedTurns> => {
+  const session = await requestsOf(db, sessionId);
+  return session === null
+    ? { all: false, turns: new Set() }
+    : judgeTurns(session, await deletedIn(db, session));
+};
 
 /** Whether a turn's own files stand: those of its message and of its answer. */
 export async function standingTurns(
   db: Database,
   sessionId: string,
 ): Promise<(sequence: SQL) => SQL> {
-  const own = await judge(db, sessionId);
-  if (own?.all) return () => sql`false`;
-  const turns = `{${[...(own?.turns ?? [])].join(",")}}`;
-  return (sequence) => sql`${sequence} <> ALL(${turns}::int[])`;
+  const { all, turns } = await judgedTurnsOf(db, sessionId);
+  if (all) return () => sql`false`;
+  return (sequence) => sql`${sequence} <> ALL(${array(turns, "int")})`;
 }
 
 /** The turns without the files, and their names, that nobody is given. */
@@ -353,22 +267,30 @@ export async function withoutWithheldFiles<T extends TurnRecord>(
   ) {
     return records;
   }
-  const withheld = await withheldFilesOf(db, sessionId);
+  const withheld = await withheldOf(db, sessionId);
   return records.map((record) => {
     const turn = Number(record.turn_id);
     const shown = { ...record };
-    if (withheld.turn(turn)) {
+    const own = withheld.turn(turn);
+    const why: FilesWithheld[] = [];
+    if (own !== null && (record.files || record.unread_files)) {
+      why.push(own);
       delete shown.files;
       delete shown.unread_files;
     }
-    const given = ({ path }: { path: string }) =>
-      !withheld.turn(turn) && withheld.output(path, { turn }) === null;
+    const given = ({ path }: { path: string }) => {
+      const reason = own ?? withheld.output(path, { turn });
+      if (reason !== null) why.push(reason);
+      return reason === null;
+    };
     const sent = record.sent_files?.filter(given) ?? [];
     const unsent = record.unsent_files?.filter(given) ?? [];
     if (sent.length > 0) shown.sent_files = sent;
     else delete shown.sent_files;
     if (unsent.length > 0) shown.unsent_files = unsent;
     else delete shown.unsent_files;
+    const reason = saidOfWithheld(why);
+    if (reason !== null) shown.files_withheld = reason;
     return shown;
   });
 }
@@ -377,59 +299,76 @@ export async function withoutWithheldFiles<T extends TurnRecord>(
 export async function withoutWithheldNames<
   T extends { session_id: string; evidence_kind: string; title: string | null },
 >(db: Database, items: readonly T[]): Promise<T[]> {
-  const judged = new Map<string, WithheldFiles>();
+  const files = new Map<string, Answer>();
   for (const { session_id, evidence_kind } of items) {
-    if (evidence_kind !== "out_file" || judged.has(session_id)) continue;
-    judged.set(session_id, await withheldFilesOf(db, session_id));
+    if (evidence_kind !== "out_file" || files.has(session_id)) continue;
+    files.set(session_id, await withheldOf(db, session_id));
   }
   return items.map((item) =>
     item.evidence_kind === "out_file" &&
     item.title !== null &&
-    judged.get(item.session_id)?.output(item.title)
+    files.get(item.session_id)?.output(item.title)
       ? { ...item, title: null }
       : item,
   );
 }
 
-export const createWithheldFilesReader = (
-  db: Database,
-): WithheldFilesReader => ({
-  withheldFiles: (sessionId) => withheldFilesOf(db, sessionId),
-});
-
-/**
- * What of the session's checkpoint history names no file: a revision that may
- * be a deleted request's, and in the others each path one of those changed.
- * Where one of those names not all it changed, no other names any.
- */
+/** What of the session's checkpoint history names no file (`changesHeld`). */
 export async function withheldChanges(
   db: Database,
   sessionId: string,
-): Promise<(revision: number, path: string) => boolean> {
-  const { levels } = await levelsOf(db, sessionId);
-  const own = new Set(levels[0]?.marked.map(({ revision }) => revision));
-  if (levels[0]?.all) return () => true;
-  const paths = new Set<string>();
-  for (const { id, all, marked } of levels) {
-    if (!all && marked.length === 0) continue;
-    const of = all
-      ? sql``
-      : sql`AND c.revision = ANY(${`{${marked.map(({ revision }) => revision).join(",")}}`}::int[])`;
-    const rows = rowsOf<{ named: boolean; paths: string[] }>(
-      await db.execute(sql`
-        SELECT c.changed_files IS NOT NULL AND c.changed_files = count(f.path)
-            AS named,
-          array_remove(array_agg(f.path) || array_agg(f.previous_path), NULL)
-            AS paths
-        FROM checkpoints c LEFT JOIN checkpoint_file_changes f
-          ON f.session_id = c.session_id AND f.revision = c.revision
-        WHERE c.session_id = ${id}::uuid ${of}
-        GROUP BY c.revision, c.changed_files`),
-    );
-    if (rows.length === 0 || rows.some(({ named }) => !named)) {
-      return () => true;
-    }
-    for (const path of rows.flatMap((row) => row.paths)) paths.add(path);
+): Promise<ChangesHeld["held"]> {
+  const found = await judged(db, sessionId);
+  return found === null ? () => null : (await changesHeld(db, found)).held;
+}
+
+/** An event with nothing its tools were told or said, null if it had none. */
+function withoutToolWords({ event, data }: SseEvent): object | null {
+  const shown = data.data as Record<string, unknown>;
+  if (event === "system") {
+    return unrestoredPathsOf(shown) === null ? null : { ...shown, paths: [] };
   }
-  return (revision, path) => own.has(revision) || paths.has(path);
+  if (
+    event !== "assistant" &&
+    event !== "tool_use" &&
+    event !== "tool_result"
+  ) {
+    return null;
+  }
+  const kept = withheldEventPayload({
+    event,
+    data: shown,
+  } as SessionEventPayload).data as object;
+  if (event === "tool_result") return kept;
+  // What the agent said beside the call stays; a subagent told only the agent.
+  const { parent_tool_use_id: subagent, text, after_turn } = shown;
+  if (event === "assistant" && !eventToolCall(shown) && !subagent) return null;
+  return {
+    ...kept,
+    ...(subagent || text === undefined ? {} : { text }),
+    ...(after_turn === undefined ? {} : { after_turn }),
+  };
+}
+
+/** The events without what the tools of turns whose files go were told or said. */
+export async function withoutWithheldCalls(
+  db: Database,
+  sessionId: string,
+  items: SseEvent[],
+): Promise<SseEvent[]> {
+  const bare = new Map(
+    items.flatMap((item) => {
+      const data = withoutToolWords(item);
+      return data === null ? [] : [[item, data] as const];
+    }),
+  );
+  if (bare.size === 0) return items;
+  const own = await judgedTurnsOf(db, sessionId);
+  if (!own.all && own.turns.size === 0) return items;
+  return items.map((item) => {
+    const why = whyOfTurn(own, Number(item.data.turn_id));
+    if (why === null || !bare.has(item)) return item;
+    const data = { ...item.data, files_withheld: why, data: bare.get(item) };
+    return { ...item, data } as SseEvent;
+  });
 }

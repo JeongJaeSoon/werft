@@ -66,8 +66,9 @@ import type {
   CheckpointStore,
 } from "./ports/checkpoint-store.ts";
 import {
+  type ChangedOutput,
   type CheckpointChanges,
-  changedOutputPaths,
+  changedOutputs,
 } from "./ports/checkpoint-verifier.ts";
 import type { WithheldFilesReader } from "./ports/withheld-files.ts";
 import {
@@ -90,10 +91,10 @@ export type CheckpointRequestDecision =
 export type ManifestVerdict =
   | {
       /**
-       * Finalize only: the out/ paths new or changed since the revision right
+       * Finalize only: the out/ files new or changed since the revision right
        * before; none when that one's manifest cannot be read.
        */
-      changedOutputs?: readonly string[];
+      changedOutputs?: readonly ChangedOutput[];
       /** Finalize only: what it changed, when that could be counted. */
       changes?: CheckpointChanges;
       manifest: CheckpointManifest;
@@ -216,7 +217,7 @@ export type SessionOutputBodyResult =
 export type CheckpointServiceDependencies = {
   /** Manifest codecs by engine name. */
   codecs: Readonly<Record<string, CheckpointCodec>>;
-  /** What the out/ reads leave out. Absent only where nobody reads them. */
+  /** What the out/ reads leave out. Without it they answer nothing. */
   withheld?: WithheldFilesReader;
   /**
    * Where a workspace bundle is spooled while it is verified; defaults to the
@@ -1608,10 +1609,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       ...verdict,
       ...(counted === undefined ? {} : { changes: counted }),
       ...(before && {
-        changedOutputs: changedOutputPaths(
-          before,
-          verdict.manifest.outputs ?? [],
-        ),
+        changedOutputs: changedOutputs(before, verdict.manifest.outputs ?? []),
       }),
     };
     if (protection === "locked") {

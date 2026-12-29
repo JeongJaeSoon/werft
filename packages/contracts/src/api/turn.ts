@@ -26,6 +26,7 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { messageTextSchema } from "../shared/message-text.ts";
+import { FILES_WITHHELD_VALUES } from "./output.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
@@ -263,6 +264,10 @@ export const turnSummarySchema = z.object({
   sent_files: z.array(turnSentFileSchema).min(1).optional().meta({
     description:
       "The files the agent handed over with its answer, once the turn completed. Absent when there are none, for a deleted source, and from a server before the field.",
+  }),
+  files_withheld: z.enum(FILES_WITHHELD_VALUES).optional().meta({
+    description:
+      "Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves a file out because the request it came of was deleted in Slack, as `withheld` of `GET /v1/sessions/{id}/outputs` tells which. Absent otherwise, and from a server before the field.",
   }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:

@@ -10,12 +10,14 @@ import {
 import type { CheckpointService } from "../checkpoints/checkpoint-service.ts";
 import type { CheckpointFence } from "../checkpoints/ports/checkpoint-store.ts";
 import {
+  type ChangedOutput,
   type CheckpointChanges,
   type CheckpointOutputObject,
   type CheckpointVerifier,
   checkpointOutputObjects,
   checkpointOutputsDigest,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
+import type { WithheldFilesReader } from "../checkpoints/ports/withheld-files.ts";
 import type { WorkspaceBundleVerifier } from "../checkpoints/ports/workspace-bundle-verifier.ts";
 
 // Test-only: accepts any structurally valid ref. A deployment that wires
@@ -25,6 +27,15 @@ export const acceptAllCheckpoints: CheckpointVerifier = {
   async verify() {
     return { status: "verified" };
   },
+};
+
+/** Test-only: for a session no request of which was deleted. */
+export const nothingWithheld: WithheldFilesReader = {
+  withheldFiles: async () => ({
+    unnamed: [],
+    turn: () => null,
+    output: () => null,
+  }),
 };
 
 /**
@@ -82,7 +93,7 @@ export type CommitCheckpointInput = {
   /** The verified manifest's out/ list digest, recorded on its row. */
   outputsDigest?: string | null;
   /** The verifier's `changedOutputs`, recorded on its row. */
-  changedOutputs?: readonly string[] | undefined;
+  changedOutputs?: readonly ChangedOutput[] | undefined;
   /** The verified manifest's runtime fingerprint, recorded on its row. */
   runtime?: RuntimeFingerprint;
   /** What git counted the revision changed, recorded beside its row. */

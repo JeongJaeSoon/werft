@@ -1,4 +1,4 @@
-import { FILES_WITHHELD_VALUES, type FilesWithheld } from "@werft-ai/contracts";
+import { saidOfWithheld } from "@werft-ai/contracts";
 import { type CheckpointOutput, storedOutputs } from "@werft-ai/runtime-core";
 import type {
   CheckpointCore,
@@ -18,10 +18,18 @@ export function checkpointOutputs(core: CheckpointCore) {
   async function committedOutputs(
     sessionId: string,
   ): Promise<SessionOutputsResult> {
-    const files = await deps.withheld?.withheldFiles(sessionId);
+    if (deps.withheld === undefined) {
+      return {
+        status: "unavailable",
+        reason: "nothing here says which files nobody is given",
+      };
+    }
     const pointer = await store.readPointer(sessionId);
+    // After the pointer: what it names was written before it was judged.
+    const files = await deps.withheld.withheldFiles(sessionId);
+    const reasons = new Set(files.unnamed);
     if (pointer === null) {
-      return { status: "none", withheld: files?.ofTurns ?? null };
+      return { status: "none", withheld: saidOfWithheld(reasons) };
     }
     const manifest = await committedManifest(pointer);
     if (manifest === undefined) {
@@ -31,22 +39,19 @@ export function checkpointOutputs(core: CheckpointCore) {
       };
     }
     const outputs: CheckpointOutput[] = [];
-    const reasons = new Set<FilesWithheld | null>([files?.ofTurns ?? null]);
     for (const output of manifest.outputs ?? []) {
-      const reason =
-        files?.output(
-          output.path,
-          "omitted" in output ? {} : { key: output.key },
-        ) ?? null;
-      reasons.add(reason);
+      const reason = files.output(
+        output.path,
+        "omitted" in output ? {} : { key: output.key },
+      );
       if (reason === null) outputs.push(output);
+      else reasons.add(reason);
     }
     return {
       status: "ready",
       revision: pointer.revision,
       outputs,
-      withheld:
-        FILES_WITHHELD_VALUES.find((reason) => reasons.has(reason)) ?? null,
+      withheld: saidOfWithheld(reasons),
     };
   }
 

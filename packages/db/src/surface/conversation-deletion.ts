@@ -43,6 +43,7 @@ import {
   withdrawalOf,
   withdrawalUnkept,
 } from "./conversation-hiding.ts";
+import { keepFileOrigins, keepOriginsOfHanded } from "./file-origins.ts";
 import {
   codeChannelsOf,
   type HidingPlace,
@@ -209,6 +210,20 @@ export function createPostgresConversationDeletion(
       return true;
     });
 
+  /** What sessions outside it have to know of the messages they came of. */
+  const keepOrigins = (workspaceId: string, hiddenId: string) =>
+    db.transaction(async (tx) => {
+      const row = await lockedHidden(tx, workspaceId, hiddenId);
+      if (row?.state !== "deleting") return;
+      for (const { id } of await sessionsOf(tx, hiddenId)) {
+        await keepFileOrigins(tx, id);
+      }
+      await keepOriginsOfHanded(
+        tx,
+        topicsWithCodeChannelsAt(placeOfHidden(workspaceId, row)),
+      );
+    });
+
   /**
    * Forgets what the files on the thread's posts are called. A post says no
    * thread, so it is known by what took it in, and before the purge empties
@@ -346,6 +361,7 @@ export function createPostgresConversationDeletion(
       for (const { id, workspace_id: workspaceId } of due) {
         try {
           if (!(await begin(workspaceId, id))) continue;
+          await keepOrigins(workspaceId, id);
           await forgetFileNames(workspaceId, id);
           for (const session of await sessionsOf(db, id)) {
             if (session.state !== "purging" && session.state !== "purged") {

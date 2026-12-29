@@ -37,6 +37,14 @@ export const FILES_WITHHELD_VALUES = [
 ] as const;
 export type FilesWithheld = (typeof FILES_WITHHELD_VALUES)[number];
 
+/** The one reason said of several: the one that takes the most. */
+export const saidOfWithheld = (
+  reasons: Iterable<FilesWithheld>,
+): FilesWithheld | null => {
+  const given = new Set(reasons);
+  return FILES_WITHHELD_VALUES.find((reason) => given.has(reason)) ?? null;
+};
+
 export const listSessionOutputsResponseSchema = z.object({
   session_id: sessionIdSchema,
   // Null while the session has no committed checkpoint; `items` is then empty.

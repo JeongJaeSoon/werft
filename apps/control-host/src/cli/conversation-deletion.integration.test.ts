@@ -26,8 +26,11 @@ import { createApiPool } from "../api/pool.ts";
 import {
   bookedByAnOwner,
   carriedOut,
+  copiedThread,
   holding,
   markedConversations,
+  messageDeleted,
+  withheldOf,
 } from "../testing/deleted-conversation.ts";
 import { runSessionPurge } from "./session-purge.ts";
 
@@ -142,5 +145,55 @@ integration("a conversation deleted for good", () => {
     await carriedOut(back, again, () => purge(backup, restored));
     expect(await holding(back, restored.objects, word)).toEqual(none);
     expect(await holding(back, restored.objects, kept)).toEqual(beside);
+  }, 120_000);
+
+  test("[보안] a copy left out of the deletion withholds the file of a deleted message, its source gone, a backup restored", async () => {
+    const [source, bucket, restored] = await Promise.all([
+      databaseOf(),
+      bucketOf(),
+      bucketOf(),
+    ]);
+    const first = serving(source);
+    const world = await hidingWorld(first.db);
+    const [asked, other] = ["1710000011.000100", "1710000012.000100"];
+    const mine = await copiedThread(first.db, world, asked);
+    const beside = await copiedThread(first.db, world, other);
+    const both = (db: Database) =>
+      Promise.all([mine, beside].map(({ copy }) => withheldOf(db, copy)));
+    expect(await both(first.db)).toEqual([null, null]);
+    await first.close();
+    const backup = await databaseOf(source);
+
+    const { db } = serving(source);
+    await schema.markDeletionsReplayed(db, await schema.servedBy(db));
+    const records = deletionRecordStore(bucket.objects, quiet);
+    await bookedByAnOwner(
+      db,
+      world,
+      records,
+      [mine.sessionId, beside.sessionId],
+      [mine.copy, beside.copy],
+    );
+    await carriedOut(db, records, () => purge(source, bucket));
+    // Nobody deleted a message yet: the copies are as they were.
+    expect(await both(db)).toEqual([null, null]);
+    await messageDeleted(db, world, records, asked);
+    expect(await both(db)).toEqual(["copied_request", null]);
+
+    const back = serving(backup).db;
+    // The record of a deleted message is written behind it.
+    while ((await bucket.objects.list("deletions/slack/")).length === 0) {
+      await Bun.sleep(50);
+    }
+    await copy(bucket, restored, "deletions/");
+    const again = await replayedAtStart({
+      db: back,
+      logger: quiet,
+      objects: restored.objects,
+      startupWait: (_name, step) => step(),
+    });
+    expect(await both(back)).toEqual(["copied_request", null]);
+    await carriedOut(back, again, () => purge(backup, restored));
+    expect(await both(back)).toEqual(["copied_request", null]);
   }, 120_000);
 });

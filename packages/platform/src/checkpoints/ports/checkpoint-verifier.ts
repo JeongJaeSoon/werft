@@ -64,15 +64,24 @@ export function checkpointOutputsDigest(
   return createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 
-/** The out/ paths that are new in `after`, or not as `before` had them. */
-export function changedOutputPaths(
+/**
+ * An out/ file as a revision came to have it. Its digest tells the same
+ * content under another name; null over the limits, where nothing is stored.
+ */
+export type ChangedOutput = { path: string; sha256: string | null };
+
+/** The out/ files that are new in `after`, or not as `before` had them. */
+export function changedOutputs(
   before: readonly CheckpointOutput[],
   after: readonly CheckpointOutput[],
-): string[] {
+): ChangedOutput[] {
   const had = new Set(before.map(outputLine));
   return after
     .filter((output) => !had.has(outputLine(output)))
-    .map(({ path }) => path);
+    .map((output) => ({
+      path: output.path,
+      sha256: "omitted" in output ? null : output.sha256,
+    }));
 }
 
 export type CheckpointVerdict =
@@ -87,7 +96,7 @@ export type CheckpointVerdict =
   // base, recorded on its row; absent for version 2.
   | {
       status: "verified";
-      changedOutputs?: readonly string[];
+      changedOutputs?: readonly ChangedOutput[];
       changes?: CheckpointChanges;
       outputs?: readonly CheckpointOutputObject[];
       outputsDigest?: string | null;

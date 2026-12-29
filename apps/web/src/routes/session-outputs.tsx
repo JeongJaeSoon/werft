@@ -315,7 +315,9 @@ export function changedFilesOf(
   let files = new Map<string, ChangedFile>();
   for (const item of line.reverse()) {
     if (item.changes === null) continue;
-    if (item.changes.more_files > 0) partial = true;
+    // The tab says why the withheld ones are missing.
+    const { more_files, withheld } = item.changes;
+    if (more_files > (withheld?.files ?? 0)) partial = true;
     for (const change of item.changes.files) {
       const moved = change.previous_path;
       const before =
@@ -431,18 +433,15 @@ function ChangedFileRow({ file }: { readonly file: ChangedFile }) {
 function SessionChangedFiles({
   session,
   changed,
-  withheld,
 }: {
   readonly session: SessionDetail;
   readonly changed: ReturnType<typeof useChangedFiles>;
-  /** The tab says why files are missing, so this does not guess at it. */
-  readonly withheld: boolean;
 }) {
   const { t } = useI18n();
   const error = useKeptFailure(changed, `changed:${session.id}`);
   const files = changed.data?.files ?? [];
   const failed = error && !isApiError(error, "NOT_FOUND");
-  const partial = !withheld && changed.data?.partial === true;
+  const partial = changed.data?.partial === true;
   if (!failed && files.length === 0 && !partial) return null;
   return (
     <section aria-label={t("session.outputs.changedFiles")} className="min-w-0">
@@ -596,11 +595,7 @@ export function SessionOutputsPanel({
       {/* One list across its parts: a line under every row but the last. */}
       <div className="flex min-w-0 flex-col [&>:last-child_li:last-child]:border-b-0">
         {repository ? null : files}
-        <SessionChangedFiles
-          session={session}
-          changed={changed}
-          withheld={withheld !== null}
-        />
+        <SessionChangedFiles session={session} changed={changed} />
         <SessionPullRequests session={session} outcomes={outcomes} />
         <SessionGitHubWork session={session} work={work} />
         {repository ? files : null}

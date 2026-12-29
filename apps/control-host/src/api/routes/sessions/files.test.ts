@@ -68,8 +68,9 @@ beforeAll(async () => {
     store: schema.createPostgresMessageFiles(db),
     withheld: {
       withheldFiles: async () => ({
-        ofTurns: null,
-        turn: (sequence) => withheldTurns.includes(sequence),
+        unnamed: [],
+        turn: (sequence) =>
+          withheldTurns.includes(sequence) ? "later_request" : null,
         output: (path) =>
           withheldPaths.includes(path) ? "later_request" : null,
       }),
