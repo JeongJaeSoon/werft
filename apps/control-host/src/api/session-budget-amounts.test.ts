@@ -35,7 +35,7 @@ const LEFT = "0.991000";
 const WHO = {
   admin: { role: "owner", sees: true },
   agentAdmin: { role: "member", sees: true },
-  teammate: { role: "member", sees: false },
+  teammate: { role: "member", sees: true },
   member: { role: "member", sees: false },
 } as const;
 
@@ -66,12 +66,6 @@ beforeAll(async () => {
     )
     .where(eq(schema.agentReleases.id, releaseId));
   if (!agent?.team) throw new Error("no agent");
-  // The team of agents no team took: its members read an agent's settings, and
-  // only a lead administers it.
-  await db
-    .update(schema.memberTeams)
-    .set({ holdsUnassigned: true })
-    .where(eq(schema.memberTeams.id, agent.team));
   // A member outside the agent, who reads the session as the one who began it.
   let starter: string | null = null;
   const signedIn = new Map<string, { userId: string; role: string }>();
@@ -287,7 +281,7 @@ describe.each(Object.entries(RECEIPTS))(
     test.each([
       ["admin", whole],
       ["agentAdmin", whole],
-      ["teammate", operation === "create_agent" ? { default_skills: [] } : {}],
+      ["teammate", whole],
     ] as const)("%s reads", async (who, result) => {
       const response = await receipt(who);
       expect(response.status, await errorOf(response)).toBe(200);

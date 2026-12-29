@@ -93,10 +93,13 @@ export function EmergencyStopBanner({
 /** The first row of the danger zone: stop the agent, or turn it on again. */
 export function EmergencyStopRow({
   agent,
+  canResume,
   landing,
   onDone,
 }: {
   readonly agent: Agent;
+  /** Fewer people turn it on again than stop it. */
+  readonly canResume: boolean;
   /** Where the focus goes once the write turns the row into the other one. */
   readonly landing: RefObject<HTMLElement | null>;
   readonly onDone: (message: string) => void;
@@ -125,13 +128,15 @@ export function EmergencyStopRow({
             </span>
           }
           actions={
-            <RowAction
-              variant="outline"
-              className="border-border-strong"
-              onClick={() => setKind("resume")}
-            >
-              {t("agent.estop.resumeAction")}
-            </RowAction>
+            canResume ? (
+              <RowAction
+                variant="outline"
+                className="border-border-strong"
+                onClick={() => setKind("resume")}
+              >
+                {t("agent.estop.resumeAction")}
+              </RowAction>
+            ) : undefined
           }
         />
         {dialog}
@@ -243,7 +248,14 @@ function EmergencyStopDialog({
       pendingLabel={t(
         stop ? "agent.estop.submitting" : "agent.estop.resumeSubmitting",
       )}
-      refusal={(error) => refusalText(t, error, "agent.manage", role)}
+      refusal={(error) =>
+        refusalText(
+          t,
+          error,
+          stop ? "agent.emergency_stop" : "agent.manage",
+          role,
+        )
+      }
       write={async (reason) => {
         const path = { params: { path: { id: agent.id } }, body: { reason } };
         if (stop) {

@@ -512,6 +512,7 @@ describe("PendingRequestRegistry", () => {
           workspace_mcp_wide: true,
           workspace_mcp_ordered: true,
           workspace_mcp_sign_in_again: true,
+          workspace_mcp_agent_account_off: true,
           qualified_extension_names: true,
           renamed_extension_plugins: true,
           werft_mcp: true,

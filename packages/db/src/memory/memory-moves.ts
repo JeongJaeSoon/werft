@@ -60,13 +60,13 @@ type Whereabouts = {
 const sameChannel = (a: SlackChannelAt, b: SlackChannelAt) =>
   a.slackTeamId === b.slackTeamId && a.channelId === b.channelId;
 
-/** The live team that manages the agent; one that only holds it is none. */
+/** The live team that manages the agent. */
 export async function managingTeam(db: Database, agentId: string) {
   const [team] = rowsOf<{ id: string; name: string }>(
     await db.execute(sql`
       SELECT t.id, t.name FROM agents a
       JOIN member_teams t ON t.id = a.managing_team_id
-        AND t.archived_at IS NULL AND NOT t.holds_unassigned
+        AND t.archived_at IS NULL
       WHERE a.id = ${agentId}::uuid`),
   );
   return team ?? null;

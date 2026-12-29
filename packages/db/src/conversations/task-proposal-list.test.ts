@@ -15,7 +15,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { holdFixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresTaskProposalStore } from "./task-proposals.ts";
@@ -45,8 +45,8 @@ afterAll(async () => {
 let threads = 0;
 
 /**
- * A workspace with one published agent whose managing team is the holding
- * kind: its members are inside the agent and administer none of it.
+ * A workspace with one published agent, whose team's plain members are inside
+ * it and administer none of it.
  */
 async function world() {
   const workspaceId = randomUUID();
@@ -56,7 +56,6 @@ async function world() {
     .from(schema.agentReleases)
     .where(eq(schema.agentReleases.id, releaseId));
   if (agent === undefined) throw new Error("no agent");
-  await holdFixtureTeam(db, workspaceId);
   const conversations = createPostgresConversationStore(db);
   const conversation = await conversations.findOrCreateConversation({
     kind: "channel",
@@ -78,7 +77,7 @@ async function world() {
       displayName: "person",
     });
     await db.insert(schema.memberships).values({ workspaceId, userId, role });
-    if (team) await joinFixtureTeam(db, workspaceId, userId);
+    if (team) await joinFixtureTeam(db, workspaceId, userId, "member");
     return userId;
   }
 
@@ -260,6 +259,8 @@ describe("open task proposals across agents", () => {
     const w = await world();
     await w.propose();
     const member = await w.person("member", true);
+    // Someone else stays on the team, which never goes empty.
+    await w.person("member", true);
     await db.execute(sql`
       UPDATE member_team_members SET removed_at = now()
       WHERE user_id = ${member}::uuid`);

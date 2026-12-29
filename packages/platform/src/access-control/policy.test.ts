@@ -771,7 +771,7 @@ describe("naming a release", () => {
     const agentId = "019a0000-0000-7000-8000-00000000b0c1";
     const onTeam = {
       ...noAgentAuthority,
-      relationTo: async () => "team_viewer" as const,
+      relationTo: async () => "team_member" as const,
     };
     const answer = async (owner: string | null | undefined) =>
       (
