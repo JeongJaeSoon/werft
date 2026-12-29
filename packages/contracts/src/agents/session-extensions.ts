@@ -79,6 +79,8 @@ export const agentAccountOffSchema = ownAccountSignInSchema.extend({
   todo: z.enum(["new_session", "new_key"]),
 });
 export type AgentAccountOff = z.infer<typeof agentAccountOffSchema>;
+/** A server a person is told is not used for want of an account, once each. */
+export type McpAccountTold = OwnAccountSignIn | AgentAccountOff;
 
 /** The workspace servers a claim says its session goes without, and why. */
 export const absentWorkspaceMcpShape = {

@@ -4,7 +4,7 @@ import {
   type Caller,
   callerFor,
   createAuthorizationPolicy,
-} from "../access-control/index.ts";
+} from "../access-control/policy.ts";
 import type { ChannelMemberQuestion } from "./ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingRecord,

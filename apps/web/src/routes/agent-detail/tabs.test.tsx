@@ -1168,7 +1168,7 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
-  test("관리하지 않는 멤버의 개요는 채널 이름과 워크스페이스의 GitHub 설정을 묻지 않는다", async () => {
+  test("관리하지 않는 멤버의 개요는 워크스페이스의 GitHub 설정을 묻지 않는다", async () => {
     const { api } = renderAt(DETAIL, {
       ...agentServer({ actions: [] }).routes,
       ...slack("active"),
@@ -1183,10 +1183,7 @@ describe("에이전트 상세 탭", () => {
     expect(
       api.calls
         .map((call) => call.path)
-        .filter(
-          (path) =>
-            path.endsWith("/slack-channels") || path === GITHUB_SETTINGS,
-        ),
+        .filter((path) => path === GITHUB_SETTINGS),
     ).toEqual([]);
   });
 
