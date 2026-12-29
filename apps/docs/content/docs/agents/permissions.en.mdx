@@ -508,7 +508,8 @@ When work asked for in Slack stops because an MCP server is not connected, or it
 
 - Only the person who asked is told. If they can connect it themselves, the notice has a button for it; otherwise it says whom to ask. Managers are not written to.
 - It goes on whoever connects it. The asker's permission and the agent's budget are checked again at that time. Work asked for in a private channel goes on only if the person who asked is in that channel then.
-- It does not go on when the session has ended or is hidden, or the work was stopped, including work that Werft was carrying on in a later turn. Nor does it when other work began in that conversation in the meantime, which only the person who asked is told.
+- A connection alone does not go on with it when someone not known to be a member of the company, such as a guest or a person from another organization, asked for it or wrote something the session took in. The notice then says only what is missing, and the work goes on when a person writes again.
+- It does not go on when the session has ended or is hidden, or the work was stopped, including work that Werft was carrying on in a later turn. The same holds when it is [stopped](/sessions/waiting-and-resume#stopped) while it only waits for the connection. Nor does it when other work began in that conversation in the meantime, which only the person who asked is told.
 - An account that [this session would not use](#workspace-mcp-agent-account) even once connected is not waited for.
 - After 24 hours, ask again.
 

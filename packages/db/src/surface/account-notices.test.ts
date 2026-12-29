@@ -770,8 +770,8 @@ test.each([
 
 test.each([
   [
-    "one from outside is heard in",
-    `UPDATE turns SET delivery_started_at = now(), text_authors = '[{"kind":"slack_user","team_id":"T0ACME","id":"U0OTHER","standing":"guest"}]'`,
+    "a guest asked for",
+    `UPDATE turns SET requester_auth = requester_auth || '{"slack_user_kind":"guest"}'`,
   ],
   ["nobody is kept as the asker of", "UPDATE turns SET requester_auth = NULL"],
 ])(
