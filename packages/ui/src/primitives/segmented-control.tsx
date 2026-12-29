@@ -225,8 +225,6 @@ export function SegmentedControlItem({
         "max-md:first:not-last:after:right-0 max-md:first:not-last:after:left-auto max-md:first:not-last:after:translate-x-0 max-md:last:not-first:after:left-0 max-md:last:not-first:after:translate-x-0",
         // Stacked one to a line, the lines stand a thumb apart.
         "in-data-stacked:max-md:h-11",
-        // Only the picked item is medium, so an item sized by its words is a
-        // little wider while picked.
         "aria-pressed:bg-segment-thumb aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-segment-thumb",
         // A quiet count on the thumb reads one step darker than off it.
         "aria-pressed:[&_[data-slot=item-count]:not([data-tone])]:text-muted-foreground",
@@ -237,7 +235,18 @@ export function SegmentedControlItem({
       )}
       {...props}
     >
-      {children}
+      {typeof children === "string" ? (
+        // As wide unpicked as in the medium of the picked one, so a pick
+        // moves none of its neighbours.
+        <span
+          data-label={children}
+          className="inline-grid justify-items-center before:invisible before:h-0 before:font-medium before:content-[attr(data-label)]"
+        >
+          {children}
+        </span>
+      ) : (
+        children
+      )}
       <ItemCount count={count} countLabel={countLabel} tone={countTone} />
     </button>
   );

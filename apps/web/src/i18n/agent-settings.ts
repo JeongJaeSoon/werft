@@ -60,7 +60,7 @@ export const agentSettingsKo = {
   "agent.draft.retry": "다시 시도",
   "agent.draft.discard": "버리기",
   "agent.draft.done": "이제 이 설정을 씁니다.",
-  "agent.card.copied": "복사했습니다",
+  "agent.card.copied": "복사됨",
   "agent.card.copyFailed": "복사하지 못했습니다. 직접 선택해 복사하세요.",
   "agent.readOnly":
     "보기만 할 수 있습니다. 설정은 에이전트 관리자와 오너만 바꿀 수 있습니다.",
@@ -233,7 +233,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.retry": "再試行",
   "agent.draft.discard": "破棄",
   "agent.draft.done": "この設定を使い始めました。",
-  "agent.card.copied": "コピーしました",
+  "agent.card.copied": "コピー済み",
   "agent.card.copyFailed":
     "コピーできませんでした。選択して手動でコピーしてください。",
   "agent.readOnly":

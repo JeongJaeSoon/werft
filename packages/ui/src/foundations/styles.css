@@ -731,6 +731,9 @@
     /* Nothing to slide: a small button's 44px past the edge is no wider row. */
     [data-slot="table-container"]:has(> [data-stack]) {
       overflow: clip;
+    }
+    /* A card's rounded corners cut its rows, which have room of their own. */
+    [data-slot="table-container"]:not([data-framed]):has(> [data-stack]) {
       overflow-clip-margin: var(--werft-space-2);
     }
     /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
