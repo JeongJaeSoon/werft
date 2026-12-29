@@ -552,12 +552,14 @@ describe("a worker whose asker may not ask any more", () => {
     await ends.get(sessionId)?.(null);
     await joinFixtureTeam(db, workspaceId, idOf(member), "member");
     await use("private");
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
     expect(await mayCall(sessionId)).toBe(true);
     expect((await poll(sessionId)).stop_background).toBeUndefined();
 
     await db
       .delete(schema.memberTeamMembers)
       .where(eq(schema.memberTeamMembers.userId, idOf(member)));
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
     expect(await mayCall(sessionId)).toBe(false);
     expect(await poll(sessionId)).toMatchObject(STOP);
   });
