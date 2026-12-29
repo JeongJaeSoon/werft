@@ -880,6 +880,13 @@ describe("work that stopped for want of an account", () => {
     expect(await waits().due(10)).toEqual([]);
   });
 
+  test("does not go on for another account than the one that had ended", async () => {
+    await stopped();
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    await connect(LINEAR, "active", "workspace");
+    expect(await waits().due(10)).toEqual([]);
+  });
+
   test("does not go on once a day has passed", async () => {
     await stopped();
     await run(
@@ -1055,7 +1062,8 @@ describe("work that stopped for want of an account", () => {
     expect(await needs().waitFor({ ...of, server: "calendar" })).toBe(false);
     expect(await needs().waitFor({ ...of, server: "linear" })).toBe(true);
     await ended(of);
-    // The agent's is not used in this channel.
+    // Neither their own nor the agent's is used in this channel.
+    await connect();
     await connect(LINEAR, "active", `agent:${AGENT}`);
     await run("UPDATE surface_bindings SET agent_account = false");
     expect(await waits().due(10)).toEqual([]);
