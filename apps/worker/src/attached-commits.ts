@@ -212,22 +212,20 @@ export async function captureLeavingAttached(
 }
 
 /**
- * `bases` with the commit the claim names of each attached one, so the restore
- * fetches all that `placeAttached` puts in place.
+ * What the restore fetches of one repository: `commits`, and the one the claim
+ * names of an attached one, which `placeAttached` puts in place.
  */
 export function withClaimed(
   { workspace }: Claimed,
-  bases: readonly RemoteBase[],
-): RemoteBase[] {
-  return bases.map(({ access, commits }) => {
-    const commit = workspace.additional_repositories?.find(
-      ({ id }) => id === access.attachedId,
-    )?.commit;
-    return {
-      access,
-      commits: [...new Set([...commits, ...(commit ? [commit] : [])])],
-    };
-  });
+  { access, commits }: RemoteBase,
+): RemoteBase {
+  const commit = workspace.additional_repositories?.find(
+    ({ id }) => id === access.attachedId,
+  )?.commit;
+  return {
+    access,
+    commits: [...new Set([...commits, ...(commit ? [commit] : [])])],
+  };
 }
 
 /**

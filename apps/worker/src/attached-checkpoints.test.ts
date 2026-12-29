@@ -15,11 +15,12 @@ import type {
   CheckpointRequest,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
-import type {
-  CheckpointManifest,
-  CheckpointPreparation,
-  ImageRuntime,
-  TranscriptMirror,
+import {
+  type CheckpointManifest,
+  type CheckpointPreparation,
+  type ImageRuntime,
+  ignoredPathsKey,
+  type TranscriptMirror,
 } from "@werft-ai/runtime-core";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
 import { createGitWorkspaceBundleVerifier } from "@werft-ai/storage";
@@ -36,7 +37,7 @@ import { fetchBranchInstructions } from "./branch-instructions.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { releaseReason } from "./worker-host-types.ts";
-import { GitWorkspace } from "./workspace.ts";
+import { AttachLimitError, GitWorkspace } from "./workspace.ts";
 import { DEFAULT_WORKSPACE_CAPTURE_LIMITS } from "./workspace-capture.ts";
 
 // Each test starts dozens of git processes, slow on a busy machine.
@@ -257,6 +258,7 @@ class Worker {
     const { workspace: descriptor } = this.#claim;
     const { commits, failed } = await this.#preparer.attachRepositories({
       descriptor,
+      placed: plan.placedRepositories,
       signal: signal(),
     });
     for (const id of failed) this.detach(id);
@@ -277,7 +279,8 @@ class Worker {
         ...(descriptor.additional_repositories ?? []),
         { ...repository, commit: pin },
       ];
-      this.#pin(id, pin);
+      // An order for one it lost takes the place of the pin it had.
+      this.#pins.set(id, pin);
     }
   }
 
@@ -415,6 +418,23 @@ async function changesNotCommitted(id: string) {
 }
 
 describe("a session that attached repositories while it ran", () => {
+  /** Work on a branch of `app`, pushed over the branch it came from. */
+  const pushed = async (worker: Worker) => {
+    await worker.attach("app");
+    await workOn("app");
+    await inWorkspace("push", "--quiet", originOf("app"), "HEAD:main");
+  };
+  const tipOf = async (id: string) =>
+    (await git(originOf(id), "rev-parse", "main")).trim();
+  /** A fork's claim names the repositories and no commit of them. */
+  const forkOf = (saved: Saved): Saved => {
+    const fork = { ...saved, workspace: structuredClone(saved.workspace) };
+    for (const repository of fork.workspace.additional_repositories ?? []) {
+      delete repository.commit;
+    }
+    return fork;
+  };
+
   test("saves its own changes alone, and all of them come back", async () => {
     const work = async (worker: Worker) => {
       await worker.attach("app");
@@ -496,24 +516,188 @@ describe("a session that attached repositories while it ran", () => {
     expect(saved.manifest.workspace.remoteBase).toBeUndefined();
   });
 
-  test("keeps the history whole where the branch's tip may hold what it pushed", async () => {
-    const whole = await session(
-      async (worker) => {
-        await worker.attach("app");
-        await workOn("app");
-        await inWorkspace("push", "--quiet", originOf("app"), "HEAD:main");
-      },
-      { light: false },
+  test("keeps the history whole where the branch's tip may hold what it pushed, and names the tip once that is too large", async () => {
+    const whole = await session(pushed, { light: false });
+    // As an earlier release saved it: nothing says what the session was given.
+    await whole.objects.overwrite(
+      ignoredPathsKey(whole.ref.manifest_ref),
+      new TextEncoder().encode("{}"),
     );
-    // A fork's claim names the repository and no commit of it.
-    const fork = { ...whole, workspace: structuredClone(whole.workspace) };
-    delete fork.workspace.additional_repositories?.[0]?.commit;
+    const fork = forkOf(whole);
 
     const { worker } = await next(fork);
     await commit(workspace, { "more.txt": "after the fork\n" });
-    const saved = await worker.save();
+    const kept = await worker.save();
+    expect(kept.manifest.workspace.remoteBase).toBeUndefined();
 
-    expect(saved.manifest.workspace.remoteBase).toBeUndefined();
+    const settings = { maxBundleBytes: HISTORY / 4 };
+    const { worker: limited } = await next(fork, settings);
+    await commit(workspace, { "more.txt": "after the fork\n" });
+    const tip = (await inWorkspace("rev-parse", "app/main")).trim();
+    await limited.save();
+    await commit(workspace, { "more.txt": "and once more\n" });
+    const left = await limited.save();
+    expect(left.manifest.workspace.remoteBase?.needs).toContain(tip);
+    expect(left.manifest.workspace.remoteBase?.merged).toContainEqual({
+      commit: tip,
+      branch: "main",
+    });
+    expect(left.manifest.workspace.baseBundles).toHaveLength(1);
+    await rewriteRepository("app");
+    const { plan } = await next(left, settings);
+    expect(plan.replacedBase?.lost?.branches).toEqual(["main"]);
+  });
+
+  test.each<[string, () => Promise<Saved>]>([
+    [
+      "in a fork of a light checkpoint",
+      async () => {
+        const { worker } = await next(forkOf(await session(pushed)));
+        return worker.save();
+      },
+    ],
+    [
+      "by the second worker of a fork of a whole checkpoint",
+      async () => {
+        const whole = await session(pushed, { light: false });
+        const { worker } = await next(forkOf(whole));
+        const { worker: second } = await next(await worker.save());
+        return second.save();
+      },
+    ],
+    [
+      "in a fork whose first worker was gone before it saved",
+      async () => {
+        const whole = await session(pushed, { light: false });
+        const fork = forkOf(whole);
+        await next(fork);
+        const [app] = fork.workspace.additional_repositories ?? [];
+        if (app) app.commit = (await tipOf("app")) as string;
+        const { worker } = await next(fork);
+        return worker.save();
+      },
+    ],
+    [
+      "in a fork with HEAD on another repository",
+      async () => {
+        const whole = await session(
+          async (worker) => {
+            await pushed(worker);
+            await worker.attach("docs");
+            await workOn("docs");
+          },
+          { light: false },
+        );
+        const { worker } = await next(forkOf(whole));
+        return worker.save();
+      },
+    ],
+    [
+      "once it was lost and attached again",
+      async () => {
+        const { worker } = await next(await session(pushed));
+        worker.detach("app");
+        await worker.attach("app");
+        return worker.save();
+      },
+    ],
+    [
+      "once it was lost, saved without and attached again",
+      async () => {
+        const { worker } = await next(await session(pushed));
+        worker.detach("app");
+        const { worker: later } = await next(await worker.save());
+        await later.attach("app");
+        return later.save();
+      },
+    ],
+  ])(
+    "stores the commits the session pushed to it, %s",
+    async (_, savedLater) => {
+      const saved = await savedLater();
+      expect(saved.manifest.workspace.bundle.bytes).toBeLessThan(5_000);
+      await rewriteRepository("app");
+
+      const { plan } = await next(saved);
+
+      expect(plan.replacedBase).toMatchObject({ commits: [], branches: [] });
+      expect((await subjects("app-work"))[0]).toBe("write app/small.txt");
+    },
+  );
+
+  test.each([
+    [
+      "the remote fails",
+      async () => {
+        throw new Error("a passing 502");
+      },
+    ],
+    [
+      "the disk has no room to fetch it twice",
+      async () => {
+        throw new AttachLimitError("fetch_too_large");
+      },
+    ],
+  ])(
+    "keeps a repository the restore has fetched where %s right after",
+    async (_, fail) => {
+      const saved = await session(async (worker) => {
+        await worker.attach("app", "docs");
+        await workOn("docs");
+        await workOn("app");
+      });
+      const before = await all();
+      const attach = GitWorkspace.prototype.attachRepository;
+      GitWorkspace.prototype.attachRepository = fail;
+      try {
+        const { worker } = await next(saved);
+        expect(await all()).toEqual(before);
+        for (const { id, commit: pin } of saved.workspace
+          .additional_repositories ?? []) {
+          expect((await inWorkspace("rev-parse", `${id}/main`)).trim()).toBe(
+            pin as string,
+          );
+          expect((await inWorkspace("remote", "get-url", id)).trim()).toBe(
+            repositoryOf(id).url,
+          );
+        }
+        const again = await worker.save();
+        expect(again.manifest.workspace.remoteBase?.attached).toHaveLength(2);
+        await next(again);
+        expect(await all()).toEqual(before);
+      } finally {
+        GitWorkspace.prototype.attachRepository = attach;
+      }
+    },
+  );
+
+  test("merges a side branch's edit with what the rewritten remote changed in the same file", async () => {
+    const lines = (first: string, last: string) =>
+      `${[first, ...Array.from({ length: 20 }, (_, at) => `line ${at}`), last].join("\n")}\n`;
+    const other = join(scratch, "app");
+    await commit(other, { "app/long.txt": lines("top", "end") });
+    await git(other, "push", "--quiet", originOf("app"), "main");
+    const saved = await session(async (worker) => {
+      await worker.attach("app");
+      await inWorkspace("switch", "--quiet", "--create", "edits", "app/main");
+      await commit(workspace, { "app/long.txt": lines("top", "session's") });
+      await inWorkspace("switch", "--quiet", "--create", "work", "app/main");
+      await commit(workspace, { "app/work.txt": "work\n" });
+    });
+    await git(other, "checkout", "--quiet", "--orphan", "again");
+    await commit(other, { "app/long.txt": lines("remote's", "end") });
+    await git(
+      other,
+      ...["push", "--quiet", "--force", originOf("app"), "HEAD:main"],
+    );
+    await git(originOf("app"), "gc", "--quiet", "--prune=now");
+
+    const { plan } = await next(saved);
+
+    expect(plan.replacedBase?.branches).toEqual([]);
+    expect(await inWorkspace("show", "edits:app/long.txt")).toBe(
+      lines("remote's", "session's"),
+    );
   });
 
   test("leaves each repository its own history, the session's own too", async () => {

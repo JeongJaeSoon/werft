@@ -620,7 +620,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // A base commit its repository no longer has: that history cannot be
     // restored, so the session's work goes onto the branch as it is now.
     const gone = await goneBases(claim, named ?? [], signal);
-    const remotes = named && withClaimed(claim, named);
+    const remotes =
+      firstBase &&
+      ([
+        withClaimed(claim, firstBase),
+        ...moreBases.map((base) => withClaimed(claim, base)),
+      ] as const);
     const still = (commits: readonly string[]) =>
       commits.filter((commit) => !gone.includes(commit));
     const replaced = gone.length > 0;
@@ -663,7 +668,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       remotes === undefined || replaced
         ? undefined
         : await fetchBesideTree(remotes, inRoot(""), signal);
-    // TODO(94S-4158): make withClaimed keep the non-empty tuple type.
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -695,12 +699,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // What the other repositories, or this one, still have of it.
       const left = named
         .map(({ access, commits }) => ({ access, commits: still(commits) }))
-        .filter(({ commits }) => commits.length > 0);
-      await fetchRemoteBases(
-        withClaimed(claim, left),
-        join(workspaceRoot, ".git"),
-        signal,
-      );
+        .filter(({ commits }) => commits.length > 0)
+        .map((base) => withClaimed(claim, base));
+      await fetchRemoteBases(left, join(workspaceRoot, ".git"), signal);
     } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
     let spool =
