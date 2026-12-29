@@ -818,7 +818,7 @@ export function slackRoutineRuns(deps: {
         slack: botApi,
       }),
     }),
-    packageUpdates: wirePackageUpdates(db, authorization),
+    packageUpdates: wirePackageUpdates(db),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     ...createPostgresRoutineRunLines(db, deps.outbox),
     codeChannels: codeChannels.gate,

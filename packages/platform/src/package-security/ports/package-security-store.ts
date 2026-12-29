@@ -66,6 +66,8 @@ export type RepositoryUpdateRow = {
   packages: VulnerablePackage[];
   /** The agent of the latest of those sessions. */
   lastAgentId: string | null;
+  /** Whether any session, seen or not, works at them now. */
+  underWay: boolean;
   /** The session the viewer sees that updates them. */
   session: {
     sessionId: string;
@@ -84,6 +86,11 @@ export type RepositoryUpdateRow = {
     timeZone: string;
     channelId: string;
     on: boolean;
+    /**
+     * How many of `packages` it is not told of: of the sessions the viewer
+     * sees that took one, none is open to everyone in its channel.
+     */
+    leftOut: number;
   } | null;
 };
 
@@ -95,12 +102,27 @@ export type PackageAlertRow = PackageVersion & {
 };
 
 export type PackageSecurityStore = {
-  /** The repositories sessions the viewer sees took packages in, unordered. */
-  updates(
-    query: Reader & { repositoryId?: string | undefined },
-  ): Promise<RepositoryUpdateRow[]>;
+  /**
+   * The repositories sessions the viewer sees took packages in, unordered, and
+   * how many of the others took a version one of them still has to update.
+   */
+  updates(query: Reader & { repositoryId?: string | undefined }): Promise<{
+    repositories: RepositoryUpdateRow[];
+    hiddenSessionCount: number;
+  }>;
+  /**
+   * The vulnerable packages that sessions open to everyone in the channel of
+   * the repository's routine took; null for none, or without a routine.
+   */
+  automaticUpdates(
+    workspaceId: string,
+    repositoryId: string,
+  ): Promise<Pick<RepositoryUpdateRow, "name" | "packages"> | null>;
   /** Whether any session is at the repository's updates, or left a pull request open. */
   updateUnderWay(workspaceId: string, repositoryId: string): Promise<boolean>;
+  /** Holds the repository while an update is started; false where another is. */
+  claimUpdate(workspaceId: string, repositoryId: string): Promise<boolean>;
+  releaseUpdate(workspaceId: string, repositoryId: string): Promise<void>;
   /** Remembers what a session was started for; once a session. */
   startedUpdate(sessionId: string, repositoryId: string): Promise<void>;
   /** The alerts nobody resolved, the latest found first. */

@@ -1,0 +1,1 @@
+ALTER TABLE "repository_lockfiles" ADD COLUMN "update_claimed_at" timestamp with time zone;

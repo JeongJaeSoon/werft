@@ -13,7 +13,7 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import {
   type PackageSecurityParts,
   readPackageSessions,
@@ -76,13 +76,13 @@ export async function listPackageInstalls(
       ? sql`true`
       : sql`v.name ILIKE ${containsPattern(query.name)}`;
   const rows = rowsOf<Row>(
-    await db
-      .execute(sql`
+    await withoutJit(db, (tx) =>
+      tx.execute(sql`
         ${installed(db, query, named)}
         ${after === undefined ? sql`` : sql`WHERE (i.installed_at, i.key COLLATE "C") < (${after.at}::timestamptz, ${after.key}::text COLLATE "C")`}
         ORDER BY i.installed_at DESC, i.key COLLATE "C" DESC
-        LIMIT ${query.limit + 1}`)
-      .catch(rethrowCursorCastError),
+        LIMIT ${query.limit + 1}`),
+    ).catch(rethrowCursorCastError),
   );
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
@@ -102,7 +102,9 @@ export async function readPackageInstall(
 ): ReturnType<PackageSecurityStore["install"]> {
   const which = sql`v.registry = ${query.registry} AND v.name = ${query.name}
     AND v.version = ${query.version}`;
-  const [row] = rowsOf<Row>(await db.execute(installed(db, query, which)));
+  const [row] = rowsOf<Row>(
+    await withoutJit(db, (tx) => tx.execute(installed(db, query, which))),
+  );
   if (row === undefined) return null;
   return {
     ...viewOf(row),

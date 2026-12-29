@@ -5,7 +5,7 @@ import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionRepositoryAttachments, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 
 const LISTED_SESSIONS = 100;
 
@@ -13,7 +13,7 @@ const LISTED_SESSIONS = 100;
 export type PackageSecurityParts = {
   /** The session's title as a reader is served it. */
   servedTitle(session: "sessions"): SQL;
-  /** The routine that updates the repository's packages, as one JSON value. */
+  /** The row of the routine that updates the repository's packages. */
   updatesRoutine(workspaceId: string, repositoryId: SQL): SQL;
 };
 
@@ -55,7 +55,8 @@ export async function readPackageSessions(
     seen: number;
     hidden: number;
   }>(
-    await db.execute(sql`
+    await withoutJit(db, (tx) =>
+      tx.execute(sql`
       WITH took AS (
         SELECT ${sessions.id} AS id, max(t.at) AS at,
           bool_or(${sessionVisibleTo(db, reader.viewer, "view_session", true)}) AS seen
@@ -79,6 +80,7 @@ export async function readPackageSessions(
         ORDER BY took.at DESC, took.id LIMIT ${LISTED_SESSIONS}
       ) listed ON true
       ORDER BY listed.at DESC, listed.session_id`),
+    ),
   );
   return {
     sessions: rows.flatMap((row) =>

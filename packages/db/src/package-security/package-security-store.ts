@@ -6,8 +6,11 @@ import { listPackageBlocks, readPackageBlock } from "./block-list.ts";
 import { listPackageInstalls, readPackageInstall } from "./install-list.ts";
 import type { PackageSecurityParts } from "./package-sessions.ts";
 import {
+  claimUpdate,
+  readAutomaticUpdates,
   readRepositoryUpdates,
   recordUpdateSession,
+  releaseUpdate,
   updateUnderWay,
 } from "./repository-updates.ts";
 
@@ -17,8 +20,14 @@ export const createPackageSecurityStoreWith = (
   parts: PackageSecurityParts,
 ): PackageSecurityStore => ({
   updates: (query) => readRepositoryUpdates(db, query, parts),
+  automaticUpdates: (workspaceId, repositoryId) =>
+    readAutomaticUpdates(db, workspaceId, repositoryId, parts),
   updateUnderWay: (workspaceId, repositoryId) =>
     updateUnderWay(db, workspaceId, repositoryId),
+  claimUpdate: (workspaceId, repositoryId) =>
+    claimUpdate(db, workspaceId, repositoryId),
+  releaseUpdate: (workspaceId, repositoryId) =>
+    releaseUpdate(db, workspaceId, repositoryId),
   startedUpdate: (sessionId, repositoryId) =>
     recordUpdateSession(db, sessionId, repositoryId),
   alerts: (reader) => readPackageAlerts(db, reader, parts),

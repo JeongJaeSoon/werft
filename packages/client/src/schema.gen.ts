@@ -10200,7 +10200,7 @@ export interface paths {
         };
         /**
          * The repositories whose packages have security updates
-         * @description Admins. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, with the version that fixes each, the critical ones first; one leaves the list once the lockfiles no longer hold it. What only other sessions took is not in it. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review`, `none`. `session` and `pull_request` are of a session the caller may read. `automatic` is the routine that updates the repository on its own. `repositories_with_updates` counts every repository that has any, whatever the filter. It changes nothing.
+         * @description Admins. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, with the version that fixes each, the critical ones first; one leaves the list once the lockfiles no longer hold it. What only other sessions took is not in it. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review`, `none`. `session` and `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` none of those the caller may read is. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. It changes nothing.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
          */
@@ -10246,7 +10246,7 @@ export interface paths {
         put?: never;
         /**
          * Have an agent update a repository's vulnerable packages
-         * @description Admins, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/admin/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.
+         * @description Admins, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/admin/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another admin is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -10266,7 +10266,7 @@ export interface paths {
         };
         /**
          * Packages taken that are now known to be malicious
-         * @description Admins. Every version a session of the workspace took that was found to be malicious afterwards, the latest found first, until an admin resolves it. Whoever's session took it, its name, version and times are told. `sessions` lists the latest hundred of those the caller may read, `session_count` counts them all, and `hidden_session_count` is how many more there are that the caller may not read: nothing else is told of those. A deleted or hidden session is in none of them. It changes nothing.
+         * @description Admins. Every version a session of the workspace took that was found to be malicious afterwards, the latest found first, until an admin resolves it. Whoever's session took it, its name, version and times are told: `created_at` is when it was found to be. `sessions` lists the latest hundred of those the caller may read, `session_count` counts them all, and `hidden_session_count` is how many more there are that the caller may not read: nothing else is told of those. A deleted or hidden session is in none of them. It changes nothing.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
          */
@@ -10310,7 +10310,7 @@ export interface paths {
         };
         /**
          * The package versions sessions were refused
-         * @description Admins. One row for each version refused, the latest refusal first. A `known_malware` one is listed whoever's session asked for it, with its name, version and time and nothing of the session; `advisory_id` names what says so, and `version` is `*` where every version of the package is refused. A `release_too_new` one is listed by the sessions the caller may read alone, until `available_at`, when it can be taken. `allowance` is set while an admin lets the version in. `filter` keeps one reason, or with `allowed` those let in now. It changes nothing.
+         * @description Admins. One row for each version refused, the latest refusal first. A `known_malware` one is listed whoever's session asked for it, with its name, version and time and nothing of the session; `advisory_id` names what says so, and `version` is `*` where every version of the package is refused. A `release_too_new` one is listed by the sessions the caller may read alone, until `available_at`, when it can be taken; that is null where the registry does not say when the version was published. `allowance` is set while an admin lets the version in. `filter` keeps one reason, or with `allowed` those let in now. It changes nothing.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
          */
@@ -10400,7 +10400,7 @@ export interface paths {
         put?: never;
         /**
          * Let a refused package version in
-         * @description Admins, signed in. From now on the workspace's sessions can take a version `GET /v1/admin/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.
+         * @description Admins, signed in. From now on the workspace's sessions can take a version `GET /v1/admin/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`, or for 7 days without one. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -21405,11 +21405,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
-            allowed_by_user_id: string;
+            created_by: string;
             /** Format: date-time */
-            allowed_at: string;
+            created_at: string;
             /** Format: date-time */
-            until: string;
+            expires_at: string;
         };
         ListRepositoryUpdatesResponse: {
             items: {
@@ -21478,10 +21478,12 @@ export interface components {
                     time_zone: string;
                     channel_id: string;
                     on: boolean;
+                    left_out: number;
                 } | null;
             }[];
             next_cursor: string | null;
-            repositories_with_updates: number;
+            pending_count: number;
+            hidden_session_count: number;
         };
         RepositoryUpdateResponse: {
             repository_id: string;
@@ -21549,6 +21551,7 @@ export interface components {
                 time_zone: string;
                 channel_id: string;
                 on: boolean;
+                left_out: number;
             } | null;
             agents: {
                 /** Format: uuid */
@@ -21558,8 +21561,7 @@ export interface components {
         };
         StartRepositoryUpdateResponse: {
             started: boolean;
-            /** Format: uuid */
-            session_id: string;
+            session_id: string | null;
             pull_request: {
                 number: number;
                 /** Format: uri */
@@ -21568,16 +21570,12 @@ export interface components {
         };
         ListPackageAlertsResponse: {
             items: {
-                /** Format: uuid */
-                id: string;
                 registry: string;
                 name: string;
                 version: string;
-                advisory_id: string;
                 /** Format: date-time */
                 installed_at: string;
-                /** Format: date-time */
-                found_at: string;
+                session_count: number;
                 sessions: {
                     /** Format: uuid */
                     session_id: string;
@@ -21586,8 +21584,12 @@ export interface components {
                     /** Format: date-time */
                     at: string;
                 }[];
-                session_count: number;
                 hidden_session_count: number;
+                /** Format: uuid */
+                id: string;
+                advisory_id: string;
+                /** Format: date-time */
+                created_at: string;
             }[];
         };
         SessionUsageResponse: {
@@ -101458,7 +101460,8 @@ export interface operations {
                      *         }
                      *       ],
                      *       "next_cursor": null,
-                     *       "repositories_with_updates": 1
+                     *       "pending_count": 1,
+                     *       "hidden_session_count": 1
                      *     }
                      */
                     "application/json": components["schemas"]["ListRepositoryUpdatesResponse"];
@@ -101869,7 +101872,7 @@ export interface operations {
                      *           "version": "1.0.6",
                      *           "advisory_id": "MAL-2026-000000",
                      *           "installed_at": "2026-12-24T03:02:00.000Z",
-                     *           "found_at": "2026-12-25T00:10:00.000Z",
+                     *           "created_at": "2026-12-25T00:10:00.000Z",
                      *           "sessions": [
                      *             {
                      *               "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
@@ -102517,9 +102520,9 @@ export interface operations {
                     /**
                      * @example {
                      *       "id": "7d0c5a1e-2f4b-4c9a-8e6d-1b3f5a7c9e02",
-                     *       "allowed_by_user_id": "019a0000-0000-7000-8000-0000000000a1",
-                     *       "allowed_at": "2026-12-24T04:00:00.000Z",
-                     *       "until": "2026-12-31T04:00:00.000Z"
+                     *       "created_by": "019a0000-0000-7000-8000-0000000000a1",
+                     *       "created_at": "2026-12-24T04:00:00.000Z",
+                     *       "expires_at": "2026-12-31T04:00:00.000Z"
                      *     }
                      */
                     "application/json": components["schemas"]["PackageAllowance"];

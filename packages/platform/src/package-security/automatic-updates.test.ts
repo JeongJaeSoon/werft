@@ -1,17 +1,13 @@
 import { expect, test } from "bun:test";
-import { createAuthorizationPolicy } from "../access-control/policy.ts";
-import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import { createPackageUpdates } from "./automatic-updates.ts";
-import type { RepositoryUpdateRow } from "./ports/package-security-store.ts";
+import type { PackageSecurityStore } from "./ports/package-security-store.ts";
 
-const ADMIN = crypto.randomUUID();
 const ROUTINE = {
   workspaceId: crypto.randomUUID(),
-  createdByUserId: ADMIN,
   updatesRepositoryId: "app",
 };
-const ROW: RepositoryUpdateRow = {
-  repositoryId: "app",
+type Found = Awaited<ReturnType<PackageSecurityStore["automaticUpdates"]>>;
+const FOUND: Found = {
   name: "acme/app",
   packages: [
     {
@@ -23,45 +19,25 @@ const ROW: RepositoryUpdateRow = {
       advisories: [{ id: "GHSA-xxxx-xxxx-xxxx", summary: "Example" }],
     },
   ],
-  lastAgentId: null,
-  session: null,
-  automatic: null,
 };
 
-function harness(rows: RepositoryUpdateRow[], underWay = false) {
-  const viewers: SessionViewer[] = [];
-  return {
-    viewers,
-    updates: createPackageUpdates({
-      authorization: createAuthorizationPolicy({
-        identity: {
-          reread: async (s) => ({ status: "ok", principal: s.principal }),
-        },
-      }),
-      store: {
-        updateUnderWay: async () => underWay,
-        updates: async ({ viewer }) => {
-          viewers.push(viewer);
-          return rows;
-        },
-      },
-    }),
-  };
-}
+const updates = (found: Found, underWay = false) =>
+  createPackageUpdates({
+    updateUnderWay: async () => underWay,
+    automaticUpdates: async (...of) => {
+      expect(of).toEqual([ROUTINE.workspaceId, "app"]);
+      return found;
+    },
+  })(ROUTINE);
 
-test("tells what to update as whoever made the routine sees it", async () => {
-  const { updates, viewers } = harness([ROW]);
-  const told = await updates(ROUTINE);
+test("tells what to update, and to leave the merge to a person", async () => {
+  const told = await updates(FOUND);
   expect(told).toContain("acme/app");
   expect(told).toContain("2.3.2");
-  expect(viewers).toMatchObject([{ userId: ADMIN }]);
+  expect(told).toContain("Do not merge it");
 });
 
-test("has nothing to do without packages, with an update under way, or once the maker is gone", async () => {
-  expect(await harness([]).updates(ROUTINE)).toBeNull();
-  expect(await harness([{ ...ROW, packages: [] }]).updates(ROUTINE)).toBeNull();
-  expect(await harness([ROW], true).updates(ROUTINE)).toBeNull();
-  expect(
-    await harness([ROW]).updates({ ...ROUTINE, createdByUserId: null }),
-  ).toBeNull();
+test("has nothing to do without packages, or with an update under way", async () => {
+  expect(await updates(null)).toBeNull();
+  expect(await updates(FOUND, true)).toBeNull();
 });

@@ -36,9 +36,9 @@ const sessionsShape = {
 
 export const packageAllowanceSchema = z.object({
   id: z.uuid(),
-  allowed_by_user_id: userIdSchema,
-  allowed_at: timestampSchema,
-  until: timestampSchema,
+  created_by: userIdSchema,
+  created_at: timestampSchema,
+  expires_at: timestampSchema,
 });
 
 export const packageBlockSchema = z.object({
@@ -76,6 +76,10 @@ export const REPOSITORY_UPDATE_STATE_VALUES = [
   "none",
 ] as const;
 
+const pullRequestSchema = z
+  .object({ number: countSchema, url: z.string() })
+  .nullable();
+
 export const repositoryUpdateSchema = z.object({
   repository_id: z.string(),
   name: z.string(),
@@ -89,7 +93,7 @@ export const repositoryUpdateSchema = z.object({
     }),
   ),
   session: z.object(sessionShape).nullable(),
-  pull_request: z.object({ number: countSchema, url: z.url() }).nullable(),
+  pull_request: pullRequestSchema,
   automatic: z
     .object({
       routine_id: z.uuid(),
@@ -98,28 +102,30 @@ export const repositoryUpdateSchema = z.object({
       time_zone: z.string(),
       channel_id: z.string(),
       on: z.boolean(),
+      left_out: countSchema,
     })
     .nullable(),
 });
 export const listRepositoryUpdatesResponseSchema = pageSchema(
   repositoryUpdateSchema,
-).extend({ repositories_with_updates: countSchema });
+).extend({
+  /** The repositories with updates to make, on any page. */
+  pending_count: countSchema,
+  hidden_session_count: countSchema,
+});
 export const repositoryUpdateResponseSchema = repositoryUpdateSchema.extend({
   agents: z.array(z.object({ id: agentIdSchema, name: z.string() })),
 });
 export const startRepositoryUpdateResponseSchema = z.object({
   started: z.boolean(),
-  session_id: sessionIdSchema,
-  pull_request: repositoryUpdateSchema.shape.pull_request,
+  session_id: sessionIdSchema.nullable(),
+  pull_request: pullRequestSchema,
 });
 
-export const packageAlertSchema = z.object({
+export const packageAlertSchema = packageInstallResponseSchema.extend({
   id: z.uuid(),
-  ...versionShape,
   advisory_id: z.string(),
-  installed_at: timestampSchema,
-  found_at: timestampSchema,
-  ...sessionsShape,
+  created_at: timestampSchema,
 });
 export const listPackageAlertsResponseSchema = z.object({
   items: z.array(packageAlertSchema),

@@ -116,6 +116,7 @@ const COLUMNS = {
       readAt: "time",
       triedAt: "time",
       checkedSha256: "of the list they were last judged by",
+      updateClaimedAt: "time",
     },
   },
   repository_vulnerable_packages: {

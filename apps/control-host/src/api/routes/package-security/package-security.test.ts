@@ -80,7 +80,8 @@ describe("the repositories with updates", () => {
     const page = {
       items: [UPDATE],
       next_cursor: null,
-      repositories_with_updates: 0,
+      pending_count: 0,
+      hidden_session_count: 2,
     };
     const one = { ...UPDATE, agents: [] };
     const api = app({
@@ -274,9 +275,9 @@ describe("letting a version in", () => {
   test("answers with what lets it in", async () => {
     const allowance = {
       id: crypto.randomUUID(),
-      allowed_by_user_id: crypto.randomUUID(),
-      allowed_at: "2026-12-24T00:00:00.000Z",
-      until: "2026-12-31T00:00:00.000Z",
+      created_by: crypto.randomUUID(),
+      created_at: "2026-12-24T00:00:00.000Z",
+      expires_at: "2026-12-31T00:00:00.000Z",
     };
     const response = await allow({ allow: async () => allowance }, REFUSED);
     expect(response.status).toBe(200);

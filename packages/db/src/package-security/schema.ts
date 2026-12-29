@@ -198,6 +198,8 @@ export const repositoryLockfiles = pgTable(
       .defaultNow(),
     // The advisory list its vulnerable packages were worked out from.
     checkedSha256: text("checked_sha256"),
+    // Set while a person's start of an update is on its way.
+    updateClaimedAt: timestamp("update_claimed_at", { withTimezone: true }),
   },
   (table) => [
     primaryKey({

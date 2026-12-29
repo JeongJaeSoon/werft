@@ -162,7 +162,7 @@ export function agentSettingRoutes(deps: {
         sharingOf,
       }),
       watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
-      packageUpdates: wirePackageUpdates(db, authorization),
+      packageUpdates: wirePackageUpdates(db),
     },
   });
   const emergencyStop = createAgentEmergencyStopService({

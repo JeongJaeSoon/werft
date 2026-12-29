@@ -83,7 +83,7 @@ const malware = ({ tokenHash }: Taker, name: string, version = "1.0.7") =>
 const young = (
   { tokenHash }: Taker,
   name: string,
-  publishedAt = new Date(Date.now() - DAY_MS),
+  publishedAt: Date | null = new Date(Date.now() - DAY_MS),
 ) =>
   recordPackageHold(db, {
     tokenHash,
@@ -243,6 +243,26 @@ describe("the versions refused", () => {
     expect(await by("known_malware")).toEqual(["bar-helper", "foo-utils"]);
     expect(await by("release_too_new")).toEqual(["new-lib"]);
     expect(await by("allowed")).toEqual(["bar-helper"]);
+  });
+
+  test("one of unknown age is there by the seen sessions until it has surely waited, and while it is let in", async () => {
+    const seen = await packagesSession(db, world, { seen: true });
+    const hidden = await packagesSession(db, world, { seen: false });
+    await young(seen, "undated", null);
+    await young(hidden, "their-undated", null);
+    const list = async () => (await store.blocks(all())).items;
+    expect(await list()).toMatchObject([
+      { name: "undated", reason: "release_too_new", availableAt: null },
+    ]);
+    await recordedBefore(seen, "6 days 23 hours");
+    expect(await list()).toHaveLength(1);
+    // Let in on its last day, it stays to be taken back.
+    const week = new Date(Date.now() + 7 * DAY_MS);
+    const allowance = await allow("undated", "4.0.0", week, "release_too_new");
+    await recordedBefore(seen, "13 days 22 hours");
+    expect(await list()).toMatchObject([{ allowance: { id: allowance.id } }]);
+    await end(allowance.id);
+    expect(await list()).toEqual([]);
   });
 
   test("another workspace's are not told", async () => {

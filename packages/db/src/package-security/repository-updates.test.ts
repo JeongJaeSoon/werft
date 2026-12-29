@@ -45,6 +45,7 @@ import {
   packagesWorld,
 } from "../testing/package-sessions.ts";
 import { idOf, person } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { recordPackageInstalls } from "./package-installs.ts";
 
 let client: PGlite;
@@ -129,7 +130,9 @@ async function lockfiles(names: string[], repository = repositoryId) {
 }
 
 const reader = () => ({ workspaceId: world.workspaceId, viewer: world.viewer });
-const updates = () => store.updates(reader());
+const updates = async () => (await store.updates(reader())).repositories;
+const setStatus = ({ sessionId }: Taker, status: "running" | "idle") =>
+  db.update(sessions).set({ status }).where(eq(sessions.id, sessionId));
 
 async function pullRequest(
   { sessionId }: Taker,
@@ -161,6 +164,7 @@ describe("the repositories with updates", () => {
         name: `acme/${repositoryId}`,
         packages: [vulnerable("still-held")],
         lastAgentId: world.agentId,
+        underWay: false,
         session: null,
         automatic: null,
       },
@@ -171,19 +175,25 @@ describe("the repositories with updates", () => {
     const hidden = await session(false);
     await take(hidden, "their-lib");
     await lockfiles(["their-lib", "ours"]);
-    expect(await updates()).toEqual([]);
-    expect(await store.updates({ ...reader(), repositoryId })).toEqual([]);
+    for (const query of [reader(), { ...reader(), repositoryId }]) {
+      expect(await store.updates(query)).toEqual({
+        repositories: [],
+        hiddenSessionCount: 1,
+      });
+    }
 
-    // The row a seen session brings has none of it either, an update the
-    // hidden one makes included.
+    // The row a seen session brings has none of it either, but that an update
+    // is under way while the hidden one works at it.
     const seen = await session(true);
     await take(seen, "ours");
     await store.startedUpdate(hidden.sessionId, repositoryId);
     await pullRequest(hidden, 7);
     const rows = await updates();
     expect(rows).toMatchObject([
-      { packages: [vulnerable("ours")], session: null },
+      { packages: [vulnerable("ours")], underWay: true, session: null },
     ]);
+    await setStatus(hidden, "idle");
+    expect(await updates()).toMatchObject([{ underWay: false, session: null }]);
     expect(JSON.stringify(rows)).not.toContain("their-lib");
     expect(JSON.stringify(rows)).not.toContain("/pull/7");
   });
@@ -200,7 +210,31 @@ describe("the repositories with updates", () => {
         workspaceId: other.workspaceId,
         viewer: other.viewer,
       }),
-    ).toEqual([]);
+    ).toEqual({ repositories: [], hiddenSessionCount: 0 });
+  });
+
+  test("count each session not seen once, of those that took a version still to be updated", async () => {
+    const count = async () =>
+      (await store.updates(reader())).hiddenSessionCount;
+    await take(await session(true), "lib", "zlib");
+    const [one, two, other] = [
+      await session(false),
+      await session(false),
+      await session(false),
+    ];
+    await take(one, "lib", "zlib");
+    await take(two, "zlib");
+    await take(other, "harmless");
+    await lockfiles(["lib", "zlib"]);
+    expect(await count()).toBe(2);
+    await seedSessionCleanup(db, {
+      sessionId: two.sessionId,
+      workspaceId: world.workspaceId,
+      state: "deleted",
+    });
+    expect(await count()).toBe(1);
+    await lockfiles([]);
+    expect(await count()).toBe(0);
   });
 
   test("know a package by any spelling its registry takes for one", async () => {
@@ -243,6 +277,10 @@ describe("the repositories with updates", () => {
       .set({ startedAt: sql`now() - interval '1 hour'` })
       .where(eq(packageUpdateSessions.sessionId, first.sessionId));
     const shown = async () => (await updates())[0]?.session;
+    // The older one is at work and the latest is not.
+    await setStatus(second, "idle");
+    expect(await shown()).toMatchObject({ sessionId: first.sessionId });
+    await setStatus(first, "idle");
     expect(await shown()).toMatchObject({
       sessionId: second.sessionId,
       pullRequest: null,
@@ -275,13 +313,30 @@ describe("the repositories with updates", () => {
     await store.startedUpdate(hidden.sessionId, repositoryId);
     expect(await underWay()).toBe(true);
     expect(await underWay(randomUUID())).toBe(false);
-    await db
-      .update(sessions)
-      .set({ status: "idle" })
-      .where(eq(sessions.id, hidden.sessionId));
+    await setStatus(hidden, "idle");
     expect(await underWay()).toBe(false);
     await pullRequest(hidden, 12);
     expect(await underWay()).toBe(true);
+    expect(await underWay(randomUUID())).toBe(false);
+  });
+
+  test("are held by one start at a time, until it lets go or two minutes are over", async () => {
+    await take(await session(true), "lib");
+    await findings.trackRepositories();
+    const claim = (workspaceId = world.workspaceId) =>
+      store.claimUpdate(workspaceId, repositoryId);
+    expect(await claim(randomUUID())).toBe(false);
+    const at = await Promise.all([claim(), claim(), claim()]);
+    expect(at.filter(Boolean)).toHaveLength(1);
+    await store.releaseUpdate(randomUUID(), repositoryId);
+    expect(await claim()).toBe(false);
+    await store.releaseUpdate(world.workspaceId, repositoryId);
+    expect(await claim()).toBe(true);
+    await db
+      .update(repositoryLockfiles)
+      .set({ updateClaimedAt: sql`now() - interval '121 seconds'` });
+    expect(await claim()).toBe(true);
+    expect(await claim()).toBe(false);
   });
 });
 

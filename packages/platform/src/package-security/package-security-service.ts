@@ -15,6 +15,7 @@ import type {
   PackageInstallResponse,
   PackageInstallView,
   RepositoryUpdateResponse,
+  RepositoryUpdateView,
   StartRepositoryUpdateRequest,
   StartRepositoryUpdateResponse,
 } from "@werft-ai/contracts/package-security";
@@ -43,14 +44,14 @@ import {
 } from "./repository-updates.ts";
 
 const DAY_MS = 86_400_000;
-/** How long a malicious version an admin let in stays so. */
-const MALWARE_ALLOWED_DAYS = 7;
+/** How long a version let in stays so where no release date says. */
+const ALLOWED_DAYS = 7;
 
 const allowanceView = (row: PackageAllowanceRow): PackageAllowanceView => ({
   id: row.id,
-  allowed_by_user_id: row.allowedByUserId,
-  allowed_at: row.allowedAt.toISOString(),
-  until: row.until.toISOString(),
+  created_by: row.allowedByUserId,
+  created_at: row.allowedAt.toISOString(),
+  expires_at: row.until.toISOString(),
 });
 
 const versionView = (row: {
@@ -131,7 +132,9 @@ export function createPackageSecurityService(deps: {
     reader: Awaited<ReturnType<typeof reading>>,
     repositoryId: string,
   ) {
-    const [row] = await store.updates({ ...reader, repositoryId });
+    const {
+      repositories: [row],
+    } = await store.updates({ ...reader, repositoryId });
     if (row === undefined) throw NOT_FOUND();
     const { userId, agentIds } = reader.viewer;
     const using =
@@ -155,9 +158,10 @@ export function createPackageSecurityService(deps: {
     ): Promise<ListRepositoryUpdatesResponse> {
       const after =
         cursor === undefined ? null : decodeUpdatePlace(cursor, filter);
-      const views = (await store.updates(await reading(caller))).map(
-        updateViewOf,
+      const { repositories, hiddenSessionCount } = await store.updates(
+        await reading(caller),
       );
+      const views = repositories.map(updateViewOf);
       const rest = views
         .filter(
           ({ state }) =>
@@ -176,8 +180,8 @@ export function createPackageSecurityService(deps: {
           last !== undefined && rest.length > limit
             ? encodeUpdatePlace(last.place, filter)
             : null,
-        repositories_with_updates: views.filter(({ state }) => state !== "none")
-          .length,
+        pending_count: views.filter(({ state }) => state !== "none").length,
+        hidden_session_count: hiddenSessionCount,
       };
     },
 
@@ -200,7 +204,8 @@ export function createPackageSecurityService(deps: {
 
     /**
      * Starts a session of the caller's that updates the repository's packages,
-     * unless one the caller sees is at it already: then that one is answered.
+     * unless one is at it already: then that one is answered, or no more than
+     * that where the caller does not see it. Of two asked for at once, one is.
      */
     async startUpdate(
       caller: Caller,
@@ -208,27 +213,48 @@ export function createPackageSecurityService(deps: {
       { repository_id, agent_id, locale }: StartRepositoryUpdateRequest,
     ): Promise<StartRepositoryUpdateResponse> {
       const { viewer, workspaceId } = await changing(caller);
-      const { row, agents } = await repositoryOf(
-        { viewer, workspaceId },
-        repository_id,
-      );
-      const { session, pull_request, state } = updateViewOf(row);
-      if (session !== null && state !== "failed") {
-        return { started: false, session_id: session.session_id, pull_request };
-      }
-      if (state === "none" || !agents.some(({ id }) => id === agent_id)) {
-        throw NOT_FOUND();
-      }
-      const { session_id } = await deps.startSession(caller, {
-        idempotencyKey,
-        body: {
-          agent_id,
-          repository_id,
-          message: updateMessage(row.name, row.packages, locale),
-        },
+      const answerOf = (view?: RepositoryUpdateView) => ({
+        started: false,
+        session_id: view?.session?.session_id ?? null,
+        pull_request: view?.pull_request ?? null,
       });
-      await store.startedUpdate(session_id, repository_id);
-      return { started: true, session_id, pull_request: null };
+      const look = async () => {
+        const { row, agents } = await repositoryOf(
+          { viewer, workspaceId },
+          repository_id,
+        );
+        const view = updateViewOf(row);
+        const { state } = view;
+        if (state !== "none" && state !== "needed" && state !== "failed") {
+          return { row, begun: answerOf(view) };
+        }
+        if (state === "none" || !agents.some(({ id }) => id === agent_id)) {
+          throw NOT_FOUND();
+        }
+        return { row, begun: null };
+      };
+      const { begun } = await look();
+      if (begun !== null) return begun;
+      if (!(await store.claimUpdate(workspaceId, repository_id))) {
+        return answerOf();
+      }
+      try {
+        // Another may have started and let go since it was read.
+        const { row, begun: other } = await look();
+        if (other !== null) return other;
+        const { session_id } = await deps.startSession(caller, {
+          idempotencyKey,
+          body: {
+            agent_id,
+            repository_id,
+            message: updateMessage(row.name, row.packages, locale),
+          },
+        });
+        await store.startedUpdate(session_id, repository_id);
+        return { started: true, session_id, pull_request: null };
+      } finally {
+        await store.releaseUpdate(workspaceId, repository_id);
+      }
     },
 
     async alerts(caller: Caller): Promise<ListPackageAlertsResponse> {
@@ -239,7 +265,7 @@ export function createPackageSecurityService(deps: {
           ...versionView(row),
           advisory_id: row.advisoryId,
           installed_at: row.installedAt.toISOString(),
-          found_at: row.foundAt.toISOString(),
+          created_at: row.foundAt.toISOString(),
           ...sessionsView(row),
         })),
       };
@@ -297,8 +323,8 @@ export function createPackageSecurityService(deps: {
     },
 
     /**
-     * Lets in a version the caller sees refused: a malicious one for a week,
-     * one that is too new until it would be taken anyway.
+     * Lets in a version the caller sees refused: one that is too new until it
+     * would be taken anyway, a malicious one or one of unknown age for a week.
      */
     async allow(
       caller: Caller,
@@ -313,7 +339,7 @@ export function createPackageSecurityService(deps: {
       });
       if (block === null) throw NOT_FOUND();
       const until =
-        block.availableAt ?? new Date(now() + MALWARE_ALLOWED_DAYS * DAY_MS);
+        block.availableAt ?? new Date(now() + ALLOWED_DAYS * DAY_MS);
       return allowanceView(
         await store.allow({ ...change, version, reason, until }),
       );

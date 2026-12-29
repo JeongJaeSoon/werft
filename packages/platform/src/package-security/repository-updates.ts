@@ -15,21 +15,33 @@ const WORKING = new Set(["queued", "running", "needs_input"]);
 /** How a repository's updates stand. */
 export function updateStateOf({
   packages,
+  underWay,
   session,
-}: Pick<RepositoryUpdateRow, "packages" | "session">): RepositoryUpdateState {
+}: Pick<
+  RepositoryUpdateRow,
+  "packages" | "underWay" | "session"
+>): RepositoryUpdateState {
   if (packages.length === 0) return "none";
-  if (session === null) return "needed";
-  if (session.pullRequest !== null) {
+  if (session !== null && session.pullRequest !== null) {
     return session.checks === "failing" ? "checks_failing" : "in_review";
   }
-  if (WORKING.has(session.status)) return "in_progress";
-  return session.status === "failed" ? "failed" : "needed";
+  if (underWay || isWorking(session)) return "in_progress";
+  return session?.status === "failed" ? "failed" : "needed";
 }
+
+const isWorking = (session: RepositoryUpdateRow["session"]) =>
+  session !== null && WORKING.has(session.status);
 
 export function updateViewOf(row: RepositoryUpdateRow): RepositoryUpdateView {
   const state = updateStateOf(row);
-  // A session that is over and left nothing open has nothing to show.
-  const session = state === "needed" || state === "none" ? null : row.session;
+  // A session that is over and left nothing open has nothing to show, nor
+  // has one while another, which the viewer does not see, is at work.
+  const session =
+    state === "needed" ||
+    state === "none" ||
+    (state === "in_progress" && !isWorking(row.session))
+      ? null
+      : row.session;
   const packages = [...row.packages].sort(
     (a, b) =>
       a.severity.localeCompare(b.severity) ||
@@ -54,6 +66,7 @@ export function updateViewOf(row: RepositoryUpdateRow): RepositoryUpdateView {
       time_zone: row.automatic.timeZone,
       channel_id: row.automatic.channelId,
       on: row.automatic.on,
+      left_out: row.automatic.leftOut,
     },
   };
 }

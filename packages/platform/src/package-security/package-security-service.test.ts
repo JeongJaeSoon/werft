@@ -77,17 +77,35 @@ function service(
   const allowed: Parameters<PackageSecurityStore["allow"]>[0][] = [];
   const ended: string[] = [];
   const started: unknown[] = [];
+  const claimed = new Set<string>();
+  const begun = new Set<string>();
   const store: PackageSecurityStore = {
     updates: async ({ viewer, repositoryId }) => {
       viewers.push(viewer.userId);
-      return updates.filter(
-        (row) =>
-          repositoryId === undefined || row.repositoryId === repositoryId,
-      );
+      return {
+        repositories: updates
+          .filter(
+            (row) =>
+              repositoryId === undefined || row.repositoryId === repositoryId,
+          )
+          .map((row) =>
+            begun.has(row.repositoryId) ? { ...row, underWay: true } : row,
+          ),
+        hiddenSessionCount: 3,
+      };
     },
+    automaticUpdates: async () => null,
     updateUnderWay: async () => false,
-    startedUpdate: async (sessionId, repositoryId) =>
-      void started.push([sessionId, repositoryId]),
+    claimUpdate: async (_, repositoryId) => {
+      if (claimed.has(repositoryId)) return false;
+      claimed.add(repositoryId);
+      return true;
+    },
+    releaseUpdate: async (_, repositoryId) => void claimed.delete(repositoryId),
+    startedUpdate: async (sessionId, repositoryId) => {
+      begun.add(repositoryId);
+      started.push([sessionId, repositoryId]);
+    },
     alerts: async ({ viewer }) => {
       viewers.push(viewer.userId);
       return [];
@@ -131,6 +149,8 @@ function service(
     allowed,
     ended,
     started,
+    claimed,
+    begun,
     service: createPackageSecurityService({
       authorization: {
         ...policy,
@@ -147,6 +167,7 @@ function service(
         ]) as never,
       startSession: async (caller, input) => {
         started.push([caller.actor?.userId, input]);
+        if (input.idempotencyKey === "fails") throw new Error("not started");
         return { session_id: SESSION } as never;
       },
       now: () => NOW,
@@ -188,6 +209,7 @@ const row = (
   name: `acme/${repositoryId}`,
   packages,
   lastAgentId: AGENT.id,
+  underWay: false,
   session: session && {
     sessionId: SESSION,
     title: null,
@@ -213,6 +235,8 @@ describe("the repositories with updates", () => {
     row("working", undefined, { status: "running" }),
     row("checks", undefined, { pullRequest: OPEN, checks: "failing" }),
     row("failed", undefined, { status: "failed" }),
+    // One the reader does not see is at work, after theirs failed.
+    { ...row("unseen", undefined, { status: "failed" }), underWay: true },
   ];
   const ORDER = [
     ["failed", "failed"],
@@ -221,6 +245,7 @@ describe("the repositories with updates", () => {
     ["b-needed", "needed"],
     ["ended", "needed"],
     ["checks", "checks_failing"],
+    ["unseen", "in_progress"],
     ["working", "in_progress"],
     ["review", "in_review"],
     ["none", "none"],
@@ -233,7 +258,8 @@ describe("the repositories with updates", () => {
     let cursor: string | undefined;
     do {
       const page = await packages.updates(admin, { limit: 2, cursor });
-      expect(page.repositories_with_updates).toBe(8);
+      expect(page.pending_count).toBe(9);
+      expect(page.hidden_session_count).toBe(3);
       seen.push(
         ...page.items.map(({ repository_id, state }) => [repository_id, state]),
       );
@@ -247,7 +273,7 @@ describe("the repositories with updates", () => {
     const { service: packages } = service(null, rows);
     const of = async (filter: "updates" | "none") =>
       (await packages.updates(admin, { limit: 50, filter })).items.length;
-    expect([await of("updates"), await of("none")]).toEqual([8, 1]);
+    expect([await of("updates"), await of("none")]).toEqual([9, 1]);
     const { next_cursor } = await packages.updates(admin, { limit: 1 });
     await expect(
       packages.updates(admin, {
@@ -318,6 +344,65 @@ describe("having an agent update a repository", () => {
     }
   });
 
+  test("starts nothing while one the caller does not see is at work, and names nothing of it", async () => {
+    const { service: packages, started } = service(null, [
+      { ...row("app", undefined, { status: "failed" }), underWay: true },
+    ]);
+    const admin = person("admin");
+    expect(await packages.startUpdate(admin, "k", START)).toEqual({
+      started: false,
+      session_id: null,
+      pull_request: null,
+    });
+    expect(started).toEqual([]);
+    expect(await packages.update(admin, "app")).toMatchObject({
+      state: "in_progress",
+      session: null,
+      pull_request: null,
+    });
+  });
+
+  test("starts one session however many admins ask at once, and lets go of the repository after", async () => {
+    const { service: packages, started, claimed } = service(null, [row("app")]);
+    const start = (key: string) =>
+      packages.startUpdate(person("admin"), key, START);
+    const answers = await Promise.all(["a", "b", "c"].map(start));
+    expect(answers.filter((answer) => answer.started)).toHaveLength(1);
+    // The session, and what it was started for.
+    expect(started).toHaveLength(2);
+    expect(claimed.size).toBe(0);
+    expect((await start("d")).started).toBe(false);
+  });
+
+  test("starts none when another admin's began between the look and the hold", async () => {
+    const {
+      service: packages,
+      started,
+      claimed,
+      begun,
+    } = service(null, [row("app")]);
+    claimed.add = (repositoryId) => {
+      begun.add(repositoryId);
+      return claimed;
+    };
+    expect(await packages.startUpdate(person("admin"), "k", START)).toEqual({
+      started: false,
+      session_id: null,
+      pull_request: null,
+    });
+    expect(started).toEqual([]);
+  });
+
+  test("lets go of the repository when the session does not start", async () => {
+    const { service: packages, claimed } = service(null, [row("app")]);
+    const admin = person("admin");
+    await expect(packages.startUpdate(admin, "fails", START)).rejects.toThrow(
+      "not started",
+    );
+    expect(claimed.size).toBe(0);
+    expect((await packages.startUpdate(admin, "k", START)).started).toBe(true);
+  });
+
   test("starts nothing with nothing to update, or with an agent it was not offered", async () => {
     for (const [packages, agent_id] of [
       [[], AGENT.id],
@@ -373,7 +458,7 @@ describe("package security", () => {
     expect(viewers).toEqual(Array(3).fill(admin.actor?.userId ?? ""));
   });
 
-  test("lets a malicious version in for a week, and one that is too new until it can be taken", async () => {
+  test("lets a malicious version in for a week, and one that is too new until it can be taken, or for a week when that is not known", async () => {
     const admin = person("admin");
     const malicious = service(MALWARE);
     await malicious.service.allow(admin, ALLOW);
@@ -389,6 +474,15 @@ describe("package security", () => {
     });
     await young.service.allow(admin, { ...ALLOW, reason: "release_too_new" });
     expect(young.allowed[0]?.until).toEqual(availableAt);
+    const unknown = service({
+      ...MALWARE,
+      reason: "release_too_new",
+      advisoryId: null,
+    });
+    await unknown.service.allow(admin, { ...ALLOW, reason: "release_too_new" });
+    expect(unknown.allowed[0]?.until).toEqual(
+      new Date("2026-12-31T00:00:00.000Z"),
+    );
   });
 
   test("lets nothing in that the admin sees no refusal of", async () => {
