@@ -67,28 +67,33 @@ function setupOf(agentId: string) {
       docs: docsOf("integrations/slack"),
     },
     mcp: {
-      menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > Settings",
-      path: agent("settings#set-mcp"),
+      menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
+      path: agent("mcp"),
       docs: docsOf("agents/permissions"),
     },
     skills: {
-      menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Settings",
-      path: agent("settings#set-mcp"),
+      menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
+      path: agent("skills"),
       docs: docsOf("agents/permissions"),
     },
     tools: {
-      menu: "Agents > this agent > Settings > Change history",
-      path: agent("settings#set-release"),
+      menu: "Agents > this agent > Change history",
+      path: agent("history"),
       docs: docsOf("agents/permissions"),
     },
     network: {
-      menu: "Agents > this agent > Connections",
-      path: agent("connect"),
+      menu: "Agents > this agent > Website access",
+      path: agent("network"),
+      docs: docsOf("agents/network-access"),
+    },
+    secrets: {
+      menu: "Agents > this agent > Secrets",
+      path: agent("secrets"),
       docs: docsOf("agents/network-access"),
     },
     budget: {
-      menu: "Agents > this agent > Settings > Budget",
-      path: agent("settings#set-budget"),
+      menu: "Agents > this agent > Budget",
+      path: agent("budget"),
     },
   };
 }
@@ -491,7 +496,7 @@ export function statusTool<Call extends { requestId: string }>(
           state: "told",
           note: "A variable holds a stand-in in the session. The value itself is never told; Werft puts it on requests to these addresses only.",
           ...listed("secrets", secrets),
-          setup: setupOf(ask.agentId).network,
+          setup: setupOf(ask.agentId).secrets,
         },
       };
     },

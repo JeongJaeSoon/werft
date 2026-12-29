@@ -32,7 +32,7 @@ function redirects(
     reply,
     retryLater,
   });
-  const send: Send = async (upstream, at, exchange) => {
+  const send: Send = async (_grant, upstream, at, exchange) => {
     const one = {
       href: upstream.href,
       address: at.address,

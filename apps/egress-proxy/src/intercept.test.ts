@@ -1201,10 +1201,15 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
     await exchange(socket, get("/one", "connection: keep-alive"));
     await exchange(socket, get("/two", "connection: keep-alive"));
     socket.destroy();
-    expect(counted.map((one) => one.key)).toEqual([
-      { token, host: "api.example.com", port: 443, network: "public" },
-      { token, host: "api.example.com", port: 443, network: "public" },
-    ]);
+    const opened: AccessKey = {
+      token,
+      route: "forward",
+      routeRef: null,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+    };
+    expect(counted.map((one) => one.key)).toEqual([opened, opened]);
     for (const one of counted) {
       expect(one.sent).toBeGreaterThan(0);
       expect(one.received).toBeGreaterThan(0);

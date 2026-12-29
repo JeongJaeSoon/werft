@@ -40,16 +40,24 @@ export type AgentWho = keyof typeof AGENT_WHO;
  */
 export const AGENT_WHERE = {
   agent_budget: {
-    path: "/agents/{agent}?tab=settings#set-budget",
-    menu: "Agents > this agent > Settings > Budget",
-  },
-  agent_connections: {
-    path: "/agents/{agent}?tab=connect",
-    menu: "Agents > this agent > Connections",
+    path: "/agents/{agent}?tab=budget",
+    menu: "Agents > this agent > Budget",
   },
   agent_github: {
     path: "/agents/{agent}?tab=github",
     menu: "Agents > this agent > GitHub",
+  },
+  agent_mcp: {
+    path: "/agents/{agent}?tab=mcp",
+    menu: "Agents > this agent > MCP servers",
+  },
+  agent_network: {
+    path: "/agents/{agent}?tab=network",
+    menu: "Agents > this agent > Website access",
+  },
+  agent_secrets: {
+    path: "/agents/{agent}?tab=secrets",
+    menu: "Agents > this agent > Secrets",
   },
   workspace_github: {
     path: "/settings/workspace/integrations/github",
@@ -502,7 +510,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message: "Werft did not send this request to {host}: {why}.",
     next: ["ask_person", "fix_call", "stop"],
     who: "workspace_owner",
-    where: "agent_connections",
+    where: "agent_secrets",
     actor: "werft",
   }),
   CONNECTION_UPGRADE_REFUSED: final(
@@ -536,7 +544,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message: "Werft did not ask the public package registry: {why}.",
     next: ["ask_person", "stop"],
     who: "agent_manager",
-    where: "agent_connections",
+    where: "agent_network",
     actor: "werft",
   }),
   RELEASE_TOO_NEW: told("forbidden", {
@@ -560,7 +568,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message: "Web search is turned off for this agent in Werft's settings.",
     next: ["ask_person"],
     who: "workspace_owner",
-    where: "agent_connections",
+    where: "agent_network",
     actor: "werft",
   }),
   WERFT_BUSY: told("unavailable", {
@@ -576,7 +584,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "The MCP server did not take the account this call was sent with (HTTP 401).",
     next: ["ask_person"],
     who: "agent_manager",
-    where: "agent_connections",
+    where: "agent_mcp",
     actor: "service",
   }),
   MCP_ANSWER_UNUSABLE: told("outside", {
@@ -598,7 +606,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "Werft did not send this call: this tool of the MCP server is turned off or not offered here. The server was not asked.",
     next: ["ask_person"],
     who: "agent_manager",
-    where: "agent_connections",
+    where: "agent_mcp",
     actor: "werft",
   }),
   MCP_UNANSWERED: told("outside", {
@@ -613,7 +621,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "Werft did not send this call: this session has no account it can use on this MCP server now. The server was not asked.",
     next: ["ask_person"],
     who: "requester",
-    where: "agent_connections",
+    where: "agent_mcp",
     actor: "werft",
   }),
   MCP_SERVER_UNAVAILABLE: told("forbidden", {
@@ -621,7 +629,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "Werft did not send this call: this MCP server is not available to this agent now.",
     next: ["ask_person"],
     who: "agent_manager",
-    where: "agent_connections",
+    where: "agent_mcp",
     actor: "werft",
   }),
   MCP_SIGN_IN_EXPIRED: told("forbidden", {
@@ -629,7 +637,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "Werft did not send this call: the sign-in to this MCP server has expired.",
     next: ["ask_person"],
     who: "agent_manager",
-    where: "agent_connections",
+    where: "agent_mcp",
     actor: "werft",
   }),
 

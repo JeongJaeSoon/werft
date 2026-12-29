@@ -107,6 +107,7 @@ describe("what an attempt reached outside, allowed", () => {
         connections: egressAccesses.connections,
         bytesSent: egressAccesses.bytesSent,
         bytesReceived: egressAccesses.bytesReceived,
+        allowedBy: egressAccesses.allowedBy,
       })
       .from(egressAccesses)
       .where(eq(egressAccesses.attemptId, attemptId))
@@ -167,6 +168,7 @@ describe("what an attempt reached outside, allowed", () => {
           connections: 0,
           bytesSent: 0,
           bytesReceived: 0,
+          allowedBy: null,
         },
       ]);
       const [owner] = await db
@@ -367,9 +369,9 @@ describe("what an attempt reached outside, allowed", () => {
       expect(await rowsOf(a.attemptId)).toMatchObject([{ connections: 1 }]);
     });
 
-    test("counts that come once the turn ended go to the attempt's row outside a turn", async () => {
+    test("counts that come once the turn ended go to the attempt's row outside a turn, with what allowed the address", async () => {
       const a = await attempt({ running: true });
-      await a.record();
+      await a.record({ allowedBy: "*.example.com" });
       await db
         .update(turns)
         .set({ status: "completed", endedAt: new Date() })
@@ -383,10 +385,11 @@ describe("what an attempt reached outside, allowed", () => {
         (await rowsOf(a.attemptId)).map((row) => [
           row.turnId === null,
           row.connections,
+          row.allowedBy,
         ]),
       ).toEqual([
-        [false, 0],
-        [true, 1],
+        [false, 0, "*.example.com"],
+        [true, 1, "*.example.com"],
       ]);
     });
 

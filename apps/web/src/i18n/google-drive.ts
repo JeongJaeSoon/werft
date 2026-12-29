@@ -11,7 +11,7 @@ export const googleDriveKo = {
     "오너가 다시 연결할 때까지 이 계정을 쓰던 채널에서 Drive를 쓰지 못합니다.",
   "drive.agent": "그 에이전트만 볼 폴더가 있을 때 따로 연결합니다.",
   "drive.agent.pick":
-    "계정은 에이전트의 연결 탭에서 연결합니다. 에이전트를 고르세요.",
+    "계정은 에이전트의 MCP 서버 화면에서 연결합니다. 에이전트를 고르세요.",
   "drive.person.ready": "멤버가 내 계정의 ‘연동 계정’에서 연결합니다.",
   "drive.person.notReady":
     "Google 로그인을 준비하면 멤버가 직접 연결할 수 있습니다.",
@@ -163,7 +163,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
     "Channels that used this account cannot use Drive until an owner connects it again.",
   "drive.agent": "For folders only that agent should see.",
   "drive.agent.pick":
-    "An agent's account is connected on its Connections tab. Pick an agent.",
+    "An agent's account is connected on its MCP servers page. Pick an agent.",
   "drive.person.ready":
     "Members connect theirs under Linked accounts in My account.",
   "drive.person.notReady":
@@ -317,7 +317,7 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
     "オーナーがもう一度接続するまで、このアカウントを使っていたチャンネルではDriveを使えません。",
   "drive.agent": "専用のフォルダがあるときに接続します。",
   "drive.agent.pick":
-    "アカウントはエージェントの接続タブで接続します。エージェントを選んでください。",
+    "アカウントはエージェントの MCP サーバー画面で接続します。エージェントを選んでください。",
   "drive.person.ready":
     "メンバーがマイアカウントの「連携アカウント」で接続します。",
   "drive.person.notReady":

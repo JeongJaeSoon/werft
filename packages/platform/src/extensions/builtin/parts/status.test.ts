@@ -516,6 +516,36 @@ describe("[보안] who is told what of an agent's standing", () => {
     expect(undecidedOf(fieldsOf("quota", { left: 1 }))).toEqual(["quota.left"]);
   });
 
+  test("each part says which of the agent's own pages it is set on", async () => {
+    const get = asking({ alone: OWNER }, EVERYTHING);
+    const { github, slack, mcp_servers, skills, tools } = await get({
+      about: "connections",
+    });
+    const parts = { github, slack, mcp_servers, skills, tools };
+    for (const about of ["network", "packages", "secrets", "budget"]) {
+      Object.assign(parts, { [about]: await get({ about }) });
+    }
+    const page = (tab: string, name: string) => ({
+      setup: {
+        path: `/agents/${AGENT}?tab=${tab}`,
+        menu: expect.stringMatching(
+          new RegExp(`Agents > this agent > ${name}$`),
+        ),
+      },
+    });
+    expect(parts).toMatchObject({
+      github: page("github", "GitHub"),
+      slack: page("slack", "Slack"),
+      mcp_servers: page("mcp", "MCP servers"),
+      skills: page("skills", "Skills"),
+      tools: page("history", "Change history"),
+      network: page("network", "Website access"),
+      packages: page("network", "Website access"),
+      secrets: page("secrets", "Secrets"),
+      budget: page("budget", "Budget"),
+    });
+  });
+
   test("where names are not told, how many there are is; a private channel is not in the number", async () => {
     for (const alone of [MEMBER, null]) {
       const get = asking({ alone });
