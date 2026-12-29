@@ -7,7 +7,7 @@
 #                                              preflight, then start a release on an empty host, with
 #                                              the conversation runtime unless turned off here
 #                                              (the installation keeps the choice from then on)
-#   scripts/test-ops.sh upgrade <manifest> [--approve-sessions <file>]
+#   scripts/test-ops.sh upgrade <manifest> [--approve-sessions <file>] [--approve-lost-files <file>]
 #       [--conversation-runtime | --no-conversation-runtime]
 #                                              preflight, then move to another release, with the
 #                                              conversation runtime turned on or off (also when an
@@ -18,7 +18,11 @@
 #                                              change is refused while a session has an uncollected
 #                                              checkpoint the new image cannot restore (every session with
 #                                              one when that cannot be checked), unless <file> lists
-#                                              exactly the affected sessions
+#                                              exactly the affected sessions. On localstack also
+#                                              refused while the bucket lacks files the database names;
+#                                              it says what was lost and writes the list, and
+#                                              --approve-lost-files with that list goes on without them,
+#                                              for good
 #   scripts/test-ops.sh stop                    take the deployed release down; the volumes stay (never -v)
 #   scripts/test-ops.sh start [--conversation-runtime | --no-conversation-runtime]
 #                                              bring the deployed release back on the same volumes, after a
@@ -42,9 +46,11 @@
 #                                              tear the project down; the flag is restore.sh's
 #   scripts/test-ops.sh reseed <backup-dir>     localstack: put a backup's objects back into an emptied
 #                                              LocalStack (after a restart), then start
-#   scripts/test-ops.sh repin-moved-calls       localstack, with everything up: after a rollback, name in the
-#                                              database the versions the files of moved model calls have now;
-#                                              changes nothing when one of them is missing or altered
+#   scripts/test-ops.sh repin-moved-calls [<backup-dir>]
+#                                              localstack, with everything up: after a rollback, name in the
+#                                              database the versions the moved files have now; with a backup,
+#                                              first put back from it the files the bucket lacks; changes
+#                                              nothing in the database when one is still missing or altered
 #   scripts/test-ops.sh reset --yes             delete its containers, networks and volumes (the database included); an S3
 #                                              bucket's objects, the env file and backups stay
 #   scripts/test-ops.sh manifest <release-manifest.json> <settings-document>
@@ -145,7 +151,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,73p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,82p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -155,6 +161,7 @@ VERB="$1"
 shift
 MANIFEST=""
 APPROVED=""
+APPROVED_LOST=""
 BACKUP_DIR=""
 DRILL_BUCKET=""
 PORT_BASE=25432
@@ -195,14 +202,19 @@ case "$VERB" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --approve-sessions) [ $# -ge 2 ] || usage; APPROVED="$2"; shift 2 ;;
+        --approve-lost-files) [ $# -ge 2 ] || usage; APPROVED_LOST="$2"; shift 2 ;;
         --conversation-runtime) CONVERSATION_RUNTIME=1; shift ;;
         --no-conversation-runtime) CONVERSATION_RUNTIME=0; shift ;;
         *) usage ;;
       esac
     done
     ;;
-  status|stop|repin-moved-calls)
+  status|stop)
     [ $# -eq 0 ] || usage
+    ;;
+  repin-moved-calls)
+    [ $# -le 1 ] || usage
+    BACKUP_DIR="${1:-}"
     ;;
   start)
     case "$*" in
@@ -292,7 +304,9 @@ if [ "$MODE" = bundle ]; then
       die "$VERB is not in the release bundle: its gate and restore tools need the checkout. git clone the repository, git checkout the release's source_commit, bun install --frozen-lockfile, and run scripts/test-ops.sh from there with the same env file and state directory (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/)" ;;
   esac
 fi
-[ -z "$APPROVED" ] || [ -r "$APPROVED" ] || die "approval file $APPROVED not found"
+for file in "$APPROVED" "$APPROVED_LOST"; do
+  [ -z "$file" ] || [ -r "$file" ] || die "approval file $file not found"
+done
 case "$PROJECT" in
   ""|[!a-z0-9]*|*[!a-z0-9_-]*) die "TEST_OPS_PROJECT must match [a-z0-9][a-z0-9_-]*: '$PROJECT'" ;;
   werft) die "TEST_OPS_PROJECT werft is the local stack's project" ;;
@@ -1077,14 +1091,14 @@ deploy() {
 # the bucket out before such a recreate and puts it back before any writer
 # starts; where there is nothing to put back it stops instead.
 
-# How many files the archive job moved out of the database. A release from
-# before a table has none of its kind.
+# How many files the archive job moved out of the database, without those given
+# up as lost. A release from before a table has none of its kind.
 moved_files() {
   local table total=0 found
   for table in session_event_archives model_call_archives; do
     found="$(database_answer "SELECT to_regclass('$table') IS NOT NULL")" || return 1
     [ "$found" = t ] || continue
-    found="$(database_answer "SELECT count(*) FROM $table")" || return 1
+    found="$(database_answer "SELECT count(*) FROM $table WHERE version_id <> 'lost'")" || return 1
     total=$((total + found))
   done
   echo "$total"
@@ -1121,16 +1135,71 @@ bucket_lost() {
   [ "${usage%% *}" = 0 ]
 }
 
-lost_bucket_refusal() {
-  local moved named without
-  moved="$(moved_files)" || die "could not count the files of moved session records and model calls"
-  named="checkpoints of $(uncollected_sessions | grep -c . || true) session(s)"
-  without="gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead"
-  if [ "$moved" != 0 ]; then
-    named="$named and $moved file(s) of moved session records and model calls"
-    without="gives the checkpoints up (their sessions wait in recovery_required) but not the moved files, and this upgrade stays refused while the bucket is empty"
+LOST_FILES_GUIDE="https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#lost-moved-files"
+
+# What the database names and LocalStack does not hold, into <list>: a line for
+# each moved file, and on an emptied bucket one for each session's checkpoints.
+# A checkpoint lost from a bucket that still holds others is the gate's.
+list_lost() {
+  local bucket="$1" list="$2"
+  checkpoint_pins "$PROJECT" "$bucket" lost-files > "$list" || die "could not check the moved files in bucket $bucket"
+  ! bucket_lost "$bucket" || uncollected_sessions | sed 's/^/checkpoints-of /' >> "$list"
+}
+
+# Says what was lost and how to go on, a backup first.
+lost_refusal() {
+  local bucket="$1" list="$2" what back
+  what="$(awk '
+    $1 == "checkpoints-of" { sessions++; next }
+    { files++; count[$4] += $3; if (!($2 in seen)) { seen[$2]; days[++n] = $2 } }
+    END {
+      if (files) {
+        printf "%d moved file(s) with %d event(s) of session records and %d model call(s), of these days (UTC):", files, count["events"], count["calls"]
+        for (i = 1; i <= n; i++) printf " %s", days[i]
+      }
+      if (sessions) printf "%scheckpoints of %d session(s)", (files ? "; and " : ""), sessions
+    }' <(sort -k2,2 "$list"))"
+  back="scripts/test-ops.sh repin-moved-calls <backup-dir>"
+  ! bucket_lost "$bucket" \
+    || back="scripts/test-ops.sh reseed <backup-dir> of a backup --stop, from the checkout at the deployed release's source_commit"
+  die "upgrade: LocalStack's bucket $bucket lost what the database names: $what. No writer was started. The list is in $list.
+With a backup that holds them, put them back first: $back; then run this upgrade again.
+Without one they cannot be brought back. To go on without them for good, run this upgrade again with --approve-lost-files $list: the screens then say that these files were lost, sessions whose checkpoints were lost wait in recovery_required, and the rest opens as before ($LOST_FILES_GUIDE)"
+}
+
+# Before anything stops: what LocalStack lost is put to the operator, and with
+# their approval given up, so that nothing after this looks for it. Fewer lost
+# than approved is a run after one that stopped short.
+settle_lost_files() {
+  local bucket="$1" list
+  names_objects || return 0
+  [ -n "$(ops_compose ps -q localstack)" ] \
+    || die "upgrade: LocalStack does not run, so its bucket $bucket is gone while the database names checkpoints or moved files in it; no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup, scripts/test-ops.sh start from that checkout gives the checkpoints up (their sessions wait in recovery_required); this upgrade, run again, then lists the moved files that were lost ($LOST_FILES_GUIDE)"
+  list="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).lost"
+  list_lost "$bucket" "$list"
+  if [ ! -s "$list" ]; then
+    rm -f "$list"
+    return 0
   fi
-  die "upgrade: LocalStack's bucket $1 holds no object while the database names $named; no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout $without (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
+  if [ -z "$APPROVED_LOST" ] || grep -qvxFf "$APPROVED_LOST" "$list"; then
+    [ -z "$APPROVED_LOST" ] || log "upgrade: $APPROVED_LOST does not name all that is lost now"
+    lost_refusal "$bucket" "$list"
+  fi
+  jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg operator "$(id -un)" \
+    --arg file "$APPROVED_LOST" --rawfile lost "$list" \
+    '{at: $at, operator: $operator, approval_file: $file, lost: ($lost | rtrimstr("\n") | split("\n"))}' \
+    > "${STATE_DIR}/approvals/$(date -u +%Y%m%dT%H%M%SZ)-lost-files.json"
+  checkpoint_pins "$PROJECT" "$bucket" give-up-lost-files "$list" \
+    || die "upgrade: the lost files could not be given up (above); nothing was stopped, run the same upgrade again"
+  if grep -q '^checkpoints-of ' "$list"; then
+    # The deployed API gives them up at a start on an emptied bucket, by the
+    # rules of the schema the database still has.
+    ops_compose restart --no-deps api
+    reopen_running api
+    [ -z "$(uncollected_sessions)" ] \
+      || die "upgrade: the API did not give up the checkpoints the bucket lost (docker compose logs api); nothing was upgraded, run the same upgrade again"
+  fi
+  log "upgrade: gave up $(grep -c . "$list") lost file(s) and checkpoint(s), as approved; recorded in ${STATE_DIR}/approvals"
 }
 
 # `refuse_localstack_recreate <command> [<how to go on all the same>]`: start and
@@ -1250,7 +1319,7 @@ check_migration_record() {
 }
 
 upgrade() {
-  local from_worker from_settings affected approved_list="" status=0 bucket="" pending_before=0
+  local from_worker from_settings affected lost approved_list="" status=0 bucket="" pending_before=0
   take_lock
   load_current
   from_worker="$WORKER_IMAGE"
@@ -1265,16 +1334,20 @@ upgrade() {
       # The database answers the check below; it may be down since that run.
       ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate postgres \
         || die "upgrade: postgres did not come up; run the same upgrade again"
-    elif bucket_lost "$bucket"; then
-      lost_bucket_refusal "$bucket"
     fi
+  elif [ -n "$APPROVED_LOST" ]; then
+    die "--approve-lost-files is for LocalStack, which loses its files in a restart; this installation is on $STORE"
   fi
   check_migration_record
-  if [ "$STORE" = localstack ] && [ -d "$CARRY" ]; then
-    # A run of this upgrade copied the bucket out and stopped before it was
-    # back. The gate below reads the bucket, so it is refilled first.
-    stop_writers
-    refill_bucket "$bucket"
+  if [ "$STORE" = localstack ]; then
+    if [ -d "$CARRY" ]; then
+      # A run of this upgrade copied the bucket out and stopped before it was
+      # back. The gate below reads the bucket, so it is refilled first.
+      stop_writers
+      refill_bucket "$bucket"
+    else
+      settle_lost_files "$bucket"
+    fi
   fi
   affected="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).sessions"
   gate() {
@@ -1335,7 +1408,9 @@ upgrade() {
     if bucket_lost "$bucket"; then
       stop_writers
       [ "$pending_before" = 1 ] || rm -f "$PENDING"
-      lost_bucket_refusal "$bucket"
+      lost="${affected%.sessions}.lost"
+      list_lost "$bucket" "$lost"
+      lost_refusal "$bucket" "$lost"
     fi
   fi
   # Before the apps, as deploy: a run that stops in them is run again under it.
@@ -1475,8 +1550,9 @@ repin_moved_calls() {
     log "repin-moved-calls: nothing to put right; an S3 bucket keeps its versions over a rollback"
     return 0
   fi
+  [ -z "$BACKUP_DIR" ] || [ -d "$BACKUP_DIR/objects" ] || die "$BACKUP_DIR is not a backup (no objects/)"
   try_settings_password
-  checkpoint_pins "$PROJECT" "$(rendered api S3_BUCKET)" repin-moved-calls \
+  checkpoint_pins "$PROJECT" "$(rendered api S3_BUCKET)" repin-moved-calls ${BACKUP_DIR:+"$BACKUP_DIR/objects"} \
     || die "repin-moved-calls: the database was not changed, for the problems listed above (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-unreadable)"
   log "repin-moved-calls: done; nothing was stopped"
 }

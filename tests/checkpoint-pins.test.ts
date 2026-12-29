@@ -8,9 +8,16 @@ import {
   test,
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
   MAX_RESTORE_CONFIGS,
   type RuntimeConfig,
@@ -20,6 +27,7 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresCheckpointStore,
   forgetLostCheckpoints,
+  LOST_VERSION,
   SESSION_DEFER_REASON_SQL,
 } from "@werft-ai/db";
 import {
@@ -566,7 +574,7 @@ describe("backup → restore re-pin", () => {
       }).catch((e) => e);
       expect(refused).toBeInstanceOf(CheckpointPinError);
       const problems = (refused as CheckpointPinError).problems.join("\n");
-      expect(problems).toContain(`${bundleKey} is not in the restored bucket`);
+      expect(problems).toContain(`${bundleKey} is not in the bucket`);
       expect(problems).toContain(`${untrackedKey} (version`);
       expect(restored.keys().length).toBe(before);
 
@@ -578,9 +586,7 @@ describe("backup → restore re-pin", () => {
         objectsDir: dir,
         rows: [seeded.row],
       }).catch((e) => e);
-      expect(String(taken.message)).toContain(
-        "already exists in the restored bucket",
-      );
+      expect(String(taken.message)).toContain("already exists in the bucket");
     });
   });
 
@@ -2957,7 +2963,7 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         const first = await runCli(["repin-moved-calls"], w);
         expect(first.stderr).toEqual([]);
         expect(first.stdout).toEqual([
-          "3 file(s) of moved model calls: 2 put right, 1 already right",
+          "3 moved file(s): 2 put right, 1 already right",
         ]);
         expect(first.exitCode).toBe(0);
         expect(await w.named()).toEqual(versions);
@@ -2968,7 +2974,7 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
 
         const again = await runCli(["repin-moved-calls"], w);
         expect(again.stdout).toEqual([
-          "3 file(s) of moved model calls: 0 put right, 3 already right",
+          "3 moved file(s): 0 put right, 3 already right",
         ]);
         expect(await w.named()).toEqual(versions);
       });
@@ -2995,6 +3001,89 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         });
       },
     );
+
+    test("a file the bucket lacks is put back from a backup, whatever else the backup holds", async () => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [gone, altered, ...there] = w.files;
+          if (gone === undefined || altered === undefined)
+            throw new Error("no file");
+          for (const file of there) await w.put(file.objectKey, file.content);
+          const keep = async (objectKey: string, bytes: Uint8Array) => {
+            await mkdir(dirname(join(dir, objectKey)), { recursive: true });
+            await writeFile(join(dir, objectKey), bytes);
+          };
+          await keep(gone.objectKey, gone.content);
+          await keep(altered.objectKey, new TextEncoder().encode("other"));
+
+          const short = await runCli(["repin-moved-calls", dir], w);
+          expect(short.exitCode).toBe(1);
+          expect(short.stderr.join("\n")).toContain(
+            `${altered.objectKey} is not in the bucket`,
+          );
+          expect(short.stderr.join("\n")).not.toContain(gone.objectKey);
+          expect(await w.objects.head(altered.objectKey)).toBeUndefined();
+
+          await keep(altered.objectKey, altered.content);
+          expect((await runCli(["repin-moved-calls", dir], w)).exitCode).toBe(
+            0,
+          );
+          for (const [index, version] of (await w.named()).entries())
+            expect(
+              await w.objects.get(w.files[index]?.objectKey ?? "", version),
+            ).toEqual(w.files[index]?.content);
+        });
+      });
+    });
+
+    test("files given up as lost are the listed ones alone, the others open again, and no later step looks for them", async () => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [gone, ...there] = w.files;
+          if (gone === undefined) throw new Error("no file");
+          const now: string[] = [];
+          for (const file of there)
+            now.push(await w.put(file.objectKey, file.content));
+          await w.pg.exec("SET session_replication_role = replica");
+          await w.pg.query(
+            `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
+               version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
+             VALUES (gen_random_uuid(), 1, 9, 'session-archive/s/events-1-9.jsonl.gz', 'gone', $1, 7, 1,
+               '2026-01-04T23:30:00Z', '2026-01-04T23:30:00Z')`,
+            [gone.sha256],
+          );
+          const lost = [
+            "session-archive/s/events-1-9.jsonl.gz 2026-01-04 7 events",
+            `${gone.objectKey} 2026-01-02 1 calls`,
+          ];
+          const listed = await runCli(["lost-files"], w);
+          expect(listed.stdout).toEqual(lost);
+          expect(listed.exitCode).toBe(0);
+
+          const list = join(dir, "list");
+          await writeFile(list, `${lost[0]}\n`);
+          const refused = await runCli(["give-up-lost-files", list], w);
+          expect(refused.exitCode).toBe(1);
+          expect(refused.stderr.join("\n")).toContain(gone.objectKey);
+          expect(await w.named()).toEqual(w.files.map((f) => f.versionId));
+
+          await writeFile(list, `${lost.join("\n")}\n`);
+          expect((await runCli(["give-up-lost-files", list], w)).exitCode).toBe(
+            0,
+          );
+          expect(await w.named()).toEqual([LOST_VERSION, ...now]);
+          for (const [index, file] of there.entries())
+            expect(
+              (await w.objects.head(file.objectKey, now[index]))?.held,
+            ).toBe(true);
+          expect((await runCli(["lost-files"], w)).stdout).toEqual([]);
+          const backup = await runCli(["capture", dir], w);
+          expect(JSON.parse(backup.stdout[0] ?? "")).toMatchObject({
+            archives: there.length,
+          });
+        });
+      });
+    });
 
     test("a run that stopped between the holds and the rows is finished by the next", async () => {
       await withRolledBack(async (w) => {
