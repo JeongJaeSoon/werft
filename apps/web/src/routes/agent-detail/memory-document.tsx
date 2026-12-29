@@ -14,6 +14,7 @@ import {
   CodeBlock,
   cn,
   Heading,
+  RefusalNote,
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
@@ -41,7 +42,6 @@ import {
   useState,
 } from "react";
 import { useRole } from "../../auth/guard.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
@@ -69,6 +69,7 @@ const REFUSED: Readonly<Record<string, MessageKey>> = {
   folder_size: "agent.memory.files.refused.folder_size",
   check_failed: "agent.memory.files.refused.check_failed",
   no_such_line: "agent.memory.files.refused.no_such_line",
+  head: "agent.memory.files.badHead",
   deletion_record_not_written: "agent.memory.held.eraseNotRecorded",
   deletion_record_unconfirmed: "agent.memory.held.eraseUnconfirmed",
 };
@@ -571,7 +572,7 @@ function EditText({
         }}
       />
       {badHead ? (
-        <FormError>{t("agent.memory.files.badHead")}</FormError>
+        <RefusalNote>{t("agent.memory.files.badHead")}</RefusalNote>
       ) : changed ? (
         <Changed
           text={t("agent.memory.files.changed")}
@@ -582,13 +583,13 @@ function EditText({
           }}
         />
       ) : save.error ? (
-        <FormError>
+        <RefusalNote>
           {secretLines(save.error) === ""
             ? reasonRefusal(t, save.error, REFUSED, "agent.manage", role)
             : t("agent.memory.files.refused.secretLines", {
                 lines: secretLines(save.error),
               })}
-        </FormError>
+        </RefusalNote>
       ) : null}
       <Text variant="meta" id={hintId}>
         {t("agent.memory.files.editHint")}
@@ -734,9 +735,9 @@ function CutLines({
           }}
         />
       ) : cut.error ? (
-        <FormError>
+        <RefusalNote>
           {reasonRefusal(t, cut.error, REFUSED, "agent.manage", role)}
-        </FormError>
+        </RefusalNote>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button

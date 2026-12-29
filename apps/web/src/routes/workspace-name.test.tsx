@@ -75,7 +75,7 @@ describe("워크스페이스 이름 변경", () => {
     await user.type(field, "Mine");
     await user.click(form.getByRole("button", { name: "저장" }));
     await waitFor(() =>
-      expect(form.getByRole("alert").textContent).toContain(
+      expect(screen.getByRole("alert").textContent).toContain(
         "지금 이름은 Theirs입니다.",
       ),
     );
@@ -105,7 +105,7 @@ describe("워크스페이스 이름 변경", () => {
     await user.clear(field);
     await user.type(field, "Bad");
     await user.click(form.getByRole("button", { name: "저장" }));
-    expect((await form.findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "저장하지 않았습니다.",
     );
     expect(field.value).toBe("Bad");

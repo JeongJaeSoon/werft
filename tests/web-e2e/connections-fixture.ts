@@ -109,6 +109,21 @@ const workspace: WorkspaceMcpServerList = {
       name: STOPPED,
       connection: { ...server({}).connection, state: "needs_reauth" },
     }),
+    // The most a row says: every fact it can have, and the longest state.
+    server({
+      id: id(4),
+      name: "crm",
+      agents: agents("고객 문의 도우미", "배포", "리뷰 도우미", "문의"),
+      connection: { ...server({}).connection, state: "needs_reauth" },
+      session_left_out: "server_too_large",
+    }),
+    server({
+      id: id(5),
+      name: "imported",
+      agents: agents("고객 문의 도우미"),
+      connection: { ...server({}).connection, state: "none" },
+      unchecked: true,
+    }),
   ],
 };
 

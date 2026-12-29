@@ -10,6 +10,7 @@ import { launchRetryDelayMs } from "@werft-ai/platform";
 import {
   isRestoreRefusedReason,
   isUnsupportedFeaturesReason,
+  readRemoteBaseRefusal,
 } from "@werft-ai/runtime-core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
@@ -48,8 +49,6 @@ export const RESTORE_FAILURE_LIMIT = 3;
  * (`isUnsupportedFeaturesReason`), which keeps the worker's reason.
  */
 export const INCOMPATIBLE_CHECKPOINT_REASON = "incompatible_checkpoint";
-/** What a worker releases with when its repository refused the base fetch. */
-const REMOTE_BASE_REFUSED_REASON = "remote_base_refused";
 
 /**
  * Only a retracted worker image restores the checkpoint: it waits for an
@@ -234,16 +233,13 @@ export async function noticeIfRefused(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  if (
-    session?.reason !== REMOTE_BASE_REFUSED_REASON ||
-    session.revision === null
-  ) {
-    return;
-  }
+  const refusal = readRemoteBaseRefusal(session?.reason ?? "");
+  if (!session || session.revision === null || !refusal) return;
   await notices.enqueueRemoteBaseRefusedNotices(tx, {
     sessionId,
     checkpointRevision: session.revision,
     restoreSuccessCount: session.restoreSuccessCount,
+    ...refusal,
   });
 }
 
@@ -385,16 +381,20 @@ export function startupFailedAttention(
   ) {
     return null;
   }
-  return {
-    code:
-      startupFailure(session) === "restore"
-        ? "RESTORE_FAILED"
-        : "STARTUP_FAILED",
-    reason: startupReasonShown(
-      session.restoreFailureReason ?? "execution_gone",
-    ),
+  const reason = session.restoreFailureReason ?? "execution_gone";
+  const shown = {
+    reason: startupReasonShown(reason),
     failures: session.restoreFailureCount,
     retry_at: session.restoreRetryAt?.toISOString() ?? null,
+  };
+  if (startupFailure(session) === "startup") {
+    return { code: "STARTUP_FAILED", ...shown };
+  }
+  const attachedId = readRemoteBaseRefusal(reason)?.attachedId;
+  return {
+    code: "RESTORE_FAILED",
+    ...shown,
+    ...(attachedId === undefined ? {} : { repository_id: attachedId }),
   };
 }
 

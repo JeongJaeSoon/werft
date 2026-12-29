@@ -406,11 +406,7 @@ describe("루틴 한 줄의 쪽", () => {
     const box = within(dialog).getByRole("textbox", { name: "할 일" });
     await user.type(box, " 짧게.");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    await waitFor(() =>
-      expect(
-        dialog.querySelector("[data-slot=field-error]")?.textContent,
-      ).toBeTruthy(),
-    );
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
     expect((box as HTMLTextAreaElement).value).toBe(
       `${line.instructions} 짧게.`,
     );
@@ -1548,6 +1544,39 @@ describe("둘러보기가 보는 채널", () => {
     },
   );
 
+  test.each([
+    [
+      "a run is open",
+      {},
+      [run({ state: "open", ended_at: null })],
+      "앞 회차가 아직 열려 있습니다. 끝나면 실행할 수 있습니다.",
+    ],
+    [
+      "the budget is 0",
+      { awaitingBudget: () => ({ owners: [], more_owners: 0 }) },
+      [],
+      "에이전트의 월 예산이 0입니다. 예산을 정하면 실행할 수 있습니다.",
+    ],
+  ] as const)(
+    "while %s, running now says why before the press",
+    async (_, agent, runs, why) => {
+      const line = routine();
+      const { api } = renderAt(detailAt(line.id), {
+        ...page(line, [...runs]),
+        ...agentServer(agent).routes,
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: `${line.name} 메뉴` }),
+      );
+      const now = await screen.findByRole("menuitem", { name: "지금 실행" });
+      expect(now.getAttribute("aria-disabled")).toBe("true");
+      expect(now.textContent).toContain(why);
+      await user.click(now);
+      expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    },
+  );
+
   test("a private channel it watches already is named as one, and can be taken out though it cannot be picked", async () => {
     const line = watcher(["C0CLOSED"], { channel_id: "C0HOME" });
     const items = [item("C0CLOSED", "kept-secret", { is_private: true })];
@@ -1842,13 +1871,22 @@ describe("둘러보기의 열린 제안", () => {
     const row = await rowOf("패키지 둘에 보안 경고가 떴습니다");
     const user = await setupUser();
     await user.click(within(row).getByRole("button", { name: "시작" }));
-    await within(row).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(within(row).getByRole("button", { name: "시작" }));
     expect(await screen.findByText("제안 1건 · 시작됨 1")).toBeDefined();
     const kept = await rowOf("패키지 둘에 보안 경고가 떴습니다");
-    await waitFor(() =>
-      expect(within(kept).queryAllByRole("button")).toHaveLength(0),
-    );
+    // Both stay where they stood, with nothing left to press.
+    expect(
+      within(kept)
+        .getAllByRole("button")
+        .map((button) => [
+          button.textContent,
+          button.getAttribute("aria-disabled"),
+        ]),
+    ).toEqual([
+      ["시작", "true"],
+      ["넘기기", "true"],
+    ]);
     expect(within(kept).getByRole("status").textContent).toBe(
       "작업을 시작했습니다.",
     );
@@ -1872,7 +1910,7 @@ describe("둘러보기의 열린 제안", () => {
     const row = await rowOf("패키지 둘에 보안 경고가 떴습니다");
     const user = await setupUser();
     await user.click(within(row).getByRole("button", { name: "시작" }));
-    expect((await within(row).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "이 대화를 볼 수 있는 사람만 시작할 수 있습니다.",
     );
   });
@@ -1908,7 +1946,7 @@ describe("둘러보기의 열린 제안", () => {
     );
     const row = await rowOf("남을 것");
     await user.click(within(row).getByRole("button", { name: "넘기기" }));
-    expect(await within(row).findByRole("alert")).toBeDefined();
+    expect(await screen.findByRole("alert")).toBeDefined();
     expect(screen.getByText("남을 것")).toBeDefined();
   });
 });

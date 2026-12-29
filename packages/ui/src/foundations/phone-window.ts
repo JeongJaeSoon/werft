@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 
+import { holdWindow } from "./hold-window.ts";
 import { useMediaQuery } from "./use-media-query.ts";
 
 /**
@@ -140,6 +141,11 @@ export function usePhoneWindow({
       cover();
     };
   }, [node]);
+  // On a phone a window stands on the bottom edge as it is.
+  useEffect(
+    () => (phone || !node ? undefined : holdWindow(node)),
+    [phone, node],
+  );
   useEffect(() => {
     if (!phone || !node) return;
     // An `autoFocus` child has the focus before the window could say no.

@@ -30,7 +30,7 @@ import {
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { AgentBudgetLink } from "../../components/budget-zero.tsx";
@@ -281,7 +281,6 @@ export function AgentBudget({
   } | null>(null);
   const [error, setError] = useState<string>();
   const [toZero, setToZero] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
 
   const save = useMutation<
     PutAgentBudgetLimitResponse,
@@ -388,7 +387,6 @@ export function AgentBudget({
           max: new Intl.NumberFormat(locale).format(BUDGET_USD_MAX),
         }),
       );
-      input.current?.focus();
       return;
     }
     setError(undefined);
@@ -407,8 +405,9 @@ export function AgentBudget({
             type="submit"
             size="sm"
             aria-disabled={save.isPending || !changed || undefined}
+            busy={save.isPending && t("settings.saving")}
           >
-            {save.isPending ? t("settings.saving") : t("settings.save")}
+            {t("settings.save")}
           </Button>
         ) : undefined
       }
@@ -453,7 +452,6 @@ export function AgentBudget({
             meta={<FieldError>{error}</FieldError>}
             control={
               <Input
-                ref={input}
                 className="w-32 text-right tabular-nums sm:w-40"
                 name="cost_usd"
                 inputMode="decimal"

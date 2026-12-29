@@ -8,6 +8,30 @@ import { useCan, useMe } from "../auth/guard.tsx";
 export const inboxProposalsKey = (client: ApiClient) =>
   scopedKey(client, "inbox-proposals");
 
+/** The most a goal's first line runs to and still is a name, not a sentence. */
+const NAME_MAX = 60;
+
+/**
+ * What a proposal's task says past its title, which is the goal's first line.
+ * All of the goal where that line is all there is, or is too long for the one
+ * line a title is shown on.
+ */
+export function goalPastTitle({
+  title,
+  goal,
+}: {
+  readonly title: string | null;
+  readonly goal: string | null;
+}): string {
+  const name = title ?? "";
+  const all = goal ?? "";
+  return (name.length <= NAME_MAX && all.slice(name.length).trim()) || all;
+}
+
+/** The agent's open proposals as its Proposals tab lists them. */
+export const proposalsKey = (client: ApiClient, agentId: string) =>
+  scopedKey(client, "agent-task-proposals", agentId);
+
 export function inboxProposalsQuery(client: ApiClient) {
   return queryOptions({
     queryKey: inboxProposalsKey(client),

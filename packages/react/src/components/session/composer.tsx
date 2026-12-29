@@ -1,10 +1,11 @@
 import {
   Button,
   cn,
+  DisabledReason,
   Field,
   FieldDescription,
-  FieldError,
   FieldLabel,
+  RefusalNote,
   Text,
   Textarea,
   useEnterSends,
@@ -55,6 +56,8 @@ export interface ComposerProps {
   /** The session takes no messages now; `disabledReason` says why. */
   readonly disabled?: boolean | undefined;
   readonly disabledReason?: string | undefined;
+  /** Why the text as written cannot be sent; the field stays open to change it. */
+  readonly withheld?: string | undefined;
   readonly error?: string | undefined;
   readonly queued?: readonly ComposerQueuedMessage[] | undefined;
   readonly placeholder?: string | undefined;
@@ -88,6 +91,7 @@ export function Composer({
   pending = false,
   disabled = false,
   disabledReason,
+  withheld,
   error,
   queued = [],
   placeholder,
@@ -109,8 +113,9 @@ export function Composer({
   const empty =
     text.trim() === "" && (files === undefined || files.now.files.length === 0);
   const stopping = stop !== undefined && !pending && !sending && empty;
-  // A file still going up, or one that failed.
-  const wait = blocked ? undefined : files?.wait;
+  // The text as written, or a file still going up or one that failed.
+  const wait =
+    blocked || stopping || empty ? undefined : (withheld ?? files?.wait);
   const label = stopping ? stop.label : messages.send;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -130,7 +135,7 @@ export function Composer({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
-    if (empty || blocked) return;
+    if (empty || blocked || withheld !== undefined) return;
     if (files?.wait !== undefined) return files.say();
     setSending(true);
     try {
@@ -189,34 +194,33 @@ export function Composer({
     />
   );
   const button = (
-    <Button
-      ref={buttonRef}
-      type={stopping ? "button" : "submit"}
-      size="icon"
-      className={cn(
-        "flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100",
-        wait !== undefined &&
-          "border-transparent bg-foreground/9 text-muted-foreground hover:bg-foreground/9",
-      )}
-      disabled={!stopping && (blocked || empty)}
-      // Not `disabled`: the button keeps the keyboard while it waits, and
-      // pressed it says why a file holds the message.
-      aria-disabled={
-        (stopping ? stop.pending : wait !== undefined) || undefined
-      }
-      aria-busy={pending || sending || undefined}
-      aria-label={label}
-      title={wait ?? label}
-      // The press that sent a message may still be repeating.
-      once={true}
-      onClick={stopping && !stop.pending ? () => stop.onStop() : undefined}
-    >
-      {stopping ? (
-        <CircleStop strokeWidth={1.5} aria-hidden="true" />
-      ) : (
-        <ArrowUp strokeWidth={1.5} aria-hidden="true" />
-      )}
-    </Button>
+    <DisabledReason mode="control" reason={wait}>
+      <Button
+        ref={buttonRef}
+        type={stopping ? "button" : "submit"}
+        size="icon"
+        className={cn(
+          "flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100",
+          wait !== undefined &&
+            "border-transparent bg-foreground/9 text-muted-foreground hover:bg-foreground/9",
+        )}
+        disabled={!stopping && (blocked || empty)}
+        // Not `disabled`: the button keeps the keyboard while it waits.
+        aria-disabled={(stopping && stop.pending) || undefined}
+        aria-busy={pending || sending || undefined}
+        aria-label={label}
+        title={wait === undefined ? label : undefined}
+        // The press that sent a message may still be repeating.
+        once={true}
+        onClick={stopping && !stop.pending ? () => stop.onStop() : undefined}
+      >
+        {stopping ? (
+          <CircleStop strokeWidth={1.5} aria-hidden="true" />
+        ) : (
+          <ArrowUp strokeWidth={1.5} aria-hidden="true" />
+        )}
+      </Button>
+    </DisabledReason>
   );
 
   return (
@@ -273,7 +277,7 @@ export function Composer({
               {hint}
             </FieldDescription>
           ) : null}
-          <FieldError>{error}</FieldError>
+          <RefusalNote>{error}</RefusalNote>
         </Field>
       </form>
     </div>

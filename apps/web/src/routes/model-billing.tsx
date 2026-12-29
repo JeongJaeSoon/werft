@@ -268,7 +268,7 @@ export function ModelBillingDialog({
       error={error}
       submitLabel={t("settings.billing.save")}
       pendingLabel={t("settings.models.saving")}
-      blocked={changes.length === 0}
+      blocked={changes.length === 0 && t("common.noChange")}
       onSubmit={() => {
         if (item === undefined || changes.length === 0) return;
         setError(null);

@@ -17,11 +17,11 @@ import {
   Checkbox,
   Code,
   ConfirmDialog,
+  DisabledReason,
   EmptyState,
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -115,7 +115,7 @@ function costText({ billing, model_billing }: SettingsConnection): MessageKey {
 /** By which price one model's use is counted. */
 function modelCostText(entry: SettingsModelBilling): MessageKey {
   if (entry.rates !== undefined) return "settings.prices.operator";
-  if (unlisted(entry)) return "settings.connections.cost.unpriced";
+  if (unlisted(entry)) return "settings.billing.unlisted";
   if (zeroedByAdmin(entry)) return "settings.connections.cost.zeroed";
   return entry.billing === "none"
     ? "settings.connections.cost.converted"
@@ -432,21 +432,28 @@ function ConnectionSheet({
   // The action's dialog opens once the sheet is gone and the keyboard is back
   // on the row's button, which the dialog then gives it back to.
   const chosen = useRef<(() => void) | null>(null);
-  const action = (label: string, run: () => void, danger = false) => (
-    <Button
-      type="button"
-      size="sm"
-      variant={danger ? "danger" : "outline"}
-      aria-disabled={busy || undefined}
-      onClick={() => {
-        if (busy) return;
-        if (!onClose) return run();
-        chosen.current = run;
-        onClose();
-      }}
-    >
-      {label}
-    </Button>
+  const action = (
+    label: string,
+    run: () => void,
+    danger = false,
+    reason?: string,
+  ) => (
+    <DisabledReason mode="control" reason={reason}>
+      <Button
+        type="button"
+        size="sm"
+        variant={danger ? "danger" : "outline"}
+        aria-disabled={busy || undefined}
+        onClick={() => {
+          if (busy) return;
+          if (!onClose) return run();
+          chosen.current = run;
+          onClose();
+        }}
+      >
+        {label}
+      </Button>
+    </DisabledReason>
   );
   return (
     <SheetContent
@@ -495,7 +502,14 @@ function ConnectionSheet({
           {!disabled && item.model_billing?.length
             ? action(t("settings.billing.set"), onBilling)
             : null}
-          {actions.enable ? action(t("settings.enable"), onEnable) : null}
+          {actions.enable
+            ? action(
+                t("settings.enable"),
+                onEnable,
+                false,
+                firstValue ? t("settings.enableNeedsValue") : undefined,
+              )
+            : null}
           {actions.disable
             ? action(t("settings.disable"), onDisable, true)
             : null}
@@ -1006,8 +1020,6 @@ export function AddConnection({
   const fallback = defaults[kind];
   const endpoint = edited ?? fallback ?? "";
   const [error, setError] = useState<string | null>(null);
-  // Set when a kind with no default address is submitted without one.
-  const [endpointMissing, setEndpointMissing] = useState(false);
   // The body the server last answered as private; sent again only once the
   // person confirms, never on the screen's own guess.
   const [privateAsk, setPrivateAsk] = useState<NewConnection | null>(null);
@@ -1053,7 +1065,6 @@ export function AddConnection({
       onOpenChange={(next) => {
         setError(null);
         setPrivateAsk(null);
-        setEndpointMissing(false);
         if (!next) {
           setKind(initialKind);
           setEdited(null);
@@ -1063,7 +1074,6 @@ export function AddConnection({
       pending={create.isPending}
       title={t(decision ? "decisionModel.add" : "settings.connections.add")}
       description={t("settings.immutable")}
-      gated
       error={error}
       submitLabel={t("settings.create")}
       pendingLabel={t("settings.creating")}
@@ -1072,10 +1082,7 @@ export function AddConnection({
         // Only what the person typed goes out; the shown default stays the
         // server's to fill, so its billing check still runs.
         const named = (edited ?? "").trim();
-        if (named === "" && fallback === undefined) {
-          setEndpointMissing(true);
-          return;
-        }
+        if (named === "" && fallback === undefined) return;
         create.mutate({
           id: String(form.get("id")).trim(),
           kind,
@@ -1111,7 +1118,6 @@ export function AddConnection({
             onChange={(event) => {
               // A cleared field hands the new kind's default back.
               if (edited === "") setEdited(null);
-              setEndpointMissing(false);
               const next = AGENT_KINDS.find(
                 (known) => known === event.target.value,
               );
@@ -1132,23 +1138,18 @@ export function AddConnection({
           name="endpoint"
           type="url"
           aria-required={fallback === undefined || undefined}
-          aria-invalid={endpointMissing || undefined}
           autoComplete="off"
           spellCheck={false}
           value={endpoint}
-          onChange={(event) => {
-            setEndpointMissing(false);
-            setEdited(event.target.value);
-          }}
+          onChange={(event) => setEdited(event.target.value)}
         />
-        {endpointMissing ? (
-          <FieldError>{t("settings.connections.endpointRequired")}</FieldError>
-        ) : null}
-        {fallback === undefined ? null : (
-          <FieldDescription>
-            {t("settings.connections.endpointDefault")}
-          </FieldDescription>
-        )}
+        <FieldDescription>
+          {t(
+            fallback === undefined
+              ? "settings.connections.endpointRequired"
+              : "settings.connections.endpointDefault",
+          )}
+        </FieldDescription>
       </Field>
       {kind === "litellm" ? (
         <Field>

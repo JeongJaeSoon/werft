@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { AgentDetail, SecurityLevel } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -356,10 +356,9 @@ test("a refusal of the server is said in words and the level stays", async () =>
   const highest = (await group()).getAllByRole("radio")[2] as HTMLElement;
   const user = await setupUser();
   await user.click(highest);
-  const said = await screen.findByText(
+  expect((await refusalNote()).textContent).toBe(
     "이 설치에는 전용 VM이 준비되어 있지 않습니다.",
   );
-  expect(said.getAttribute("role")).toBe("alert");
   expect(patches).toHaveLength(1);
   expect(checked(highest)).toBe("false");
 });

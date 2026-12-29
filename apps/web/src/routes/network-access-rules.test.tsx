@@ -406,7 +406,7 @@ describe("주소 추가 창의 고급", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "경로 패턴 1(^/a(?=b))의 4번째 글자를 읽을 수 없습니다. 앞뒤보기, 뒤참조, 게으른 반복, 이름 붙은 묶음은 받지 않습니다.",
       ),
     ).toBeDefined();
