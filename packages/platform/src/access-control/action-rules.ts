@@ -148,12 +148,12 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "conversation.post": { judged: "conversation" },
   "task.spawn": { judged: "conversation" },
   "usage.installation_read": { needs: { workspace: "owner" } },
-  "usage.agent_read": { needs: { workspace: "owner", agent: "team_viewer" } },
+  "usage.agent_read": { needs: { workspace: "owner", agent: "team_member" } },
   "usage.people_read": { needs: { workspace: "owner" } },
   "judgment.read": { needs: { workspace: "owner", agent: "team_member" } },
   // Opens the list; which turns are in it is conversation.view's.
   "conversation_turn.read": {
-    needs: { workspace: "owner", agent: "team_viewer" },
+    needs: { workspace: "owner", agent: "team_member" },
   },
   "egress_denial.read": { needs: { workspace: "owner", agent: "team_member" } },
   "egress_access.read": { needs: { workspace: "owner", agent: "team_member" } },

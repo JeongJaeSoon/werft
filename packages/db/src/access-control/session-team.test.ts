@@ -22,7 +22,6 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
-import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { agentRow } from "./agent-admins.ts";
@@ -249,13 +248,6 @@ describe("a session shared with the team, as its agent changes teams", () => {
     await db
       .delete(agentAdminTeams)
       .where(eq(agentAdminTeams.agentId, w.agentId));
-    // Held for no team: every member sees it.
-    await holdFixtureTeam(db, w.ws);
-    const held = await w.session();
-    expect([await named(held.id), await ofAgent()]).toEqual([
-      undefined,
-      undefined,
-    ]);
     const add = async (name: string, archivedAt: Date | null = null) => {
       const teamId = await newTeam(db, w.people.owner);
       await db
@@ -571,17 +563,6 @@ describe("a session shared with the team, as its agent changes teams", () => {
     await w.moveTo("b");
     expect(await w.seers(own)).toEqual(["starter"]);
     expect(await w.seers(named)).toEqual(["starter", "outsider"]);
-  });
-
-  test("everyone sees one of an agent with no team, until its first team takes them", async () => {
-    const w = await world();
-    await holdFixtureTeam(db, w.ws);
-    const row = await w.session();
-    expect(await w.seers(row)).toEqual(Object.keys(ROLES) as Who[]);
-    await w.moveTo("a");
-    expect(await w.seers(row)).toEqual(BY_A_NOW);
-    await w.moveTo("b");
-    expect(await w.seers(row)).toEqual(BY_A);
   });
 
   test("the agent's own key sees what the present team is shared, besides its own", async () => {

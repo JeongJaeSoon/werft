@@ -61,10 +61,11 @@ describe("decideUsage", () => {
       basis: "manager",
       teamId: "m",
     });
-    for (const relation of ["team_member", "team_viewer"] as const) {
-      expect(
-        decideUsage({ ...none, teams: [{ teamId: "a", relation }] }),
-      ).toEqual({ allowed: true, basis: "team_member", teamId: "a" });
-    }
+    expect(
+      decideUsage({
+        ...none,
+        teams: [{ teamId: "a", relation: "team_member" }],
+      }),
+    ).toEqual({ allowed: true, basis: "team_member", teamId: "a" });
   });
 });

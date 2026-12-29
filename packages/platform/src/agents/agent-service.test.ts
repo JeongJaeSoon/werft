@@ -2096,17 +2096,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       }),
     ],
     [
-      "createAgent → team_holding",
-      create,
-      answers("create", { outcome: "team_holding" }),
-      error(
-        "FORBIDDEN",
-        "That team only holds agents that had no managing team; pick another team",
-        403,
-        { reason_code: "team_holding" },
-      ),
-    ],
-    [
       "createAgent → team_empty",
       create,
       answers("create", { outcome: "team_empty" }),

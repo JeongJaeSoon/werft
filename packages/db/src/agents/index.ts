@@ -1,7 +1,6 @@
 export { readAgentBudget } from "./agent-budget.ts";
 export {
   agentOf,
-  audienceLimited,
   audienceTeams,
   emergencyStopperName,
   insideTeamNames,

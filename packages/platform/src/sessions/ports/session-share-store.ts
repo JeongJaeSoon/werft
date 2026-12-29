@@ -113,8 +113,7 @@ export type SessionShare = {
   updatedAt: Date | null;
   /**
    * `workspace` would reach only those inside the session's agent, whatever
-   * the scope is now: axis B is `managing_team` and the agent is not held by
-   * the "Unassigned agents" team of migration 0243 (`holds_unassigned`).
+   * the scope is now; false for a session with no agent.
    */
   audienceLimited: boolean;
   /** As the contract's `audience_teams`. */

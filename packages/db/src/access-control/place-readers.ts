@@ -13,7 +13,7 @@ import {
   sessionVisibleTo,
   shareScope,
 } from "./session-shares.ts";
-import { openedToPresentTeam } from "./session-team.ts";
+import { openedToThisTeam } from "./session-team.ts";
 
 type SessionViewer = Parameters<typeof sessionVisibleTo>[1];
 
@@ -106,7 +106,7 @@ export function sessionToldTo(
     in: ({ slackTeamId, channelId }) =>
       sql`(${shareScope} IN ('workspace', 'private_channel') AND EXISTS (SELECT 1 FROM conversations ac WHERE ac.id = sessions.parent_conversation_id AND ac.kind = 'channel' AND ac.team_id = ${slackTeamId} AND ac.channel_id = ${channelId}))`,
     toTeam: (teamId) =>
-      sql`(${shareScope} = 'workspace' AND sessions.parent_conversation_id IS NULL AND ${openedToPresentTeam(teamId)})`,
+      sql`(${shareScope} = 'workspace' AND sessions.parent_conversation_id IS NULL AND ${openedToThisTeam(teamId)})`,
     // Work another agent handed on is its receiver's users' alone to see, and
     // work moved to a private code channel the people's there.
     told: (rule) => {

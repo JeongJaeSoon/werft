@@ -775,7 +775,7 @@ integration("linked_accounts on PostgreSQL", () => {
         agents: {
           agentOf: async () => null,
           relationTo: async (_ws, agent, person) =>
-            agent === agentId && person === user ? "team_viewer" : null,
+            agent === agentId && person === user ? "team_member" : null,
         },
       });
       const subject = installationSubject(ws, user, {

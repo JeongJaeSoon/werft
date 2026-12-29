@@ -18,6 +18,7 @@ export {
   isLookAroundRoutine,
   routineOfTurn,
   sessionReadsOnly,
+  type TurnCause,
   turnCarriesRoutine,
 } from "./routine-of-turn.ts";
 export {

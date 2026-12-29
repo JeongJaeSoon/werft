@@ -5,7 +5,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 
 let client: PGlite;
 const workspaceId = randomUUID();
-const team = { a: randomUUID(), b: randomUUID(), holding: randomUUID() };
+const team = { a: randomUUID(), b: randomUUID() };
 type Team = keyof typeof team;
 
 /** A new agent that `now` manages. */
@@ -74,8 +74,8 @@ beforeAll(async () => {
   );
   for (const [name, id] of Object.entries(team)) {
     await client.query(
-      "INSERT INTO member_teams (id, workspace_id, name, holds_unassigned) VALUES ($1, $2, $3, $4)",
-      [id, workspaceId, name, name === "holding"],
+      "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, $3)",
+      [id, workspaceId, name],
     );
   }
   // An agent's managers are not what is under test.
@@ -134,11 +134,5 @@ describe("the periods a team managed an agent", () => {
       [id],
     );
     expect(await periods(id)).toEqual(was);
-  });
-
-  test("the first team of an agent that had none takes the time before it", async () => {
-    const id = await agent("holding");
-    await move(id, "a");
-    expect(await periods(id)).toEqual([["a", "-infinity", "infinity"]]);
   });
 });

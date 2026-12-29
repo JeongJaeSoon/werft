@@ -69,6 +69,19 @@ export const ownAccountSignInSchema = z.object({
 });
 export type OwnAccountSignIn = z.infer<typeof ownAccountSignInSchema>;
 
+/**
+ * A server only the agent's own account is connected to, in a session that may
+ * not use it, and what would: `new_session`, one that whoever asks starts
+ * themselves; `new_key`, one started with a key made by a person inside the
+ * agent.
+ */
+export const agentAccountOffSchema = ownAccountSignInSchema.extend({
+  todo: z.enum(["new_session", "new_key"]),
+});
+export type AgentAccountOff = z.infer<typeof agentAccountOffSchema>;
+/** A server a person is told is not used for want of an account, once each. */
+export type McpAccountTold = OwnAccountSignIn | AgentAccountOff;
+
 /** The workspace servers a claim says its session goes without, and why. */
 export const absentWorkspaceMcpShape = {
   // Left out of the snapshot, whole. Only sent to a worker that announced
@@ -77,6 +90,12 @@ export const absentWorkspaceMcpShape = {
   // To be signed in to again (`OwnAccountSignIn`), by name. Only sent to a
   // worker that announced the capability of the same name.
   workspace_mcp_sign_in_again: z.array(mcpServerIdSchema).min(1).optional(),
+  // `AgentAccountOff`. Only sent to a worker that announced the capability of
+  // the same name.
+  workspace_mcp_agent_account_off: z
+    .array(agentAccountOffSchema.pick({ name: true, todo: true }))
+    .min(1)
+    .optional(),
 };
 
 /**
@@ -100,9 +119,14 @@ export const workspaceMcpStartSchema = z.object({
   // A list this image cannot read costs the session only the notice, never
   // its servers.
   left_out: workspaceMcpLeftOutSchema.optional().catch(undefined),
-  // The servers of `sign_in_again` are in neither list above.
+  // The servers of the two below are in neither list above.
   sign_in_again: z
     .array(ownAccountSignInSchema)
+    .min(1)
+    .optional()
+    .catch(undefined),
+  agent_account_off: z
+    .array(agentAccountOffSchema)
     .min(1)
     .optional()
     .catch(undefined),

@@ -50,7 +50,7 @@ import {
   createSessionStop,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { errorOf } from "../../../testing/api-error.ts";
 import { testCatalog } from "../../../testing/catalog.ts";
@@ -683,10 +683,15 @@ describe("with the team that manages the agent", () => {
       403,
       "not_in_team",
     ]);
-    await db
-      .update(memberTeams)
-      .set({ holdsUnassigned: true })
-      .where(eq(memberTeams.id, team));
+    await db.transaction(async (tx) => {
+      // As an earlier release left it: a person's own delete is refused while
+      // an agent has the team.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .update(memberTeams)
+        .set({ archivedAt: new Date() })
+        .where(eq(memberTeams.id, team));
+    });
     expect(await team_refused(world.asker)).toBe("no_team");
     expect(await refusal(await carry(world.asker, TEAM))).toEqual([
       403,

@@ -188,7 +188,7 @@ export async function lockEditRight(
 } | null> {
   const { workspaceId, added } = input;
   if (input.manager) {
-    const { liveTeams } = await liveTeamsOf(tx, {
+    const liveTeams = await liveTeamsOf(tx, {
       workspaceId,
       teamIds: added,
       lock: true,

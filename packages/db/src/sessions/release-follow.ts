@@ -197,7 +197,9 @@ const NOTICE_ALONE_REASONS = [
  * again before the session has them, for the line under its answer: each once
  * in the session until they do, which makes the connection another. A turn cut
  * off is told of by a notice alone, with no line under it: what it kept was
- * not said, and is the next one's to say while still due.
+ * not said, and is the next one's to say while still due. A server that goes
+ * without the agent's account is told of once to each who asks, and at every
+ * turn a key asks for: its results may be read one by one.
  */
 async function sayWhereToSignIn(
   tx: Database,
@@ -214,17 +216,39 @@ async function sayWhereToSignIn(
     .update(turns)
     .set({ signInAgain: null })
     .where(and(kepts, inArray(turns.terminalReason, NOTICE_ALONE_REASONS)));
-  const due = start?.sign_in_again ?? [];
+  const due = [
+    ...(start?.sign_in_again ?? []),
+    ...(start?.agent_account_off ?? []),
+  ];
   if (due.length === 0) return;
+  const [turn] = await tx
+    .select({ requesterId: turns.requesterId })
+    .from(turns)
+    .where(eq(turns.id, turnId));
   const before = await tx
-    .select({ turnId: turns.id, servers: turns.signInAgain })
+    .select({
+      turnId: turns.id,
+      servers: turns.signInAgain,
+      requesterId: turns.requesterId,
+    })
     .from(turns)
     .where(kepts);
-  const said = before.flatMap(({ servers }) => servers ?? []);
-  const unsaid = due.filter(
-    ({ id, generation }) =>
-      !said.some((one) => one.id === id && one.generation === generation),
-  );
+  const todoOf = (one: object) => ("todo" in one ? one.todo : null);
+  const unsaid = due.filter((one) => {
+    const todo = todoOf(one);
+    return !before.some(
+      ({ turnId: told, servers, requesterId }) =>
+        (todo === null ||
+          told === turnId ||
+          (todo === "new_session" && requesterId === turn?.requesterId)) &&
+        servers?.some(
+          (said) =>
+            said.id === one.id &&
+            said.generation === one.generation &&
+            todoOf(said) === todo,
+        ),
+    );
+  });
   if (unsaid.length === 0) return;
   const kept = before.find((row) => row.turnId === turnId)?.servers ?? [];
   await tx

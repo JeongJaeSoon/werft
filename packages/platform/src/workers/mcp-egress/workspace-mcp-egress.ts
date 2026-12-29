@@ -21,6 +21,7 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
   WorkspaceMcpRefusalRecord,
+  WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
@@ -152,6 +153,18 @@ function toldOf(
   }
 }
 
+/** What would have the agent's connection used, when it has one. */
+const agentAccountTodoOf = ({
+  agentConnection,
+  audience,
+}: Pick<WorkspaceMcpSessionState, "agentConnection" | "audience">) =>
+  agentConnection !== null &&
+  audience !== null &&
+  "todo" in audience &&
+  audience.todo !== undefined
+    ? { agent_account_todo: audience.todo }
+    : {};
+
 export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
   store: WorkspaceMcpEgressStore;
   /** Refreshed first when near expiry; null when there is none to use. */
@@ -251,6 +264,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
             ...connection,
             ...(called === null ? {} : { tool: called }),
             reason: why,
+            ...(used === null && why === "credential_unavailable"
+              ? agentAccountTodoOf(state)
+              : {}),
             ...(forRequester ? { for_requester: true } : {}),
             ...state.routine,
           },
