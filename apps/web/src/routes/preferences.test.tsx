@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { THEME_STORAGE_KEY } from "../components/theme.ts";
-import { LOCALE_STORAGE_KEY } from "../i18n/i18n.tsx";
+import { errorKey, LOCALE_STORAGE_KEY, translate } from "../i18n/i18n.tsx";
 import {
+  apiError,
   EMPTY_ACCOUNT,
   json,
   me,
@@ -13,11 +14,15 @@ import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, cleanup, within, waitFor } = await appHarness();
 
-const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
+const saves = {
+  "PATCH /v1/auth/me": () => new Response(null, { status: 204 }),
+};
+const signedIn = { "GET /v1/auth/me": () => json(200, me()), ...saves };
 // An account that never saved a language.
 const unsaved = {
   "GET /v1/auth/me": () =>
     json(200, { ...me(), user: { ...me().user, locale: null } }),
+  ...saves,
 };
 
 afterEach(() => {
@@ -211,6 +216,33 @@ describe("preferences", () => {
       ).toBe("GET"),
     );
     expect(saves()).toHaveLength(1);
+  });
+
+  test("a language that is not saved goes back to the one before, with why beside it", async () => {
+    let refuse = () => {};
+    renderAt("/account", {
+      "GET /v1/auth/me": () =>
+        json(200, { ...me(), user: { ...me().user, locale: "en" } }),
+      "PATCH /v1/auth/me": () =>
+        new Promise<Response>((resolve) => {
+          refuse = () => resolve(apiError(403, "FORBIDDEN", "no"));
+        }),
+    });
+    const user = await setupUser();
+    await screen.findByRole("heading", { level: 1, name: "My account" });
+    await user.click(screen.getByRole("button", { name: "日本語" }));
+    await screen.findByRole("heading", { level: 1, name: "アカウント" });
+    refuse();
+    await screen.findByRole("heading", { level: 1, name: "My account" });
+    expect(
+      screen
+        .getByRole("button", { name: "English" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
+    expect((await refusalNote()).textContent).toBe(
+      translate("en", errorKey("FORBIDDEN")),
+    );
   });
 
   test("a user with no saved language saves one only once they pick it", async () => {

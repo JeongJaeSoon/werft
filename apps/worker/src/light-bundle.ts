@@ -1,3 +1,5 @@
+import { CHECKPOINT_STASH_PREFIX } from "@werft-ai/runtime-core";
+
 /** Runs git in the scratch repository and answers its stdout; throws on failure. */
 type LightGit = (args: string[]) => Promise<string>;
 
@@ -24,8 +26,10 @@ const GIT_METADATA = /(^|\/)\.git(attributes|modules)$/;
  * nor `chain` do) it carries, so that a server with no remote can read it:
  * each needed commit and all its folders, the `.gitattributes` and
  * `.gitmodules` files git's fsck reads, and the needed side of every file
- * that differs in `snapshot`. What `carried` already holds is left out.
- * `needed` are the commits the chain already needs.
+ * that differs in a `snapshot` that builds on it. The needed files each new
+ * commit changed are there too, so the commit can be moved once the remote has
+ * lost its base. What `carried` already holds is left out. `needed` are the
+ * commits the chain already needs.
  *
  * `covered` are the commits a ref names that `remote` or `chain` already
  * has, which the bundle carries a tag over. Undefined when a prerequisite is
@@ -65,6 +69,7 @@ export async function lightObjects(
     if (!needs.includes(oid)) needs.push(oid);
   }
   const extras = new Set<string>();
+  const files = new Set<string>();
   for (const need of needs) {
     extras.add(need);
     extras.add((await git(["rev-parse", `${need}^{tree}`])).trim());
@@ -75,8 +80,11 @@ export async function lightObjects(
       if (oid === undefined) continue;
       if (type === "tree" || (type === "blob" && GIT_METADATA.test(path))) {
         extras.add(oid);
-      }
+      } else if (type === "blob") files.add(oid);
     }
+    // Every file would differ from another repository's, or an old branch's.
+    const past = ["rev-list", "-n", "1", need, "--not", input.snapshot];
+    if ((await git(past)).trim() !== "") continue;
     const changed = await git([
       "diff-tree",
       "-r",
@@ -89,6 +97,23 @@ export async function lightObjects(
       const [mode = "", , oid = ""] = (line.split("\t")[0] ?? "").split(" ");
       // A submodule's commit is an object of another repository.
       if (mode !== ":000000" && mode !== ":160000") extras.add(oid);
+    }
+  }
+  const raw = ["-r", "--raw", "--no-renames", "--no-abbrev"];
+  // Not of merges, which would bring every file of the side they merged. A
+  // stash entry is one as well, and is asked about apart.
+  const steps = [
+    ["log", "--format=", ...raw, "--no-merges", ...input.names, ...negatives],
+    ...input.names
+      .filter((name) => name.startsWith(CHECKPOINT_STASH_PREFIX))
+      .map((stash) => ["diff-tree", ...raw, `${stash}^1`, `${stash}^0`]),
+  ];
+  for (const step of steps) {
+    for (const line of lines(await git(step))) {
+      const [, , before = "", after = ""] = line.split(/[ \t]/);
+      // Every other file is among `objects`, or is a submodule's commit.
+      if (files.has(before)) extras.add(before);
+      if (files.has(after)) extras.add(after);
     }
   }
   const added = [...extras].filter((oid) => !input.carried.has(oid));

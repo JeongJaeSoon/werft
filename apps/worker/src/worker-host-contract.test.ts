@@ -4,6 +4,7 @@ import {
   type ClaimEngineTelemetry,
   type McpConfirmRequest,
   type PermissionGrant,
+  type PrivateRepositoriesRequest,
   REPOSITORY_PINS_MAX,
   type RuntimeConfig,
   type SessionEvent,
@@ -13,7 +14,6 @@ import {
   type AgentInput,
   approvalInputHash,
   type RuntimeEvent,
-  type RuntimeStart,
   type TurnEnded,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
@@ -592,14 +592,17 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
   });
 
-  test("the engine asks for an attached repository's values under the turn it runs", async () => {
+  test("the engine asks for an attached repository's values, and for the private repositories, under the turn it runs", async () => {
     const run = new ScriptedRun();
     const gateway = new FakeWorkerGateway();
     const asked: unknown[] = [];
-    let ask: RuntimeStart["repositoryEnvironments"];
+    let launched: RuntimeLaunch | undefined;
     let answer: unknown;
     run.onSend = async (sent) => {
-      answer = await ask?.();
+      answer = [
+        await launched?.repositoryEnvironments?.(),
+        await launched?.privateRepositories?.(),
+      ];
       finish(run, sent);
     };
     const worker = new WorkerHost({
@@ -612,11 +615,15 @@ describe("WorkerHost over a run that implements the contract itself", () => {
             repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
           };
         },
+        privateRepositories: async (request: PrivateRepositoriesRequest) => {
+          asked.push(request);
+          return { repositories: ["github.com/acme/api"] };
+        },
       }),
       runtimes: {
         launcherFor: () => ({
           start: (launch) => {
-            ask = launch.repositoryEnvironments;
+            launched = launch;
             return run;
           },
         }),
@@ -627,9 +634,11 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     const turnId = gateway.enqueue("hello");
     await worker.runLoop();
     expect(answer).toEqual([
-      { repositoryId: "api", values: { STAGE: "test" } },
+      [{ repositoryId: "api", values: { STAGE: "test" } }],
+      ["github.com/acme/api"],
     ]);
-    expect(asked).toEqual([expect.objectContaining({ turn_id: turnId })]);
+    const underTurn = expect.objectContaining({ turn_id: turnId });
+    expect(asked).toEqual([underTurn, underTurn]);
   });
 
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {
@@ -859,6 +868,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       extra = 0,
       // What the claim's fetch could not take.
       failed: string[] = [],
+      // What the restore put in place itself.
+      placed?: string[],
     ) {
       const more = Array.from({ length: extra }, (_, index) => ({
         ...docs,
@@ -906,7 +917,15 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         })();
       };
       const worker = new WorkerHost({
-        checkpoints: unwiredCheckpoints,
+        checkpoints: {
+          ...unwiredCheckpoints,
+          ...(placed && {
+            restorePlan: async () => ({
+              mode: "new" as const,
+              placedRepositories: placed,
+            }),
+          }),
+        },
         execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
         gateway,
         logger: {
@@ -931,7 +950,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         timeouts: { ...timeouts, heartbeatIntervalMs: 2 },
         workspace: {
           ...noWorkspace,
-          attachRepositories: async () => {
+          attachRepositories: async (input) => {
+            if (input.placed) steps.push({ placed: input.placed });
             const took = new Map([
               ["docs", fetchedAt],
               ["wiki", wiki.commit],
@@ -958,6 +978,32 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
       expect(steps).toEqual([
         { pins: [{ repository_id: "docs", commit: fetchedAt }] },
+        "started",
+      ]);
+    });
+
+    test("reports one the restore placed though it was pinned, and leaves it where it is whatever pin is kept", async () => {
+      const { steps, worker } = pinning(
+        async () => ({
+          pins: [
+            { repository_id: "docs", commit: fetchedAt },
+            { repository_id: "wiki", commit: "c".repeat(40) },
+          ],
+        }),
+        false,
+        0,
+        [],
+        ["wiki"],
+      );
+      await worker.runLoop();
+      expect(steps).toEqual([
+        { placed: ["wiki"] },
+        {
+          pins: [
+            { repository_id: "docs", commit: fetchedAt },
+            { repository_id: "wiki", commit: wiki.commit },
+          ],
+        },
         "started",
       ]);
     });

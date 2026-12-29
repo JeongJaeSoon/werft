@@ -28,6 +28,7 @@ import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import { slackNotStarted } from "./slack-not-started.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import {
   escapeSlackControls,
   isSafeLink,
@@ -225,10 +226,17 @@ export const slackAnswerBlocks = (
   slackReplyBlocks(body, guard) ??
   slackTextSections(slackOutboxText(body, guard), !body.unasked);
 
-export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
+/** The session on the web, at the request that waits there when one is named. */
+export function sessionUrl(
+  consoleOrigin: string | null,
+  sessionId: string,
+  requestId?: string,
+) {
+  const at =
+    requestId === undefined ? "" : `#request=${encodeURIComponent(requestId)}`;
   return consoleOrigin === null
     ? undefined
-    : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
+    : new URL(`/sessions/${sessionId}${at}`, consoleOrigin).toString();
 }
 
 export function routineUrl(
@@ -290,23 +298,6 @@ export function slackWerftNoticeEphemeral(
   const text = slackOutboxText(body, guard);
   const said = slackWerftSaid(body.tells, text, guard);
   return said === null ? { text } : { text, blocks: said };
-}
-
-/**
- * What Werft says of the work under the post, its words guarded as the text
- * is. The links are Werft's own, to a post of the same channel and to the web.
- */
-export function slackOutboxFoot(
-  body: SurfaceOutboxBody,
-  guard: SlackTextGuard = (text) => text,
-): string | undefined {
-  if (body.foot === undefined) return undefined;
-  const { text, link, web } = body.foot;
-  const parts = [
-    ...(text === "" ? [] : [guard(text)]),
-    ...[link, web].flatMap((to) => (to ? [`<${to.url}|${to.label}>`] : [])),
-  ];
-  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 export function slackOutboxPresentation(

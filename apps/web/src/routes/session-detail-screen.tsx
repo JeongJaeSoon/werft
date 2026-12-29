@@ -1,5 +1,6 @@
 import {
   Navigate,
+  useLocation,
   useNavigate,
   useParams,
   useSearch,
@@ -96,6 +97,11 @@ export function useSessionChatProps(id: string): {
     ...(viewOnly && session?.controllable === false && { interrupt: viewOnly }),
   };
   const principal = useMe()?.principal;
+  // What a link to one of the session's requests carries after `#request=`.
+  const requestId = useLocation({
+    select: ({ hash }) =>
+      new URLSearchParams(hash.replace(/^#/, "")).get("request") ?? undefined,
+  });
   return {
     agentNotices: (
       <>
@@ -110,6 +116,7 @@ export function useSessionChatProps(id: string): {
       budgetLink: budgetZero.link,
       setsBudget: budgetZero.sets,
       budgetZeroSaid: budgetZero.said,
+      requestId,
       viewerUserId: principal?.kind === "user" ? principal.id : undefined,
       renderError: loadError,
       hidden: (notFound) => (
@@ -153,6 +160,7 @@ export function SessionDetailScreen() {
         to="/dm/$agentId"
         params={{ agentId }}
         search={{ topic: thread.data.id }}
+        hash={true}
         replace
       />
     );

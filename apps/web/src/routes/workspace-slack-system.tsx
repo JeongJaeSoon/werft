@@ -41,7 +41,11 @@ import { scopedKey } from "../api/queries.ts";
 import { worthAsking } from "../api/retry.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import {
+  type Outcome,
+  OutcomeLine,
+  ResultLine,
+} from "../components/outcome.tsx";
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
@@ -149,6 +153,7 @@ export function SlackSystemSections({
 }) {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [tested, setTested] = useState<Outcome | null>(null);
   const apps = useWorkspaceSlackApps();
   const cutShort =
     app.data?.state !== "connected" &&
@@ -165,7 +170,7 @@ export function SlackSystemSections({
         rows={
           app.data ? (
             app.data.state === "connected" ? (
-              <ConnectedRows app={app.data} onOutcome={setOutcome} />
+              <ConnectedRows app={app.data} onTested={setTested} />
             ) : cutShort ? (
               <CutShortRow app={app.data} onOutcome={setOutcome} />
             ) : (
@@ -184,6 +189,7 @@ export function SlackSystemSections({
             </RowListItem>
           )
         }
+        result={<ResultLine outcome={tested} />}
       >
         {app.data && !cutShort ? (
           <Head app={app.data} issuerTeam={issuerTeam} />
@@ -292,13 +298,10 @@ function CutShortRow({
           <Button
             type="button"
             disabled={start.isPending || !ready}
+            busy={start.isPending && t("slackSystem.install.starting")}
             onClick={() => start.mutate(true)}
           >
-            {t(
-              start.isPending
-                ? "slackSystem.install.starting"
-                : "slack.appCheck.recreate",
-            )}
+            {t("slack.appCheck.recreate")}
           </Button>
         }
       >
@@ -343,14 +346,11 @@ function InstallRow({
           type="button"
           size="sm"
           disabled={start.isPending || app.config_token !== "active"}
+          busy={start.isPending && t("slackSystem.install.starting")}
           onClick={() => start.mutate(false)}
         >
           {t(
-            start.isPending
-              ? "slackSystem.install.starting"
-              : broken
-                ? "slackSystem.broken.action"
-                : "slackSystem.install.action",
+            broken ? "slackSystem.broken.action" : "slackSystem.install.action",
           )}
         </Button>
       }
@@ -360,10 +360,10 @@ function InstallRow({
 
 function ConnectedRows({
   app,
-  onOutcome,
+  onTested,
 }: {
   readonly app: SlackSystemApp;
-  readonly onOutcome: OnOutcome;
+  readonly onTested: OnOutcome;
 }) {
   const { t, locale } = useI18n();
   const { client, id, refresh } = useWorkspace();
@@ -375,13 +375,11 @@ function ConnectedRows({
           params: { path: { id } },
         }),
       ),
-    onMutate: () => onOutcome(null),
-    onSuccess: () => {
-      onOutcome({ kind: "notice", text: t("slackSystem.test.queued") });
-      return refresh();
-    },
+    onMutate: () =>
+      onTested({ kind: "notice", text: t("slackSystem.test.queued") }),
+    onSuccess: refresh,
     onError: (error) => {
-      onOutcome({ kind: "error", text: slackSystemFailure(error, t) });
+      onTested({ kind: "error", text: slackSystemFailure(error, t) });
       void refresh();
     },
   });

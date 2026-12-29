@@ -357,38 +357,47 @@ describe("moving a message of the talk", () => {
   });
 
   test.each([
-    ["under way is stopped", false, { stops: 1, settled_outcome: null }],
+    [
+      "under way is stopped",
+      false,
+      { stops: 1, settled_outcome: null, rests: false },
+    ],
     [
       "parked on a question is asked it no more",
       true,
-      { stops: 0, settled_outcome: "cancelled" },
+      { stops: 0, settled_outcome: "cancelled", rests: false },
     ],
-  ])("whose turn %s, and undone", async (_, parked, left) => {
-    const dm = await world.person({ linked: false });
-    const report = await work.askedFor(dm, "deploy it");
-    const { requestId } = await asks(db, report.sessionId, QUESTION);
-    if (parked) {
-      await work.ended(report.sessionId, 1, null);
-      await client.query(
-        "UPDATE pending_requests SET parked_at = now() WHERE request_id = $1",
+  ])(
+    "whose turn %s, and undone, while the rest of the work goes on",
+    async (_, parked, left) => {
+      const dm = await world.person({ linked: false });
+      const report = await work.askedFor(dm, "deploy it");
+      const { requestId } = await asks(db, report.sessionId, QUESTION);
+      if (parked) {
+        await work.ended(report.sessionId, 1, null);
+        await client.query(
+          "UPDATE pending_requests SET parked_at = now() WHERE request_id = $1",
+          [requestId],
+        );
+      }
+
+      await move(dm, report.messageId, report.topicId, { kind: "talk" });
+
+      const { rows } = await client.query(
+        `SELECT r.settled_outcome,
+         (SELECT count(*)::int FROM control_intents c
+          WHERE c.session_id = r.session_id AND c.kind = 'interrupt') AS stops,
+         EXISTS (SELECT 1 FROM session_stops s
+          WHERE s.session_id = r.session_id AND s.held_by IS NOT NULL) AS rests
+       FROM pending_requests r WHERE r.request_id = $1`,
         [requestId],
       );
-    }
-
-    await move(dm, report.messageId, report.topicId, { kind: "talk" });
-
-    const { rows } = await client.query(
-      `SELECT r.settled_outcome,
-         (SELECT count(*)::int FROM control_intents c
-          WHERE c.session_id = r.session_id AND c.kind = 'interrupt') AS stops
-       FROM pending_requests r WHERE r.request_id = $1`,
-      [requestId],
-    );
-    expect(rows).toEqual([left]);
-    expect((await turnsOf(report.sessionId))[1]?.message).toContain(
-      "> deploy it",
-    );
-  });
+      expect(rows).toEqual([left]);
+      expect((await turnsOf(report.sessionId))[1]?.message).toContain(
+        "> deploy it",
+      );
+    },
+  );
 
   test("that went to no thread puts it in one, written on the web or in Slack", async () => {
     const dm = await world.person();

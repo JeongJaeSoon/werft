@@ -711,7 +711,8 @@ async function turnToTell(
         isNull(turns.endedAt),
       ),
     )
-    .for("update", { of: sessions });
+    // The next input comes here under its fence (lockFenceRows).
+    .for("no key update", { of: sessions });
   if (!current?.workspaceId) return null;
   const earlier = attachment
     ? []

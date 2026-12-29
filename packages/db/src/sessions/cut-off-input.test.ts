@@ -45,6 +45,7 @@ import {
   CUT_OFF_INPUT_LINE,
   EDITED_INPUT_LINE,
   LEFT_TRACE_LINE,
+  LEFT_TRACES_LINE,
   NEW_WORKER_LINE,
 } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
@@ -791,7 +792,7 @@ describe("a cut-off routine's run", () => {
 
     const reached = await runCutOffBehind({ forwardAllowedAt: new Date() });
     expect((await delivered(await nextWorker(reached))).message).toBe(
-      `${LEFT_TRACE_LINE}\n\nthe run's input\n\nThe new request:\n\nsecond input`,
+      `${LEFT_TRACES_LINE}\n\nfirst input\n\n---\n\nthe run's input\n\nThe new request:\n\nsecond input`,
     );
     expect(await recordOf(reached, 3)).toMatchObject({
       turn: 2,

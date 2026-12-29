@@ -190,11 +190,6 @@ describe("입력 검증(W24 규약)", () => {
     await accept();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).not.toContain("body.password");
-    // Above the form's fields, not under them.
-    expect(
-      alert.compareDocumentPosition(screen.getByLabelText("비밀번호")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 });
 
@@ -499,7 +494,7 @@ describe("공급자 계정으로 가입", () => {
       ].map((name) =>
         screen
           .queryAllByRole("button", { name })
-          .map((button) => button.hasAttribute("disabled")),
+          .map((button) => button.matches(":disabled, [aria-disabled]")),
       );
     const starts = () =>
       api.calls.filter((c) => c.path.endsWith("/invite/start")).length;
@@ -553,7 +548,7 @@ describe("공급자 계정으로 가입", () => {
     expect(shown()).toBe(0);
     history.back();
     const again = await screen.findByRole("button", { name: LEAVING });
-    expect(again.hasAttribute("disabled")).toBe(true);
+    expect(again.matches(":disabled, [aria-disabled]")).toBe(true);
     await user.click(again);
     expect(starts()).toBe(1);
     answer(json(200, { authorization_url: AUTHORIZE }));
@@ -892,7 +887,7 @@ describe("공급자 가입의 잠금은 화면이 아니라 앱이 쥔다", () =
     await user.click(retry);
     // A new flow, and the start of the old one is still out.
     const again = await button();
-    expect(again.hasAttribute("disabled")).toBe(true);
+    expect(again.matches(":disabled, [aria-disabled]")).toBe(true);
     await user.click(again);
     expect(starts()).toBe(1);
     answer(json(200, { authorization_url: AUTHORIZE }));

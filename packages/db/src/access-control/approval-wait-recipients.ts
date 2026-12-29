@@ -4,7 +4,11 @@ import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { users } from "../schema.ts";
 import { hasAgentRelation, someoneHolds } from "./relations.ts";
-import { behindPrivateChannel, shareScope } from "./session-shares.ts";
+import {
+  behindPrivateChannel,
+  scopeOfShare,
+  shareScope,
+} from "./session-shares.ts";
 
 /** A missing Slack link alone must never widen the audience. */
 export function repositoryNoticeFallback(
@@ -76,12 +80,12 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
   SELECT 1 FROM sessions s
   LEFT JOIN session_shares sh ON sh.session_id = s.id
   WHERE s.id = ${sessionId} AND (
-    coalesce(sh.scope, 'workspace') IN ('workspace', 'private_channel')
+    coalesce(${scopeOfShare(sql`sh`)}, 'workspace') IN ('workspace', 'private_channel')
     OR s.created_by_user_id = ${userId}
-    OR (sh.scope = 'people' AND EXISTS (
+    OR (${scopeOfShare(sql`sh`)} = 'people' AND EXISTS (
       SELECT 1 FROM session_share_targets st
       WHERE st.session_id = s.id AND st.user_id = ${userId}))
-    OR (sh.scope = 'team' AND EXISTS (
+    OR (${scopeOfShare(sql`sh`)} = 'team' AND EXISTS (
       SELECT 1 FROM session_share_targets st
       JOIN member_teams mt ON mt.id = st.team_id AND mt.archived_at IS NULL
       JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL

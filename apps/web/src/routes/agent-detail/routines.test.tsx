@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   SESSION_TITLE_MAX_CHARS,
   SESSION_TITLE_MAX_GRAPHEMES,
@@ -644,8 +644,12 @@ describe("에이전트 루틴 쪽", () => {
       );
       await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
       await user.selectOptions(form.getByLabelText("반복"), "once");
+      // A day the form does not hold back for being past.
+      const date = form.getByLabelText("날짜");
+      await user.clear(date);
+      await user.type(date, "2999-01-01");
       await user.click(form.getByRole("button", { name: "시작" }));
-      expect(await form.findByText(words)).toBeDefined();
+      expect((await refusalNote()).textContent).toBe(words);
     },
   );
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MemberView, TeamDetail } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   EMPTY_ACCOUNT,
@@ -144,7 +144,7 @@ describe("changing one's own name", () => {
     expect((await row("김서연")).textContent).toContain("owner@example.com");
   });
 
-  test("an empty name and one the server refuses say why under the field, and an outage above it", async () => {
+  test("an empty name cannot be saved, and a refusal says why beside the button", async () => {
     let answer = () => apiError(400, "BAD_REQUEST", "Request body is invalid");
     const { api } = renderAt("/account", {
       ...server().routes,
@@ -153,22 +153,23 @@ describe("changing one's own name", () => {
     const user = await setupUser();
     const { dialog, input } = await openRename(user);
     await user.clear(input);
-    await save(user, dialog);
-    expect(within(dialog).getByText("이름을 입력하세요.")).toBeDefined();
-    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      await whyNot(user, within(dialog).getByRole("button", { name: "저장" })),
+    ).toBe("이름을 입력하세요.");
     const sent = () => api.calls.filter((call) => call.method === "PATCH");
     expect(sent()).toHaveLength(0);
 
     await user.type(input, "Eve");
     await save(user, dialog);
-    expect(
-      await within(dialog).findByText(/^저장할 수 없는 이름입니다.*64자까지/),
-    ).toBeDefined();
+    const why = await refusalNote();
+    expect(why.textContent).toMatch(/^저장할 수 없는 이름입니다.*64자까지/);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toContain(why.id);
 
     answer = () => apiError(503, "BACKEND_UNAVAILABLE", "try later");
     await user.type(input, "!");
     await save(user, dialog);
-    expect((await within(dialog).findByRole("alert")).textContent).not.toBe("");
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
     expect(sent()).toHaveLength(2);
   });
 

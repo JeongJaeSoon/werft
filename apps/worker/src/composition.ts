@@ -212,6 +212,8 @@ export function createWorkerHost(
                 egressTraceId: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
                   checkout.replace({ descriptor, signal }),
+                attach: (repository, signal) =>
+                  checkout.attachRepository(repository, signal),
               },
             }
           : {}),
@@ -489,6 +491,9 @@ export function runtimeStart(
     ...(launch.repositoryEnvironments === undefined
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
+    ...(launch.privateRepositories === undefined
+      ? {}
+      : { privateRepositories: launch.privateRepositories }),
   };
 }
 

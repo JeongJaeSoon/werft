@@ -346,6 +346,7 @@ describe("database schema", () => {
       "slack_people_kinds",
       "slack_people_reads",
       "slack_post_authors",
+      "slack_post_removals",
       "slack_request_marks",
       "slack_settings",
       "slack_thread_bot_turns",

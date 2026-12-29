@@ -41,6 +41,7 @@ import {
   useAttaching,
 } from "../components/index.ts";
 import { useMe } from "../me.ts";
+import { stopSentKey } from "../messages/session-control.ts";
 import {
   type RecoveryChoice,
   type SessionControl,
@@ -52,7 +53,6 @@ import {
 import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
 import { focusLost } from "./focus-lost.ts";
-import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { listTitle, nextRequest } from "./request-focus.ts";
 import {
@@ -70,6 +70,7 @@ import {
   requestTitle,
   waitedWords,
 } from "./request-words.tsx";
+import { useAnswerRefusal, useRefusal } from "./session-refusal.ts";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -128,29 +129,6 @@ function Reason({
 /** A line of its own inside the card several sessions share. */
 const IN_CARD = "px-3 not-empty:pt-2";
 
-// Refusals that read the same on any host; the rest are the host's words.
-const SESSION_REFUSALS = [
-  "REQUEST_EXPIRED",
-  "REQUEST_STALE",
-  "TURN_NOT_STARTED",
-  "REVISION_CONFLICT",
-  "PAUSE_COMMITTING",
-  "SESSION_PAUSED",
-  "SESSION_RESUMING",
-  "SESSION_STOPPED",
-  "SESSION_CLOSED",
-  "RECOVERY_REQUIRED",
-  "CHECKPOINT_UNAVAILABLE",
-] as const;
-
-// Somebody decided the request first: how, rather than only that it is over.
-const DECIDED = [
-  ["already_allowed", "request.alreadyAllowed"],
-  ["already_allowed_session", "request.alreadyAllowedSession"],
-  ["already_denied", "request.alreadyDenied"],
-  ["already_answered", "request.alreadyAnswered"],
-] as const;
-
 // A command the server took whose parked turn a caller limit held back: the
 // one line says both.
 const CALLER_LIMITED = {
@@ -166,24 +144,6 @@ function useHeldBack() {
     key: "session.answer.sentRefused" | "session.control.sentRefused",
     refused: CarriedTurnRefusal,
   ) => t(key, { reason: t(CALLER_LIMITED[refused.dimension]) });
-}
-
-export function useRefusal(refusal: SessionActionProps["refusal"]) {
-  const { t } = useBlockText();
-  return (error: ApiError) => {
-    const note = noteRefusal(error);
-    if (note) return t(`session.refused.note.${note}`);
-    if (
-      error.code === "FORBIDDEN" &&
-      reasonCode(error) === "requester_inactive"
-    )
-      return t("session.refused.requester_inactive");
-    const decided = DECIDED.find(([how]) => how === reasonCode(error));
-    if (error.code === "REQUEST_EXPIRED" && decided) return t(decided[1]);
-    const code = SESSION_REFUSALS.find((known) => known === error.code);
-    if (code) return t(`session.refused.${code}`);
-    return refusal?.(error) ?? t("session.command.refused");
-  };
 }
 
 type RecoveryKey = "abandon" | "retryRestore" | "startFresh";
@@ -400,6 +360,7 @@ const NO_REQUESTS: readonly PendingRequest[] = [];
 export function PendingAnswers({
   sessionId,
   items,
+  first,
   unavailable,
   refusal,
   onAnswered,
@@ -420,6 +381,8 @@ export function PendingAnswers({
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
+  /** `composer`: the request in view to begin with; else the first listed. */
+  readonly first?: string | undefined;
   /** The session's work status: the sent notice leaves once its run ends. */
   readonly status?: SessionDetailData["status"] | undefined;
   /** False when the reader only sees the session and may not answer for it. */
@@ -464,9 +427,11 @@ export function PendingAnswers({
   const summary = layout === "summary";
   const stacked = layout === "composer";
   const arrived = useArrived(stacked ? items : NO_REQUESTS);
-  const ownView = useRequestView(items.map(({ request_id }) => request_id));
+  const ownView = useRequestView(
+    items.map(({ request_id }) => request_id),
+    first,
+  );
   const view = among ?? ownView;
-  const inView = items.find(({ request_id }) => request_id === view.id);
   const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
@@ -518,25 +483,44 @@ export function PendingAnswers({
   const noticeRef = useRef<HTMLOutputElement>(null);
   // The request just answered, whose card may still hold the keyboard.
   const answered = useRef<string | null>(null);
-  // The answered request leaves the list as its answer goes. Its card stays,
-  // hidden, until the answer settles: a refused one comes back as it was
-  // left, the refusal on it.
+  // The answered request leaves the list as its answer goes. Its card stays
+  // until the answer settles: a refused one is as it was left, the refusal on
+  // it. Over the message box it stays in sight, its pressed button at work: a
+  // button that goes from under the finger moves the page.
   const sentRequest = useRef<PendingRequest | null>(null);
-  const goingId = sentRequest.current?.request_id;
+  const lastSent = sentRequest.current;
+  const goingId = lastSent?.request_id;
   const going =
-    goingId !== undefined &&
-    answer.variables?.request_id === goingId &&
-    // Refused, it stays for one render more: the list that brings it back
-    // may come a render after the refusal does.
-    (answer.isPending || answer.isError) &&
+    lastSent !== null &&
+    (stacked
+      ? view.ids.includes(lastSent.request_id)
+      : answer.variables?.request_id === goingId &&
+        // Refused, it stays for one render more: the list that brings it back
+        // may come a render after the refusal does.
+        (answer.isPending || answer.isError)) &&
     !items.some((request) => request.request_id === goingId)
-      ? sentRequest.current
+      ? lastSent
       : null;
+  const goingHidden = stacked ? null : going;
+  const { letGo } = view;
+  // After every render: an answer may settle before one shows it on its way.
   useLayoutEffect(() => {
-    if (answer.isError) sentRequest.current = null;
-  }, [answer.isError]);
-  // First, where a list's dividers do not reach it.
+    const id = sentRequest.current?.request_id;
+    if (id === undefined || answer.isPending) return;
+    if (stacked) letGo(id, answer.isError ? "later" : undefined);
+    else if (answer.isError) sentRequest.current = null;
+  });
+  // Gone from a shared card, it leaves nothing of its own there.
+  useLayoutEffect(
+    () => () => {
+      const id = sentRequest.current?.request_id;
+      if (id !== undefined) letGo(id);
+    },
+    [letGo],
+  );
+  // First, where a list's dividers do not reach a hidden one.
   const drawnItems = going === null ? items : [going, ...items];
+  const inView = drawnItems.find(({ request_id }) => request_id === view.id);
   // The request whose refused answer brought its card back, and the control
   // the answer was sent from.
   const returned = useRef<{ id: string; from: Element | null } | null>(null);
@@ -545,7 +529,11 @@ export function PendingAnswers({
   // hand the keyboard to the next request, or to the notice when none is left.
   useLayoutEffect(() => {
     const id = answered.current;
-    if (id === null || items.some((request) => request.request_id === id)) {
+    if (
+      id === null ||
+      (stacked && going?.request_id === id) ||
+      items.some((request) => request.request_id === id)
+    ) {
       return;
     }
     if (!focusLost(listRef.current)) {
@@ -575,7 +563,7 @@ export function PendingAnswers({
             root?.querySelectorAll<HTMLElement>("li [tabindex='-1']") ?? [],
           ).find((notice) => notice.closest("[hidden]") === null));
     next?.focus();
-  }, [items, announceSent, busyId, stacked]);
+  }, [items, announceSent, busyId, going, stacked]);
 
   // The keyboard goes back to a refused answer's card, where its refusal is.
   useLayoutEffect(() => {
@@ -631,6 +619,7 @@ export function PendingAnswers({
     returned.current = null;
     sentRequest.current =
       items.find((request) => request.request_id === body.request_id) ?? null;
+    if (stacked) view.hold(body.request_id);
     const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
@@ -670,7 +659,7 @@ export function PendingAnswers({
   const errorFor = (request: PendingRequest) =>
     outcome?.kind === "error" &&
     outcome.requestId === request.request_id &&
-    request !== going
+    request !== goingHidden
       ? outcome.text
       : undefined;
   // One that lapsed while its session stays paused on it still takes an
@@ -783,17 +772,11 @@ export function PendingAnswers({
         <div className="flex min-w-0 px-3 pt-2">{subject}</div>
       )}
       <ul className="m-0 flex list-none flex-col p-0">
-        {drawnItems
-          .filter((request) => request === going || request === inView)
-          .map((request) => (
-            <li
-              key={request.request_id}
-              data-request={request.request_id}
-              hidden={request === going}
-            >
-              {stackedRow(request)}
-            </li>
-          ))}
+        {inView === undefined ? null : (
+          <li key={inView.request_id} data-request={inView.request_id}>
+            {stackedRow(inView)}
+          </li>
+        )}
       </ul>
     </>
   );
@@ -807,7 +790,10 @@ export function PendingAnswers({
     outcome !== null &&
     (outcome.kind === "notice"
       ? announceSent && !passed
-      : !items.some((request) => request.request_id === outcome.requestId));
+      : !drawnItems.some(
+          (request) =>
+            request !== goingHidden && request.request_id === outcome.requestId,
+        ));
 
   const list = (
     <div
@@ -817,6 +803,7 @@ export function PendingAnswers({
     >
       <OutcomeLine
         ref={noticeRef}
+        settled={true}
         outcome={
           shownHere
             ? outcome
@@ -867,7 +854,6 @@ export function PendingAnswers({
           stackedInView
         ) : (
           <RequestStack
-            hidden={items.length === 0}
             joined={joined}
             pages={<RequestViewPages view={view} />}
           >
@@ -966,7 +952,11 @@ export function PendingAnswers({
   if (title === undefined) return list;
   // `outcome`, not `shownHere`: the render in which a notice passes must still
   // hold the title the effect hands the keyboard to.
-  const titled = items.length > 0 || outcome !== null || titleHeld;
+  const titled =
+    items.length > 0 ||
+    (stacked && going !== null) ||
+    outcome !== null ||
+    titleHeld;
   return (
     <section
       aria-labelledby={titled ? title.id : undefined}
@@ -1137,7 +1127,8 @@ export function SessionControls({
   // and the terminate button that opened it may be gone by now; the outcome
   // line stays.
   const settle = (next: Outcome) => {
-    if (confirming) outcomeRef.current?.focus();
+    // Refused, the button is still there to go back to.
+    if (confirming && next.kind !== "error") outcomeRef.current?.focus();
     setConfirmingFor(null);
     setOutcome(next);
   };
@@ -1237,17 +1228,11 @@ export function SessionControls({
         </div>
         {/* No say in the width: a long outcome would widen the panel's
             column right after a press. In the head the state itself tells a
-            command that was taken, so only a refusal is drawn. */}
+            command that was taken, so nothing is drawn. */}
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
-          className={
-            at !== "head"
-              ? "w-0 min-w-full"
-              : outcome?.kind === "error"
-                ? "max-w-64"
-                : "not-focus:sr-only"
-          }
+          className={at !== "head" ? "w-0 min-w-full" : "not-focus:sr-only"}
         />
       </div>
       <ConfirmDialog
@@ -1304,6 +1289,8 @@ export function SessionComposer({
   const failure = decide.error ?? answer.error ?? send.error;
   const waiting = useSlowPending(sending);
   const refused = useRefusal(refusal);
+  const answerRefused = useAnswerRefusal(refusal);
+  const sendRefused = waits === undefined ? refused : answerRefused;
   const [notice, setNotice] = useState<Outcome | null>(null);
   // A session parked for a person's answer still takes messages: they run
   // once the answer carries its work on.
@@ -1351,10 +1338,7 @@ export function SessionComposer({
               { action: "interrupt", body: { target_turn_id: turnId } },
               {
                 onSuccess: () =>
-                  setNotice({
-                    kind: "notice",
-                    text: t("session.control.sent"),
-                  }),
+                  setNotice({ kind: "notice", text: t(stopSentKey(session)) }),
                 onError: (error) =>
                   setNotice({ kind: "error", text: refused(error) }),
               },
@@ -1388,7 +1372,8 @@ export function SessionComposer({
     const field = root?.querySelector<HTMLElement>("textarea:not(:disabled)");
     // A refusal shows under the field; with the field off (the session
     // stopped meanwhile) it shows on the notice, where focus goes.
-    if (refusal && !field) setNotice({ kind: "error", text: refused(refusal) });
+    if (refusal && !field)
+      setNotice({ kind: "error", text: sendRefused(refusal) });
     // Focus must land on something seen.
     if (!field) {
       setNotice((current) =>
@@ -1432,7 +1417,7 @@ export function SessionComposer({
           failure && notice?.kind !== "error"
             ? filesUnavailable(failure)
               ? t("attach.lost")
-              : refused(failure)
+              : sendRefused(failure)
             : undefined
         }
         attaching={attaching}
@@ -1477,6 +1462,7 @@ export function SessionComposer({
           page's last control. */}
       <OutcomeLine
         ref={noticeRef}
+        settled={reason !== undefined}
         outcome={
           notice ??
           (waiting

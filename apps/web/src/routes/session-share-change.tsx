@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldContent,
   FieldDescription,
@@ -25,10 +26,11 @@ import {
   FieldSet,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { type FormEvent, Fragment, useId, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
+import { SESSION_SHARE_TARGET_LIMIT } from "../auth/limits.ts";
 import { reasonCode } from "../components/refusal.ts";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -53,8 +55,9 @@ type ShareBody = {
 /**
  * After who sees a session, for the person who started it: a team's session
  * changes who sees it, or narrows to them alone; a private one is not widened,
- * and goes on with the team in a new session instead. A key's session is left
- * to its managers, who change it over the API.
+ * and goes on with the team in a new session instead. One that follows a
+ * private channel says why it does not change. A key's session is left to its
+ * managers, who change it over the API.
  */
 export function SessionShareAction({
   session,
@@ -74,6 +77,7 @@ export function SessionShareAction({
     return null;
   }
   if (share.scope === "private") return <CarryToTeam session={session} />;
+  if (share.scope === "private_channel") return <ShareFollowsChannel />;
   const { scope } = share;
   if (scope === "workspace" || scope === "team" || scope === "people") {
     return (
@@ -86,6 +90,47 @@ export function SessionShareAction({
     );
   }
   return null;
+}
+
+function ShareTrigger() {
+  const { t } = useI18n();
+  return (
+    <DialogTrigger asChild>
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto px-0 text-caption"
+        aria-label={t("session.shareChange.label")}
+      >
+        {t("session.shareChange")}
+      </Button>
+    </DialogTrigger>
+  );
+}
+
+function ShareFollowsChannel() {
+  const { t } = useI18n();
+  return (
+    <Dialog>
+      <ShareTrigger />
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("session.shareChange.title")}</DialogTitle>
+          <DialogDescription>
+            {t("session.shareChange.channelFixed")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline">
+              {t("common.close")}
+            </Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 const CHOICES = ["workspace", "team", "people", "private"] as const;
@@ -102,6 +147,12 @@ const HINTS = {
   team: "session.shareChange.teamHint",
   people: "session.shareChange.peopleHint",
   private: "session.shareChange.privateWarning",
+} as const satisfies Record<Choice, string>;
+
+const IN_CHANNEL_HINTS = {
+  ...HINTS,
+  team: "session.shareChange.teamInChannelHint",
+  people: "session.shareChange.peopleInChannelHint",
 } as const satisfies Record<Choice, string>;
 
 function ShareChange({
@@ -128,6 +179,7 @@ function ShareChange({
   };
   const legendId = useId();
   const slackId = useId();
+  const laterId = useId();
   const itemId = useId();
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>(scope);
@@ -135,7 +187,6 @@ function ShareChange({
   const [teamIds, setTeamIds] = useState<readonly string[]>(share.team_ids);
   const [userIds, setUserIds] = useState<readonly string[]>(share.user_ids);
   const [added, setAdded] = useState<readonly Person[]>([]);
-  const [missing, setMissing] = useState(false);
   const { access, failed } = useShareAccess(
     sessionId,
     {
@@ -164,6 +215,7 @@ function ShareChange({
   });
   // A public channel's session goes back to following its channel.
   const channel = share.audience === "agent_users";
+  const inPrivateChannel = share.audience === "channel_members";
   const labelOf = (value: Choice) =>
     t(
       value === "workspace" && channel
@@ -177,7 +229,7 @@ function ShareChange({
         })
       : t(
           value !== "workspace"
-            ? HINTS[value]
+            ? (inPrivateChannel ? IN_CHANNEL_HINTS : HINTS)[value]
             : channel
               ? "session.shareChange.channelHint"
               : share.audience_limited
@@ -192,22 +244,28 @@ function ShareChange({
   const failure = save.error
     ? reasonCode(save.error) === "private_session"
       ? t("session.shareChange.privateRefused")
-      : save.error.code === "REVISION_CONFLICT"
-        ? t("session.shareChange.conflict")
-        : save.error.status === 400
-          ? t("session.shareChange.peopleInvalid")
-          : t(errorKey(save.error.code))
+      : reasonCode(save.error) === "private_channel_session"
+        ? t("session.shareChange.channelRefused")
+        : save.error.code === "REVISION_CONFLICT"
+          ? t("session.shareChange.conflict")
+          : save.error.status === 400
+            ? t("session.shareChange.peopleInvalid")
+            : t(errorKey(save.error.code))
     : null;
+  const missing =
+    choice === "team" && teamIds.length === 0
+      ? t("session.shareChange.teamsRequired")
+      : choice === "people" && userIds.length === 0
+        ? t("session.shareChange.peopleRequired")
+        : (choice === "team" ? teamIds : choice === "people" ? userIds : [])
+              .length > SESSION_SHARE_TARGET_LIMIT
+          ? t("session.shareChange.tooMany", {
+              max: SESSION_SHARE_TARGET_LIMIT,
+            })
+          : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (save.isPending) return;
-    if (
-      (choice === "team" && teamIds.length === 0) ||
-      (choice === "people" && userIds.length === 0)
-    ) {
-      setMissing(true);
-      return;
-    }
+    if (save.isPending || missing !== undefined) return;
     save.mutate({
       scope: choice,
       ...(choice === "team" ? { team_ids: [...teamIds] } : {}),
@@ -226,22 +284,11 @@ function ShareChange({
           setChoice(scope);
           setTeamIds(share.team_ids);
           setUserIds(share.user_ids);
-          setMissing(false);
           save.reset();
         }
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          className="h-auto px-0 text-caption"
-          aria-label={t("session.shareChange.label")}
-        >
-          {t("session.shareChange")}
-        </Button>
-      </DialogTrigger>
+      <ShareTrigger />
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
           <DialogHeader>
@@ -257,16 +304,17 @@ function ShareChange({
             </FieldLegend>
             <RadioGroup
               value={choice}
-              onValueChange={(next) => {
-                setChoice(next as Choice);
-                setMissing(false);
-              }}
+              onValueChange={(next) => setChoice(next as Choice)}
               disabled={save.isPending}
               aria-labelledby={legendId}
-              aria-describedby={leavesSlack ? slackId : undefined}
+              aria-describedby={
+                inPrivateChannel ? laterId : leavesSlack ? slackId : undefined
+              }
               className="grid gap-3"
             >
-              {CHOICES.map((value) => (
+              {CHOICES.filter(
+                (value) => value !== "workspace" || !inPrivateChannel,
+              ).map((value) => (
                 <Fragment key={value}>
                   <Field orientation="horizontal" className="max-md:py-1.5">
                     <RadioGroupItem id={`${itemId}-${value}`} value={value} />
@@ -281,12 +329,8 @@ function ShareChange({
                     <TeamPicks
                       managing={managing}
                       chosen={teamIds}
-                      onChange={(next) => {
-                        setTeamIds(next);
-                        setMissing(false);
-                      }}
+                      onChange={setTeamIds}
                       access={access}
-                      missing={missing}
                       disabled={save.isPending}
                     />
                   ) : null}
@@ -297,18 +341,19 @@ function ShareChange({
                       added={added}
                       onAdd={(person) => setAdded((now) => [...now, person])}
                       chosen={userIds}
-                      onChange={(next) => {
-                        setUserIds(next);
-                        setMissing(false);
-                      }}
+                      onChange={setUserIds}
                       access={access}
-                      missing={missing}
                       disabled={save.isPending}
                     />
                   ) : null}
                 </Fragment>
               ))}
             </RadioGroup>
+            {inPrivateChannel ? (
+              <FieldDescription id={laterId}>
+                {t("session.shareChange.channelLater")}
+              </FieldDescription>
+            ) : null}
             {leavesSlack ? (
               <FieldDescription id={slackId}>
                 {/* One narrowed to its person alone is never widened again. */}
@@ -327,20 +372,24 @@ function ShareChange({
             access={access}
             failed={failed}
           />
-          {failure ? <FormError>{failure}</FormError> : null}
+          <RefusalNote>{failure}</RefusalNote>
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline" disabled={save.isPending}>
                 {t("session.shareChange.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending
-                ? t("session.shareChange.submitting")
-                : choice === "private"
+            <DisabledReason mode="control" reason={missing}>
+              <Button
+                type="submit"
+                disabled={save.isPending}
+                busy={save.isPending && t("session.shareChange.submitting")}
+              >
+                {choice === "private"
                   ? t("session.shareChange.narrow")
                   : t("session.shareChange.submit")}
-            </Button>
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

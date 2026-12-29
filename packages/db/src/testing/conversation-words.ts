@@ -460,21 +460,17 @@ export async function rowsHolding(
     await db.execute(sql`
       SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`),
   );
-  const found: { name: string; n: number }[] = [];
-  // PGlite runs out of stack on one union of every table.
-  const AT_ONCE = 100;
-  for (let from = 0; from < tables.length; from += AT_ONCE) {
-    const unions = tables.slice(from, from + AT_ONCE).map(
-      ({ name }) => sql`
-        SELECT ${`${name}.`} || kv.key AS name, count(*)::int AS n
+  const found: Record<string, number> = {};
+  // Not one UNION ALL of them: each nests the ones before, and near 300 that
+  // is deeper than PGlite's stack.
+  for (const { name } of tables) {
+    const columns = rowsOf<{ name: string; n: number }>(
+      await db.execute(sql`
+        SELECT kv.key AS name, count(*)::int AS n
         FROM ${sql.identifier(name)} t, jsonb_each_text(to_jsonb(t)) kv
-        WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`,
+        WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`),
     );
-    found.push(
-      ...rowsOf<{ name: string; n: number }>(
-        await db.execute(sql.join(unions, sql` UNION ALL `)),
-      ),
-    );
+    for (const column of columns) found[`${name}.${column.name}`] = column.n;
   }
-  return Object.fromEntries(found.map(({ name, n }) => [name, n]));
+  return found;
 }

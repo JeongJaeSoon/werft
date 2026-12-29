@@ -344,6 +344,8 @@ export const TURN_COLUMN_ITEM = {
   agentsMdDigest: "agent_settings",
   prependedTurn: "context",
   prependSkipReason: "context",
+  quotedAfter: "context",
+  quotedThrough: "context",
   askedSequence: "conversation",
   takenAlongBy: "waiting_input",
   firstReplyAt: "history",

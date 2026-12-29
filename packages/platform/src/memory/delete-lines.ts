@@ -1,4 +1,7 @@
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+/** Whether a file's text starts with its name and description. */
+export const hasFrontMatter = (body: string) => FRONT_MATTER.test(body);
+
 const TABLE_ROW = /^\s*\|/;
 const TABLE_RULE = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
 const FENCE = /^\s*(?:```|~~~)/;

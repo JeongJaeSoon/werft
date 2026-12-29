@@ -71,16 +71,14 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { memberNoticeIndex } from "./member-notice-index.ts";
-import {
-  PREPEND_SKIP_REASONS,
-  type PrependSkipReason,
-} from "./prepend-skip-reasons.ts";
+import { PREPEND_SKIP_REASONS } from "./prepend-skip-reasons.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
 import type { SaveHeld } from "./save-held.ts";
 import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { toldColumns } from "./schema-told.ts";
+import { toldFirstColumns } from "./schema-told-first.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
 
 /**
@@ -635,12 +633,7 @@ export const turns = pgTable(
     memoryWriteFolderId: uuid("memory_write_folder_id"),
     // sha256 of the agent instructions it was handed out under; null: none.
     agentsMdDigest: text("agents_md_digest"),
-    // The turn right before, which its worker's lost lease cut off, as the
-    // first delivery of this turn judged it: its input went in front of this
-    // turn's, or, with a skip reason, was left out. A redelivery reads it
-    // and decides the same. Null when no cut-off turn came right before.
-    prependedTurn: integer("prepended_turn"),
-    prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    ...toldFirstColumns,
     // The turn whose work this one goes on with, by its sequence, at the first
     // of them: what is said now goes where that one was asked. Null for a
     // turn that began work of its own, and on turns from before the column.
@@ -1409,8 +1402,7 @@ export const pendingRequests = pgTable(
 // A checkpoint captured while a turn waited on a person, committed with the
 // request it covers. It reaches the session pointer only when the execution
 // goes with that wait intact (confirmExecutionGoneAtomic); otherwise the turn's
-// own checkpoint takes its revision and garbage collection removes its objects
-// like any other attempt directory.
+// own checkpoint takes its revision and garbage collection removes its objects.
 export const approvalCheckpoints = pgTable("approval_checkpoints", {
   manifestRef: text("manifest_ref").primaryKey(),
   sessionId: uuid("session_id")
@@ -1422,6 +1414,7 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
   versionsHeld: boolean("versions_held").notNull(),
   transcriptBytes: bigint("transcript_bytes", { mode: "number" }),
   remoteBaseCommit: text("remote_base_commit"),
+  remoteBaseAttached: text("remote_base_attached").array(),
   runtimeEngine: text("runtime_engine"),
   runtimeSdkVersion: text("runtime_sdk_version"),
   runtimeCliVersion: text("runtime_cli_version"),

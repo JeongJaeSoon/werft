@@ -13,10 +13,10 @@ import {
   DialogTitle,
   Field,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FieldSet,
   Input,
+  RefusalNote,
   SettingRow,
   Text,
 } from "@werft-ai/ui";
@@ -189,7 +189,7 @@ export function SlackAllowedBots({
             <DialogDescription>{t("slack.botsDialogHint")}</DialogDescription>
           </DialogHeader>
           {save.error ? (
-            <FieldError>{slackFailure(save.error, t)}</FieldError>
+            <RefusalNote>{slackFailure(save.error, t)}</RefusalNote>
           ) : null}
           {items.length === 0 ? (
             <Text>{t("slack.botsEmpty")}</Text>
@@ -250,10 +250,9 @@ export function SlackAllowedBots({
                   {t("slack.botAdd")}
                 </Button>
               </div>
-              {typedError ? <FieldError>{typedError}</FieldError> : null}
-              {add.error ? (
-                <FieldError>{slackFailure(add.error, t)}</FieldError>
-              ) : null}
+              <RefusalNote>
+                {typedError || (add.error && slackFailure(add.error, t))}
+              </RefusalNote>
             </Field>
           ) : null}
           <DialogFooter>

@@ -13,6 +13,7 @@ import { Button, Link, Text } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import { KEY_SERVICE_UNUSABLE } from "../api/retry.ts";
+import { DM_TEXT_MAX } from "../auth/limits.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { retryWaitMs, type SendFailure, sendFailure } from "./dm-state.ts";
 import { talkChanged } from "./dm-talk-data.ts";
@@ -110,7 +111,7 @@ export function DmComposer({
   readonly budgetZero: boolean;
   readonly stopped: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const agentId = agent.id;
   const { client, messages } = useWerft();
   const attachments = useAttachments(`dm:${agentId}:${topicId ?? "talk"}`);
@@ -242,6 +243,13 @@ export function DmComposer({
         {over}
         <Composer
           disabled={shut || waiting}
+          withheld={
+            text.trim().length > DM_TEXT_MAX
+              ? t("dm.composer.tooLong", {
+                  max: DM_TEXT_MAX.toLocaleString(locale),
+                })
+              : undefined
+          }
           joined={joined}
           placeholder={
             topicId === null

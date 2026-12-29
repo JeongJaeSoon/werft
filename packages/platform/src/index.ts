@@ -394,6 +394,7 @@ export * from "./surface/ports/surface-system-app-store.ts";
 export * from "./surface/ports/surface-thread-status-store.ts";
 export * from "./ports/surface-outbox-said.ts";
 export * from "./ports/surface-outbox-store.ts";
+export * from "./ports/surface-post-removal-store.ts";
 export * from "./surface/ports/sent-files-store.ts";
 export * from "./surface/ports/surface-outbox-codes.ts";
 export * from "./surface/ports/surface-pending-prompt.ts";

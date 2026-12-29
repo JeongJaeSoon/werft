@@ -409,7 +409,10 @@ worker:
     runtimeClassName: kata-qemu
     docker:
       enabled: true
+      image: registry.example.com/docker@sha256:<digest>
 ```
+
+docker セッションを起動できるようになるまで、chart は既定のイメージを置きません。有効にするには、`worker.vm.docker.image` に `docker:<版>-dind` イメージを digest で固定して書きます。書かずに有効にすると、アップグレードはクラスターを変える前に止まります。書いたイメージの脆弱性検査とバージョンの更新は運用者が行います。
 
 有効にすると、chart は次のものを作ります。
 
@@ -432,8 +435,8 @@ worker:
   - init コンテナが `docker-disk` 一つでない、またはそのコンテナが worker コンテナと違うイメージ、scheduler が決めたものと違う command・args、worker コンテナより広い権限、docker ディスクの大きさ以外の env、`/disk` の docker ディスク以外の mount を持つ、または sidecar である Pod
 
   worker namespace のポリシーは privileged のコンテナをすべて拒否します。worker が release namespace で動く以前の設置と、worker namespace を release namespace から新しい namespace へ移している間は、新しい namespace でもこのルールは worker ラベルの Pod にだけかかります。
-- **起動スクリプトの ConfigMap**: `docker` コンテナは、chart が digest で固定した公式の `docker:<版>-dind` イメージで chart のファイル `files/docker-start.sh` を動かします。このスクリプトは、ホストのデバイスが見えるか VM でなければ、dockerd を起動せずに止まります。chart はスクリプトを専用 namespace に immutable な ConfigMap として作り、名前に内容の hash を入れます。スクリプトが変わると名前と拒否ルールも変わり、動いている docker Pod は置き換えられます。scheduler の Role には ConfigMap の権限がありません。
-- **閉じたネットワーク**: `worker.vm.docker.image` では registry のアドレスだけを変え、digest はそのままにします。`crane copy` のように manifest をそのまま移すツールでミラーに置けば digest は変わりません。Werft は固定したイメージを毎日脆弱性検査し、バージョンを上げるときはタグと digest を一緒に変えます。
+- **起動スクリプトの ConfigMap**: `docker` コンテナは、`worker.vm.docker.image` で chart のファイル `files/docker-start.sh` を動かします。このスクリプトは、ホストのデバイスが見えるか VM でなければ、dockerd を起動せずに止まります。chart はスクリプトを専用 namespace に immutable な ConfigMap として作り、名前に内容の hash を入れます。スクリプトが変わると名前と拒否ルールも変わり、動いている docker Pod は置き換えられます。scheduler の Role には ConfigMap の権限がありません。
+- **閉じたネットワーク**: `worker.vm.docker.image` にノードから届く registry のアドレスを書きます。`crane copy` のように manifest をそのまま移すツールでミラーに置けば digest は変わりません。
 
 必要なものは三つです。
 
@@ -453,11 +456,11 @@ chart は次の場合にレンダリングを拒否します。
 - `networkPolicy.enabled: false`。
 - Kubernetes が 1.30 未満。
 - 専用 namespace の名前が release namespace または worker namespace と同じ。
-- `worker.vm.docker.image` が digest で固定されていない。
+- `worker.vm.docker.image` が空か、digest で固定されていない。
 - `worker.vm.docker.enabled` が `true` でも `false` でもない（文字列の `"true"` も拒否）。
 - クラスターを読めるのに、その RuntimeClass がない。
 
-無効にするか namespace の名前を変えると、使わなくなった namespace は restricted のラベルに下がり、拒否ルールの下に残ります。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、uninstall の後も、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、Helm は削除しません。すべて消すには、先に namespace を消してからルールを消します。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。
+無効にするか namespace の名前を変えると、使わなくなった namespace は restricted のラベルに下がり、拒否ルールの下に残ります。このルールはイメージに関係なく `docker` コンテナのある Pod をすべて拒否するので、無効にした後は `worker.vm.docker.image` を空にできます。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、uninstall の後も、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、Helm は削除しません。すべて消すには、先に namespace を消してからルールを消します。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。その間はツールの自動復旧を止め、変えた chart を適用した後に再開します。
 
 #### docker セッションの分離の確認 [#docker-gate]
 
@@ -550,11 +553,9 @@ scheduler は終わった Job の結果を読み、データベースに残し�
 | `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
 | `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。Pod 内の何か（service mesh sidecar、ztunnel）が誰も答えないアドレス（`192.0.2.1:9`）への接続まで受け付け、届いたかどうかを判別できない場合は `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 行が残る。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が、受け取ったアドレスが `<host>:<port>` の形でない場合は `UNPROVEN a Service address handed over is not <host>:<port>` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます。対照アドレスの行が残った場合は、点検 Pod と worker Pod に `sidecar.istio.io/inject: "false"`・`istio.io/dataplane-mode: none` ラベルがあるか、その namespace の mesh 注入設定を確認します（[サービスメッシュ（Istio）があるクラスタ](#service-mesh)） |
 
-4. worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに kubelet の設定を確認します。
+4. worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに、[worker ノードの点検](/run-server/self-hosting/after-install#node-check)を行います。IMDS、worker 専用ノードプール、node-local-dns、kubelet の `podPidsLimit` を確認し、egress proxy を経由しない接続を探す方法もそこにあります。
 
-- **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
-
-同じユーザーで動くツールからエンジンのメモリを保護するのは worker イメージです。IMDS、worker 専用ノードプール、node-local-dns の点検と、egress proxy を経由しない接続の調査は[worker ノードの点検と迂回接続の調査](/run-server/self-hosting/worker-nodes)を参照してください。
+同じユーザーで動くツールからエンジンのメモリを保護するのは worker イメージです。
 
 ### ノードのポートの行を読む [#node-ports]
 
@@ -586,58 +587,4 @@ Job やその Pod が削除されてログを読めない場合は、手順 4 �
 
 ## 次に読む [#다음에-읽을-곳]
 
-[アクセス経路](/run-server/self-hosting/access) → [最初のオーナーと key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン更新は [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
-
-## 以前の URL 案内 [#이전-주소-안내]
-
-<details>
-<summary>以前の節から現在の文書を探す</summary>
-
-<a id="requirements" />
-<a id="1-choose-a-version" />
-<a id="2-create-the-namespace-and-secret" />
-<a id="3-write-the-values-file" />
-<a id="4-install" />
-<a id="5-check" />
-<a id="next" />
-<a id="必要なもの" />
-<a id="1-バージョンを決める" />
-<a id="2-namespace-と-secret-を作る" />
-<a id="3-values-ファイルを作る" />
-<a id="4-設置する" />
-<a id="5-確認する" />
-<a id="次のステップ" />
-<a id="1-버전-정하기" />
-<a id="2-namespace와-secret-만들기" />
-<a id="3-values-파일-만들기" />
-<a id="4-설치하기" />
-<a id="5-확인하기" />
-<a id="다음-단계" />
-
-[Kubernetes 設置](/run-server/self-hosting/kubernetes#무엇을-하게-되나)
-
-<a id="workspace-storage-and-its-limits" />
-<a id="workspace-のストレージと上限" />
-<a id="workspace-저장소와-상한" />
-
-[ストレージと上限](/run-server/self-hosting/reference/storage#계약)
-
-<a id="6-first-owner-and-api-key" />
-<a id="6-最初の-owner-と-api-key" />
-<a id="6-첫-owner와-api-key" />
-
-[最初のオーナーと利用者 key の発行](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
-
-<a id="try-it-on-kind-first" />
-<a id="まず-kind-で試す" />
-<a id="kind에서-먼저-해-보기" />
-
-[kind での試験設置](/run-server/self-hosting/try-locally#무엇을-하게-되나)
-
-<a id="upgrade-and-remove" />
-<a id="アップグレードと削除" />
-<a id="업그레이드와-제거" />
-
-[Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)
-
-</details>
+[アクセス経路](/run-server/self-hosting/access) → [最初のオーナーの作成](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン更新は [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。

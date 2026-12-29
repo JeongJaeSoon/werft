@@ -19,17 +19,21 @@ import {
   createPostgresTurnInterrupts,
   createPostgresWorkspaceEmergencyStopStore,
   type Database,
+  queueMessages,
   sessions,
   turns,
   users,
 } from "@werft-ai/db";
+import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { idOf, person } from "@werft-ai/db/testing/people";
+import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import { armedWait, type WaitWorld } from "@werft-ai/db/testing/waits";
 import { ANSWER_HANDOFF_TOOL, ASK_GIVER_TOOL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { approvalWait } from "../testing/approval-wait.ts";
+import { testCatalog } from "../testing/catalog.ts";
 import {
   callTool,
   endLastTurn,
@@ -186,17 +190,117 @@ describe("a stop of the giver", () => {
     });
   });
 
-  test("a result that came back and was not taken yet stays untold", async () => {
+  const HALTS = { "a stop": () => cancelQueued(), "an interrupt": interrupt };
+  const HOW = Object.keys(HALTS) as (keyof typeof HALTS)[];
+  const says = (message: string) =>
+    world.sessions.appendMessage(world.asker, world.giverSessionId, {
+      idempotencyKey: randomUUID(),
+      body: { message, mode: "enqueue" },
+    });
+  /** The giver's worker, by what it is handed next. */
+  async function worker() {
+    const gateway = testWorkerGateway(db, testCatalog());
+    // Turns ended by hand left their messages in line.
+    const cleared = () =>
+      db.delete(queueMessages).where(
+        inArray(
+          queueMessages.turnId,
+          db
+            .select({ id: turns.id })
+            .from(turns)
+            .where(notInArray(turns.status, ["queued", "running"])),
+        ),
+      );
+    await cleared();
+    const { worker } = await claimLaunch(db, gateway, world.giverSessionId);
+    return async () => {
+      await cleared();
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      return input?.message;
+    };
+  }
+
+  /** One answer came back, not taken yet, and other work goes on. */
+  async function bothWays() {
+    const back = await handIn(db, world, { title: "The numbers" });
+    const going = await handIn(db, world, { title: "The plan" });
+    await pass();
+    const sessionId = await receiverSessionOf(db, back);
+    await endLastTurn(db, sessionId, "completed", { result: "It is 1,204." });
+    await storeOf(db).settleEnded(10);
+    expect(await stands(back)).toBe("ended: done");
+    expect(await stands(going)).toBe("working");
+    return { back, going, sessionId };
+  }
+
+  test.each(HOW)(
+    "%s keeps the answer that came back for the person's next words, once, and says what was not finished",
+    async (how) => {
+      const { back, going, sessionId } = await bothWays();
+      if (how === "a stop") await giverDone();
+      else await endLastTurn(db, world.giverSessionId, "running");
+      await HALTS[how]();
+      if (how === "an interrupt") {
+        await db
+          .update(turns)
+          .set({ status: "interrupted" })
+          .where(eq(turns.sessionId, world.giverSessionId));
+      }
+      for (let n = 0; n < 2; n += 1) await pass();
+      expect(await stands(back)).toBe("ended: done");
+      expect(await stands(going)).toBe("ended: giver_stopped");
+      expect(await statusesIn(world.giverSessionId)).not.toContain("queued");
+      // Its work was over: the session is left as any other of the agent's.
+      expect(await admissionOf(sessionId)).toBe("active");
+
+      await says("Write the plan yourself.");
+      const next = await worker();
+      const message = await next();
+      expect(message?.split("It is 1,204.")).toHaveLength(2);
+      expect(message).toContain("no answer from it will come");
+      expect(message).toContain('- "The plan" to');
+      expect(message).not.toContain('- "The numbers" to');
+      expect(message).toEndWith("Write the plan yourself.");
+      expect(await next()).toBe(message);
+
+      await endLastTurn(db, world.giverSessionId, "completed", {
+        result: "Written.",
+      });
+      await pass();
+      expect(await statusesIn(world.giverSessionId)).not.toContain("queued");
+      await says("Thank you.");
+      const later = await next();
+      expect(later).toEndWith("Thank you.");
+      expect(later).not.toContain("It is 1,204.");
+      expect(later).not.toContain("The plan");
+    },
+  );
+
+  test("a session at rest that is stopped keeps an answer that came back just then too", async () => {
     const { id, sessionId } = await working();
     await endLastTurn(db, sessionId, "completed", { result: "1,204." });
     await storeOf(db).settleEnded(10);
-    expect(await stands(id)).toBe("ended: done");
-    await cancelQueued();
+    expect(await cancelQueued()).toMatchObject({ waits: 1 });
     await pass();
-    expect(await turnsIn(world.giverSessionId)).toBe(1);
+    expect(await statusesIn(world.giverSessionId)).toEqual([
+      "completed",
+      "cancelled",
+    ]);
     expect(await stands(id)).toBe("ended: done");
-    // Its work was over: the session is left as any other of the agent's.
-    expect(await admissionOf(sessionId)).toBe("active");
+  });
+
+  test("a restart tells the new context neither", async () => {
+    const { back } = await bothWays();
+    await giverDone();
+    await cancelQueued({ restart: true });
+    await pass();
+    expect((await handoffRow(db, back)).endToldAt).not.toBeNull();
+    expect(await turnsIn(world.giverSessionId)).toBe(1);
+    await says("Start with the plan.");
+    const message = await (await worker())();
+    expect(message).toEndWith("Start with the plan.");
+    expect(message).not.toContain("It is 1,204.");
+    expect(message).not.toContain("no answer from it will come");
   });
 });
 

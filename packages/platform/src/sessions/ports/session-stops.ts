@@ -66,6 +66,11 @@ export type StopQueuedResult =
        */
       closed: boolean;
       /**
+       * Set when the caller may not control the session: the running turn
+       * alone is stopped, and anything else may start the next.
+       */
+      turnAlone?: true;
+      /**
        * Set when the caller may not control the session and turns they did
        * not ask for are still queued: the session goes on with those.
        */

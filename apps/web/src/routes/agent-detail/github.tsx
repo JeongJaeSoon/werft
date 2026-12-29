@@ -12,7 +12,6 @@ import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
   Alert,
-  AlertActions,
   AlertDescription,
   Badge,
   Button,
@@ -34,6 +33,7 @@ import {
   Input,
   IntegrationHeader,
   Link,
+  RefusalNote,
   RelativeTime,
   RowAction,
   RowList,
@@ -86,6 +86,7 @@ import {
 } from "./github-activity.ts";
 import { RepositoryList } from "./github-repositories.tsx";
 import { inTurn, useRepositoryToggles } from "./github-repository-toggles.ts";
+import { PushBlockNotice } from "./push-block-notice.tsx";
 import { SectionNavLayout } from "./section-nav.tsx";
 
 type GitHubTabData = components["schemas"]["AgentGitHubResponse"];
@@ -617,9 +618,9 @@ function GitHubSettings({
   };
   const refusalAt = (at: Change["at"]) =>
     save.error && save.variables?.at === at ? (
-      <FieldError>
+      <RefusalNote>
         {t("agentGitHub.saveRefused", { reason: failure(save.error, t) })}
-      </FieldError>
+      </RefusalNote>
     ) : null;
   const [confirming, setConfirming] = useState(false);
   const [asked, setAsked] = useState<keyof typeof CONFIRM>("review");
@@ -661,7 +662,7 @@ function GitHubSettings({
   // Turning on fails under the header; turning off, in the danger zone.
   const enableError =
     enabled.update.error && !enabled.confirming && !data.enabled ? (
-      <FieldError>{failure(enabled.update.error, t)}</FieldError>
+      <RefusalNote>{failure(enabled.update.error, t)}</RefusalNote>
     ) : null;
 
   return (
@@ -759,25 +760,13 @@ function GitHubSettings({
             description={t("agentGitHub.permissionsHint")}
           >
             {push.blocked ? (
-              <Alert variant="amber">
-                <AlertDescription>
-                  {t("agentGitHub.push.blocked")}
-                  {refusalAt("push")}
-                </AlertDescription>
-                {editable ? (
-                  <AlertActions>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      aria-haspopup="dialog"
-                      onClick={() => ask("push")}
-                    >
-                      {t("agentGitHub.push.unblock")}
-                    </Button>
-                  </AlertActions>
-                ) : null}
-              </Alert>
+              <PushBlockNotice
+                agentId={agentId}
+                reason={data.push_block_reason}
+                onUnblock={editable ? () => ask("push") : null}
+              >
+                {refusalAt("push")}
+              </PushBlockNotice>
             ) : null}
             <RowList variant="joined">
               <SettingRow
@@ -1068,7 +1057,7 @@ function GitHubSettings({
         </DangerZone>
       ) : null}
       {enabled.update.error && !enabled.confirming && data.enabled ? (
-        <FieldError>{failure(enabled.update.error, t)}</FieldError>
+        <RefusalNote>{failure(enabled.update.error, t)}</RefusalNote>
       ) : null}
       <ConfirmDialog
         open={enabled.confirming}
@@ -1082,7 +1071,7 @@ function GitHubSettings({
         onConfirm={() => enabled.update.mutate(false)}
       >
         {enabled.update.error ? (
-          <FieldError>{failure(enabled.update.error, t)}</FieldError>
+          <RefusalNote>{failure(enabled.update.error, t)}</RefusalNote>
         ) : null}
       </ConfirmDialog>
       <ConfirmDialog

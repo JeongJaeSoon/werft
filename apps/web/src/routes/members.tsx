@@ -21,6 +21,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RefusalNote,
   RelativeTime,
   RowMenu,
   RowMenuItem,
@@ -458,12 +459,9 @@ function MemberTable({
     queryClient.invalidateQueries({ queryKey: queryKeysOf(client).members });
   const fail = (error: ApiError, action: MemberAction) => {
     // Disabling and role changes are confirmed in a dialog that has closed by
-    // now: the person must read why it did not happen, so the error waits to
-    // be dismissed. Re-enabling has no dialog.
-    notify(memberRefusal(t, error, viewerRole, action), {
-      tone: "error",
-      persistent: action !== "enable",
-    });
+    // now. Re-enabling has none: it is said beside the row's menu.
+    if (action !== "enable")
+      notify(memberRefusal(t, error, viewerRole, action), { tone: "error" });
     // A refusal means the rows' verdicts were stale: read them again.
     if (error.status === 403 || error.status === 409) void reload();
   };
@@ -734,6 +732,11 @@ function MemberTable({
           })}
         </MemberTableFrame>
       )}
+      {setAccess.error && setAccess.variables.enable ? (
+        <RefusalNote>
+          {memberRefusal(t, setAccess.error, viewerRole, "enable")}
+        </RefusalNote>
+      ) : null}
       <ConfirmDialog
         open={asking}
         onOpenChange={(open) => {

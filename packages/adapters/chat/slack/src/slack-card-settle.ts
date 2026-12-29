@@ -32,11 +32,8 @@ import {
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackNoticeNow } from "./slack-notice-over.ts";
-import {
-  sessionUrl,
-  slackOutboxFoot,
-  slackOutboxGuard,
-} from "./slack-outbox-render.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
+import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {

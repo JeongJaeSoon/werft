@@ -169,7 +169,7 @@ function Seats() {
   };
   const refused = (text: string) => {
     setConfirming(null);
-    notify(text, { tone: "error", persistent: true });
+    notify(text, { tone: "error" });
   };
   const revoke = useScreenWrite(
     (c: ApiClient, token: Token) =>

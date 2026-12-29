@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { ConfirmDialog, FieldError, RowAction } from "@werft-ai/ui";
+import { ConfirmDialog, RefusalNote, RowAction } from "@werft-ai/ui";
 import { useState } from "react";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { slackKey } from "./queries.ts";
@@ -63,7 +63,7 @@ export function RemoveChannel({
         onConfirm={() => remove.mutate()}
       >
         {remove.error ? (
-          <FieldError>{slackFailure(remove.error, t)}</FieldError>
+          <RefusalNote>{slackFailure(remove.error, t)}</RefusalNote>
         ) : null}
       </ConfirmDialog>
     </>

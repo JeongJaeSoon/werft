@@ -38,13 +38,13 @@ import {
 import { slackCutLine, withCutLine } from "./slack-cut-line.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
-  slackOutboxFoot,
   slackOutboxGuard,
   slackOutboxPresentation,
   slackOutboxText,

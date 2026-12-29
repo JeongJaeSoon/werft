@@ -627,28 +627,55 @@ describe("[보안] a session's own requests to GitHub's API", () => {
     expect(JSON.stringify(rows)).not.toContain(appToken);
   });
 
-  test("any other credential is left off and the request goes out with none, whatever its method", async () => {
+  const others: Record<string, string>[] = [
+    {},
+    { authorization: `token ghp_${realValue()}` },
+    { authorization: `Bearer ${githubStandIn(standInKey, randomUUID())}` },
+    { authorization: `Basic ${btoa(`x-access-token:${standIn}`)}` },
+  ];
+  const READ = { methods: ["GET"], path: "/repos/acme/app" };
+  const QUERY = { methods: ["POST"], path: "/graphql" };
+  const WRITE = { methods: ["DELETE"], path: "/repos/acme/app" };
+
+  test("any other credential is left off and a read goes out with none", async () => {
     const { ask, rows, asked } = lending();
-    const otherSession = githubStandIn(standInKey, randomUUID());
-    for (const headers of [
-      {},
-      { authorization: `token ghp_${realValue()}` },
-      { authorization: `Bearer ${otherSession}` },
-      { authorization: `Basic ${btoa(`x-access-token:${standIn}`)}` },
-    ] as Record<string, string>[]) {
-      expect(await ask(headers, { methods: ["DELETE"] })).toEqual({
+    for (const headers of others) {
+      for (const request of [READ, QUERY]) {
+        expect(await ask(headers, request)).toEqual({
+          decision: "allow",
+          headers: {},
+          request_id: "row-1",
+        });
+      }
+    }
+    expect(asked).toEqual([]);
+    expect(rows.map(({ identity }) => identity)).toEqual(Array(8).fill(null));
+  });
+
+  test("a request that writes goes out only where an allowed address opens it, and with no credential", async () => {
+    const reads: EntryRule = { ...ALLOWED, methods: ["GET", "HEAD"] };
+    for (const allowed of [undefined, [reads]]) {
+      const { ask, rows } = lending({}, allowed && { allowed });
+      for (const headers of others) {
+        expect(await ask(headers, WRITE)).toEqual({
+          decision: "deny",
+          reason: "github_read_only",
+        });
+      }
+      expect(rows).toEqual([]);
+    }
+    const { ask } = lending({}, { allowed: [ALLOWED] });
+    for (const headers of others) {
+      expect(await ask(headers, WRITE)).toEqual({
         decision: "allow",
         headers: {},
         request_id: "row-1",
       });
     }
-    expect(asked).toEqual([]);
-    expect(rows.map(({ identity }) => identity)).toEqual([
-      null,
-      null,
-      null,
-      null,
-    ]);
+    expect(await ask(ours, WRITE)).toEqual({
+      decision: "deny",
+      reason: "github_read_only",
+    });
   });
 
   test("the token goes on no request that writes", async () => {

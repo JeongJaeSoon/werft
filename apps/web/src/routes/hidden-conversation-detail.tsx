@@ -24,6 +24,7 @@ import {
   Code,
   DangerZone,
   DangerZoneRow,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
@@ -48,7 +49,6 @@ import {
   ConversationHead,
   type ConversationNames,
   counted,
-  focusReason,
   hiddenByText,
   hiddenConversationsKey,
   hiddenRefusalKey,
@@ -458,13 +458,11 @@ function Deletion({ row, conversation, names }: Shown) {
   const refused = useLocation({
     select: ({ state }) => state.hiddenConversations?.refused,
   });
-  const reasons = useRef<HTMLDivElement>(null);
   const secret = useRef<HTMLInputElement>(null);
   const failure = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState<ConversationDeleteReason | null>(
     refused?.reason ?? null,
   );
-  const [missing, setMissing] = useState(false);
   const [wrong, setWrong] = useState<MessageKey | null>(null);
   // How the person shows it is them: a password if the account has one, else
   // signing in again.
@@ -541,10 +539,7 @@ function Deletion({ row, conversation, names }: Shown) {
   const submit = () => {
     if (held || signIn.isPending || book.isPending || byPassword === undefined)
       return;
-    if (!reason) {
-      setMissing(true);
-      return focusReason(reasons.current);
-    }
+    if (!reason) return;
     if (!byPassword) return signIn.mutate(reason);
     const current_password = secret.current?.value ?? "";
     if (current_password) return book.mutate({ reason, current_password });
@@ -619,14 +614,9 @@ function Deletion({ row, conversation, names }: Shown) {
         )}
         <Section title={t("hiddenConversations.reason")}>
           <ReasonChoice
-            ref={reasons}
             choices={DELETE_REASONS.map(([one, label]) => [one, t(label)])}
             value={reason}
-            onChange={(next) => {
-              setReason(next);
-              setMissing(false);
-            }}
-            missing={missing}
+            onChange={setReason}
           />
         </Section>
         <Section title={t("hiddenConversations.lost")}>
@@ -768,17 +758,25 @@ function Deletion({ row, conversation, names }: Shown) {
               {t("common.cancel")}
             </Link>
           </Button>
-          <Button
-            type="submit"
-            variant="destructive"
-            aria-busy={held || book.isPending || undefined}
+          <DisabledReason
+            mode="control"
+            reason={reason ? undefined : t("hiddenConversations.reasonNeeded")}
           >
-            {t(
-              byPassword === false
-                ? "hiddenConversations.signIn"
-                : "hiddenConversations.deleteAction",
-            )}
-          </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              busy={
+                (held || signIn.isPending || book.isPending) &&
+                t("common.working")
+              }
+            >
+              {t(
+                byPassword === false
+                  ? "hiddenConversations.signIn"
+                  : "hiddenConversations.deleteAction",
+              )}
+            </Button>
+          </DisabledReason>
         </StepActions>
       </form>
     </Page>

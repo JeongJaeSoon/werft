@@ -417,7 +417,7 @@ function Row({
         {cost}
       </TableCell>
       <TableCell variant="actions" keepOnPhone={true}>
-        <span className="flex justify-end">
+        <span className="flex justify-end max-md:gap-4">
           <AdminStopButton session={session} />
           {hides ? (
             <Button

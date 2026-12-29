@@ -1,4 +1,8 @@
-import { GITHUB_MCP_SERVER, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import {
+  GITHUB_MCP_SERVER,
+  WERFT_MCP_SERVER,
+  type WorkerCapabilities,
+} from "@werft-ai/contracts";
 import {
   type ClaimedMcpServer,
   type SessionGitHubMcp,
@@ -10,6 +14,7 @@ import {
   type SessionAttachment,
   sessionAttachments,
 } from "../../extensions/index.ts";
+import type { GitHubGate } from "../../github/ports/github-gate.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import {
   type BuiltinMcpAudit,
@@ -31,6 +36,11 @@ export type McpClaimSession = {
   githubMcp?: SessionGitHubMcp | null;
   /** `WorkerBinding.threadAttached`. */
   threadAttached?: boolean;
+  /**
+   * It runs in auto, and GitHub does not confirm that every repository it may
+   * work on is private.
+   */
+  publicInAuto?: boolean;
 };
 
 /** What the claiming worker announced. */
@@ -82,11 +92,14 @@ export function builtinMcpServers(deps: {
         session.githubMcp
           ? claimedGitHubMcp(
               session.githubMcp,
-              // An attached session's writes to GitHub are the engine's auto
-              // mode to judge. None of its tools is trusted, not only the
+              // The writes to GitHub of an attached session, and of one that
+              // may write where anyone reads, are the engine's auto mode to
+              // judge. None of its tools is trusted, not only the
               // ones that write: a run with a trusted tool gets auto mode's
               // smaller rules, which allow no pull request.
-              worker.trust && session.threadAttached !== true,
+              worker.trust &&
+                session.threadAttached !== true &&
+                session.publicInAuto !== true,
             )
           : null,
       egress: github === undefined ? null : githubMcpEgress(github),
@@ -165,4 +178,32 @@ export function sessionAttachmentsOf(
       server: server.claim(session, worker),
     })),
   });
+}
+
+/** The same, as a claim hands it to a worker of these `capabilities`. */
+export async function claimAttachmentsOf(
+  deps: {
+    builtin: readonly BuiltinMcpServer[];
+    github?: Pick<GitHubGate, "privateRepositories"> | undefined;
+  },
+  session: McpClaimSession & { sessionId: string; mode: string | undefined },
+  capabilities: WorkerCapabilities | undefined,
+): Promise<SessionAttachment[]> {
+  const trust = capabilities?.platform_tool_trust === true;
+  // The marks last until the next claim, whatever is attached before it.
+  const publicInAuto =
+    trust &&
+    session.mode === "auto" &&
+    session.githubMcp != null &&
+    (
+      await deps.github?.privateRepositories?.(session.sessionId, {
+        toAttach: true,
+      })
+    )?.every !== true;
+  const werft = capabilities?.werft_mcp === true;
+  return sessionAttachmentsOf(
+    deps.builtin,
+    { ...session, publicInAuto },
+    { trust, werft },
+  );
 }

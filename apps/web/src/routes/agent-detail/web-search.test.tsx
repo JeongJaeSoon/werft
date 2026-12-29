@@ -56,9 +56,7 @@ describe("[보안] an agent's web search", () => {
     const user = await setupUser();
     await user.click(toggle);
     expect(
-      await within(box).findByText(
-        "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
-      ),
+      await screen.findByText("이 에이전트는 이제 웹 검색을 쓰지 않습니다."),
     ).toBeDefined();
     expect(
       api.calls

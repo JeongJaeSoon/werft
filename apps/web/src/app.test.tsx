@@ -208,6 +208,45 @@ describe("workspace shell", () => {
       );
     });
 
+    test.each([500, 429])(
+      "Werft의 오류 코드가 없는 %i도 읽기는 다시 물어 화면을 채우고, 그래도 안 되면 불러오지 못했다고 말한다",
+      async (status) => {
+        const page = () => new Response("<html></html>", { status });
+        let failures = 2;
+        const { api } = renderAt(
+          "/",
+          {
+            ...meOk,
+            "GET /v1/auth/me": () =>
+              failures-- > 0 ? page() : json(200, me()),
+            "GET /v1/overview": page,
+          },
+          "ko",
+          [1, 1, 1],
+        );
+        expect(await screen.findAllByText("불러오지 못했습니다")).not.toEqual(
+          [],
+        );
+        expect(callsTo(api.calls, "/v1/auth/me")).toHaveLength(3);
+        expect(callsTo(api.calls, "/v1/overview")).toHaveLength(4);
+      },
+    );
+
+    test("Werft의 오류 코드가 있는 답은 다시 묻지 않고 바로 보인다", async () => {
+      const { api } = renderAt(
+        "/",
+        {
+          ...meOk,
+          "GET /v1/overview": () =>
+            apiError(500, "INTERNAL_ERROR", "Something went wrong"),
+        },
+        "ko",
+        [1, 1, 1],
+      );
+      expect(await screen.findAllByText("불러오지 못했습니다")).not.toEqual([]);
+      expect(callsTo(api.calls, "/v1/overview")).toHaveLength(1);
+    });
+
     test("502를 받은 로그아웃은 다시 보내지 않는다", async () => {
       const { api, history } = renderAt(
         "/",
