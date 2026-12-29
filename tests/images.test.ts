@@ -675,7 +675,7 @@ describe("app Dockerfiles", () => {
         "apps/docs/src/page.tsx",
         "apps/egress-proxy/src/main.ts",
         "apps/web/dist/index.html",
-        "apps/web/src/main.tsx",
+        "apps/web/src/page.tsx",
         "apps/worker/src/main.ts",
         "node_modules/@electric-sql/other/index.js",
         "node_modules/@electric-sql/pglite/index.js",
