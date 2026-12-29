@@ -1209,6 +1209,15 @@ const workspaceMcp = createWorkspaceMcpService({
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
+setInterval(
+  () =>
+    void workspaceMcp.revokeDue().catch((error: unknown) =>
+      logger.warn("MCP tokens waiting to be revoked were not all tried", {
+        error: error instanceof Error ? error.name : "error",
+      }),
+    ),
+  60_000,
+).unref();
 const apiKeys = createApiKeyService({
   authorization,
   store: createPostgresWorkspaceKeyStore(db),

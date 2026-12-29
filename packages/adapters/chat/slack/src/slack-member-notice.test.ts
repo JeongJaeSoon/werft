@@ -371,6 +371,37 @@ describe("what a notice says", () => {
     },
   );
 
+  test("the owners are told who Slack turned off, what ended or was left, and where to undo it", () => {
+    const of = (
+      how: "disabled" | "blocked" | "still_in",
+      locale: "ko" | "en" | "ja",
+    ) =>
+      message(
+        {
+          kind: "member_access_ended",
+          facts:
+            how === "disabled"
+              ? { how, member_name: "Kim", invites: 2, agents: ["Docs", "Ops"] }
+              : { how, member_name: "Kim" },
+        },
+        locale,
+      ).text;
+    const [ko, en, ja] = (["ko", "en", "ja"] as const).map((locale) =>
+      of("disabled", locale),
+    );
+    expect(ko).toContain("Slack에서 Kim 님의 계정이 비활성화되었습니다.");
+    expect(ko).toContain("관리자가 없어진 에이전트: Docs, Ops.");
+    expect(ko).toContain("이 사람이 보낸 초대 2개가 취소되었습니다.");
+    expect(ko).toContain("멤버 화면에서 다시 활성화할 수 있습니다.");
+    expect(en).toContain("Agents left without a manager: Docs, Ops.");
+    expect(en).toContain("2 invites they sent were canceled.");
+    expect(ja).toContain(
+      "管理者がいなくなったエージェント: Docs、Ops。この人が送った招待 2 件が取り消されました。",
+    );
+    expect(of("blocked", "ko")).toContain("비활성화하지 않고");
+    expect(of("still_in", "ko")).toContain("아무것도 바꾸지 않았습니다");
+  });
+
   test("one queued before the roles were renamed still says whom to ask", () => {
     const queued = (restored_by: string) =>
       message(

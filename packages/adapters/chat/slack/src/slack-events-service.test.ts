@@ -108,6 +108,7 @@ function world(
   const inbox = createMemorySlackInboundEventStore();
   const marks = createMemorySlackSourceMarkStore();
   const people = createMemorySlackPeopleKindStore(() => clock.getTime());
+  const accountsSeen: unknown[] = [];
   const signingSecrets = createSlackSigningSecrets({
     apps: counted,
     secrets: secrets.store,
@@ -164,6 +165,10 @@ function world(
       },
     },
     people: people.store,
+    accountsSeen: (seen) => {
+      accountsSeen.push(seen);
+      return Promise.resolve();
+    },
     searchPasses: {
       seal: async (agentId, value) => `${agentId}:${value.length}`,
     },
@@ -271,6 +276,7 @@ function world(
     inbox,
     marks,
     people,
+    accountsSeen,
     installs,
     identities,
     apps,
@@ -2482,6 +2488,36 @@ describe("user_change and team_join", () => {
     );
     expect(kept).not.toContain(address);
     expect(kept).not.toContain("In a meeting");
+  });
+
+  test("whether the account is deactivated is told on, with when and nothing of the profile", async () => {
+    const w = world();
+    await readWhole(w);
+    const send = (deleted: boolean, eventTime: number) =>
+      w.service.receive(
+        w.signed(
+          w.event(
+            slackUserEvent("user_change", "U0PERSON", {
+              teamId: TEAM,
+              email: email(),
+              deleted,
+            }),
+            { eventTime },
+          ),
+        ),
+      );
+    await send(true, NOW_SECONDS);
+    await send(false, NOW_SECONDS + 5);
+    const seen = (deactivated: boolean, second: number) => ({
+      workspaceId: WORKSPACE,
+      teamId: TEAM,
+      at: new Date((second + 1) * 1000),
+      accounts: [{ slackUserId: "U0PERSON", deactivated }],
+    });
+    expect(w.accountsSeen).toEqual([
+      seen(true, NOW_SECONDS),
+      seen(false, NOW_SECONDS + 5),
+    ]);
   });
 
   test("a word older than the kind kept does not replace it", async () => {
