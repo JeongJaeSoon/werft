@@ -1083,7 +1083,7 @@ test(
 );
 
 test(
-  "a failed save says so in red and is tried again with the same document",
+  "a failed save says so beside its button, which sends the same document again",
   wide(async () => {
     let failing = true;
     const routes = serve(withDenial);
@@ -1100,10 +1100,13 @@ test(
     await press("저장");
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/저장하지 못했습니다/);
-    expect(alert.getAttribute("data-variant")).toBe("red");
-    await waitFor(() => expect(document.activeElement === alert).toBe(true));
+    expect(alert.hasAttribute("data-refusal-note")).toBe(true);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("저장"),
+    );
     failing = false;
-    await press("다시 시도", alert);
+    await press("저장");
     await screen.findByText("권한을 저장했습니다.");
     const [first, second] = saves(api);
     expect(second?.body).toEqual(first?.body);

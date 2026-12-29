@@ -197,12 +197,11 @@ function Editor({
     if (reviewing) reviewTitle.current?.focus();
     else activeTabOf(tabList)?.focus();
   }, [reviewing, tabList]);
-  // The button that was refused may be off now, and far below the reason. A
-  // refused review says its own beside its button.
-  const problemShown = stale || !!save.error;
+  // The button that was pressed is off now, and far below the reason. Any
+  // other refusal is said beside its button.
   useEffect(() => {
-    if (problemShown) problem.current?.focus();
-  }, [problemShown]);
+    if (stale) problem.current?.focus();
+  }, [stale]);
 
   function reset() {
     setDraft(null);
@@ -314,49 +313,27 @@ function Editor({
         opener={exportButton.current}
       />
       {failure}
-      {problemShown ? (
+      {stale ? (
         <Alert
           ref={problem}
           tabIndex={-1}
-          variant={stale ? "amber" : "red"}
+          variant="amber"
           role="alert"
           className="outline-none"
         >
-          <AlertDescription>
-            {stale
-              ? t("permissions.stale")
-              : save.error &&
-                  !isApiError(save.error, "BAD_REQUEST") &&
-                  !isApiError(save.error, "FORBIDDEN")
-                ? t("permissions.saveFailed")
-                : failureText(t, save.error)}
-          </AlertDescription>
-          {stale ? (
-            <AlertActions>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  reset();
-                  void cache.invalidateQueries({ queryKey: key });
-                }}
-              >
-                {t("permissions.load")}
-              </Button>
-            </AlertActions>
-          ) : preview && !isApiError(save.error, "BAD_REQUEST") ? (
-            <AlertActions>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                once={true}
-                onClick={() => save.mutate(preview)}
-              >
-                {t("common.retry")}
-              </Button>
-            </AlertActions>
-          ) : null}
+          <AlertDescription>{t("permissions.stale")}</AlertDescription>
+          <AlertActions>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                reset();
+                void cache.invalidateQueries({ queryKey: key });
+              }}
+            >
+              {t("permissions.load")}
+            </Button>
+          </AlertActions>
         </Alert>
       ) : null}
       {/* The column is a box inside: Chromium up to 158 gives a container query
@@ -423,6 +400,14 @@ function Editor({
                   >
                     {t("permissions.save")}
                   </Button>
+                  {save.error && !stale ? (
+                    <RefusalNote>
+                      {isApiError(save.error, "BAD_REQUEST") ||
+                      isApiError(save.error, "FORBIDDEN")
+                        ? failureText(t, save.error)
+                        : t("permissions.saveFailed")}
+                    </RefusalNote>
+                  ) : null}
                 </>
               ) : (
                 <>

@@ -110,6 +110,16 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       .click();
     return page.getByRole("dialog").locator("button[type=submit]");
   };
+  const newRole = async (page: Page) => {
+    await page.getByRole("tab", { name: "역할", exact: true }).click();
+    await page.getByRole("button", { name: "새 역할" }).click();
+    await page.getByLabel("이름", { exact: true }).fill("기록 담당");
+    // On a phone the role is a window of its own, over the button's.
+    const role = page.getByRole("dialog");
+    if (await role.isVisible())
+      await role.getByRole("button", { name: "닫기" }).click();
+    return page.getByRole("button", { name: "변경 검토" });
+  };
   const SCENES: Record<string, Scene> = {
     "a switch far down a long settings screen": {
       path: "/settings/workspace/integrations/github",
@@ -191,15 +201,24 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     },
     "a change of permissions to look over": {
       path: "/settings/workspace/permissions",
+      button: newRole,
+    },
+    "a change of permissions looked over": {
+      path: "/settings/workspace/permissions",
       button: async (page) => {
-        await page.getByRole("tab", { name: "역할", exact: true }).click();
-        await page.getByRole("button", { name: "새 역할" }).click();
-        await page.getByLabel("이름", { exact: true }).fill("기록 담당");
-        // On a phone the role is a window of its own, over the button's.
-        const role = page.getByRole("dialog");
-        if (await role.isVisible())
-          await role.getByRole("button", { name: "닫기" }).click();
-        return page.getByRole("button", { name: "변경 검토" });
+        await page.route("**/v1/workspace/permissions/preview", (route) => {
+          const { revision, document } = route.request().postDataJSON();
+          const { id } = document.roles.at(-1);
+          return route.fulfill({
+            json: {
+              revision,
+              policy: document,
+              changes: [{ section: "roles", id, change: "add" }],
+            },
+          });
+        });
+        await (await newRole(page)).click();
+        return page.getByRole("button", { name: "저장", exact: true });
       },
     },
     "a form in a window": {
