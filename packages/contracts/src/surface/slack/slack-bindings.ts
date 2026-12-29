@@ -132,7 +132,7 @@ export const putSlackBindingResponseSchema = z
   .strict();
 
 /**
- * The decision of one of the agent's admins on a private channel waiting for
+ * The decision of one of the agent's managers on a private channel waiting for
  * approval.
  * `revision` is the binding's revision as the caller read it: a decision on
  * a binding that changed since answers 409, and the same decision again
@@ -213,10 +213,16 @@ export const slackBindingParamsSchema = z
 
 export const SLACK_BINDING_LIST_LIMIT = 500;
 
-/** The agent's live bindings: home first, then oldest first. */
+/**
+ * The agent's live bindings: home first, then oldest first. Whoever only
+ * reads the agent's settings gets the private channels they are not in as a
+ * count alone.
+ */
 export const listSlackBindingsResponseSchema = z
   .object({
     items: z.array(surfaceBindingSchema).max(SLACK_BINDING_LIST_LIMIT),
+    /** Always sent; an older server leaves it out. */
+    hidden_private_channels: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -257,7 +263,7 @@ export const SLACK_BINDING_MESSAGES = {
   sharedUseUnknown:
     "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 켜지 않았어요. 잠시 뒤 다시 시도하세요",
   sharedUseOff:
-    "워크스페이스 설정에서 꺼져 있어요. 어드민이 먼저 허용해야 채널에서 켤 수 있어요",
+    "워크스페이스 설정에서 꺼져 있어요. 오너가 먼저 허용해야 채널에서 켤 수 있어요",
 } as const;
 /** The `details.reason_code` sent with each of those messages. */
 export const SLACK_BINDING_REASON_CODES = {

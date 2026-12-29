@@ -1,11 +1,14 @@
-import { openWorkspaceFile } from "@werft-ai/runtime-core";
+import {
+  openWorkspaceFile,
+  type TranscriptSizeProblem,
+} from "@werft-ai/runtime-core";
+import { type Refusal, unreadable } from "./capture-refusal.ts";
 import {
   loggedAs,
   loggedOf,
   type Quoting,
   quoting,
   textOf,
-  withoutPath,
 } from "./message-of.ts";
 import type { UntrackedCapture } from "./workspace-capture.ts";
 
@@ -21,10 +24,67 @@ export class PublishFailure extends Error {
   constructor(
     readonly stage: string,
     reason: string | Quoting,
+    readonly why?: Refusal["cause"],
   ) {
     super(textOf(reason));
     loggedAs(this, loggedOf(reason));
   }
+}
+
+/**
+ * The transcript is missing entries nobody can name. Unlike the other
+ * failures this outlives the publish and is blocking: the session must not
+ * report a turn complete without a checkpoint, so the gateway is told before
+ * the port answers.
+ */
+export class MirrorLost extends PublishFailure {
+  constructor(reason: string | Quoting) {
+    super("transcript", reason);
+  }
+}
+
+/**
+ * The workspace is over what one checkpoint may pin. Reported under its own
+ * reason, which the session's thread hears once, rather than as
+ * `publish_failed`; the worker keeps the session until a capture fits.
+ */
+export class WorkspaceLimitReached extends PublishFailure {
+  constructor(reason: string | Quoting) {
+    super("workspace", reason);
+  }
+}
+
+/**
+ * The transcript is past `TRANSCRIPT_LIMITS`. It only grows, so this too
+ * outlives the publish: it is reported under its own reason, which keeps the
+ * session from taking new turns, rather than as `publish_failed`.
+ */
+export class TranscriptLimitReached extends PublishFailure {
+  readonly reason: TranscriptSizeProblem["reason"];
+  constructor(problem: TranscriptSizeProblem) {
+    super("transcript", problem.detail);
+    this.reason = problem.reason;
+  }
+}
+
+/**
+ * What people are told of a failed publish; undefined for a cause unknown.
+ * `notStored` holds what an upload to the store failed with.
+ */
+export function causeOfFailure(
+  error: unknown,
+  notStored: WeakSet<Error>,
+  mayName: (path: string) => boolean = () => true,
+): Refusal["cause"] {
+  if (!(error instanceof PublishFailure)) {
+    return error instanceof Error && notStored.has(error)
+      ? { kind: "storage" }
+      : undefined;
+  }
+  const { why } = error;
+  return why?.path === undefined || mayName(why.path)
+    ? why
+    : { kind: why.kind };
 }
 
 /**
@@ -41,8 +101,12 @@ export async function* untrackedPart(
 ): AsyncGenerator<Uint8Array> {
   const opened = await openWorkspaceFile({ path: file.path, workspaceRoot });
   if (opened.status === "refused") {
-    const reason = withoutPath(opened.reason, file.path);
-    throw new PublishFailure("workspace", reason);
+    const {
+      cause,
+      reason: text,
+      logged = text,
+    } = unreadable(file.path, opened);
+    throw new PublishFailure("workspace", { text, logged }, cause);
   }
   const changed = () =>
     new PublishFailure(
@@ -51,6 +115,7 @@ export async function* untrackedPart(
         (quote) =>
           `untracked file ${quote(JSON.stringify(file.path))} changed before it was uploaded`,
       ),
+      { kind: "changing" },
     );
   try {
     if (opened.size !== file.bytes) throw changed();

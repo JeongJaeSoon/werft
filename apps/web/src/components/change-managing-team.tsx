@@ -64,8 +64,8 @@ const NONE: Chosen = {
   address_ids: new Set(),
   mcp_server_ids: new Set(),
   repository_ids: new Set(),
-  admin_user_ids: new Set(),
-  admin_team_ids: new Set(),
+  manager_user_ids: new Set(),
+  additional_team_ids: new Set(),
   api_key_ids: new Set(),
 };
 
@@ -182,9 +182,7 @@ function ChangeForm({
     const reason = reasonCode(error);
     return reason === "team_not_allowed"
       ? t("managingTeam.notAllowed")
-      : reason === "team_holding"
-        ? t("managingTeam.holding")
-        : refusalText(t, error, "agent.admin.manage", role);
+      : refusalText(t, error, "agent.managers.manage", role);
   };
 
   const preview = useQuery<ManagingTeamChangePreview, ApiError>({
@@ -219,7 +217,7 @@ function ChangeForm({
     onSuccess: async (_answer, { team: to }) => {
       onClose();
       notify(t("managingTeam.saved", { to: to.name }));
-      // It touches the agent's connections, routines, keys, admins, requests
+      // It touches the agent's connections, routines, keys, owners, requests
       // and who sees them: every read on the screen but this form's own, which
       // is still closing and has nothing left to ask.
       await queryClient.invalidateQueries({
@@ -324,7 +322,7 @@ function ChangeForm({
 
 /** What was ticked and is still in the list that was shown. */
 function keepOf(preview: ManagingTeamChangePreview, chosen: Chosen): Keep {
-  const { connections: own, admins } = preview;
+  const { connections: own } = preview;
   const kept = (kind: KeepKind, ids: readonly string[]) =>
     ids.filter((id) => chosen[kind].has(id));
   const ids = (rows: readonly { readonly id: string }[]) =>
@@ -337,13 +335,13 @@ function keepOf(preview: ManagingTeamChangePreview, chosen: Chosen): Keep {
       own.mcp_servers.map((row) => row.server_id),
     ),
     repository_ids: kept("repository_ids", ids(own.repositories)),
-    admin_user_ids: kept(
-      "admin_user_ids",
-      admins.users.map((row) => row.user_id),
+    manager_user_ids: kept(
+      "manager_user_ids",
+      preview.managers.map((row) => row.user_id),
     ),
-    admin_team_ids: kept(
-      "admin_team_ids",
-      admins.teams.map((row) => row.team_id),
+    additional_team_ids: kept(
+      "additional_team_ids",
+      preview.additional_teams.map((row) => row.team_id),
     ),
     api_key_ids: kept("api_key_ids", ids(preview.api_keys)),
   };
@@ -412,7 +410,7 @@ function Consequences({
   readonly onToggle: (kind: KeepKind, id: string, on: boolean) => void;
 }) {
   const { t, locale } = useI18n();
-  const { from, to, connections: own, admins, api_keys: keys } = preview;
+  const { from, to, connections: own, api_keys: keys } = preview;
   // "연결 3개를", "사람 2명을": a count's last word decides its particle.
   const asObject = (items: string) =>
     locale === "ko" ? `${items}${items.endsWith("명") ? "을" : "를"}` : items;
@@ -438,8 +436,8 @@ function Consequences({
     [repositories, t("teamChange.item.repositories", { count: repositories })],
   ]);
 
-  const users = cut("admin_user_ids", admins.users);
-  const teams = cut("admin_team_ids", admins.teams);
+  const users = cut("manager_user_ids", preview.managers);
+  const teams = cut("additional_team_ids", preview.additional_teams);
   const revoked = cut("api_key_ids", keys);
   const removes = listed([
     [users, t("teamChange.item.users", { count: users })],
@@ -448,18 +446,18 @@ function Consequences({
   ]);
   const people: readonly Group[] = [
     {
-      kind: "admin_user_ids",
+      kind: "manager_user_ids",
       title: t("teamChange.group.users"),
-      items: admins.users.map((row) => ({
+      items: preview.managers.map((row) => ({
         id: row.user_id,
         name: row.name || t("teamChange.unnamedPerson"),
         note: row.team_names.join(comma),
       })),
     },
     {
-      kind: "admin_team_ids",
+      kind: "additional_team_ids",
       title: t("teamChange.group.teams"),
-      items: admins.teams.map((row) => ({
+      items: preview.additional_teams.map((row) => ({
         id: row.team_id,
         name: row.name,
         note: t("teamChange.members", { count: row.member_count }),

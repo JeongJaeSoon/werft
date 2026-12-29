@@ -126,7 +126,7 @@ function savedValue<T>(result: Result<T, string>): T {
 
 /**
  * Manages connections from a signed-in console session: the workspace's by its
- * admins, an agent's by the agent's administrators and the workspace's.
+ * owners, an agent's by the agent's managers and the workspace's.
  */
 export function createApiConnectionService(deps: {
   authorization: AuthorizationPolicy;

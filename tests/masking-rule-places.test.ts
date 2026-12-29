@@ -49,17 +49,19 @@ const BESIDE = [
   "packages/db/src/sessions/progress-notes.ts",
   "packages/db/src/surface/thread-posts.ts",
   "packages/platform/src/access-control/audit-log-service.ts",
+  "packages/platform/src/action/change-request/merge-standing.ts",
   "packages/platform/src/action/change-request/pull-request-read.ts",
   "packages/platform/src/action/change-request/pull-request-text.ts",
+  "packages/platform/src/action/github/ci-log.ts",
   "packages/platform/src/action/tools/approval-fields.ts",
   "packages/platform/src/conversations/conversation-read-tools.ts",
   "packages/platform/src/conversations/conversation-repository-reads.ts",
   "packages/platform/src/conversations/handoff-tool.ts",
-  "packages/platform/src/conversations/repository-read-rules.ts",
   "packages/platform/src/extensions/builtin/server.ts",
   "packages/platform/src/extensions/ports/thread-post-store.ts",
   "packages/platform/src/index.ts",
   "packages/platform/src/memory/service.ts",
+  "packages/platform/src/read-lines.ts",
   "packages/platform/src/text-checks.ts",
 ];
 
@@ -120,7 +122,7 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
     [
       "a GitHub call's card",
       "api/server.ts",
-      /createGitHubMcpServer\(\{[^}]*checked: companyMasking\.checked,/,
+      /wireGitHubMcp\(\{[^}]*checked: companyMasking\.checked,/,
     ],
     [
       "handed-on work on the web",

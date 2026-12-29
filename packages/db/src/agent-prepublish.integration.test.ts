@@ -10,10 +10,9 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { agentUsable } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
-import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { agentUsable, insideAgent } from "./access-control/relations.ts";
 import {
   lockPreviewManager,
   lockRequester,
@@ -43,11 +42,7 @@ import {
 } from "./schema.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "./testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -60,8 +55,8 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const LIMITS = { storageLimitBytes: 1e15 };
 
-// An agent with no active release is unpublished: only its admins and the
-// workspace's owners and admins reach it, on every path that judges it.
+// An agent with no active release is unpublished: only its managers and the
+// workspace's owners reach it, on every path that judges it.
 integration("unpublished agents and preview sessions on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -187,8 +182,8 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const directAdmin = await person(ws);
     const lead = await person(ws);
     const managingMember = await person(ws);
@@ -197,7 +192,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const managingTeamId = await team(owner, [lead, managingMember]);
     await db
       .update(memberTeamMembers)
-      .set({ role: "lead" })
+      .set({ role: "manager" })
       .where(
         and(
           eq(memberTeamMembers.teamId, managingTeamId),
@@ -224,11 +219,10 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   type World = Awaited<ReturnType<typeof world>>;
 
   // Someone inside an agent who does not administer it: a plain member of the
-  // holding team, on an agent that team manages.
-  async function heldAgent(ws: string) {
+  // team that manages it.
+  async function agentWithInsider(ws: string) {
     const insider = await person(ws);
-    await joinFixtureTeam(db, ws, idOf(insider));
-    await holdFixtureTeam(db, ws);
+    await joinFixtureTeam(db, ws, idOf(insider), "member");
     return { insider, ...(await agent(ws)) };
   }
 
@@ -266,11 +260,18 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
             ),
           )
       ).length === 1;
-    const inside = await createDatabaseAgentAuthority(db).isInside?.(
-      w.ws,
-      w.agentId,
-      userId,
-    );
+    const inside =
+      (
+        await db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, w.agentId),
+              insideAgent(db, w.ws, userId, agents.id),
+            ),
+          )
+      ).length === 1;
     const listed = (
       await createPostgresAgentStore(db).list(w.ws, { limit: 50 }, { userId })
     ).items.some((item) => item.id === w.agentId);
@@ -288,7 +289,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     return {
       usage: decision.allowed,
       predicate,
-      inside: inside === true,
+      inside,
       listed,
       locked,
     };
@@ -302,13 +303,13 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     locked: value,
   });
 
-  test("every path hides an unpublished agent from its usage teams and the rest; its managing team's members administer it", async () => {
+  test("every path hides an unpublished agent from its usage teams and the rest; the people in its managing team administer it", async () => {
     const w = await world();
     // Open to the workspace: the scope does not reach past publishing.
     const table: [string, Caller, boolean][] = [
       ["workspace owner", w.owner, true],
-      ["workspace admin", w.wsAdmin, true],
-      ["direct agent admin", w.directAdmin, true],
+      ["workspace owner", w.wsAdmin, true],
+      ["direct agent manager", w.directAdmin, true],
       ["lead of the managing team", w.lead, true],
       ["member of the managing team", w.managingMember, true],
       ["member outside every team", w.outsider, false],
@@ -353,7 +354,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       allowed: true,
       basis: "agent_key",
       teamId: null,
-      relation: "inside",
+      relation: "team_member",
     });
     const unbound = await usageOf(db, {
       workspaceId: w.ws,
@@ -444,7 +445,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     return { visible, locked: locked === "ok" };
   }
 
-  test("a workspace-wide session of an unpublished agent reaches its admins alone; a people share reaches whom it names", async () => {
+  test("a workspace-wide session of an unpublished agent reaches its owners alone; a people share reaches whom it names", async () => {
     const w = await world();
     const wide = await sessionOf(w, "workspace");
     const sees = { visible: true, locked: true };
@@ -477,9 +478,9 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   test("only a person who manages the agent starts and feeds its preview, judged again at every input", async () => {
     const w = await world();
     await publish(w.agentId, w.releaseId);
-    const held = await heldAgent(w.ws);
-    await publish(held.agentId, held.releaseId);
-    expect((await startPreview(held.insider, held.releaseId)).outcome).toBe(
+    const other = await agentWithInsider(w.ws);
+    await publish(other.agentId, other.releaseId);
+    expect((await startPreview(other.insider, other.releaseId)).outcome).toBe(
       "preview_refused",
     );
 
@@ -529,9 +530,9 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     // Past the preview judgement, the request itself is not there.
     expect((await answer()).outcome).toBe("not_found");
 
-    // No longer an admin: no new turn, no answer, no resume, though the
+    // No longer an owner: no new turn, no answer, no resume, though the
     // session is theirs.
-    // The agent keeps an admin row, one no live person stands behind.
+    // The agent keeps a manager row, one no live person stands behind.
     await emptyAdminTeam(db, w.ws, w.agentId);
     expect(
       await admins().remove({
@@ -554,7 +555,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     expect(resumed.outcome).toBe("preview_refused");
   });
 
-  test("before publishing too, an admin removed from the agent is refused as a preview's feeder, not as an outsider", async () => {
+  test("before publishing too, an owner removed from the agent is refused as a preview's feeder, not as an outsider", async () => {
     const w = await world();
     const started = await startPreview(w.directAdmin, w.releaseId);
     if (started.outcome !== "accepted") throw new Error(started.outcome);
@@ -563,7 +564,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       await createPostgresPullRequests(db).previewAgent(w.ws, sessionId),
     ).toBe(w.agentId);
 
-    // The agent keeps an admin row, one no live person stands behind.
+    // The agent keeps a manager row, one no live person stands behind.
     await emptyAdminTeam(db, w.ws, w.agentId);
     expect(
       await admins().remove({
@@ -584,7 +585,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     expect(sent.outcome).toBe("preview_refused");
   });
 
-  test("a preview's admin rows stay held until the write commits: the lead's demotion waits", async () => {
+  test("a preview's manager rows stay held until the write commits: the lead's demotion waits", async () => {
     const w = await world();
     let release = () => {};
     const held = new Promise<void>((resolve) => {
@@ -642,7 +643,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       receiptId: randomUUID(),
     });
     expect(widen.outcome).toBe("preview_fixed");
-    // Nobody else on the team sees the preview, its admins included.
+    // Nobody else on the team sees the preview, its owners included.
     const visibleTo = (who: Caller) =>
       createPostgresSessionShareStore(db).visibleTo(w.ws, sessionId, {
         userId: idOf(who),

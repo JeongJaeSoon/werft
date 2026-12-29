@@ -140,7 +140,15 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 ## 필수가 아닌 gate
 
-PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 표의 `package-retention.yml`은 경로가 닿는 PR에서, `pr-ticket-ref.yml`은 모든 PR에서 돈다. 실패가 남는 곳은 gate마다 다르다. 이슈를 여는 gate는 label로 같은 신호를 열린 이슈 하나에 모은다. 빠진 push run만 commit마다 이슈를 하나씩 연다. 이슈를 내는 길은 둘이다. NetworkPolicy는 `main-failure.yml`이 야간 run의 실패를 읽어 열고, 나머지 넷은 자기 workflow의 report job이 연다.
+PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 표의 `package-retention.yml`은 경로가 닿는 PR에서, `pr-ticket-ref.yml`은 모든 PR에서 돈다. 실패가 남는 곳은 gate마다 다르다. 이슈를 내는 길은 둘이다. NetworkPolicy는 `main-failure.yml`이 야간 run을 읽어 내고, 나머지 넷은 자기 workflow의 `report` job이 낸다.
+
+이슈는 CI가 열고 닫는다(`.github/scripts/upsert-ci-issue.sh`). 사람이 닫지 않아도 된다.
+
+- label 하나에 이슈 하나다. 같은 실패가 되풀이되면 본문의 표에서 횟수와 마지막 run만 바뀌고 댓글은 달리지 않는다.
+- 이슈 하나에 검사가 여럿이면(예: `ci-main-failure`의 job마다) 표에 따로 적는다. 모두 main에서 다시 통과해야 닫히고, 하나만 통과하면 열린 채다. 다른 검사가 새로 실패하면 댓글로 알린다. 돌지 않은 job은 통과로 치지 않는다. 다만 main push가 PR run을 재사용했으면 그 PR run이 통과한 job은 통과다.
+- 닫힌 뒤에 다시 실패하면 같은 이슈를 다시 연다.
+- main의 run(릴리스 설치 확인은 릴리스 tag의 run)만 센다. 작업 브랜치에서 손으로 돌린 run은 실패해도 통과해도 이슈를 건드리지 않는다.
+- 빠진 push run만 commit마다 이슈를 하나씩 연다. 그 뒤의 main push run이 통과하면 닫히고, 닫힌 이슈는 다시 열리지 않는다.
 
 이렇게 옮긴 대가는 셋이다.
 
@@ -153,8 +161,8 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | --- | --- | --- | --- | --- |
 | `d2-gate.yml` | 이 checkout으로 빌드한 이미지의 compose 스택 전체에서 D2 완료 gate 항목(A–E, R1–R2, S1–S4, H1–H5) | - | 매일 07:11 | 이슈 `ci-d2-gate-failure` |
 | `keycloak-login.yml` | 실제 Keycloak을 상대로 provider 로그인이 끝까지 된다: 추가, 시험 로그인, 켜기, 연결, 첫 가입, 미확인 계정 거절, 끄면 세션 종료, 틀린 PKCE 거절, 로그에 secret 없음 | - | 매일 18:47 | 이슈 `ci-keycloak-login-failure` |
-| `k8s-replicas.yml` | api replica 둘 중 어디에 닿아도 세션 흐름이 맞고 turn이 두 번 돌지 않는다. 대화 런타임이 둘일 때 한 주제의 턴이 겹치지 않고, 턴을 맡은 런타임이 죽어도(둘일 때와 하나일 때) 그 멘션이 답을 받는다. `compose` job은 같은 것을 이 checkout에서 만든 릴리스 번들로 옵션 없이 설치한 단일 서버와 mock Slack으로 보고, 런타임을 껐을 때 스레드의 모두에게 가는 안내도 본다(`tests/test-ops-runtime/run.sh`) | - | 매일 19:07 | 이슈 `ci-k8s-replicas-failure` |
-| `k8s-upgrade.yml` | 기다리는 세션과 멈춘 세션이 helm upgrade와 rollback을 지나도 그대로다. 직전 릴리스가 낸 chart와 이미지를 설치해 문서 절차대로 이 checkout으로 올린 뒤 `helm rollback`으로 그 릴리스에 되돌려 답하는지까지 보는 길(`FROM_RELEASE`)과, 이 checkout을 양쪽에 두고 rollback·목록까지 보는 길(`from_release=none`)을 둘 다 본다. 공개 패키지 받기는 올린 설치에서 있던 에이전트의 값이 그대로이고 새 에이전트도 꺼진 채인지, 새 설치에서는 켜진 채인지 본다. 손으로는 `gh workflow run k8s-upgrade.yml --ref <tag 또는 branch> -f from_release=<직전 판 vX.Y.Z, previous, none>`으로 돌린다(기본 `previous`는 이 commit보다 앞선, 공개된 가장 새 릴리스). 대화 런타임 하나로 올리는 길은 `-f runtimes=1`로만 돈다(job 하나가 약 23분 더 든다. 하나뿐인 런타임이 없는 틈은 `k8s-replicas.yml`이 매일 본다) | - | 매일 19:37(두 길 모두). 새 릴리스 heading을 단 main push(`CHANGELOG.md`)에서 직전 판에서 올리는 길 | 이슈 `ci-k8s-upgrade-failure`. 판을 고르는 `plan` job의 실패도 이슈에 남는다 |
+| `k8s-replicas.yml` | api replica 둘 중 어디에 닿아도 세션 흐름이 맞고 turn이 두 번 돌지 않는다. 대화 런타임이 둘일 때 한 주제의 턴이 겹치지 않고, 턴을 맡은 런타임이 죽어도(둘일 때와 하나일 때) 그 멘션이 답을 받는다. 저장하지 못한 worker를 `kubectl drain`으로 내보내면 저장본이 있든 없든 다음 메시지로 이어진다. `compose` job은 런타임 쪽을 이 checkout에서 만든 릴리스 번들로 옵션 없이 설치한 단일 서버와 mock Slack으로 보고, 런타임을 껐을 때 스레드의 모두에게 가는 안내도 본다(`tests/test-ops-runtime/run.sh`) | - | 매일 19:07 | 이슈 `ci-k8s-replicas-failure` |
+| `k8s-upgrade.yml` | 기다리는 세션과 멈춘 세션이 helm upgrade와 rollback을 지나도 그대로다. 직전 릴리스가 낸 chart와 이미지를 설치해 문서 절차대로 이 checkout으로 올린 뒤 `helm rollback`으로 그 릴리스에 되돌려 답하는지까지 보는 길(`FROM_RELEASE`)과, 이 checkout을 양쪽에 두고 rollback·목록까지 보는 길(`from_release=none`)을 둘 다 본다. 공개 패키지 받기는 올린 설치에서 있던 에이전트의 값이 그대로이고 새 에이전트도 꺼진 채인지, 새 설치에서는 켜진 채인지 본다. 손으로는 `gh workflow run k8s-upgrade.yml --ref <tag 또는 branch> -f from_release=<직전 판 vX.Y.Z, previous, none>`으로 돌린다(기본 `previous`는 이 commit보다 앞선, 공개된 가장 새 릴리스). 대화 런타임 하나로 올리는 길은 `-f runtimes=1`로만 돈다(job 하나가 약 23분 더 든다. 하나뿐인 런타임이 없는 틈은 `k8s-replicas.yml`이 매일 본다) | - | 매일 19:37(두 길 모두). 새 릴리스 heading을 단 main push(`CHANGELOG.md`)에서 직전 판에서 올리는 길 | 이슈 `ci-k8s-upgrade-failure`. 판을 고르는 `plan` job의 실패도 이슈에 남는다. 두 길을 모두 도는 야간 run만 이슈를 닫는다 |
 | `k8s-netpol.yml` | chart의 NetworkPolicy가 실제 cluster에서 지켜진다. 정책을 끄면 열리고 다시 켜면 닫힌다 | - | 매일 20:17 | 이슈 `ci-k8s-netpol-failure` |
 | `worker-compat.yml` | 지원 기간 안 릴리스의 worker 이미지 위에 지금 egress proxy와 control host를 차례로 올려도 turn이 끝나고 checkpoint에서 이어진다 | workflow 자신, `worker-compat-plan.sh`, `tests/compat/` | 매일 04:41. 릴리스 때 `images.yml`이 부르고, 실패하면 릴리스가 멈춘다 | 빨간 run뿐 |
 | `release-pr.yml` | 열린 릴리스 PR(`release/next`)은 하나이고, 지금 main에서 만든 것이다([릴리스 내는 법](release-fragments.md#릴리스-내는-법)) | 릴리스 PR을 열거나 본문을 고칠 때 | 없음. main push마다, 릴리스의 Images run이 끝났을 때, 수동 | 빨간 run뿐 |
@@ -169,13 +177,14 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 세 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops`가 시험 step까지 통과했고(`release-auto.sh suites`), 그 commit의 `k8s-upgrade` run이 직전 판에서 올리는 upgrade를 통과했고(`release-auto.sh k8s-upgrade`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환된다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. main에서 손으로 연 run | 릴리스가 멈춘다 |
 | `daily-suites.yml` | main head에서 conformance, `k8s-smoke`와 `k8s-smoke-levels`, `e2e (scenario)`, `quickstart` 세 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops`가 통과한다. 근거가 없는 suite마다 `ci.yml`을 `only=<suite>`(`allow_parallel`)로 수동 실행한다. 그 commit의 push·수동 run이 이미 통과했으면 그 suite는 다시 돌리지 않는다(릴리스와 같은 확인) | - | 매일 21:53 | 이슈 `ci-conformance-daily-failure`, 제목 "CI: a daily suite failed on main"(통과하지 못한 run은 `main-failure.yml`이 실패한 suite를 한 줄씩 적어 열고, dispatch job이 성공하지 못한 날은 이 workflow가 연다) |
 | `property-daily.yml` | main head에서 모든 property 시험(`@werft-ai/testkit/property`를 쓰는 시험 파일)이 무작위 seed와 20배 횟수로도 통과한다. property 하나는 8초에서 멈춘다. 실패하면 job summary에 seed, path, 줄여진 반례, 재현 명령이 남는다. PR CI에는 붙지 않는다 | - | 매일 19:17. 수동(seed를 줄 수 있다) | 빨간 run뿐 |
-| `main-failure.yml` | main에 push한 뒤 CI나 Images가 실패하면 commit, 해당 PR과 실패한 job을 이슈에 기록한다. 자동으로 되돌리지는 않는다. 야간 K8s NetworkPolicy 검사와 일일 시험 묶음(`daily-suites.yml`)의 실패는 각각 별도 이슈에 기록한다. 일일 시험 묶음은 `GITHUB_TOKEN`으로 띄운 run이라 끝나도 `workflow_run`이 오지 않는다([GitHub 문서](https://docs.github.com/en/actions/concepts/security/github_token)). 그래서 정해진 시각에 최근 7일의 run을 읽어, 실패·시간 초과·취소처럼 통과가 아닌 것을 시도마다 한 번 적는다(`daily-suite-failures.sh`). 바로 보려면 `gh workflow run main-failure.yml` | - | run이 끝날 때마다. 일일 시험 묶음은 4시간마다 47분 | 이슈 `ci-main-failure`, `ci-k8s-netpol-failure`, `ci-conformance-daily-failure` |
-| `main-push-run.yml` | 최근 36시간의 main commit마다 CI push run이 있다(15분이 안 된 commit과, 다른 push에 실려 들어온 commit은 뺀다). 그 run의 `agent-sdk-compat`이 마지막 시도에서 실패했으면 이슈가 있다 | - | 매일 03:23, 15:23 | 이슈 `ci-missing-push-run`, `ci-agent-sdk-compat-failure` |
+| `main-failure.yml` | main에 push한 뒤 CI나 Images가 실패하면 commit, 해당 PR과 실패한 job을 이슈에 기록한다. 자동으로 되돌리지는 않는다. 야간 K8s NetworkPolicy 검사와 일일 시험 묶음(`daily-suites.yml`)의 실패는 각각 별도 이슈에 기록한다. 일일 시험 묶음은 `GITHUB_TOKEN`으로 띄운 run이라 끝나도 `workflow_run`이 오지 않는다([GitHub 문서](https://docs.github.com/en/actions/concepts/security/github_token)). 그래서 정해진 시각에 최근 3일의 run을 읽어, 검사마다 가장 새 결과를 이슈에 옮긴다(`daily-suite-failures.sh`). 취소된 job은 돌지 않은 것이라 실패로 친다. 바로 보려면 `gh workflow run main-failure.yml` | - | run이 끝날 때마다. 일일 시험 묶음은 4시간마다 47분 | 이슈 `ci-main-failure`, `ci-k8s-netpol-failure`, `ci-conformance-daily-failure` |
+| `main-push-run.yml` | 최근 36시간의 main commit마다 CI push run이 있다(15분이 안 된 commit과, 다른 push에 실려 들어온 commit은 뺀다). 가장 최근에 통과한 run 뒤로 `agent-sdk-compat`이 실패한 run은 이슈에 있다. `run_id`를 준 수동 run은 판정만 하고 이슈를 쓰지 않는다 | - | 매일 03:23, 15:23 | 이슈 `ci-missing-push-run`, `ci-agent-sdk-compat-failure` |
 
 `worker-compat.yml`(`tests/compat/run.sh`)이 proxy와 control-host를 올리는 순서는 `CHANGELOG.md`의 가장 새 `## vX.Y.Z` 절에 있는 문장에서 읽는다(`tests/compat/upgrade-order.ts`).
 - 문장 꼴은 `순서는 A, B, C이다.`이다. 항목은 괄호 밖의 쉼표로 나눈다. 괄호 안의 쉼표는 그 항목이 무엇을 담는지 적는 데 쓴다.
 - 항목마다 이름 규칙(`NAMES`)에서 처음 맞는 것이 그 부분이다. `migrate`; `egress proxy`·`egress-proxy` → egress-proxy; `control-host`·`api` → control-host; `worker`; `web` 순서로 본다.
 - 문장이 둘을 모두 이름 대면 앞의 것을 먼저 올린다. 문장이 없거나 둘 가운데 하나만 이름 대면 proxy를 먼저 올린다. 어느 쪽인지는 `== upgrade order: …` 줄로 로그에 남는다.
+- 옛 판에 없는 migration 가운데 `-- upgrade: stop api, slack and scheduler first`라는 줄이 든 것이 있으면, 옛 `api`·`slack`·`scheduler`를 내린 뒤에 migrate를 돌리고 이어 간다. 옛 서버의 턴 2와 일시 정지는 내리기 전에 보고, 새 proxy의 턴은 새 `api`가 뜬 뒤에 본다. 그 migration이 릴리스에 실리면 다음 판부터는 옛 판에도 있으므로, 새 스키마 위의 옛 서버를 저절로 다시 시험한다. 그 줄은 지우지 않아도 된다.
 - run이 끝나면 실제로 올린 순서(`$COMPAT_OUT/applied`)를 그 문장과 대조한다. 문장이 이름 댄 control-host나 proxy를 run이 올리지 않았으면 실패다.
 
 ### 시험 파일 선택 관찰 (`select-observe`)
@@ -276,7 +285,7 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
 - 층은 시험 피라미드의 첫 셈과 같은 규칙으로 나눈다. 이름이 `.integration.test.*`이거나, 본문이 DB(PGlite, postgres), LocalStack, Docker, `Bun.serve`, `Bun.spawn`, `child_process`를 쓰면 integration이고 나머지는 단위다.
 - 파일 시간은 PR이 고른 domain의 파일만 잰다. 단위 part는 junit을 남기지 않으므로 그 job 길이만 본다.
 - 넘은 수는 모든 domain이 돈 run만 낸다. PR의 결과를 재사용한 main push는 시험을 돌리지 않으므로 보고가 없는 것으로 친다. 전에는 이때 0을 내서 사흘이 이어지지 않았다.
-- main push run에서 넘은 수는 `Over budget <n>` step 이름으로 남는다. 다음 main push가 앞 이틀의 가장 새로운 보고를 읽어, 오늘과 그 이틀이 모두 넘었으면 `ci-budget` 이름표 이슈 하나를 열거나 갱신한다(`upsert-ci-issue.sh`). 보고가 없는 날이 있으면 열지 않는다.
+- main push run에서 넘은 수는 `Over budget <n>` step 이름으로 남는다. 다음 main push가 앞 이틀의 가장 새로운 보고를 읽어, 오늘과 그 이틀이 모두 넘었으면 `ci-budget` 이름표 이슈 하나를 열거나 갱신한다(`upsert-ci-issue.sh`). 보고가 없는 날이 있으면 열지 않는다. 넘은 것이 하나도 없는 main push run이 그 이슈를 닫는다.
 - 하루에 읽는 것은 최신 run 20개까지다. 그 안에 보고가 없으면 그 날은 판정하지 않고 job 로그에 `undecided`로 남긴다. 이슈를 열지도, 예산을 지켰다고 적지도 않는다.
 - job 제한 시간 취소는 `continue-on-error`가 덮지 못해 CI run 결론이 `cancelled`가 된다. 그래서 `ci-budget`의 step마다 `timeout-minutes`를 두고, 그 합을 job 제한보다 작게 한다. step 제한에 걸리면 실패로 끝난다.
 - 예산을 바꾸면 이 표도 같이 바꾼다. `tests/ci-issue-scripts.ci-budget.test.ts`가 두 값이 같은지 본다.

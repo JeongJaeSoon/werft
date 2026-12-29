@@ -1,3 +1,7 @@
+export {
+  DOCKER_NOT_YET,
+  DOCKER_ON_NOT_YET,
+} from "@werft-ai/contracts/docker-not-yet";
 export { githubRefusalBy } from "@werft-ai/contracts/github-rules";
 // Moved to @werft-ai/ui; kept here for importers of this entry point.
 export { MoreLink } from "@werft-ai/ui";
@@ -182,14 +186,18 @@ export {
 } from "./operations/usage-details.tsx";
 export {
   cacheHitRate,
+  FIGURE_GRID,
+  UsageFigure,
   UsageFigures,
   type UsageFiguresProps,
 } from "./operations/usage-figures.tsx";
 export {
+  PHONE_PERIOD,
   USAGE_PERIODS,
   USAGE_SPLITS,
   USAGE_TAB_PERIODS,
   type UsageFilterPick,
+  UsageFilterRow,
   UsageFilters,
   type UsageFiltersProps,
   type UsagePeriod,

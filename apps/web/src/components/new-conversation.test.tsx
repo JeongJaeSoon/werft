@@ -4,12 +4,10 @@ import { agentOverviewKo as agentsKo } from "../i18n/agent-overview.ts";
 import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
 import { workAgent, workRoutes } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { shareLineKey, startShareScope } from "./new-conversation.tsx";
+import { startShareScope } from "./new-conversation.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const WORKSPACE_HINT =
-  "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.";
 const TEAM_HINT =
   "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.";
 const PRIVATE_HINT =
@@ -71,22 +69,11 @@ describe("who sees the session the dialog starts", () => {
     });
   }
 
-  for (const [scope, limited, key] of [
-    ["private", false, "agent.newSession.share.privateHint"],
-    ["private", true, "agent.newSession.share.privateHint"],
-    ["workspace", false, "agent.newSession.share.workspaceHint"],
-    ["workspace", true, "agent.newSession.share.teamHint"],
-  ] as const) {
-    test(`${scope}${limited ? ", team-limited agent" : ""} → ${key}`, () => {
-      expect(shareLineKey(scope, limited)).toBe(key);
-    });
-  }
-
-  test("nothing remembered: the line says the workspace and the request sends workspace", async () => {
+  test("nothing remembered: the line says the agent's team and the request sends workspace", async () => {
     const agent = workAgent("결제 담당");
     const { posted, session, history } = start({ agents: [agent] });
     const { user, dialog, text, shareLine } = await openDialog();
-    await waitFor(() => expect(shareLine()?.textContent).toBe(WORKSPACE_HINT));
+    await waitFor(() => expect(shareLine()?.textContent).toBe(TEAM_HINT));
     expect(shareLine()?.dataset.shareScope).toBe("workspace");
     await user.type(text, "배포 상태를 알려 주세요{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
@@ -102,15 +89,14 @@ describe("who sees the session the dialog starts", () => {
     expect(dialog.isConnected).toBe(false);
   });
 
-  test("nothing remembered, an agent whose team alone sees: the team line, and workspace sent", async () => {
-    const agent = workAgent("결제 담당", { audienceLimited: true });
-    const { posted } = start({ agents: [agent] });
-    const { user, text, shareLine } = await openDialog();
-    await waitFor(() => expect(shareLine()?.textContent).toBe(TEAM_HINT));
-    await user.type(text, "요약{Enter}");
-    await waitFor(() => expect(posted()).toHaveLength(1));
-    expect((posted()[0]?.body as { share_scope: string }).share_scope).toBe(
-      "workspace",
+  test("teams added to the agent are named beside the one that manages it", async () => {
+    const agent = workAgent("결제 담당");
+    start({ agents: [{ ...agent, audience_teams: ["정산 팀", "법무 팀"] }] });
+    const { shareLine } = await openDialog();
+    await waitFor(() =>
+      expect(shareLine()?.textContent).toStartWith(
+        "이 팀의 사람들이 봅니다: 정산 팀 및 법무 팀. 이 에이전트의 관리자와 오너도 봅니다.",
+      ),
     );
   });
 
@@ -131,10 +117,9 @@ describe("who sees the session the dialog starts", () => {
 
   test("the lines are the new-session window's own words", () => {
     expect([
-      agentsKo["agent.newSession.share.workspaceHint"],
       agentsKo["agent.newSession.share.teamHint"],
       agentsKo["agent.newSession.share.privateHint"],
-    ]).toEqual([WORKSPACE_HINT, TEAM_HINT, PRIVATE_HINT]);
+    ]).toEqual([TEAM_HINT, PRIVATE_HINT]);
   });
 });
 
@@ -233,7 +218,7 @@ describe("the new conversation dialog", () => {
         workAgent("정지됨", { stopped: true }),
         {
           ...workAgent("예산 없음"),
-          awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+          awaiting_budget: { owners: ["정서윤"], more_owners: 0 },
         },
       ],
     });
@@ -258,7 +243,7 @@ describe("the new conversation dialog", () => {
   test("an agent waiting for a budget can't be picked and says so", async () => {
     const waiting = {
       ...workAgent("예산 없음"),
-      awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+      awaiting_budget: { owners: ["정서윤"], more_owners: 0 },
     };
     start({ agents: [waiting, workAgent("결제 담당")] });
     const { dialog } = await openDialog();
@@ -426,10 +411,10 @@ describe("the new conversation dialog", () => {
   });
 
   test.each([
-    [{}, "sessions:write 권한이 있어야 할 수 있습니다."],
+    [{}, "워크스페이스의 멤버만 할 수 있습니다."],
     [
       { restricted: ["session.submit" as const] },
-      "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+      "워크스페이스 오너가 이 일을 할 권한을 제한했습니다. 필요하면 오너에게 문의하세요.",
     ],
   ])(
     "without sessions:write the row is off and says why (%p)",

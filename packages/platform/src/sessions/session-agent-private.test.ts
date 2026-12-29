@@ -79,10 +79,10 @@ function setup(options: {
           usageOfRelease: async () => ({
             agentId: AGENT,
             relation: !options.usage?.allowed
-              ? "outside"
+              ? null
               : (options.inside ?? true)
-                ? "inside"
-                : "usage",
+                ? "team_member"
+                : "member",
           }),
         }),
   };
@@ -119,7 +119,7 @@ function setup(options: {
         }
         // Reached only for someone who may see the agent.
         throw new SessionServiceError(
-          "RELEASE_SPEC_UNAVAILABLE",
+          "AGENT_SETTINGS_UNAVAILABLE",
           "the release's integrity is broken",
         );
       },
@@ -309,7 +309,7 @@ describe("an agent that turned private after the release was read", () => {
       open.service.createSession(actor, start("rel-1") as never),
     );
     expect((error as SessionServiceError).code).toBe(
-      "RELEASE_SPEC_UNAVAILABLE",
+      "AGENT_SETTINGS_UNAVAILABLE",
     );
     expect(open.resolved()).toBe(1);
   });
@@ -356,7 +356,7 @@ describe("an input to a session whose agent is private to the requester", () => 
       body: { message: "more", mode: "enqueue" },
     });
 
-  test("is 403 FORBIDDEN agent_private with no admin contact", async () => {
+  test("is 403 FORBIDDEN agent_private with no owner contact", async () => {
     const { service, appended } = setup({
       decides: "agent_private",
       append: "agent_private",

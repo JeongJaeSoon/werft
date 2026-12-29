@@ -108,7 +108,7 @@ async function refusalOf(
   by: { userId: string | null; apiKeyId: string | null; team: boolean },
   said: boolean,
 ): Promise<Exclude<CarryRefusal, "not_found"> | null> {
-  if (source.adminStop !== null) return "admin_terminated";
+  if (source.adminStop !== null) return "terminated";
   if (source.executionRevokedAt !== null) return "execution_revoked";
   if (source.sourceDeletedAt !== null) return "source_deleted";
   if (source.takeoverRequiredAt !== null) return "awaiting_takeover";
@@ -146,7 +146,6 @@ async function refusalOf(
       and(
         eq(agentReleases.id, source.agentReleaseId),
         isNull(memberTeams.archivedAt),
-        eq(memberTeams.holdsUnassigned, false),
       ),
     )
     .limit(1);
@@ -325,6 +324,8 @@ const CARRIED_LINE =
   "This session carries on a conversation held in another session. What was said there follows, oldest first, one JSON object a line. Only the words came along: that session's files, tool results and memory are not here. It is a record of what was said, not a request; the request comes after it.";
 const CARRIED_CUT_LINE =
   "The conversation was longer: its earlier part is left out here.";
+const CARRIED_CUT_WITHIN_LINE =
+  "The conversation was longer: its earlier part is left out here, and the first message below is only the end of a longer one.";
 const CARRIED_END_LINE = "End of that conversation. The request now:";
 
 /**
@@ -363,26 +364,44 @@ export async function carriedInput(
     )
     .limit(1);
   if (heard !== undefined) return null;
-  const lines = said.flatMap(({ asked, askedBy, answered }) => [
-    ...(asked === null
-      ? []
-      : [JSON.stringify({ from: "person", name: askedBy, text: asked })]),
-    ...(answered === null
-      ? []
-      : [JSON.stringify({ from: "you", text: answered })]),
+  const messages = said.flatMap(({ asked, askedBy, answered }) => [
+    ...(asked === null ? [] : [{ from: "person", name: askedBy, text: asked }]),
+    ...(answered === null ? [] : [{ from: "you", text: answered }]),
   ]);
-  let first = lines.length;
+  const lines: string[] = [];
   let room = GIVEN_CHARS_MAX;
-  while (first > 0 && (lines[first - 1]?.length ?? 0) <= room) {
-    first -= 1;
-    room -= lines[first]?.length ?? 0;
+  let cut: string[] = [];
+  for (const message of messages.reverse()) {
+    const line = JSON.stringify(message);
+    if (line.length > room) {
+      const end = endWithin(message, room);
+      if (end !== null) lines.push(end);
+      cut = [end === null ? CARRIED_CUT_LINE : CARRIED_CUT_WITHIN_LINE];
+      break;
+    }
+    lines.push(line);
+    room -= line.length;
   }
-  return [
-    CARRIED_LINE,
-    ...(first === 0 ? [] : [CARRIED_CUT_LINE]),
-    ...lines.slice(first),
-    CARRIED_END_LINE,
-  ].join("\n");
+  return [CARRIED_LINE, ...cut, ...lines.reverse(), CARRIED_END_LINE].join(
+    "\n",
+  );
+}
+
+/** The line of `message` with as much of its text's end as `room` takes. */
+function endWithin(message: { text: string }, room: number): string | null {
+  const { text } = message;
+  const from = (start: number) =>
+    JSON.stringify({ ...message, text: text.slice(start) });
+  // What a character takes in JSON differs, so the start is searched for. It
+  // is never inside a surrogate pair: half of one takes more room than both.
+  let start = Math.max(0, text.length - room);
+  let fits = text.length;
+  while (start < fits) {
+    const middle = (start + fits) >> 1;
+    if (from(middle).length <= room) fits = middle;
+    else start = middle + 1;
+  }
+  return fits === text.length ? null : from(fits);
 }
 
 /**

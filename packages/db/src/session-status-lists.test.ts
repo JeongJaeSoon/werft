@@ -446,6 +446,7 @@ describe("session counts reach sessions through each share branch", () => {
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId: ws,
+      role: "manager",
       teamId: sharedTeam,
       userId: viewer,
     });

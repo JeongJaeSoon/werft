@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type AgentRelation,
+  type AgentStanding,
   decideReach,
   type ReachQuestion,
-  relationOf,
+  standingOf,
 } from "./agent-reach.ts";
 import type { UsageFacts } from "./agent-usage-decision.ts";
 
@@ -16,7 +16,7 @@ const LETTERS = {
   not_found: "n",
   dm_off: "d",
 } as const;
-const RELATIONS: readonly AgentRelation[] = ["inside", "usage", "outside"];
+const RELATIONS: readonly AgentStanding[] = ["team_member", "member", null];
 
 type Row = Omit<ReachQuestion, "relation">;
 
@@ -28,8 +28,8 @@ const letters = (question: Row) =>
 
 const session = (
   scope: "workspace" | "private_channel" | "private" | "people",
-  as: { owns?: true; named?: true; heldAgent?: true } = {},
-) => ({ scope, owns: false, named: false, heldAgent: false, ...as });
+  as: { owns?: true; named?: true } = {},
+) => ({ scope, owns: false, named: false, ...as });
 const member = { place: "private_channel", channelMember: true } as const;
 const stranger = { place: "private_channel", channelMember: false } as const;
 const ownDm = { place: "dm", dm: { own: true, enabled: true } } as const;
@@ -187,7 +187,7 @@ describe("decideReach", () => {
     expect(letters(question)).toBe(expected);
   });
 
-  // Before publication everyone but its admins reads as outside.
+  // Before publication everyone but its owners reads as outside.
   test("someone outside is allowed nothing anywhere", () => {
     const places = ["public_channel", "private_channel", "dm", "web"] as const;
     const acts = [
@@ -208,7 +208,7 @@ describe("decideReach", () => {
     }
   });
 
-  test("a session's own rows: who made it, and a held agent's", () => {
+  test("a session's own rows: who made it, and its share", () => {
     const view = (
       place: "web" | "private_channel",
       as: NonNullable<Row["session"]>,
@@ -216,7 +216,7 @@ describe("decideReach", () => {
       letters({ place, channelMember: true, act: "view_session", session: as });
     expect(view("web", session("private", { owns: true }))).toBe("ooo");
     expect(view("web", session("private"))).toBe("nnn");
-    expect(view("web", session("workspace", { heldAgent: true }))).toBe("ooo");
+    expect(view("web", session("workspace"))).toBe("onn");
     // The door of a private channel wants the agent's use, whoever made it.
     expect(view("private_channel", session("private", { owns: true }))).toBe(
       "oon",
@@ -225,32 +225,35 @@ describe("decideReach", () => {
   });
 });
 
-// The facts `usageOf` reads of an unpublished agent: scope private, no usage
-// team, no managing member, a managing admin only where the role makes one.
-describe("relationOf", () => {
+describe("standingOf", () => {
   const none: UsageFacts = {
     scope: "private",
     agentKey: false,
     personless: false,
-    workspaceManager: false,
-    directAdmin: false,
+    workspaceAdmin: false,
+    named: false,
     usageTeams: [],
-    adminTeams: [],
-    managingAdmin: null,
-    managingMember: null,
+    teams: [],
   };
+  const inTeam = (relation: "manager" | "team_member") => ({
+    teams: [{ teamId: "t", relation }],
+  });
 
-  test.each<[string, Partial<UsageFacts>, AgentRelation]>([
-    ["the agent's key", { agentKey: true }, "inside"],
-    ["a workspace manager", { workspaceManager: true }, "inside"],
-    ["a direct admin", { directAdmin: true }, "inside"],
-    ["a member of a lent admin team", { adminTeams: ["t"] }, "inside"],
-    ["an admin in the managing team", { managingAdmin: "t" }, "inside"],
-    ["a member of the managing team", { managingMember: "t" }, "inside"],
-    ["a member of a usage team", { usageTeams: ["t"] }, "usage"],
-    ["anyone, the agent open", { scope: "workspace" }, "usage"],
-    ["no one the agent lists", {}, "outside"],
+  test.each<[string, Partial<UsageFacts>, AgentStanding]>([
+    ["the agent's key", { agentKey: true }, "team_member"],
+    ["a workspace owner", { workspaceAdmin: true }, "team_member"],
+    ["one named on it", { named: true }, "manager"],
+    ["one a team makes its manager", inTeam("manager"), "manager"],
+    ["one of a team it is on", inTeam("team_member"), "team_member"],
+    [
+      "one in two teams, by the stronger",
+      { teams: [...inTeam("team_member").teams, ...inTeam("manager").teams] },
+      "manager",
+    ],
+    ["a member of a usage team", { usageTeams: ["t"] }, "member"],
+    ["anyone, the agent open", { scope: "workspace" }, "member"],
+    ["no one the agent lists", {}, null],
   ])("%s", (_name, facts, expected) => {
-    expect(relationOf({ ...none, ...facts })).toBe(expected);
+    expect(standingOf({ ...none, ...facts })).toBe(expected);
   });
 });

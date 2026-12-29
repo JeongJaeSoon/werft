@@ -47,14 +47,6 @@ const NAMES = Object.keys(LIMITS) as LimitName[];
 
 /** In the contract, but with no row here. */
 const NOT_ON_PAGE: InstallationConfigKey[] = [
-  // Taken and read by nothing.
-  "max_turn_seconds",
-  "queue_long_session_sec",
-  "turn_yield_after_sec",
-  "conversation_cells",
-  "trace_content_mode",
-  "trace_content_bytes",
-  "trace_bytes_per_trace",
   // Saved through the API alone.
   "pending_request_park_after_sec",
   "parked_request_ttl_sec",
@@ -101,7 +93,7 @@ function open(
   const app = renderAt(
     PAGE,
     {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
       [`PATCH ${API}`]: async (request) => {
         const saved = Object.entries(
@@ -311,7 +303,7 @@ describe("the page", () => {
   });
 
   test("links to what is running, to the cleaned up sessions and to the programs, for whom may read them", async () => {
-    const self = me(undefined, "admin");
+    const self = me(undefined, "owner");
     open(DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {
@@ -320,7 +312,7 @@ describe("the page", () => {
             ...new Set([
               ...self.permissions,
               "usage.installation_read" as const,
-              "session.admin_list" as const,
+              "session.workspace_list" as const,
             ]),
           ],
         }),
@@ -338,7 +330,7 @@ describe("the page", () => {
   });
 
   test("without those rights the two links are not there, and the use is never asked for", async () => {
-    const self = me(undefined, "admin");
+    const self = me(undefined, "owner");
     const { api } = open(DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {
@@ -346,7 +338,7 @@ describe("the page", () => {
           permissions: self.permissions.filter(
             (permission) =>
               permission !== "usage.installation_read" &&
-              permission !== "session.admin_list",
+              permission !== "session.workspace_list",
           ),
         }),
     });
@@ -364,6 +356,29 @@ describe("the page", () => {
     await screen.findByRole("heading", { name: "세션 규칙" });
     expect(document.getElementById("time") === null).toBe(true);
     expect(api.calls.some((call) => call.path === API)).toBe(false);
+  });
+});
+
+describe("a row's own line", () => {
+  test("a name that does not explain itself has one line, and the rest is in its dialog", async () => {
+    open();
+    const row = await rowOf("stall");
+    within(row).getByText(executionLimitsKo["limits.stall.row"]);
+    expect(row.textContent).not.toContain(
+      executionLimitsKo["limits.stall.hint"],
+    );
+    const dialog = await openDialog(await setupUser(), "stall");
+    within(dialog).getByText(
+      new RegExp(executionLimitsKo["limits.stall.hint"].slice(0, 20)),
+    );
+  });
+
+  test("a name that does explain itself has no line", async () => {
+    open();
+    const row = await rowOf("retries");
+    expect(row.textContent).not.toContain(
+      executionLimitsKo["limits.retries.hint"],
+    );
   });
 });
 
@@ -491,14 +506,6 @@ describe("a switch", () => {
   const toggle = () =>
     screen.findByRole("switch", { name: title("closeLinks") });
 
-  test("the thread link switch says a session a person ended is outside it", async () => {
-    open();
-    await toggle();
-    within(await rowOf("closeLinks")).getByText(
-      /사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다/,
-    );
-  });
-
   test("saves at once, only its own key", async () => {
     const { patches } = open();
     const user = await setupUser();
@@ -521,7 +528,7 @@ describe("a switch", () => {
     expect((await toggle()).getAttribute("aria-checked")).toBe("true");
   });
 
-  test("shows what the server answers, with what another admin saved meanwhile", async () => {
+  test("shows what the server answers, with what another owner saved meanwhile", async () => {
     open(DEFAULTS, {
       [`PATCH ${API}`]: () =>
         json(200, {
@@ -610,16 +617,18 @@ describe("the budget month's time zone", () => {
 });
 
 describe("deleting unused sessions", () => {
-  const CLEANUPS = "GET /v1/admin/session-cleanups";
+  const CLEANUPS = "GET /v1/workspace/session-cleanups";
   const primary = (lists: boolean) => ({
     "GET /v1/auth/me": () => {
       const self = me();
       const kept = self.permissions.filter(
-        (permission) => permission !== "session.admin_list",
+        (permission) => permission !== "session.workspace_list",
       );
       return json(200, {
         ...self,
-        permissions: lists ? [...kept, "session.admin_list" as const] : kept,
+        permissions: lists
+          ? [...kept, "session.workspace_list" as const]
+          : kept,
       });
     },
   });
@@ -635,7 +644,7 @@ describe("deleting unused sessions", () => {
     session_cleanup_after_days: { value: 30, saved: true },
   });
 
-  test("[보안] an admin who is not the primary owner finds it locked, with who may change it", async () => {
+  test("[보안] an owner who is not the primary owner finds it locked, with who may change it", async () => {
     open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
     const button = (await changeButton("cleanup")) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
@@ -703,7 +712,7 @@ describe("deleting unused sessions", () => {
     await within(dialog).findByText(warning);
     expect(within(dialog).queryByRole("link") === null).toBe(true);
     expect(
-      api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+      api.calls.some((call) => call.path === "/v1/workspace/session-cleanups"),
     ).toBe(false);
   });
 
@@ -714,7 +723,9 @@ describe("deleting unused sessions", () => {
     await type(user, input(dialog, "cleanup"), "0");
     await waitFor(() =>
       expect(
-        api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+        api.calls.some(
+          (call) => call.path === "/v1/workspace/session-cleanups",
+        ),
       ).toBe(true),
     );
     await waitFor(() =>

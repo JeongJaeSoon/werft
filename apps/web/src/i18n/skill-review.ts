@@ -1,12 +1,12 @@
 export const skillReviewKo = {
   "skills.repoSkill.title": "스킬 저장소",
   "skills.repoSkill.description":
-    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 어드민이 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
+    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 오너가 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
   "skills.repoSkill.repository": "저장소",
   "skills.repoSkill.path": "디렉터리",
   "skills.repoSkill.open": "저장소 화면 열기",
   "skills.workspace.repositorySkill":
-    "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트 설정 화면에서 에이전트마다 지정합니다.",
+    "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트의 스킬 화면에서 에이전트마다 지정합니다.",
   "skills.reviewPage.repositorySkill":
     "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
   "skills.review.pending": "승인 대기",
@@ -98,7 +98,7 @@ export const skillReviewKo = {
   "skills.reviewPage.rejectDescription":
     "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면 세션 시작을 막습니다.",
   "skills.refused.self_review":
-    "직접 등록한 버전은 다른 어드민이 승인하거나 거절합니다.",
+    "직접 등록한 버전은 다른 오너가 승인하거나 거절합니다.",
   "skills.refused.version_archived": "보관된 버전입니다.",
   "skills.refused.name_taken": "다른 출처로 이미 등록한 이름입니다.",
   "skills.refused.source_mismatch":
@@ -123,12 +123,12 @@ export const skillReviewKo = {
 export const skillReviewEn = {
   "skills.repoSkill.title": "Skill repository",
   "skills.repoSkill.description":
-    "This skill is a directory of a registered GitHub skill repository. A new version that passed the automatic check when the repository was checked becomes the current version once a manager approves it. Switch it on or off, check it and approve it on the repository page; to reject the current version, open it in the version history.",
+    "This skill is a directory of a registered GitHub skill repository. A new version that passed the automatic check when the repository was checked becomes the current version once an owner approves it. Switch it on or off, check it and approve it on the repository page; to reject the current version, open it in the version history.",
   "skills.repoSkill.repository": "Repository",
   "skills.repoSkill.path": "Directory",
   "skills.repoSkill.open": "Open the repository page",
   "skills.workspace.repositorySkill":
-    "A repository skill is not attached at the workspace scope. Attach it to each agent in the agent's settings.",
+    "A repository skill is not attached at the workspace scope. Attach it to each agent on its Skills page.",
   "skills.reviewPage.repositorySkill":
     "A repository skill's version. It is approved under Awaiting approval on the repository page, with what the automatic check pointed out.",
   "skills.review.pending": "Awaiting review",
@@ -220,7 +220,7 @@ export const skillReviewEn = {
   "skills.reviewPage.rejectDescription":
     "A rejected version cannot be attached. If it is attached already, it stops sessions from starting.",
   "skills.refused.self_review":
-    "Another admin approves or rejects a version you registered.",
+    "Another owner approves or rejects a version you registered.",
   "skills.refused.version_archived": "This version is archived.",
   "skills.refused.name_taken":
     "This name is already registered from another source.",
@@ -247,12 +247,12 @@ export const skillReviewEn = {
 export const skillReviewJa = {
   "skills.repoSkill.title": "スキルリポジトリ",
   "skills.repoSkill.description":
-    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。リポジトリの確認で自動検査を通過した新しいバージョンは、管理者が承認すると現在のバージョンになります。オン・オフと今すぐ確認、承認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
+    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。リポジトリの確認で自動検査を通過した新しいバージョンは、オーナーが承認すると現在のバージョンになります。オン・オフと今すぐ確認、承認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
   "skills.repoSkill.repository": "リポジトリ",
   "skills.repoSkill.path": "ディレクトリ",
   "skills.repoSkill.open": "リポジトリの画面を開く",
   "skills.workspace.repositorySkill":
-    "リポジトリのスキルはワークスペースの範囲には指定しません。エージェントの設定画面でエージェントごとに指定します。",
+    "リポジトリのスキルはワークスペースの範囲には指定しません。エージェントのスキル画面でエージェントごとに指定します。",
   "skills.reviewPage.repositorySkill":
     "リポジトリのスキルのバージョンです。自動検査が知らせた変化を見て承認するのは、リポジトリの画面の承認待ちです。",
   "skills.review.pending": "承認待ち",
@@ -344,7 +344,7 @@ export const skillReviewJa = {
   "skills.reviewPage.rejectDescription":
     "却下したバージョンはエージェントに指定できません。すでに指定されている場合は、セッションの開始を止めます。",
   "skills.refused.self_review":
-    "自分で登録したバージョンは別の管理者が承認または却下します。",
+    "自分で登録したバージョンは別のオーナーが承認または却下します。",
   "skills.refused.version_archived": "アーカイブ済みのバージョンです。",
   "skills.refused.name_taken": "別の出所ですでに登録した名前です。",
   "skills.refused.source_mismatch":

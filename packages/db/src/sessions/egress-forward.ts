@@ -82,9 +82,9 @@ type AddressSettings = {
  * The address judged for a proxy that holds an entry's methods and paths:
  * a block of the whole address shuts it; with an allow it is listed, and when
  * any entry names methods or paths every entry for it goes along, for the
- * proxy to judge each request by. An API connection a workspace admin
+ * proxy to judge each request by. An API connection a workspace owner
  * registered opens its own address where no entry names it; one an agent's
- * administrator registered opens none. A GitHub API is opened the same way to
+ * manager registered opens none. A GitHub API is opened the same way to
  * a session that goes there in the App's name. With no allow it is otherwise
  * unlisted, unless public web read is on and the host is a name: then it
  * opens read-only and with no connection's key, its narrowed blocks still
@@ -451,6 +451,7 @@ export function createPostgresEgressForwardRead(
           binding: workerCredentials.binding,
           lastTurn: lastHandedTurn(sessions.id, attempts.id),
           sourceDeletedAt: sessions.sourceDeletedAt,
+          stopAskedAt: attempts.stopAskedAt,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -478,11 +479,12 @@ export function createPostgresEgressForwardRead(
         )
         .orderBy(desc(turns.id))
         .limit(1);
-      const { lastTurn, sourceDeletedAt, ...whose } = token;
+      const { lastTurn, sourceDeletedAt, stopAskedAt, ...whose } = token;
+      const of = { lastTurn, sourceDeletedAt, stopAskedAt };
       return {
         ...whose,
         turnSequence: turn?.sequence ?? null,
-        stopped: egressStopped("forward", { lastTurn, sourceDeletedAt }),
+        stopped: egressStopped("forward", of),
       };
     },
 

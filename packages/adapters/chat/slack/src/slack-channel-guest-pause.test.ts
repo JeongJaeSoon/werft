@@ -108,7 +108,7 @@ describe("createSlackGuestPauseHandler", () => {
     }
   });
 
-  test("the last guest leaving a paused channel tells the admins; no guest in an account that is on is no news", async () => {
+  test("the last guest leaving a paused channel tells the owners; no guest in an account that is on is no news", async () => {
     const leaving = setup({ account: paused, guests: "absent" });
     await leaving.handler(left);
     expect(leaving.steps.at(-1)).toBe("guests left");

@@ -20,7 +20,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/sessions/cleanups";
-const LIST = "GET /v1/admin/session-cleanups";
+const LIST = "GET /v1/workspace/session-cleanups";
 const DAY = 86_400_000;
 
 type Item = ListSessionCleanupsResponse["items"][number];
@@ -29,14 +29,14 @@ type Counts = ListSessionCleanupsResponse["counts"];
 const iso = (ms: number) => new Date(ms).toISOString();
 const NOW = Date.now();
 
-/** An admin whose role gives the cleanup's list and restore, as the server's does. */
+/** An owner whose role gives the cleanup's list and restore, as the server's does. */
 function cleanupAdmin(): AuthMeResponse {
   const self = me();
   return {
     ...self,
     permissions: [
       ...self.permissions,
-      "session.admin_list",
+      "session.workspace_list",
       "session.cleanup_restore",
     ],
   };
@@ -253,14 +253,15 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
         deleted: () => deleted,
         counts: () => ({ deleted: deleted.length }),
       }),
-      [`POST /v1/admin/session-cleanups/${hidden.session_id}/restore`]: () => {
-        deleted = [];
-        return json(200, {
-          session_id: hidden.session_id,
-          state: "restored",
-          restored_at: iso(NOW),
-        });
-      },
+      [`POST /v1/workspace/session-cleanups/${hidden.session_id}/restore`]:
+        () => {
+          deleted = [];
+          return json(200, {
+            session_id: hidden.session_id,
+            state: "restored",
+            restored_at: iso(NOW),
+          });
+        },
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("link", { name: /^삭제한 세션/ }));
@@ -278,7 +279,7 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
     await screen.findByText("삭제한 세션이 없습니다.");
     expect(
       api.calls.filter((call) => call.method === "POST").map((c) => c.path),
-    ).toEqual([`/v1/admin/session-cleanups/${hidden.session_id}/restore`]);
+    ).toEqual([`/v1/workspace/session-cleanups/${hidden.session_id}/restore`]);
   });
 
   test("되살릴 수 없는 줄은 버튼이 꺼져 있고 까닭을 적으며, 눌러도 요청을 보내지 않는다", async () => {
@@ -328,13 +329,14 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
     let deleted = [hidden];
     renderAt(`${PAGE}?tab=deleted`, {
       ...server({ deleted: () => deleted }),
-      [`POST /v1/admin/session-cleanups/${hidden.session_id}/restore`]: () => {
-        deleted = [{ ...hidden, state: "purging", restorable: false }];
-        return apiError(409, "REQUEST_STALE", "not restorable", false, {
-          reason_code: "not_restorable",
-          state: "purging",
-        });
-      },
+      [`POST /v1/workspace/session-cleanups/${hidden.session_id}/restore`]:
+        () => {
+          deleted = [{ ...hidden, state: "purging", restorable: false }];
+          return apiError(409, "REQUEST_STALE", "not restorable", false, {
+            reason_code: "not_restorable",
+            state: "purging",
+          });
+        },
     });
     const user = await setupUser();
     await user.click(
@@ -451,11 +453,11 @@ describe("세션 관리 › 삭제 예정·삭제됨의 권한", () => {
     });
     await screen.findByText("찾을 수 없는 화면입니다");
     expect(
-      api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+      api.calls.some((call) => call.path === "/v1/workspace/session-cleanups"),
     ).toBe(false);
   });
 
-  test("세션 관리의 마지막 탭은 어드민에게만 있고, 누르면 이 화면이 열린다", async () => {
+  test("세션 관리의 마지막 탭은 오너에게만 있고, 누르면 이 화면이 열린다", async () => {
     const user = await setupUser();
     const { history } = renderAt("/sessions", server({}));
     await user.click(

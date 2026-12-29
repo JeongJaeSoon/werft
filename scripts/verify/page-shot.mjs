@@ -12,7 +12,7 @@
 // console error the page raised.
 import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
-import { pickBrowserPath } from "./browser-path.mjs";
+import { egoServerName, pickBrowserPath } from "./browser-path.mjs";
 
 const {
   values: { "browser-path": browserPath },
@@ -34,6 +34,7 @@ const locale = process.env.LOCALE ?? "ko";
 
 const browser = await chromium.launch({
   executablePath: pickBrowserPath(browserPath),
+  args: [egoServerName()],
 });
 try {
   const page = await browser.newPage({

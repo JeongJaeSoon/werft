@@ -65,7 +65,7 @@ const REASON_LABEL = {
   arming_turn_unfinished: "agent.followUps.reason.arming_turn_unfinished",
   source_deleted: "agent.followUps.reason.source_deleted",
   agent_stopped: "agent.followUps.reason.agent_stopped",
-  no_admin: "agent.followUps.reason.no_admin",
+  no_manager: "agent.followUps.reason.no_manager",
   channel_unreachable: "agent.followUps.reason.channel_unreachable",
   channel_shared: "agent.followUps.reason.channel_shared",
   sharing_unconfirmed: "agent.followUps.reason.sharing_unconfirmed",

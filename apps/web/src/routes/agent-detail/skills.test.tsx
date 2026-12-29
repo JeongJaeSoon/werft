@@ -10,6 +10,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
+  asReader,
   CONNECTIONS,
 } from "../../test-support/fake-agents.ts";
 import {
@@ -23,7 +24,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=settings`;
+const ACCESS = `/agents/${AGENT_ID}?tab=skills`;
 const PATH = `/v1/agents/${AGENT_ID}`;
 const AT = "2026-11-21T03:00:00.000Z";
 
@@ -128,7 +129,7 @@ async function runningOn(
 }
 
 const section = async () =>
-  (await screen.findByRole("heading", { name: /^스킬$/ })).closest(
+  (await screen.findByRole("heading", { level: 2, name: /^스킬$/ })).closest(
     "section",
   ) as HTMLElement;
 
@@ -147,7 +148,7 @@ const switchOf = async (name: string) =>
   within(await rowOf(name)).getByRole("switch", { name: `${name} 사용` });
 
 describe("에이전트의 스킬", () => {
-  test("꺼진 스킬은 어드민이 숨김, 제거된 저장소의 스킬은 회수됨으로 보이고 세션이 다음 턴부터 빼는 것을 알린다", async () => {
+  test("꺼진 스킬은 오너가 숨김, 제거된 저장소의 스킬은 회수됨으로 보이고 세션이 다음 턴부터 빼는 것을 알린다", async () => {
     renderAt(ACCESS, {
       ...(await runningOn("claude_agent_sdk")),
       "GET /v1/auth/me": () => json(200, me()),
@@ -166,7 +167,7 @@ describe("에이전트의 스킬", () => {
       "GET /v1/workspace/skills": () => json(200, { items: [] }),
     });
     const pdf = await rowOf("pdf");
-    expect(within(pdf).getByText("어드민이 숨김")).toBeTruthy();
+    expect(within(pdf).getByText("오너가 숨김")).toBeTruthy();
     expect(
       within(pdf).getByText(
         "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
@@ -181,10 +182,10 @@ describe("에이전트의 스킬", () => {
     ).toBeTruthy();
     // Forbidden still keeps the name out: the state shows, no left-out line.
     const deploy = await rowOf("deploy");
-    expect(within(deploy).getByText("어드민이 숨김")).toBeTruthy();
+    expect(within(deploy).getByText("오너가 숨김")).toBeTruthy();
     expect(deploy.textContent).not.toContain("다음 턴부터");
     const notes = await rowOf("notes");
-    expect(notes.textContent).not.toContain("어드민이 숨김");
+    expect(notes.textContent).not.toContain("오너가 숨김");
     expect(notes.textContent).not.toContain("회수됨");
     expect(notes.textContent).not.toContain("지원 안 됨");
     // Each can still be taken off.
@@ -426,7 +427,7 @@ describe("에이전트의 스킬", () => {
     const { routes } = pdfServer(memberMe());
     renderAt(ACCESS, {
       ...routes,
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      ...asReader(agentServer()),
     });
     expect(await switchOf("pdf")).toHaveProperty("disabled", true);
     const box = await section();

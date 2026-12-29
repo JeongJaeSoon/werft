@@ -10,6 +10,7 @@ import {
   type TeamView,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
+import { agentAdminReads, MANAGER_ACTIONS } from "./agent-admins.ts";
 import {
   apiError,
   json,
@@ -52,14 +53,12 @@ export const CONNECTIONS: ConnectionOption[] = [
     kind: "anthropic",
     billing: "metered",
     models: ["claude-haiku-5", "claude-sonnet-5"],
-    model_successors: {},
   },
   {
     id: "anthropic-fast",
     kind: "anthropic",
     billing: "metered",
     models: ["claude-haiku-5"],
-    model_successors: {},
   },
 ];
 
@@ -78,14 +77,12 @@ export function agentListItem(
     status: "active",
     active_settings_id: crypto.randomUUID(),
     activation_revision: 1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard",
     docker_policy: "repository",
     dm_enabled: true,
-    model_migration_failure: null,
-    ownerless: false,
-    ownerless_since: null,
+    without_manager: false,
+    without_manager_since: null,
     created_by: crypto.randomUUID(),
     created_at: at,
     updated_at: at,
@@ -109,8 +106,11 @@ export function agentServer({
   card = CARD,
   emergencyStop = null,
   awaitingBudget = () => null,
+  actions = [...MANAGER_ACTIONS],
 }: {
-  /** The admins to ask while the agent's monthly budget is 0. */
+  /** What the viewer may do on the agent; a manager's by default. */
+  actions?: AgentDetail["actions"];
+  /** The owners to ask while the agent's monthly budget is 0. */
   awaitingBudget?: () => AgentDetail["agent"]["awaiting_budget"];
   /** Set: no one administers the agent; null when no pass has marked it yet. */
   ownerlessSince?: string | null;
@@ -136,7 +136,7 @@ export function agentServer({
   let draftId: string | null = null;
   let draftConnection = "anthropic-main";
   // Null: the draft waits to be activated; set: its save was refused.
-  let draftFailure: string | null = "release_refused";
+  let draftFailure: string | null = "settings_refused";
   let stop = emergencyStop;
 
   function saveSettings(
@@ -155,7 +155,7 @@ export function agentServer({
           : null);
     if (refusal !== null) {
       draftId = versionId;
-      draftFailure = "release_refused";
+      draftFailure = "settings_refused";
       return {
         status: "failed" as const,
         reason: refusal,
@@ -239,6 +239,7 @@ export function agentServer({
 
   function detail(): AgentDetail {
     return {
+      actions,
       agent: {
         id: AGENT_ID,
         workspace_id: WORKSPACE_ID,
@@ -252,14 +253,12 @@ export function agentServer({
         awaiting_budget: awaitingBudget(),
         active_settings_id: active,
         activation_revision: revision,
-        auto_model_migration: false,
         packages_enabled: packagesEnabled,
         security_level: "standard",
         docker_policy: "repository",
         dm_enabled: dmEnabled,
-        model_migration_failure: null,
-        ownerless: ownerlessSince !== undefined,
-        ownerless_since: ownerlessSince ?? null,
+        without_manager: ownerlessSince !== undefined,
+        without_manager_since: ownerlessSince ?? null,
         created_by: USER_ID,
         created_at: "2026-10-11T00:00:00.000Z",
         updated_at: "2026-10-11T00:00:00.000Z",
@@ -296,7 +295,7 @@ export function agentServer({
             user_id: USER_ID,
             email: "owner@example.com",
             display_name: "Owner",
-            role: "lead",
+            role: "manager",
             added_by: USER_ID,
             added_at: "2026-10-01T00:00:00.000Z",
             disabled_at: null,
@@ -305,7 +304,7 @@ export function agentServer({
       }),
     "GET /v1/my-teams": () =>
       json(200, {
-        items: [{ id: TEAM.id, name: TEAM.name, role: "lead" }],
+        items: [{ id: TEAM.id, name: TEAM.name, role: "manager" }],
         next_cursor: null,
       }),
     // Creating the agent makes its first version from the card sent.
@@ -389,7 +388,7 @@ export function agentServer({
       dmEnabled = body.dm_enabled;
       return json(200, { dm_enabled: dmEnabled });
     },
-    [`GET ${path}/admins`]: () => json(200, { users: [], teams: [] }),
+    ...agentAdminReads(path, () => ({ users: [], teams: [] })),
     [`GET ${path}/departed-requester-sessions`]: () =>
       json(200, { items: [], total: 0 }),
     [`PATCH ${path}`]: async (request: Request) => {
@@ -432,7 +431,7 @@ export function agentServer({
         settings_save: fresh
           ? {
               status: "failed",
-              reason: "release_refused",
+              reason: "settings_refused",
               settings_id: null,
               version_id: draftId,
             }
@@ -522,3 +521,9 @@ export function seedSettings(
     deactivated_at: null,
   };
 }
+
+/** The same agent as someone reads it who manages nothing on it. */
+export const asReader = (server: ReturnType<typeof agentServer>) => ({
+  [`GET /v1/agents/${AGENT_ID}`]: () =>
+    json(200, { ...server.detail(), actions: [] }),
+});

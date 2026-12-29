@@ -221,7 +221,7 @@ beforeAll(async () => {
     [PERSON, `${PERSON}@example.invalid`],
   );
   await client.query(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [WORKSPACE, PERSON],
   );
   await client.query(
@@ -891,7 +891,7 @@ describe("[보안] files go only where their answer may", () => {
     expect(rows).toEqual([{ path: "out/b.csv" }]);
   });
 
-  test("where an admin turned them on, once Slack says who shares the channel", async () => {
+  test("where an owner turned them on, once Slack says who shares the channel", async () => {
     await sharedBefore(true);
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
@@ -1253,8 +1253,8 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       kind: "user",
       id: PERSON,
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     randomUUID(),
@@ -1515,7 +1515,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     principal,
     receiptId: randomUUID(),
   });
-  /** An admin hides the conversation from the console. */
+  /** An owner hides the conversation from the console. */
   const hideByAdmin = async (at: Work) => {
     const done = await hiding().hide({
       ...admin(),
@@ -1529,7 +1529,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
   for (const [when, bring] of Object.entries(TIMES)) {
     for (const [gone, hides] of Object.entries({
       "its session hidden by the cleanup": hide,
-      "its session hidden by an admin": hideByAdmin,
+      "its session hidden by an owner": hideByAdmin,
       "its agent deleted": () =>
         client.query(
           `UPDATE agents SET status = 'archived', deleted_at = now(),
@@ -1543,13 +1543,16 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
         await bring(() => hides(at));
         const before = methods().length;
         await settle();
-        expect(methods()).toHaveLength(before);
+        // The cleanup's own line says how it came out where it stands.
+        expect(methods().slice(before)).toEqual(
+          hides === hide ? ["chat.update"] : [],
+        );
         await nothingOfFiles(at, "no_answer");
       });
     }
   }
 
-  test("an admin's hide and restore while the post waited tells the thread nothing", async () => {
+  test("an owner's hide and restore while the post waited tells the thread nothing", async () => {
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
     await pass();

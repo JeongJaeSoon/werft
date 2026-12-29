@@ -98,7 +98,7 @@ export function TeamReview({
       ),
     {
       refusal: (translate, error, role) =>
-        reasonRefusal(translate, error, {}, "agent.admin.manage", role),
+        reasonRefusal(translate, error, {}, "agent.managers.manage", role),
       reread: () => [reviewKey(client, agentId)],
       after: "settled",
     },
@@ -133,7 +133,14 @@ export function TeamReview({
       }),
       hint: t("teamReview.connectionsHint"),
       label: t("teamReview.connectionsOpen"),
-      open: () => onOpenTab("connect"),
+      open: () =>
+        onOpenTab(
+          cut.secrets.length > 0
+            ? "secrets"
+            : cut.mcp_servers.length > 0
+              ? "mcp"
+              : "network",
+        ),
     },
     repositories: {
       title: t("teamReview.repositories", { count: cut.repositories.length }),
@@ -155,9 +162,9 @@ export function TeamReview({
     },
   };
   const done = [
-    review.removed_admins.length > 0
+    review.removed_managers.length > 0
       ? t("teamReview.removed", {
-          names: review.removed_admins.join(locale === "ja" ? "、" : ", "),
+          names: review.removed_managers.join(locale === "ja" ? "、" : ", "),
         })
       : null,
     review.revoked_api_key_count > 0

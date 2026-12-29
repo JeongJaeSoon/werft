@@ -13,26 +13,28 @@ import {
   type TextOwner,
   type WorkspaceRulesOf,
 } from "@werft-ai/system";
+import { chatTextWithoutNames, tellsSomething } from "./nameless-text.ts";
 
-/** A person or channel as Slack writes it in a message, its name if given. */
-const SLACK_REFERENCE = /<([@#])[A-Z0-9]+(?:\|([^<>|]*))?>/g;
-
-const onOneLine = (text: string): string =>
-  normalizeSessionTitle(
-    text.replace(SLACK_REFERENCE, (_, sign: string, name?: string) =>
-      name ? sign + name : "",
-    ),
-  );
+/** A text without its Slack names; "" when what is left says nothing. */
+function withoutNames(text: string): string {
+  const said = chatTextWithoutNames(text);
+  return said !== text && !tellsSomething(said) ? "" : said;
+}
 
 /**
  * The title a session gets from its first message when none was given.
- * Deterministic and model-free: a Slack person or channel reads by its name,
- * and is left out when the message has only its id; whitespace collapsed,
- * then cut on a grapheme boundary so an emoji or a combined character is
- * never split. Null when nothing is left.
+ * Deterministic and model-free: the people and channels a Slack message names
+ * are left out, as anybody reads a title; whitespace collapsed, then cut on a
+ * grapheme boundary so an emoji or a combined character is never split. Null
+ * when nothing is left, or nothing that says what the message is about.
  */
-export function deriveSessionTitle(text: string): string | null {
-  const normalized = onOneLine(text);
+export const deriveSessionTitle = (text: string): string | null =>
+  cutToTitle(onOneLine(text));
+
+const onOneLine = (text: string): string =>
+  normalizeSessionTitle(withoutNames(text));
+
+function cutToTitle(normalized: string): string | null {
   if (normalized === "") return null;
   const parts = titleGraphemes(normalized);
   if (parts.length <= SESSION_TITLE_MAX_GRAPHEMES) return normalized;
@@ -64,12 +66,14 @@ export async function titlesFor(
     return async () => null;
   }
   return async (text) => {
+    // The ids in Slack's names are no value a rule is for.
+    const said = withoutNames(text.slice(0, READ_MAX));
     let title: string | null;
     try {
       title = await checkedWith(rules && { rules }, () =>
-        deriveSessionTitle(
+        cutToTitle(
           // Again on one line, where a value broken over two is whole.
-          maskAnswer(onOneLine(maskAnswer(text.slice(0, READ_MAX)))),
+          maskAnswer(normalizeSessionTitle(maskAnswer(said))),
         ),
       );
     } catch (error) {

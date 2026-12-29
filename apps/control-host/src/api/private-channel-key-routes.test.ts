@@ -12,6 +12,7 @@ import {
   createAuthorizationPolicy,
   createEgressAccessReadService,
   createEgressDenialReadService,
+  createEgressLogReadService,
   createGitHubWorkService,
   createInterruptService,
   createLaunchRecordReadService,
@@ -50,6 +51,7 @@ import { registerSessionAchievementRoutes } from "./routes/sessions/achievements
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
+import { registerEgressLogRoutes } from "./routes/sessions/egress-log.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerMessageFileRoutes } from "./routes/sessions/files.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
@@ -141,7 +143,7 @@ const identity: IdentityReader = {
       : {
           status: "ok",
           principal,
-          keyCreator: { userId: MEMBER, role: "admin" },
+          keyCreator: { userId: MEMBER, role: "owner" },
         };
   },
 };
@@ -163,7 +165,7 @@ function app(reached: Record<string, unknown> = {}) {
     identity,
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async () => false,
+      relationTo: async () => null,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
     },
     sessions,
@@ -206,7 +208,7 @@ function app(reached: Record<string, unknown> = {}) {
           kind,
           agentId: kind === "agent" ? AGENT : null,
           createdByUserId: kind === "personal" ? MEMBER : null,
-          creatorRole: kind === "personal" ? ("admin" as const) : null,
+          creatorRole: kind === "personal" ? ("owner" as const) : null,
           scopes: [...SESSION_SCOPE_VALUES],
         };
       },
@@ -279,6 +281,14 @@ function app(reached: Record<string, unknown> = {}) {
         createEgressAccessReadService({
           authorization,
           store: store("egressAccesses"),
+        }),
+      );
+      registerEgressLogRoutes(
+        router,
+        createEgressLogReadService({
+          authorization,
+          store: store("egressLog"),
+          routes: store("egressRoutes"),
         }),
       );
       registerLaunchRecordRoutes(
@@ -510,10 +520,10 @@ const NOT_FOR_THE_SHARE_TO_REFUSE: Record<string, string> = {
   auditReadSession: "a read, the primary owner's with a reason",
   auditReadSessionToolCalls: "a read, the primary owner's with a reason",
   answerPendingRequest: "the approver table says who answers",
-  rejudgeSession: "an admin's, and gives the agent no work",
+  rejudgeSession: "an owner's, and gives the agent no work",
 };
 
-test("a person who only views a session, an admin too, is refused every write but those named", async () => {
+test("a person who only views a session, an owner too, is refused every write but those named", async () => {
   const outcomes: Record<string, string> = {};
   const writes = declared.filter((route) => route.method !== "get");
   for (const route of writes) {
@@ -525,8 +535,8 @@ test("a person who only views a session, an admin too, is refused every write bu
       {
         method: route.method.toUpperCase(),
         headers: {
-          // An admin holds every scope, so nothing else refuses them first.
-          Cookie: signedIn.cookieFor("admin", { userId: MEMBER }),
+          // An owner holds every scope, so nothing else refuses them first.
+          Cookie: signedIn.cookieFor("owner", { userId: MEMBER }),
           [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
           "Idempotency-Key": crypto.randomUUID(),
           "Content-Type": "application/json",

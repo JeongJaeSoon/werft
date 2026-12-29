@@ -8,28 +8,18 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
-  DangerZoneRow,
+  Fold,
   formatTableDateTime,
-  RowAction,
-  SettingRow,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, type RefObject, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
+import { refusalText, useRole } from "../../auth/guard.tsx";
 import { ReasonDialog } from "../../components/reason-dialog.tsx";
 import { isolatedLine, useI18n } from "../../i18n/i18n.tsx";
 
 type Stop = NonNullable<Agent["emergency_stop"]>;
 type Kind = "stop" | "resume";
-
-/**
- * The server's rule for both writes: workspace admins (by role) and the
- * agent's own admins. Anyone else is not offered them.
- */
-export function useCanEmergencyStop(administers: boolean): boolean {
-  return useHasPermission("agent.emergency_stop") || administers;
-}
 
 /** Who stopped the agent, when and why. */
 export function emergencyStopLine(
@@ -51,7 +41,7 @@ export function emergencyStopLine(
       });
 }
 
-/** Under the agent's header on every tab while the stop holds. */
+/** Under the agent's header on every page while the stop holds. */
 export function EmergencyStopBanner({
   agent,
   canAct,
@@ -97,64 +87,31 @@ export function EmergencyStopBanner({
   );
 }
 
-/** The first row of the danger zone: stop the agent, or turn it on again. */
-export function EmergencyStopRow({
+/** On the overview, where the agent's state is: stops it at once. */
+export function EmergencyStopButton({
   agent,
   landing,
   onDone,
 }: {
   readonly agent: Agent;
-  /** Where the focus goes once the write turns the row into the other one. */
+  /** Where the focus goes once the stop takes the button away. */
   readonly landing: RefObject<HTMLElement | null>;
   readonly onDone: (message: string) => void;
 }) {
-  const { t, locale } = useI18n();
-  const [kind, setKind] = useState<Kind | null>(null);
-  const stop = agent.emergency_stop;
-  const dialog = (
-    <EmergencyStopDialog
-      agent={agent}
-      kind={kind}
-      landing={landing}
-      onClose={() => setKind(null)}
-      onDone={onDone}
-    />
-  );
-  if (stop) {
-    return (
-      <>
-        <SettingRow
-          stackOnPhone
-          title={t("agent.estop.status")}
-          description={
-            <span className="[overflow-wrap:anywhere]">
-              {emergencyStopLine(t, locale, stop)}
-            </span>
-          }
-          actions={
-            <RowAction
-              variant="outline"
-              className="border-border-strong"
-              onClick={() => setKind("resume")}
-            >
-              {t("agent.estop.resumeAction")}
-            </RowAction>
-          }
-        />
-        {dialog}
-      </>
-    );
-  }
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <DangerZoneRow
-        stackOnPhone
-        title={t("agent.estop.row")}
-        description={t("agent.estop.rowHint")}
-        actionLabel={t("agent.estop.action")}
-        onAction={() => setKind("stop")}
+      <Button type="button" variant="danger" onClick={() => setOpen(true)}>
+        {t("agent.estop.action")}
+      </Button>
+      <EmergencyStopDialog
+        agent={agent}
+        kind={open ? "stop" : null}
+        landing={landing}
+        onClose={() => setOpen(false)}
+        onDone={onDone}
       />
-      {dialog}
     </>
   );
 }
@@ -223,8 +180,13 @@ function EmergencyStopDialog({
         stop ? (
           <>
             <StopScope agentId={agent.id} />
-            <p>{t("agent.estop.new")}</p>
-            <p>{t("agent.estop.undo")}</p>
+            <p>{t("agent.estop.cancelled")}</p>
+            <p>{t("agent.estop.again")}</p>
+            <Fold label={t("common.more")}>
+              {t("agent.estop.notice", {
+                text: t("agent.estop.noticeText"),
+              })}
+            </Fold>
           </>
         ) : (
           <p>{t("agent.estop.resumeBody")}</p>
@@ -240,22 +202,19 @@ function EmergencyStopDialog({
       reasonHint={t(
         stop ? "agent.estop.reasonHint" : "agent.estop.resumeReasonHint",
       )}
-      notice={
-        stop ? (
-          <div className="grid gap-1 rounded-md border p-3">
-            <Text as="p" variant="sub">
-              {t("agent.estop.notice")}
-            </Text>
-            <Text as="p">{t("agent.estop.noticeText")}</Text>
-          </div>
-        ) : null
-      }
       danger={stop}
       submitLabel={t(stop ? "agent.estop.action" : "agent.estop.resumeAction")}
       pendingLabel={t(
         stop ? "agent.estop.submitting" : "agent.estop.resumeSubmitting",
       )}
-      refusal={(error) => refusalText(t, error, "agent.manage", role)}
+      refusal={(error) =>
+        refusalText(
+          t,
+          error,
+          stop ? "agent.emergency_stop" : "agent.manage",
+          role,
+        )
+      }
       write={async (reason) => {
         const path = { params: { path: { id: agent.id } }, body: { reason } };
         if (stop) {

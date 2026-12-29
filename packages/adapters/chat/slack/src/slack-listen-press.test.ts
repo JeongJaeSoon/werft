@@ -4,12 +4,13 @@ import {
   SLACK_NOTICE_MESSAGES,
   type SlackBlockActionsPayload,
 } from "@werft-ai/contracts";
+import type { SurfaceCardClaim } from "@werft-ai/platform";
 import {
   createListenPress,
   type ListenChanger,
   type ListenPressResult,
 } from "./slack-listen-press.ts";
-import { slackListenUndone } from "./slack-listen-undone.ts";
+import { slackNoticeNow } from "./slack-notice-over.ts";
 import { slackOutboxPresentation } from "./slack-outbox-render.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 
@@ -31,7 +32,7 @@ function harness(
   const calls = {
     changed: [] as unknown[],
     told: [] as string[],
-    edits: [] as { ts: string; text: string; blocks: unknown[] }[],
+    settled: [] as string[],
     failed: 0,
     handled: [] as string[],
   };
@@ -55,8 +56,11 @@ function harness(
     tell: async (_p, said) => {
       calls.told.push(said.text);
     },
-    edit: async (_t, message) => {
-      calls.edits.push(message);
+    settle: async (_p, ts) => {
+      calls.settled.push(ts);
+    },
+    edit: async () => {
+      throw new Error("a line is redrawn from its row");
     },
     failed: () => {
       calls.failed += 1;
@@ -94,7 +98,7 @@ describe("the listen buttons' press", () => {
       },
     ]);
     expect(h.calls.told).toEqual([SLACK_NOTICE_MESSAGES.en.listenNoRight]);
-    expect(h.calls.edits).toEqual([]);
+    expect(h.calls.settled).toEqual([]);
   });
 
   test("a change tells no one on its own: the line in the thread is the answer", async () => {
@@ -104,15 +108,11 @@ describe("the listen buttons' press", () => {
     await h.settle();
 
     expect(h.calls.told).toEqual([]);
-    expect(h.calls.edits).toEqual([]);
+    expect(h.calls.settled).toEqual([]);
   });
 
-  test("an undo edits the pressed line to the undone shape, with no button", async () => {
-    const h = harness({
-      kind: "undone",
-      line: { text: "changed", mentionUserIds: ["U0PRESSER"] },
-      agentOff: false,
-    });
+  test("an undo asks the changer with the binding, and has the pressed line redrawn", async () => {
+    const h = harness({ kind: "undone" });
 
     await h.press("agent", APP, payload, undo);
     await h.settle();
@@ -120,9 +120,8 @@ describe("the listen buttons' press", () => {
     expect(h.calls.changed).toMatchObject([
       { press: { kind: "undo", bindingId: BINDING } },
     ]);
-    expect(h.calls.edits).toHaveLength(1);
-    expect(h.calls.edits[0]?.ts).toBe("200.000001");
-    expect(JSON.stringify(h.calls.edits[0]?.blocks)).not.toContain('"button"');
+    expect(h.calls.settled).toEqual(["200.000001"]);
+    expect(h.calls.told).toEqual([]);
   });
 
   test.each([
@@ -224,18 +223,35 @@ describe("the proposal post and the undone line", () => {
     });
   });
 
-  test("the undone shape keeps the line's words, says who changed it back, and has no actions block", () => {
-    const shape = slackListenUndone({
-      channelId: "C1",
-      line: { text: "set to mentions only", locale: "en", mentionUserIds: [] },
-      slackUserId: "U0PRESSER",
-      agentOff: true,
-    });
+  test.each([
+    ["who undid it", "<@U0PRESSER> changed it back", "<@U0PRESSER>"],
+    ["that it was changed since", undefined, "changed again since"],
+  ])(
+    "the line keeps its words once undone, says %s, and has no button left",
+    async (_what, over, said) => {
+      const shape = await slackNoticeNow(
+        {
+          kind: "listen_change",
+          channelId: "C1",
+          body: {
+            tells: "listenChanged",
+            text: "set to mentions only",
+            locale: "en",
+            mention_user_ids: ["U0PRESSER"],
+            binding_id: BINDING,
+            ...(over !== undefined && { over }),
+          },
+        } as unknown as SurfaceCardClaim,
+        "listenChanged",
+        { standing: "over" },
+      );
 
-    const json = JSON.stringify(shape.blocks);
-    expect(json).toContain("set to mentions only");
-    expect(json).toContain("U0PRESSER");
-    expect(json).not.toContain('"actions"');
-    expect(shape.text).toContain("set to mentions only");
-  });
+      if (shape === "keep") throw new Error("the line was left as it was");
+      const json = JSON.stringify(shape.blocks);
+      expect(json).toContain("set to mentions only");
+      expect(json).toContain(said);
+      expect(json).not.toContain('"actions"');
+      expect(shape.text).toContain("set to mentions only");
+    },
+  );
 });

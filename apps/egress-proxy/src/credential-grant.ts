@@ -1,4 +1,5 @@
 import { isPrivateAddress } from "@werft-ai/system/ip-address";
+import type { AccessKey, OpenCount } from "./access-report.ts";
 import type { Refused } from "./authorizer-refusals.ts";
 import { GIT_PUSH_PATH, MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
@@ -197,7 +198,7 @@ export type EgressGrant = Billed & {
    * The authorizer's mark on what a workspace registered: judge its one
    * host:port by the address rules of its kind, not by the operator's list.
    * `public_https` is a remote MCP server on public addresses; `private`
-   * is a model endpoint or MCP server an admin opened inside the private
+   * is a model endpoint or MCP server an owner opened inside the private
    * plane. Absent when not sent or not understood.
    */
   allow?: "public_https" | "private";
@@ -239,6 +240,8 @@ export type EgressGrant = Billed & {
    * while it is off, held to the workspace's domain list otherwise.
    */
   webSearch?: WebSearchHold;
+  /** Counts one exchange of the grant; absent, it is counted nowhere. */
+  count?: OpenCount;
 };
 
 /**
@@ -393,6 +396,24 @@ export function parseGrant(
       : {}),
     ...(redirectHosts === undefined ? {} : { redirectHosts }),
   };
+}
+
+/**
+ * The access record the authorizer keeps of a repository's or a public
+ * registry's grant, `counted: {route, route_ref}`. Null for a grant it keeps
+ * none of, and for a mark this proxy cannot read: its exchanges are then
+ * counted nowhere, which the API tells apart from none made.
+ */
+export function countedAs(
+  granted: unknown,
+): Pick<AccessKey, "route" | "routeRef"> | null {
+  const { counted } = granted as { counted?: unknown };
+  if (typeof counted !== "object" || counted === null) return null;
+  const { route, route_ref } = counted as Record<string, unknown>;
+  return (route === "repository" || route === "packages") &&
+    typeof route_ref === "string"
+    ? { route, routeRef: route_ref }
+    : null;
 }
 
 function redirectHostsOf(value: unknown): EgressDestination[] | null {

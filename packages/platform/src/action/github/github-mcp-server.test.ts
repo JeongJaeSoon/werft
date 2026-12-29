@@ -193,7 +193,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    getMergeConditions: unused,
     listPullRequestReviews: unused,
+    reviewHasComments: unused,
+    replyToReviewComment: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
@@ -320,6 +323,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           return answer("merge", actor, sessionId, await readBody(), number);
         },
       },
+      followReviews: async () => {},
       githubWork: createGitHubWorkService({
         authorization,
         gate,
@@ -523,6 +527,7 @@ describe("tools/list", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "check_github_switches",
       "list_repositories",
       "attach_repository",
@@ -536,6 +541,7 @@ describe("tools/list", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "dispatch_workflow",
       "rerun_workflow",
       "check_github_switches",
@@ -772,8 +778,8 @@ describe("a session under the agent's settings", () => {
         );
         expect(hint).not.toMatch(/new session|next session|next turn/);
       }
-      expect(hints[0]).toContain("an agent admin or a workspace admin");
-      expect(hints[1]).toContain("only a workspace admin");
+      expect(hints[0]).toContain("an agent manager or a workspace owner");
+      expect(hints[1]).toContain("only a workspace owner");
       expect(hints[2]).toContain("for the workspace first, then");
     }
     // A session on a release's settings never takes the agent's change.
@@ -859,13 +865,13 @@ describe("a session under the agent's settings", () => {
       "catalog_changed",
       {},
       "platform",
-      /no longer registered.*workspace admin/,
+      /no longer registered.*workspace owner/,
     ],
     [
       "no_forge",
       {},
       "platform",
-      /^Nothing was merged.*does not say whether no GitHub App is connected for it or GitHub did not answer.*workspace admin/,
+      /^Nothing was merged.*does not say whether no GitHub App is connected for it or GitHub did not answer.*workspace owner/,
     ],
     ["github_settings_unsupported", {}, "platform", /finishing the update/],
     [
@@ -905,7 +911,7 @@ describe("a session under the agent's settings", () => {
           "github_refused",
           { reason_code },
           "policy",
-          /^Werft's GitHub settings stopped.*workspace admin/,
+          /^Werft's GitHub settings stopped.*workspace owner/,
         ] as [PullRequestRefusal, Record<string, unknown>, string, RegExp],
     ),
   ];
@@ -1014,7 +1020,7 @@ describe("a session under the agent's settings", () => {
       details: {
         reason_code: "actions_off",
         off_in: "agent",
-        hint: 'This agent cannot run workflows: "Run workflows" ("workflow 실행" in Korean, "ワークフローの実行" in Japanese) is off for it. Tell the person that this agent cannot do it, and where it is turned on. Do not start the workflow another way, and do not push a commit only to make it run. Pushes the work itself needs are fine. Werft\'s settings stop it, not GitHub: it is off in this agent\'s GitHub settings, where an agent admin or a workspace admin turns it on. Once it is on, it works in this same conversation from the person\'s next message: tell them to ask again here.',
+        hint: 'This agent cannot run workflows: "Run workflows" ("workflow 실행" in Korean, "ワークフローの実行" in Japanese) is off for it. Tell the person that this agent cannot do it, and where it is turned on. Do not start the workflow another way, and do not push a commit only to make it run. Pushes the work itself needs are fine. Werft\'s settings stop it, not GitHub: it is off in this agent\'s GitHub settings, where an agent manager or a workspace owner turns it on. Once it is on, it works in this same conversation from the person\'s next message: tell them to ask again here.',
       },
     });
     // Reading CI is a `gh api` call, whose refusal is told the same way.
@@ -1905,6 +1911,8 @@ describe("a session a routine opened", () => {
       readsOnly: true,
     });
     const reads = new Set<string>([
+      "read_ci_log",
+      "read_merge_status",
       "check_github_switches",
       "list_repositories",
       "attach_repository",

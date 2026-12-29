@@ -120,6 +120,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
             },
             secrets: { get: async () => null },
             members: { isMember: async () => false },
+            connected: async () => new Set<string>(),
             api: createSlackBotApi({ apiUrl: "http://127.0.0.1:9/api" }),
           }),
         });
@@ -224,7 +225,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
     await verifySlackInstallation(db, { ...APP, botUserId: "B0RESEARCH" });
   });
 
-  test("the agent's admin links its app; events resolve to it; revoking drops them", async () => {
+  test("the agent's manager links its app; events resolve to it; revoking drops them", async () => {
     const managerId = await addMember("manager@example.com");
     const manager = await login("manager@example.com");
     const agentId = await newAgent("research", managerId);
@@ -320,7 +321,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
       .from(receipts)
       .where(eq(receipts.ownerId, workspaceId));
     expect(written.map((row) => row.operation).sort()).toEqual([
-      "bootstrap_admin",
+      "bootstrap_owner",
       "link_agent_identity",
       "revoke_agent_identity",
     ]);
@@ -422,7 +423,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
     await db.delete(slackApps).where(eq(slackApps.id, appRowId));
   });
 
-  test("slack bindings: an agent's admin sets a channel, and a mention there is allowed", async () => {
+  test("slack bindings: an agent's manager sets a channel, and a mention there is allowed", async () => {
     const OPS = { appId: "A0OPS", teamId: APP.teamId };
     await registerSlackInstallation(db, { ...OPS, workspaceId });
     await verifySlackInstallation(db, { ...OPS, botUserId: "B0OPS" });

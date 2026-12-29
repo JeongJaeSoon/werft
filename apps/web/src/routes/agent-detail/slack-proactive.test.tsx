@@ -131,7 +131,7 @@ function routes({ view, items, extra }: Setup = {}) {
     [`GET ${PATH}/slack-bindings`]: () =>
       json(200, { items: items ? items() : [HOME] }),
     [`GET ${PATH}/slack/proactive`]: view ?? (() => json(200, proactive())),
-    [`GET ${PATH}/slack/notice`]: () =>
+    [`GET ${PATH}/slack/conversation`]: () =>
       json(200, { rollout: "on", can_approve: true }),
     [`GET ${PATH}/slack/app/bots`]: () =>
       json(200, { items: [], truncated: false }),
@@ -790,7 +790,7 @@ describe("A channel shared with another organization", () => {
   const TOOLS = { name: "연결한 도구 쓰기" };
   const FILES = { name: "파일 올리기" };
   const LOCKED =
-    "워크스페이스 설정에서 꺼져 있습니다. 어드민만 바꿀 수 있습니다.";
+    "워크스페이스 설정에서 꺼져 있습니다. 오너만 바꿀 수 있습니다.";
 
   test.each([
     [

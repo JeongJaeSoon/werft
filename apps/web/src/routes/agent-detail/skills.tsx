@@ -186,7 +186,6 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
   return (
     <SettingsSection
       title={title}
-      description={t("agentSkills.description")}
       actions={
         <>
           {managesWorkspace ? (

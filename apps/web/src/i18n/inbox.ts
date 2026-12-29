@@ -1,4 +1,4 @@
-import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 
 export const inboxKo = {
   "inbox.tab.suggestion": "제안",
@@ -25,7 +25,7 @@ export const inboxKo = {
   "inbox.stopped.budget":
     "이번 달 에이전트 예산이 모자라 {repository} {pr} 일을 멈췄습니다. 예산이 다시 열리면 이어서 합니다.",
   "inbox.stopped.session_limit":
-    "세션 한도에 닿아 {repository} {pr} 일을 멈췄습니다. 세션 한도가 오르면 이어서 합니다. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
+    "세션 한도에 닿아 {repository} {pr} 일을 멈췄습니다. 세션 한도가 오르면 이어서 합니다. 워크스페이스 오너에게 세션 한도를 올려 달라고 해 주세요.",
   "inbox.stopped.expired":
     "끝나는 날이 지나 {repository} {pr} 일을 이어서 하지 않습니다. 이어 가려면 세션에 글을 쓰세요.",
   "inbox.stopped.asker_gone":
@@ -37,7 +37,7 @@ export const inboxKo = {
   "inbox.stopped.refused_session_limit":
     "세션 한도에 닿아 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_unknown_price":
-    "모델의 단가를 알 수 없어 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 세션에 글을 쓰면 이어서 합니다.",
+    "모델의 단가를 알 수 없어 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 워크스페이스 오너에게 알려 주세요. 고친 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_limits":
     "예산이나 한도에 닿아 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_mixed":
@@ -57,7 +57,7 @@ export const inboxKo = {
   "inbox.setup.inviteTitle":
     "에이전트 ‘{agent}’의 Slack 앱을 채널에 초대해 주세요",
   "inbox.setup.role": "내 역할 에이전트 관리자",
-  "inbox.setup.open": "Slack 탭에서 설정하기",
+  "inbox.setup.open": "Slack 화면에서 설정하기",
   "inbox.setup.openTeam": "담당 팀 화면에서 설정하기",
   "inbox.setup.team": "담당 팀",
   "inbox.setup.about": "이 할 일의 내용",
@@ -67,7 +67,7 @@ export const inboxKo = {
   "inbox.setup.state": "지금 상태",
   "inbox.docker.title":
     "에이전트 ‘{agent}’의 저장소가 Docker를 요청했습니다: {repository}",
-  "inbox.docker.detail": `{repository} 저장소의 .werft/config.yaml이 Docker를 요청했습니다. ${DOCKER_ON_NOT_YET.ko} 막으려면 에이전트 설정에서 Docker를 막아 주세요. 모든 저장소에 적용됩니다. ‘저장소 설정을 따름’을 고르면, Docker를 제공하는 설치에서 저장소 파일이 Docker를 켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.`,
+  "inbox.docker.detail": `{repository} 저장소의 .werft/config.yaml이 Docker를 요청했습니다. ${DOCKER_ON_NOT_YET.ko} 막으려면 에이전트의 격리와 Docker에서 Docker를 막아 주세요. 모든 저장소에 적용됩니다. ‘저장소 설정을 따름’을 고르면, Docker를 제공하는 설치에서 저장소 파일이 Docker를 켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.`,
   "inbox.docker.open": "설정 열기",
   "inbox.list": "답할 요청",
   "inbox.nothing": "받은 것이 없습니다.",
@@ -112,7 +112,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.budget":
     "Work on {repository} {pr} stopped because the agent's budget for this month ran short. It carries on once the budget opens again.",
   "inbox.stopped.session_limit":
-    "Work on {repository} {pr} stopped because the session reached its limit. It carries on once the limit is raised. Ask a workspace admin to raise the session limit.",
+    "Work on {repository} {pr} stopped because the session reached its limit. It carries on once the limit is raised. Ask a workspace owner to raise the session limit.",
   "inbox.stopped.expired":
     "The end date passed, so work on {repository} {pr} won't carry on. Write in the session if you still need it.",
   "inbox.stopped.asker_gone":
@@ -124,7 +124,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.refused_session_limit":
     "The session's limit was reached, so work on {repository} {pr} could not carry on and stopped. Once the session's limit is raised, write in the session and it carries on.",
   "inbox.stopped.refused_unknown_price":
-    "The model's price is not known, so work on {repository} {pr} could not carry on and stopped. Let a workspace admin know. Once that is fixed, write in the session and it carries on.",
+    "The model's price is not known, so work on {repository} {pr} could not carry on and stopped. Let a workspace owner know. Once that is fixed, write in the session and it carries on.",
   "inbox.stopped.refused_limits":
     "A budget or limit was reached, so work on {repository} {pr} could not carry on and stopped. Once the budget or limit is raised, write in the session and it carries on.",
   "inbox.stopped.refused_mixed":
@@ -142,18 +142,18 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.ending.unseenUnsaved": "Session that can't be saved",
   "inbox.setup.title": "Agent '{agent}' needs Slack setup",
   "inbox.setup.inviteTitle": "Invite agent '{agent}' Slack app to its channel",
-  "inbox.setup.role": "My role: agent admin",
-  "inbox.setup.open": "Set up in the Slack tab",
+  "inbox.setup.role": "My role: agent manager",
+  "inbox.setup.open": "Set up on the Slack page",
   "inbox.setup.openTeam": "Set up on the managing team page",
   "inbox.setup.team": "Managing team",
   "inbox.setup.about": "About this to-do",
   "inbox.setup.agent": "Agent",
   "inbox.setup.role.label": "My role",
-  "inbox.setup.role.value": "Agent admin",
+  "inbox.setup.role.value": "Agent manager",
   "inbox.setup.state": "Status now",
   "inbox.docker.title":
     "A repository of agent '{agent}' asks for Docker: {repository}",
-  "inbox.docker.detail": `.werft/config.yaml in {repository} asks for Docker. ${DOCKER_ON_NOT_YET.en} To refuse it, block Docker in the agent's settings. The block applies to every repository. With "Follow repository settings", on an installation that provides Docker, a session whose repository file turns Docker on starts in a dedicated VM, and its tools can read its session credentials. Real keys and the real values of secrets stay outside the session.`,
+  "inbox.docker.detail": `.werft/config.yaml in {repository} asks for Docker. ${DOCKER_ON_NOT_YET.en} To refuse it, block Docker under the agent's Isolation and Docker. The block applies to every repository. With "Follow repository settings", on an installation that provides Docker, a session whose repository file turns Docker on starts in a dedicated VM, and its tools can read its session credentials. Real keys and the real values of secrets stay outside the session.`,
   "inbox.docker.open": "Open settings",
   "inbox.list": "Requests to answer",
   "inbox.nothing": "Nothing received.",
@@ -199,7 +199,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.budget":
     "今月のエージェント予算が足りないため、{repository} {pr} の対応を止めました。予算が使えるようになれば続けます。",
   "inbox.stopped.session_limit":
-    "セッションの上限に達したため、{repository} {pr} の対応を止めました。セッションの上限が上がれば続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
+    "セッションの上限に達したため、{repository} {pr} の対応を止めました。セッションの上限が上がれば続けます。ワークスペースオーナーにセッションの上限を上げてもらってください。",
   "inbox.stopped.expired":
     "期限を過ぎたため、{repository} {pr} の対応を続けません。続ける場合はセッションに書き込んでください。",
   "inbox.stopped.asker_gone":
@@ -211,7 +211,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.refused_session_limit":
     "セッションの上限に達し、{repository} {pr} の対応を続けられなかったため止めました。セッションの上限を上げたあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_unknown_price":
-    "モデルの単価がわからず、{repository} {pr} の対応を続けられなかったため止めました。ワークスペースの管理者に知らせてください。直したあと、セッションに書き込むと続けます。",
+    "モデルの単価がわからず、{repository} {pr} の対応を続けられなかったため止めました。ワークスペースオーナーに知らせてください。直したあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_limits":
     "予算または上限に達し、{repository} {pr} の対応を続けられなかったため止めました。予算または上限を上げたあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_mixed":
@@ -231,7 +231,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.inviteTitle":
     "エージェント「{agent}」のSlackアプリをチャンネルに招待してください",
   "inbox.setup.role": "自分の役割 エージェント管理者",
-  "inbox.setup.open": "Slackタブで設定する",
+  "inbox.setup.open": "Slack画面で設定する",
   "inbox.setup.openTeam": "担当チームの画面で設定する",
   "inbox.setup.team": "担当チーム",
   "inbox.setup.about": "このやることの内容",
@@ -241,7 +241,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.state": "現在の状態",
   "inbox.docker.title":
     "エージェント「{agent}」のリポジトリが Docker を求めています: {repository}",
-  "inbox.docker.detail": `{repository} の .werft/config.yaml が Docker を求めています。${DOCKER_ON_NOT_YET.ja}止めるにはエージェント設定で Docker を禁止してください。すべてのリポジトリに適用されます。「リポジトリの設定に従う」を選ぶと、Docker を提供する環境では、リポジトリのファイルが Docker を有効にしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の本当の値はセッションの外にあります。`,
+  "inbox.docker.detail": `{repository} の .werft/config.yaml が Docker を求めています。${DOCKER_ON_NOT_YET.ja}止めるにはエージェントの「分離と Docker」で Docker を禁止してください。すべてのリポジトリに適用されます。「リポジトリの設定に従う」を選ぶと、Docker を提供する環境では、リポジトリのファイルが Docker を有効にしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の本当の値はセッションの外にあります。`,
   "inbox.docker.open": "設定を開く",
   "inbox.list": "回答する依頼",
   "inbox.nothing": "受信したものはありません。",

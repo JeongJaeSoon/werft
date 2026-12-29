@@ -30,16 +30,16 @@ const user = (id: string, role: WorkspaceRole): Caller =>
     { kind: "web" },
     crypto.randomUUID(),
   );
-const admin = user(ADMIN, "admin");
+const admin = user(ADMIN, "owner");
 const member = user(MEMBER, "member");
-// A key an admin made, holding every scope an admin has.
+// A key an owner made, holding every scope an owner has.
 const adminKey = callerFor(
   {
     kind: "api_key",
     id: crypto.randomUUID(),
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "api" },
   crypto.randomUUID(),
@@ -73,14 +73,14 @@ function serviceWith(
   return {
     calls,
     service: createMemoryAccessService({
-      // The admin's key reads as its creator, so the policy lets it manage.
+      // The owner's key reads as its creator, so the policy lets it manage.
       authorization: createAuthorizationPolicy({
         identity: {
           reread: async (subject) => ({
             status: "ok",
             principal: subject.principal,
             ...(subject.principal.kind === "api_key"
-              ? { keyCreator: { userId: ADMIN, role: "admin" } }
+              ? { keyCreator: { userId: ADMIN, role: "owner" } }
               : {}),
           }),
         },
@@ -139,7 +139,7 @@ describe("the memory access service", () => {
     expect(calls).toEqual([`agent:${AGENT}:read_only`]);
   });
 
-  test("a member who does not manage the agent, and an admin's key, are refused before the body is read", async () => {
+  test("a member who does not manage the agent, and an owner's key, are refused before the body is read", async () => {
     const { service, calls } = serviceWith();
     const read: string[] = [];
     expect(
@@ -187,7 +187,7 @@ describe("the memory access service", () => {
     }
   });
 
-  test("the ceiling is saved by a workspace admin only, never with a key", async () => {
+  test("the ceiling is saved by a workspace owner only, never with a key", async () => {
     const { service, calls } = serviceWith();
     const read: string[] = [];
     expect(

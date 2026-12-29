@@ -290,7 +290,7 @@ describe("the company repository's rule file", () => {
     expect(told).toEqual([]);
   });
 
-  test("deleted, its rules go and the admins are told once", async () => {
+  test("deleted, its rules go and the owners are told once", async () => {
     const { at, deps } = github();
     const { check } = checkOf(deps);
     await check(ws);

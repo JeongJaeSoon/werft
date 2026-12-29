@@ -492,7 +492,6 @@ const HEAD = {
 const AGENT = {
   id: "0192f0c4-7d3a-7b4e-9f00-0000000000a1",
   name: "Release helper",
-  settings_version_no: 3,
   settings_label: "2026-10-30_14:30:28",
   settings_is_active: true,
   settings_unapplied_reason: null,

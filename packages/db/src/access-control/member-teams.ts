@@ -1,4 +1,4 @@
-import type { TeamMemberRole } from "@werft-ai/contracts";
+import { relationHolds, type TeamMemberRole } from "@werft-ai/contracts";
 import type {
   Team,
   TeamActor,
@@ -8,7 +8,7 @@ import type {
   TeamPage,
   TeamStore,
 } from "@werft-ai/platform";
-import { receiptActorOf, roleHolds } from "@werft-ai/platform";
+import { needsOf, receiptActorOf, roleHolds } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -43,12 +43,22 @@ import {
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
+import {
+  agentsLeftEmpty,
+  emptiedByTrigger,
+  hasOtherManager,
+  hasOtherMember,
+  leftWithoutManager,
+} from "./managing-team-keep-one.ts";
+import { memberCandidates } from "./member-candidates.ts";
 import { lockPeople } from "./people-locks.ts";
 import {
   lockPermissionRevision,
   notifyPermissionChange,
+  teamHasAssignment,
 } from "./permission-store.ts";
+import { teamRelationOf } from "./relations.ts";
+import { shownName } from "./user-names.ts";
 
 // Teams. Lock order, everywhere here: the people involved (users, then
 // memberships, in user_id order), the team, then team member rows — the order
@@ -124,18 +134,48 @@ function joinedTeams(
     );
 }
 
-// Changing a team is the workspace's managers' alone.
-async function actorManagesTeams(
+/** Making and deleting teams is for those who manage them all. */
+async function actorManagesTeams(tx: Database, actor: TeamActor) {
+  const [me] = await lockPeople(tx, actor.workspaceId, [actor.userId]);
+  return me?.live === true && roleHolds(me.role, "team.manage");
+}
+
+/**
+ * The team, locked, for a change of it by one whom `action` names: by their
+ * role in the workspace, or by who they are to the team, read under its lock.
+ * Someone neither names learns nothing of whether there is such a team.
+ */
+async function lockTeamToChange(
   tx: Database,
   actor: TeamActor,
-  others: readonly string[] = [],
+  teamId: string,
+  action: "team.members.manage" | "team.channel.manage",
+  { others = [], adding = false }: { others?: string[]; adding?: boolean } = {},
 ) {
   const people = await lockPeople(tx, actor.workspaceId, [
     actor.userId,
     ...others,
   ]);
   const me = people.find((p) => p.userId === actor.userId);
-  return me?.live && roleHolds(me.role, "team.manage") ? people : null;
+  if (!me?.live) return { outcome: "actor_inactive" as const };
+  if (adding) {
+    await lockPermissionRevision(tx, actor.workspaceId, "no key update");
+  }
+  const team = await lockLiveTeam(tx, actor.workspaceId, teamId);
+  const byRole = roleHolds(me.role, action);
+  if (!byRole) {
+    const needed = needsOf(action)?.team;
+    const held =
+      team === null
+        ? null
+        : await teamRelationOf(tx, actor.workspaceId, team.id, actor.userId);
+    if (needed === undefined || !relationHolds("team", held, needed)) {
+      return { outcome: "actor_inactive" as const };
+    }
+  }
+  return team === null
+    ? { outcome: "not_found" as const }
+    : { outcome: "locked" as const, team, people, byRole };
 }
 
 async function lockLiveTeam(tx: Database, workspaceId: string, teamId: string) {
@@ -303,11 +343,14 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       const { actor } = input;
       try {
         return await db.transaction(async (tx) => {
-          if (!(await actorManagesTeams(tx, actor))) {
-            return { outcome: "actor_inactive" as const };
-          }
-          const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
-          if (!team) return { outcome: "not_found" as const };
+          const locked = await lockTeamToChange(
+            tx,
+            actor,
+            input.teamId,
+            "team.members.manage",
+          );
+          if (locked.outcome !== "locked") return locked;
+          const { team } = locked;
           if (team.name === input.name) {
             return {
               outcome: "unchanged" as const,
@@ -352,25 +395,14 @@ export function createPostgresTeamStore(db: Database): TeamStore {
     async setManagingChannel(input) {
       const { actor } = input;
       return db.transaction(async (tx) => {
-        const people = await lockPeople(tx, actor.workspaceId, [actor.userId]);
-        const me = people.find((p) => p.userId === actor.userId);
-        if (me?.live !== true) return { outcome: "actor_inactive" as const };
-        const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
-        if (!team) return { outcome: "not_found" as const };
-        // The managers change any team; anyone else only the team they are in.
-        if (!roleHolds(me.role, "team.manage")) {
-          const [inTeam] = await tx
-            .select({ one: sql`1` })
-            .from(memberTeamMembers)
-            .where(
-              and(
-                eq(memberTeamMembers.teamId, team.id),
-                eq(memberTeamMembers.userId, actor.userId),
-                isNull(memberTeamMembers.removedAt),
-              ),
-            );
-          if (!inTeam) return { outcome: "actor_inactive" as const };
-        }
+        const locked = await lockTeamToChange(
+          tx,
+          actor,
+          input.teamId,
+          "team.channel.manage",
+        );
+        if (locked.outcome !== "locked") return locked;
+        const { team } = locked;
         if (team.managingSlackChannelId === input.channelId) {
           return {
             outcome: "unchanged" as const,
@@ -509,6 +541,9 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         if (agentIds) {
           return { outcome: "managing_team_emptied" as const, agentIds };
         }
+        if (leftWithoutManager(error)) {
+          return { outcome: "last_team_manager" as const };
+        }
         throw error;
       });
     },
@@ -518,55 +553,76 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       if (!UUID.test(input.userId))
         return Promise.resolve({ outcome: "not_found" });
       const userId = input.userId.toLowerCase();
-      return db.transaction(async (tx) => {
-        const people = await actorManagesTeams(tx, actor, [userId]);
-        if (!people) return { outcome: "actor_inactive" };
-        const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
-        if (!team) return { outcome: "not_found" };
-        const [current] = await tx
-          .select({ id: memberTeamMembers.id, role: memberTeamMembers.role })
-          .from(memberTeamMembers)
-          .where(
-            and(
-              eq(memberTeamMembers.teamId, team.id),
-              eq(memberTeamMembers.userId, userId),
-              isNull(memberTeamMembers.removedAt),
-            ),
-          )
-          .for("update");
-        if (!current) return { outcome: "not_found" };
-        if (!people.some((p) => p.userId === userId && p.live)) {
-          return { outcome: "member_disabled" };
-        }
-        if (current.role === input.role) {
-          return { outcome: "unchanged", team: await teamOf(tx, team) };
-        }
-        await tx
-          .update(memberTeamMembers)
-          .set({ role: input.role })
-          .where(eq(memberTeamMembers.id, current.id));
-        await bumpRevision(tx, team.id);
-        await insertPrincipalReceipt(tx, actor.principal, {
-          id: input.receiptId,
-          ownerId: actor.principal.ownerId,
-          actor: receiptActorOf(actor.principal),
-          operation: "set_team_member_role",
-          targetRef: { user_id: userId, workspace_id: actor.workspaceId },
-          status: "succeeded",
-          result: {
-            team_id: team.id,
-            team_name: team.name,
-            from: current.role,
-            to: input.role,
-          },
+      return db
+        .transaction(async (tx): Promise<TeamMembershipResult> => {
+          const locked = await lockTeamToChange(
+            tx,
+            actor,
+            input.teamId,
+            "team.members.manage",
+            { others: [userId] },
+          );
+          if (locked.outcome !== "locked") return locked;
+          const { team, people } = locked;
+          const [current] = await tx
+            .select({ id: memberTeamMembers.id, role: memberTeamMembers.role })
+            .from(memberTeamMembers)
+            .where(
+              and(
+                eq(memberTeamMembers.teamId, team.id),
+                eq(memberTeamMembers.userId, userId),
+                isNull(memberTeamMembers.removedAt),
+              ),
+            )
+            .for("update");
+          if (!current) return { outcome: "not_found" };
+          if (!people.some((p) => p.userId === userId && p.live)) {
+            return { outcome: "member_disabled" };
+          }
+          if (current.role === input.role) {
+            return { outcome: "unchanged", team: await teamOf(tx, team) };
+          }
+          // Of the team's managers, one stays, as the rule's trigger has it.
+          if (
+            input.role !== "manager" &&
+            !(await hasOtherManager(tx, team.id, userId))
+          ) {
+            return { outcome: "last_team_manager" };
+          }
+          await tx
+            .update(memberTeamMembers)
+            .set({ role: input.role })
+            .where(eq(memberTeamMembers.id, current.id));
+          await bumpRevision(tx, team.id);
+          await notifyPermissionChange(tx, actor.workspaceId);
+          await insertPrincipalReceipt(tx, actor.principal, {
+            id: input.receiptId,
+            ownerId: actor.principal.ownerId,
+            actor: receiptActorOf(actor.principal),
+            operation: "set_team_member_role",
+            targetRef: { user_id: userId, workspace_id: actor.workspaceId },
+            status: "succeeded",
+            result: {
+              team_id: team.id,
+              team_name: team.name,
+              from: current.role,
+              to: input.role,
+            },
+          });
+          const [after] = await tx
+            .select()
+            .from(memberTeams)
+            .where(eq(memberTeams.id, team.id));
+          if (!after)
+            throw new Error(`team ${team.id} vanished under its lock`);
+          return { outcome: "changed", team: await teamOf(tx, after) };
+        })
+        .catch((error: unknown) => {
+          if (leftWithoutManager(error)) {
+            return { outcome: "last_team_manager" };
+          }
+          throw error;
         });
-        const [after] = await tx
-          .select()
-          .from(memberTeams)
-          .where(eq(memberTeams.id, team.id));
-        if (!after) throw new Error(`team ${team.id} vanished under its lock`);
-        return { outcome: "changed", team: await teamOf(tx, after) };
-      });
     },
 
     async list(workspaceId, query) {
@@ -599,18 +655,18 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               AND ms.disabled_at IS NULL
               AND u.disabled_at IS NULL
           )`,
-          // The active leads, earliest added first: one subquery for every
+          // The active managers, earliest added first: one subquery for every
           // team of the page, not a read for each.
-          leads: sql<TeamLead[]>`(
+          managers: sql<TeamLead[]>`(
             SELECT coalesce(json_agg(json_build_object(
-                'userId', l.user_id, 'displayName', lu.display_name)
+                'userId', l.user_id, 'displayName', ${shownName({ displayName: sql`lu.display_name`, email: sql`lu.email` })})
               ORDER BY l.added_at, l.user_id), '[]'::json)
             FROM ${memberTeamMembers} AS l
             JOIN ${memberships} AS lms
               ON lms.workspace_id = l.workspace_id AND lms.user_id = l.user_id
             JOIN ${users} AS lu ON lu.id = l.user_id
             WHERE l.team_id = ${outerTeamId}
-              AND l.role = 'lead'
+              AND l.role = 'manager'
               AND l.removed_at IS NULL
               AND lms.disabled_at IS NULL
               AND lu.disabled_at IS NULL
@@ -622,7 +678,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         .limit(query.limit + 1);
       return {
         ...pageOf(
-          rows.map(({ team, memberCount, leads }) => ({
+          rows.map(({ team, memberCount, managers }) => ({
             id: team.id,
             workspaceId: team.workspaceId,
             name: team.name,
@@ -631,12 +687,43 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             revision: team.revision,
             memberCount,
             managingSlackChannelId: team.managingSlackChannelId,
-            leads,
+            managers,
           })),
           query.limit,
         ),
         total: await db.$count(memberTeams, matching),
       };
+    },
+
+    async memberCandidates(workspaceId, teamId, query) {
+      if (!UUID.test(workspaceId) || !UUID.test(teamId)) return null;
+      const id = teamId.toLowerCase();
+      const [team] = await db
+        .select({ id: memberTeams.id })
+        .from(memberTeams)
+        .where(
+          and(
+            eq(memberTeams.workspaceId, workspaceId),
+            eq(memberTeams.id, id),
+            isNull(memberTeams.archivedAt),
+          ),
+        );
+      if (!team) return null;
+      const already = db
+        .select({ id: memberTeamMembers.userId })
+        .from(memberTeamMembers)
+        .where(
+          and(
+            eq(memberTeamMembers.teamId, id),
+            isNull(memberTeamMembers.removedAt),
+          ),
+        );
+      return memberCandidates(
+        db,
+        workspaceId,
+        query,
+        inArray(memberships.userId, already),
+      );
     },
 
     async listJoined(workspaceId, userId, query) {
@@ -653,7 +740,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
     async workspaceAdmins(workspaceId) {
       return db
         .select({
-          displayName: users.displayName,
+          displayName: shownName(users),
           primaryOwner: sql<boolean>`coalesce(${workspaces.primaryOwnerUserId} = ${users.id}, false)`,
         })
         .from(memberships)
@@ -662,7 +749,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
-            eq(memberships.role, "admin"),
+            eq(memberships.role, "owner"),
             isNull(memberships.disabledAt),
             isNull(users.disabledAt),
           ),
@@ -702,7 +789,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             .select({
               userId: memberTeamMembers.userId,
               email: users.email,
-              displayName: users.displayName,
+              displayName: shownName(users),
               role: sql<TeamMemberRole>`${memberTeamMembers.role}`,
               addedBy: memberTeamMembers.addedBy,
               addedAt: memberTeamMembers.addedAt,
@@ -736,7 +823,11 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               disabledAt: membershipDisabledAt ?? accountDisabledAt,
             }),
           );
-          return { ...(await teamOf(tx, row)), members };
+          return {
+            ...(await teamOf(tx, row)),
+            members,
+            hasAssignment: await teamHasAssignment(tx, workspaceId, row.id),
+          };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
@@ -749,20 +840,30 @@ async function changeMember(
   input: Parameters<TeamStore["addMember"]>[0],
   add: boolean,
 ): Promise<TeamMembershipResult> {
-  const { actor } = input;
+  const { actor, role: asked = "member" } = input;
+  let role: TeamMemberRole = asked;
   if (!UUID.test(input.userId)) {
     return { outcome: add ? "not_member" : "not_found" };
   }
   const userId = input.userId.toLowerCase();
   return db.transaction(async (tx) => {
-    const people = await actorManagesTeams(tx, actor, [userId]);
-    if (!people) return { outcome: "actor_inactive" };
-    if (add)
-      await lockPermissionRevision(tx, actor.workspaceId, "no key update");
-    const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
-    if (!team) return { outcome: "not_found" };
+    const locked = await lockTeamToChange(
+      tx,
+      actor,
+      input.teamId,
+      "team.members.manage",
+      { others: [userId], adding: add },
+    );
+    if (locked.outcome !== "locked") return locked;
+    const { team, people, byRole } = locked;
+    // Its people are who the assignment reaches, so they are the owners' to
+    // choose, as the assignment is. A save that names the team share-locks
+    // its row, so the answer holds until this commits.
+    if (!byRole && (await teamHasAssignment(tx, actor.workspaceId, team.id))) {
+      return { outcome: "team_has_assignment" };
+    }
     const [current] = await tx
-      .select({ id: memberTeamMembers.id })
+      .select({ id: memberTeamMembers.id, role: memberTeamMembers.role })
       .from(memberTeamMembers)
       .where(
         and(
@@ -781,11 +882,14 @@ async function changeMember(
       if (!people.some((p) => p.userId === userId && p.live)) {
         return { outcome: "not_member" };
       }
+      // Whoever comes to a team nobody manages manages it.
+      role = (await hasOtherManager(tx, team.id)) ? asked : "manager";
       await tx.insert(memberTeamMembers).values({
         id: crypto.randomUUID(),
         workspaceId: actor.workspaceId,
         teamId: team.id,
         userId,
+        role,
         addedBy: actor.userId,
       });
     } else {
@@ -806,6 +910,14 @@ async function changeMember(
       if (agentIds.length > 0) {
         return { outcome: "managing_team_emptied", agentIds };
       }
+      // Its last manager goes only with everyone else gone already.
+      if (
+        current.role === "manager" &&
+        !(await hasOtherManager(tx, team.id, userId)) &&
+        (await hasOtherMember(tx, team.id, userId))
+      ) {
+        return { outcome: "last_team_manager" };
+      }
       await tx
         .update(memberTeamMembers)
         .set({ removedAt: sql`now()` })
@@ -822,7 +934,7 @@ async function changeMember(
       operation: add ? "add_team_member" : "remove_team_member",
       targetRef: { user_id: userId, workspace_id: actor.workspaceId },
       status: "succeeded",
-      result: { team_id: team.id, team_name: team.name },
+      result: { team_id: team.id, team_name: team.name, ...(add && { role }) },
     });
     const [after] = await tx
       .select()

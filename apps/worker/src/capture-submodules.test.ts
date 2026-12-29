@@ -141,8 +141,12 @@ async function captured(pinned?: { commit: string }) {
   return result.capture;
 }
 
+/** What people are told of the last refusal `reason` read. */
+let cause: unknown;
+
 async function reason() {
   const result = await capture();
+  cause = result.status === "captured" ? undefined : result.cause;
   const early = await workspaceRefusal({
     root,
     signal: new AbortController().signal,
@@ -204,6 +208,7 @@ describe("a submodule the repository came with", () => {
     expect(await reason()).toBe(
       `${LIB} checked out at another commit than the one the workspace has added, which a checkpoint cannot carry`,
     );
+    expect(cause).toEqual({ kind: "submodule_moved", path: "vendor/lib" });
     await git(root, "add", "vendor/lib");
     expect(await snapshot(await captured())).toBe(newer);
     await commit(root, "bump", "vendor/lib");
@@ -324,6 +329,12 @@ describe("a submodule the repository came with", () => {
         },
       ],
     ];
+    const kinds: Record<string, string> = {
+      "with changes in it": "submodule_changed",
+      "with commits or stashes in it that its remote does not have":
+        "submodule_unpushed",
+      "that git cannot read": "submodule_folder",
+    };
     for (const [why, change] of changes) {
       await git(root, "reset", "--quiet", "--hard");
       await rm(join(root, ".git/modules"), { force: true, recursive: true });
@@ -334,6 +345,7 @@ describe("a submodule the repository came with", () => {
       expect(await reason()).toBe(
         `${LIB} ${why}, which a checkpoint cannot carry`,
       );
+      expect(cause).toEqual({ kind: kinds[why], path: "vendor/lib" });
     }
   });
 
@@ -363,6 +375,10 @@ describe("a submodule the repository came with", () => {
     expect(await reason()).toBe(
       `${LIB} with a submodule in it: inner is a submodule with changes in it, which a checkpoint cannot carry, which a checkpoint cannot carry`,
     );
+    expect(cause).toEqual({
+      kind: "submodule_changed",
+      path: "vendor/lib/inner",
+    });
   });
 
   test("runs nothing its config names, and no ssh, to ask its remote", async () => {
@@ -414,6 +430,10 @@ describe("a submodule the repository came with", () => {
     // Its remote wants a password, which only the config could give.
     answers = false;
     expect(await runsNothing(reason)).toBe(`${LIB} ${UNASKED}`);
+    expect(cause).toEqual({
+      kind: "submodule_remote_silent",
+      path: "vendor/lib",
+    });
     await git(lib, "config", "remote.origin.url", `ext::${script}`);
     expect(await runsNothing(reason)).toBe(`${LIB} ${OWN}`);
     const bin = join(scratch, "bin");

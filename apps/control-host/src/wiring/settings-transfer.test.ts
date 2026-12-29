@@ -71,7 +71,7 @@ async function installation(
   }) as unknown as Database;
   const admin = await newWorkspaceAdmin(db);
   const workspaceId = admin.ownerId;
-  const owner = await person(db, workspaceId, "admin");
+  const owner = await person(db, workspaceId, "owner");
   await db.execute(
     sql`UPDATE workspaces SET primary_owner_user_id = ${idOf(owner)} WHERE id = ${workspaceId}`,
   );
@@ -241,7 +241,6 @@ const SPELLED: Record<string, unknown> = {
   ],
   workspace_enforce: "fail",
   packages_redirect_hosts: ["cdn.example.com:443"],
-  trace_content_mode: "metadata",
   budget_time_zone: "Asia/Seoul",
   session_cleanup_after_days: 60,
   parked_request_ttl_sec: 600_000,
@@ -766,7 +765,7 @@ describe("an import", () => {
     expect(held).toBeLessThan(reads[1] as number);
   });
 
-  test("a setting only the primary owner changes is left out for an admin", async () => {
+  test("a setting only the primary owner changes is left out for an owner", async () => {
     const file = {
       version: 2,
       settings: { audit_retention_days: 400, channel_history_days: 30 },

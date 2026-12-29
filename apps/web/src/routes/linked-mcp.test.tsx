@@ -83,7 +83,7 @@ async function agreement(user: User, name = "docs") {
 }
 
 const CONSENT = [
-  "내 계정은 DM과 나만 보기 세션에서만 씁니다.",
+  "내 계정은 DM과 나만 보기 세션에서 쓰고, 채널에서는 나에게 먼저 물은 뒤에만 씁니다. 채널의 답은 내가 올리기를 눌러야 스레드에 올라갑니다.",
   "프라이머리 오너는 사유를 적고 감사 보기로 이 세션들의 대화를 읽을 수 있습니다.",
   "내 계정으로 도구가 가져온 내용은 감사 보기에서도 보이지 않습니다. 다만 에이전트가 답이나 도구 입력에 옮겨 적은 내용은 보입니다.",
   "내가 워크스페이스에서 나가면 내 연결은 지워집니다.",
@@ -138,6 +138,19 @@ describe("연동 계정의 MCP 서버", () => {
         ["이 서버의 개인 계정을 껐습니다"],
         ["닫기", "연결 해제"],
       ],
+      [
+        server(
+          { name: "expired-and-gone", unusable: "no_agent" },
+          {
+            state: "needs_reauth",
+            auth_kind: "oauth",
+            reauth_reason: "invalid_grant",
+          },
+        ),
+        "지금 쓸 수 없음",
+        ["에이전트가 이 서버를 쓰지 않습니다"],
+        ["닫기", "연결 해제"],
+      ],
     ];
     const items = rows.map(([item]) => ({ ...item, server_id: randomUUID() }));
     for (const item of items) {
@@ -163,7 +176,7 @@ describe("연동 계정의 MCP 서버", () => {
     }
   });
 
-  test("a server an admin has not made ready is listed with the reason, and cannot be picked", async () => {
+  test("a server an owner has not made ready is listed with the reason, and cannot be picked", async () => {
     const { api } = renderAt(
       "/account",
       routes([
@@ -187,7 +200,7 @@ describe("연동 계정의 MCP 서버", () => {
       const button = within(dialog).getByRole("button", { name });
       expect(button.getAttribute("aria-disabled")).toBe("true");
       expect(button.closest("li")?.textContent).toContain(
-        "어드민이 먼저 준비해야 합니다",
+        "오너가 먼저 준비해야 합니다",
       );
       await user.click(button);
       expect(screen.getByRole("dialog") === dialog).toBe(true);
@@ -195,7 +208,28 @@ describe("연동 계정의 MCP 서버", () => {
     expect(writes(api.calls)).toEqual([]);
   });
 
-  test("a sign-in an admin has not made ready leaves a token to paste", async () => {
+  test("a person's own Google Drive is signed in to, with no place for a service account", async () => {
+    renderAt(
+      "/account",
+      routes([
+        server({
+          name: "google-drive",
+          accepted_auth_kinds: ["oauth"],
+          icon: { kind: "brand", brand: "google_drive" },
+          sign_in_ready: true,
+        }),
+      ]),
+    );
+    const dialog = await agreement(await setupUser(), "Google Drive");
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["취소", "동의하고 로그인"]);
+    expect(dialog.querySelectorAll("input")).toHaveLength(0);
+  });
+
+  test("a sign-in an owner has not made ready leaves a token to paste", async () => {
     renderAt("/account", routes([server({ sign_in_ready: false })]));
     const dialog = await agreement(await setupUser());
     expect(within(dialog).getByLabelText("내 토큰")).toBeTruthy();

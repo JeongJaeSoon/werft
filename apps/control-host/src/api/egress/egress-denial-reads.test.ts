@@ -36,7 +36,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 // Who reads the refused destinations folded by agent, and the allowed
 // addresses of one agent, over the real policy and stores: the workspace's
-// admins all of them, an agent's admins that agent's alone, anyone else
+// owners all of them, an agent's managers that agent's alone, anyone else
 // nothing, and no one another workspace's.
 
 let pool: PGlite;
@@ -46,6 +46,7 @@ let destinations: ReturnType<typeof createEgressDestinationService>;
 const ws = { a: "", b: "" };
 const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
 const agentsOf = { a1: "", a2: "", b1: "" };
+let a1Release = "";
 
 function caller(
   workspaceId: string,
@@ -65,10 +66,10 @@ function caller(
     crypto.randomUUID(),
   );
 }
-const admin = () => caller(ws.a, people.admin, "admin");
+const admin = () => caller(ws.a, people.admin, "owner");
 const agentAdmin = () => caller(ws.a, people.agentAdmin, "member");
 const member = () => caller(ws.a, people.member, "member");
-const adminB = () => caller(ws.b, people.adminB, "admin");
+const adminB = () => caller(ws.b, people.adminB, "owner");
 const adminKey = () =>
   callerFor(
     {
@@ -76,7 +77,7 @@ const adminKey = () =>
       id: crypto.randomUUID(),
       owner_id: ws.a,
       workspace_id: ws.a,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     crypto.randomUUID(),
@@ -147,10 +148,12 @@ async function refused(
       ],
     );
   }
+  return sessionId;
 }
 
+const DAY = "2026-12-08";
 const at = (minute: number) =>
-  `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
+  `${DAY}T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
 beforeEach(async () => {
   pool = await migratedPGlite();
@@ -161,13 +164,14 @@ beforeEach(async () => {
   const a2 = await agentIn(ws.a);
   const b1 = await agentIn(ws.b);
   agentsOf.a1 = a1.agentId;
+  a1Release = a1.releaseId;
   agentsOf.a2 = a2.agentId;
   agentsOf.b1 = b1.agentId;
   for (const [who, workspaceId, role] of [
-    ["admin", ws.a, "admin"],
+    ["admin", ws.a, "owner"],
     ["agentAdmin", ws.a, "member"],
     ["member", ws.a, "member"],
-    ["adminB", ws.b, "admin"],
+    ["adminB", ws.b, "owner"],
   ] as const) {
     people[who] = crypto.randomUUID();
     await db.insert(users).values({
@@ -231,44 +235,39 @@ const OFF_THE_LISTS = {
 };
 
 describe("the workspace's refused destinations", () => {
-  test("an admin reads one line per agent, host and port, the latest first, none of another workspace", async () => {
+  test("an owner reads one line per agent, host and port, by address within a day, none of another workspace", async () => {
     expect(
       await denials.listWorkspaceEgressDenials(admin(), { limit: 50 }),
     ).toEqual({
       items: [
+        ...[
+          { agent_id: agentsOf.a1, denied_turns: 3 },
+          { agent_id: agentsOf.a2, denied_turns: 1 },
+        ]
+          .sort((a, b) => (a.agent_id < b.agent_id ? -1 : 1))
+          .map((of) => ({
+            ...of,
+            host: "api.example.com",
+            port: 443,
+            first_denied_on: DAY,
+            last_denied_on: DAY,
+            ...OFF_THE_LISTS,
+          })),
         {
           agent_id: agentsOf.a1,
-          host: "api.example.com",
-          port: 443,
-          first_denied_at: at(1),
-          last_denied_at: at(7),
-          denied_turns: 3,
+          host: "docs.example.com",
+          port: 8443,
+          first_denied_on: DAY,
+          last_denied_on: DAY,
+          denied_turns: 1,
           ...OFF_THE_LISTS,
         },
         {
           agent_id: null,
           host: "loose.example.com",
           port: 443,
-          first_denied_at: at(4),
-          last_denied_at: at(4),
-          denied_turns: 1,
-          ...OFF_THE_LISTS,
-        },
-        {
-          agent_id: agentsOf.a1,
-          host: "docs.example.com",
-          port: 8443,
-          first_denied_at: at(3),
-          last_denied_at: at(3),
-          denied_turns: 1,
-          ...OFF_THE_LISTS,
-        },
-        {
-          agent_id: agentsOf.a2,
-          host: "api.example.com",
-          port: 443,
-          first_denied_at: at(2),
-          last_denied_at: at(2),
+          first_denied_on: DAY,
+          last_denied_on: DAY,
           denied_turns: 1,
           ...OFF_THE_LISTS,
         },
@@ -277,7 +276,10 @@ describe("the workspace's refused destinations", () => {
     });
   });
 
-  test("pages walk every line once, in the same order", async () => {
+  test("pages walk every line once, the latest day first, and no cursor tells a time", async () => {
+    await pool.query(
+      "UPDATE egress_denials SET last_at = '2026-12-09T01:00:00Z' WHERE host = 'loose.example.com'",
+    );
     const seen: string[] = [];
     let cursor: string | undefined;
     do {
@@ -291,17 +293,21 @@ describe("the workspace's refused destinations", () => {
         ),
       );
       cursor = page.next_cursor ?? undefined;
+      expect(Buffer.from(cursor ?? "", "base64url").toString()).not.toMatch(
+        /\d:\d\d/,
+      );
     } while (cursor !== undefined);
     expect(seen).toEqual([
-      `${agentsOf.a1} api.example.com:443`,
       "null loose.example.com:443",
+      ...[agentsOf.a1, agentsOf.a2]
+        .sort()
+        .map((id) => `${id} api.example.com:443`),
       `${agentsOf.a1} docs.example.com:8443`,
-      `${agentsOf.a2} api.example.com:443`,
     ]);
   });
 
   test("a cursor it did not mint is refused", async () => {
-    const forged = Buffer.from(JSON.stringify({ last_at: "x" })).toString(
+    const forged = Buffer.from(JSON.stringify({ last_on: "x" })).toString(
       "base64url",
     );
     await expect(
@@ -312,7 +318,7 @@ describe("the workspace's refused destinations", () => {
     ).rejects.toBeInstanceOf(InvalidCursorError);
   });
 
-  test("a member is refused, an agent's admin among them, and so is an API key", async () => {
+  test("a member is refused, an agent's manager among them, and so is an API key", async () => {
     for (const reader of [member(), agentAdmin(), adminKey()]) {
       expect(
         (
@@ -324,7 +330,7 @@ describe("the workspace's refused destinations", () => {
     }
   });
 
-  test("another workspace's admin reads only their own", async () => {
+  test("another workspace's owner reads only their own", async () => {
     const page = await denials.listWorkspaceEgressDenials(adminB(), {
       limit: 50,
     });
@@ -335,7 +341,7 @@ describe("the workspace's refused destinations", () => {
 });
 
 describe("one agent's refused destinations", () => {
-  test("the agent's admin reads that agent's lines alone", async () => {
+  test("the agent's manager reads that agent's lines alone", async () => {
     const page = await denials.listAgentEgressDenials(
       agentAdmin(),
       agentsOf.a1,
@@ -354,11 +360,11 @@ describe("one agent's refused destinations", () => {
     ]);
   });
 
-  test("[보안] the agent's admin reads those of its present managing team's time, a workspace admin all", async () => {
+  test("[보안] the agent's manager reads those of its present managing team's time, a workspace owner all", async () => {
     // A turn that went on through the change, refused before it and after.
     await pool.query(
       "UPDATE egress_denials SET first_at = $1, last_at = $2 WHERE created_at = $3",
-      [at(2), at(7), at(7)],
+      ["2026-12-01T09:00:00Z", at(7), at(7)],
     );
     await cameToItsTeam(db, agentsOf.a1, new Date(at(5)));
     const read = async (reader: Caller) =>
@@ -366,20 +372,98 @@ describe("one agent's refused destinations", () => {
         await denials.listAgentEgressDenials(reader, agentsOf.a1, { limit: 50 })
       ).items.map((item) => [
         item.host,
-        item.first_denied_at,
-        item.last_denied_at,
+        item.first_denied_on,
+        item.last_denied_on,
         item.denied_turns,
       ]);
     expect(await read(agentAdmin())).toEqual([
-      ["api.example.com", at(5), at(7), 2],
+      ["api.example.com", DAY, DAY, 2],
     ]);
     expect(await read(admin())).toEqual([
-      ["api.example.com", at(1), at(7), 3],
-      ["docs.example.com", at(3), at(3), 1],
+      ["api.example.com", "2026-12-01", DAY, 3],
+      ["docs.example.com", DAY, DAY, 1],
     ]);
   });
 
-  test("the agent's admin may not read another agent's, nor a member any", async () => {
+  test("lines, their order and pages are the same for every reader, and a line's turns are of the sessions the reader may view", async () => {
+    const own = await refused(ws.a, a1Release, [
+      ["api.example.com", 443, 20],
+      ["api.example.com", 443, 21],
+      ["own.example.com", 443, 22],
+      ["own.example.com", 443, 23],
+    ]);
+    await pool.query(
+      "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+      [people.agentAdmin, own],
+    );
+    await pool.query(
+      "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision) VALUES ($1, $2::text, $2::uuid, 'private', 1)",
+      [own, ws.a],
+    );
+    const read = async (
+      of: (page: {
+        limit: number;
+        cursor?: string;
+      }) => ReturnType<typeof denials.listAgentEgressDenials>,
+    ) => {
+      const items = [];
+      const cursors = [];
+      let cursor: string | null = null;
+      do {
+        const page: Awaited<ReturnType<typeof of>> = await of({
+          limit: 1,
+          ...(cursor === null ? {} : { cursor }),
+        });
+        items.push(...page.items);
+        cursor = page.next_cursor;
+        cursors.push(cursor);
+      } while (cursor !== null);
+      return {
+        turns: Object.fromEntries(
+          items.map((item) => [
+            item.host,
+            "denied_turns" in item ? item.denied_turns : "none",
+          ]),
+        ),
+        rest: items.map(({ denied_turns, ...rest }) => rest),
+        cursors,
+      };
+    };
+    const theirs = await read((page) =>
+      denials.listAgentEgressDenials(agentAdmin(), agentsOf.a1, page),
+    );
+    const owners = await read((page) =>
+      denials.listAgentEgressDenials(admin(), agentsOf.a1, page),
+    );
+    expect(theirs.turns).toEqual({
+      "api.example.com": 5,
+      "docs.example.com": 1,
+      "own.example.com": 2,
+    });
+    expect(owners.turns).toEqual({
+      "api.example.com": 3,
+      "docs.example.com": 1,
+      "own.example.com": "none",
+    });
+    expect([owners.rest, owners.cursors]).toEqual([
+      theirs.rest,
+      theirs.cursors,
+    ]);
+    const all = await denials.listWorkspaceEgressDenials(admin(), {
+      limit: 50,
+    });
+    expect(
+      all.items
+        .filter((item) => item.agent_id === agentsOf.a1)
+        .map((item) => [item.host, item.denied_turns]),
+    ).toEqual([
+      ["api.example.com", 3],
+      ["docs.example.com", 1],
+      ["own.example.com", undefined],
+    ]);
+  });
+
+  test("the agent's manager may not read another agent's, nor a member any", async () => {
     expect(
       (
         await refusal(
@@ -398,7 +482,7 @@ describe("one agent's refused destinations", () => {
     ).toBe("FORBIDDEN");
   });
 
-  test("another workspace's agent is no agent of this one, even to an admin", async () => {
+  test("another workspace's agent is no agent of this one, even to an owner", async () => {
     expect(
       (
         await refusal(
@@ -447,7 +531,7 @@ describe("one agent's allowed addresses, read only", () => {
     }
   });
 
-  test("the agent's admin reads the whole workspace's and the agent's own, not another agent's", async () => {
+  test("the agent's manager reads the whole workspace's and the agent's own, not another agent's", async () => {
     const listed = await destinations.listOfAgent(agentAdmin(), agentsOf.a1);
     expect(listed.items.map((item) => [item.agent_id, item.host])).toEqual([
       [null, "api.example.com"],
@@ -455,7 +539,7 @@ describe("one agent's allowed addresses, read only", () => {
     ]);
   });
 
-  test("a member is refused, and so is the agent's admin on another agent", async () => {
+  test("a member is refused, and so is the agent's manager on another agent", async () => {
     expect(
       (await refusal(destinations.listOfAgent(member(), agentsOf.a1))).code,
     ).toBe("FORBIDDEN");
@@ -618,7 +702,7 @@ describe("one agent's allowed addresses, read only", () => {
     ).toBe(false);
   });
 
-  test("[보안] an agent's admin reads no use of before its present managing team came to it, a workspace admin does", async () => {
+  test("[보안] an agent's manager reads no use of before its present managing team came to it, a workspace owner does", async () => {
     await reached("api.example.com", "2026-12-08");
     await cameToItsTeam(db, agentsOf.a1, new Date("2026-12-09T00:00:00.000Z"));
     expect((await lastUses(agentAdmin()))[0]).toEqual([
@@ -631,7 +715,7 @@ describe("one agent's allowed addresses, read only", () => {
     ]);
   });
 
-  test("another workspace's agent is 404, even to an admin", async () => {
+  test("another workspace's agent is 404, even to an owner", async () => {
     expect(
       (await refusal(destinations.listOfAgent(admin(), agentsOf.b1))).code,
     ).toBe("NOT_FOUND");

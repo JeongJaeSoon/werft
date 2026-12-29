@@ -1,6 +1,6 @@
 export const skillRepositoriesKo = {
   "skills.repos.description":
-    "GitHub 저장소(비공개 저장소는 Werft GitHub App을 설치한 뒤)를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 어드민이 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
+    "GitHub 저장소(비공개 저장소는 Werft GitHub App을 설치한 뒤)를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 오너가 승인하면 에이전트의 스킬 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
   "skills.repos.add": "저장소 추가",
   "skills.repos.empty": "추가한 저장소가 없습니다.",
   "skills.repos.table": "스킬 저장소",
@@ -31,7 +31,7 @@ export const skillRepositoriesKo = {
   "skills.repos.trigger.unknown": "확인",
   "skills.repos.addDialog.title": "스킬 저장소 추가",
   "skills.repos.addDialog.description":
-    "저장소의 스킬이 모두 나열되고 전부 꺼진 채로 시작합니다. 스킬을 켜면 자동 검사를 통과한 버전이 어드민의 승인을 기다리고, 승인한 뒤부터 쓸 수 있습니다. github.com의 공개 저장소를 추가할 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가할 수 있습니다.",
+    "저장소의 스킬이 모두 나열되고 전부 꺼진 채로 시작합니다. 스킬을 켜면 자동 검사를 통과한 버전이 오너의 승인을 기다리고, 승인한 뒤부터 쓸 수 있습니다. github.com의 공개 저장소를 추가할 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가할 수 있습니다.",
   "skills.repos.addDialog.repository": "GitHub 저장소",
   "skills.repos.addDialog.repositoryHint":
     "owner/name 또는 https://github.com/owner/name 주소를 적습니다. 예: anthropics/skills",
@@ -80,7 +80,7 @@ export const skillRepositoriesKo = {
 
 export const skillRepositoriesEn = {
   "skills.repos.description":
-    "Add a GitHub repository (a private one once the Werft GitHub App is installed on it) and every skill in it is listed, switched off. A skill you switch on shows in agent settings once a manager approves a version that passed the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill. Each new version becomes current only once approved.",
+    "Add a GitHub repository (a private one once the Werft GitHub App is installed on it) and every skill in it is listed, switched off. A skill you switch on shows on the agents' Skills pages once an owner approves a version that passed the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill. Each new version becomes current only once approved.",
   "skills.repos.add": "Add repository",
   "skills.repos.empty": "No repository has been added.",
   "skills.repos.table": "Skill repositories",
@@ -112,7 +112,7 @@ export const skillRepositoriesEn = {
   "skills.repos.trigger.unknown": "Check",
   "skills.repos.addDialog.title": "Add a skill repository",
   "skills.repos.addDialog.description":
-    "Every skill in the repository is listed and starts switched off. When you switch one on, the version that passes the automatic check waits for an admin's approval and can be used once approved. Public repositories on github.com can be added. A private repository can be added once the Werft GitHub App is installed on it.",
+    "Every skill in the repository is listed and starts switched off. When you switch one on, the version that passes the automatic check waits for an owner's approval and can be used once approved. Public repositories on github.com can be added. A private repository can be added once the Werft GitHub App is installed on it.",
   "skills.repos.addDialog.repository": "GitHub repository",
   "skills.repos.addDialog.repositoryHint":
     "Enter owner/name or the address https://github.com/owner/name. Example: anthropics/skills",
@@ -162,7 +162,7 @@ export const skillRepositoriesEn = {
 
 export const skillRepositoriesJa = {
   "skills.repos.description":
-    "GitHub のリポジトリ（非公開リポジトリは Werft GitHub App をインストールしてから）を追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。オンにしたスキルは、自動検査を通ったバージョンを管理者が承認するとエージェントの設定画面に表示され、使うかどうかはエージェントごとに選びます。新しいバージョンも承認して初めて現在のバージョンになります。",
+    "GitHub のリポジトリ（非公開リポジトリは Werft GitHub App をインストールしてから）を追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。オンにしたスキルは、自動検査を通ったバージョンをオーナーが承認するとエージェントのスキル画面に表示され、使うかどうかはエージェントごとに選びます。新しいバージョンも承認して初めて現在のバージョンになります。",
   "skills.repos.add": "リポジトリを追加",
   "skills.repos.empty": "追加したリポジトリはありません。",
   "skills.repos.table": "スキルリポジトリ",
@@ -193,7 +193,7 @@ export const skillRepositoriesJa = {
   "skills.repos.trigger.unknown": "確認",
   "skills.repos.addDialog.title": "スキルリポジトリを追加",
   "skills.repos.addDialog.description":
-    "リポジトリのスキルがすべて一覧に出て、すべてオフの状態で始まります。スキルをオンにすると、自動検査を通ったバージョンが管理者の承認を待ち、承認されると使えるようになります。github.com の公開リポジトリを追加できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加できます。",
+    "リポジトリのスキルがすべて一覧に出て、すべてオフの状態で始まります。スキルをオンにすると、自動検査を通ったバージョンがオーナーの承認を待ち、承認されると使えるようになります。github.com の公開リポジトリを追加できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加できます。",
   "skills.repos.addDialog.repository": "GitHub リポジトリ",
   "skills.repos.addDialog.repositoryHint":
     "owner/name または https://github.com/owner/name のアドレスを入力します。例: anthropics/skills",

@@ -167,7 +167,7 @@ async function armedAgain(id: WaitId) {
   expect((await waitOf(id)).state).toBe("waiting");
 }
 
-/** An admin sets the agent's budget to one that takes its own work. */
+/** An owner sets the agent's budget to one that takes its own work. */
 async function raiseBudget({ asker, workspaceId, agentId }: WaitWorld) {
   const set = await createPostgresAgentBudgetStore(db).set({
     principal: asker,
@@ -175,7 +175,6 @@ async function raiseBudget({ asker, workspaceId, agentId }: WaitWorld) {
     agentId,
     limit: { costUsd: 10 },
     receiptId: randomUUID(),
-    agentAdmins: false,
   });
   expect(set.outcome).toBe("set");
 }
@@ -504,6 +503,7 @@ describe("a wait an earlier version armed on a push of its session", () => {
         pullRequestNumber: 9,
       },
       baseline: {},
+      unasked: false,
     });
     expect(await waitOf(id)).toMatchObject({
       target: { pullRequestNumber: 9 },

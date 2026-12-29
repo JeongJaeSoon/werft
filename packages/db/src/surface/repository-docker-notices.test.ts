@@ -12,6 +12,7 @@ import { pendingConfigReads } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { settledNotices } from "../testing/settle-notices.ts";
 import {
   makeFixtureRelease,
   releaseAgent,
@@ -20,6 +21,7 @@ import {
 import {
   notifyRepositoryDocker,
   repositoryDockerNoticesFor,
+  tellDockerBlocked,
 } from "./repository-docker-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -86,7 +88,7 @@ async function fixture(db: Database) {
   await fixtureSessionThread(db, sessionId);
   async function person(
     slackId: string | null,
-    role: "admin" | "member" = "member",
+    role: "owner" | "member" = "member",
     adminOf?: string,
   ) {
     const id = crypto.randomUUID();
@@ -168,8 +170,8 @@ describe("the first repository Docker notice", () => {
     await client.close();
   });
 
-  test("only agent admins hear while any are active, once across sessions", async () => {
-    const manager = await f.person("U0MANAGER", "admin");
+  test("only agent managers hear while any are active, once across sessions", async () => {
+    const manager = await f.person("U0MANAGER", "owner");
     const owner = await f.person("U0OWNER", "member", f.agentId);
     await f.person("U0OTHER");
     await f.announce();
@@ -180,8 +182,8 @@ describe("the first repository Docker notice", () => {
     expect(await f.web(manager)).toHaveLength(0);
     expect(await f.rows()).toHaveLength(1);
   });
-  test("without an agent admin only workspace managers hear", async () => {
-    const manager = await f.person("U0MANAGER", "admin");
+  test("without an agent manager only workspace owners hear", async () => {
+    const manager = await f.person("U0MANAGER", "owner");
     await f.person("U0OTHER");
     await f.announce();
     expect(await f.sent()).toEqual(["U0MANAGER"]);
@@ -195,12 +197,12 @@ describe("the first repository Docker notice", () => {
     expect(f.warnings).toEqual([
       "No Slack recipient for repository Docker notice",
     ]);
-    expect(await f.web(await f.person(null, "admin"))).toHaveLength(1);
+    expect(await f.web(await f.person(null, "owner"))).toHaveLength(1);
     expect(await db.select().from(schema.events)).toHaveLength(1);
   });
-  test("a disabled agent admin does not prevent fallback", async () => {
+  test("a disabled agent manager does not prevent fallback", async () => {
     const owner = await f.person("U0OWNER", "member", f.agentId);
-    await f.person("U0MANAGER", "admin");
+    await f.person("U0MANAGER", "owner");
     await db
       .update(schema.memberships)
       .set({ disabledAt: new Date() })
@@ -225,8 +227,159 @@ describe("the first repository Docker notice", () => {
     await db.update(schema.linkedAccounts).set({ externalTenant: "T2" });
     expect(await f.claim()).toEqual([]);
   });
-  test("a new agent admin cancels a queued fallback before delivery", async () => {
-    await f.person("U0MANAGER", "admin");
+  test("a block takes every manager's notice down, naming who made it even where the change was seen first", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.person("U0SECOND", "member", f.agentId);
+    await f.announce();
+    const at = sql`UPDATE slack_outbox SET status = 'sent', slack_ts = '1.1'`;
+    await db.execute(at);
+    expect(await settledNotices(db)).toEqual([]);
+
+    await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+    const over = { tells: "repository.docker_on", standing: "over" as const };
+    expect(await settledNotices(db)).toMatchObject([over, over]);
+    await tellDockerBlocked(db, f.agentId, owner);
+    expect(await settledNotices(db)).toMatchObject([over, over]);
+    expect(await settledNotices(db)).toEqual([]);
+    for (const { body } of await db.select().from(schema.slackOutbox)) {
+      expect(body.over).toContain("person");
+    }
+  });
+  const sentAll = () =>
+    db.execute(sql`UPDATE slack_outbox SET status = 'sent', slack_ts = '1.1'`);
+  test.each([
+    [
+      "with their membership turned off",
+      sql`UPDATE memberships SET disabled_at = now()`,
+    ],
+    ["no longer its manager", sql`DELETE FROM agent_admins`],
+    [
+      "with their Slack account unlinked",
+      sql`UPDATE linked_accounts SET status = 'revoked', revoked_at = now(), revoked_reason = 'unlinked'`,
+    ],
+    [
+      "with another Slack account",
+      sql`UPDATE linked_accounts SET external_user_id = 'U0ELSE'`,
+    ],
+  ])(
+    "a block changes the notice of the agent's managers of that time, not of one %s",
+    async (_, change) => {
+      const owner = await f.person("U0OWNER", "member", f.agentId);
+      const second = await f.person("U0SECOND", "member", f.agentId);
+      await f.announce();
+      await sentAll();
+      await db.execute(sql`${change} WHERE user_id = ${second}`);
+      await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+      await tellDockerBlocked(db, f.agentId, owner);
+      const over = new Map(
+        (await db.select().from(schema.slackOutbox)).map((row) => [
+          row.channelId,
+          row.body.over,
+        ]),
+      );
+      expect(over.get("U0SECOND")).toBeUndefined();
+      expect(over.get("U0OWNER")).toContain("person");
+      expect(await settledNotices(db)).toHaveLength(1);
+      expect(await settledNotices(db)).toEqual([]);
+    },
+  );
+  test("one who stops being its manager after a block keeps the notice as it was", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    const second = await f.person("U0SECOND", "member", f.agentId);
+    await f.announce();
+    await sentAll();
+    await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+    await tellDockerBlocked(db, f.agentId, owner);
+    await db
+      .delete(schema.agentAdmins)
+      .where(eq(schema.agentAdmins.userId, second));
+    expect(await settledNotices(db)).toHaveLength(1);
+    expect(await settledNotices(db)).toEqual([]);
+  });
+  test.each([
+    [
+      "their membership turned off",
+      sql`UPDATE memberships SET disabled_at = now()`,
+    ],
+    ["no longer its manager", sql`DELETE FROM agent_admins`],
+    [
+      "their account now another Slack team's",
+      sql`UPDATE linked_accounts SET external_tenant = 'T0ELSE'`,
+    ],
+  ])(
+    "a notice due to change after a block is judged again as it changes: %s, it stays as it was",
+    async (_, change) => {
+      const owner = await f.person("U0OWNER", "member", f.agentId);
+      const second = await f.person("U0SECOND", "member", f.agentId);
+      await f.announce();
+      await sentAll();
+      await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+      await tellDockerBlocked(db, f.agentId, owner);
+      expect(await createPostgresSlackOutboxStore(db).cards?.markDue()).toBe(2);
+      await db.execute(sql`${change} WHERE user_id = ${second}`);
+      const drawn = await settledNotices(db);
+      const of = (userId: string) =>
+        drawn.find(({ key }) => key.includes(userId))?.standing;
+      expect([of(owner), of(second)]).toEqual(["over", "up"]);
+    },
+  );
+  test.each(["before the block", "once the change is due"])(
+    "a manager by their team made only its member %s keeps the notice as it was, and a member of it gets none",
+    async (when) => {
+      const [agent] = await db
+        .select({ teamId: schema.agents.managingTeamId })
+        .from(schema.agents)
+        .where(eq(schema.agents.id, f.agentId));
+      const inTeam = async (slackId: string, role: "manager" | "member") => {
+        const userId = await f.person(slackId);
+        await db.insert(schema.memberTeamMembers).values({
+          id: crypto.randomUUID(),
+          workspaceId: f.workspaceId,
+          teamId: agent?.teamId as string,
+          userId,
+          role,
+        });
+        return userId;
+      };
+      const stays = await inTeam("U0STAYS", "manager");
+      const leaves = await inTeam("U0LEAVES", "manager");
+      await inTeam("U0MEMBER", "member");
+      await f.announce();
+      expect(await f.sent()).toEqual(["U0LEAVES", "U0STAYS"]);
+      await sentAll();
+      const madeMember = () =>
+        db
+          .update(schema.memberTeamMembers)
+          .set({ role: "member" })
+          .where(eq(schema.memberTeamMembers.userId, leaves));
+      if (when === "before the block") await madeMember();
+      await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+      await tellDockerBlocked(db, f.agentId, stays);
+      if (when !== "before the block") {
+        expect(await createPostgresSlackOutboxStore(db).cards?.markDue()).toBe(
+          2,
+        );
+        await madeMember();
+      }
+      const over = (await settledNotices(db)).filter(
+        ({ standing }) => standing === "over",
+      );
+      expect(over.map(({ key }) => key.includes(stays))).toEqual([true]);
+    },
+  );
+  test("a block changes no notice of Docker that was over before it", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.announce();
+    await sentAll();
+    await db
+      .update(schema.repositoryDockerNotices)
+      .set({ clearedAt: new Date() });
+    await tellDockerBlocked(db, f.agentId, owner);
+    const [line] = await db.select().from(schema.slackOutbox);
+    expect(line?.body.over).toBeUndefined();
+  });
+  test("a new agent manager cancels a queued fallback before delivery", async () => {
+    await f.person("U0MANAGER", "owner");
     await f.announce();
     expect(await f.sent()).toEqual(["U0MANAGER"]);
     await f.person("U0OWNER", "member", f.agentId);
@@ -243,9 +396,9 @@ describe("the first repository Docker notice", () => {
     expect(await f.claim()).toEqual([]);
     expect(await f.web(owner)).toEqual([]);
   });
-  test("an agent admin without Slack sees the console notice and no fallback DM goes out", async () => {
+  test("an agent manager without Slack sees the console notice and no fallback DM goes out", async () => {
     const owner = await f.person(null, "member", f.agentId);
-    await f.person("U0MANAGER", "admin");
+    await f.person("U0MANAGER", "owner");
     await f.announce();
     expect(await f.sent()).toEqual([]);
     expect(await f.web(owner)).toHaveLength(1);
@@ -302,11 +455,11 @@ describe("the first repository Docker notice", () => {
   });
   test("a manager of two workspaces sees only the asked workspace's notices", async () => {
     const other = await fixture(db);
-    const manager = await f.person(null, "admin");
+    const manager = await f.person(null, "owner");
     await db.insert(schema.memberships).values({
       userId: manager,
       workspaceId: other.workspaceId,
-      role: "admin",
+      role: "owner",
     });
     await other.announce();
     expect(await f.web(manager)).toEqual([]);
@@ -363,7 +516,7 @@ test("three locales describe the agent-wide block without Slack mentions", () =>
 });
 
 test.skipIf(!testDatabaseUrl())(
-  "three simultaneous PostgreSQL sessions enqueue one admin DM",
+  "three simultaneous PostgreSQL sessions enqueue one owner DM",
   async () => {
     await withTempDatabase(async ({ url }) => {
       const pool = new Pool({ connectionString: url });

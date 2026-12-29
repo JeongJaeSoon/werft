@@ -3,6 +3,7 @@ import type {
   ManagingTeamKeep,
   ManagingTeamReview,
   ManagingTeamReviewPart,
+  TeamMemberRole,
 } from "@werft-ai/contracts";
 import type {
   AgentTeamChangeRecord,
@@ -44,7 +45,6 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { liveMember } from "./administers.ts";
 import {
   actorMayManage,
   agentRow,
@@ -54,16 +54,17 @@ import { lockAgentKeyIssue } from "./api-keys.ts";
 import {
   emptiedByTrigger,
   lockTeamsForRule,
-  teamKeepsAdmin,
+  teamHasManager,
 } from "./managing-team-keep-one.ts";
 import { folderOfFile, memoryFileToldTo } from "./memory-source-readers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
+import { liveMember } from "./relations.ts";
 import { userDisplayName } from "./user-names.ts";
 
 // Handing an agent to another managing team. Its settings go over as they
 // are; what lets it, or someone through it, reach further does not, unless the
-// change names it: its own connections, repositories, named admins and API
+// change names it: its own connections, repositories, named owners and API
 // keys. Its routines stop, and what its sessions wait on a person for is
 // cancelled. All of it is one transaction with the change itself.
 
@@ -192,24 +193,21 @@ async function judgeMove(
   if (UUID.test(teamId) && teamId !== before.teamId) {
     await lockTeamsForRule(tx, [teamId]);
   }
-  const manager = roleHolds(people[0]?.role, "agent.admin.manage");
-  const allowed = await managingTeamAllowed(
-    tx,
-    workspaceId,
-    teamId,
-    { userId, manager },
-    before.teamId,
-  );
+  const manager = roleHolds(people[0]?.role, "agent.managers.manage");
+  const allowed = await managingTeamAllowed(tx, workspaceId, teamId, {
+    userId,
+    manager,
+  });
   if (allowed !== "ok") return { outcome: allowed };
   if (before.teamId === teamId) return { outcome: "unchanged" as const };
-  if (!(await teamKeepsAdmin(tx, teamId))) {
+  if (!(await teamHasManager(tx, teamId))) {
     return { outcome: "team_empty" as const, agentIds: [agentId] };
   }
   return { outcome: "ok" as const, from: before.teamId, to: teamId };
 }
 
-/** Whether the person whose admin row is read is in the live team `teamId`. */
-const inTeam = (tx: Database, teamId: string) =>
+/** Whether the person whose manager row is read manages the live team `teamId`. */
+const managesTeam = (tx: Database, teamId: string) =>
   inArray(
     agentAdmins.userId,
     tx
@@ -218,13 +216,14 @@ const inTeam = (tx: Database, teamId: string) =>
       .where(
         and(
           eq(memberTeamMembers.teamId, teamId),
+          eq(memberTeamMembers.role, "manager" satisfies TeamMemberRole),
           isNull(memberTeamMembers.removedAt),
         ),
       ),
   );
 
 /**
- * The agent's admins named one by one, with whether each manages it through
+ * The agent's managers named one by one, with whether each manages it through
  * `teamId` anyway once that team has it.
  */
 async function namedAdmins(db: Database, agent: AgentRef, teamId: string) {
@@ -238,7 +237,7 @@ async function namedAdmins(db: Database, agent: AgentRef, teamId: string) {
         WHERE m.user_id = ${userId} AND m.removed_at IS NULL
           AND t.workspace_id = ${agent.workspaceId}::uuid AND t.archived_at IS NULL
         ORDER BY t.name, t.id)`,
-      through: sql<boolean>`${inTeam(db, teamId)}`,
+      through: sql<boolean>`${managesTeam(db, teamId)}`,
     })
     .from(agentAdmins)
     .where(
@@ -350,12 +349,12 @@ async function previewMove(
       waiting_requests:
         (await parts.requests.count(tx, input.agentId)) +
         (await parts.addressRequests.count(tx, input.agentId)),
-      admins: {
-        users: admins.users.flatMap(({ through, ...user }) =>
-          through ? [] : [user],
-        ),
-        teams: admins.teams.filter(({ team_id }) => team_id !== move.to),
-      },
+      managers: admins.users.flatMap(({ through, ...user }) =>
+        through ? [] : [user],
+      ),
+      additional_teams: admins.teams.filter(
+        ({ team_id }) => team_id !== move.to,
+      ),
       api_keys: keys.map(({ lastUsedAt, ...key }) => ({
         ...key,
         last_used_at: lastUsedAt?.toISOString() ?? null,
@@ -372,9 +371,9 @@ const kept = (ids: readonly string[] | undefined): Kept =>
   new Set(ids?.map((id) => id.toLowerCase()));
 
 /**
- * Takes the named admins away but those kept. One of the new team, and that
- * team itself, manages the agent through it: their rows always go, and are
- * not among those answered.
+ * Takes the managers named to the agent away but those kept. A manager of the
+ * new team, and that team itself, manages the agent through it: their rows
+ * always go, and are not among those answered.
  */
 async function cutAdmins(
   tx: Database,
@@ -382,8 +381,8 @@ async function cutAdmins(
   teamId: string,
   keep: ManagingTeamKeep,
 ) {
-  const users = kept(keep.admin_user_ids);
-  const teams = [...kept(keep.admin_team_ids)];
+  const users = kept(keep.manager_user_ids);
+  const teams = [...kept(keep.additional_team_ids)];
   const named = await namedAdmins(tx, agent, teamId);
   const goneUsers = named.users.filter(
     ({ user_id, through }) => through || !users.has(user_id),
@@ -538,7 +537,7 @@ async function setTeam(
     now: await dbNow(tx),
     principal,
   });
-  // After the addresses were cut: one an admin allows meanwhile is the new
+  // After the addresses were cut: one an owner allows meanwhile is the new
   // team's, and stands.
   const addressRequests = await parts.addressRequests.cancel(tx, {
     ...agent,
@@ -659,7 +658,7 @@ async function reviewOf(
     changed_at: change.changedAt.toISOString(),
     cut,
     paused_routine_count: routines,
-    removed_admins: [
+    removed_managers: [
       ...people.flatMap(({ name }) => name ?? []),
       ...teamIds.map((id) => named(id).name),
     ],

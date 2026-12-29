@@ -8,7 +8,7 @@ export const personalMcpKo = {
   "personalMcp.reauth":
     "저장한 로그인을 더 쓸 수 없습니다. 다시 로그인하기 전에는 에이전트나 워크스페이스의 계정을 씁니다.",
   "personalMcp.unusable.layer_off":
-    "어드민이 이 서버의 개인 계정을 껐습니다. 연결 해제만 할 수 있습니다.",
+    "오너가 이 서버의 개인 계정을 껐습니다. 연결 해제만 할 수 있습니다.",
   "personalMcp.unusable.no_agent":
     "내가 쓸 수 있는 에이전트가 이 서버를 쓰지 않습니다. 연결 해제만 할 수 있습니다.",
   "personalMcp.signIn": "로그인",
@@ -20,7 +20,8 @@ export const personalMcpKo = {
     "이 서비스에서 내 계정으로 발급한 토큰입니다. 저장한 뒤에는 끝 네 글자만 보입니다.",
   "personalMcp.connectTitle": "{name}에 내 계정 연결",
   "personalMcp.connectIntro": "연결하기 전에 읽어 주세요.",
-  "personalMcp.consent.use": "내 계정은 DM과 나만 보기 세션에서만 씁니다.",
+  "personalMcp.consent.use":
+    "내 계정은 DM과 나만 보기 세션에서 쓰고, 채널에서는 나에게 먼저 물은 뒤에만 씁니다. 채널의 답은 내가 올리기를 눌러야 스레드에 올라갑니다.",
   "personalMcp.consent.audit":
     "프라이머리 오너는 사유를 적고 감사 보기로 이 세션들의 대화를 읽을 수 있습니다.",
   "personalMcp.consent.results":
@@ -56,7 +57,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.reauth":
     "The stored sign-in no longer works. Until you sign in again, the agent's or the workspace's account is used.",
   "personalMcp.unusable.layer_off":
-    "An admin turned off personal accounts for this server. You can only disconnect.",
+    "An owner turned off personal accounts for this server. You can only disconnect.",
   "personalMcp.unusable.no_agent":
     "No agent you can use uses this server. You can only disconnect.",
   "personalMcp.signIn": "Sign in",
@@ -69,7 +70,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.connectTitle": "Connect your account to {name}",
   "personalMcp.connectIntro": "Read this before you connect.",
   "personalMcp.consent.use":
-    "Your account is used only in DMs and in “Only me” sessions.",
+    "Your account is used in DMs and in “Only me” sessions. In a channel, it is used only after you are asked. An answer there is posted to the thread only when you choose to post it.",
   "personalMcp.consent.audit":
     "The primary owner can read the conversations of these sessions in Audit view after giving a reason.",
   "personalMcp.consent.results":
@@ -105,7 +106,7 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.reauth":
     "保存したログインはもう使えません。再ログインするまでは、エージェントかワークスペースのアカウントを使います。",
   "personalMcp.unusable.layer_off":
-    "管理者がこのサーバーの個人のアカウントをオフにしました。できるのは接続の解除だけです。",
+    "オーナーがこのサーバーの個人のアカウントをオフにしました。できるのは接続の解除だけです。",
   "personalMcp.unusable.no_agent":
     "自分が使えるエージェントは、このサーバーを使っていません。できるのは接続の解除だけです。",
   "personalMcp.signIn": "ログイン",
@@ -118,7 +119,7 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.connectTitle": "{name} に自分のアカウントを接続",
   "personalMcp.connectIntro": "接続する前にお読みください。",
   "personalMcp.consent.use":
-    "自分のアカウントは、DM と「自分だけ」のセッションでのみ使います。",
+    "自分のアカウントは、DM と「自分だけ」のセッションで使います。チャンネルでは、先に自分に確認してから使います。チャンネルでの回答は、自分が投稿を選ぶまでスレッドに投稿されません。",
   "personalMcp.consent.audit":
     "プライマリーオーナーは、理由を書いて監査閲覧でこれらのセッションの会話を読めます。",
   "personalMcp.consent.results":

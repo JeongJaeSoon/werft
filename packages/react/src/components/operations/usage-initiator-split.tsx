@@ -83,10 +83,16 @@ export function UsageInitiatorSplit({
   const sessionUnpriced =
     Number(totals?.cost_usd ?? 0) === 0 && unknownCalls > 0;
   const partsUnpriced = !threeParts && total === 0 && unknownCalls > 0;
-  const unpriced = (key: string) =>
+  const shares = people ?? [];
+  const callsOf = (person: (typeof shares)[number]) =>
+    person.unknown_price_call_count ?? 0;
+  // Their own calls of unknown price are on their rows; a person part of
+  // nothing else has no amount either.
+  const unpriced = (key: string, usd: string, calls: number) =>
     key === "session"
       ? sessionUnpriced
-      : partsUnpriced && (key === "person" || key === "agent");
+      : (partsUnpriced && (key === "person" || key === "agent")) ||
+        (calls > 0 && Number(usd) === 0);
   // As the cost table: the known amount, then its calls of unknown price.
   // Split by requester, they could be either part's, so they stand below.
   const unknownLine =
@@ -103,46 +109,59 @@ export function UsageInitiatorSplit({
     usd: string,
     nested = false,
     whole = total,
-  ) => (
-    <GridTableRow key={key} className={THIN}>
-      <GridTableCell className={cn(nested && "ps-4 text-subtle-foreground")}>
-        {typeof label === "string" ? (
-          <span className="truncate max-md:whitespace-normal" title={label}>
-            {label}
-          </span>
-        ) : (
-          label
-        )}
-      </GridTableCell>
-      <GridTableCell hideNarrow>
-        <UsageMeter
-          value={loading ? undefined : Number(usd)}
-          max={whole || 1}
-          label={messages.share(share)}
-        />
-      </GridTableCell>
-      <GridTableCell lines className="items-end tabular-nums">
-        <Value loading={loading}>
-          {unpriced(key) ? unknownPrice.noAmount : format.usd(usd)}
-        </Value>
-        {key === "session" && !loading && unknownLine ? (
-          <Text
-            as="span"
-            variant="meta"
-            title={unknownLine}
-            className="whitespace-normal"
-          >
-            {keepWithCount(unknownLine, format.count(unknownCalls))}
-          </Text>
-        ) : null}
-      </GridTableCell>
-      <GridTableCell className="text-subtle-foreground tabular-nums">
-        <Value loading={loading}>
-          {`${whole ? Math.round((100 * Number(usd)) / whole) : 0}%`}
-        </Value>
-      </GridTableCell>
-    </GridTableRow>
-  );
+    calls = 0,
+  ) => {
+    const noAmount = unpriced(key, usd, calls);
+    const own = unknownPrice.calls(format.count(calls));
+    const beside =
+      key === "session"
+        ? { line: unknownLine, count: unknownCalls }
+        : nested && calls > 0
+          ? { line: noAmount ? own : `+ ${own}`, count: calls }
+          : null;
+    return (
+      <GridTableRow key={key} className={THIN}>
+        <GridTableCell className={cn(nested && "ps-4 text-subtle-foreground")}>
+          {typeof label === "string" ? (
+            <span className="truncate max-md:whitespace-normal" title={label}>
+              {label}
+            </span>
+          ) : (
+            label
+          )}
+        </GridTableCell>
+        <GridTableCell hideNarrow>
+          <UsageMeter
+            value={loading ? undefined : Number(usd)}
+            max={whole || 1}
+            label={messages.share(share)}
+          />
+        </GridTableCell>
+        <GridTableCell lines className="items-end tabular-nums">
+          <Value loading={loading}>
+            {noAmount ? unknownPrice.noAmount : format.usd(usd)}
+          </Value>
+          {!loading && beside?.line ? (
+            <Text
+              as="span"
+              variant="meta"
+              title={beside.line}
+              className="whitespace-normal"
+            >
+              {keepWithCount(beside.line, format.count(beside.count))}
+            </Text>
+          ) : null}
+        </GridTableCell>
+        <GridTableCell className="text-subtle-foreground tabular-nums">
+          <Value loading={loading}>
+            {noAmount
+              ? "—"
+              : `${whole ? Math.round((100 * Number(usd)) / whole) : 0}%`}
+          </Value>
+        </GridTableCell>
+      </GridTableRow>
+    );
+  };
   // Fixed figure columns, so the bars of the two tables start and end alike.
   const table = {
     columns: "minmax(0,15rem) minmax(48px,1fr) 5.5rem 2.5rem",
@@ -150,7 +169,6 @@ export function UsageInitiatorSplit({
     narrowColumns: "minmax(0,1fr) 5.5rem 2.5rem",
     align: ["start", "start", "end", "end"],
   } as const;
-  const shares = people ?? [];
   return (
     <UsageCard
       card="initiator"
@@ -164,6 +182,11 @@ export function UsageInitiatorSplit({
             key === "session" && sessionsLink ? sessionsLink(label) : label,
             label,
             usd,
+            false,
+            total,
+            key === "person"
+              ? shares.reduce((sum, person) => sum + callsOf(person), 0)
+              : 0,
           ),
           // Each person's figure is their conversation calls alone: under
           // a part that holds sessions too, a line says so.
@@ -192,6 +215,8 @@ export function UsageInitiatorSplit({
                   name,
                   person.cost_usd,
                   true,
+                  total,
+                  callsOf(person),
                 );
               })
             : []),

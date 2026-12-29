@@ -8,7 +8,7 @@ export const SLACK_USER_CHANNEL_CODE = "user_channel";
  * the sender may open it (`im:write`), each to a person
  * who is of the work: an approval wait's reminder (`approval_dm`)
  * to an approver, as the approver table has them told of a parked request,
- * the line to an agent's admin that its sessions ran at a lower level
+ * the line to an agent's manager that its sessions ran at a lower level
  * (`agent_admin_dm`), and the card to the person who published an agent
  * (`publish_dm`), all with a linked Slack account, and the line to whoever put
  * the bell on a message that asked for work (`finish_dm`). A model notice goes to its session's thread; the

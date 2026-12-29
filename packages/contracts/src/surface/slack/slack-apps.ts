@@ -52,7 +52,7 @@ export const slackAppSchema = z
     state: slackAppStateSchema,
     /**
      * True on a read of a `creating` app whose creation was cut short: Slack
-     * may or may not hold it, and a workspace admin makes it again. Left out
+     * may or may not hold it, and a workspace owner makes it again. Left out
      * of every other app.
      */
     uncertain: z.boolean().optional(),
@@ -94,8 +94,8 @@ export const slackWarningSchema = z
  * Why the agent's Slack mentions and DMs are refused with a notice while
  * connecting still goes ahead. `repository_required`: the active settings
  * need a repository and name none, or their GitHub settings cannot be read.
- * `release_unavailable`: the active settings' connection is disabled or
- * gone, or its model left the connection's list. `no_active_release`:
+ * `settings_unavailable`: the active settings' connection is disabled or
+ * gone, or its model left the connection's list. `no_active_settings`:
  * nothing is activated yet.
  */
 export const slackAgentWarningSchema = z.discriminatedUnion("code", [
@@ -107,11 +107,11 @@ export const slackAgentWarningSchema = z.discriminatedUnion("code", [
     .strict(),
   z
     .object({
-      code: z.literal("release_unavailable"),
+      code: z.literal("settings_unavailable"),
       settings_id: z.string(),
     })
     .strict(),
-  z.object({ code: z.literal("no_active_release") }).strict(),
+  z.object({ code: z.literal("no_active_settings") }).strict(),
 ]);
 
 export const createSlackAppRequestSchema = z
@@ -206,7 +206,7 @@ export type SlackMissingFeature = z.infer<typeof slackMissingFeatureSchema>;
 
 /**
  * The bot scopes this build asks for that the app's install does not hold:
- * the manifest's scopes grew after the install, so an admin must send the
+ * the manifest's scopes grew after the install, so an owner must send the
  * manifest and approve the install again (OAuth). Until then only what
  * needs a missing scope is off.
  */
@@ -354,7 +354,7 @@ export const SLACK_APP_CLEANUP_STEP_VALUES = [
  * What the Slack side of a delete came to. `failed`: the steps named did
  * not go through, so the app may still be in Slack; the delete stands.
  * `retrying`: Werft tries them again on its own; false when it is done or
- * waits for an admin, and absent in what an earlier release wrote.
+ * waits for an owner, and absent in what an earlier release wrote.
  * `bot_token_unreadable`: the stored bot token did not open under this
  * server's master key, so `auth.revoke` was never sent and the token may
  * still work until it is revoked in Slack's app settings.
@@ -402,7 +402,7 @@ export const listWorkspaceSlackAppsResponseSchema = z
      */
     items: z.array(madeSlackAppSchema),
     /**
-     * Apps closed here that Werft could not take out of Slack: an admin
+     * Apps closed here that Werft could not take out of Slack: an owner
      * deletes each there, then has it checked again. One Werft still tries on
      * its own is not listed.
      */
@@ -428,7 +428,7 @@ export const slackPublicUrlsSchema = z
 /**
  * The config token as the console shows it. `needs_reentry`: Slack no
  * longer takes the stored pair, or a rotation's result was lost; an owner
- * or admin pastes a new token.
+ * or owner pastes a new token.
  */
 export const slackConfigTokenSummarySchema = slackSecretSummarySchema
   .extend({

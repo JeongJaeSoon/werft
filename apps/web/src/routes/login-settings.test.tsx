@@ -22,51 +22,28 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const DAY = 24 * 60 * 60 * 1000;
 const LIST_PAGE = "/settings/workspace/login";
 const API = "/v1/login-settings";
-const ME = me().user?.id as string;
-const OTHER = "019a0000-0000-7000-8000-0000000000b2";
-const THIRD = "019a0000-0000-7000-8000-0000000000b3";
 
-const owner = (user_id: string, display_name: string) => ({
-  user_id,
-  email: `${display_name.toLowerCase()}@example.com`,
-  display_name,
-});
-
-/**
- * Passwords open, the signed-in owner named, one provider on, and none of
- * its accounts the signed-in owner's.
- */
+/** Passwords open, one provider on, and the primary owner has a password. */
 const read = (
   rest: Partial<LoginSettingsResponse["settings"]> = {},
-  candidates = [owner(ME, "Me"), owner(OTHER, "Dana")],
-  linked = false,
 ): LoginSettingsResponse => ({
   settings: {
     password_login: "on",
-    emergency_admin: { ...owner(ME, "Me"), eligible: true },
+    emergency_login: { ready: true },
     enabled_providers: 1,
     ...rest,
   },
-  emergency_admin_candidates: candidates,
-  caller_has_provider_account: linked,
 });
-const DANA_NAMED = {
-  emergency_admin: { ...owner(OTHER, "Dana"), eligible: true },
-};
-const LOCKED_OUT =
-  "아직 끌 수 없습니다. 켜진 로그인 서비스가 내 계정에 연결되어 있지 않아, 끄면 내가 다시 들어올 수 없습니다. 내 계정 > 로그인 수단에서 연결하세요. 로그인 서비스가 확인한 이메일이 내 계정의 이메일과 같으면 그 서비스로 한 번 로그인해도 연결됩니다.";
+const UNREADY = { emergency_login: { ready: false } };
 
 const LIFETIMES: CredentialLifetimes = {
   web_session_max_days: 30,
   personal_key_max_days: 365,
   agent_key_max_days: null,
-  operator_key_max_days: 90,
-  org_admin_key_max_days: 90,
 };
 const NOTHING_TO_APPLY: CredentialLifetimeApplyPreview = {
   personal: { count: 0, last_used_at: null },
   agent: null,
-  operator_without_expiry: 0,
 };
 
 const routes = (answer: LoginSettingsResponse) => ({
@@ -79,7 +56,7 @@ const routes = (answer: LoginSettingsResponse) => ({
     json(200, NOTHING_TO_APPLY),
 });
 
-/** What an admin who is not the primary owner reads at the top of the page. */
+/** What an owner who is not the primary owner reads at the top of the page. */
 const LOCKED_PAGE =
   "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다";
 /** Why a button is withheld: null when it can be pressed. */
@@ -103,16 +80,16 @@ const closedDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 
 describe("비밀번호 로그인 설정", () => {
-  test("프라이머리 오너가 아닌 admin은 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
+  test("프라이머리 오너가 아닌 owner는 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
     renderAt(LIST_PAGE, {
-      ...routes(read({}, undefined, true)),
+      ...routes(read({ password_login: "emergency_only" })),
       "GET /v1/auth/me": () => json(200, coAdminMe()),
     });
     const why = "프라이머리 오너만 바꿀 수 있습니다";
-    const change = await within(await section()).findByRole("button", {
-      name: "비상 어드민 변경",
+    const reopen = await within(await section()).findByRole("button", {
+      name: "비밀번호 로그인 켜기",
     });
-    expect(withheld(change)).toBe(why);
+    expect(withheld(reopen)).toBe(why);
     expect(screen.getByText(LOCKED_PAGE)).toBeDefined();
     expect(withheld(await closeButton())).toBe(why);
     expect(
@@ -124,24 +101,19 @@ describe("비밀번호 로그인 설정", () => {
     for (const body of [
       read(),
       read({ password_login: "emergency_only" }),
-      read({ emergency_admin: null, enabled_providers: 0 }, []),
+      read({ ...UNREADY, enabled_providers: 0 }),
     ])
       expect(loginSettingsResponseSchema.safeParse(body).success).toBe(true);
   });
 
-  test("누가 비밀번호로 로그인할 수 있는지와 비상 어드민을 보인다", async () => {
+  test("누가 비밀번호로 로그인할 수 있는지와 비상 로그인이 준비됐는지를 보인다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const area = await section();
     expect(area.textContent).toContain("비밀번호가 있는 모든 사람");
-    expect(area.textContent).toContain("Me");
-    expect(area.textContent).not.toContain("me@example.com");
-    expect(within(area).getByText("Me").getAttribute("title")).toBe(
-      "me@example.com",
+    expect(area.textContent).toContain(
+      "비상 로그인프라이머리 오너가 비밀번호로 들어올 수 있음",
     );
     expect(withheld(await closeButton())).toBe(null);
-    expect(
-      withheld(within(area).getByRole("button", { name: "비상 어드민 변경" })),
-    ).toBe(null);
     expect(screen.queryByText(LOCKED_PAGE)).toBeNull();
   });
 
@@ -157,36 +129,7 @@ describe("비밀번호 로그인 설정", () => {
     for (const parent of [password, lifetime, list]) expectSectionsGap(parent);
   });
 
-  test("두 행의 버튼은 서로의 글자를 안 보이게 품어 같은 폭이고, 위험 구역의 끄기는 제 글자 폭이다", async () => {
-    renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
-    const area = await section();
-    const buttons = [
-      within(area).getByRole("button", { name: "비밀번호 로그인 켜기" }),
-      within(area).getByRole("button", { name: "비상 어드민 변경" }),
-    ];
-    expect(buttons.map((button) => button.textContent)).toEqual([
-      "켜기",
-      "변경",
-    ]);
-    for (const button of buttons)
-      expect(
-        [
-          ...button.querySelectorAll<HTMLElement>(
-            "[data-slot=same-width] > [aria-hidden=true]",
-          ),
-        ].map((ghost) => [ghost.className, ghost.dataset.text]),
-      ).toEqual(
-        ["켜기", "변경"].map((text) => [
-          "invisible before:content-[attr(data-text)]",
-          text,
-        ]),
-      );
-    const close = await closeButton();
-    expect(close.textContent).toBe("끄기");
-    expect(close.querySelector("[data-slot=same-width]") === null).toBe(true);
-  });
-
-  test("끄기는 위험 구역의 위험 버튼이고, 켜기와 변경은 위험 구역 밖에 있다", async () => {
+  test("끄기는 위험 구역의 위험 버튼이고, 켜기는 위험 구역 밖에 있다", async () => {
     renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
     const zone = await dangerZone();
     expectStackGap(zone, "var(--werft-space-section)");
@@ -195,15 +138,14 @@ describe("비밀번호 로그인 설정", () => {
     const close = await closeButton();
     expect(close.className.split(" ")).toContain("text-destructive");
     expect(zone.textContent).toContain(
-      "비상 어드민만 비밀번호를 쓸 수 있게 되고, 다른 비밀번호 로그인은 모두 끊깁니다.",
+      "프라이머리 오너의 것만 빼고 비밀번호 로그인이 모두 끊깁니다.",
     );
     expect(area.contains(close)).toBe(false);
-    for (const name of ["비밀번호 로그인 켜기", "비상 어드민 변경"]) {
-      expect(within(area).getByRole("button", { name })).toBeDefined();
-      expect(within(zone).queryByRole("button", { name }) === null).toBe(true);
-    }
+    const name = "비밀번호 로그인 켜기";
+    expect(within(area).getByRole("button", { name })).toBeDefined();
+    expect(within(zone).queryByRole("button", { name }) === null).toBe(true);
     // The state stays in the row above; the zone holds only what is lost.
-    const state = "비밀번호로 로그인할 수 있는 사람비상 어드민만";
+    const state = "비밀번호로 로그인할 수 있는 사람프라이머리 오너만";
     expect(area.textContent).toContain(state);
     expect(zone.textContent).not.toContain(state);
   });
@@ -250,17 +192,15 @@ describe("비밀번호 로그인 설정", () => {
   });
 
   test("켰는데 끄기가 이유로 막혀 있으면 그 이유로 가고, 나중에 끄기가 풀려도 키보드를 끌어오지 않는다", async () => {
-    const lapsed = { emergency_admin: { ...owner(ME, "Me"), eligible: false } };
-    let answer = read({ password_login: "emergency_only", ...lapsed });
+    let answer = read({
+      password_login: "emergency_only",
+      enabled_providers: 0,
+    });
     renderAt(LIST_PAGE, {
       ...routes(answer),
       [`GET ${API}`]: () => json(200, answer),
       [`PATCH ${API}`]: async (request) => {
-        const body = await request.json();
-        answer =
-          "password_login" in body
-            ? read({ ...body, ...lapsed })
-            : read(DANA_NAMED);
+        answer = read({ ...(await request.json()), enabled_providers: 0 });
         return json(200, { settings: answer.settings, sessions_revoked: 0 });
       },
     });
@@ -278,15 +218,15 @@ describe("비밀번호 로그인 설정", () => {
     await closedDialog();
     await waitFor(async () =>
       expect(withheld(await closeButton())).toBe(
-        "비상 어드민이 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
+        "켜진 로그인 서비스가 없어 끌 수 없습니다. 로그인 서비스를 먼저 켜세요.",
       ),
     );
     const reason = (await closeButton()).closest("[data-slot=disabled-reason]");
     await waitFor(() => expect(document.activeElement === reason).toBe(true));
     // The keyboard falls to the page, and a later read lifts the reason
-    // (another owner named elsewhere): it is not pulled to 끄기.
+    // (a sign-in service was turned on elsewhere): it is not pulled to 끄기.
     (document.activeElement as HTMLElement).blur();
-    answer = read(DANA_NAMED);
+    answer = read();
     focusManager.setFocused(false);
     focusManager.setFocused(true);
     await waitFor(async () => expect(withheld(await closeButton())).toBe(null));
@@ -320,39 +260,81 @@ describe("비밀번호 로그인 설정", () => {
       }),
     );
     await closedDialog();
-    const change = within(await section()).getByRole("button", {
-      name: "비상 어드민 변경",
+    const elsewhere = screen.getByRole("button", {
+      name: "로그인 서비스 추가",
     });
-    change.focus();
+    elsewhere.focus();
     held = null;
     release();
     await within(await section()).findByRole("button", {
       name: "비밀번호 로그인 켜기",
     });
-    expect(document.activeElement === change).toBe(true);
+    expect(document.activeElement === elsewhere).toBe(true);
   });
 
-  const refusedAhead: Array<[string, LoginSettingsResponse, string]> = [
-    [
-      "켜진 로그인 서비스가 없으면",
-      read({ enabled_providers: 0 }),
+  test("켜진 로그인 서비스가 없으면 끄기를 누르기 전에 이유와 함께 막는다", async () => {
+    renderAt(LIST_PAGE, routes(read({ enabled_providers: 0 })));
+    expect(withheld(await closeButton())).toBe(
       "켜진 로그인 서비스가 없어 끌 수 없습니다. 로그인 서비스를 먼저 켜세요.",
-    ],
+    );
+  });
+
+  test("프라이머리 오너에게 비밀번호가 없으면 끄는 창에서 먼저 만들고, 만들지 않으면 끄지 못한다", async () => {
+    const address = "https://idp.test/authorize?state=s-new";
+    const { api, left } = renderAt(LIST_PAGE, {
+      ...routes(read(UNREADY)),
+      "POST /v1/auth/me/reauth/start": () =>
+        json(200, { authorization_url: address }),
+    });
+    const user = await setupUser();
+    await user.click(await closeButton());
+    const dialog = await screen.findByRole("dialog", {
+      name: "비밀번호 로그인을 끌까요?",
+    });
+    expect(within(dialog).queryByRole("button", { name: "끄기" })).toBeNull();
+    const chosen = crypto.randomUUID();
+    await user.type(within(dialog).getByLabelText("새 비밀번호"), chosen);
+    await user.click(
+      within(dialog).getByRole("button", { name: "다시 로그인하고 만들기" }),
+    );
+    await waitFor(() => expect(left).toEqual([address]));
+    expect(sessionStorage.getItem("ap.passwordCreate")).toBe(
+      "login-settings s-new",
+    );
+    expect(
+      api.calls
+        .filter((call) => call.method !== "GET")
+        .map((call) => call.body),
+    ).toEqual([{ action: { kind: "create_password" }, new_password: chosen }]);
+  });
+
+  for (const [when, settings, action, said] of [
+    ["만들었으면 끄기가", read(), "끄기", "비밀번호를 만들었습니다."],
     [
-      "비상 어드민이 없으면",
-      read({ emergency_admin: null }),
-      "비상 어드민이 없습니다. 먼저 지정하세요.",
+      "만들지 못했으면 까닭과 만들기가",
+      read(UNREADY),
+      "다시 로그인하고 만들기",
+      "로그인 서비스에서 로그인을 마치지 않아 비밀번호를 만들지 않았습니다.",
     ],
-    [
-      "비상 어드민이 자격을 잃었으면",
-      read({ emergency_admin: { ...owner(ME, "Me"), eligible: false } }),
-      "비상 어드민이 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
-    ],
-  ];
-  for (const [when, answer, reason] of refusedAhead) {
-    test(`${when} 끄기를 누르기 전에 이유와 함께 막는다`, async () => {
-      renderAt(LIST_PAGE, routes(answer));
-      expect(withheld(await closeButton())).toBe(reason);
+  ] as const) {
+    test(`비밀번호를 만들러 갔다 돌아와 ${when} 같은 창에 있다`, async () => {
+      const { history } = renderAt("/", routes(settings));
+      history.push(LIST_PAGE, {
+        passwordCreated:
+          action === "끄기" ? {} : { refused: "loginMethods.create.cancelled" },
+      });
+      const dialog = await screen.findByRole("dialog", {
+        name: "비밀번호 로그인을 끌까요?",
+      });
+      expect(
+        within(dialog).getByRole("button", { name: action }),
+      ).toBeDefined();
+      expect(dialog.textContent).toContain(said);
+      const user = await setupUser();
+      await user.click(within(dialog).getByRole("button", { name: "취소" }));
+      await waitFor(() =>
+        expect(history.location.state).not.toHaveProperty("passwordCreated"),
+      );
     });
   }
 
@@ -369,11 +351,8 @@ describe("비밀번호 로그인 설정", () => {
     const user = await setupUser();
     await user.click(await closeButton());
     const dialog = await screen.findByRole("dialog");
-    // The one asking is the emergency admin: their own session stays, and
-    // their password is their way back without a provider account.
-    expect(dialog.textContent).toContain("비상 어드민인 나 말고는");
-    expect(dialog.textContent).not.toContain("내 세션도 끊깁니다");
-    expect(dialog.textContent).not.toContain(LOCKED_OUT);
+    // Whoever may ask is the one who still signs in with a password.
+    expect(dialog.textContent).toContain("프라이머리 오너인 나 말고는");
     expect(api.calls.filter((call) => call.method !== "GET")).toHaveLength(0);
     const confirm = within(dialog).getByRole("button", { name: "끄기" });
     expect(withheld(confirm)).toBe(null);
@@ -385,126 +364,37 @@ describe("비밀번호 로그인 설정", () => {
       password_login: "emergency_only",
     });
     const area = await section();
-    await waitFor(() => expect(area.textContent).toContain("비상 어드민만"));
+    await waitFor(() =>
+      expect(area.textContent).toContain("프라이머리 오너만"),
+    );
     expect(
       within(area).getByRole("button", { name: "비밀번호 로그인 켜기" }),
     ).toBeDefined();
   });
 
-  test("비상 어드민이 아니고 공급자 계정도 없는 소유자는 끌 수 없고, 왜인지와 무엇을 할지 본다", async () => {
-    const { api } = renderAt(LIST_PAGE, routes(read(DANA_NAMED)));
-    const user = await setupUser();
-    await user.click(await closeButton());
-    const dialog = await screen.findByRole("dialog");
-    // Dana's password is Dana's way back, not the one asking.
-    expect(dialog.textContent).toContain("비상 어드민 Dana 말고는");
-    expect(dialog.textContent).toContain(LOCKED_OUT);
-    const confirm = within(dialog).getByRole("button", { name: "끄기" });
-    expect(withheld(confirm)).toBe(LOCKED_OUT);
-    await user.click(confirm);
-    expect(api.calls.filter((call) => call.method !== "GET")).toHaveLength(0);
-  });
-
-  test("비상 어드민이 아닌 소유자도 공급자 계정이 있으면 끈다", async () => {
-    let answer = read(DANA_NAMED, undefined, true);
+  test("서버가 비밀번호가 없다고 거절하면 다시 읽어 같은 창에서 만들게 한다", async () => {
+    // The password the page read of is gone by the time of the close.
+    let answer = read();
     const { api } = renderAt(LIST_PAGE, {
       ...routes(answer),
       [`GET ${API}`]: () => json(200, answer),
       [`PATCH ${API}`]: () => {
-        answer = read(
-          { ...DANA_NAMED, password_login: "emergency_only" },
-          undefined,
-          true,
-        );
-        return json(200, { settings: answer.settings, sessions_revoked: 1 });
-      },
-    });
-    const user = await setupUser();
-    await user.click(await closeButton());
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).not.toContain(LOCKED_OUT);
-    const confirm = within(dialog).getByRole("button", { name: "끄기" });
-    expect(withheld(confirm)).toBe(null);
-    await user.click(confirm);
-    await screen.findByText(
-      "비밀번호 로그인을 껐습니다. 세션 1개를 끊었습니다.",
-    );
-    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
-      password_login: "emergency_only",
-    });
-  });
-
-  test("비상 어드민이 아닌 소유자에게는 자기 세션도 끊길 수 있다고 말하고, 서버의 거절은 같은 이유로 확인을 막는다", async () => {
-    // The page read a provider account that is gone by the time of the close.
-    let answer = read(DANA_NAMED, undefined, true);
-    const { api } = renderAt(LIST_PAGE, {
-      ...routes(answer),
-      [`GET ${API}`]: () => json(200, answer),
-      [`PATCH ${API}`]: () => {
-        answer = read(DANA_NAMED);
+        answer = read(UNREADY);
         return apiError(409, "REVISION_CONFLICT", "no", false, {
-          reason_code: "locks_out_actor",
+          reason_code: "no_password",
         });
       },
     });
     const user = await setupUser();
     await user.click(await closeButton());
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("비상 어드민 Dana 말고는");
-    // Dana's own password sessions are the ones that stay.
-    expect(dialog.textContent).toContain(
-      "Dana 말고 비밀번호로 로그인한 사람은 모두 로그아웃됩니다",
-    );
-    expect(dialog.textContent).toContain("내 세션도 끊깁니다");
-    const confirm = within(dialog).getByRole("button", { name: "끄기" });
-    await user.click(confirm);
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      LOCKED_OUT,
-    );
-    expect(withheld(confirm)).toBe(LOCKED_OUT);
-    // Refused: read again, since the reason is often news.
+    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+    expect(await screen.findByLabelText("새 비밀번호")).toBeDefined();
     await waitFor(() =>
       expect(
         api.calls.filter((call) => call.method === "GET" && call.path === API)
           .length,
       ).toBe(2),
-    );
-    expect(withheld(confirm)).toBe(LOCKED_OUT);
-  });
-
-  test("거절 뒤 다시 읽은 설정에 공급자 계정이 있으면 확인을 다시 누를 수 있다", async () => {
-    const answer = read(DANA_NAMED, undefined, true);
-    let refused = false;
-    const { api } = renderAt(LIST_PAGE, {
-      ...routes(answer),
-      [`PATCH ${API}`]: () => {
-        if (refused)
-          return json(200, { settings: answer.settings, sessions_revoked: 0 });
-        refused = true;
-        return apiError(409, "REVISION_CONFLICT", "no", false, {
-          reason_code: "locks_out_actor",
-        });
-      },
-    });
-    const user = await setupUser();
-    await user.click(await closeButton());
-    const dialog = await screen.findByRole("dialog");
-    const confirm = within(dialog).getByRole("button", { name: "끄기" });
-    await user.click(confirm);
-    await waitFor(() =>
-      expect(
-        api.calls.filter((call) => call.method === "GET" && call.path === API)
-          .length,
-      ).toBe(2),
-    );
-    // The read after the refusal answers for itself: linked meanwhile.
-    await waitFor(() => expect(withheld(confirm)).toBe(null));
-    expect(dialog.textContent).not.toContain(LOCKED_OUT);
-    await user.click(confirm);
-    await waitFor(() =>
-      expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(
-        2,
-      ),
     );
   });
 
@@ -530,83 +420,6 @@ describe("비밀번호 로그인 설정", () => {
     expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       password_login: "on",
     });
-  });
-
-  test("비상 어드민은 지정할 수 있는 다른 소유자 가운데서 바꾸고, 포커스는 연 버튼으로 돌아온다", async () => {
-    let answer = read({}, [
-      owner(ME, "Me"),
-      owner(OTHER, "Dana"),
-      owner(THIRD, "Eli"),
-    ]);
-    const { api } = renderAt(LIST_PAGE, {
-      ...routes(answer),
-      [`GET ${API}`]: () => json(200, answer),
-      [`PATCH ${API}`]: () => {
-        answer = read(
-          { emergency_admin: { ...owner(THIRD, "Eli"), eligible: true } },
-          answer.emergency_admin_candidates,
-        );
-        return json(200, { settings: answer.settings, sessions_revoked: 0 });
-      },
-    });
-    const user = await setupUser();
-    const change = within(await section()).getByRole("button", {
-      name: "비상 어드민 변경",
-    });
-    await user.click(change);
-    const dialog = await screen.findByRole("dialog");
-    const select = within(dialog).getByRole("combobox", { name: "어드민" });
-    // The one named now is not an option: naming them changes nothing.
-    expect(
-      [...select.querySelectorAll("option")].map(
-        (option) => option.textContent,
-      ),
-    ).toEqual(["Dana (dana@example.com)", "Eli (eli@example.com)"]);
-    expect(dialog.textContent).not.toContain("세션은 끊깁니다");
-    await user.selectOptions(select, THIRD);
-    await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    await closedDialog();
-    await screen.findByText("비상 어드민을 바꿨습니다: Eli");
-    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
-      emergency_admin_user_id: THIRD,
-    });
-    expect(document.activeElement === change).toBe(true);
-    await waitFor(async () =>
-      expect(
-        within(await section())
-          .getByText("Eli")
-          .getAttribute("title"),
-      ).toBe("eli@example.com"),
-    );
-  });
-
-  test("꺼진 동안 비상 어드민을 바꾸면 지금 비상 어드민의 세션이 끊긴다고 말한다", async () => {
-    renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
-    const user = await setupUser();
-    await user.click(
-      within(await section()).getByRole("button", {
-        name: "비상 어드민 변경",
-      }),
-    );
-    expect((await screen.findByRole("dialog")).textContent).toContain(
-      "지금 비상 어드민의 비밀번호 세션은 끊깁니다",
-    );
-  });
-
-  test("지정할 다른 소유자가 없으면 변경을 이유와 함께 막고, 자격을 잃은 비상 어드민은 그렇게 표시한다", async () => {
-    renderAt(
-      LIST_PAGE,
-      routes(
-        read({ emergency_admin: { ...owner(ME, "Me"), eligible: false } }, []),
-      ),
-    );
-    const area = await section();
-    expect(area.textContent).toContain("비밀번호로 로그인할 수 없음");
-    expect(
-      withheld(within(area).getByRole("button", { name: "비상 어드민 변경" })),
-    ).toBe(
-      "지정할 수 있는 다른 어드민이 없습니다. 켜져 있고 비밀번호가 있는 어드민만 지정할 수 있습니다.",
-    );
   });
 
   test("설정을 못 읽으면 그렇게 말하고, 공급자 목록은 그대로 보인다", async () => {
@@ -636,7 +449,6 @@ describe("로그인·API 키 유효 기간", () => {
   const waiting: CredentialLifetimeApplyPreview = {
     personal: { count: 2, last_used_at: "2026-12-01T09:00:00.000Z" },
     agent: { count: 1, last_used_at: null },
-    operator_without_expiry: 4,
   };
 
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
@@ -651,7 +463,7 @@ describe("로그인·API 키 유효 기간", () => {
     }
   });
 
-  test("네 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
+  test("세 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const texts = await Promise.all(
       (
@@ -659,7 +471,6 @@ describe("로그인·API 키 유효 기간", () => {
           "web_session_max_days",
           "personal_key_max_days",
           "agent_key_max_days",
-          "org_admin_key_max_days",
         ] as const
       ).map(async (kind) => (await lifetimeRow(kind)).textContent),
     );
@@ -667,10 +478,8 @@ describe("로그인·API 키 유효 기간", () => {
       "로그인30일변경",
       "개인 API 키365일변경",
       "에이전트 키제한 없음변경",
-      "조직 API 키(아직 발급 안 됨)90일변경",
     ]);
-    // No operator key is issued any more, so its maximum is no row.
-    expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(4);
+    expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(3);
     const pill = (await lifetimeRow("agent_key_max_days")).querySelector(
       "[data-no-maximum]",
     );
@@ -736,21 +545,6 @@ describe("로그인·API 키 유효 기간", () => {
       { personal_key_max_days: 120 },
       { web_session_max_days: null },
     ]);
-  });
-
-  test("조직 API 키에는 제한 없음을 고를 수 없다", async () => {
-    renderAt(LIST_PAGE, routes(read()));
-    const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", {
-        name: "조직 API 키(아직 발급 안 됨) 유효 기간 변경",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByRole("checkbox")).toBe(null);
-    expect(dialog.textContent).toContain(
-      "조직 API 키는 제한 없음을 고를 수 없습니다.",
-    );
   });
 
   test("이미 있는 키 적용은 수와 마지막 사용을 먼저 보이고, 확인한 뒤에만 한 번 보낸다", async () => {

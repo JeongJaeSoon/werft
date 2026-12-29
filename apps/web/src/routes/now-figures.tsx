@@ -9,10 +9,13 @@ import {
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  FIGURE_GRID,
   SESSION_COUNT_MORE,
+  UsageFigure,
   viewerSessionCounts,
 } from "@werft-ai/react/components";
-import { cn, formatElapsed, StatValue, Text } from "@werft-ai/ui";
+import { formatElapsed, Text } from "@werft-ai/ui";
+import { ChevronRight } from "lucide-react";
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useCan, useHasPermission } from "../auth/guard.tsx";
@@ -94,7 +97,7 @@ export function NowFigures({ now }: { readonly now: number }) {
     counts.data && !counts.isError
       ? viewerSessionCounts(counts.data.counts)
       : undefined;
-  // Every owner's sessions for the installation's operator; for anyone else
+  // Every owner's sessions for the server's operator; for anyone else
   // the ones they may view. An older server sends the operator none, and the
   // figures are then said to be of what they may view. While that read is out
   // or failed, those would pass for all.
@@ -115,8 +118,8 @@ export function NowFigures({ now }: { readonly now: number }) {
     failedRead,
   );
   return (
-    <div className="@container min-w-0">
-      <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @3xl:grid-cols-[repeat(auto-fit,minmax(--spacing(40),1fr))] @3xl:gap-3">
+    <div className="@container/figures min-w-0">
+      <div className={FIGURE_GRID[operator ? 5 : 3]}>
         <Stat
           label={t("home.now.running")}
           value={figure(figures?.running)}
@@ -141,7 +144,6 @@ export function NowFigures({ now }: { readonly now: number }) {
           label={t("home.now.idle")}
           value={figure(figures?.idle)}
           note={t("home.now.idleNote")}
-          wrap={true}
           link={listOf("idle")}
         />
         {operator ? (
@@ -169,12 +171,11 @@ export function NowFigures({ now }: { readonly now: number }) {
               label={t("operations.now.inLine")}
               value={figure(line)}
               note={line === 0 ? t("operations.now.lineEmpty") : undefined}
-              wrap={true}
               link={<Link to="/operations" hash={SEATS_ID} />}
             />
           </>
         ) : null}
-      </ul>
+      </div>
       {olderServer ? (
         <Text variant="meta" className="mt-2">
           {t("home.now.mineOnly")}
@@ -196,46 +197,32 @@ function Stat({
   label,
   value,
   note,
-  wrap = false,
   link,
 }: {
   readonly label: string;
   readonly value: string;
   readonly note: ReactNode;
-  /** A fixed sentence wraps; a session's title is cut. */
-  readonly wrap?: boolean;
   /** The screen that lists what the figure counts; none for whoever may not read it. */
   readonly link:
     | ReactElement<{ className?: string; children?: ReactNode }>
     | undefined;
 }) {
   return (
-    // Two to a row, a last one alone takes the row.
-    <li className="grid min-w-0 @max-3xl:last:odd:col-span-2">
-      {cloneElement(
-        link ?? <div />,
-        {
-          className: cn(
-            "block min-w-0 rounded-card bg-card px-4 py-3 text-card-foreground shadow-card",
-            link &&
-              "no-underline transition-shadow hover:shadow-pop motion-reduce:transition-none",
-          ),
-        },
-        <Text key="label" variant="meta" className="block">
-          {label}
-        </Text>,
-        <StatValue asChild key="value">
-          <span className="mt-1 block">{value}</span>
-        </StatValue>,
-        <Text
-          key="note"
-          variant="meta"
-          truncate={!wrap}
-          className="mt-1 block min-h-4"
-        >
-          {note}
-        </Text>,
-      )}
-    </li>
+    <UsageFigure
+      label={label}
+      value={value}
+      note={note}
+      more={
+        link &&
+        cloneElement(
+          link,
+          {},
+          <>
+            <span className="sr-only">{label}</span>
+            <ChevronRight aria-hidden="true" className="size-4 flex-none" />
+          </>,
+        )
+      }
+    />
   );
 }

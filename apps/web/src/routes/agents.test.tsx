@@ -5,6 +5,8 @@ import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
+import { assignedAgents } from "../test-support/agent-admins.ts";
+import { agentMenu } from "../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -168,7 +170,6 @@ function previewSession() {
     agent: {
       id: AGENT_ID,
       name: "결제 담당",
-      settings_version_no: 1,
       settings_label: null,
       settings_is_active: false,
     },
@@ -212,19 +213,20 @@ function previewSession() {
   };
 }
 const DETAIL = `/agents/${AGENT_ID}`;
-const CARD_TAB = `${DETAIL}?tab=card`;
+const CARD_TAB = `${DETAIL}?tab=instructions`;
+const GENERAL = `${DETAIL}?tab=general`;
 
 /** Picks another reply language, which saves it at once. */
 async function pickLanguage(user: User, language: string) {
   await user.selectOptions(await screen.findByLabelText("답변 언어"), language);
 }
-const HISTORY_TAB = `${DETAIL}?tab=release`;
+const HISTORY_TAB = `${DETAIL}?tab=history`;
 
 const CONNECTION = "anthropic-main";
-/** The change history, a section of the settings tab. */
+const menu = agentMenu(screen);
 const findHistorySection = async () => {
-  await screen.findByRole("tabpanel");
-  return document.getElementById("set-release") as HTMLElement;
+  await menu.ready();
+  return menu.page();
 };
 const showList = async (user: User, name: string) =>
   user.click(await screen.findByRole("button", { name }));
@@ -317,12 +319,12 @@ describe("agentRefusal", () => {
     );
   });
 
-  test("어드민이 막은 일은 모자란 역할이 아니라 그 제한을 세 언어로 말한다", () => {
-    const restricted = { reason_code: "restricted_by_admin" };
+  test("오너가 막은 일은 모자란 역할이 아니라 그 제한을 세 언어로 말한다", () => {
+    const restricted = { reason_code: "restricted_by_policy" };
     for (const [locale, said] of [
-      ["ko", "어드민이 이 일을 할 권한을 제한했습니다"],
-      ["en", "A workspace admin restricted"],
-      ["ja", "管理者がこの操作の権限を制限しています"],
+      ["ko", "오너가 이 일을 할 권한을 제한했습니다"],
+      ["en", "A workspace owner restricted"],
+      ["ja", "オーナーがこの操作の権限を制限しています"],
     ] as const) {
       expect(refusal(locale, "FORBIDDEN", "", restricted)).toContain(said);
       expect(refusal(locale, "FORBIDDEN", "", { reason_code: "role" })).toBe(
@@ -392,7 +394,7 @@ function costedAgents() {
     connection_id: CONNECTION,
     settings_label: "2026-12-02_09:30:00",
     settings_model: "claude-sonnet-5-5",
-    admins: [],
+    managers: [],
     needs_input_count: 1,
     running_count: 2,
     parked_wait_count: 0,
@@ -987,15 +989,15 @@ describe("에이전트 목록", () => {
     ).toBe("failed");
   });
 
-  test("구성원은 전체 목록 대신 안내를 보고, 새 에이전트는 만들 수 있다", async () => {
+  test("멤버는 전체 목록 대신 안내를 보고, 새 에이전트는 만들 수 있다", async () => {
     const { history } = renderAt("/agents", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/agents": () =>
         apiError(403, "FORBIDDEN", "This principal does not hold agent.manage"),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     expect(
-      await screen.findByText(/전체 에이전트 목록은 어드민만 봅니다/),
+      await screen.findByText(/전체 에이전트 목록은 오너만 봅니다/),
     ).toBeDefined();
     // Whoever may create is offered it once, at the head of the list.
     const [button, ...others] = screen.getAllByRole("button", {
@@ -1012,15 +1014,11 @@ describe("에이전트 목록", () => {
   });
 
   test.each([
+    ["역할에", {}, "워크스페이스의 멤버만 할 수 있습니다. 지금 역할: 멤버."],
     [
-      "역할에",
-      {},
-      "에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 구성원.",
-    ],
-    [
-      "어드민이 막아",
+      "오너가 막아",
       { restricted: ["agent.create" as const] },
-      "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+      "워크스페이스 오너가 이 일을 할 권한을 제한했습니다. 필요하면 오너에게 문의하세요.",
     ],
   ])(
     "%s agent.create가 없으면 새 에이전트 버튼을 끈 채 말로 된 이유를 적는다",
@@ -1034,7 +1032,7 @@ describe("에이전트 목록", () => {
             "FORBIDDEN",
             "This principal does not hold agent.manage",
           ),
-        "GET /v1/administered-agents": () => json(200, { items: [] }),
+        "GET /v1/assigned-agents": () => json(200, { items: [] }),
       });
       const user = await setupUser();
       const button = await screen.findByRole("button", { name: "새 에이전트" });
@@ -1059,12 +1057,12 @@ describe("에이전트 목록", () => {
             "FORBIDDEN",
             "This principal does not hold agent.manage",
           ),
-        "GET /v1/administered-agents": () => json(200, { items: [] }),
+        "GET /v1/assigned-agents": () => json(200, { items: [] }),
       },
       "en",
     );
     expect(
-      await screen.findByText(/Only admins can see the full agent list/),
+      await screen.findByText(/Only owners can see the full agent list/),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("agent.manage");
     expect(document.body.textContent).not.toContain("does not hold");
@@ -1079,11 +1077,11 @@ describe("에이전트 목록", () => {
         json(200, {
           counts: {
             all: 7,
-            administered: 2,
+            assigned: 2,
             active: 0,
             draft: 7,
             inactive: 0,
-            ownerless: 0,
+            without_manager: 0,
           },
         }),
     });
@@ -1093,7 +1091,7 @@ describe("에이전트 목록", () => {
       within(tabs)
         .getAllByRole("button")
         .map((tab) => tab.textContent),
-    ).toEqual(["전체 7", "관리하는 에이전트 2"]);
+    ).toEqual(["전체 7", "맡은 에이전트 2"]);
     expect(screen.queryByRole("list", { name: "세션 요약" })).toBeNull();
     expect(document.body.textContent).not.toContain("예상 비용");
     // Nothing on this screen reads the sessions' counts any more.
@@ -1112,7 +1110,7 @@ describe("에이전트 목록 탭과 검색", () => {
     renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     expect(await screen.findByText("아직 에이전트가 없습니다.")).toBeDefined();
     expect(lists() === null).toBe(true);
@@ -1135,7 +1133,7 @@ describe("에이전트 목록 탭과 검색", () => {
         next_cursor: null,
       });
     },
-    "GET /v1/administered-agents": () => json(200, { items: mine }),
+    "GET /v1/assigned-agents": () => assignedAgents(mine),
   });
 
   test("두 목록에 같은 에이전트가 있으면 탭을 감추고, 검색으로 줄어도 다시 나오지 않는다", async () => {
@@ -1160,7 +1158,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const [a, b] = [agentNamed("하나"), agentNamed("둘")];
     renderAt("/agents", twoLists([a], [b]));
     expect(
-      await screen.findByRole("button", { name: "관리하는 에이전트 1" }),
+      await screen.findByRole("button", { name: "맡은 에이전트 1" }),
     ).toBeDefined();
   });
 
@@ -1169,7 +1167,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const mine = [a];
     renderAt("/agents", twoLists([b, a], mine));
     const user = await setupUser();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "둘" }) === null).toBe(true),
     );
@@ -1197,8 +1195,7 @@ describe("에이전트 목록 탭과 검색", () => {
       ...server.routes,
       "GET /v1/agents": () =>
         json(200, { items: [server.detail().agent, other], next_cursor: null }),
-      "GET /v1/administered-agents": () =>
-        json(200, { items: [server.detail().agent] }),
+      "GET /v1/assigned-agents": () => assignedAgents([server.detail().agent]),
     });
     expect(
       (await screen.findByRole("button", { name: "전체 2" })).getAttribute(
@@ -1206,7 +1203,7 @@ describe("에이전트 목록 탭과 검색", () => {
       ),
     ).toBe("true");
     const user = await setupUser();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "다른 에이전트" })).toBeNull(),
     );
@@ -1239,7 +1236,7 @@ describe("에이전트 목록 탭과 검색", () => {
         );
         return json(200, { items, next_cursor: null });
       },
-      "GET /v1/administered-agents": () => json(200, { items: [other] }),
+      "GET /v1/assigned-agents": () => assignedAgents([other]),
     });
     const all = await screen.findByRole("button", { name: "전체 2" });
     const search = screen.getByRole("searchbox", {
@@ -1268,7 +1265,7 @@ describe("에이전트 목록 탭과 검색", () => {
     ).toEqual([null, "REFUND"]);
 
     const region = results();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     expect(
       await screen.findByRole("link", { name: "다른 에이전트" }),
     ).toBeDefined();
@@ -1320,8 +1317,7 @@ describe("에이전트 목록 탭과 검색", () => {
             next_cursor: null,
           });
         },
-        "GET /v1/administered-agents": () =>
-          json(200, { items: [base, other] }),
+        "GET /v1/assigned-agents": () => assignedAgents([base, other]),
       },
     };
   }
@@ -1352,7 +1348,7 @@ describe("에이전트 목록 탭과 검색", () => {
     // The tab counts stay the server's, which know no team.
     expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
 
-    await showList(user, "관리하는 에이전트 2");
+    await showList(user, "맡은 에이전트 2");
     await screen.findByRole("link", { name: "지원 담당" });
     expect(screen.queryByRole("link", { name: "결제 담당" })).toBeNull();
   });
@@ -1449,7 +1445,7 @@ describe("에이전트 목록 탭과 검색", () => {
         connection_id: CONNECTION,
         settings_label: "2026-12-02_09:30:00",
         settings_model: model,
-        admins: [],
+        managers: [],
         needs_input_count: 0,
         parked_wait_count: 0,
         slack_action: null,
@@ -1522,7 +1518,7 @@ describe("에이전트 목록 탭과 검색", () => {
           next_cursor: null,
         }),
       // As the server answers it: the agents alone, no summary.
-      "GET /v1/administered-agents": () => json(200, { items: [base, second] }),
+      "GET /v1/assigned-agents": () => assignedAgents([base, second]),
     });
     const names = () =>
       [
@@ -1547,7 +1543,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "claude-haiku-5-5",
       "12월 2일",
     ]);
-    await showList(await setupUser(), "관리하는 에이전트 2");
+    await showList(await setupUser(), "맡은 에이전트 2");
     await waitFor(async () => expect(await columns()).toEqual(all));
     expect(await columns("두 번째")).toEqual(allSecond);
     // In the administered list's order, whatever order the summaries came in.
@@ -1584,10 +1580,10 @@ describe("에이전트 목록 탭과 검색", () => {
               ],
               next_cursor: null,
             }),
-      "GET /v1/administered-agents": () => json(200, { items: [base] }),
+      "GET /v1/assigned-agents": () => assignedAgents([base]),
     });
     const user = await setupUser();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.queryByRole("link", { name: "결제 담당" }) === null).toBe(
       true,
@@ -1610,20 +1606,20 @@ describe("에이전트 목록 탭과 검색", () => {
     renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": () => json(200, { items: [base], next_cursor: null }),
-      "GET /v1/administered-agents": () => json(200, { items }),
+      "GET /v1/assigned-agents": () => assignedAgents(items),
       "GET /v1/agents/counts": () =>
         json(200, {
           counts: {
             all: 1,
-            administered: 250,
+            assigned: 250,
             active: 0,
             draft: 1,
             inactive: 0,
-            ownerless: 0,
+            without_manager: 0,
           },
         }),
     });
-    await showList(await setupUser(), "관리하는 에이전트 250");
+    await showList(await setupUser(), "맡은 에이전트 250");
     expect(await screen.findByText("처음 200개만 보입니다.")).toBeDefined();
   });
 });
@@ -1658,16 +1654,16 @@ describe("에이전트 목록 페이지", () => {
         next_cursor: to < matched.length ? `c${to}` : null,
       });
     };
-  const counted = (all: number, administered = 0, ownerless = 0) => ({
+  const counted = (all: number, assigned = 0, withoutManager = 0) => ({
     "GET /v1/agents/counts": () =>
       json(200, {
         counts: {
           all,
-          administered,
+          assigned,
           active: 0,
           draft: all,
           inactive: 0,
-          ownerless,
+          without_manager: withoutManager,
         },
       }),
   });
@@ -1686,7 +1682,7 @@ describe("에이전트 목록 페이지", () => {
     const { api, history } = renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": agentsRoute(many(55)),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       ...counted(55),
     });
     await screen.findByRole("link", { name: "에이전트 10" });
@@ -1730,7 +1726,7 @@ describe("에이전트 목록 페이지", () => {
     const { api } = renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": agentsRoute(many(10)),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       ...counted(10),
     });
     await screen.findByRole("link", { name: "에이전트 10" });
@@ -1746,7 +1742,7 @@ describe("에이전트 목록 페이지", () => {
     const { history } = renderAt("/agents?from=91", {
       ...meOk,
       "GET /v1/agents": agentsRoute(many(20)),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       ...counted(20),
     });
     await screen.findByRole("link", { name: "에이전트 20" });
@@ -1760,8 +1756,7 @@ describe("에이전트 목록 페이지", () => {
     const { history } = renderAt("/agents?from=11", {
       ...meOk,
       "GET /v1/agents": agentsRoute(agents),
-      "GET /v1/administered-agents": () =>
-        json(200, { items: agents.slice(0, 20) }),
+      "GET /v1/assigned-agents": () => assignedAgents(agents.slice(0, 20)),
       ...counted(40, 20),
     });
     await screen.findByRole("link", { name: "에이전트 11" });
@@ -1782,7 +1777,7 @@ describe("에이전트 목록 페이지", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "에이전트 20" });
     expect(history.location.search).toBe("?from=11");
-    await showList(user, "관리하는 에이전트 20");
+    await showList(user, "맡은 에이전트 20");
     await waitFor(() => expect(history.location.search).toBe(""));
     await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
   });
@@ -1793,11 +1788,10 @@ describe("에이전트 목록 페이지", () => {
     const { history } = renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": agentsRoute(agents),
-      "GET /v1/administered-agents": () =>
-        json(200, { items: agents.slice(0, 20) }),
+      "GET /v1/assigned-agents": () => assignedAgents(agents.slice(0, 20)),
       ...counted(21, 20),
     });
-    await showList(user, "관리하는 에이전트 20");
+    await showList(user, "맡은 에이전트 20");
     await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
     expect(screen.getByText("20개 가운데 1–10")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "다음" }));
@@ -1842,7 +1836,7 @@ describe("Slack 조치 링크", () => {
         connection_id: null,
         settings_label: null,
         settings_model: null,
-        admins: [],
+        managers: [],
         needs_input_count: 0,
         running_count: 0,
         parked_wait_count: 0,
@@ -1879,7 +1873,7 @@ describe("Slack 조치 링크", () => {
       );
   });
 
-  test("조치가 필요한 행에만 경고 표시를 이유와 함께 단다: 관리 채널은 담당 팀 화면으로, 나머지는 에이전트의 Slack 탭으로 간다", async () => {
+  test("조치가 필요한 행에만 경고 표시를 이유와 함께 단다: 관리 채널은 담당 팀 화면으로, 나머지는 에이전트의 Slack 쪽으로 간다", async () => {
     const agents = listed();
     renderAt("/agents", {
       ...meOk,
@@ -1933,7 +1927,7 @@ describe("Slack 조치 링크", () => {
     ).toBe("Slack 조치 필요: 설정 확인 필요");
   });
 
-  test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 탭으로 간다", async () => {
+  test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 쪽으로 간다", async () => {
     const user = await setupUser();
     const agents = listed();
     const { history } = renderAt("/agents", {
@@ -1960,7 +1954,7 @@ describe("Slack 조치 링크", () => {
   });
 });
 
-describe("목록을 볼 수 없는 구성원", () => {
+describe("목록을 볼 수 없는 멤버", () => {
   const member = {
     "GET /v1/auth/me": () => json(200, memberMe()),
     "GET /v1/agents": () =>
@@ -1971,10 +1965,10 @@ describe("목록을 볼 수 없는 구성원", () => {
     const agent = agentServer().detail().agent;
     renderAt("/agents", {
       ...member,
-      "GET /v1/administered-agents": () => json(200, { items: [agent] }),
+      "GET /v1/assigned-agents": () => assignedAgents([agent]),
     });
     const section = (
-      await screen.findByRole("heading", { name: "내가 관리하는 에이전트" })
+      await screen.findByRole("heading", { name: "내가 맡은 에이전트" })
     ).closest("section") as HTMLElement;
     expect(
       within(section)
@@ -1982,17 +1976,17 @@ describe("목록을 볼 수 없는 구성원", () => {
         .getAttribute("href"),
     ).toBe(DETAIL);
     expect(
-      screen.getByText(/전체 에이전트 목록은 어드민만 봅니다/),
+      screen.getByText(/전체 에이전트 목록은 오너만 봅니다/),
     ).toBeDefined();
   });
 
   test("관리하는 에이전트가 없으면 없다고 적는다", async () => {
     renderAt("/agents", {
       ...member,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     expect(
-      await screen.findByText("아직 관리자로 지정된 에이전트가 없습니다."),
+      await screen.findByText("아직 맡은 에이전트가 없습니다."),
     ).toBeDefined();
   });
 });
@@ -2001,7 +1995,7 @@ describe("찾을 수 없는 에이전트", () => {
   test.each([
     ["없는 id(404)", me(), 404, "NOT_FOUND", "Agent not found"],
     [
-      "볼 수 없는 구성원(403)",
+      "볼 수 없는 멤버(403)",
       memberMe(),
       403,
       "FORBIDDEN",
@@ -2058,9 +2052,7 @@ describe("새 에이전트", () => {
     await user.type(await screen.findByLabelText("이름"), "결제 담당");
     await typeSlug(user, "billing");
     expect(
-      screen.getByText(
-        "목록과 상세 화면에 보입니다. 모델에게는 전해지지 않습니다.",
-      ),
+      screen.getByText("목록에 보이는 글입니다. 모델에게는 전해지지 않습니다."),
     ).toBeDefined();
     await user.type(screen.getByLabelText("설명 (선택)"), ` ${DESCRIPTION} `);
     await user.click(screen.getByRole("button", { name: "다음" }));
@@ -2123,7 +2115,7 @@ describe("새 에이전트", () => {
     ).toBe(false);
     expect(
       screen.getByText(
-        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 어드민만 이 에이전트를 봅니다.",
+        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 오너만 이 에이전트를 봅니다.",
       ),
     ).toBeDefined();
     // Channels open once the agent is published.
@@ -2163,7 +2155,7 @@ describe("새 에이전트", () => {
     const confirm = await screen.findByRole("dialog");
     expect(
       within(confirm).getByText(
-        "게시하면 담당 팀 재무 구성원이 이 에이전트를 쓸 수 있습니다.",
+        "게시하면 담당 팀 재무의 사람이 이 에이전트를 쓸 수 있습니다.",
       ),
     ).toBeDefined();
     await user.click(await publishIn(within(confirm)));
@@ -2177,7 +2169,7 @@ describe("새 에이전트", () => {
     );
     expect(
       await screen.findByText(
-        "결제 담당 에이전트를 게시했습니다. 이제 담당 팀 재무 구성원이 이 에이전트를 씁니다.",
+        "결제 담당 에이전트를 게시했습니다. 이제 담당 팀 재무의 사람이 이 에이전트를 씁니다.",
       ),
     ).toBeDefined();
     expect(
@@ -2461,14 +2453,14 @@ describe("새 에이전트", () => {
       ...last,
       id: "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
       version_no: last.version_no + 1,
-      card: { ...last.card, agents_md: "다른 어드민이 고친 지침" },
+      card: { ...last.card, agents_md: "다른 오너가 고친 지침" },
     });
     act(() => history.back());
     await atStep("하는 일");
     expect(field().value).toBe("문의를 분류한다.");
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
     await again();
-    expect(sent().at(-1)?.agents_md).toBe("다른 어드민이 고친 지침");
+    expect(sent().at(-1)?.agents_md).toBe("다른 오너가 고친 지침");
   });
 
   test("요청에 담을 수 없게 긴 지침은 얼마나 줄일지 말하고 저장을 막는다", async () => {
@@ -2492,7 +2484,7 @@ describe("새 에이전트", () => {
     ).toMatch(/바이트를 넘어 저장할 수 없습니다. [\d,]+바이트를 줄이세요/);
   });
 
-  test("어드민은 만들 때 월 예산을 정하고, 저장한 초안의 예산만 고치면 예산만 바꿔 보낸다", async () => {
+  test("오너는 만들 때 월 예산을 정하고, 저장한 초안의 예산만 고치면 예산만 바꿔 보낸다", async () => {
     const server = agentServer();
     const { api, history } = renderAt("/agents/new", {
       ...meOk,
@@ -2540,18 +2532,18 @@ describe("새 에이전트", () => {
     ).toEqual([{ cost_usd: 70 }]);
   });
 
-  test("어드민이 아니면 예산 칸 없이 0으로 시작한다고 알리고 예산을 보내지 않으며, 만든 뒤 누가 정하는지 보인다", async () => {
+  test("오너가 아니면 예산 칸 없이 0으로 시작한다고 알리고 예산을 보내지 않으며, 만든 뒤 누가 정하는지 보인다", async () => {
     const { api } = renderAt("/agents/new", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...agentServer({
-        awaitingBudget: () => ({ admins: ["정서윤"], more_admins: 0 }),
+        awaitingBudget: () => ({ owners: ["정서윤"], more_owners: 0 }),
       }).routes,
     });
     const user = await setupUser();
     await toJobStep(user);
     expect(screen.queryByLabelText("월 예산 (USD)") === null).toBe(true);
     screen.getByText(
-      "예산은 워크스페이스 어드민만 정합니다. 만든 뒤 어드민이 예산을 정해야 움직입니다.",
+      "예산은 워크스페이스 오너만 정합니다. 만든 뒤 오너가 예산을 정해야 움직입니다.",
     );
     await fillJob(user);
     await atStep("시험");
@@ -2559,7 +2551,7 @@ describe("새 에이전트", () => {
     await waitFor(() =>
       expect(
         document.querySelector("[data-status=budget-zero]")?.textContent,
-      ).toContain("워크스페이스 어드민(정서윤)이 예산을 정하면"),
+      ).toContain("워크스페이스 오너(정서윤)가 예산을 정하면"),
     );
     // A preview calls the model too.
     expect(screen.queryByLabelText("보낼 메시지") === null).toBe(true);
@@ -3033,7 +3025,7 @@ describe("게시 전 에이전트", () => {
     await toJobStep(user);
     await fillJob(user);
     await atStep("시험");
-    // Another admin saved, as settings of their own, what this screen saves.
+    // Another owner saved, as settings of their own, what this screen saves.
     const first = server.versions[0] as (typeof server.versions)[number];
     server.versions.push({
       ...first,
@@ -3087,7 +3079,7 @@ describe("게시 전 에이전트", () => {
       const detail = server.detail();
       return json(200, {
         ...detail,
-        draft: detail.draft && { ...detail.draft, failure: "release_refused" },
+        draft: detail.draft && { ...detail.draft, failure: "settings_refused" },
       });
     };
     renderAt(DETAIL, {
@@ -3225,8 +3217,8 @@ describe("게시 전 에이전트", () => {
     ).toBeDefined();
   });
 
-  test("에이전트를 관리하지 않는 구성원은 기본 구역의 값만 읽고, 쓰지 못한 설정에도 누를 단추가 없다", async () => {
-    const server = agentServer();
+  test("에이전트를 관리하지 않는 멤버는 기본 구역의 값만 읽고, 쓰지 못한 설정에도 누를 단추가 없다", async () => {
+    const server = agentServer({ actions: [] });
     await saveSettings(server);
     await saveOnly(server, { ...CARD, language: "en" });
     renderAt(CARD_TAB, {
@@ -3235,7 +3227,7 @@ describe("게시 전 에이전트", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     await screen.findByText(/보기만 할 수 있습니다/);
-    const basics = document.getElementById("set-basic") as HTMLElement;
+    const basics = document.getElementById("set-model") as HTMLElement;
     expect(within(basics).getByText("English")).toBeDefined();
     expect(
       within(basics).getByText(`${CONNECTION} · ${CARD.model}`),
@@ -3259,12 +3251,12 @@ describe("게시 전 에이전트", () => {
         body: JSON.stringify({ card: { ...CARD, language: "en" } }),
       }),
     );
-    expect(server.detail().draft?.failure).toBe("release_refused");
+    expect(server.detail().draft?.failure).toBe("settings_refused");
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    const card = (await menu.ready(), menu.page());
     // The basics' retry; a section that failed to read has its own.
-    const basics = document.getElementById("set-basic") as HTMLElement;
+    const basics = document.getElementById("set-model") as HTMLElement;
     await user.click(
       await within(basics).findByRole("button", { name: "다시 시도" }),
     );
@@ -3298,13 +3290,13 @@ describe("게시 전 에이전트", () => {
     expect(kept?.activated_at).toBeNull();
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    const card = (await menu.ready(), menu.page());
     expect(
       await within(card).findByText(
         "저장한 설정을 아직 쓰지 않습니다. 지금은 앞 설정으로 움직입니다.",
       ),
     ).toBeDefined();
-    const basics = document.getElementById("set-basic") as HTMLElement;
+    const basics = document.getElementById("set-model") as HTMLElement;
     await user.click(within(basics).getByRole("button", { name: "다시 시도" }));
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
@@ -3337,11 +3329,11 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
-    const edit = screen.getByRole("button", { name: "이름 변경" });
+    const edit = screen.getByRole("combobox", { name: "답변 언어" });
     edit.focus();
     expect(document.activeElement === edit).toBe(true);
     answer();
-    const card = screen.getByRole("tabpanel", { name: "설정" });
+    const card = menu.page();
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(document.activeElement === edit).toBe(true);
   });
@@ -3355,7 +3347,7 @@ describe("게시 전 에이전트", () => {
         body: JSON.stringify({ card: { ...CARD, language: "en" } }),
       }),
     );
-    expect(server.detail().draft?.failure).toBe("release_refused");
+    expect(server.detail().draft?.failure).toBe("settings_refused");
     const held = heldSave(server);
     const { api } = renderAt(CARD_TAB, {
       ...meOk,
@@ -3391,7 +3383,7 @@ describe("게시 전 에이전트", () => {
       [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
     });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    const card = (await menu.ready(), menu.page());
     const alert = (
       await within(card).findByText(/^저장한 설정을 아직 쓰지 않습니다/)
     ).closest("[data-status=held]") as HTMLElement;
@@ -3605,7 +3597,7 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await pickLanguage(user, "en");
-    const basics = document.getElementById("set-basic") as HTMLElement;
+    const basics = document.getElementById("set-model") as HTMLElement;
     expect((await within(basics).findByRole("alert")).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
@@ -3652,7 +3644,7 @@ describe("게시 전 에이전트", () => {
     await user.click(await publishIn(within(confirm)));
     expect(
       await screen.findByText(
-        "게시했습니다. 이제 담당 팀 재무 구성원이 이 에이전트를 씁니다.",
+        "게시했습니다. 이제 담당 팀 재무의 사람이 이 에이전트를 씁니다.",
       ),
     ).toBeDefined();
     expect(posted(api, `/v1/agents/${AGENT_ID}/activate`)).toEqual({
@@ -3665,8 +3657,8 @@ describe("게시 전 에이전트", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("에이전트를 맡지 않은 구성원에게는 변경 기록에 되돌리기가 없다", async () => {
-    const server = agentServer();
+  test("에이전트를 맡지 않은 멤버에게는 변경 기록에 되돌리기가 없다", async () => {
+    const server = agentServer({ actions: [] });
     await savedTwice(server);
     renderAt(HISTORY_TAB, {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -3808,7 +3800,7 @@ describe("게시 전 에이전트", () => {
                 user_id: USER_ID,
                 email: "owner@example.com",
                 display_name: "Owner",
-                role: "lead",
+                role: "manager",
                 added_by: USER_ID,
                 added_at: "2026-10-01T00:00:00.000Z",
                 disabled_at: null,
@@ -4076,7 +4068,7 @@ describe("에이전트 상세", () => {
 
   test("설명은 창에서 고쳐 그 칸만 저장하고, 포커스는 단추로 돌아오며 바로 반영된다고 말한다", async () => {
     const server = agentServer();
-    const { api } = renderAt(CARD_TAB, {
+    const { api } = renderAt(GENERAL, {
       ...meOk,
       ...server.routes,
       // The model list has no part in it.
@@ -4102,11 +4094,11 @@ describe("에이전트 상세", () => {
 
   test("거절된 이름은 창에 남아 까닭을 보이고, 빈 이름과 바꾸지 않은 이름은 보내지 않는다", async () => {
     const server = agentServer();
-    const { api } = renderAt(CARD_TAB, {
+    const { api } = renderAt(GENERAL, {
       ...meOk,
       ...server.routes,
       [`PATCH /v1/agents/${AGENT_ID}`]: () =>
-        apiError(403, "FORBIDDEN", "not an admin"),
+        apiError(403, "FORBIDDEN", "not an owner"),
     });
     const user = await setupUser();
     const change = await screen.findByRole("button", { name: "이름 변경" });
@@ -4144,7 +4136,7 @@ describe("에이전트 상세", () => {
     await screen.findByText(/^저장했지만 지금 설정으로 쓰지 못했습니다/);
     // The raw card still prints what the version stored; no setting does.
     const settings = within(
-      document.getElementById("set-basic") as HTMLElement,
+      document.getElementById("set-model") as HTMLElement,
     ).getByRole("list");
     expect(settings.textContent).not.toContain(EARLIER);
     const card = (
@@ -4538,7 +4530,7 @@ describe("에이전트 상세", () => {
         }),
     ).toBe(true);
   });
-  test("카드를 저장하면 릴리스 탭의 기록이 새 릴리스를 보인다", async () => {
+  test("카드를 저장하면 변경 이력이 새 릴리스를 보인다", async () => {
     const server = agentServer();
     await saveSettings(server);
     renderAt(CARD_TAB, { ...meOk, ...server.routes });
@@ -4547,6 +4539,7 @@ describe("에이전트 상세", () => {
     await screen.findByText(
       "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
+    await user.click(menu.row("변경 이력"));
     const table = await within(await findHistorySection()).findByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(server.history).toHaveLength(2);
@@ -4819,7 +4812,7 @@ describe("릴리스 되돌리기", () => {
       [ACTIVATE]: async (request) => {
         const was = (await detailOf()).agent;
         await activate(request);
-        // Another admin re-activates the old settings before the page re-reads.
+        // Another owner re-activates the old settings before the page re-reads.
         await activate(
           new Request("https://console.test/", {
             method: "POST",
@@ -5047,7 +5040,7 @@ describe("편집 중 다른 곳의 저장", () => {
           draft: {
             version_id: body.versions[0]?.id as string,
             connection_id: "anthropic-fast",
-            failure: "release_refused",
+            failure: "settings_refused",
           },
         };
       };
@@ -5077,7 +5070,7 @@ describe("편집 중 다른 곳의 저장", () => {
           draft: {
             version_id: body.versions[0]?.id as string,
             connection_id: "anthropic-fast",
-            failure: "release_refused",
+            failure: "settings_refused",
           },
         };
       };
@@ -5162,7 +5155,7 @@ describe("편집 중 다른 곳의 저장", () => {
     const server = agentServer();
     const answer = Promise.withResolvers<void>();
     const patch = `PATCH /v1/agents/${AGENT_ID}` as const;
-    const { api } = renderAt(CARD_TAB, {
+    const { api } = renderAt(GENERAL, {
       ...meOk,
       ...server.routes,
       [patch]: async (request: Request) => {
@@ -5278,7 +5271,7 @@ describe("식별자와 상태 문구", () => {
     expect(
       document.getElementById(slug.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toContain("워크스페이스에서 겹칠 수 없고");
+    ).toContain("나중에 바꿀 수 없습니다.");
     await user.type(screen.getByLabelText("이름"), "Billing Bot 2");
     expect(slug.value).toBe("billing-bot-2");
     // What the name gives stays in sight beside the label.
@@ -5309,7 +5302,7 @@ describe("식별자와 상태 문구", () => {
     };
   };
 
-  test("상세 머리는 상태 배지와 설명만 두고 식별자는 상세 설정 탭에 둔다", async () => {
+  test("상세 머리는 상태 배지와 설명만 두고 식별자는 일반에 둔다", async () => {
     renderAt(DETAIL, { ...meOk, ...describedAs(agentServer(), DESCRIPTION) });
     const heading = await screen.findByRole("heading", { level: 1 });
     const head = heading.closest("[data-slot=page-header]") as HTMLElement;
@@ -5318,8 +5311,8 @@ describe("식별자와 상태 문구", () => {
       within(head).getByText(new RegExp(`^${DESCRIPTION} · `)),
     ).toBeDefined();
     expect(within(head).queryByText(/billing/)).toBeNull();
-    const basics = document.getElementById("set-basic") as HTMLElement;
-    expect(within(basics).getByText("billing")).toBeDefined();
+    await (await setupUser()).click(menu.row("일반"));
+    expect(within(menu.page()).getByText("billing")).toBeDefined();
     expect(screen.queryByText(/000000000001/)).toBeNull();
   });
 

@@ -49,7 +49,7 @@ const post = (
   body: unknown = { reason: "suspected leak" },
   id: string = SESSION,
 ) =>
-  api.request(`/v1/admin/sessions/${id}/${action}`, {
+  api.request(`/v1/workspace/sessions/${id}/${action}`, {
     method: "POST",
     headers: {
       Authorization: bearerFor(WORKSPACE),
@@ -58,7 +58,7 @@ const post = (
     body: JSON.stringify(body),
   });
 
-describe("POST /v1/admin/sessions/{id}/execution-revocation", () => {
+describe("POST /v1/workspace/sessions/{id}/execution-revocation", () => {
   test("hands the trimmed reason over and answers the revocation", async () => {
     const asked: [string, string][] = [];
     const response = await post(
@@ -84,7 +84,7 @@ describe("POST /v1/admin/sessions/{id}/execution-revocation", () => {
     expect(asked).toEqual([[SESSION, "suspected leak"]]);
   });
 
-  test("refuses no reason, no admin, a session it does not have, and one it cannot stop", async () => {
+  test("refuses no reason, no owner, a session it does not have, and one it cannot stop", async () => {
     expect(
       (await post(app({}), "execution-revocation", { reason: "   " })).status,
     ).toBe(400);
@@ -127,7 +127,7 @@ describe("POST /v1/admin/sessions/{id}/execution-revocation", () => {
   });
 });
 
-describe("POST /v1/admin/sessions/{id}/execution-restore", () => {
+describe("POST /v1/workspace/sessions/{id}/execution-restore", () => {
   test("answers whether there was a revocation to lift", async () => {
     const response = await post(
       app({
@@ -144,7 +144,7 @@ describe("POST /v1/admin/sessions/{id}/execution-restore", () => {
     ).toEqual({ session_id: SESSION, state: "not_revoked" });
   });
 
-  test("refuses no reason, no admin, a session it does not have, and an execution not yet gone", async () => {
+  test("refuses no reason, no owner, a session it does not have, and an execution not yet gone", async () => {
     expect((await post(app({}), "execution-restore", {})).status).toBe(400);
     expect((await post(app({}), "execution-restore", OVERSIZED)).status).toBe(
       413,

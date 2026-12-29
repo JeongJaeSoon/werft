@@ -188,7 +188,7 @@ export type AcceptSessionInput = {
   accountAskId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
-  notRunnableReason?: "agent_inactive" | "release_unapproved";
+  notRunnableReason?: "agent_inactive" | "settings_unapproved";
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
@@ -267,17 +267,17 @@ export type AcceptSessionResult =
       outcome: "not_runnable";
       /**
        * `workspace_stopped`: the whole workspace is emergency-stopped.
-       * `agent_budget_zero`: no admin has given the agent a budget.
+       * `agent_budget_zero`: no owner has given the agent a budget.
        */
       reason:
         | "agent_inactive"
-        | "release_unapproved"
+        | "settings_unapproved"
         | "workspace_stopped"
         | "agent_budget_zero";
     }
   /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
-  /** An admin emergency-stopped the agent where the input came from. */
+  /** An owner emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
   | FileUnavailableRefusal
   | MessageTooLargeRefusal
@@ -375,7 +375,7 @@ export type AppendMessageResult =
   | { outcome: "writer_unnamed" }
   /** A session the requester sees, of an agent they may not use. */
   | { outcome: "agent_private" }
-  /** No admin has given the session's agent a budget. */
+  /** No owner has given the session's agent a budget. */
   | { outcome: "agent_budget_zero" }
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }
   /** A preview session's sender no longer manages its agent. */
@@ -387,7 +387,7 @@ export type AppendMessageResult =
   // `reason` is the stored text, which may be one a newer build recorded.
   | { outcome: "checkpoint_unavailable"; reason: string }
   | { outcome: "awaiting_takeover" }
-  // An admin emergency-stopped the agent where the session came from, or
+  // An owner emergency-stopped the agent where the session came from, or
   // its whole workspace.
   | EmergencyStoppedRefusal
   | AgentDeletedRefusal

@@ -27,6 +27,7 @@ import {
   requirePermitted,
   SessionServiceError,
   unlessUnseen,
+  wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
 import type { ChannelIntroductionStore } from "./ports/channel-introduction-store.ts";
@@ -36,6 +37,7 @@ import type {
   ChannelKindReadable,
   ChannelSharingReadable,
 } from "./ports/channel-kind-readable.ts";
+import type { ChannelMemberCheckable } from "./ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingAdmin,
   SurfaceBindingLookup,
@@ -50,10 +52,10 @@ export type WatchedChannel = {
   channelId: string;
 };
 
-// `binding.manage` on the agent, which a workspace admin and that agent's admins
+// `binding.manage` on the agent, which a workspace owner and that agent's managers
 // hold.
 const ACTION = "binding.manage";
-// `binding.approve`, which only that agent's admins hold.
+// `binding.approve`, which only that agent's managers hold.
 const APPROVE_ACTION = "binding.approve";
 
 const bindingError = (
@@ -160,6 +162,11 @@ export function createSurfaceBindingService(deps: {
   unjoined?: UnjoinedBindings;
   channels: ChannelKindReadable & ChannelSharingReadable;
   guests: ChannelGuestsReadable;
+  /**
+   * Who is in a private channel now; absent, no one who only reads the
+   * agent's settings is told of one.
+   */
+  members?: Pick<ChannelMemberCheckable, "isMember">;
   /** Joins a bound channel; absent where no bot token can be read. */
   join?: ChannelJoinable;
   welcome?: Pick<AgentWelcomable, "welcome">;
@@ -205,6 +212,25 @@ export function createSurfaceBindingService(deps: {
       // on the next save, the invite or the next activation.
     }
     return { ...binding, membership };
+  }
+
+  async function mayTell(
+    caller: Caller,
+    agentId: string,
+    { channelKind, channelId }: SurfaceBindingRecord,
+  ): Promise<boolean> {
+    if (channelKind === "public_channel" || channelKind === "dm") return true;
+    const { principal } = caller.subject;
+    return (
+      principal?.kind === "user" &&
+      channelId !== null &&
+      (await deps.members?.isMember({
+        workspaceId: caller.ownerId,
+        agentId,
+        channelId,
+        userId: principal.id,
+      })) === true
+    );
   }
 
   const permitted = (
@@ -609,7 +635,21 @@ export function createSurfaceBindingService(deps: {
         agentId,
         SLACK_BINDING_LIST_LIMIT,
       );
-      return { items: rows.map(surfaceBindingView) };
+      const manages = await wouldAllow(authorization, caller, ACTION, {
+        kind: "agent",
+        id: agentId,
+      });
+      const told = manages
+        ? rows
+        : await Promise.all(
+            rows.map(async (row) =>
+              (await mayTell(caller, agentId, row)) ? [row] : [],
+            ),
+          ).then((kept) => kept.flat());
+      return {
+        items: told.map(surfaceBindingView),
+        hidden_private_channels: rows.length - told.length,
+      };
     },
   };
 }

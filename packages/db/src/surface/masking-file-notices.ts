@@ -3,22 +3,22 @@ import { memberships } from "../schema.ts";
 import type { TellMaskingFile } from "../secrets/index.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
 
-/** Tells every admin what became of the company's masking rule file. */
+/** Tells every owner what became of the company's masking rule file. */
 export const tellMaskingFile: TellMaskingFile = async (
   tx,
   { workspaceId, kind, repository, commit },
 ) => {
-  const admins = await tx
+  const owners = await tx
     .select({ userId: memberships.userId })
     .from(memberships)
     .where(
       and(
         eq(memberships.workspaceId, workspaceId),
-        eq(memberships.role, "admin"),
+        eq(memberships.role, "owner"),
         isNull(memberships.disabledAt),
       ),
     );
-  for (const { userId } of admins) {
+  for (const { userId } of owners) {
     await enqueueMemberNotice(tx, {
       workspaceId,
       userId,

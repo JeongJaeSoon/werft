@@ -63,6 +63,8 @@ async function redraw(
     messageTs: "1700000000.000300",
     dedupeKey: "prompt:link-1:toolu_1",
     body: { text: posted.text, blocks: posted.blocks, locale },
+    kind: "input_notice",
+    surfaceUserId: null,
     rendered: null,
     uncertainRev: 0,
     uncertain: false,

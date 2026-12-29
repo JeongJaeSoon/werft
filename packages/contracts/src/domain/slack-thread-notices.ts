@@ -31,9 +31,9 @@ const ko = {
   // `!help`, to its writer alone: only the commands there are now. The stop
   // line is for an agent whose rollout is on, the only one that hears a stop.
   commandHelp:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 숨기기 부탁: 대화를 시작한 사람이 그 스레드에 `이 대화 숨겨 줘`라고만 쓰기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(저장한 작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 숨기기 부탁: 대화를 시작한 사람이 그 스레드에 `이 대화 숨겨 줘`라고만 쓰기",
   commandHelpStop:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 숨기기 부탁: 대화를 시작한 사람이 그 스레드에 `이 대화 숨겨 줘`라고만 쓰기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(저장한 작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 숨기기 부탁: 대화를 시작한 사람이 그 스레드에 `이 대화 숨겨 줘`라고만 쓰기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
   // A `!` word alone that names no command: no turn is made of it.
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
@@ -74,10 +74,14 @@ const ko = {
   // `!restart`: the first four said in the thread, one after another where
   // they hold, the rest to the writer alone.
   restarted:
-    "새로 시작했어요. 앞 대화는 이어받지 않아요. 작업 파일은 그대로예요. 할 일을 이 스레드에 다시 써 주세요.",
+    "새로 시작했어요. 앞 대화는 이어받지 않아요. 저장한 작업 파일은 그대로예요. 할 일을 이 스레드에 다시 써 주세요.",
   restartStoppedTurn: "하던 턴을 멈췄어요.",
   restartCancelled: "기다리던 글 {count}개는 처리하지 않았어요.",
   restartEnded: "기다리던 일 {count}개도 끝냈어요.",
+  restartUnsavedKept:
+    "저장하지 못한 작업이 있어요. 그 파일은 작업 폴더에 그대로 남겨 두었어요.",
+  restartUnsavedLost:
+    "저장하지 못한 작업이 있어요. 마지막으로 저장한 뒤에 바꾼 파일은 사라질 수 있어요.",
   restartNothing:
     "이 스레드에는 새로 시작할 작업이 없어요. 대화는 글마다 스레드를 다시 읽고 답해요.",
   restartClosed: "이 작업은 닫혔어요. 새로 맡기려면 저를 멘션해 주세요.",
@@ -117,16 +121,15 @@ const ko = {
   // Asking that the thread's conversation be hidden: the card's question,
   // then what its asker alone is told.
   hideAsk:
-    "이 대화를 콘솔에서 숨겨 달라고 어드민에게 부탁할까요? 어드민에게는 이름, 시각, 이유만 보여요. Slack의 글은 남아요.",
-  hideAsked:
-    "어드민에게 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있어요.",
+    "이 대화를 콘솔에서 숨겨 달라고 오너에게 부탁할까요? 오너에게는 이름, 시각, 이유만 보여요. Slack의 글은 남아요.",
+  hideAsked: "오너에게 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있어요.",
   hideAlreadyAsked:
     "이미 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있어요.",
   hideNotYours:
-    "숨기기는 이 대화를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 어드민에게 이 스레드의 링크를 보내 주세요.",
+    "숨기기는 이 대화를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 오너에게 이 스레드의 링크를 보내 주세요.",
   // Names neither the thread nor who started it: the asker may not see it.
   hideNotYoursInCodeChannel:
-    "이 대화는 원래 스레드와 함께 숨겨져요. 그래서 원래 스레드를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 어드민에게 이 채널에 있는 글의 링크를 보내 주세요. 어드민이 숨길 수 있어요.",
+    "이 대화는 원래 스레드와 함께 숨겨져요. 그래서 원래 스레드를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 오너에게 이 채널에 있는 글의 링크를 보내 주세요. 오너가 숨길 수 있어요.",
   hideNothing:
     "여기에는 아직 숨길 대화가 없어요. 숨기려는 대화의 스레드 안에서 말해 주세요.",
   hideFailed: "부탁하지 못했어요. 잠시 뒤 다시 말해 주세요.",
@@ -135,9 +138,9 @@ const ko = {
   hideWithdrawnBefore:
     "이 부탁은 이미 취소했어요. 필요하면 다시 부탁해 주세요.",
   hideDoneBefore:
-    "부탁하신 대로 어드민이 이미 이 대화를 숨겨서, 부탁을 취소할 수 없어요. 다시 보아야 하면 프라이머리 오너에게 말해 주세요.",
+    "부탁하신 대로 오너가 이미 이 대화를 숨겨서, 부탁을 취소할 수 없어요. 다시 보아야 하면 프라이머리 오너에게 말해 주세요.",
   hideRefusedBefore:
-    "어드민이 이미 이 대화를 숨기지 않기로 했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
+    "오너가 이미 이 대화를 숨기지 않기로 했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
   hideWithdrawFailed:
     "부탁을 취소하지 못했어요. 잠시 뒤 버튼을 다시 눌러 주세요.",
 } as const;
@@ -166,9 +169,9 @@ export const SLACK_THREAD_NOTICES = {
     nothingToStopOthersWait:
       "今は実行中の作業がないため、止めたものはありません。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     commandHelp:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く",
     commandHelpStop:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
     statusRunning: "実行中です。このターンは{count}分目です。",
@@ -201,10 +204,14 @@ export const SLACK_THREAD_NOTICES = {
     muteNotPermitted: "このスレッドをミュートすることはできません。",
     muteNothing: "このスレッドには、まだ静かにするメッセージがありません。",
     restarted:
-      "最初からやり直します。これまでの会話は引き継ぎません。作業ファイルはそのままです。次にすることをこのスレッドにもう一度書いてください。",
+      "最初からやり直します。これまでの会話は引き継ぎません。保存済みの作業ファイルはそのままです。次にすることをこのスレッドにもう一度書いてください。",
     restartStoppedTurn: "途中のターンを止めました。",
     restartCancelled: "待っていた{count}件のメッセージは処理していません。",
     restartEnded: "待っていたこと{count}件も終了しました。",
+    restartUnsavedKept:
+      "保存できていない作業があります。そのファイルは作業フォルダーにそのまま残しています。",
+    restartUnsavedLost:
+      "保存できていない作業があります。最後に保存した後に変更したファイルは失われる可能性があります。",
     restartNothing:
       "このスレッドには、最初からやり直す作業がありません。会話では、メッセージごとにスレッドを読み直して答えます。",
     restartClosed:
@@ -237,15 +244,15 @@ export const SLACK_THREAD_NOTICES = {
     stopGaveUp:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。しばらくしてからもう一度伝えてください",
     hideAsk:
-      "この会話をコンソールで非表示にするよう管理者に依頼しますか？管理者に見えるのは名前、時刻、理由だけです。Slack のメッセージは残ります。",
+      "この会話をコンソールで非表示にするようオーナーに依頼しますか？オーナーに見えるのは名前、時刻、理由だけです。Slack のメッセージは残ります。",
     hideAsked:
-      "管理者に依頼しました。非表示になるまでは今までどおり続けられます。",
+      "オーナーに依頼しました。非表示になるまでは今までどおり続けられます。",
     hideAlreadyAsked:
       "すでに依頼しています。非表示になるまでは今までどおり続けられます。",
     hideNotYours:
-      "非表示を依頼できるのは、この会話を始めた人だけです。非表示が必要な場合は、このスレッドのリンクを管理者に送ってください。",
+      "非表示を依頼できるのは、この会話を始めた人だけです。非表示が必要な場合は、このスレッドのリンクをオーナーに送ってください。",
     hideNotYoursInCodeChannel:
-      "この会話は元のスレッドと一緒に非表示になるため、依頼できるのは元のスレッドを始めた人だけです。非表示が必要な場合は、このチャンネルにあるメッセージのリンクを管理者に送ってください。管理者が非表示にできます。",
+      "この会話は元のスレッドと一緒に非表示になるため、依頼できるのは元のスレッドを始めた人だけです。非表示が必要な場合は、このチャンネルにあるメッセージのリンクをオーナーに送ってください。オーナーが非表示にできます。",
     hideNothing:
       "ここにはまだ非表示にする会話がありません。非表示にしたい会話のスレッドの中で伝えてください。",
     hideFailed:
@@ -255,9 +262,9 @@ export const SLACK_THREAD_NOTICES = {
     hideWithdrawnBefore:
       "この依頼はすでに取り消しています。必要ならもう一度依頼してください。",
     hideDoneBefore:
-      "依頼どおり、管理者がすでにこの会話を非表示にしたため、依頼を取り消せません。再度見る必要がある場合は、プライマリーオーナーに伝えてください。",
+      "依頼どおり、オーナーがすでにこの会話を非表示にしたため、依頼を取り消せません。再度見る必要がある場合は、プライマリーオーナーに伝えてください。",
     hideRefusedBefore:
-      "管理者はすでに、この会話を非表示にしないことにしました。会話は今までどおり続けられます。",
+      "オーナーはすでに、この会話を非表示にしないことにしました。会話は今までどおり続けられます。",
     hideWithdrawFailed:
       "依頼を取り消せませんでした。しばらくしてからもう一度ボタンを押してください。",
   },
@@ -283,9 +290,9 @@ export const SLACK_THREAD_NOTICES = {
     nothingToStopOthersWait:
       "Nothing is running right now, so nothing was stopped. Other requests are still waiting, so the task goes on with those.",
     commandHelp:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread",
     commandHelpStop:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread\n• Stop: the person who asked for a task writes only `stop` in its thread",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread\n• Stop: the person who asked for a task writes only `stop` in its thread",
     commandUnknown:
       "I don't know that command. Write `!help` to see the commands you can use.",
     statusRunning: "Working on it. This turn has run {count} min.",
@@ -317,10 +324,14 @@ export const SLACK_THREAD_NOTICES = {
     muteNotPermitted: "You can't mute this thread.",
     muteNothing: "There's nothing to keep quiet in this thread yet.",
     restarted:
-      "Started over. I won't carry on from the conversation so far. The work files stay as they are. Write what to do next in this thread.",
+      "Started over. I won't carry on from the conversation so far. The saved work files stay as they are. Write what to do next in this thread.",
     restartStoppedTurn: "I stopped the turn I was on.",
     restartCancelled: "Waiting messages not processed: {count}.",
     restartEnded: "Waits ended: {count}.",
+    restartUnsavedKept:
+      "Some work isn't saved. I left its files in the workspace as they are.",
+    restartUnsavedLost:
+      "Some work isn't saved. Files changed after the last save may be lost.",
     restartNothing:
       "There's no task to start over in this thread. In a conversation I read the thread again for every message.",
     restartClosed: "This task is closed. Mention me to ask for a new one.",
@@ -353,15 +364,15 @@ export const SLACK_THREAD_NOTICES = {
     stopGaveUp:
       "I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment",
     hideAsk:
-      "Ask an admin to hide this conversation in the console? Admins see only your name, the time and the reason. The Slack messages stay.",
+      "Ask an owner to hide this conversation in the console? Owners see only your name, the time and the reason. The Slack messages stay.",
     hideAsked:
-      "Your request was sent to the admins. Until one hides it you can go on here as before.",
+      "Your request was sent to the owners. Until one hides it you can go on here as before.",
     hideAlreadyAsked:
-      "You already asked. Until an admin hides it you can go on here as before.",
+      "You already asked. Until an owner hides it you can go on here as before.",
     hideNotYours:
-      "Only the person who started this conversation can ask to hide it. If it has to be hidden, send an admin the link to this thread.",
+      "Only the person who started this conversation can ask to hide it. If it has to be hidden, send an owner the link to this thread.",
     hideNotYoursInCodeChannel:
-      "This conversation is hidden together with the original thread, so only the person who started that thread can ask. If it has to be hidden, send an admin the link to a message in this channel. An admin can hide it.",
+      "This conversation is hidden together with the original thread, so only the person who started that thread can ask. If it has to be hidden, send an owner the link to a message in this channel. An owner can hide it.",
     hideNothing:
       "There's no conversation to hide here yet. Ask inside the thread of the conversation you want hidden.",
     hideFailed: "I couldn't send your request. Ask again in a moment.",
@@ -370,9 +381,9 @@ export const SLACK_THREAD_NOTICES = {
     hideWithdrawnBefore:
       "You already cancelled this request. Ask again if you need to.",
     hideDoneBefore:
-      "An admin already hid this conversation as you asked, so the request can't be cancelled. If you need it back, tell the primary owner.",
+      "An owner already hid this conversation as you asked, so the request can't be cancelled. If you need it back, tell the primary owner.",
     hideRefusedBefore:
-      "An admin already decided not to hide this conversation. You can go on here as before.",
+      "An owner already decided not to hide this conversation. You can go on here as before.",
     hideWithdrawFailed:
       "I couldn't cancel your request. Press the button again in a moment.",
   },

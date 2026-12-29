@@ -46,6 +46,7 @@ import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
+import { agentPageOf } from "../components/agent-menu.tsx";
 import {
   AppSidebar,
   isSettingsPath,
@@ -82,6 +83,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
+import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
 
 export function RootLayout() {
@@ -123,7 +125,8 @@ export function RootLayout() {
 /**
  * A move to another page puts focus on its h1, or on <main> without one, so
  * the next Tab and a screen reader start there rather than at the document's
- * top. Not on the first load, not when only the search or hash changes, and
+ * top. Not on the first load, not when only the search (but for an agent's
+ * page, which it names) or hash changes, and
  * not when something else took focus while the page changed (a dialog, a
  * notice) or focus sits in a menu or dialog still open (back pressed from
  * the account menu). <main> itself counts as untaken: links whose menu
@@ -156,7 +159,8 @@ function useFocusOnPageChange() {
   // onRendered: ShellMain swaps the page's frame in that render, which
   // remounts a title focused any earlier.
   const pathname = useRouterState({
-    select: (state) => state.resolvedLocation?.pathname,
+    select: ({ resolvedLocation: at }) =>
+      at && `${at.pathname} ${agentPageOf(at)?.tab ?? ""}`,
   });
   const shown = useRef(pathname);
   useEffect(() => {
@@ -328,6 +332,8 @@ const HIDDEN_STEP_PATH = /^\/sessions\/hidden\/(?:new|[^/]+\/delete)\/?$/;
 interface PhoneHead {
   /** The words on the line: the page's title, or the list a screen is under. */
   readonly title?: string;
+  /** Beside the title, whose page it is. */
+  readonly sub?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
   readonly back?:
@@ -336,6 +342,8 @@ interface PhoneHead {
     | "/more/settings"
     | "/my-sessions"
     | { readonly session: string }
+    /** An agent's overview. */
+    | { readonly agent: string }
     /** An agent's routines. */
     | { readonly routinesOf: string };
 }
@@ -344,6 +352,12 @@ function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
   if (typeof back === "string") return { to: back } as const;
   if ("session" in back)
     return { to: "/sessions/$id", params: { id: back.session } } as const;
+  if ("agent" in back)
+    return {
+      to: "/agents/$id",
+      params: { id: back.agent },
+      search: {},
+    } as const;
   return {
     to: "/agents/$id",
     params: { id: back.routinesOf },
@@ -358,7 +372,7 @@ function settingsBack(pathname: string): "/more" | "/more/settings" {
 
 /**
  * What a phone's header line says. An item's own page has its title there,
- * the h1's words; the admin side's and the settings' lead back to "More",
+ * the h1's words; the owner side's and the settings' lead back to "More",
  * where the phone reaches them. A screen under an item names that item's
  * list and leads back to it, its own title staying in the page.
  */
@@ -386,8 +400,18 @@ function usePhoneHead(
     ...routineRunsQuery(client, routineId ?? ""),
     enabled: false,
   });
-  if (managed.data && !managed.isError)
-    return { title: managed.data.agent.name, own: true, back: "/agents" };
+  const agentTab = useAgentTab();
+  if (managed.data && !managed.isError) {
+    const { id, name } = managed.data.agent;
+    return agentTab === "overview"
+      ? { title: name, own: true, back: "/agents" }
+      : {
+          title: t(AGENT_TAB_LABEL[agentTab]),
+          sub: name,
+          own: true,
+          back: { agent: id },
+        };
+  }
   if (managedId === "new")
     return { title: t("agents.newTitle"), own: true, back: "/agents" };
   const routineName = routine.data?.pages[0]?.routine.name;
@@ -428,7 +452,7 @@ function usePhoneHead(
     return { title: t("nav.account"), own, back: own ? "/more" : "/account" };
   }
   const work = groups[0];
-  // The settings come first: the admin side's "Workspace settings" row and the
+  // The settings come first: the owner side's "Workspace settings" row and the
   // settings' "General" share an address, and the line says the page's own
   // word, as its h1 does.
   const here = navItemFor([...settings, ...groups], pathname);
@@ -456,7 +480,7 @@ function usePhoneHead(
     };
   }
   // A page no item names for this person still leads back to where the
-  // phone reaches the admin side, unless it is the work side's.
+  // phone reaches the owner side, unless it is the work side's.
   if (!here) {
     return isWorkPath(pathname)
       ? { own: false }
@@ -504,7 +528,18 @@ function ShellPhoneHeader({
           </PhoneHeaderButton>
         ) : undefined
       }
-      title={head.title}
+      title={
+        head.sub ? (
+          <>
+            {head.title}
+            <span className="ml-2 font-normal text-description text-muted-foreground">
+              {head.sub}
+            </span>
+          </>
+        ) : (
+          head.title
+        )
+      }
       actions={
         <>
           <span ref={slotRef} className="contents" />
@@ -606,7 +641,7 @@ function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
             <Link
               to={tab.to}
               // The current tab is this shell's to say: "More" stands for
-              // every admin page, and a link marks only its own address.
+              // every owner page, and a link marks only its own address.
               aria-current={tab.id === current ? "page" : undefined}
             >
               {t(tab.label)}
@@ -623,6 +658,14 @@ function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
 function usePathname() {
   return useRouterState({
     select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
+}
+
+/** The page of an agent on show, by the same location as `usePathname`. */
+function useAgentTab() {
+  return useRouterState({
+    select: (state) =>
+      agentPageOf(state.resolvedLocation ?? state.location)?.tab ?? "overview",
   });
 }
 
@@ -661,6 +704,7 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
   const pathname = usePathname();
   const here = navItemFor(groups, pathname);
   const leaf = useLeafShown(pathname);
+  const agent = useTrailAgent(pathname);
   if (isSettingsPath(pathname)) {
     // On every settings page, also on one the viewer's settings list leaves
     // out but lets them read by address. Words, not a link: the settings are
@@ -693,8 +737,30 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
           {t(here.item.label)}
         </Link>
       </PageBreadcrumbLink>
+      {agent ? (
+        <PageBreadcrumbLink asChild>
+          <Link
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{}}
+            activeOptions={{ exact: true, includeSearch: true }}
+          >
+            {agent.name}
+          </Link>
+        </PageBreadcrumbLink>
+      ) : null}
     </PageBreadcrumb>
   );
+}
+
+/** The agent whose overview is above the page on show; none on the overview. */
+function useTrailAgent(pathname: string) {
+  const { client } = useWerft();
+  const id = AGENT_PATH.exec(pathname)?.[1];
+  const read = useQuery({ ...agentQuery(client, id ?? ""), enabled: false });
+  return useAgentTab() === "overview" || read.isError
+    ? undefined
+    : read.data?.agent;
 }
 
 function ShellMain({

@@ -49,8 +49,8 @@ export const UNRESTORED_PATH_PATTERN =
 
 /**
  * What a restore left behind, from a `workspace_paths_not_restored` event:
- * paths .gitignore kept out of the checkpoint, and how many there were in
- * all. Null for anything else.
+ * paths the checkpoint does not keep (.gitignore, untracked links), and how
+ * many there were in all. Null for anything else.
  */
 export function unrestoredPathsOf(
   data: unknown,
@@ -190,25 +190,32 @@ export const UNSAVED_WORK_DROPPED_SUBTYPE = "unsaved_work_dropped";
 
 /**
  * Why a worker went without what it could not save: its saves kept failing
- * while it was idle, its session reached its cost or token limit, or it was
- * asked to go for another.
+ * while it was idle, its session reached its cost or token limit, its model
+ * was taken off its connection, it was asked to go for another, or the server
+ * it ran on was shut down.
  */
 export const UNSAVED_LEFT_FOR = [
   "saves_failing",
   "session_limit",
+  "model_removed",
   "worker_replaced",
+  "server_stopped",
 ] as const;
 export type UnsavedLeftFor = (typeof UNSAVED_LEFT_FOR)[number];
 
 /**
  * What an `unsaved_work_dropped` event says: when the checkpoint the session
  * goes on from was saved, null for a session never saved, and why its worker
- * went; an event older than `left_for` is of saves that kept failing. Null
- * for anything else.
+ * went; an event older than `left_for` is of saves that kept failing.
+ * `repository` is whether the session had one to commit and push to: one that
+ * had none says so, and an event older than the field reads as one that had.
+ * Null for anything else.
  */
-export function unsavedWorkOf(
-  data: unknown,
-): { savedAt: string | null; leftFor: UnsavedLeftFor } | null {
+export function unsavedWorkOf(data: unknown): {
+  savedAt: string | null;
+  leftFor: UnsavedLeftFor;
+  repository: boolean;
+} | null {
   const record = asRecord(data);
   if (
     record === null ||
@@ -222,6 +229,7 @@ export function unsavedWorkOf(
     leftFor:
       UNSAVED_LEFT_FOR.find((why) => why === record.left_for) ??
       "saves_failing",
+    repository: record.repository !== false,
   };
 }
 
@@ -408,6 +416,23 @@ export function eventText(data: unknown): string | null {
   return typeof text === "string" ? text : null;
 }
 
+/** Whether the event's text goes straight on from the one before it. */
+export function continuesText(data: unknown): boolean {
+  return asRecord(data)?.continues === true && eventText(data) !== null;
+}
+
+/**
+ * Adds an event's text to `texts`, a long answer's parts as one text. A part
+ * whose start is not there stands as it is.
+ */
+export function addEventText(texts: string[], data: unknown): void {
+  const text = eventText(data);
+  if (text === null) return;
+  if (continuesText(data) && texts.length > 0) {
+    texts[texts.length - 1] += text;
+  } else texts.push(text);
+}
+
 /**
  * The text the model wrote after its last tool call, of a turn's events in
  * their order: what it said once the work was done. Read whole, unlike
@@ -419,10 +444,7 @@ export function finalReplyText(
   let parts: string[] = [];
   for (const { payload } of events) {
     if (eventToolCall(payload) !== null) parts = [];
-    else {
-      const text = eventText(payload);
-      if (text !== null) parts.push(text);
-    }
+    else addEventText(parts, payload);
   }
   return parts.join("\n\n").trim();
 }

@@ -112,7 +112,7 @@ export function createRedirects({
         to_port: judged.port,
       });
       try {
-        response = await send(next, judged, {
+        response = await send(grant, next, judged, {
           method: request.method,
           target: `${next.pathname}${next.search}`,
           headers: [
@@ -190,7 +190,7 @@ export function createRedirects({
     });
     let response: Response;
     try {
-      response = await send(href, judged, {
+      response = await send(grant, href, judged, {
         method: "GET",
         target: `${href.pathname}${href.search}`,
         headers: [

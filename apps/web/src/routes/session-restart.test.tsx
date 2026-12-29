@@ -38,7 +38,6 @@ const detail = {
   agent: {
     id: AGENT_ID,
     name: "결제 담당",
-    settings_version_no: 1,
     settings_label: null,
     settings_is_active: true,
   },
@@ -133,7 +132,7 @@ describe("세션을 새로 시작한 자리", () => {
     ).toEqual([[`${PATH}/restart`, null]]);
     expect(here.textContent).toContain("여기서 새로 시작함 · 정서윤 · ");
     expect(here.textContent).toContain(
-      "에이전트는 이 위의 대화를 잊었습니다. 파일과 PR은 그대로입니다. 하던 일을 멈췄습니다. 기다리던 승인과 질문을 취소했습니다. 기다리던 일 2개도 끝냈습니다.",
+      "에이전트는 이 위의 대화를 잊었습니다. 저장한 파일과 PR은 그대로입니다. 하던 일을 멈췄습니다. 기다리던 승인과 질문을 취소했습니다. 기다리던 일 2개도 끝냈습니다.",
     );
     expect(
       within(here)

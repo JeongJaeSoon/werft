@@ -87,13 +87,11 @@ export interface CallGraphProps {
   readonly now: number;
   /** In place of the drawing when it could not be read. */
   readonly error?: ReactNode;
-  /** Beside the views, such as the file's download. */
-  readonly actions?: ReactNode;
 }
 
 /** The calls over the period, by one of three views, and a part of it picked. */
 export function CallGraph(props: CallGraphProps): JSX.Element {
-  const { view, onViewChange, bars, error, actions } = props;
+  const { view, onViewChange, bars, error } = props;
   const { m } = useCallsMessages();
   const titleId = useId();
   return (
@@ -118,7 +116,6 @@ export function CallGraph(props: CallGraphProps): JSX.Element {
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
-        {actions}
       </div>
       {error ??
         (bars === undefined ? (

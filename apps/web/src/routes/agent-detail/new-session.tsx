@@ -57,6 +57,10 @@ import {
 } from "../../components/budget-zero.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
 import { reasonCode } from "../../components/refusal.ts";
+import {
+  audienceLine,
+  type SessionAudience,
+} from "../../components/session-audience.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
 import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
@@ -178,20 +182,22 @@ const SETTINGS_REASONS = {
 /** The agent page's button, with why it is withheld written under it. */
 export function NewSessionAction({
   start,
-  audienceLimited,
+  audience,
   toHistory,
 }: {
   readonly start: NewSessionStart;
-  readonly audienceLimited: boolean | undefined;
+  readonly audience: SessionAudience;
   /** The way to where unreadable settings are fixed. */
   readonly toHistory: ReactNode;
 }) {
   return (
     <div
       data-slot="new-session"
-      className="flex min-w-0 flex-col items-start gap-1.5 lg:max-w-80 lg:items-end lg:text-end"
+      // Pressed often, so what stands beside it is set apart. The room is on
+      // this side: a button that wraps under it then starts where it does.
+      className="flex min-w-0 flex-col items-start gap-1.5 not-last:mr-1 md:not-last:mr-2 lg:max-w-80 lg:items-end lg:text-end"
     >
-      <NewSessionButton start={start} audienceLimited={audienceLimited} />
+      <NewSessionButton start={start} audience={audience} />
       {start.line === undefined ? null : (
         <Text variant="sub" className="wrap-anywhere">
           {start.line}
@@ -217,22 +223,20 @@ const SHARE_SCOPES = {
 } as const satisfies Record<NewSessionShareScope, Parameters<Translate>[0]>;
 
 /**
- * Who sees the session about to open, and that the next one starts the same. `workspace` reaches the whole workspace when the
- * agent's managing team is the holding team, or a server before
- * `audience_limited` does not say.
+ * Who sees the session about to open, and that the next one starts the same.
  */
 function ShareScopeChoice({
   value,
   onChange,
   disabled,
-  audienceLimited,
+  audience,
 }: {
   readonly value: NewSessionShareScope;
   readonly onChange: (next: NewSessionShareScope) => void;
   readonly disabled: boolean;
-  readonly audienceLimited: boolean;
+  readonly audience: SessionAudience;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const legendId = useId();
   const hintId = useId();
   const itemId = useId();
@@ -259,13 +263,7 @@ function ShareScopeChoice({
         ))}
       </RadioGroup>
       <FieldDescription id={hintId}>
-        {t(
-          value === "private"
-            ? "agent.newSession.share.privateHint"
-            : audienceLimited
-              ? "agent.newSession.share.teamHint"
-              : "agent.newSession.share.workspaceHint",
-        )}{" "}
+        {audienceLine(t, locale, value, audience)}{" "}
         {t("agent.newSession.share.kept")}
       </FieldDescription>
     </FieldSet>
@@ -306,11 +304,11 @@ function skillRefusalOf(
 
 /** The settings id a start was refused for as one this build cannot read. */
 function unreadableSettingsOf(error: ApiError): string | null {
-  if (error.code !== "RELEASE_SPEC_UNAVAILABLE") return null;
-  const details = error.details as { release_id?: unknown } | null;
-  return reasonCode(error) === "release_unreadable" &&
-    typeof details?.release_id === "string"
-    ? details.release_id
+  if (error.code !== "AGENT_SETTINGS_UNAVAILABLE") return null;
+  const details = error.details as { settings_id?: unknown } | null;
+  return reasonCode(error) === "settings_unreadable" &&
+    typeof details?.settings_id === "string"
+    ? details.settings_id
     : null;
 }
 
@@ -345,12 +343,12 @@ export function newSessionRefusal(
 
 export function NewSessionButton({
   start,
-  audienceLimited,
+  audience,
   inBand = false,
 }: {
   readonly start: NewSessionStart;
-  /** The agent's `audience_limited`; absent from a server before it. */
-  readonly audienceLimited: boolean | undefined;
+  /** The agent the session is opened with. */
+  readonly audience: SessionAudience;
   /** Drawn as the way on in a stopped session's band. */
   readonly inBand?: boolean;
 }) {
@@ -523,7 +521,7 @@ export function NewSessionButton({
             value={shareScope}
             onChange={setPicked}
             disabled={create.isPending}
-            audienceLimited={audienceLimited === true}
+            audience={audience}
           />
           {error ? <FormError>{error}</FormError> : null}
           <DialogFooter>

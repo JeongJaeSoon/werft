@@ -4,7 +4,7 @@ import type {
   MergeToolRefusal,
 } from "@werft-ai/contracts";
 
-const ADMIN = "a workspace admin";
+const ADMIN = "a workspace owner";
 const ASK_ADMIN = `Tell the person that Werft, not GitHub, stopped the merge, and that ${ADMIN} can put it right`;
 
 /** For an answer whose reason is not known here: none is made up. */
@@ -23,7 +23,7 @@ const HINTS: Record<MergeToolRefusal, string | null> = {
   forbidden:
     "Nothing was merged, and GitHub was not asked: Werft does not let the person this is done for merge from this session, or the merge needs an approval it does not have. When `details` does not say which, say so. Someone who may approve in this session can ask for it, or a person can merge it on GitHub.",
   github_disabled:
-    "GitHub is off for this agent in Werft, so GitHub was not asked. Tell the person so, and that an agent admin or a workspace admin turns it on in the agent's GitHub settings.",
+    "GitHub is off for this agent in Werft, so GitHub was not asked. Tell the person so, and that an agent manager or a workspace owner turns it on in the agent's GitHub settings.",
   // Merging has a switch of its own: `switchOffDetails` answers for it.
   feature_off: null,
   merge_off: null,
@@ -37,7 +37,7 @@ const HINTS: Record<MergeToolRefusal, string | null> = {
     "The call named no repository and this session has none of its own. Call again with `repository_id`; when you do not know which repository is meant, ask the person.",
   catalog_changed: `The repository is no longer registered in Werft as it was when this session started. ${ASK_ADMIN} in App integrations > GitHub.`,
   no_forge:
-    "Nothing was merged: Werft could not get access to GitHub for this repository. The answer does not say whether no GitHub App is connected for it or GitHub did not answer. Call once more. If that fails too, tell the person this, and that a workspace admin can check the connection in App integrations > GitHub.",
+    "Nothing was merged: Werft could not get access to GitHub for this repository. The answer does not say whether no GitHub App is connected for it or GitHub did not answer. Call once more. If that fails too, tell the person this, and that a workspace owner can check the connection in App integrations > GitHub.",
   github_settings_unsupported: `This version of Werft cannot read the agent's GitHub settings yet. ${ASK_ADMIN} by finishing the update.`,
   github_refused: null,
   forge_failed:
@@ -66,9 +66,9 @@ const GATE_HINTS: Partial<Record<GitHubRefusal, string>> = {
     "Werft stopped the merge because this agent was deleted. Tell the person that another agent can do it, or a person on GitHub.",
   github_disabled: HINTS.github_disabled as string,
   repository_not_allowed:
-    "Werft stopped the merge, and GitHub was not asked: this session may not use that repository. Tell the person so. When `list_repositories` shows it as allowed, attach it and call again; when not, an agent admin or a workspace admin allows it in the agent's GitHub settings.",
+    "Werft stopped the merge, and GitHub was not asked: this session may not use that repository. Tell the person so. When `list_repositories` shows it as allowed, attach it and call again; when not, an agent manager or a workspace owner allows it in the agent's GitHub settings.",
   repository_none:
-    "Werft stopped the merge, and GitHub was not asked: this agent may use no repository. Tell the person so, and that an agent admin or a workspace admin allows one in the agent's GitHub settings.",
+    "Werft stopped the merge, and GitHub was not asked: this agent may use no repository. Tell the person so, and that an agent manager or a workspace owner allows one in the agent's GitHub settings.",
   app_permission_missing: `The workspace's GitHub App has no permission to merge there. Tell the person so, and that ${ADMIN} gives the App write access to Contents and read access to Pull requests on GitHub, and accepts it for the installation.`,
   github_settings_unsupported: HINTS.github_settings_unsupported as string,
   github_host_unsupported:
@@ -82,7 +82,7 @@ const GATE_HINTS: Partial<Record<GitHubRefusal, string>> = {
 const hintOf = ({ code, by, details }: ActionRefusal): string | null => {
   if (code === "merge_blocked") {
     return by === "github"
-      ? "GitHub stopped the merge, by the repository's own rules or the state of the pull request: `reason` is GitHub's own. Tell the person that GitHub stopped it, that reason, and what has to happen first. Do not send the merge again until that has changed."
+      ? "GitHub stopped the merge, by the repository's own rules or the state of the pull request. Tell the person that GitHub stopped it, and everything in `blockers`, each with its number or names: all of it has to be settled first. With no `blockers`, `reason` is all GitHub said; when that does not say why either, say that you do not know why, and give the pull request's `url`. Name nothing else as the reason: a failed check that is not in `blockers` is not it, and what `unknown` lists is not known. Do not send the merge again until that has changed."
       : "Werft stopped the merge, not GitHub: `reason` says why. When the reason lasts only for a time, call again after that time. Otherwise tell the person that Werft stopped it, that reason, and that a person can merge it on GitHub.";
   }
   const reason =

@@ -1,6 +1,6 @@
 export const githubKo = {
   "github.description":
-    "에이전트가 저장소를 clone하고, 승인된 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 탭에서 고릅니다.",
+    "에이전트가 저장소를 clone하고, 승인된 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 화면에서 고릅니다.",
   "github.newTab": "(새 탭에서 열림)",
   "github.copied": "복사했습니다",
   "github.card.counts": "App {apps}개 · 계정 {accounts}곳",
@@ -58,11 +58,11 @@ export const githubKo = {
   "github.apps.removeUsage":
     "이 App에 고정된 저장소 {pinned}개, 지금 설정에서 쓰는 에이전트 적어도 {agents}개, 끝나지 않은 세션 {sessions}개가 있습니다.",
   "github.apps.removeUserLink":
-    "구성원이 새로 GitHub 계정을 연결할 수 없게 됩니다(이미 연결한 계정은 그대로입니다).",
+    "멤버가 새로 GitHub 계정을 연결할 수 없게 됩니다(이미 연결한 계정은 그대로입니다).",
   "github.apps.removeHint":
     "고정된 저장소의 요청은 다른 App으로 고정을 옮길 때까지 거절됩니다. 같은 App을 다시 더하면 이 고정이 되살아납니다. GitHub의 App과 설치는 그대로 남습니다.",
   "github.apps.removeHeld":
-    "구성원 GitHub 계정 연결이 이 App을 씁니다. 구성원 계정 연결을 다른 작성용 App으로 바꾼 뒤 해제할 수 있습니다.",
+    "멤버 GitHub 계정 연결이 이 App을 씁니다. 멤버 계정 연결을 다른 작성용 App으로 바꾼 뒤 해제할 수 있습니다.",
   "github.apps.removeUsageFailed":
     "이 App을 쓰는 저장소·에이전트·세션을 읽지 못해 해제할 수 없습니다. 창을 닫고 다시 여세요.",
   "github.apps.removed": "{name} 연결을 해제했습니다.",
@@ -150,7 +150,7 @@ export const githubKo = {
   "github.newApp.webhookFailedHint":
     "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장하세요.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
   "github.newApp.install": "GitHub에 설치하기",
   "github.newApp.retryFailed": "다시 시도했지만 이번에도 넣지 못했습니다.",
   "github.install.done": "GitHub 설치를 연결했습니다.",
@@ -258,10 +258,10 @@ export const githubKo = {
     "PR에 코멘트·변경 요청·승인 리뷰를 남깁니다. 리뷰 승인용 App이 있어야 켤 수 있습니다.",
   "github.feature.merge": "PR 병합",
   "github.feature.mergeHint":
-    "사람이 부탁한 PR을 병합합니다. 누가 연 PR이든 됩니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 기본은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 합니다.",
+    "사람이 부탁한 PR을 병합합니다. 누가 연 PR이든 됩니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 기본은 꺼짐이고, 에이전트의 GitHub 화면에서도 켜야 합니다.",
   "github.ceiling.title": "에이전트가 쓸 수 있는 기능",
   "github.ceiling.hint":
-    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
+    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 화면에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
   "github.ceiling.always": "항상 켜짐",
   "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
   "github.ceiling.viaApp": "{name} App으로 · {using}",
@@ -334,7 +334,7 @@ export const githubKo = {
 
 export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "The GitHub connection agents use to clone repositories, push approved results and open pull requests. Each agent picks its repositories in its own GitHub tab.",
+    "The GitHub connection agents use to clone repositories, push approved results and open pull requests. Each agent picks its repositories on its own GitHub page.",
   "github.newTab": "(opens in a new tab)",
   "github.copied": "Copied",
   "github.card.counts": "{apps} Apps · {accounts} accounts",
@@ -485,7 +485,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailedHint":
     "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.install": "Install on GitHub",
   "github.newApp.retryFailed":
     "Retried, and it could not be set this time either.",
@@ -595,10 +595,10 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Leave comments, change requests and approvals on pull requests. Needs a reviewer App.",
   "github.feature.merge": "Merge PRs",
   "github.feature.mergeHint":
-    "Merges a PR when a person asks for it, whoever opened it. The repository's rules decide on required checks and reviews. Off by default, and the agent's GitHub tab must have it on as well.",
+    "Merges a PR when a person asks for it, whoever opened it. The repository's rules decide on required checks and reviews. Off by default, and the agent's GitHub page must have it on as well.",
   "github.ceiling.title": "Features agents may use",
   "github.ceiling.hint":
-    "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
+    "The workspace's ceiling. Each agent turns features on on its own GitHub page. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
   "github.ceiling.always": "Always on",
   "github.ceiling.agentsUsing":
     "{count} agents turn it on in their current settings",
@@ -673,7 +673,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
 
 export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "エージェントがリポジトリを clone し、承認された結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub タブで選びます。",
+    "エージェントがリポジトリを clone し、承認された結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub 画面で選びます。",
   "github.newTab": "(新しいタブで開きます)",
   "github.copied": "コピーしました",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",
@@ -824,7 +824,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailedHint":
     "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存してください。",
   "github.newApp.webhookFailedHintMember":
-    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
   "github.newApp.install": "GitHub にインストール",
   "github.newApp.retryFailed": "再試行しましたが、今回も設定できませんでした。",
   "github.install.done": "GitHub のインストールを接続しました。",
@@ -934,10 +934,10 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "PR にコメント・変更依頼・承認のレビューを残します。レビュー承認用 App があると有効にできます。",
   "github.feature.merge": "PR のマージ",
   "github.feature.mergeHint":
-    "人が依頼した PR をマージします。だれが開いた PR でも対象です。必須チェックとレビューはリポジトリのルールが決めます。既定はオフで、エージェントの GitHub タブでもオンにする必要があります。",
+    "人が依頼した PR をマージします。だれが開いた PR でも対象です。必須チェックとレビューはリポジトリのルールが決めます。既定はオフで、エージェントの GitHub 画面でもオンにする必要があります。",
   "github.ceiling.title": "エージェントが使える機能",
   "github.ceiling.hint":
-    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",
+    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub 画面で行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",
   "github.ceiling.always": "常に有効",
   "github.ceiling.agentsUsing": "現在の設定で有効にしたエージェント {count} 件",
   "github.ceiling.viaApp": "{name} で · {using}",

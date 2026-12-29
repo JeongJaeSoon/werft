@@ -267,7 +267,7 @@ const inbox = createRoute({
   component: InboxScreen,
 });
 
-// 구성원, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
+// 멤버, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",
@@ -310,7 +310,7 @@ const invites = createRoute({
   component: InvitesScreen,
 });
 
-// Every team, read by any member; changes stay under 구성원 › 팀.
+// Every team, read by any member; changes stay under 멤버 › 팀.
 const teamDirectory = createRoute({
   getParentRoute: () => authed,
   path: "/teams",
@@ -366,7 +366,7 @@ const dmAgent = createRoute({
   component: DmAgentScreen,
 });
 
-// The phone's fourth tab: the admin rows and the account.
+// The phone's fourth tab: the manager rows and the account.
 const more = createRoute({
   getParentRoute: () => authed,
   path: "/more",
@@ -445,7 +445,7 @@ const workspaceSlack = createRoute({
   component: WorkspaceSlackRoute,
 });
 
-// Slack sends the admin back here (`slackSystemInstallRedirectUrl`).
+// Slack sends the owner back here (`slackSystemInstallRedirectUrl`).
 const slackSystemInstall = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/integrations/slack/callback",
@@ -622,7 +622,7 @@ const workspacePermissions = createRoute({
   component: WorkspacePermissionsScreen,
 });
 
-const ownerlessAgents = createRoute({
+const agentsWithoutManager = createRoute({
   getParentRoute: () => authed,
   path: "/agents/ownerless",
   component: OwnerlessAgentsScreen,
@@ -789,7 +789,7 @@ const agent = createRoute({
   path: "/agents/$id",
   validateSearch: (search: Record<string, unknown>): AgentSearch =>
     agentSearch(search),
-  // `location.search` is the address as written; validation drops old tabs.
+  // `location.search` is the address as written; validation drops old pages.
   beforeLoad: ({ location, params, search }) => {
     const moved = movedTab(
       (location.search as { tab?: unknown }).tab,
@@ -800,7 +800,7 @@ const agent = createRoute({
         to: "/agents/$id",
         params,
         search: { ...search, tab: moved.tab },
-        hash: moved.section,
+        ...(moved.section ? { hash: moved.section } : {}),
       });
   },
   component: AgentDetailScreen,
@@ -878,7 +878,7 @@ const routeTree = root.addChildren([
     runtimePackages,
     auditLog,
     auditView,
-    ownerlessAgents,
+    agentsWithoutManager,
     slackAppApprovals,
     workspacePermissions,
     sessionCleanups,

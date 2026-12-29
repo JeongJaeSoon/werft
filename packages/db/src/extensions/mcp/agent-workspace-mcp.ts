@@ -1,4 +1,5 @@
 import type {
+  AgentAccountOff,
   AgentId,
   OwnAccountSignIn,
   UserId,
@@ -50,7 +51,7 @@ import {
 } from "./tool-rules.ts";
 import { checkedServer } from "./workspace-mcp-records.ts";
 
-/** Whether an agent admin turned the workspace server off for the agent. */
+/** Whether an agent manager turned the workspace server off for the agent. */
 export async function workspaceMcpTurnedOff(
   db: Database,
   of: { agentId: string; serverId: string },
@@ -177,14 +178,18 @@ export type SessionMcpTurn = {
  * The servers (`rows`) as the account a call to each would use now is listed
  * them (`chooseMcpAccount`), without those no account is there for. Of these,
  * `signInAgain` are the ones the holder's own would be used on, were it signed
- * in to again.
+ * in to again, and `agentAccountOff` the ones only the agent's is connected to.
  */
 async function listedToAccounts(
   db: Database,
   agent: OfAgent,
   rows: readonly RideRow[],
   turn: SessionMcpTurn,
-): Promise<{ listed: RideRow[]; signInAgain: OwnAccountSignIn[] }> {
+): Promise<{
+  listed: RideRow[];
+  signInAgain: OwnAccountSignIn[];
+  agentAccountOff: AgentAccountOff[];
+}> {
   const agentSubject = agentSubjectOf(agent.agentId);
   const holderId = turn.holderId as UserId | null;
   const ownSubject =
@@ -226,6 +231,7 @@ async function listedToAccounts(
         )
       : [];
   const signInAgain: OwnAccountSignIn[] = [];
+  const agentAccountOff: AgentAccountOff[] = [];
   const listed = rows.flatMap((row) => {
     const connectionOf = (subject: string) =>
       held.find((one) => one.serverId === row.id && one.subject === subject);
@@ -245,9 +251,12 @@ async function listedToAccounts(
       },
     });
     if (choice.outcome === "refused") {
+      const { id, name } = row;
       if (theirs !== undefined) {
-        const { id, name } = row;
         signInAgain.push({ id, name, generation: theirs.generation });
+      } else if (agents !== undefined && "todo" in place && place.todo) {
+        const { generation } = agents;
+        agentAccountOff.push({ id, name, generation, todo: place.todo });
       }
       return [];
     }
@@ -256,7 +265,7 @@ async function listedToAccounts(
     ];
     return [used === undefined ? row : listedTo(row, used)];
   });
-  return { listed, signInAgain };
+  return { listed, signInAgain, agentAccountOff };
 }
 
 /**
@@ -351,7 +360,8 @@ export async function ownAccountOnlyServers(
  * With `nextTurn`, asked only when the agent or the session's holder has a
  * connection of their own, each server comes with the tools it lists to the
  * account a call there would use, and one with no account to use is left out,
- * in `sign_in_again` when the holder's own would be back by signing in.
+ * in `sign_in_again` when the holder's own would be back by signing in, and
+ * in `agent_account_off` when the agent's would do in another session.
  * Without it, with the tools the workspace's account is listed: a session
  * about to be made has no turn yet to choose by.
  */
@@ -366,16 +376,21 @@ export async function captureWorkspaceMcpStart(
   const [some] = kept;
   if (some === undefined) return null;
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const { listed, signInAgain } =
+  const { listed, signInAgain, agentAccountOff } =
     nextTurn === undefined
-      ? { listed: kept, signInAgain: [] }
+      ? { listed: kept, signInAgain: [], agentAccountOff: [] }
       : await listedToAccounts(tx, agent, kept, nextTurn);
-  if (listed.length === 0 && signInAgain.length === 0) return null;
+  if (listed.length + signInAgain.length + agentAccountOff.length === 0) {
+    return null;
+  }
   const ride = await sessionRideOf(tx, agent, listed);
   return {
     servers: ride.carried,
     ...(ride.leftOut.length === 0 ? {} : { left_out: ride.leftOut }),
     ...(signInAgain.length === 0 ? {} : { sign_in_again: signInAgain }),
+    ...(agentAccountOff.length === 0
+      ? {}
+      : { agent_account_off: agentAccountOff }),
   };
 }
 

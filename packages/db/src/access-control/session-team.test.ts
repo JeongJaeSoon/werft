@@ -11,6 +11,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
+  agentAdminTeams,
   agentReleases,
   agents,
   agentUsage,
@@ -21,11 +22,11 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
-import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
-import { agentsNamedInSessions } from "./administers.ts";
+import { agentRow } from "./agent-admins.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
+import { agentsNamedInSessions } from "./relations.ts";
 import { lockSessionReach, NO_REQUESTER } from "./requester-locks.ts";
 import {
   createPostgresSessionShareStore,
@@ -53,7 +54,7 @@ const ROLES = {
   b: "member",
   // Named on the agent, in neither team.
   named: "member",
-  owner: "admin",
+  owner: "owner",
   outsider: "member",
 } as const satisfies Record<string, WorkspaceRole>;
 type Who = keyof typeof ROLES;
@@ -237,6 +238,52 @@ describe("a session shared with the team, as its agent changes teams", () => {
     expect(await w.pricedTo(after)).toEqual(BY_B_NOW);
   });
 
+  test("names every team it reaches: those added to the agent too, until the agent has moved on", async () => {
+    const w = await world();
+    const named = async (sessionId: string) =>
+      (await createPostgresSessionShareStore(db).get(w.ws, sessionId))
+        ?.audienceTeams;
+    const ofAgent = async () => (await agentRow(db, w.agentId)).audience_teams;
+    // The fixture's own, which would be named too.
+    await db
+      .delete(agentAdminTeams)
+      .where(eq(agentAdminTeams.agentId, w.agentId));
+    const add = async (name: string, archivedAt: Date | null = null) => {
+      const teamId = await newTeam(db, w.people.owner);
+      await db
+        .insert(agentAdminTeams)
+        .values({ workspaceId: w.ws, agentId: w.agentId, teamId });
+      await db
+        .update(memberTeams)
+        .set({ name, archivedAt })
+        .where(eq(memberTeams.id, teamId));
+    };
+    await add("Added");
+    await add("Deleted", new Date());
+    for (const [team, name] of [
+      ["a", "Zeta"],
+      ["b", "Beta"],
+    ] as const) {
+      await db
+        .update(memberTeams)
+        .set({ name })
+        .where(eq(memberTeams.id, w.teams[team]));
+    }
+    await w.moveTo("a");
+    const before = await w.session();
+    expect(await named(before.id)).toEqual(["Zeta", "Added"]);
+    expect(await ofAgent()).toEqual(["Zeta", "Added"]);
+    await w.moveTo("b");
+    expect(await named(before.id)).toEqual(["Zeta"]);
+    expect(await ofAgent()).toEqual(["Beta", "Added"]);
+    // Deleted, it lets no team in.
+    await db
+      .update(memberTeams)
+      .set({ archivedAt: new Date() })
+      .where(eq(memberTeams.id, w.teams.a));
+    expect(await named(before.id)).toBeUndefined();
+  });
+
   test("coming back to the first team opens none of the other's", async () => {
     const w = await world();
     await w.moveTo("a");
@@ -287,7 +334,7 @@ describe("a session shared with the team, as its agent changes teams", () => {
     });
     if (next.outcome !== "created") throw new Error(next.outcome);
     await joinTeam(db, w.people.owner, next.team.id, w.people.outsider);
-    // Deleted: its people and the admins no longer see it either, nor do its
+    // Deleted: its people and the owners no longer see it either, nor do its
     // people read what was used in its time.
     expect(await w.seers(row)).toEqual(["starter"]);
     expect(await w.spansOf("a")).toEqual([]);
@@ -333,8 +380,8 @@ describe("a session shared with the team, as its agent changes teams", () => {
     const w = await world();
     await w.moveTo("a");
     const row = await w.session();
-    // Someone stays, so the team keeps an admin.
-    await joinTeam(db, w.people.owner, w.teams.a, w.people.outsider);
+    // Someone stays, so the team keeps a manager.
+    await joinTeam(db, w.people.owner, w.teams.a, w.people.outsider, "manager");
     await w.moveTo("b");
     // For the teams named, and none is.
     await db
@@ -516,17 +563,6 @@ describe("a session shared with the team, as its agent changes teams", () => {
     await w.moveTo("b");
     expect(await w.seers(own)).toEqual(["starter"]);
     expect(await w.seers(named)).toEqual(["starter", "outsider"]);
-  });
-
-  test("everyone sees one of an agent with no team, until its first team takes them", async () => {
-    const w = await world();
-    await holdFixtureTeam(db, w.ws);
-    const row = await w.session();
-    expect(await w.seers(row)).toEqual(Object.keys(ROLES) as Who[]);
-    await w.moveTo("a");
-    expect(await w.seers(row)).toEqual(BY_A_NOW);
-    await w.moveTo("b");
-    expect(await w.seers(row)).toEqual(BY_A);
   });
 
   test("the agent's own key sees what the present team is shared, besides its own", async () => {

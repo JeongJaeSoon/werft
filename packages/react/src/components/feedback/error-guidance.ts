@@ -9,9 +9,8 @@ import type { Locale } from "../../messages/index.ts";
 export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   BAD_REQUEST: "입력을 확인하고 다시 보내세요.",
   UNAUTHORIZED: "로그인이 만료됐습니다 — 다시 로그인하세요.",
-  FORBIDDEN: "권한이 없습니다 — 어드민에게 요청하세요.",
-  BOOTSTRAP_DONE:
-    "이미 첫 어드민이 만들어져 있습니다 — 로그인 화면으로 가세요.",
+  FORBIDDEN: "권한이 없습니다 — 오너에게 요청하세요.",
+  BOOTSTRAP_DONE: "이미 첫 오너가 만들어져 있습니다 — 로그인 화면으로 가세요.",
   NOT_FOUND: "대상을 찾을 수 없습니다 — 목록에서 다시 여세요.",
   PAYLOAD_TOO_LARGE: "입력이 너무 깁니다 — 줄여서 다시 보내세요.",
   REQUEST_TIMEOUT:
@@ -20,7 +19,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "허용되지 않은 연결·모델·저장소이거나 이 세션에서는 할 수 없는 작업입니다 — 목록에서 다시 고르거나 새 세션을 만드세요.",
   RATE_LIMITED: "요청이 몰렸습니다 — 잠시 뒤 다시 시도하세요.",
   STORAGE_LIMIT_EXCEEDED:
-    "저장 한도를 다 썼습니다 — 운영자에게 한도를 늘려 달라고 요청하세요.",
+    "저장 한도를 다 썼습니다 — 오너에게 ‘받은 메시지 보관 용량’을 늘려 달라고 요청하세요.",
   BUDGET_EXCEEDED:
     "세션 비용 또는 토큰 한도를 다 썼습니다 — 운영자에게 한도를 늘려 달라고 요청하세요.",
   WORKSPACE_QUOTA_EXCEEDED:
@@ -49,53 +48,55 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "아직 시작하지 않은 턴은 중단할 수 없습니다 — 실행이 시작된 뒤 다시 시도하세요.",
   BACKEND_UNAVAILABLE: "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
   LAUNCH_FAILED:
-    "작업 환경을 여러 번 띄우지 못해 입력이 처리되지 않았습니다. 이유는 서버 로그에 있습니다 — 어드민에게 확인을 요청한 뒤 다시 보내세요.",
+    "작업 환경을 여러 번 띄우지 못해 입력이 처리되지 않았습니다. 이유는 서버 로그에 있습니다 — 오너에게 확인을 요청한 뒤 다시 보내세요.",
   NO_CAPACITY:
     "지금 자리가 없어 시작하지 못했습니다 — 잠시 뒤 다시 요청해 주세요.",
   WORKER_OWNERSHIP_LOST:
     "작업이 중간에 끊겼습니다 — 마지막 저장 지점 뒤에 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
   LOGIN_LINK_REQUIRED:
-    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
+    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 오너에게 요청하세요.",
   SOURCE_DELETED:
     "이 세션이 참고한 Slack 글이 삭제되어 세션이 멈췄습니다. 메시지를 보내거나 다시 시작할 수 없고 닫기만 할 수 있습니다.",
   MEMORY_REVISION_CURRENT:
     "지금 버전은 지울 수 없습니다 — 지금 버전이 아닌 옛 버전만 내용을 지울 수 있습니다.",
   INVITE_EXPIRED:
-    "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 어드민에게 새 초대를 요청하세요.",
+    "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 오너에게 새 초대를 요청하세요.",
   INVITE_USED: "이미 사용한 초대입니다 — 로그인 화면으로 가세요.",
-  LAST_ADMIN:
-    "워크스페이스에는 어드민이 한 명 이상 있어야 합니다 — 다른 사람을 먼저 어드민으로 바꾸세요.",
-  LAST_AGENT_ADMIN:
-    "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 구성원을 남기거나 먼저 추가하세요.",
-  ADMIN_SUBJECT_INACTIVE:
-    "비활성 사람이나 활성 구성원이 없는 팀은 관리자로 정할 수 없습니다 — 활성 구성원이나 그런 사람이 있는 팀을 고르세요.",
-  AGENT_NOT_OWNERLESS:
+  LAST_OWNER:
+    "워크스페이스에는 오너가 한 명 이상 있어야 합니다 — 다른 사람을 먼저 오너로 바꾸세요.",
+  LAST_AGENT_MANAGER:
+    "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 팀 관리자를 먼저 두세요.",
+  LAST_TEAM_MANAGER:
+    "팀 관리자는 한 명 이상 있어야 합니다 — 먼저 다른 사람을 팀 관리자로 정하세요.",
+  MANAGER_SUBJECT_INACTIVE:
+    "비활성 사람이나 활성 팀 관리자가 없는 팀은 관리자로 정할 수 없습니다 — 활성인 사람이나 팀 관리자가 있는 팀을 고르세요.",
+  AGENT_HAS_MANAGER:
     "이 에이전트는 이미 관리자가 있거나 보관됐습니다 — 목록을 다시 확인하세요.",
   SCOPE_NOT_GRANTABLE:
     "발급하는 사람이 지금 가진 권한보다 넓은 key는 만들 수 없고, 에이전트 key는 승인 권한을 갖지 못합니다 — scope를 줄여 다시 발급하세요.",
   CREDENTIAL_UNBOUND:
     "연결 설정이 바뀌어 시작하지 못했습니다 — 에이전트 관리자에게 문의하세요.",
   AGENT_NOT_RUNNABLE:
-    "이 에이전트는 지금 쓸 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았거나, 월 예산이 없습니다) — 에이전트 관리자나 워크스페이스 어드민에게 문의하세요.",
+    "이 에이전트는 지금 쓸 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았거나, 월 예산이 없습니다) — 에이전트 관리자나 워크스페이스 오너에게 문의하세요.",
   CREDENTIAL_REF_IN_USE:
     "이 자격 이름은 이미 다른 에이전트의 Slack 앱 연결이 쓰고 있습니다 — 다른 이름을 고르세요.",
   SELF_PROTECTED:
-    "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 어드민에게 요청하세요.",
+    "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 오너에게 요청하세요.",
   MEMBER_DISABLED:
-    "비활성화된 구성원의 역할은 바꿀 수 없습니다 — 먼저 다시 활성화하세요.",
+    "비활성화된 멤버의 역할은 바꿀 수 없습니다 — 먼저 다시 활성화하세요.",
   ACCOUNT_DISABLED:
     "계정이 정지된 사람입니다 — 계정 정지를 먼저 풀어야 역할을 바꾸거나 다시 활성화할 수 있습니다.",
-  RELEASE_SPEC_UNAVAILABLE:
+  AGENT_SETTINGS_UNAVAILABLE:
     "지금 설정의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장한 뒤 그 설정을 쓰세요.",
   ALREADY_EXISTS: "같은 이름이 이미 있습니다 — 다른 slug를 고르세요.",
   CATALOG_MISMATCH:
-    "이 세션이 쓰던 모델 연결, 모델, 저장소 등에 이제 쓸 수 없는 것이 있어 입력이 처리되지 않았습니다 — 어드민에게 설정을 확인해 달라고 요청한 뒤 다시 보내세요.",
+    "이 세션이 쓰던 모델 연결, 모델, 저장소 등에 이제 쓸 수 없는 것이 있어 입력이 처리되지 않았습니다 — 오너에게 설정을 확인해 달라고 요청한 뒤 다시 보내세요.",
   SLACK_NOT_INSTALLED:
-    "Slack이 아직 설치되지 않았습니다 — 어드민에게 Slack 설치를 요청하세요.",
+    "Slack이 아직 설치되지 않았습니다 — 오너에게 Slack 설치를 요청하세요.",
   LINK_TEAM_MISMATCH:
     "연결된 Slack 워크스페이스가 아닙니다 — 안내된 워크스페이스 계정으로 다시 시도하세요.",
   LINK_TAKEN:
-    "이 Slack 계정은 다른 사용자에게 연결돼 있습니다 — 어드민에게 문의하세요.",
+    "이 Slack 계정은 다른 사용자에게 연결돼 있습니다 — 오너에게 문의하세요.",
   LINK_EXISTS: "이미 연결된 Slack 계정이 있습니다 — 해제한 뒤 다시 연결하세요.",
   AGENT_IDENTITY_TAKEN:
     "이 Slack 앱은 다른 에이전트에 연결돼 있습니다 — 그 연결을 회수한 뒤 다시 연결하세요.",
@@ -130,29 +131,28 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   PENDING_REQUESTS_OPEN:
     "아직 답하지 않은 승인·질문이 있습니다 — 모두 답하거나 만료된 뒤 재개하세요.",
   MEMORY_ACCESS_ABOVE_CEILING:
-    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 어드민에게 상한을 올려 달라고 하세요.",
+    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 오너에게 상한을 올려 달라고 하세요.",
   TEAM_MANAGES_AGENTS:
     "이 팀이 담당 팀인 에이전트가 있습니다 — 그 에이전트들의 담당 팀을 먼저 옮기세요.",
   MCP_SERVER_QUOTA_EXCEEDED:
     "MCP 설정이 세션 하나가 실어 갈 수 있는 크기를 넘습니다 — 쓰지 않는 서버를 지운 뒤 다시 시도하세요.",
-  ENDPOINT_RETIRED: "더는 쓰지 않는 기능입니다 — 화면을 새로 고치세요.",
   DECISION_MODEL_REQUIRED:
-    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 어드민이 성과 규칙 화면에서 판정 모델을 설정하세요.",
+    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 오너가 성과 규칙 화면에서 판정 모델을 설정하세요.",
   VARIABLE_UNRESOLVED:
-    "이 에이전트가 쓰는 변수를 지금 받을 수 없습니다 — 워크스페이스 어드민에게 문의하세요.",
+    "이 에이전트가 쓰는 변수를 지금 받을 수 없습니다 — 워크스페이스 오너에게 문의하세요.",
   VERSION_MISMATCH:
     "다른 사람이 먼저 바꿨습니다 — 새로 고쳐 최신 내용을 확인한 뒤 다시 저장하세요.",
   PRECONDITION_REQUIRED:
     "저장하려면 읽은 버전이 필요합니다 — 새로 고친 뒤 다시 시도하세요.",
   CONFIG_TOKEN_INVALID:
-    "Slack App Configuration Token을 쓸 수 없습니다 — 어드민이 새 token을 붙여 넣으세요.",
+    "Slack App Configuration Token을 쓸 수 없습니다 — 오너가 새 token을 붙여 넣으세요.",
   SLACK_APP_CREATING: "Slack 앱을 만드는 중입니다 — 잠시 뒤 다시 시도하세요.",
   SLACK_APP_GONE:
-    "Slack에 이 앱이 없습니다 — Slack 탭에서 앱을 삭제하고 다시 설치하세요.",
+    "Slack에 이 앱이 없습니다 — Slack 화면에서 앱을 삭제하고 다시 설치하세요.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > Slack 설정을 요청하세요.",
+    "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > Slack 설정을 요청하세요.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > GitHub의 사용자 연결 설정을 요청하세요.",
+    "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > GitHub의 사용자 연결 설정을 요청하세요.",
   AGENT_NOT_ACTIVE:
     "지금 설정이 없는 에이전트입니다 — 변경 이력에서 설정을 쓴 뒤 다시 시도하세요.",
   SLACK_INSTALL_STATE_INVALID:
@@ -168,8 +168,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
 const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   BAD_REQUEST: "Check what you entered and send it again.",
   UNAUTHORIZED: "Your sign-in has expired — sign in again.",
-  FORBIDDEN: "You don't have permission — ask an admin.",
-  BOOTSTRAP_DONE: "A first admin already exists — go to the sign-in page.",
+  FORBIDDEN: "You don't have permission — ask an owner.",
+  BOOTSTRAP_DONE: "A first owner already exists — go to the sign-in page.",
   NOT_FOUND: "It can't be found — open it again from the list.",
   PAYLOAD_TOO_LARGE: "The input is too long — shorten it and try again.",
   REQUEST_TIMEOUT:
@@ -178,7 +178,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This connection, model or repository isn't allowed, or this session can't do that — pick again from the list or start a new session.",
   RATE_LIMITED: "Too many requests at once — try again shortly.",
   STORAGE_LIMIT_EXCEEDED:
-    "The storage limit is used up — ask an operator to raise it.",
+    "The storage limit is used up — ask an owner to raise “Space for received messages”.",
   BUDGET_EXCEEDED:
     "The session's cost or token limit is used up — ask an operator to raise it.",
   WORKSPACE_QUOTA_EXCEEDED:
@@ -207,54 +207,56 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "A turn that hasn't started can't be interrupted — try again once it's running.",
   BACKEND_UNAVAILABLE: "The server is unavailable — try again shortly.",
   LAUNCH_FAILED:
-    "The work environment failed to start several times, so the input wasn't processed. The server log has the reason — ask an admin to check it, then send it again.",
+    "The work environment failed to start several times, so the input wasn't processed. The server log has the reason — ask an owner to check it, then send it again.",
   NO_CAPACITY:
     "There was no room to start this right now — please ask again in a little while.",
   WORKER_OWNERSHIP_LOST:
     "The work was cut off partway — check what it did after the last save point, then send a new message to continue.",
   LOGIN_LINK_REQUIRED:
-    "This provider account can't be connected to the console account with the same email — log in the way you used to, then connect it in My account > Sign-in methods. If you can't log in that way, ask an admin.",
+    "This provider account can't be connected to the console account with the same email — log in the way you used to, then connect it in My account > Sign-in methods. If you can't log in that way, ask an owner.",
   SOURCE_DELETED:
     "A Slack message this session drew on was deleted, so the session stopped. It can't take messages or resume; you can only close it.",
   MEMORY_REVISION_CURRENT:
     "The current revision can't be erased — only an earlier revision's text can.",
   INVITE_EXPIRED:
-    "The invitation was revoked, replaced or has expired — ask an admin for a new one.",
+    "The invitation was revoked, replaced or has expired — ask an owner for a new one.",
   INVITE_USED:
     "This invitation has already been used — go to the sign-in page.",
-  LAST_ADMIN:
-    "A workspace needs at least one admin — make someone else an admin first.",
-  LAST_AGENT_ADMIN:
-    "This change would leave an agent with no admin — keep an active member in its responsible team, or add one first.",
-  ADMIN_SUBJECT_INACTIVE:
-    "A disabled person or a team with no active member can't be the admin — pick an active member or a team that has one.",
-  AGENT_NOT_OWNERLESS:
-    "This agent already has an admin or is archived — check the list again.",
+  LAST_OWNER:
+    "A workspace needs at least one owner — make someone else an owner first.",
+  LAST_AGENT_MANAGER:
+    "This change would leave an agent with no manager — make sure its responsible team has an active manager first.",
+  LAST_TEAM_MANAGER:
+    "A team keeps at least one manager — make someone else a team manager first.",
+  MANAGER_SUBJECT_INACTIVE:
+    "A disabled person or a team with no active manager can't be the manager — pick an active person or a team that has one.",
+  AGENT_HAS_MANAGER:
+    "This agent already has a manager or is archived — check the list again.",
   SCOPE_NOT_GRANTABLE:
     "A key can't be broader than its issuer's current permissions, and agent keys can't approve — narrow the scope and issue it again.",
   CREDENTIAL_UNBOUND:
-    "The connection settings changed, so it couldn't start — contact the agent's administrator.",
+    "The connection settings changed, so it couldn't start — contact the agent's manager.",
   AGENT_NOT_RUNNABLE:
-    "This agent can't run right now (paused, archived, its settings were never approved, or it has no monthly budget) — contact the agent's administrator or a workspace admin.",
+    "This agent can't run right now (paused, archived, its settings were never approved, or it has no monthly budget) — contact the agent's manager or a workspace owner.",
   CREDENTIAL_REF_IN_USE:
     "Another agent's Slack app connection already uses this credential name — pick another name.",
   SELF_PROTECTED:
-    "You can't change your own role or access — ask another admin.",
+    "You can't change your own role or access — ask another owner.",
   MEMBER_DISABLED:
     "A deactivated member's role can't be changed — reactivate them first.",
   ACCOUNT_DISABLED:
     "This person's account is suspended — lift the suspension before changing their role or reactivating them.",
-  RELEASE_SPEC_UNAVAILABLE:
+  AGENT_SETTINGS_UNAVAILABLE:
     "The current settings' model connection was disabled or its model left the connection. Save a usable connection and model in Settings, then use those settings.",
   ALREADY_EXISTS: "That name is already taken — pick another slug.",
   CATALOG_MISMATCH:
-    "Something this session uses, such as its model connection, model or repository, is no longer available, so the input wasn't processed — ask an admin to check the settings, then send it again.",
+    "Something this session uses, such as its model connection, model or repository, is no longer available, so the input wasn't processed — ask an owner to check the settings, then send it again.",
   SLACK_NOT_INSTALLED:
-    "Slack isn't installed yet — ask an admin to install it.",
+    "Slack isn't installed yet — ask an owner to install it.",
   LINK_TEAM_MISMATCH:
     "That isn't the connected Slack workspace — try again with an account in the workspace shown.",
   LINK_TAKEN:
-    "This Slack account is connected to another user — contact an admin.",
+    "This Slack account is connected to another user — contact an owner.",
   LINK_EXISTS:
     "A Slack account is already connected — disconnect it, then connect again.",
   AGENT_IDENTITY_TAKEN:
@@ -289,29 +291,28 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   PENDING_REQUESTS_OPEN:
     "Approvals or questions are still unanswered — answer them all, or let them expire, then resume.",
   MEMORY_ACCESS_ABOVE_CEILING:
-    "This is above the workspace's memory ceiling — pick that or less, or ask a workspace admin to raise the ceiling.",
+    "This is above the workspace's memory ceiling — pick that or less, or ask a workspace owner to raise the ceiling.",
   TEAM_MANAGES_AGENTS:
     "This team is still the managing team of some agents — move them to another team first.",
   MCP_SERVER_QUOTA_EXCEEDED:
     "The MCP settings would be larger than one session can carry — delete a server you don't use, then try again.",
-  ENDPOINT_RETIRED: "This feature is no longer available — reload the page.",
   DECISION_MODEL_REQUIRED:
-    "Achievement rules can't change without a decision model — a workspace admin sets one up on the achievement rules screen.",
+    "Achievement rules can't change without a decision model — a workspace owner sets one up on the achievement rules screen.",
   VARIABLE_UNRESOLVED:
-    "A variable this agent uses can't be delivered right now — ask a workspace admin.",
+    "A variable this agent uses can't be delivered right now — ask a workspace owner.",
   VERSION_MISMATCH:
     "Someone changed this first — refresh, check the latest content, then save again.",
   PRECONDITION_REQUIRED:
     "Saving needs the version you read — refresh and try again.",
   CONFIG_TOKEN_INVALID:
-    "The Slack App Configuration Token can't be used — an admin should paste a new token.",
+    "The Slack App Configuration Token can't be used — an owner should paste a new token.",
   SLACK_APP_CREATING: "The Slack app is being created — try again shortly.",
   SLACK_APP_GONE:
-    "Slack no longer has this app — delete it on the Slack tab and install again.",
+    "Slack no longer has this app — delete it on the Slack page and install again.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking isn't available yet — ask a workspace admin to set up Slack in App integrations.",
+    "Slack account linking isn't available yet — ask a workspace owner to set up Slack in App integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking isn't available yet — ask a workspace admin to set up user linking in App integrations > GitHub.",
+    "GitHub account linking isn't available yet — ask a workspace owner to set up user linking in App integrations > GitHub.",
   AGENT_NOT_ACTIVE:
     "This agent has no current settings — use settings from the change history, then try again.",
   SLACK_INSTALL_STATE_INVALID:
@@ -332,9 +333,9 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   BAD_REQUEST: "入力内容を確認して、もう一度送ってください。",
   UNAUTHORIZED:
     "ログインの有効期限が切れました — もう一度ログインしてください。",
-  FORBIDDEN: "権限がありません — 管理者に依頼してください。",
+  FORBIDDEN: "権限がありません — オーナーに依頼してください。",
   BOOTSTRAP_DONE:
-    "管理者はすでに作成されています — ログイン画面に進んでください。",
+    "オーナーはすでに作成されています — ログイン画面に進んでください。",
   NOT_FOUND: "対象が見つかりません — 一覧から開き直してください。",
   PAYLOAD_TOO_LARGE:
     "入力内容が長すぎます。短くしてからもう一度お試しください。",
@@ -345,7 +346,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   RATE_LIMITED:
     "リクエストが集中しています — しばらくしてからもう一度お試しください。",
   STORAGE_LIMIT_EXCEEDED:
-    "保存容量の上限に達しました — 運用者に上限の引き上げを依頼してください。",
+    "保存容量の上限に達しました — オーナーに「受け取ったメッセージの保存容量」を増やすよう依頼してください。",
   BUDGET_EXCEEDED:
     "セッションの費用またはトークンの上限に達しました — 運用者に上限の引き上げを依頼してください。",
   WORKSPACE_QUOTA_EXCEEDED:
@@ -384,53 +385,55 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   BACKEND_UNAVAILABLE:
     "サーバーを利用できません — しばらくしてからもう一度お試しください。",
   LAUNCH_FAILED:
-    "作業環境を何度か起動できず、入力は処理されませんでした。理由はサーバーログにあります — 管理者に確認を依頼してから、もう一度送ってください。",
+    "作業環境を何度か起動できず、入力は処理されませんでした。理由はサーバーログにあります — オーナーに確認を依頼してから、もう一度送ってください。",
   NO_CAPACITY:
     "今は空きがなく開始できませんでした — しばらくしてから、もう一度リクエストしてください。",
   WORKER_OWNERSHIP_LOST:
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
   LOGIN_LINK_REQUIRED:
-    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で連携できません。そのアカウントで使っていた方法でログインしてから、アカウント > ログイン方法で連携してください。その方法でログインできない場合は、管理者に依頼してください。",
+    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で連携できません。そのアカウントで使っていた方法でログインしてから、アカウント > ログイン方法で連携してください。その方法でログインできない場合は、オーナーに依頼してください。",
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
   MEMORY_REVISION_CURRENT:
     "現在の版は消去できません — 現在の版ではない古い版の内容だけを消去できます。",
   INVITE_EXPIRED:
-    "招待は取り消された、新しい招待に置き換わった、または期限切れです — 管理者に新しい招待を依頼してください。",
+    "招待は取り消された、新しい招待に置き換わった、または期限切れです — オーナーに新しい招待を依頼してください。",
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
-  LAST_ADMIN:
-    "ワークスペースには管理者が 1 人以上必要です — 先に他の人を管理者にしてください。",
-  LAST_AGENT_ADMIN:
-    "この変更では管理者のいないエージェントが生じます — 担当チームに有効なメンバーを残すか、先に追加してください。",
-  ADMIN_SUBJECT_INACTIVE:
-    "無効な人や有効なメンバーのいないチームは管理者にできません — 有効なメンバーか、そういう人がいるチームを選んでください。",
-  AGENT_NOT_OWNERLESS:
+  LAST_OWNER:
+    "ワークスペースにはオーナーが 1 人以上必要です — 先に他の人をオーナーにしてください。",
+  LAST_AGENT_MANAGER:
+    "この変更では管理者のいないエージェントが生じます — 先に担当チームに有効なチーム管理者を置いてください。",
+  LAST_TEAM_MANAGER:
+    "チームには管理者が 1 人以上必要です — 先に別の人をチーム管理者にしてください。",
+  MANAGER_SUBJECT_INACTIVE:
+    "無効な人や有効なチーム管理者のいないチームは管理者にできません — 有効な人か、チーム管理者がいるチームを選んでください。",
+  AGENT_HAS_MANAGER:
     "このエージェントにはすでに管理者がいるか、アーカイブされています — 一覧を確認し直してください。",
   SCOPE_NOT_GRANTABLE:
     "発行する人の現在の権限より広い key は作れず、エージェントの key は承認権限を持てません — scope を狭めて発行し直してください。",
   CREDENTIAL_UNBOUND:
     "接続設定が変わったため開始できませんでした — エージェントの管理者に問い合わせてください。",
   AGENT_NOT_RUNNABLE:
-    "このエージェントは現在使えません(一時停止・アーカイブ済み、設定が未承認、または月間予算なし) — エージェントの管理者かワークスペースの管理者に問い合わせてください。",
+    "このエージェントは現在使えません(一時停止・アーカイブ済み、設定が未承認、または月間予算なし) — エージェントの管理者かワークスペースオーナーに問い合わせてください。",
   CREDENTIAL_REF_IN_USE:
     "この認証情報の名前はすでに別のエージェントの Slack アプリの接続が使っています — 別の名前を選んでください。",
   SELF_PROTECTED:
-    "自分のロールやアクセスは自分で変更できません — 他の管理者に依頼してください。",
+    "自分のロールやアクセスは自分で変更できません — 他のオーナーに依頼してください。",
   MEMBER_DISABLED:
     "無効化されたメンバーのロールは変更できません — 先に有効化し直してください。",
   ACCOUNT_DISABLED:
     "アカウントが停止されている人です — 先にアカウント停止を解除しないと、ロールの変更や再有効化はできません。",
-  RELEASE_SPEC_UNAVAILABLE:
+  AGENT_SETTINGS_UNAVAILABLE:
     "現在の設定のモデル接続が無効になったか、そのモデルが接続から外れました。「詳細設定」で使える接続とモデルを選んで保存し、その設定を使ってください。",
   ALREADY_EXISTS: "同じ名前がすでにあります — 別の slug を選んでください。",
   CATALOG_MISMATCH:
-    "このセッションが使うモデル接続、モデル、リポジトリなどに使えなくなったものがあり、入力は処理されませんでした — 管理者に設定の確認を依頼してから、もう一度送ってください。",
+    "このセッションが使うモデル接続、モデル、リポジトリなどに使えなくなったものがあり、入力は処理されませんでした — オーナーに設定の確認を依頼してから、もう一度送ってください。",
   SLACK_NOT_INSTALLED:
-    "Slack はまだインストールされていません — 管理者に Slack のインストールを依頼してください。",
+    "Slack はまだインストールされていません — オーナーに Slack のインストールを依頼してください。",
   LINK_TEAM_MISMATCH:
     "連携している Slack ワークスペースではありません — 案内されたワークスペースのアカウントでもう一度お試しください。",
   LINK_TAKEN:
-    "この Slack アカウントは別のユーザーに連携されています — 管理者に問い合わせてください。",
+    "この Slack アカウントは別のユーザーに連携されています — オーナーに問い合わせてください。",
   LINK_EXISTS:
     "すでに連携している Slack アカウントがあります — 解除してから連携し直してください。",
   AGENT_IDENTITY_TAKEN:
@@ -467,30 +470,29 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   PENDING_REQUESTS_OPEN:
     "まだ答えていない承認・質問があります — すべてに答えるか、期限が切れてから再開してください。",
   MEMORY_ACCESS_ABOVE_CEILING:
-    "ワークスペースの記憶の上限より高い設定です — 上限以下を選ぶか、ワークスペース管理者に上限を上げてもらってください。",
+    "ワークスペースの記憶の上限より高い設定です — 上限以下を選ぶか、ワークスペースオーナーに上限を上げてもらってください。",
   TEAM_MANAGES_AGENTS:
     "このチームが担当チームのエージェントがあります — 先にそのエージェントの担当チームを移してください。",
   MCP_SERVER_QUOTA_EXCEEDED:
     "MCP の設定が 1 つのセッションが持てる大きさを超えます — 使っていないサーバーを削除してからやり直してください。",
-  ENDPOINT_RETIRED: "この機能はもう使えません — 画面を再読み込みしてください。",
   DECISION_MODEL_REQUIRED:
-    "判定モデルがないため成果ルールを変更できません — ワークスペースの管理者が成果ルール画面で判定モデルを設定してください。",
+    "判定モデルがないため成果ルールを変更できません — ワークスペースオーナーが成果ルール画面で判定モデルを設定してください。",
   VARIABLE_UNRESOLVED:
-    "このエージェントが使う変数を今は渡せません — ワークスペースの管理者に連絡してください。",
+    "このエージェントが使う変数を今は渡せません — ワークスペースオーナーに連絡してください。",
   VERSION_MISMATCH:
     "先に他の人が変更しました — 再読み込みして最新の内容を確認し、もう一度保存してください。",
   PRECONDITION_REQUIRED:
     "保存するには読み込んだバージョンが必要です — 再読み込みしてやり直してください。",
   CONFIG_TOKEN_INVALID:
-    "Slack App Configuration Token を使えません — 管理者が新しい token を貼り付けてください。",
+    "Slack App Configuration Token を使えません — オーナーが新しい token を貼り付けてください。",
   SLACK_APP_CREATING:
     "Slack アプリを作成中です。しばらくしてから、もう一度お試しください。",
   SLACK_APP_GONE:
-    "Slack にこのアプリがありません — Slack タブでアプリを削除し、もう一度インストールしてください。",
+    "Slack にこのアプリがありません — Slack 画面でアプリを削除し、もう一度インストールしてください。",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack アカウントの連携はまだ使えません — ワークスペースの管理者に アプリ連携 > Slack の設定を依頼してください。",
+    "Slack アカウントの連携はまだ使えません — ワークスペースオーナーに アプリ連携 > Slack の設定を依頼してください。",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub アカウントの連携はまだ使えません — ワークスペースの管理者に アプリ連携 > GitHub のユーザー連携の設定を依頼してください。",
+    "GitHub アカウントの連携はまだ使えません — ワークスペースオーナーに アプリ連携 > GitHub のユーザー連携の設定を依頼してください。",
   AGENT_NOT_ACTIVE:
     "現在の設定がないエージェントです — 変更履歴で設定を使ってからもう一度お試しください。",
   SLACK_INSTALL_STATE_INVALID:

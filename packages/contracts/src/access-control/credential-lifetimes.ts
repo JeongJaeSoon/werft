@@ -8,13 +8,11 @@ import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
 
 export const CREDENTIAL_LIFETIME_MIN_DAYS = 1;
 export const CREDENTIAL_LIFETIME_MAX_DAYS = 365;
-/** What an installation has until an admin changes it. */
+/** What an installation has until an owner changes it. */
 export const CREDENTIAL_LIFETIME_DEFAULT_DAYS = {
   web_session_max_days: 90,
   personal_key_max_days: 365,
   agent_key_max_days: 365,
-  operator_key_max_days: 365,
-  org_admin_key_max_days: 90,
 } as const;
 /** The expiry a key issued without one gets, when its kind's maximum allows. */
 export const API_KEY_BLANK_EXPIRY_DAYS = 90;
@@ -30,13 +28,6 @@ const credentialLifetimeFields = {
   web_session_max_days: lifetimeDaysSchema.nullable(),
   personal_key_max_days: lifetimeDaysSchema.nullable(),
   agent_key_max_days: lifetimeDaysSchema.nullable(),
-  /** Bounds nothing, as no operator key is issued; kept for older clients. */
-  operator_key_max_days: lifetimeDaysSchema.nullable(),
-  /**
-   * Never null: a key that calls the admin API on no person's behalf always
-   * ends.
-   */
-  org_admin_key_max_days: lifetimeDaysSchema,
 };
 
 export const credentialLifetimesSchema = z
@@ -61,7 +52,7 @@ export const updateCredentialLifetimesResponseSchema = z
   .strict();
 
 /**
- * How far out an admin's apply puts the expiry of a key that has none, so
+ * How far out an owner's apply puts the expiry of a key that has none, so
  * no key ends on the day it is pressed.
  */
 export const API_KEY_APPLY_GRACE_DAYS = 30;
@@ -77,18 +68,13 @@ const keysWithoutExpirySchema = z
 
 /**
  * What applying the lifetimes would move, read before it is pressed: the
- * live keys of the admin's workspace that have no expiry, by kind. A kind
+ * live keys of the owner's workspace that have no expiry, by kind. A kind
  * with no maximum is null, as apply leaves its keys alone.
  */
 export const credentialLifetimeApplyPreviewSchema = z
   .object({
     personal: keysWithoutExpirySchema,
     agent: keysWithoutExpirySchema,
-    /**
-     * Live operator keys with no expiry: 0 once the upgrade revoked them. Kept
-     * for older clients.
-     */
-    operator_without_expiry: z.number().int().min(0),
   })
   .strict();
 

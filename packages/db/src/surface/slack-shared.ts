@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 
 export type Raw = Record<string, unknown>;
 
@@ -7,13 +7,26 @@ export const ms = (value: number) =>
 
 export const released = { claimToken: null, leaseExpiresAt: null } as const;
 
-// The sent cards a redraw may still be owed, not one emptied (settle_idx).
+/** What is kept of a post still up whose row was written again: what it shows. */
+export const saidMark = (row: SQL) =>
+  sql`('said:' || coalesce(${row}.body ->> 'tells', ''))`;
+
+/**
+ * A row that names what it tells (`body.tells`) in a post of its own: one its
+ * person alone was shown takes no edit, a message edited in place says itself
+ * what it shows, and a reply's line is `OWED_REPLY`'s.
+ */
+const TOLD_POST = sql.raw(
+  "(o.body ? 'tells' AND o.progress_key IS NULL AND o.kind <> 'reply' AND (o.kind <> 'notice' OR o.body ? 'by_dm'))",
+);
+
 // A sent reply whose line, of whom the work waits for, is owed a redraw.
 export const OWED_REPLY = sql`
   o.kind = 'reply' AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND (o.settle_state = 'due' OR (o.settle_uncertain_latest_at IS NOT NULL
     AND o.settle_state IS DISTINCT FROM 'abandoned'))`;
 
+// The posts a redraw may still be owed, not one emptied (settle_idx).
 export const SENT_CARD = sql`
-  (o.kind IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR o.body ->> 'wait_id' IS NOT NULL OR o.body ->> 'called' IS NOT NULL) AND o.status = 'sent' AND o.slack_ts IS NOT NULL
+  (o.kind IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR o.body ->> 'wait_id' IS NOT NULL OR o.body ->> 'called' IS NOT NULL OR ${TOLD_POST}) AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND o.settle_state IS DISTINCT FROM 'abandoned' AND o.body ->> 'text' <> ''`;

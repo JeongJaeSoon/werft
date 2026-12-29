@@ -269,7 +269,7 @@ export type PlatformMcpServer = {
    * (`servedMcpTools`).
    */
   tools: readonly string[];
-  /** The platform's own server, not a remote one an administrator named. */
+  /** The platform's own server, not a remote one an owner named. */
   platform?: boolean;
   /**
    * Tools of a `platform` server whose every call the server judges itself.

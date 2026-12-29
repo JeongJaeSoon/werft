@@ -7,7 +7,6 @@ import type {
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
-  AGENT_ADMIN_ACTIONS,
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
@@ -67,9 +66,9 @@ const budgetView = (
 });
 
 /**
- * An agent's monthly budget: read by the workspace's managers and the
- * agent's admins, set by the managers. A saved budget holds from the next
- * reserve; it is no part of a release.
+ * An agent's monthly budget: read by the workspace's owners and the agent's
+ * team, set by the owners. A saved budget holds from the next reserve; it is
+ * no part of a release.
  */
 export function createAgentBudgetService(deps: {
   authorization: AuthorizationPolicy;
@@ -97,8 +96,8 @@ export function createAgentBudgetService(deps: {
       caller: Caller,
       query: ListAgentBudgetsQuery,
     ): Promise<ListAgentBudgetsResponse> {
-      // On the workspace no agent's admin holds it, so only the workspace's
-      // managers read every agent.
+      // On the workspace no agent's manager holds it, so only the workspace's
+      // owners read every agent.
       await requirePermitted(authorization, caller, READ, {
         kind: "workspace",
         id: caller.ownerId,
@@ -133,7 +132,6 @@ export function createAgentBudgetService(deps: {
         workspaceId: caller.ownerId,
         agentId,
         principal: caller,
-        agentAdmins: AGENT_ADMIN_ACTIONS.has(MANAGE),
         receiptId,
         limit: { costUsd: request.cost_usd },
         ...(request.expected_revision === undefined

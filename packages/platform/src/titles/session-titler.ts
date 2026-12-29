@@ -11,7 +11,7 @@ import {
 } from "../catalog/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { hashToken } from "../token-hash.ts";
-import { chatTextWithoutNames } from "./chat-notation.ts";
+import { chatTextWithoutNames } from "./nameless-text.ts";
 import type { SessionTitleStore } from "./ports/session-title-store.ts";
 import { titlesFor } from "./session-title.ts";
 
@@ -33,7 +33,7 @@ export const titleRequestLimits = (model: string) => ({
 const EXCERPT_CHARS = 2_000;
 
 const TITLE_SYSTEM =
-  "You name conversations. Write a title for the conversation the user shows you: at most eight words, in the language the user wrote in, plain text, no quotes and no ending punctuation. Reply with the title inside <title></title> tags and nothing else: no label, no explanation.";
+  "You name conversations. Write a title for the conversation the user shows you: at most eight words, in the language the user wrote in, plain text, no quotes and no ending punctuation. Never name a person or a channel in it: people who may not know them read it. Reply with the title inside <title></title> tags and nothing else: no label, no explanation.";
 
 /**
  * Names a session after its first turn, through the egress proxy's provider
@@ -104,7 +104,7 @@ export function createSessionTitler(deps: {
         const said = await call(
           token,
           run.model,
-          promptOf(await chatTextWithoutNames(issued.message), issued.result),
+          promptOf(issued.message, issued.result),
         );
         const titleIn = await titlesFor(deps.rulesOf, {
           sessionId: input.sessionId,
@@ -153,9 +153,11 @@ function excerpt(text: string): string {
 }
 
 function promptOf(message: string, result: string | null): string {
-  const parts = [`<user>\n${excerpt(message)}\n</user>`];
+  const parts = [`<user>\n${excerpt(chatTextWithoutNames(message))}\n</user>`];
   if (result !== null && result.trim() !== "") {
-    parts.push(`<assistant>\n${excerpt(result)}\n</assistant>`);
+    parts.push(
+      `<assistant>\n${excerpt(chatTextWithoutNames(result))}\n</assistant>`,
+    );
   }
   return parts.join("\n");
 }

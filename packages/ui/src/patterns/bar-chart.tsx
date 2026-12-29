@@ -482,8 +482,16 @@ function FullChart({
     const hide = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") setTipIndex(null);
     };
+    // A finger's tip has no pointer over it to leave: a press elsewhere ends it.
+    const away = (event: globalThis.PointerEvent) => {
+      if (!figure.current?.contains(event.target as Node)) setTipIndex(null);
+    };
     window.addEventListener("keydown", hide);
-    return () => window.removeEventListener("keydown", hide);
+    window.addEventListener("pointerdown", away);
+    return () => {
+      window.removeEventListener("keydown", hide);
+      window.removeEventListener("pointerdown", away);
+    };
   }, [tipIndex]);
 
   const point = (event: PointerEvent<HTMLDivElement>) => {
@@ -526,7 +534,10 @@ function FullChart({
       aria-label={label}
       // Leaving the chart, not the plot, hides the tip, so the pointer can
       // move onto the tip without losing it (WCAG 1.4.13).
-      onPointerLeave={() => setTipIndex(null)}
+      // A finger leaves as it is lifted, and its tip stays.
+      onPointerLeave={(event) => {
+        if (event.pointerType !== "touch") setTipIndex(null);
+      }}
       onClick={onPick ? press : undefined}
       onKeyDown={move}
       className={cn(

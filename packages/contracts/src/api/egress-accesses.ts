@@ -11,7 +11,7 @@ import {
 // query, a header or a body.
 
 /**
- * How it went out. `forward`: an address an admin allowed. `repository`: a git
+ * How it went out. `forward`: an address an owner allowed. `repository`: a git
  * clone or fetch of a catalog repository. `packages`: a public package
  * registry.
  */
@@ -74,8 +74,11 @@ export const egressAccessSummarySchema = egressAccessLineSchema.extend({
   first_on: z.iso.date(),
   /** The UTC date a connection or bytes were last reported. */
   last_on: z.iso.date(),
-  /** The turns that reached it; a way out outside a turn counts none. */
-  turns: z.number().int().nonnegative(),
+  /**
+   * The turns that reached it, of the sessions the reader may view; a way out
+   * outside a turn counts none. Left out when they may view none.
+   */
+  turns: z.number().int().nonnegative().optional(),
 });
 
 export const listEgressAccessSummariesResponseSchema = pageSchema(

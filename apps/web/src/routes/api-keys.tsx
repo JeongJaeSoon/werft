@@ -59,7 +59,6 @@ import {
 import { CircleAlert, Clock, InfinityIcon, Plus } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
-  administeredAgentsQuery,
   agentPagesQuery,
   agentSummariesQuery,
   apiKeysQuery,
@@ -75,6 +74,7 @@ import {
 } from "../auth/guard.tsx";
 import { API_KEY_NAME_MAX } from "../auth/limits.ts";
 import { ReasonButton } from "../auth/reason-button.tsx";
+import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
@@ -240,7 +240,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * A live key that outlives its kind's maximum as it stands now: one with no
  * expiry, or one ending later than a key issued today could. Counted from
- * today, not from its issue, so an old key an admin applied the maximum to
+ * today, not from its issue, so an old key an owner applied the maximum to
  * (now + 30 days) is inside it.
  */
 export function beyondLifetime(
@@ -266,21 +266,17 @@ export function expiryState(
 }
 
 /**
- * The agents an agent's admin may bind a key to. Admins bind to any
+ * The agents an agent's manager may bind a key to. Owners bind to any
  * agent and search for it instead, so they read none.
  */
 function useAdministeredAgents() {
-  const { client } = useWerft();
-  const everywhere = useHasPermission("api_key.manage");
-  return useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: !everywhere,
-  });
+  const { read, agents } = useAgentsAllowing("api_key.manage");
+  return { ...read, agents };
 }
 
 /**
- * Whether this person issues agent keys at all: an admin for every
- * agent, an agent's admin for that agent. While the agents load it is not yet
+ * Whether this person issues agent keys at all: a manager for every
+ * agent, an agent's manager for that agent. While the agents load it is not yet
  * known, and the agent keys stay out of the way.
  */
 function useIssuesAgentKeys(): boolean {
@@ -290,7 +286,7 @@ function useIssuesAgentKeys(): boolean {
   // Counted, not `error`: a retry clears that, and the section it shows reads
   // the agents again as it mounts, so it would come and go without end.
   if (!mine.data) return mine.errorUpdateCount > 0;
-  return mine.data.items.length > 0;
+  return (mine.agents?.length ?? 0) > 0;
 }
 
 /** The names of the agents the listed keys work for, asked for by id. */
@@ -306,7 +302,7 @@ function useAgentNames(
   });
   const mine = useAdministeredAgents();
   const agents: readonly Agent[] =
-    (everywhere ? named.data?.items : mine.data?.items) ?? [];
+    (everywhere ? named.data?.items : mine.agents) ?? [];
   return (id) =>
     id === null ? null : (agents.find((agent) => agent.id === id)?.name ?? id);
 }
@@ -471,7 +467,7 @@ const EXPIRY = {
 
 /**
  * Expiry, or revocation, in the state tokens: a key that never ends warns,
- * and one an admin gave an expiry says so from the moment it was given.
+ * and one an owner gave an expiry says so from the moment it was given.
  * `named` puts the column's heading before a bare date, where none stands over it.
  */
 function Expiry({
@@ -532,7 +528,7 @@ function KeyList({
   const agentName = useAgentNames(
     items.flatMap((key) => (key.agent_id === null ? [] : [key.agent_id])),
   );
-  // Only an admin reads the maximum lifetimes; anyone else sees the expiry.
+  // Only an owner reads the maximum lifetimes; anyone else sees the expiry.
   const lifetimes = useQuery(
     credentialLifetimesQuery(
       client,
@@ -645,14 +641,14 @@ function KeyList({
                           </Badge>
                         ) : null}
                       </span>
-                      {key.admin_revocation ? (
+                      {key.revoked_by_other ? (
                         <Text
                           as="span"
                           variant="meta"
                           className="whitespace-pre-wrap wrap-anywhere"
                         >
                           {t("apiKeys.revokedByAdmin", {
-                            reason: key.admin_revocation.reason,
+                            reason: key.revoked_by_other.reason,
                           })}
                         </Text>
                       ) : null}
@@ -1087,8 +1083,8 @@ function AgentKeyForm({ busy, send }: FormProps) {
   const { client } = useWerft();
   const held = useMe()?.scopes ?? [];
   const everywhere = useHasPermission("api_key.manage");
-  // Admins search every agent on the server, a page at a time;
-  // an agent's admin picks from the agents they administer.
+  // Owners search every agent on the server, a page at a time;
+  // an agent's manager picks from the agents they administer.
   const [term, setTerm] = useState("");
   const q = term.trim() || undefined;
   const searched = useInfiniteQuery({
@@ -1099,13 +1095,13 @@ function AgentKeyForm({ busy, send }: FormProps) {
   const agents: readonly Agent[] =
     (everywhere
       ? searched.data?.pages.flatMap((page) => page.items)
-      : mine.data?.items) ?? [];
+      : mine.agents) ?? [];
   const pending = everywhere ? searched.isPending : mine.isPending;
   const agentsError = ((everywhere ? searched.error : mine.error) ??
     null) as ApiError | null;
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<SessionScope[]>(["sessions:read"]);
-  // As the agent admins picker: the input's text is held so editing it after
+  // As the agent managers picker: the input's text is held so editing it after
   // a choice drops the choice.
   const [text, setText] = useState("");
   const [chosenAgent, setChosenAgent] = useState<{

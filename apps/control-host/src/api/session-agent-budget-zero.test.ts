@@ -87,6 +87,7 @@ beforeAll(async () => {
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
+    role: "manager",
     teamId: agent?.team as string,
     userId: person,
   });
@@ -117,7 +118,7 @@ afterAll(async () => {
 
 beforeEach(() => budget(0));
 
-/** As an admin's save leaves it; null for one never set. */
+/** As an owner's save leaves it; null for one never set. */
 async function budget(usd: number | null) {
   await client.query(
     "DELETE FROM budget_limits WHERE subject = 'agent' AND subject_id = $1",

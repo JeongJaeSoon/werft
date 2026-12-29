@@ -1,14 +1,14 @@
 export const homeKo = {
   "home.checklist.title": "시작하기",
-  "home.checklist.admin": "어드민 계정 만들기",
+  "home.checklist.admin": "오너 계정 만들기",
   "home.checklist.adminHint": "워크스페이스를 만든 계정입니다.",
-  "home.checklist.invite": "구성원 초대하기",
-  "home.checklist.inviteHint": "구성원 화면에서 초대 링크를 만듭니다.",
+  "home.checklist.invite": "멤버 초대하기",
+  "home.checklist.inviteHint": "멤버 화면에서 초대 링크를 만듭니다.",
   "home.checklist.agent": "에이전트 준비하기",
   "home.checklist.agentHint":
     "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
   "home.checklist.slack": "Slack 앱 연결하기",
-  "home.checklist.slackHint": "에이전트의 Slack 탭에서 앱을 설치합니다.",
+  "home.checklist.slackHint": "에이전트의 Slack 화면에서 앱을 설치합니다.",
   "home.checklist.github": "GitHub App 연결하기",
   "home.checklist.githubHint":
     "저장소를 쓰지 않으면 건너뛰세요. 나중에 연결할 수 있습니다.",
@@ -18,7 +18,7 @@ export const homeKo = {
   "home.checklist.sessionHint": "에이전트에게 시킨 일이 세션 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
   "home.checklist.progress": "{done} / {total} 완료",
-  "home.checklist.toMembers": "구성원 목록",
+  "home.checklist.toMembers": "멤버 목록",
   "home.checklist.toAgents": "에이전트 목록",
   "home.checklist.toSessions": "세션 목록",
   "home.overview.unknown": "—",
@@ -39,7 +39,7 @@ export const homeKo = {
   "home.today.seats": "실행 자리 {used} / {limit}",
   "home.today.inLine": "자리가 없어 {count}개 대기",
   "home.agents.title": "에이전트",
-  "home.agents.mine": "내가 관리하는 에이전트",
+  "home.agents.mine": "내가 맡은 에이전트",
   "home.agents.all": "모든 에이전트",
   "home.agents.results": "이번 달 성과",
   "home.agents.cost": "이번 달 비용",
@@ -97,7 +97,7 @@ export const homeKo = {
   "home.todo.egress.one": "허용을 기다리는 주소 1개",
   "home.todo.keyService": "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
   "home.todo.keyServiceSince": "{since}부터 쓸 수 없습니다.",
-  "home.todo.egressNote": "어드민이 허용하거나 거절합니다.",
+  "home.todo.egressNote": "오너가 허용하거나 거절합니다.",
   "home.todo.ownerless": "관리자가 없는 에이전트 {count}개",
   "home.todo.ownerless.one": "관리자가 없는 에이전트 1개",
   "home.todo.keys": "곧 만료되는 API 키 {count}개",
@@ -118,7 +118,7 @@ export const homeKo = {
     "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
   "home.todo.effect.managing_channel_invite_needed":
     "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 명령을 쓰면 게시 안내가 올라갑니다",
-  "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
+  "home.todo.effect.unknown": "에이전트의 Slack 화면에서 상태를 확인하세요",
   "home.day.title": "{name} 에이전트가 하루 동안 조용히 들었습니다",
   "home.day.description":
     "{since}부터 먼저 제안하고 있습니다. 듣는 동안 나서려던 글은 이만큼이었습니다.",
@@ -134,13 +134,13 @@ export const homeKo = {
   "home.day.turnOff": "켜지 않기",
   "home.day.records": "판단 기록 보기",
   "home.day.turnedOff":
-    "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
+    "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
   "home.day.turnOffFailed": "먼저 제안하기를 끄지 못했습니다",
 } as const;
 
 export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.title": "Getting started",
-  "home.checklist.admin": "Create the admin account",
+  "home.checklist.admin": "Create the owner account",
   "home.checklist.adminHint": "The account that created the workspace.",
   "home.checklist.invite": "Invite members",
   "home.checklist.inviteHint": "Create an invite link under Members.",
@@ -148,7 +148,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.agentHint":
     "Ready once you choose a model connection and model and save, which makes the first settings.",
   "home.checklist.slack": "Connect a Slack app",
-  "home.checklist.slackHint": "Install the app from an agent's Slack tab.",
+  "home.checklist.slackHint": "Install the app from an agent's Slack page.",
   "home.checklist.github": "Connect the GitHub App",
   "home.checklist.githubHint":
     "Skip this if you don't use repositories. You can connect it later.",
@@ -180,7 +180,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.today.seats": "Seats {used} / {limit}",
   "home.today.inLine": "{count} waiting for a seat",
   "home.agents.title": "Agents",
-  "home.agents.mine": "Agents I manage",
+  "home.agents.mine": "Agents I look after",
   "home.agents.all": "All agents",
   "home.agents.results": "This month: achievements",
   "home.agents.cost": "This month: cost",
@@ -243,7 +243,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.keyService":
     "The AWS KMS key that opens stored credentials cannot be used",
   "home.todo.keyServiceSince": "First seen {since}.",
-  "home.todo.egressNote": "A workspace admin allows or declines them.",
+  "home.todo.egressNote": "A workspace owner allows or declines them.",
   "home.todo.ownerless": "{count} agents without a manager",
   "home.todo.ownerless.one": "1 agent without a manager",
   "home.todo.keys": "API keys expiring soon: {count}",
@@ -266,7 +266,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "Pick the responsible team's managing channel so the publication notice can go out",
   "home.todo.effect.managing_channel_invite_needed":
     "The app is not in the managing channel. Run /invite @{agent} there and the publication notice goes out",
-  "home.todo.effect.unknown": "Check the state on the agent's Slack tab",
+  "home.todo.effect.unknown": "Check the state on the agent's Slack page",
   "home.day.title": "{name} listened quietly for a day",
   "home.day.description":
     "It has been offering to help first since {since}. This is how many posts it would have spoken up on while listening.",
@@ -282,13 +282,13 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.day.turnOff": "Keep it off",
   "home.day.records": "View judgment records",
   "home.day.turnedOff":
-    "Offering first is off. You can turn it back on in the agent's Slack tab.",
+    "Offering first is off. You can turn it back on on the agent's Slack page.",
   "home.day.turnOffFailed": "Could not turn off offering first",
 };
 
 export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.checklist.title": "はじめに",
-  "home.checklist.admin": "管理者アカウントを作成",
+  "home.checklist.admin": "オーナーアカウントを作成",
   "home.checklist.adminHint": "ワークスペースを作成したアカウントです。",
   "home.checklist.invite": "メンバーを招待",
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
@@ -297,7 +297,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "モデル接続とモデルを選んで保存すると最初の設定が作成され、準備完了です。",
   "home.checklist.slack": "Slack アプリを接続",
   "home.checklist.slackHint":
-    "エージェントの Slack タブでアプリをインストールします。",
+    "エージェントの Slack 画面でアプリをインストールします。",
   "home.checklist.github": "GitHub App を接続",
   "home.checklist.githubHint":
     "リポジトリを使わない場合はスキップしてください。後から接続できます。",
@@ -329,7 +329,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.today.seats": "実行枠 {used} / {limit}",
   "home.today.inLine": "空きがなく{count}件が待機",
   "home.agents.title": "エージェント",
-  "home.agents.mine": "自分が管理するエージェント",
+  "home.agents.mine": "自分の担当エージェント",
   "home.agents.all": "すべてのエージェント",
   "home.agents.results": "今月の成果",
   "home.agents.cost": "今月の費用",
@@ -391,7 +391,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.egress.one": "許可待ちのアドレス 1件",
   "home.todo.keyService": "保存した認証情報を開く AWS KMS のキーを使えません",
   "home.todo.keyServiceSince": "{since}から使えません。",
-  "home.todo.egressNote": "ワークスペース管理者が許可または却下します。",
+  "home.todo.egressNote": "ワークスペースオーナーが許可または却下します。",
   "home.todo.ownerless": "管理者がいないエージェント {count}件",
   "home.todo.ownerless.one": "管理者がいないエージェント 1件",
   "home.todo.keys": "まもなく期限切れになる API キー {count}件",
@@ -414,7 +414,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.effect.managing_channel_invite_needed":
     "管理チャンネルにアプリが入っていません。そのチャンネルで /invite @{agent} を実行すると、公開のお知らせが投稿されます",
   "home.todo.effect.unknown":
-    "エージェントの Slack タブで状態を確認してください",
+    "エージェントの Slack 画面で状態を確認してください",
   "home.day.title": "{name} が 1 日、静かに聞いていました",
   "home.day.description":
     "{since} から先に提案しています。聞いている間に声をかけようとした投稿はこの数でした。",
@@ -430,6 +430,6 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.day.turnOff": "オンにしない",
   "home.day.records": "判断の記録を見る",
   "home.day.turnedOff":
-    "先に提案するのをオフにしました。エージェントの Slack タブでまたオンにできます。",
+    "先に提案するのをオフにしました。エージェントの Slack 画面でまたオンにできます。",
   "home.day.turnOffFailed": "先に提案するのをオフにできませんでした",
 };

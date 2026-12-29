@@ -49,7 +49,7 @@ const posts = "한 번에 읽는 글(개)";
 const typedIn = (element: HTMLElement) => (element as HTMLInputElement).value;
 
 describe("how agents read Slack channels", () => {
-  test("an admin saves both numbers, and sees what the server then says", async () => {
+  test("an owner saves both numbers, and sees what the server then says", async () => {
     const saving = Promise.withResolvers<void>();
     let stored = {
       channel_history_days: 7,
@@ -59,7 +59,7 @@ describe("how agents read Slack channels", () => {
     const { api } = renderAt(SLACK, {
       ...reads,
       "GET /v1/auth/me": () => {
-        const admin = me(undefined, "admin");
+        const admin = me(undefined, "owner");
         return json(200, {
           ...admin,
           workspace: admin.workspace && {
@@ -104,7 +104,7 @@ describe("how agents read Slack channels", () => {
   test("a number out of bounds is said at its field and not sent", async () => {
     const { api } = renderAt(SLACK, {
       ...reads,
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
     });
     const user = await setupUser();
     const within_ = await section();
@@ -131,13 +131,13 @@ describe("how agents read Slack channels", () => {
     expect((input as HTMLInputElement).disabled).toBe(true);
   });
 
-  test("[보안] an admin turns the search of public channels off, the numbers going as they are stored, and reads that installed apps need approval", async () => {
+  test("[보안] an owner turns the search of public channels off, the numbers going as they are stored, and reads that installed apps need approval", async () => {
     const saving = Promise.withResolvers<void>();
     let on = true;
     const { api } = renderAt(SLACK, {
       ...reads,
       "GET /v1/auth/me": () => {
-        const admin = me(undefined, "admin");
+        const admin = me(undefined, "owner");
         return json(200, {
           ...admin,
           workspace: admin.workspace && {
@@ -200,7 +200,7 @@ describe("how agents read Slack channels", () => {
   test("with no app to approve for the search, no row and no link to the approvals", async () => {
     const { api } = renderAt(SLACK, {
       ...reads,
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${SLACK_APPROVALS}`]: approvals(["리뷰 도우미", "reactions"]),
     });
     const box = await screen.findByRole("region", { name: "공개 채널 검색" });

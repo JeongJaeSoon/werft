@@ -52,7 +52,7 @@ function memoryTab(
   return { ...rest, server, sent };
 }
 
-describe("에이전트 기억 탭의 기억 설정", () => {
+describe("에이전트 기억 쪽의 기억 설정", () => {
   test("a pick is saved at once; one above the workspace's range is not sent, and says why on the button", async () => {
     const { sent } = memoryTab("off", "read_only");
     const user = await setupUser();
@@ -117,7 +117,11 @@ describe("에이전트 기억 탭의 기억 설정", () => {
       () => apiError(400, "MEMORY_ACCESS_ABOVE_CEILING", "no more than off"),
       "그사이 워크스페이스에서 정한 범위가 좁아져 저장하지 못했습니다. 지금 범위 안에서 고르세요.",
     ],
-    ["a right taken away", () => apiError(403, "FORBIDDEN", "refused"), /권한/],
+    [
+      "a right taken away",
+      () => apiError(403, "FORBIDDEN", "refused"),
+      /에이전트 관리자와 오너만/,
+    ],
   ])(
     "%s refuses the pick: the reason shows, and the setting is the one the server has now",
     async (_, answer, text) => {

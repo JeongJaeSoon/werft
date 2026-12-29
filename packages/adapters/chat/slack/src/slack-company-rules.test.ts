@@ -218,6 +218,8 @@ describe("a card is drawn again by its workspace's rules", () => {
       uncertain: false,
       inherited: false,
       attempts: 0,
+      kind: "input_notice",
+      surfaceUserId: null,
       ...over,
     };
     const batches = [[claim], []];
@@ -260,7 +262,10 @@ describe("a card is drawn again by its workspace's rules", () => {
     expect(await redrawn({ detached: true })).toContain(
       `[가린 값: 사번] 그리고 ${PERSONAL}`,
     );
-    for (const over of [{ dedupeKey: "task_proposal:1" }, { reply: true }]) {
+    for (const over of [
+      { dedupeKey: "task_proposal:1", kind: "task_proposal" },
+      { kind: "reply" },
+    ] as const) {
       expect(await redrawn(over)).toContain(
         "[가린 값: 사번] 그리고 [가린 값: 고객 번호]",
       );
@@ -268,6 +273,11 @@ describe("a card is drawn again by its workspace's rules", () => {
   });
 
   test("not at all while they cannot check it", async () => {
-    expect(await redrawn({ dedupeKey: "task_proposal:1" }, broken)).toBe("");
+    expect(
+      await redrawn(
+        { dedupeKey: "task_proposal:1", kind: "task_proposal" },
+        broken,
+      ),
+    ).toBe("");
   });
 });

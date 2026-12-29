@@ -1,6 +1,6 @@
 import type {
   ConversationRolloutRefusal,
-  GetSlackNoticeResponse,
+  GetSlackConversationResponse,
   SetConversationRolloutRequest,
 } from "@werft-ai/contracts";
 import {
@@ -28,8 +28,8 @@ const refused = (
   );
 
 /**
- * An agent's conversation switch on its Slack tab. Whoever reads the agent's
- * settings sees it; only workspace admins change it.
+ * An agent's conversation switch on its Slack page. Whoever reads the agent's
+ * settings sees it; only workspace owners change it.
  */
 export function createConversationRolloutAdmin(
   authorization: AuthorizationPolicy,
@@ -55,7 +55,7 @@ export function createConversationRolloutAdmin(
   async function view(
     place: Place,
     userId: string,
-  ): Promise<GetSlackNoticeResponse> {
+  ): Promise<GetSlackConversationResponse> {
     const [manages, rollout] = await Promise.all([
       store.manages(place.workspaceId, userId),
       store.rolloutOf(place),
@@ -68,8 +68,8 @@ export function createConversationRolloutAdmin(
   const NOT_ADMIN_ROLLOUT = () =>
     refused(
       "FORBIDDEN",
-      "Only a workspace admin changes the agent's conversation switch",
-      "workspace_admin_required",
+      "Only a workspace owner changes the agent's conversation switch",
+      "owner_required",
     );
 
   return {

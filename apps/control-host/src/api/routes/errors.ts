@@ -18,6 +18,7 @@ import {
   isStorageUnavailable,
   jsonWithSchema,
   parseJsonBody,
+  refuseRenamed,
   serviceErrorAnswer,
   storageUnavailableError,
 } from "../app.ts";
@@ -85,6 +86,7 @@ export function requireQuery<T extends z.ZodType>(
   schema: T,
   repeated: readonly string[] = [],
 ): z.infer<T> {
+  refuseRenamed(context.req.query());
   const query = schema.safeParse({
     ...context.req.query(),
     ...Object.fromEntries(

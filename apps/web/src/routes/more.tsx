@@ -27,7 +27,7 @@ const TEAMS_ITEM: NavItem = {
   icon: Users,
 };
 
-// What each admin row holds, under its name.
+// What each owner row holds, under its name.
 const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/": "shell.more.note.home",
   "/agents": "shell.more.note.agents",
@@ -40,7 +40,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
 };
 
 /**
- * The phone's fourth tab: the admin side's rows, the same the sidebar gives
+ * The phone's fourth tab: the owner side's rows, the same the sidebar gives
  * this person, then their account. From md the sidebar holds all of it; the
  * page still opens there by address.
  */
@@ -51,11 +51,7 @@ export function MoreScreen() {
     <>
       {/* The phone's header line says the title; the head stays for screen
           readers and the focus a page change gives the h1. */}
-      <PageHeader
-        className="max-md:sr-only"
-        title={t("shell.tab.more")}
-        description={t("shell.more.desc")}
-      />
+      <PageHeader className="max-md:sr-only" title={t("shell.tab.more")} />
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         {/* A phone has no sidebar, so its search starts here. */}
         <Button

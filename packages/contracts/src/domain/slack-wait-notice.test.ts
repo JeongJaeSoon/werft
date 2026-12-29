@@ -41,7 +41,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "held", reason: "same_failure", cause: "budget" },
-    `이번 달 에이전트 예산이 모자라 PR #412 일을 이어 가지 못해 멈췄어요. 워크스페이스 어드민이 월 예산을 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+    `이번 달 에이전트 예산이 모자라 PR #412 일을 이어 가지 못해 멈췄어요. 워크스페이스 오너가 월 예산을 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
   ],
   [
     "pr_checks",
@@ -51,7 +51,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "held", reason: "same_failure", cause: "unknown_price" },
-    `모델의 단가를 알 수 없어 PR #412 일을 이어 가지 못해 멈췄어요. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+    `모델의 단가를 알 수 없어 PR #412 일을 이어 가지 못해 멈췄어요. 워크스페이스 오너에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
   ],
   [
     "pr_checks",
@@ -66,7 +66,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "held", reason: "budget" },
-    `이번 달 에이전트 예산이 부족해 PR #412 일을 멈췄어요. 예산이 다시 열리면 ${UNTIL}까지 이어서 해요. 워크스페이스 어드민에게 월 예산을 올려 달라고 해 주세요.`,
+    `이번 달 에이전트 예산이 부족해 PR #412 일을 멈췄어요. 예산이 다시 열리면 ${UNTIL}까지 이어서 해요. 워크스페이스 오너에게 월 예산을 올려 달라고 해 주세요.`,
   ],
   [
     "pr_checks",
@@ -86,7 +86,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "held", reason: "session_limit", cause: "session_limit" },
-    `세션 한도에 닿아 PR #412 일을 멈췄어요. 세션 한도가 오르면 ${UNTIL}까지 이어서 해요. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.`,
+    `세션 한도에 닿아 PR #412 일을 멈췄어요. 세션 한도가 오르면 ${UNTIL}까지 이어서 해요. 워크스페이스 오너에게 세션 한도를 올려 달라고 해 주세요.`,
   ],
   [
     "pr_checks",
@@ -96,7 +96,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "expired", while: "session_limit", heldAt },
-    `${HELD}부터 세션 한도에 닿아 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.`,
+    `${HELD}부터 세션 한도에 닿아 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 오너에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.`,
   ],
   [
     "pr_checks",
@@ -116,7 +116,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "expired", while: "budget", heldAt },
-    `${HELD}부터 예산이 없어 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 월 예산을 올려 달라고 한 뒤 말해 주세요.`,
+    `${HELD}부터 예산이 없어 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 오너에게 월 예산을 올려 달라고 한 뒤 말해 주세요.`,
   ],
   [
     "pr_checks",
@@ -126,7 +126,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "expired", while: "connection" },
-    `모델 연결에 문제가 있어 PR #412 일을 이어서 하지 못했고, ${UNTIL} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 알린 뒤 말해 주세요.`,
+    `모델 연결에 문제가 있어 PR #412 일을 이어서 하지 못했고, ${UNTIL} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 오너에게 알린 뒤 말해 주세요.`,
   ],
   [
     "pr_checks",

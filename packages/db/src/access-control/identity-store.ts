@@ -38,6 +38,7 @@ import {
   noticesEndedByOthers,
   primaryOwnerGivenBy,
   primaryOwnerNamedAt,
+  teamManagersMadeAt,
   transferPrimaryOwner,
 } from "./primary-owner.ts";
 import { markViewSeen, readViewMark } from "./view-marks.ts";
@@ -64,6 +65,9 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   primaryOwnerNamedAt(workspaceId: string, userId: string, since: Date) {
     return primaryOwnerNamedAt(this.db, workspaceId, userId, since);
+  }
+  teamManagersMadeAt(workspaceId: string, since: Date) {
+    return teamManagersMadeAt(this.db, workspaceId, since);
   }
   keysRevokedByAdmin(workspaceId: string, userId: string, since: Date) {
     return keysRevokedByAdmin(this.db, workspaceId, userId, since);

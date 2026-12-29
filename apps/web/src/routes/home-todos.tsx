@@ -161,7 +161,7 @@ export function useHomeTodos(now: number) {
   const dayResults = useQuery(shadowDayResultsQuery(client));
   const linked = useQuery(linkedAccountsQuery(client));
   const keys = useQuery(apiKeysQuery(client));
-  // A key an admin gave an expiry shows from then, not only in its last week.
+  // A key an owner gave an expiry shows from then, not only in its last week.
   const expiring = (keys.data?.items ?? []).filter((key) => {
     const state = expiryState(key.expires_at);
     return (
@@ -347,12 +347,7 @@ export function useHomeTodos(now: number) {
       link: admin ? (
         <Link to="/operations/limits" />
       ) : (
-        <Link
-          to="/agents/$id"
-          params={{ id }}
-          search={{ tab: "settings" }}
-          hash="set-budget"
-        />
+        <Link to="/agents/$id" params={{ id }} search={{ tab: "budget" }} />
       ),
     });
   }
@@ -389,7 +384,7 @@ export function useHomeTodos(now: number) {
           to="/sessions"
           search={{
             pick: "waiting",
-            ...(admin ? {} : { relation: "administered" }),
+            ...(admin ? {} : { relation: "assigned" }),
           }}
         />
       ),

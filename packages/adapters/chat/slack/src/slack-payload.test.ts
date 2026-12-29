@@ -621,13 +621,7 @@ describe("Slack payload fixtures: cards", () => {
   });
 
   test("the MCP account question its requester alone sees, in every language", () => {
-    const kinds: McpAskCardKind[] = [
-      "open",
-      "guest",
-      "unknown",
-      "admin",
-      "connect",
-    ];
+    const kinds: McpAskCardKind[] = ["open", "connect"];
     expectFixture(
       "mcp-ask-card",
       Object.fromEntries(
@@ -1430,6 +1424,8 @@ describe("Slack payload fixtures: card edits and status writes", () => {
     messageTs: "200.000200",
     dedupeKey: `prompt:link-1:toolu_1`,
     body: { text: "open card", blocks: [{ type: "divider" }], locale: "en" },
+    kind: "input_notice",
+    surfaceUserId: null,
     rendered: "open",
     uncertainRev: 0,
     uncertain: false,

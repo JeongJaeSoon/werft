@@ -79,7 +79,8 @@ export function onAnothersKey(
     unknown
   >;
   if (typeof agentId === "string") return false;
-  // An admin's revoke names the owner; every other act on one is its owner's.
+  // A workspace owner's revoke names whose key it was; any other act on a key
+  // is by the one whose it is.
   return userId === null || (owner ?? actor?.actor_user_id) !== userId;
 }
 
@@ -129,16 +130,29 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     // The agent's own settings: the target is the agent.
     create_agent: ON_AGENT,
     update_agent: ON_AGENT,
+    save_agent_settings: { ...ON_AGENT, releases: ["settings_id"] },
     create_agent_release: { ...ON_AGENT, releases: ["release_id"] },
+    // `release_id` and `previous_release_id` on receipts from before the
+    // rename.
     activate_agent: {
       ...ON_AGENT,
-      releases: ["release_id", "previous_release_id"],
+      releases: [
+        "settings_id",
+        "previous_settings_id",
+        "release_id",
+        "previous_release_id",
+      ],
     },
     delete_agent: ON_AGENT,
     set_agent_managing_team: ON_AGENT,
     keep_agent_api_keys: ON_AGENT,
     set_agent_usage: ON_AGENT,
     set_agent_caller_limits: ON_AGENT,
+    add_agent_manager: ON_AGENT,
+    remove_agent_manager: ON_AGENT,
+    add_additional_team: ON_AGENT,
+    remove_additional_team: ON_AGENT,
+    assign_agent_manager: ON_AGENT,
     add_agent_admin: ON_AGENT,
     remove_agent_admin: ON_AGENT,
     assign_ownerless_agent_admin: ON_AGENT,

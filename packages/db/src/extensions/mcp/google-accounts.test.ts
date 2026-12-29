@@ -5,6 +5,7 @@ import {
   type AgentId,
   DEFAULT_SURFACE_CEILING,
   GOOGLE_DRIVE_MCP,
+  type UserId,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -18,11 +19,12 @@ import {
 } from "@werft-ai/platform";
 import { createFakeGoogle } from "@werft-ai/testkit/fakes/google-accounts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, like } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../../access-control/agent-authority.ts";
 import { createPostgresAgentIdentityStore } from "../../access-control/agent-identities.ts";
 import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
+import { createPostgresMemberStore } from "../../index.ts";
 import type { Database } from "../../queries.ts";
 import { createPostgresRoutineStore } from "../../routines/routine-store.ts";
 import * as schema from "../../schema.ts";
@@ -42,10 +44,11 @@ import { createPostgresSurfaceBindingStore } from "../../surface/surface-binding
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import {
   fixtureTeam,
-  holdFixtureTeam,
   joinFixtureTeam,
+  lowerFixtureTeam,
 } from "../../testing/fixture-team.ts";
-import { idOf, person } from "../../testing/people.ts";
+import { allowFor } from "../../testing/member-manage-allow.ts";
+import { acting, idOf, person } from "../../testing/people.ts";
 import { routineInput } from "../../testing/routines.ts";
 import {
   activateRelease,
@@ -94,7 +97,7 @@ describe("Google Drive's accounts", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const manager = await person(db, ws, "member");
     let clock = new Date();
     const clientId = `client-${randomUUID()}`;
@@ -105,12 +108,16 @@ describe("Google Drive's accounts", () => {
       now: () => clock,
     });
     let down = false;
+    let beforeNext: (() => Promise<void>) | null = null;
     const http = async ({
       url,
       method,
       headers,
       body,
     }: OutboundRequest): Promise<OutboundResponse> => {
+      const first = beforeNext;
+      beforeNext = null;
+      await first?.();
       const answer = down
         ? new Response("", { status: 429 })
         : await google.fetch(
@@ -174,6 +181,10 @@ describe("Google Drive's accounts", () => {
       },
       goDown: (is: boolean) => {
         down = is;
+      },
+      /** Runs `step` once, ahead of the next request to Google. */
+      beforeNextRequest: (step: () => Promise<void>) => {
+        beforeNext = step;
       },
       workspaceView: async () => {
         const [row] = (await service.list(admin)).items;
@@ -285,12 +296,12 @@ describe("Google Drive's accounts", () => {
     expect(await told(manager)).toEqual([ROBOT, OWN]);
     expect(await told(admin)).toEqual([ROBOT, TEAM]);
 
-    // Of the holding team: inside the agent, and no admin of it.
+    // A member of the managing team: inside the agent, and no manager of it.
     const reader = await person(db, w.ws, "member");
     await joinFixtureTeam(db, w.ws, idOf(reader));
     const published = { workspaceId: w.ws, agentId };
     await activateRelease(db, await makeFixtureRelease(db, published));
-    await holdFixtureTeam(db, w.ws);
+    await lowerFixtureTeam(db, w.ws);
     for (const connect of [signAgentIn, giveAgentKey]) {
       await connect(admin);
       expect(await seen(reader)).toMatchObject({ state: "active" });
@@ -676,6 +687,298 @@ describe("Google Drive's accounts", () => {
     expect((await service.getAgentImpact(manager, agentId, id)).routines).toBe(
       0,
     );
+  });
+
+  const leave = async (
+    { ws, admin }: World,
+    who: Caller,
+    scope: "membership" | "account" = "membership",
+    disabled = true,
+  ) => {
+    const actor = acting(admin);
+    const result = await createPostgresMemberStore(db).setAccess({
+      decision: allowFor(actor),
+      actor: { ...actor, workspaceId: ws },
+      userId: idOf(who),
+      scope,
+      disabled,
+      reason: null,
+      receiptId: randomUUID(),
+    });
+    expect(result.outcome).toBe("changed");
+  };
+
+  const PERSON = "person@example.com";
+  const signIn = { email: PERSON, service_account: false };
+  const robot = { email: ROBOT, service_account: true };
+
+  test.each([
+    ["membership", "sign-in"],
+    ["membership", "service account"],
+    ["account", "sign-in"],
+    ["account", "service account"],
+  ] as const)(
+    "once their %s is disabled, what a person connected by %s for the workspace and an agent works on, and their own goes",
+    async (scope, way) => {
+      const w = await world();
+      const { service, google, id, agentId, admin, manager } = w;
+      const leaver = await person(db, w.ws, "owner");
+      google.put({
+        title: "Notes",
+        mimeType: "text/plain",
+        bytes: new Uint8Array(),
+        owner: PERSON,
+      });
+      if (way === "sign-in") {
+        const forAll = await service.startOAuth(leaver, id);
+        await service.completeOAuth(
+          leaver,
+          id,
+          google.consent(forAll.authorization_url, PERSON),
+        );
+        const forAgent = await service.startAgentOAuth(leaver, agentId, id);
+        await service.completeAgentOAuth(
+          leaver,
+          agentId,
+          id,
+          google.consent(forAgent.authorization_url, PERSON),
+        );
+      } else {
+        const text = google.serviceAccount(ROBOT);
+        await service.putServiceAccount(leaver, id, { key: text });
+        await service.putAgentServiceAccount(leaver, agentId, id, {
+          key: text,
+        });
+      }
+      const own = await service.startPersonalOAuth(leaver, id);
+      await service.completePersonalOAuth(
+        leaver,
+        id,
+        google.consent(own.authorization_url, PERSON),
+      );
+      const personal = `workspace_mcp:${id}:user:${idOf(leaver)}`;
+      const held = async (): Promise<string[]> =>
+        (
+          await db
+            .select({ owner: secretValues.ownerRef })
+            .from(secretValues)
+            .where(like(secretValues.ownerRef, `workspace_mcp:${id}:%`))
+        ).map(({ owner }) => owner);
+      const before = await held();
+      expect(before).toContain(personal);
+
+      await leave(w, leaver, scope);
+
+      expect((await held()).sort()).toEqual(
+        before.filter((owner) => owner !== personal).sort(),
+      );
+      expect(
+        await w.connections.get(w.ws, id, {
+          kind: "user",
+          userId: idOf(leaver) as UserId,
+        }),
+      ).toMatchObject({ connection: { state: "none" } });
+      // Past the hour, so each renews itself without the person.
+      w.advance(2 * HOUR);
+      await service.refreshTools(admin, id);
+      await service.refreshAgentTools(manager, agentId, id);
+      const connected = {
+        state: "active",
+        account: way === "sign-in" ? signIn : robot,
+        connected_by: { user_id: idOf(leaver), display_name: "owner" },
+      };
+      expect((await w.workspaceView()).connection).toMatchObject(connected);
+      expect((await w.agentView()).agent_connection).toMatchObject(connected);
+      const written = await db
+        .select({ actor: receipts.actor })
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, w.ws),
+            eq(receipts.operation, "connect_workspace_mcp_server"),
+          ),
+        );
+      expect(written).toHaveLength(3);
+      for (const { actor } of written) {
+        expect(actor).toMatchObject({ actor_user_id: idOf(leaver) });
+      }
+
+      // The service closing the account is what stops them, as for anyone's.
+      google.revoke(way === "sign-in" ? PERSON : ROBOT);
+      w.advance(2 * HOUR);
+      expect(await refusalOf(service.refreshTools(admin, id))).toMatch(
+        /not_connected/,
+      );
+      expect((await w.workspaceView()).connection).toMatchObject({
+        state: "needs_reauth",
+        connected_by: connected.connected_by,
+      });
+    },
+  );
+
+  test("a sign-in under way when its person leaves cannot finish, and the account in its place stays", async () => {
+    const w = await world();
+    const { service, google, id, agentId, admin, manager } = w;
+    const leaver = await person(db, w.ws, "owner");
+    const text = google.serviceAccount(ROBOT);
+    await service.putServiceAccount(leaver, id, { key: text });
+    await service.putAgentServiceAccount(manager, agentId, id, { key: text });
+    const forAll = await service.startOAuth(leaver, id);
+    const forAgent = await service.startAgentOAuth(leaver, agentId, id);
+
+    await leave(w, leaver);
+    // Let back in, they still do not finish what they began before.
+    for (const back of [false, true]) {
+      if (back) await leave(w, leaver, "membership", false);
+      for (const run of [
+        service.completeOAuth(
+          leaver,
+          id,
+          google.consent(forAll.authorization_url, PERSON),
+        ),
+        service.completeAgentOAuth(
+          leaver,
+          agentId,
+          id,
+          google.consent(forAgent.authorization_url, PERSON),
+        ),
+      ]) {
+        expect(await refusalOf(run)).toMatch(
+          back ? /oauth_state_invalid/ : /^FORBIDDEN:/,
+        );
+      }
+    }
+    // The same when they leave and come back while the sign-in is finishing.
+    for (const [start, finish] of [
+      [
+        () => service.startOAuth(leaver, id),
+        (answer: ReturnType<typeof google.consent>) =>
+          service.completeOAuth(leaver, id, answer),
+      ],
+      [
+        () => service.startAgentOAuth(leaver, agentId, id),
+        (answer: ReturnType<typeof google.consent>) =>
+          service.completeAgentOAuth(leaver, agentId, id, answer),
+      ],
+    ] as const) {
+      const { authorization_url } = await start();
+      let left = 0;
+      w.beforeNextRequest(async () => {
+        await leave(w, leaver);
+        await leave(w, leaver, "membership", false);
+        left += 1;
+      });
+      expect(
+        await refusalOf(finish(google.consent(authorization_url, PERSON))),
+      ).toMatch(/oauth_state_invalid/);
+      expect(left).toBe(1);
+    }
+    expect(await heldFor(id)).not.toContain("mcp_refresh_token");
+    expect(await heldFor(id)).not.toContain("mcp_pkce_verifier");
+    w.advance(2 * HOUR);
+    await service.refreshTools(admin, id);
+    await service.refreshAgentTools(manager, agentId, id);
+    expect((await w.workspaceView()).connection.account).toEqual(robot);
+    expect((await w.agentView()).agent_connection?.account).toEqual(robot);
+  });
+
+  test("another's sign-in under way finishes after the one who connected the account leaves", async () => {
+    const w = await world();
+    const { service, google, id, admin } = w;
+    const leaver = await person(db, w.ws, "owner");
+    await service.putServiceAccount(leaver, id, {
+      key: google.serviceAccount(ROBOT),
+    });
+    const { authorization_url } = await service.startOAuth(admin, id);
+    await leave(w, leaver);
+    const done = await service.completeOAuth(
+      admin,
+      id,
+      google.consent(authorization_url, PERSON),
+    );
+    expect(done.connection).toMatchObject({
+      state: "active",
+      connected_by: { user_id: idOf(admin) },
+    });
+  });
+
+  test("who may change or end what someone who left connected: owners the workspace's, and the agent's managers the agent's", async () => {
+    const w = await world();
+    const { service, google, id, agentId, admin, manager } = w;
+    const leaver = await person(db, w.ws, "owner");
+    const text = google.serviceAccount(ROBOT);
+    const connect = async (by: Caller) => {
+      await service.putServiceAccount(by, id, { key: text });
+      await service.putAgentServiceAccount(by, agentId, id, { key: text });
+    };
+    const otherManager = await person(db, w.ws, "member");
+    await agentIn(w.ws, otherManager);
+    const plain = await person(db, w.ws, "member");
+    await connect(leaver);
+    await leave(w, leaver);
+
+    const workspaces = [
+      (by: Caller) => service.putServiceAccount(by, id, { key: text }),
+      (by: Caller) => service.startOAuth(by, id),
+      (by: Caller) => service.disconnect(by, id),
+    ];
+    const agents = [
+      (by: Caller) =>
+        service.putAgentServiceAccount(by, agentId, id, { key: text }),
+      (by: Caller) => service.startAgentOAuth(by, agentId, id),
+      (by: Caller) => service.disconnectAgent(by, agentId, id),
+    ];
+    // The refused first: an allowed one ends the connection.
+    for (const [writes, who, by, allowed] of [
+      [workspaces, "the agent's manager", manager, false],
+      [workspaces, "another agent's manager", otherManager, false],
+      [workspaces, "a member", plain, false],
+      [workspaces, "who left", leaver, false],
+      [agents, "another agent's manager", otherManager, false],
+      [agents, "a member", plain, false],
+      [agents, "who left", leaver, false],
+      [workspaces, "an owner", admin, true],
+      [agents, "an owner", admin, true],
+      [agents, "the agent's manager", manager, true],
+    ] as const) {
+      const answers: string[] = [];
+      for (const write of writes) {
+        answers.push((await refusalOf(write(by))).split(":")[0] as string);
+      }
+      const answer = allowed ? "answered" : "FORBIDDEN";
+      expect([who, ...answers]).toEqual([who, answer, answer, answer]);
+    }
+    expect((await w.workspaceView()).connection.state).toBe("none");
+    expect((await w.agentView()).agent_connection?.state).toBe("none");
+  });
+
+  test("a person's own place takes no service account, as one or as a token", async () => {
+    const w = await world();
+    const { service, google, id, manager } = w;
+    const text = google.serviceAccount(ROBOT);
+    expect(
+      await refusalOf(
+        service.putPersonalBearerToken(manager, id, { token: text }),
+      ),
+    ).toMatch(/^BAD_REQUEST:/);
+    const { private_key_id: keyId, private_key: privateKey } = JSON.parse(text);
+    expect(
+      await w.connections.setServiceAccount({
+        principal: manager,
+        actorUserId: idOf(manager),
+        workspaceId: w.ws,
+        serverId: id,
+        subject: { kind: "user", userId: idOf(manager) as UserId },
+        key: { email: ROBOT, keyId, privateKey },
+        tokens: {
+          accessToken: randomUUID(),
+          refreshToken: null,
+          expiresAt: null,
+          scope: null,
+        },
+      }),
+    ).toEqual({ outcome: "layer_off" });
+    expect(await heldFor(id)).toEqual(["mcp_client_secret"]);
   });
 
   test("an account kept for a connection since replaced says nothing", async () => {

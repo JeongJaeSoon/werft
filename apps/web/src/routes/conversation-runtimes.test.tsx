@@ -141,7 +141,7 @@ describe("답하지 못하는 에이전트", () => {
   const since = () => new Date(Date.now() - 7.5 * 60_000).toISOString();
 
   for (const path of [PAGE, "/operations"]) {
-    test(`${path}: 어드민은 에이전트 이름과 몇 분째인지를 본다`, async () => {
+    test(`${path}: 오너는 에이전트 이름과 몇 분째인지를 본다`, async () => {
       renderAt(path, server({ since: since() }), "ko", "warn");
       expect(await screen.findByText(TITLE)).toBeDefined();
       expect(screen.getByText("7분째 응답 서버가 없습니다.")).toBeDefined();
@@ -175,7 +175,7 @@ describe("답하지 못하는 에이전트", () => {
     ).toBeDefined();
   });
 
-  test("구성원의 관리 현황은 읽지도 보이지도 않는다", async () => {
+  test("멤버의 관리 현황은 읽지도 보이지도 않는다", async () => {
     const { api } = renderAt(
       "/operations",
       {
@@ -600,9 +600,7 @@ describe("응답 서버", () => {
     expect(behind.disabled).toBe(true);
     setTimeout(release, 50);
     await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
-    expect(await toastSaid()).toBe(
-      "설치 설정 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
-    );
+    expect(await toastSaid()).toBe("오너만 할 수 있습니다. 지금 역할: 오너.");
     await user.click(
       screen.getByRole("button", { name: "runtime-a 연결 끊기" }),
     );

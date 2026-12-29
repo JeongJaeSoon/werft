@@ -45,7 +45,7 @@ export const postSessionMessageResponseSchema = z.object({
   // Absent from a server older than it, and whenever nothing held the input.
   held_by: z.literal("session_limit").optional().meta({
     description:
-      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an admin raises the limit.",
+      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an owner raises the limit.",
   }),
 });
 
@@ -170,9 +170,32 @@ const mcpRefusalSchema = z.union([
   }),
   z.object({
     server: z.string(),
-    reason: z.enum(["not_connected", "no_account", "blocked", "unavailable"]),
+    reason: z.enum([
+      "not_connected",
+      "no_account",
+      "new_session",
+      "new_key",
+      "blocked",
+      "unavailable",
+    ]),
   }),
 ]);
+
+const turnNoticeSchema = z.object({
+  name: z.enum(["cut_off", "reconnect_account", "connect_account"]).meta({
+    description:
+      "`cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.",
+  }),
+  standing: z.enum(["up", "went_on", "over"]).meta({
+    description:
+      "`up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.",
+  }),
+  server: z.string().optional(),
+  only_you: z.literal(true).optional().meta({
+    description:
+      "Present on a notice for the person who asked for the turn alone: nobody else's read has it.",
+  }),
+});
 
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
@@ -248,7 +271,7 @@ export const turnSummarySchema = z.object({
   }),
   source_deleted_at: timestampSchema.nullable().default(null).meta({
     description:
-      "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
+      "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an owner deletes it. Null otherwise, and from a server before the field.",
   }),
   unread_files: z.array(turnUnreadFileSchema).min(1).optional().meta({
     description:
@@ -334,7 +357,11 @@ export const turnSummarySchema = z.object({
     }),
   mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
     description:
-      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in.",
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`.",
+  }),
+  notices: z.array(turnNoticeSchema).optional().meta({
+    description:
+      "What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field.",
   }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
@@ -351,6 +378,7 @@ export type PostSessionMessageResponse = z.infer<
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
 export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
+export type TurnNotice = z.infer<typeof turnNoticeSchema>;
 /**
  * One server a turn used another account than the person's own on, or none,
  * as that person is told of it.

@@ -38,7 +38,7 @@ const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
 const ROUTINE = randomUUID();
 const people = {
-  /** The workspace's admin. */
+  /** The workspace's owner. */
   admin: randomUUID(),
   /** A member who administers the agent. */
   inside: randomUUID(),
@@ -53,8 +53,47 @@ const receipt = {
   connection: randomUUID(),
   revoked: randomUUID(),
 };
+/** Receipts as earlier releases wrote them, under names since dropped. */
+const formerReceipts = [
+  {
+    id: randomUUID(),
+    operation: "create_agent_release",
+    status: "succeeded" as const,
+    targetRef: {
+      resource: { kind: "agent", id: AGENT },
+      workspace_id: WORKSPACE,
+    },
+    result: { release_id: "release-former", github_changed: true },
+    error: null,
+  },
+  {
+    id: randomUUID(),
+    operation: "create_session",
+    status: "failed" as const,
+    targetRef: {
+      resource: { kind: "agent", id: AGENT },
+      workspace_id: WORKSPACE,
+    },
+    result: { release_id: "release-former" },
+    error: {
+      code: "RELEASE_SPEC_UNAVAILABLE",
+      message: "The connection of the agent's settings is gone",
+    },
+  },
+  {
+    id: randomUUID(),
+    operation: "update_installation_config",
+    status: "succeeded" as const,
+    targetRef: {
+      resource: { kind: "workspace", id: WORKSPACE },
+      workspace_id: WORKSPACE,
+    },
+    result: { changes: [{ key: "max_turn_seconds", from: 600, to: 900 }] },
+    error: null,
+  },
+];
 const keyReceipts = {
-  "an admin's revoke": receipt.revoked,
+  "an owner's revoke": receipt.revoked,
   "the owner's create": randomUUID(),
   "the owner's revoke": randomUUID(),
 };
@@ -80,7 +119,7 @@ beforeAll(async () => {
     .insert(schema.workspaces)
     .values({ id: WORKSPACE, slug: "names", name: "Names" });
   for (const [who, id] of Object.entries(people) as [Person, string][]) {
-    const role = who === "admin" ? "admin" : "member";
+    const role = who === "admin" ? "owner" : "member";
     await db
       .insert(schema.users)
       .values({ id, email: `${who}@example.invalid`, displayName: who });
@@ -143,6 +182,7 @@ beforeAll(async () => {
     },
   };
   await db.insert(schema.receipts).values([
+    ...formerReceipts.map((former) => ({ ...onWorkspace, ...former })),
     {
       ...onWorkspace,
       id: receipt.call,
@@ -249,7 +289,6 @@ beforeAll(async () => {
           effect: "allow",
           target: { kind: "user", id: userId },
           role_id: null,
-          group_id: null,
         },
       ],
     },
@@ -329,6 +368,29 @@ test.each([
         routine.name !== null,
       );
     }
+  },
+);
+
+test.each(formerReceipts)(
+  "a $operation receipt of an earlier release reads as it was stored, from the API, the list, its filter and the export",
+  async ({ id, operation, status, result, error }) => {
+    expect(
+      getReceiptResponseSchema.parse(
+        await (await read("admin", `/v1/receipts/${id}`)).json(),
+      ),
+    ).toMatchObject({ operation, status, result, error });
+    for (const rows of await logs("admin")) {
+      expect(rows.get(id)).toMatchObject({
+        action: operation,
+        outcome: status,
+      });
+    }
+    const filtered = listAuditEventsResponseSchema.parse(
+      await (
+        await read("admin", `/v1/audit/events?action=${operation}`)
+      ).json(),
+    );
+    expect(filtered.items.map((row) => row.id)).toEqual([id]);
   },
 );
 

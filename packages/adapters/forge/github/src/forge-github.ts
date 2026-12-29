@@ -47,9 +47,11 @@ import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
+import { mergeReadsOf } from "./merge-reads.ts";
 import { failure, onceFailure, statusOf } from "./once-failure.ts";
 import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
+import { reviewRepliesOf } from "./review-replies.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
 
 export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
@@ -296,6 +298,9 @@ export function createGitHubConnection(
         throw onceFailure(logger, what, error);
       }
     }
+    const failed = (what: string, error: unknown) =>
+      onceFailure(logger, what, error);
+    const reads = { once, failed, apiBase, target, headers };
     async function findPullRequestForBranch(
       branch: string,
     ): Promise<ForgePullRequest | null> {
@@ -673,6 +678,7 @@ export function createGitHubConnection(
             }),
         );
       },
+      ...reviewRepliesOf({ call, write, target, headers }),
       async dispatchWorkflow(input) {
         const { status, data } = await sentBefore(
           input.sendBefore,
@@ -693,22 +699,13 @@ export function createGitHubConnection(
           ? { id: run.workflow_run_id, html_url: run.html_url }
           : null;
       },
-      ...itemReadsOf({
-        once,
-        failed: (what, error) => onceFailure(logger, what, error),
-        apiBase,
-        target,
-        headers,
-      }),
+      ...itemReadsOf(reads),
+      ...mergeReadsOf(reads),
       ...ciReadsOf({
+        ...reads,
         client,
-        once,
         quiet,
-        failed: (what, error) => onceFailure(logger, what, error),
         send: options.fetch ?? fetch,
-        apiBase,
-        target,
-        headers,
         timeoutMs: REQUEST_TIMEOUT_MS,
       }),
       async rerunWorkflow(runId, failedOnly, sendBefore) {

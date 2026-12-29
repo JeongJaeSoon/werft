@@ -77,7 +77,7 @@ import { getWait } from "../waits/wait-store.ts";
 import { createPostgresAgentEmergencyStopStore } from "./agent-emergency-stop.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency-stop.ts";
 
-// An emergency stop of a whole agent by one of its admins: every open session
+// An emergency stop of a whole agent by one of its owners: every open session
 // of it stops in one transaction, and nothing starts until it is turned on.
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000004a");
@@ -101,7 +101,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
   },
 });
 const LIMITS = { storageLimitBytes: 1e15 };
-// The workspace roles the service lets in beside the agent's admins.
+// The workspace roles the service lets in beside the agent's managers.
 const CHANNEL = "C0AGENTSTOP";
 const TEAM = "T0AGENTSTOP";
 
@@ -146,8 +146,8 @@ async function person(workspaceId: string, role: WorkspaceRole) {
 
 /**
  * A session of the agent with its first turn running on a claimed worker
- * and a restore point, an admin of the agent who is a plain member, a
- * workspace admin who does not administer it, and a member.
+ * and a restore point, a manager of the agent who is a plain member, a
+ * workspace owner who does not administer it, and a member.
  */
 async function stage(options: { restorePoint?: false } = {}) {
   const worker = await claimedSession(db, gateway, OWNER);
@@ -191,7 +191,7 @@ async function stage(options: { restorePoint?: false } = {}) {
   await db
     .insert(agentAdmins)
     .values({ workspaceId, agentId, userId: agentAdmin.userId });
-  const workspaceAdmin = await person(workspaceId, "admin");
+  const workspaceAdmin = await person(workspaceId, "owner");
   const member = await person(workspaceId, "member");
   return {
     worker,
@@ -447,7 +447,7 @@ async function anotherSession(s: Stage, options: { restorePoint?: true } = {}) {
   return worker.sessionId;
 }
 
-describe("an admin of the agent stops it", () => {
+describe("a manager of the agent stops it", () => {
   test("its open session is paused and its running turn cut, the agent paused with who and why, in one receipt", async () => {
     const s = await stage();
     const stopped = await stop(s, s.agentAdmin);
@@ -605,7 +605,7 @@ describe("an admin of the agent stops it", () => {
           throw error;
         });
       await wake();
-      const caller = await person(s.workspaceId, "admin");
+      const caller = await person(s.workspaceId, "owner");
       const { ownerId } = OWNER;
       const resumed = await resume(
         sessionId,
@@ -904,7 +904,10 @@ describe("an admin of the agent stops it", () => {
       ).listAdministered(s.workspaceId, s.agentAdmin.userId, 50);
       const of = (items: readonly Agent[]) =>
         items.find((agent) => agent.id === s.agentId)?.emergency_stop;
-      return { row: of(listed.items), administered: of(administered) };
+      return {
+        row: of(listed.items),
+        administered: of(administered.map(({ agent }) => agent)),
+      };
     };
     expect(await read()).toEqual({ row: null, administered: null });
     const stopped = await stop(s, s.agentAdmin);
@@ -933,7 +936,7 @@ describe("who may stop it", () => {
     ]);
   });
 
-  test("a workspace admin who does not administer the agent stops it and turns it on", async () => {
+  test("a workspace owner who does not administer the agent stops it and turns it on", async () => {
     const s = await stage();
     expect(await stop(s, s.workspaceAdmin)).toMatchObject({
       outcome: "stopped",
@@ -947,13 +950,13 @@ describe("who may stop it", () => {
     expect((await agentRow(s.agentId)).status).toBe("active");
   });
 
-  test("an admin of another workspace never reaches the agent", async () => {
+  test("an owner of another workspace never reaches the agent", async () => {
     const s = await stage();
     const elsewhere = randomUUID();
     await db
       .insert(workspaces)
       .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "elsewhere" });
-    const stranger = await person(elsewhere, "admin");
+    const stranger = await person(elsewhere, "owner");
     expect((await stop(s, stranger, elsewhere)).outcome).toBe("not_found");
     expect((await agentRow(s.agentId)).status).toBe("active");
     expect(await turnsOf(s.worker.sessionId)).toMatchObject([
@@ -963,7 +966,7 @@ describe("who may stop it", () => {
 });
 
 describe("who may turn it on", () => {
-  test("a member and an admin of another agent are refused, and the stop holds", async () => {
+  test("a member and a manager of another agent are refused, and the stop holds", async () => {
     const s = await stage();
     const elsewhere = await person(s.workspaceId, "member");
     await fixtureAgent(
@@ -1445,7 +1448,7 @@ describe("the approvals and questions it waits on", () => {
     // else: one written over the first would show.
     const answerer = s.workspaceAdmin;
     const first = answerer.userId;
-    const third = await person(s.workspaceId, "admin");
+    const third = await person(s.workspaceId, "owner");
     expect(
       await answer(answerer, s.worker.sessionId, requestId, {
         answer: {

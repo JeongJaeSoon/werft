@@ -38,6 +38,7 @@ import {
   createPostgresMessageFiles,
 } from "../sessions/message-files.ts";
 import { EMPTIED_BY_DELETION } from "../sessions/receipt-writes.ts";
+import { checkStorageCounter } from "../sessions/storage-counter-check.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
@@ -56,6 +57,7 @@ import { idOf } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { countedBytes } from "../testing/storage-counter.ts";
 import {
   EMPTIED_WORDS,
   WORDS_AT_DELETION,
@@ -254,8 +256,12 @@ describe("a deletion carried out", () => {
       "session_pushes.reason": 2,
     });
 
+    // The words above were written into turns already charged.
+    await checkStorageCounter(db, { timeoutMs: 10_000 });
+    const charged = await countedBytes(db);
     const ids = [await hidden(mine.sessionId), await hidden(dm.topicId)];
     for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });
+    expect(await countedBytes(db)).toBe(charged);
     const held = await rowsHolding(db, word);
     await daysPass(6);
     expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
@@ -270,6 +276,7 @@ describe("a deletion carried out", () => {
     expect(await pass()).toEqual({ finished: 2, waiting: 0, failed: 0 });
     expect(await rowsHolding(db, word)).toEqual({});
     expect(await rowsHolding(db, kept)).toEqual(before);
+    expect(await countedBytes(db)).toBeLessThan(charged);
     expect(await engines()).toEqual([beside.topicId]);
     expect(await Promise.all(ids.map((id) => stateOf(id)))).toEqual([
       "deleted",
@@ -708,6 +715,12 @@ test.each([
       setPrimaryOwnerAsOperator(db, {
         email: `${to}@example.invalid`,
         receiptId: randomUUID(),
+        link: {
+          id: randomUUID(),
+          tokenHash: randomBytes(32),
+          ttlMs: 60_000,
+          receiptId: randomUUID(),
+        },
       }),
   ],
 ] as const)(

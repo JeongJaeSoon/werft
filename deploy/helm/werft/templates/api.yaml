@@ -131,7 +131,6 @@ spec:
             {{- /* The scheduler's: a push adding this address is refused. */}}
             {{- include "ap.executionEgressEnv" . | nindent 12 }}
             {{- include "ap.removedCredentialValues" . }}
-            {{- include "ap.removedCodexSandboxValues" . }}
             {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
             {{- include "ap.isolationEnvReserved" . }}

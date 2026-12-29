@@ -1,7 +1,9 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import type { SaveBlockKind } from "@werft-ai/contracts";
 import { required } from "./capture-checks.ts";
+import { because, type Refusal } from "./capture-refusal.ts";
 import { askedAt, type RemoteAnswers } from "./capture-submodule-remotes.ts";
 import { loggedOf, type Quoting, quoting, textOf } from "./message-of.ts";
 import type { Git, GitResult } from "./workspace.ts";
@@ -10,7 +12,7 @@ import type { Git, GitResult } from "./workspace.ts";
 type Gitlinks = ReadonlyMap<string, string>;
 
 type Submodules =
-  | { status: "refused"; reason: Quoting }
+  | (Refusal & { status: "refused" })
   | { status: "kept"; submodules?: LeftSubmodules };
 
 /** What a checkpoint goes without, by the submodules' paths. */
@@ -51,23 +53,38 @@ type SubmoduleCommits = {
   named: readonly string[];
 };
 
-const refused = (reason: Quoting) => ({ status: "refused" as const, reason });
+const refused = (why: Refusal) => ({ status: "refused" as const, ...why });
 
-/** The submodule at `path`, and why a checkpoint cannot do without it. */
-const uncarried = (path: string, why: string | Quoting): Quoting => {
-  const said = quoting((quote) => `${quote(path)} is a submodule`);
-  const end = "which a checkpoint cannot carry";
-  return {
-    text: `${said.text} ${textOf(why)}, ${end}`,
-    logged: `${said.logged} ${loggedOf(why)}, ${end}`,
-  };
+/** What keeps one submodule from being left out; `said` follows its name. */
+type Why = {
+  kind: SaveBlockKind;
+  said: string | Quoting;
+  /** The submodule in it that this is about. */
+  within?: string | undefined;
 };
 
-const UNREAD = "that git cannot read";
-const OWN_COMMITS =
-  "with commits or stashes in it that its remote does not have";
-const UNASKED =
-  "with commits in it that its remote, which did not answer, may not have";
+const UNREAD: Why = { kind: "submodule_folder", said: "that git cannot read" };
+const OWN_COMMITS: Why = {
+  kind: "submodule_unpushed",
+  said: "with commits or stashes in it that its remote does not have",
+};
+const UNASKED: Why = {
+  kind: "submodule_remote_silent",
+  said: "with commits in it that its remote, which did not answer, may not have",
+};
+
+const whyOf = (name: string, { kind, said, within }: Why): Refusal => {
+  const it = quoting((quote) => `${quote(name)} is a submodule`);
+  const end = "which a checkpoint cannot carry";
+  return because(
+    kind,
+    {
+      text: `${it.text} ${textOf(said)}, ${end}`,
+      logged: `${it.logged} ${loggedOf(said)}, ${end}`,
+    },
+    within === undefined ? name : `${name}/${within}`,
+  );
+};
 
 /** The submodules `git ls-files --stage -z` or `git ls-tree -z` listed. */
 function gitlinksIn(listed: string): Gitlinks {
@@ -240,7 +257,7 @@ async function ownCommits(
   git: SubmoduleGit,
   { given, named }: SubmoduleCommits,
   { remotes }: Reach,
-): Promise<string | undefined> {
+): Promise<Why | undefined> {
   const held = [...given];
   /** A commit not among `held`, "" for none, undefined when git cannot say. */
   const missing = async (
@@ -326,10 +343,10 @@ async function keptIn(directory: string, within: string): Promise<Kept[]> {
   return found;
 }
 
-type Lost = { name: string; why: string };
+type Lost = { name: string; why: Why };
 
 const lostReason = ([lost]: readonly Lost[]) =>
-  lost && uncarried(lost.name, lost.why);
+  lost && whyOf(lost.name, lost.why);
 
 /**
  * Which submodule repositories kept in `directory` hold what their remotes do
@@ -382,12 +399,16 @@ async function checkSubmodules(input: {
   const { root, links, known, commits, reach } = input;
   const checked = await eachOf(
     [...links],
-    async ([path, commit]): Promise<{ filled?: string; why?: Quoting }> => {
+    async ([path, commit]): Promise<{ filled?: string; why?: Refusal }> => {
       if (!known.has(path)) {
         return {
-          why: quoting(
-            (quote) =>
-              `${quote(path)} is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)`,
+          why: because(
+            "nested_repository",
+            quoting(
+              (quote) =>
+                `${quote(path)} is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)`,
+            ),
+            path,
           ),
         };
       }
@@ -398,27 +419,22 @@ async function checkSubmodules(input: {
         !found.isDirectory() ||
         (await realpath(at)) !== join(await realpath(root), path)
       ) {
-        return {
-          why: quoting(
-            (quote) =>
-              `${quote(path)} is a submodule whose folder was replaced`,
-          ),
-        };
+        const reason = quoting(
+          (quote) => `${quote(path)} is a submodule whose folder was replaced`,
+        );
+        return { why: because("submodule_folder", reason, path) };
       }
       const entries = await readdir(at);
       if (entries.length === 0) return {};
       if (!entries.includes(".git")) {
-        return {
-          why: uncarried(
-            path,
-            "that is not checked out, and there are files in its folder",
-          ),
-        };
+        const said =
+          "that is not checked out, and there are files in its folder";
+        return { why: whyOf(path, { kind: "submodule_folder", said }) };
       }
       const changed = await changedIn(at, commit, commits, reach);
       return changed === undefined
         ? { filled: path }
-        : { why: uncarried(path, changed) };
+        : { why: whyOf(path, changed) };
     },
     ({ why }) => why !== undefined,
   );
@@ -434,13 +450,16 @@ async function changedIn(
   commit: string,
   commits: SubmoduleCommits,
   reach: Reach,
-): Promise<string | Quoting | undefined> {
+): Promise<Why | undefined> {
   const git = await reach.gitIn(at, join(at, ".git")).catch(() => undefined);
   if (git === undefined) return UNREAD;
   const head = await git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
   if (head.code !== 0) return UNREAD;
   if (head.stdout.trim() !== commit) {
-    return "checked out at another commit than the one the workspace has added";
+    return {
+      kind: "submodule_moved",
+      said: "checked out at another commit than the one the workspace has added",
+    };
   }
   const flagged = await git(["ls-files", "-z", "-v"]);
   const status = await git([
@@ -453,7 +472,7 @@ async function changedIn(
   }
   // An entry marked skip-worktree or assume-unchanged hides its changes.
   if (/(?:^|\0)[Sa-z] /.test(flagged.stdout) || status.stdout !== "") {
-    return "with changes in it";
+    return { kind: "submodule_changed", said: "with changes in it" };
   }
   const own = await ownCommits(git, commits, reach);
   if (own !== undefined) return own;
@@ -466,14 +485,18 @@ async function changedIn(
     commits: inner,
     reach,
   });
-  const lost =
+  const lost: Refusal | undefined =
     nested.status === "refused"
-      ? nested.reason
+      ? nested
       : lostReason(await lostWith(join(at, ".git", "modules"), inner, reach));
   if (lost === undefined) return undefined;
   const inside = "with a submodule in it";
   return {
-    text: `${inside}: ${lost.text}`,
-    logged: `${inside}: ${lost.logged}`,
+    kind: lost.cause?.kind ?? "submodule_folder",
+    said: {
+      text: `${inside}: ${lost.reason}`,
+      logged: `${inside}: ${lost.logged ?? lost.reason}`,
+    },
+    within: lost.cause?.path,
   };
 }

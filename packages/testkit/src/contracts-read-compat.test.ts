@@ -246,7 +246,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       connection: {
         state: "active",
         reauth_reason: null,
-        connected_by: { user_id: USER, display_name: "Admin" },
+        connected_by: { user_id: USER, display_name: "Owner" },
         connected_at: AT,
         granted_scope: null,
         access_expires_at: null,
@@ -300,7 +300,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: ["Kim"],
+      managers: ["Kim"],
       needs_input_count: 1,
       running_count: 2,
       parked_wait_count: 0,

@@ -1,5 +1,4 @@
 import {
-  DEFAULT_PULL_REQUEST_SETTINGS,
   GITHUB_APP_ROLE_VALUES,
   type GitHubAppRole,
   type GitHubSettingsConnection,
@@ -40,7 +39,7 @@ import { INSTALLATION_COUNT_MAX } from "./github-repository-service.ts";
 
 /**
  * The workspace's GitHub ceiling: what
- * its agents may turn on. Members read it; an admin signed in to
+ * its agents may turn on. Members read it; an owner signed in to
  * the console changes it. The gate applies it at every token issue, so a
  * lowered ceiling refuses the next one. How people link their accounts is
  * the account-link service's, answered alongside.
@@ -301,9 +300,6 @@ export function createGitHubSettingsService(deps: {
     );
     return {
       ...settings,
-      // Retired: answered as never saved until the fields are removed.
-      pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
-      pull_request_revision: 0,
       agents_using: agentsUsing,
       oauth: manager ? oauth : { ...oauth, client_id: null },
       connections,

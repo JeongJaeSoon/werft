@@ -1,0 +1,23 @@
+### The release that renames the roles and changes what team members may do [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
+
+Take `api`, `slack` and `scheduler` down right before the `helm upgrade` of the control plane in [step 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체). Why, what changes and how to go back are in [the same section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스). Leave slack out on an installation with `slack.enabled: false`.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
+```
+
+That `helm upgrade` brings the three back at the numbers in your values. With `api.autoscaling.enabled: true`, the HorizontalPodAutoscaler does not raise an api at 0 replicas, so start it yourself once `helm upgrade` is done: `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>`.
+
+- **Do not leave them down.** The web and Slack do not answer meanwhile. Have the values file of the control plane ready before you take them down, then upgrade at once. When no api is there for more than a minute, the workers of running sessions end and their turns are cut. A conversation's answer under way can be cut sooner, so choose a time when few people are using it.
+- **Do not upgrade with an old api left running.** While the new api replaces it, requests that reach the old api are refused, and the first try of a message sent from the web can fail.
+- **If Helm 4 stops on a conflict over `.spec.replicas`** (`conflict occurred while applying object`), run the same command again at once with `--force-conflicts`. It lets Helm take back the number you changed by hand. The same goes for the `helm rollback` below.
+
+To go back to the earlier release, first run `upgrade-check.ts` from the [check before the upgrade](#3-검사-결과와-예외), then take every server down, save [the SQL for going back in the same section](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) as `way-back.sql`, run it as the role that owns the database, and then [roll back](#되돌리기). With `helm rollback` alone and no SQL, nobody can manage the workspace.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler deploy/werft-reconciler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler,reconciler)'   # expect no pods
+psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f way-back.sql
+helm -n werft rollback werft <revision> --wait --timeout 10m
+```

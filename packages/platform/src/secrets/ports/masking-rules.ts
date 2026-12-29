@@ -145,7 +145,7 @@ export interface MaskingRepositoryStore {
   /**
    * Writes what a read begun at `startedAt` found; one begun before the last
    * one written changes nothing. Only `ok` and `absent` change the rules in
-   * use. The admins are told once that a file cannot be used, and once that
+   * use. The owners are told once that a file cannot be used, and once that
    * it is gone.
    */
   record(

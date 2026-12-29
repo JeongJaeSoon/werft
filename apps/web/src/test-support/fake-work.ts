@@ -18,14 +18,12 @@ export function workAgent(
     running = 0,
     stopped = false,
     activation = "active",
-    audienceLimited,
     summary = {},
   }: {
     readonly waiting?: number;
     readonly running?: number;
     readonly stopped?: boolean;
     readonly activation?: AgentListItem["activation"];
-    readonly audienceLimited?: boolean;
     /** Fields of the card's summary beyond the counts, as the roster reads them. */
     readonly summary?: Record<string, unknown>;
   } = {},
@@ -39,23 +37,18 @@ export function workAgent(
     description: null,
     managing_team_id: crypto.randomUUID(),
     managing_team_name: "플랫폼팀",
-    ...(audienceLimited === undefined
-      ? {}
-      : { audience_limited: audienceLimited }),
     status: stopped || activation === "inactive" ? "paused" : "active",
     emergency_stop: stopped
       ? { stopped_at: AT, stopped_by: null, reason: "점검" }
       : null,
     active_settings_id: live ? crypto.randomUUID() : null,
     activation_revision: 1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard",
     docker_policy: "repository",
     dm_enabled: true,
-    model_migration_failure: null,
-    ownerless: false,
-    ownerless_since: null,
+    without_manager: false,
+    without_manager_since: null,
     created_by: USER_ID,
     created_at: AT,
     updated_at: AT,
@@ -70,7 +63,7 @@ export function workAgent(
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: ["Owner"],
+      managers: ["Owner"],
       needs_input_count: waiting,
       running_count: running,
       slack_action: null,
@@ -93,7 +86,7 @@ export function workSession(
   return sessionSummarySchema.parse({
     id: crypto.randomUUID(),
     title,
-    agent: { id: crypto.randomUUID(), name: agent, settings_version_no: 1 },
+    agent: { id: crypto.randomUUID(), name: agent },
     created_by: { user_id: startedBy, display_name: "Owner" },
     revision: 1,
     admission_state: "active",

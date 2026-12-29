@@ -104,14 +104,12 @@ const detail: AgentRecord = {
     status: "active",
     active_settings_id: null,
     activation_revision: -1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard" as const,
     docker_policy: "repository" as const,
     dm_enabled: true,
-    model_migration_failure: null,
-    ownerless: false,
-    ownerless_since: null,
+    without_manager: false,
+    without_manager_since: null,
     created_by: OWNER,
     created_at: AT,
     updated_at: AT,
@@ -137,11 +135,11 @@ function memoryStore(
     listUsable: async () => [],
     count: async () => ({
       all: 1,
-      administered: 0,
+      assigned: 0,
       active: 1,
       draft: 0,
       inactive: 0,
-      ownerless: 0,
+      without_manager: 0,
     }),
     summaries: async () => new Map(),
     get: async () => detail,
@@ -244,7 +242,7 @@ function branchAt(state: {
   };
 }
 
-const person = (role: "admin" | "member") =>
+const person = (role: "owner" | "member") =>
   callerFor(
     {
       kind: "user",
@@ -257,7 +255,7 @@ const person = (role: "admin" | "member") =>
     crypto.randomUUID(),
   );
 
-const owner = person("admin");
+const owner = person("owner");
 
 async function codeOf(promise: Promise<unknown>): Promise<string> {
   try {
@@ -292,11 +290,11 @@ describe("agent service", () => {
         readers.push(reader);
         return {
           all: 0,
-          administered: 0,
+          assigned: 0,
           active: 0,
           draft: 0,
           inactive: 0,
-          ownerless: 0,
+          without_manager: 0,
         };
       },
     });
@@ -445,7 +443,7 @@ describe("agent service", () => {
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: [],
+      managers: [],
       needs_input_count: 0,
       running_count: 0,
       parked_wait_count: 0,
@@ -783,7 +781,7 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error),
     ).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(memory.activations()).toBe(0);
@@ -814,7 +812,7 @@ describe("agent service", () => {
       .catch((error: unknown) => error);
     // The refusal names the model that left.
     expect(refused).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       message: expect.stringContaining("claude-sonnet-5"),
       details: { reason_code: "model_removed" },
     });
@@ -849,7 +847,7 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error),
     ).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(memory.activations()).toBe(0);
@@ -893,13 +891,13 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error);
     expect(await refused(legacy.id)).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       message:
         "Connection conn-1 of these settings is disabled or not in this host's settings (it ran the Codex engine, which has been removed); choose an enabled connection in the agent's settings and save",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(await refused(made.id)).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       message:
         "Connection conn-1 of these settings is disabled or not in this host's settings; choose an enabled connection in the agent's settings and save",
     });
@@ -960,7 +958,7 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error),
     ).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(asked).toEqual([Object.keys(TEST_RUNTIMES)]);
@@ -983,7 +981,7 @@ describe("agent service", () => {
       })
       .catch((error: unknown) => error);
     expect(refused).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "model_removed", connection_id: "conn-1" },
     });
     expect(memory.activations()).toBe(0);
@@ -1297,14 +1295,14 @@ describe("a release's GitHub settings", () => {
     }
   });
 
-  test("repositories that leave out the release's own are release_repository_outside", async () => {
+  test("repositories that leave out the release's own are settings_repository_outside", async () => {
     expect(
       await refusal({ github: { ...github, repositories: ["docs-app"] } }),
     ).toEqual({
       code: "BAD_REQUEST",
       details: {
         field: "github.repositories",
-        reason_code: "release_repository_outside",
+        reason_code: "settings_repository_outside",
       },
     });
   });
@@ -1431,7 +1429,7 @@ describe("a release's GitHub settings", () => {
     });
   });
 
-  test("inherited settings are checked as sent ones: a move to a repository outside them is release_repository_outside", async () => {
+  test("inherited settings are checked as sent ones: a move to a repository outside them is settings_repository_outside", async () => {
     const { store } = memoryStore();
     const first = (
       await service(store).createRelease(owner, AGENT, { ...release, github })
@@ -1448,7 +1446,7 @@ describe("a release's GitHub settings", () => {
       );
     expect(error).toBeInstanceOf(SessionServiceError);
     expect((error as SessionServiceError).details).toMatchObject({
-      reason_code: "release_repository_outside",
+      reason_code: "settings_repository_outside",
     });
   });
 });
@@ -1772,10 +1770,10 @@ describe("a release row this build cannot read", () => {
     );
     expect(error).toBeInstanceOf(SessionServiceError);
     const refused = error as SessionServiceError;
-    expect(refused.code).toBe("RELEASE_SPEC_UNAVAILABLE");
+    expect(refused.code).toBe("AGENT_SETTINGS_UNAVAILABLE");
     expect(refused.details).toEqual({
-      reason_code: "release_unreadable",
-      release_id: ID,
+      reason_code: "settings_unreadable",
+      settings_id: ID,
       unreadable: "policy_pins_unreadable",
     });
     expect(refused.message).toContain(ID);
@@ -2098,25 +2096,14 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       }),
     ],
     [
-      "createAgent → team_holding",
-      create,
-      answers("create", { outcome: "team_holding" }),
-      error(
-        "FORBIDDEN",
-        "That team only holds agents that had no managing team; pick another team",
-        403,
-        { reason_code: "team_holding" },
-      ),
-    ],
-    [
       "createAgent → team_empty",
       create,
       answers("create", { outcome: "team_empty" }),
       error(
-        "LAST_AGENT_ADMIN",
-        "The managing team has no active member; add one first",
+        "LAST_AGENT_MANAGER",
+        "Nobody manages that team; name a team manager first",
         409,
-        { agent_ids: [] },
+        { reason_code: "team_without_manager", agent_ids: [] },
       ),
     ],
     [
@@ -2217,7 +2204,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       activate,
       answers("activate", { outcome: "runtime_unsupported" }),
       error(
-        "RELEASE_SPEC_UNAVAILABLE",
+        "AGENT_SETTINGS_UNAVAILABLE",
         "Connection conn-1 of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save",
         409,
         { reason_code: "connection_missing", connection_id: "conn-1" },

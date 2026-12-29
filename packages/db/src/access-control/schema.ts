@@ -1,8 +1,4 @@
 import {
-  ACTOR_KIND_VALUES,
-  type AccessAxis,
-  type AccessGranted,
-  type AccessRule,
   AGENT_IDENTITY_PROVIDER_VALUES,
   AGENT_IDENTITY_STATUS_VALUES,
   AUTH_ATTEMPT_KIND_VALUES,
@@ -43,12 +39,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { agents, sessions, slackInstallations } from "../schema.ts";
 import {
-  ACTIONS_FOR_RESOURCE_SQL,
-  AUDIENCE_KINDS_SQL,
   bytea,
-  GRANT_ACTIONS_SQL,
   oneDimensional,
-  RESOURCE_KINDS_SQL,
+  retireColumns,
   SESSION_SCOPES_SQL,
   sqlList,
 } from "../schema-shared.ts";
@@ -57,7 +50,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 // Identity. One workspace per installation for now; every row added by the
 // interface track carries a workspace_id. Vocabularies are CHECK constraints
 // rather than pg enums so that widening one is a plain additive migration. They
-// take values from the contracts, GRANT_RESOURCE_KIND_VALUES above a subset.
+// take values from the contracts.
 export const workspaces = pgTable("workspaces", {
   id: uuid().primaryKey(),
   slug: text().notNull().unique(),
@@ -66,8 +59,8 @@ export const workspaces = pgTable("workspaces", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // The one admin who may read others' conversations for audit. Constraint
-  // triggers hold them a live admin of this workspace.
+  // The one owner who may read others' conversations for audit. Constraint
+  // triggers hold them a live owner of this workspace.
   primaryOwnerUserId: uuid("primary_owner_user_id").references(() => users.id),
 });
 
@@ -428,10 +421,11 @@ export const loginSettings = pgTable(
       .notNull()
       .default("on"),
     /**
-     * The one owner who still signs in with a password under
-     * `emergency_only`. Replaced, never cleared, once set.
+     * Who still signs in with a password under `emergency_only`: the primary
+     * owner, or whoever an upgrade found named while they had no password.
+     * While passwords are open it says nothing.
      */
-    emergencyAdminUserId: uuid("emergency_admin_user_id").references(
+    emergencyLoginUserId: uuid("emergency_admin_user_id").references(
       () => users.id,
     ),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -462,10 +456,12 @@ export const loginSettings = pgTable(
     // Passwords cannot be closed to everyone.
     check(
       "login_settings_emergency_admin_check",
-      sql`${table.passwordLogin} = 'on' OR ${table.emergencyAdminUserId} IS NOT NULL`,
+      sql`${table.passwordLogin} = 'on' OR ${table.emergencyLoginUserId} IS NOT NULL`,
     ),
   ],
 );
+// The release before still reads both after a rollback.
+retireColumns(loginSettings, "operatorKeyMaxDays", "orgAdminKeyMaxDays");
 
 /**
  * Sign-in attempts counted per fixed window and shared by every API replica:
@@ -644,87 +640,6 @@ export const linkedAccounts = pgTable(
   ],
 );
 
-// One Grant row per `grantSchema`; the refs are stored as
-// (kind, id) column pairs so the evaluator (I0-5a) matches them exactly in
-// SQL without unpacking JSON. `service_principal_id` is always a service
-// actor, so it carries no kind column.
-export const grants = pgTable(
-  "grants",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    actorKind: text("actor_kind").notNull(),
-    actorId: text("actor_id").notNull(),
-    servicePrincipalId: text("service_principal_id"),
-    actions: text().array().notNull(),
-    resourceKind: text("resource_kind").notNull(),
-    resourceId: text("resource_id").notNull(),
-    audienceKind: text("audience_kind").notNull(),
-    audienceId: text("audience_id").notNull(),
-    /** Narrows the key scope; never widens it. */
-    scopes: text().array().notNull().default([]),
-    revision: integer().notNull().default(0),
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    // Evaluation is one query by actor and resource; revoked rows
-    // are kept as history and never match.
-    index("grants_lookup_idx")
-      .on(
-        table.workspaceId,
-        table.actorKind,
-        table.actorId,
-        table.resourceKind,
-        table.resourceId,
-      )
-      .where(sql`${table.revokedAt} IS NULL`),
-    check(
-      "grants_actor_kind_check",
-      sql`${table.actorKind} IN (${sqlLiterals(ACTOR_KIND_VALUES)})`,
-    ),
-    check(
-      "grants_resource_kind_check",
-      sql`${table.resourceKind} IN (${RESOURCE_KINDS_SQL})`,
-    ),
-    check(
-      "grants_audience_kind_check",
-      sql`${table.audienceKind} IN (${AUDIENCE_KINDS_SQL})`,
-    ),
-    check(
-      "grants_actions_check",
-      sql`cardinality(${table.actions}) > 0 AND ${oneDimensional(table.actions)} AND ${table.actions} <@ ${GRANT_ACTIONS_SQL}`,
-    ),
-    check(
-      "grants_actions_resource_check",
-      sql`${table.actions} <@ ${ACTIONS_FOR_RESOURCE_SQL}`,
-    ),
-    check(
-      "grants_scopes_check",
-      sql`${oneDimensional(table.scopes)} AND ${table.scopes} <@ ${SESSION_SCOPES_SQL}`,
-    ),
-    check("grants_revision_check", sql`${table.revision} >= 0`),
-    // Same bounds as opaqueIdSchema (1..128) and resource/audience
-    // refs (1..512), so an empty id cannot be stored and then never matched.
-    check(
-      "grants_id_length_check",
-      sql`length(${table.actorId}) BETWEEN 1 AND 128 AND (${table.servicePrincipalId} IS NULL OR length(${table.servicePrincipalId}) BETWEEN 1 AND 128) AND length(${table.resourceId}) BETWEEN 1 AND 512 AND length(${table.audienceId}) BETWEEN 1 AND 512`,
-    ),
-    // A grant stored under workspace A must not name workspace B (
-    // grantSchema): the evaluator compares the request's workspace with
-    // workspace_id, so such a row would match across the boundary.
-    check(
-      "grants_workspace_ref_check",
-      sql`(${table.resourceKind} <> 'workspace' OR ${table.resourceId} = ${table.workspaceId}::text) AND (${table.audienceKind} <> 'workspace' OR ${table.audienceId} = ${table.workspaceId}::text)`,
-    ),
-  ],
-);
-
 // No foreign keys, so a row outlives the session, key or user it names for
 // as long as the workspace keeps audit rows.
 export const authzDecisions = pgTable(
@@ -754,15 +669,15 @@ export const authzDecisions = pgTable(
     justificationReference: text("justification_reference"),
     policyVersion: text("policy_version").notNull(),
     requestId: text("request_id").notNull(),
-    // Access decisions; null on every other row, save the turn an audit read
-    // of tool calls opened.
-    accessAxis: text("access_axis").$type<AccessAxis>(),
+    // The turn an audit read of tool calls opened, in turn_id. Nothing writes
+    // the rest of these, down to rule_position.
+    accessAxis: text("access_axis"),
     sessionId: uuid("session_id"),
     turnId: integer("turn_id"),
     // The delegation chain, earliest agent first.
     via: jsonb().$type<{ agent_id: string; release_id: string }[]>(),
-    granted: jsonb().$type<AccessGranted>(),
-    ruleMode: text("rule_mode").$type<AccessRule["mode"]>(),
+    granted: jsonb(),
+    ruleMode: text("rule_mode"),
     accessPolicyRevision: integer("access_policy_revision"),
     ruleId: uuid("rule_id"),
     rulePosition: integer("rule_position"),
@@ -844,7 +759,7 @@ export const apiKeys = pgTable(
     // Unindexed so the throttled touch stays a HOT update (touchApiKey).
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     /**
-     * When an admin applied the kind's lifetime to this key, which had no
+     * When an owner applied the kind's lifetime to this key, which had no
      * expiry, and gave it one. Its owner is told from this.
      */
     lifetimeAppliedAt: timestamp("lifetime_applied_at", {
@@ -899,8 +814,8 @@ export const apiKeys = pgTable(
 // Mirrors contracts' CREDENTIAL_REF_PATTERN; schema.test.ts asserts they agree.
 export const CREDENTIAL_REF_PATTERN = "^[a-z0-9][a-z0-9._:/-]{0,127}$";
 
-// An agent's admins: a member gains that agent's management actions. Whoever
-// creates an agent is its first. A team as admin comes later.
+// An agent's managers: a member gains that agent's management actions. Whoever
+// creates an agent is its first. A team as manager comes later.
 export const agentAdmins = pgTable(
   "agent_admins",
   {
@@ -919,7 +834,7 @@ export const agentAdmins = pgTable(
       columns: [table.workspaceId, table.agentId],
       foreignColumns: [agents.workspaceId, agents.id],
     }),
-    // An admin is a member of the agent's workspace, never someone else's.
+    // An owner is a member of the agent's workspace, never someone else's.
     foreignKey({
       name: "agent_admins_member_fk",
       columns: [table.workspaceId, table.userId],
@@ -945,9 +860,9 @@ export const memberTeams = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     revision: integer().notNull().default(1),
     /**
-     * Set only by migration 0243 on the team that took the agents which had
-     * no managing team. Such agents keep the visibility they had: axis B does
-     * not hide their workspace sessions, until an agent moves to a real team.
+     * Read by nothing: set by migration 0243 on the team it made for agents
+     * that had none, which is a team as any other. An earlier release reads
+     * it, so it stays until going back to one is over.
      */
     holdsUnassigned: boolean("holds_unassigned").notNull().default(false),
     /**
@@ -1012,7 +927,7 @@ export const memberTeamMembers = pgTable(
   ],
 );
 
-// A team as an agent's admin: every live member of it administers the agent.
+// A team as an agent's manager: every live member of it administers the agent.
 export const agentAdminTeams = pgTable(
   "agent_admin_teams",
   {

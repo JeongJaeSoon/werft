@@ -86,7 +86,7 @@ export function MemberFrozenScreen() {
     queryKey,
     queryFn: () =>
       unwrap(
-        client.GET("/v1/admin/frozen-sessions"),
+        client.GET("/v1/workspace/frozen-sessions"),
       ) as Promise<ListFrozenSessionsResponse>,
     enabled: manages,
   });
@@ -304,7 +304,7 @@ function ActDialog({
   >({
     mutationFn: (body) =>
       unwrap(
-        client.POST("/v1/admin/sessions/{id}/pull-requests/close", {
+        client.POST("/v1/workspace/sessions/{id}/pull-requests/close", {
           params: { path: { id: session.session_id } },
           body,
         }),

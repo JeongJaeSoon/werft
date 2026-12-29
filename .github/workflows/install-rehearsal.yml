@@ -311,12 +311,12 @@ jobs:
         run: .github/scripts/assert-no-docker-hub-images.sh docker
 
   # Nobody watches a run images.yml started. The failure check is meant to fail.
-  report-failure:
+  # A release that installs closes the issue.
+  report:
     needs: [release, compose, kind]
     if: >-
       always() && github.event_name == 'workflow_dispatch'
       && github.event.inputs.from_source != 'true' && github.event.inputs.control_host_digest == ''
-      && (needs.compose.result != 'success' || needs.kind.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -327,7 +327,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Open or update the failure issue
+      - name: Bring the issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -342,5 +342,9 @@ jobs:
             echo
             echo "Run it again with \`gh workflow run install-rehearsal.yml -f release_tag=<tag>\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-install-rehearsal-failure \
-            "CI: the published release did not install" body.md
+          # Sorted, `success` comes last: a pass does not close the issue the
+          # other's failure would reopen.
+          printf '%s\n' "$COMPOSE_RESULT compose" "$KIND_RESULT kind" | sort | while read -r result check; do
+            .github/scripts/upsert-ci-issue.sh "$result" ci-install-rehearsal-failure \
+              "CI: the published release did not install" body.md "$check"
+          done

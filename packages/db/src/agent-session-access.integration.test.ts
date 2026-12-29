@@ -34,7 +34,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import { fixtureTeam, managedAllAlong } from "./testing/fixture-team.ts";
+import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -104,7 +104,7 @@ integration("agent access on PostgreSQL", () => {
 
   async function team(
     workspaceId: string,
-    members: { caller: Caller; role?: "lead" | "member" }[],
+    members: { caller: Caller; role?: "manager" | "member" }[],
   ) {
     const teamId = randomUUID();
     await db
@@ -265,14 +265,14 @@ integration("agent access on PostgreSQL", () => {
   // Every subject of the design's table, plus a member holding the session.
   async function cast() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
+    const owner = await person(ws, "owner");
     const lead = await person(ws);
     const member = await person(ws);
     const admin = await person(ws);
     const outsider = await person(ws);
     const holder = await person(ws);
     const managing = await team(ws, [
-      { caller: lead, role: "lead" },
+      { caller: lead, role: "manager" },
       { caller: member },
     ]);
     const { agentId, releaseId } = await agent(ws, managing);
@@ -340,56 +340,18 @@ integration("agent access on PostgreSQL", () => {
     return got;
   }
 
-  const everyone = {
+  const insideOnly = {
     owner: true,
     lead: true,
     member: true,
     admin: true,
-    outsider: true,
+    outsider: false,
     holder: true,
   };
-  const insideOnly = { ...everyone, outsider: false };
 
-  test("the holding team of 0243 keeps its agents' workspace sessions as visible as before, until they move to a real team", async () => {
+  test("a session shared by name reaches someone outside the agent, with the name of an agent they may use", async () => {
     const c = await cast();
-    const holding = randomUUID();
-    await db.insert(memberTeams).values({
-      id: holding,
-      workspaceId: c.ws,
-      name: "Unassigned agents",
-      holdsUnassigned: true,
-    });
-    await managedAllAlong(db, c.agentId, holding);
-    expect(await whoSees(c)).toEqual(everyone);
-    expect(await shares().get(c.ws, c.id)).toMatchObject({
-      scope: "workspace",
-      audienceLimited: false,
-    });
-    expect(await reaches(c.ws, c.id, viewer(c.outsider), "member")).toBe("ok");
-    // The agent's name goes with the session to everyone who sees it, in the
-    // list, the detail and the list's agent filter alike.
-    expect(await agentShown(c.ws, c.id, c.agentId, viewer(c.outsider))).toEqual(
-      {
-        listed: c.agentId,
-        detail: c.agentId,
-        hidden: [false, false],
-        filtered: [c.id],
-      },
-    );
-
-    await db
-      .update(agents)
-      .set({ managingTeamId: c.managing })
-      .where(eq(agents.id, c.agentId));
-    expect(await whoSees(c)).toEqual(insideOnly);
-    expect(await shares().get(c.ws, c.id)).toMatchObject({
-      audienceLimited: true,
-    });
-    expect(await reaches(c.ws, c.id, viewer(c.outsider), "member")).toBe(
-      "not_found",
-    );
-    // Shared to them by name, the session reaches them again, and the name of
-    // an agent they may use goes with it.
+    expect(await sees(c.ws, c.id, viewer(c.outsider))).toBe(false);
     expect(
       (
         await shares().set({
@@ -431,7 +393,7 @@ integration("agent access on PostgreSQL", () => {
         "ok",
       );
     }
-    expect(await reaches(c.ws, c.id, viewer(c.owner), "admin")).toBe("ok");
+    expect(await reaches(c.ws, c.id, viewer(c.owner), "owner")).toBe("ok");
     // A session with no agent is not limited.
     const plain = await session(c.ws, c.holder, null);
     expect(await sees(c.ws, plain, viewer(c.outsider))).toBe(true);
@@ -505,7 +467,7 @@ integration("agent access on PostgreSQL", () => {
       expect(await reaches(c.ws, c.id, viewer(c.outsider), "member")).toBe(
         "not_found",
       );
-      expect(await reaches(c.ws, c.id, viewer(c.owner), "admin")).toBe("ok");
+      expect(await reaches(c.ws, c.id, viewer(c.owner), "owner")).toBe("ok");
       expect(await reaches(c.ws, c.id, viewer(c.admin), "member")).toBe("ok");
     }
   });

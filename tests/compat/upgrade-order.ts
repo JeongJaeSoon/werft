@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * The upgrade order CHANGELOG.md's newest release tells an operator, in the
@@ -16,6 +17,9 @@ import { readFileSync } from "node:fs";
  *     each up, to that order; the control-host and the proxy, which every
  *     run replaces, must both be there when the order names them; other
  *     parts the run did not replace are left out of the comparison
+ *   bun tests/compat/upgrade-order.ts stops-first <old migrations> <migrations>
+ *     prints the migrations this upgrade runs that the old servers must be
+ *     stopped for, one per line, or nothing: see `stopsFirst`
  */
 
 export const PARTS = [
@@ -108,6 +112,22 @@ export function orderBroken(
     : `the run brought up ${ran.join(", ")}; CHANGELOG.md's order is ${wanted.join(", ")}`;
 }
 
+/** The line of a migration the previous release's servers cannot run on. */
+const STOP_FIRST = /^-- upgrade: stop api, slack and scheduler first$/m;
+
+/**
+ * The migrations of `now` that say the servers stop before them and that the
+ * old release does not have. Once a release holds such a migration, an upgrade
+ * from it no longer runs it, so the line needs no taking back.
+ */
+export function stopsFirst(old: string, now: string): string[] {
+  const had = new Set(readdirSync(old));
+  return readdirSync(now)
+    .filter((name) => name.endsWith(".sql") && !had.has(name))
+    .filter((name) => STOP_FIRST.test(readFileSync(join(now, name), "utf8")))
+    .sort();
+}
+
 if (import.meta.main) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "check") {
@@ -132,6 +152,10 @@ if (import.meta.main) {
     );
     console.error(`== upgrade order: ${why}`);
     console.log(first);
+  } else if (command === "stops-first") {
+    const [old = "", now = ""] = rest;
+    const names = stopsFirst(old, now);
+    if (names.length > 0) console.log(names.join("\n"));
   } else {
     const order = upgradeOrder(readFileSync(command ?? "CHANGELOG.md", "utf8"));
     if (order) console.log(order.join("\n"));

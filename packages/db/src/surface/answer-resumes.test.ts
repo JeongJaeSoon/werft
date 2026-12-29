@@ -328,7 +328,7 @@ function serverOf(
     },
     catchUp: async () => ({
       outcome: "not_caught_up",
-      reason: "no_active_release",
+      reason: "no_active_settings",
     }),
   };
   const speak = async (spoken: M1Spoken) => {
@@ -833,7 +833,7 @@ describe("an unasked answer Slack never confirmed", () => {
   });
 });
 
-/** An admin's stop, and the end of it, of one of the three kinds. */
+/** An owner's stop, and the end of it, of one of the three kinds. */
 type Stop = { stop(): Promise<unknown>; end(): Promise<unknown> };
 
 /** What a stop is asked of; each kind reads its own part. */
@@ -958,7 +958,7 @@ test.each(GIVEN_UP)(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
     );
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     await client.query(
       "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
       [workspaceId, idOf(owner)],
@@ -1011,7 +1011,7 @@ const routes = () => createPostgresConversationRoutes(db, taskSecret());
 describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
   let halt: { stop(): Promise<void>; end(): Promise<void> };
 
-  /** The stop of `target`, by an admin of its workspace. */
+  /** The stop of `target`, by an owner of its workspace. */
   async function haltOf(
     target: StopTarget,
     of: string = kind,
@@ -1021,7 +1021,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
       [target.workspaceId, `ws-${target.workspaceId.slice(0, 8)}`],
     );
     const made = STOPS[of]?.(
-      await person(db, target.workspaceId, "admin"),
+      await person(db, target.workspaceId, "owner"),
       target,
     );
     if (made === undefined) throw new Error("no such stop");

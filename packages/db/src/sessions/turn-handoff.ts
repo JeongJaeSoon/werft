@@ -1,4 +1,8 @@
-import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
+import {
+  type RequesterAuth,
+  requesterAuthSchema,
+  saveBlockLine,
+} from "@werft-ai/contracts";
 import type { MemorySaving } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { endedByUpdateLine } from "../action/index.ts";
@@ -30,6 +34,7 @@ import {
 } from "./memory-turns.ts";
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
+import { saveBlockOfRow } from "./save-block-row.ts";
 import { carriedInput } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -52,6 +57,11 @@ export type HandoffSources = InputSources &
       tx: Database,
       turn: { sessionId: string; sequence: number },
       held: { attemptId: string; through: number },
+    ) => Promise<string | null>;
+    /** Which language to answer the turn in, where that needs saying. */
+    askedLanguage: (
+      tx: Database,
+      turn: typeof turns.$inferSelect,
     ) => Promise<string | null>;
   };
 
@@ -196,6 +206,7 @@ export async function prepareTurnHandoff(
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
   await nameTakenAlong(tx, turn, sources);
+  const block = saveBlockOfRow(session);
   for (const line of [
     await sources.threadPosts(tx, turn, {
       attemptId: attempt.id,
@@ -205,6 +216,10 @@ export async function prepareTurnHandoff(
       ),
     }),
     await endedByUpdateLine(tx, turn),
+    // Another worker's workspace is not the one that could not be saved.
+    session.checkpointPendingAttemptId === attempt.id && block !== null
+      ? saveBlockLine(block)
+      : null,
     await takenAlongLine(tx, turn, session.workspaceId, sources),
     await deniedLine(tx, turn),
   ]) {
@@ -213,6 +228,8 @@ export async function prepareTurnHandoff(
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;
   }
+  const askedIn = await sources.askedLanguage(tx, turn);
+  if (askedIn !== null) delivered.message += `\n\n${askedIn}`;
   const judgedNow = await memoryNow(
     tx,
     {

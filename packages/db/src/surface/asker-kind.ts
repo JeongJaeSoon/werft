@@ -17,7 +17,7 @@ const WIDENING: readonly SlackUserKind[] = ["external", "guest", "member"];
  * What the person behind a linked Slack account is to its team now: the
  * latest word any install of the team in the workspace has of them, or what
  * they were when they asked, whichever allows less. With neither they are
- * `unknown`, save an admin, and anyone no install is left to tell of. The
+ * `unknown`, save an owner, and anyone no install is left to tell of. The
  * workspace's own app is no such install: it reads no one.
  */
 export const slackAskerKind: AskerKindParticipation = {

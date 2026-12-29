@@ -12,14 +12,12 @@ export interface CostCardsMessages {
     /** Calls on models without a price. */
     readonly unpriced: (calls: string) => string;
     readonly unpricedNote: string;
-    /** Calls on models an admin set to cost nothing. */
+    /** Calls on models an owner set to cost nothing. */
     readonly zeroed: (calls: string) => string;
     readonly zeroedNote: (tokens: string) => string;
     readonly modelCalls: (model: string, calls: string) => string;
     readonly moreModels: (count: number) => string;
     readonly models: string;
-    /** What the counts leave out. */
-    readonly note: string;
   };
   /** The columns shared with the sessions holding a seat take its words. */
   readonly topSessions: {
@@ -63,15 +61,12 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         found: (count) => `${count}건`,
         none: "이 기간에는 살펴볼 것이 없습니다.",
         unpriced: (calls) => `단가가 없는 모델 호출 ${calls}건`,
-        unpricedNote:
-          "이 호출은 비용에 들어가지 않았습니다. 단가를 넣으면 다음부터 셉니다.",
-        zeroed: (calls) => `어드민이 $0으로 바꾼 모델 호출 ${calls}건`,
-        zeroedNote: (tokens) =>
-          `토큰 ${tokens}. 청구된 비용에는 들어가지 않고, 예산에서는 정가로 환산해 뺍니다.`,
+        unpricedNote: "비용에 들어가지 않았습니다.",
+        zeroed: (calls) => `오너가 $0으로 바꾼 모델 호출 ${calls}건`,
+        zeroedNote: (tokens) => `토큰 ${tokens}. 예산에서는 정가로 뺍니다.`,
         modelCalls: (model, calls) => `${model} ${calls}건`,
         moreModels: (count) => `외 ${count}개`,
         models: "AI 모델",
-        note: "세션에서 부른 호출만 셉니다. 대화 호출은 들어가지 않습니다.",
       },
       topSessions: {
         title: "비용이 큰 세션",
@@ -82,14 +77,14 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         atLeast: (cost) => `${cost} 이상`,
         hiddenAgent: "볼 수 없는 에이전트",
         empty: "보여 줄 세션이 없습니다.",
-        note: "이 기간에 시작한 세션의 비용을 처음부터 지금까지 셉니다. 비용이 아직 보고되지 않은 작업이나 단가가 없는 모델 호출이 있으면 '이상'으로 적습니다.",
+        note: "아직 세지 못한 비용이 있으면 '이상'으로 적습니다.",
       },
       sessionLimits: {
         title: "세션 하나의 최대치",
         cost: "비용",
         tokens: "토큰",
         none: "없음",
-        note: "비용이나 토큰을 다 쓰면 그 세션에는 더 맡길 수 없습니다. 새 세션으로 이어 갑니다. 이 값은 어드민이 정합니다.",
+        note: "비용이나 토큰을 다 쓰면 그 세션에는 더 맡길 수 없습니다. 새 세션으로 이어 갑니다. 이 값은 오너가 정합니다.",
       },
       seatTime: {
         level: "실행 격리 수준",
@@ -100,7 +95,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         agentCount: (count) => `${count}개`,
         hours: (hours) => `${hours}시간`,
         empty: "이 기간에 자리를 쓴 세션이 없습니다.",
-        note: "자리 하나를 1시간 쓰면 1시간으로 셉니다. 자리 시간은 예산에서 빼지 않습니다. 정리된 세션의 자리는 빠지므로, 정리 기간보다 긴 기간에는 실제보다 적게 나옵니다.",
+        note: "정리된 세션의 자리는 빠집니다.",
       },
     },
     en: {
@@ -112,18 +107,16 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
           calls === "1"
             ? "1 call on a model without a price"
             : `${calls} calls on models without a price`,
-        unpricedNote:
-          "They are not in the cost. Add a price and calls count from then on.",
+        unpricedNote: "Not in the cost.",
         zeroed: (calls) =>
           calls === "1"
-            ? "1 call on a model an admin set to $0"
-            : `${calls} calls on models an admin set to $0`,
+            ? "1 call on a model an owner set to $0"
+            : `${calls} calls on models an owner set to $0`,
         zeroedNote: (tokens) =>
-          `${tokens} tokens. Not in the billed cost. Budgets count them at list price.`,
+          `${tokens} tokens. Budgets count them at list price.`,
         modelCalls: (model, calls) => `${model} ${calls}`,
         moreModels: (count) => `and ${count} more`,
         models: "AI models",
-        note: "Counts the calls sessions made. Conversation calls are not included.",
       },
       topSessions: {
         title: "Costliest sessions",
@@ -134,14 +127,14 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         atLeast: (cost) => `At least ${cost}`,
         hiddenAgent: "Agent you can't view",
         empty: "There are no sessions to show.",
-        note: 'Sessions started in this period, each with its cost from its start to now. "At least" marks a session with work whose cost is not reported yet, or with calls on a model without a price.',
+        note: '"At least" marks a session with cost not counted yet.',
       },
       sessionLimits: {
         title: "Most one session may use",
         cost: "Cost",
         tokens: "Tokens",
         none: "None",
-        note: "Once the cost or the tokens are used up, that session takes no more work. Go on in a new one. An admin sets these values.",
+        note: "Once the cost or the tokens are used up, that session takes no more work. Go on in a new one. An owner sets these values.",
       },
       seatTime: {
         level: "Execution isolation level",
@@ -156,7 +149,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         agentCount: (count) => count,
         hours: (hours) => `${hours} h`,
         empty: "No session held a seat in this period.",
-        note: "One seat used for an hour counts as one seat hour. Budgets are unaffected. Seats of cleaned-up sessions are gone, so a period longer than the cleanup period reads lower than what was used.",
+        note: "Seats of cleaned-up sessions are left out.",
       },
     },
     ja: {
@@ -165,15 +158,13 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         found: (count) => `${count}件`,
         none: "この期間に確認する点はありません。",
         unpriced: (calls) => `単価のないモデルの呼び出し${calls}件`,
-        unpricedNote:
-          "これらは費用に含まれていません。単価を設定すると以降は集計されます。",
-        zeroed: (calls) => `管理者が$0にしたモデルの呼び出し${calls}件`,
+        unpricedNote: "費用に含まれていません。",
+        zeroed: (calls) => `オーナーが$0にしたモデルの呼び出し${calls}件`,
         zeroedNote: (tokens) =>
-          `${tokens}トークン。請求された費用には含まれず、予算からは定価に換算して差し引きます。`,
+          `${tokens}トークン。予算からは定価で差し引きます。`,
         modelCalls: (model, calls) => `${model} ${calls}件`,
         moreModels: (count) => `他${count}個`,
         models: "AI モデル",
-        note: "セッションが行った呼び出しだけを数えます。会話の呼び出しは含まれません。",
       },
       topSessions: {
         title: "費用の大きいセッション",
@@ -184,14 +175,14 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         atLeast: (cost) => `${cost}以上`,
         hiddenAgent: "表示できないエージェント",
         empty: "表示するセッションはありません。",
-        note: "この期間に開始したセッションの費用を、開始から現在まで数えます。費用がまだ報告されていない作業や単価のないモデルの呼び出しがあれば「以上」と表示します。",
+        note: "まだ数えられていない費用があれば「以上」と表示します。",
       },
       sessionLimits: {
         title: "1セッションの最大量",
         cost: "費用",
         tokens: "トークン",
         none: "なし",
-        note: "費用かトークンを使い切ると、そのセッションにはそれ以上任せられません。新しいセッションで続けます。この値は管理者が決めます。",
+        note: "費用かトークンを使い切ると、そのセッションにはそれ以上任せられません。新しいセッションで続けます。この値はオーナーが決めます。",
       },
       seatTime: {
         level: "実行の分離レベル",
@@ -202,7 +193,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         agentCount: (count) => `${count}件`,
         hours: (hours) => `${hours}時間`,
         empty: "この期間に枠を使ったセッションはありません。",
-        note: "1席を1時間使うと1時間です。予算からは引きません。整理されたセッションの席は含まれないため、整理期間より長い期間では実際より少なく表示されます。",
+        note: "整理されたセッションの席は含まれません。",
       },
     },
   };

@@ -37,7 +37,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { cloneElement, type ReactElement, type ReactNode } from "react";
-import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { useAgentManagers } from "../../components/agent-manager-names.ts";
@@ -62,13 +61,23 @@ import {
 } from "./slack/queries.ts";
 import { agentUsageQuery } from "./usable-by.tsx";
 
-export function OverviewTab({ detail }: { readonly detail: AgentDetail }) {
+export function OverviewTab({
+  detail,
+  menu,
+}: {
+  readonly detail: AgentDetail;
+  /** The way to the agent's other pages, on a phone. */
+  readonly menu: ReactNode;
+}) {
   const { agent } = detail;
   return (
     <>
       <Figures agentId={agent.id} />
       <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2">
-        <NewestSessions agentId={agent.id} />
+        <div className="flex min-w-0 flex-col gap-8">
+          <NewestSessions agentId={agent.id} />
+          {menu}
+        </div>
         <div className="flex min-w-0 flex-col gap-8">
           <People agent={agent} />
           <Connections agentId={agent.id} />
@@ -366,13 +375,11 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const manages = useManagesAgent();
-  const admins = useQuery(agentAdminsQuery(client, agent.id)).data;
   const usage = useQuery({
     ...agentUsageQuery(client, agent.id),
     enabled: manages,
   }).data;
   const managers = useAgentManagers(agent.id);
-  const members = admins?.managing_team?.member_names.length;
   return (
     <Section
       className="min-w-0"
@@ -396,13 +403,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
         items={[
           {
             label: t("managingTeam.title"),
-            value:
-              members === undefined
-                ? agent.managing_team_name
-                : t("agent.people.team", {
-                    team: agent.managing_team_name,
-                    count: members,
-                  }),
+            value: agent.managing_team_name,
           },
           ...(managers.people.length === 0
             ? []
@@ -464,15 +465,12 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const installed =
     identities.data?.items.some((item) => item.status === "active") ?? false;
   // The channels the Slack tab lists: DMs are a binding too, but no channel.
-  const bindings = useSlackBindings(agentId).data?.items.filter(
+  const slackBindings = useSlackBindings(agentId).data;
+  const bindings = slackBindings?.items.filter(
     (row) => row.surface_kind !== "dm",
   );
   const home = bindings?.find((row) => row.home)?.external_surface_id;
-  const channels = useSlackChannelNames(
-    agentId,
-    home ? [home] : [],
-    manages && installed,
-  );
+  const channels = useSlackChannelNames(agentId, home ? [home] : [], installed);
   const homeName = home && lookedUpText(t, channels.data?.items, home);
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
@@ -502,7 +500,11 @@ function Connections({ agentId }: { readonly agentId: string }) {
       note: installed
         ? [
             bindings &&
-              t("agent.connections.channels", { count: bindings.length }),
+              t("agent.connections.channels", {
+                count:
+                  bindings.length +
+                  (slackBindings?.hidden_private_channels ?? 0),
+              }),
             homeName && `${t("slack.home")} ${homeName}`,
           ]
         : [],

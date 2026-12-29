@@ -93,15 +93,33 @@ const FLOW = {
 const CARDS = [
   "실행 자리",
   "줄",
-  "지금 자리를 쓰는 세션",
   "보관 용량",
+  "지금 자리를 쓰는 세션",
   "에이전트별 지금",
 ];
+/** The cards by name, each without the count beside it. */
 const cards = () =>
   screen
     .queryAllByRole("region")
-    .map((region) => within(region).queryAllByRole("heading")[0]?.textContent)
-    .filter((name) => CARDS.includes(name ?? ""));
+    .map(
+      (region) =>
+        within(region)
+          .queryAllByRole("heading")[0]
+          ?.textContent?.replace(/ \d+$/, "") ?? "",
+    )
+    .filter((name) => CARDS.includes(name));
+/** What a figure's card says, less the name its link repeats, and its link. */
+const figureOf = (drawn: Element) => {
+  const [head, ...rest] = drawn.children;
+  return [
+    [head?.firstElementChild, ...rest]
+      .map((part) => part?.textContent)
+      .join(""),
+    drawn.querySelector("a")?.getAttribute("href"),
+  ];
+};
+const figures = () =>
+  [...document.querySelectorAll('[data-slot="stat-card"]')].map(figureOf);
 
 const reader = (flow: () => Response) => ({
   "GET /v1/auth/me": () => json(200, me()),
@@ -116,7 +134,7 @@ describe("지금 도는 것", () => {
     setSystemTime();
   });
 
-  test("어드민은 다섯 숫자와 다섯 카드를 보고, 숫자는 설치 전체의 것이며 1,000을 넘어 세지 않은 수는 1,000+다", async () => {
+  test("오너는 다섯 숫자와 다섯 카드를 보고, 숫자는 설치 전체의 것이며 1,000을 넘어 세지 않은 수는 1,000+다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt(
       "/operations",
@@ -125,11 +143,6 @@ describe("지금 도는 것", () => {
       "warn",
     );
     await screen.findByRole("link", { name: "Weekly summary" });
-    const figures = () =>
-      screen
-        .getAllByRole("link")
-        .filter((link) => link.closest("li")?.closest(".\\@container"))
-        .map((link) => [link.textContent, link.getAttribute("href")]);
     await waitFor(() =>
       expect(figures()).toEqual([
         ["진행 중1,500", "/sessions?status=running"],
@@ -172,14 +185,14 @@ describe("지금 도는 것", () => {
       "ko",
       "warn",
     );
-    const line = await screen.findByRole("region", { name: "줄" });
+    const line = await screen.findByRole("region", { name: "실행 자리" });
     await waitFor(() => expect(line.textContent).toContain("5개 · "));
     await (await setupUser()).click(
       screen.getByRole("button", { name: "24시간" }),
     );
     await waitFor(() => expect(line.textContent).toContain("9개 · "));
     expect(
-      screen.getByRole("img", { name: /^지난 24시간의 실행 자리/ }),
+      screen.getByRole("slider", { name: /^지난 24시간의 실행 자리/ }),
     ).toBeTruthy();
   });
 
@@ -195,7 +208,7 @@ describe("지금 도는 것", () => {
       "warn",
     );
 
-  test("구성원은 세 숫자와 에이전트별 지금만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 같은 상태의 세션 관리다", async () => {
+  test("멤버는 세 숫자와 에이전트별 지금만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 같은 상태의 세션 관리다", async () => {
     setSystemTime(NOW);
     const known = crypto.randomUUID();
     const { api } = seenByMember({
@@ -247,12 +260,10 @@ describe("지금 도는 것", () => {
       [1, "답변 대기", "needs_input"],
       [2, "쉬는 중", "idle"],
     ] as const) {
-      const figure = screen.getByRole("link", {
-        name: new RegExp(`^${name}`),
-      });
+      const [said, href] = figures()[column] ?? [];
       const sum = rows.reduce((total, row) => total + Number(row[column]), 0);
-      expect(figure.textContent).toStartWith(`${name}${sum}`);
-      expect(figure.getAttribute("href")).toBe(`/sessions?status=${status}`);
+      expect(said).toStartWith(`${name}${sum}`);
+      expect(href).toBe(`/sessions?status=${status}`);
     }
     expect(
       api.calls
@@ -271,20 +282,19 @@ describe("지금 도는 것", () => {
       scopes: self.scopes.filter((scope) => scope !== "sessions:read"),
     });
     await screen.findByText("1,000+");
-    for (const name of ["진행 중", "답변 대기", "쉬는 중"]) {
-      expect(screen.getByText(name).closest("li")).toBeTruthy();
-      expect(screen.getByText(name).closest("a")).toBeNull();
-    }
+    expect(figures()).toEqual([
+      ["진행 중4", undefined],
+      ["답변 대기1", undefined],
+      ["쉬는 중1,000+다음 말을 기다리는 세션", undefined],
+    ]);
   });
 
-  test("에이전트별 수를 보내지 않는 옛 api면 구성원에게 세 숫자만 서고, 설치의 자리와 줄을 읽지도 않는다", async () => {
+  test("에이전트별 수를 보내지 않는 옛 api면 멤버에게 세 숫자만 서고, 설치의 자리와 줄을 읽지도 않는다", async () => {
     setSystemTime(NOW);
     const { api } = seenByMember(COUNTS);
-    const idle = await screen.findByRole("link", { name: /^쉬는 중/ });
-    await waitFor(() => expect(idle.textContent).toContain("1,000+"));
-    expect(screen.getByRole("link", { name: /^진행 중/ }).textContent).toBe(
-      "진행 중4",
-    );
+    await screen.findByText("1,000+");
+    expect(figures()).toHaveLength(3);
+    expect(figures()[0]?.[0]).toBe("진행 중4");
     expect(cards()).toEqual([]);
     expect(screen.queryByText("줄 선 세션")).toBeNull();
     for (const path of ["/v1/limits", "/v1/execution-queue"])
@@ -316,7 +326,6 @@ describe("지금 도는 것", () => {
       await screen.findByText("지금 줄 선 에이전트가 없습니다."),
     ).toBeTruthy();
     expect(screen.queryByText(/일하거나 기다리는 에이전트/)).toBeNull();
-    expect(screen.queryByText(/맨 위의 숫자와 같습니다/)).toBeNull();
   });
 
   test("이 읽기가 없던 옛 api(404)면 보관 용량만 남고 실패라고 하지 않는다", async () => {

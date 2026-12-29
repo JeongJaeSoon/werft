@@ -261,7 +261,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
         .values({ id: ws[key], slug: `ws-${key}`, name: key });
       agentOf[key] = await agentIn(ws[key]);
     }
-    people.admin = (await person(ws.a, "admin")).caller;
+    people.admin = (await person(ws.a, "owner")).caller;
     people.member = (await person(ws.a, "member")).caller;
     const agentAdmin = await person(ws.a, "member");
     people.agentAdmin = agentAdmin.caller;
@@ -332,7 +332,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
         id: crypto.randomUUID(),
         owner_id: ws.a,
         workspace_id: ws.a,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "api" },
       crypto.randomUUID(),
@@ -351,7 +351,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
       reservedCostUsd,
     });
 
-  test("an admin's PUT is what the next GET reads, with one receipt", async () => {
+  test("an owner's PUT is what the next GET reads, with one receipt", async () => {
     const saved = await save(people.admin, {
       cost_usd: 120.5,
       expected_revision: null,
@@ -414,7 +414,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     expect((await receiptRows()).length).toBe(2);
   });
 
-  test("the agent's admin reads it (200) and may not set it (403)", async () => {
+  test("the agent's manager reads it (200) and may not set it (403)", async () => {
     await save(people.admin, { cost_usd: 75 });
     expect(await read(people.agentAdmin)).toMatchObject({
       status: 200,
@@ -432,7 +432,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     expect((await save(people.member, { cost_usd: 5 })).status).toBe(403);
   });
 
-  test("another workspace's agent is 404 to an admin, read or set", async () => {
+  test("another workspace's agent is 404 to an owner, read or set", async () => {
     await pool.query(
       "INSERT INTO budget_limits (workspace_id, subject, subject_id, cost_usd) VALUES ($1, 'agent', $2, 9)",
       [ws.b, agentOf.b],
@@ -451,7 +451,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     ).toEqual([{ workspace_id: ws.b, cost_usd: 9 }]);
   });
 
-  test("/v1/agent-budgets: an admin reads this workspace's agents alone (200); the agent's admin, a member and an API key are 403", async () => {
+  test("/v1/agent-budgets: an owner reads this workspace's agents alone (200); the agent's manager, a member and an API key are 403", async () => {
     await save(people.admin, { cost_usd: 75 });
     await account(1.5, 0.5);
     const list = (who: Caller) => call(as(who), "GET", "/v1/agent-budgets");
@@ -493,12 +493,11 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
 
   // The store, called past the policy, as after a decision made before a
   // change of the person's right committed.
-  const storeSet = (principal: Principal, agentAdmins = false) =>
+  const storeSet = (principal: Principal) =>
     createPostgresAgentBudgetStore(db).set({
       workspaceId: ws.a,
       agentId: agentOf.a,
       principal,
-      agentAdmins,
       receiptId: crypto.randomUUID(),
       limit: { costUsd: 5 },
     });
@@ -512,8 +511,8 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
       ).rows,
     ).toEqual([]);
 
-  test("the store reads the right again: an admin demoted since is outranked", async () => {
-    const demoted = await person(ws.a, "admin");
+  test("the store reads the right again: an owner demoted since is outranked", async () => {
+    const demoted = await person(ws.a, "owner");
     await pool.query(
       "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
       [ws.a, demoted.id],
@@ -522,8 +521,8 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     await noLimitRow();
   });
 
-  test("the store reads the right again: a disabled admin or a service key is actor_inactive", async () => {
-    const disabled = await person(ws.a, "admin");
+  test("the store reads the right again: a disabled owner or a service key is actor_inactive", async () => {
+    const disabled = await person(ws.a, "owner");
     await pool.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
       disabled.id,
     ]);
@@ -534,15 +533,11 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     await noLimitRow();
   });
 
-  test("the store reads the right again: the agent's admin writes only when agentAdmins says so", async () => {
-    expect(await storeSet(people.agentAdmin, false)).toEqual({
+  test("the store reads the right again: the agent's own manager is outranked", async () => {
+    expect(await storeSet(people.agentAdmin)).toEqual({
       outcome: "outranked",
     });
     await noLimitRow();
-    expect(await storeSet(people.agentAdmin, true)).toMatchObject({
-      outcome: "set",
-      limit: { costUsd: 5 },
-    });
   });
 
   test("a month cut in Asia/Seoul: usage names the zone and that zone's 1st", async () => {

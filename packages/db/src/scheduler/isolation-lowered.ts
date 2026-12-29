@@ -14,7 +14,7 @@ import type { OpenPlan } from "./launch-plans.ts";
  * The session's own line is said once for a run of such launches: a session
  * that rests and launches again at the same level has the line already, and
  * one launched at the highest level in between starts a run. The agent's
- * admins are told in a direct message the outbox keeps to once per person.
+ * managers are told in a direct message the outbox keeps to once per person.
  * That message never fails the reservation: a savepoint takes it back, and the
  * session's line stays.
  */
@@ -63,7 +63,7 @@ export async function announceLowered(
       }),
     );
   } catch (error) {
-    logger?.warn("Admins not told that a session ran at a lower level", {
+    logger?.warn("Owners not told that a session ran at a lower level", {
       session_id: plan.sessionId,
       agent_id: agentId,
       error,

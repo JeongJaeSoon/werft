@@ -352,7 +352,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     await addMember("other@example.com");
     cookies.admin = await login("agent-admin@example.com");
     cookies.other = await login("other@example.com");
-    // The admin's own team, so the agents they make can name it. This app
+    // The owner's own team, so the agents they make can name it. This app
     // has no team routes.
     teamId = crypto.randomUUID();
     await db
@@ -363,6 +363,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       workspaceId,
       teamId,
       userId: adminId,
+      role: "manager",
     });
 
     const ceiling = await send(
@@ -415,7 +416,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       active_settings_id: firstRelease,
       github: null,
       settings_revision: null,
-      start_repository_id: null,
       legacy_defaults: {
         repositories: [],
         actions_allow: [],
@@ -503,18 +503,35 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(
       items.map((item) => [
         item.operation,
-        (item.result as { release_id?: string }).release_id,
+        (item.result as { settings_id?: string }).settings_id,
       ]),
     ).toEqual([
       ["activate_agent", githubRelease],
-      ["create_agent_release", githubRelease],
+      ["save_agent_settings", githubRelease],
     ]);
     expect(items[0]?.actor?.actor_user_id).toBe(adminId);
     expect(items[0]?.result).toMatchObject({
       github: GITHUB,
       github_changed: true,
-      previous_release_id: firstRelease,
+      previous_settings_id: firstRelease,
     });
+    // One written before the rename is listed as it was stored.
+    const stored = crypto.randomUUID();
+    await pool.query(
+      `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result, created_at)
+       SELECT $1, owner_id, 'create_agent_release', target_ref, status,
+         jsonb_build_object('release_id', $3::text, 'github_changed', true),
+         created_at - interval '1 minute'
+       FROM receipts WHERE id = $2`,
+      [stored, items[1]?.id, firstRelease],
+    );
+    expect(
+      (await activity(cookies.admin)).find((item) => item.id === stored),
+    ).toMatchObject({
+      operation: "create_agent_release",
+      result: { release_id: firstRelease },
+    });
+    await pool.query("DELETE FROM receipts WHERE id = $1", [stored]);
   });
 
   test("PUT settings: a first save by a person, a compare-and-swap after it, and never a release", async () => {
@@ -553,7 +570,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const early = await put(cookies.admin, {
       expected_revision: 3,
       settings,
-      start_repository_id: null,
     });
     expect(early.status).toBe(409);
     expect(apiErrorResponseSchema.parse(await early.json()).error.code).toBe(
@@ -580,11 +596,9 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(unsetRead.options.repositories[0]?.available).toBe(true);
     expect((await ceilingOfWorkspace())?.repository_ceiling).toBeNull();
 
-    // A console from before still sends a start: accepted, and not kept.
     const first = await put(cookies.admin, {
       expected_revision: null,
       settings,
-      start_repository_id: "sample-app",
     });
     expect(first.status).toBe(200);
     const saved = putAgentGitHubSettingsResponseSchema.parse(
@@ -612,11 +626,9 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(read).toMatchObject({
       github: settings,
       settings_revision: 1,
-      start_repository_id: null,
     });
 
-    // The same values by the same person change nothing, sent without the
-    // field as the console no longer needs to.
+    // The same values by the same person change nothing.
     const same = await put(cookies.admin, {
       expected_revision: 1,
       settings,
@@ -637,12 +649,10 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       put(cookies.admin, {
         expected_revision: 1,
         settings: next,
-        start_repository_id: null,
       }),
       put(cookies.admin, {
         expected_revision: 1,
         settings: { ...settings, actions_allow: [] },
-        start_repository_id: null,
       }),
     ]);
     expect(raced.map((response) => response.status).sort()).toEqual([200, 409]);
@@ -680,7 +690,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const other = await put(cookies.other, {
       expected_revision: 2,
       settings,
-      start_repository_id: null,
     });
     expect(other.status).toBe(403);
 
@@ -692,7 +701,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         change: "settings",
         agent_settings_revision: 1,
         before: null,
-        after: { push_attached: "allow", start_repository_id: null },
+        after: { push_attached: "allow" },
       },
     });
     expect(receipt?.actor?.actor_user_id).toBe(adminId);
@@ -762,7 +771,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(refused.code).toBe("FORBIDDEN");
   });
 
-  test("a private session nobody shared is kept from the agent's admin, and the 20 fill from what they can see", async () => {
+  test("a private session nobody shared is kept from the agent's manager, and the 20 fill from what they can see", async () => {
     const visible = await session(githubRelease, adminId);
     const hidden = await session(githubRelease, ownerId, true);
     const seen: string[] = [];

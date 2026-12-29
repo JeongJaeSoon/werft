@@ -1,7 +1,10 @@
 import {
+  addEventText,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
+  continuesText,
   EGRESS_TURN_STOPPED_REASON,
+  eventText,
   eventToolCall,
   eventToolResult,
   githubActionFailureOf,
@@ -15,8 +18,6 @@ import {
   type SettledRequest,
   stashLeftOutOf,
   stoppedBackgroundCommands,
-  TURN_EMERGENCY_STOPPED_REASON,
-  TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   type UnconfirmedWork,
@@ -33,10 +34,12 @@ import {
   ChatDay,
   ChatList,
   ChatMessage,
+  ChatNotice,
   chatLooks,
   formatClockTime,
   formatDay,
   formatTableDateTime,
+  Link,
   type SpokenLine,
   StatusDot,
   Text,
@@ -71,11 +74,7 @@ import {
   stoppedTurnKey,
   withRestarts,
 } from "./session-chat-lines.ts";
-import {
-  CutTurnGoOn,
-  savesGoneOnFrom,
-  WentOnLine,
-} from "./session-from-save.tsx";
+import { savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
 import {
   asks,
   type SessionHandoffs,
@@ -90,8 +89,7 @@ import {
   speakerOf,
 } from "./session-instruction.tsx";
 import { failedWords, modelFailures } from "./session-model-failures.ts";
-import { NoticeLine } from "./session-notice-line.tsx";
-import { cutOffReasonWords } from "./session-steps.ts";
+import { CutTurnLine } from "./session-notices.tsx";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { ToolCalls } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
@@ -110,6 +108,49 @@ const PERSON_STOPPED: ReadonlySet<string | null> = new Set([
   "aborted_tools",
   EGRESS_TURN_STOPPED_REASON,
 ]);
+
+/**
+ * The frames with a long answer's parts as one, under its first frame. A part
+ * whose start the window has dropped stays as it is.
+ */
+function wholeAnswers(frames: readonly SessionEventFrame[]) {
+  const whole: SessionEventFrame[] = [];
+  const seen = new Set<string>();
+  // The last answer: a part goes on from no other, whatever the server wrote
+  // between the two.
+  let last = -1;
+  for (const frame of frames) {
+    // A resumed stream may deliver a frame twice.
+    if (seen.has(frame.id)) continue;
+    seen.add(frame.id);
+    const { payload } = frame;
+    const before = whole[last];
+    if (
+      payload.event === "assistant" &&
+      before?.payload.event === "assistant" &&
+      before.turnId === frame.turnId &&
+      before.attemptId === frame.attemptId &&
+      continuesText(payload.data)
+    ) {
+      const texts = [eventText(before.payload.data) ?? ""];
+      addEventText(texts, payload.data);
+      whole[last] = {
+        ...before,
+        ...(frame.sourceDeletedAt === undefined
+          ? {}
+          : { sourceDeletedAt: frame.sourceDeletedAt }),
+        payload: {
+          event: "assistant",
+          data: { ...before.payload.data, text: texts.join("") },
+        },
+      };
+      continue;
+    }
+    if (payload.event === "assistant") last = whole.length;
+    whole.push(frame);
+  }
+  return whole;
+}
 
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
@@ -137,6 +178,16 @@ export type ChatItem =
       readonly turn: TurnSummary;
     }
   | {
+      /**
+       * Where a turn was cut off: only a status event says so, and the chat
+       * draws none.
+       */
+      readonly kind: "cut";
+      readonly id: string;
+      readonly at: string;
+      readonly turn: TurnSummary;
+    }
+  | {
       readonly kind: "reply";
       readonly id: string;
       readonly at: string;
@@ -149,20 +200,6 @@ export type ChatItem =
       readonly modelFailed?: true;
       /** The turn's instruction was deleted in Slack: its replies are held back. */
       readonly withheld?: true;
-      /** The run stopped the turn for outgrowing its workspace; no event says so. */
-      readonly workspaceQuotaExceeded?: true;
-      /**
-       * The id of the turn its worker's lost lease cut off: only a status
-       * event says so, and the chat draws none.
-       */
-      readonly ownershipLost?: string;
-      readonly emergencyStopped?: boolean;
-      /** Its worker went away with no word: the notice gives no cause. */
-      readonly workerGone?: boolean;
-      /** It may have done something outside before it was cut off. */
-      readonly reachedOutside?: true;
-      /** The notice's words when the reason has its own (`cutOffReasonWords`). */
-      readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
       /**
        * The answer the engine gave when a wakeup it set came due, with no
        * input: headed as a reminder. Its cost is in the session's and the
@@ -240,6 +277,12 @@ export type ChatItem =
       readonly at: string;
     }
   | {
+      /** Where a turn stopped as its workspace outgrew the disk. */
+      readonly kind: "overQuota";
+      readonly id: string;
+      readonly at: string;
+    }
+  | {
       /** Under an answer whose files are not all in Slack (`unsent_files`). */
       readonly kind: "unsentFiles";
       readonly id: string;
@@ -276,7 +319,7 @@ export type ChatItem =
  * whatever text an event streamed before the turn was read so.
  */
 export function chatItems(
-  events: readonly SessionEventFrame[],
+  frames: readonly SessionEventFrame[],
   turns: readonly TurnSummary[] | undefined,
   formatMessage: Parameters<typeof turnSummaryText>[1],
   /** Lines no event carries, such as refused destinations, put in by time. */
@@ -287,6 +330,7 @@ export function chatItems(
   /** The session has ended: no wakeup still set will fire. */
   ended = false,
 ): ChatItem[] {
+  const events = wholeAnswers(frames);
   // A frame marked withheld withholds its whole turn, its instruction and
   // the frames streamed before the delete too, whatever turns were read.
   const withheldAt = new Map<string, string>([
@@ -358,7 +402,6 @@ export function chatItems(
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
   const lastReplies = new Map<string, number>();
-  const seen = new Set<string>();
   const stepsBack = new Set<string>();
   // By attempt: the line of its newest wakeup still set, and whether its
   // next reply is the one a wakeup woke for.
@@ -371,9 +414,6 @@ export function chatItems(
   };
   let lastAt: string | undefined;
   for (const frame of events) {
-    // A resumed stream may deliver a frame twice.
-    if (seen.has(frame.id)) continue;
-    seen.add(frame.id);
     const { payload } = frame;
     lastAt = frame.occurredAt;
     // One attempt runs at a time: another's frame means the earlier ended,
@@ -737,27 +777,17 @@ export function chatItems(
     items.push(...modelFailed.lineOf(turn));
     if (turn.terminal_reason === TURN_WORKSPACE_QUOTA_EXCEEDED_REASON) {
       items.push({
-        kind: "reply",
+        kind: "overQuota",
         id: `quota:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
-        text: "",
-        error: true,
-        workspaceQuotaExceeded: true,
       });
     }
     if (isCutOffTurnReason(turn.terminal_reason)) {
       items.push({
-        kind: "reply",
+        kind: "cut",
         id: `lost:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
-        text: "",
-        error: true,
-        ownershipLost: turn.turn_id,
-        emergencyStopped:
-          turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
-        workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
-        ...(turn.may_have_reached_outside ? { reachedOutside: true } : {}),
-        cutOffWords: cutOffReasonWords(turn.terminal_reason),
+        turn,
       });
     }
   }
@@ -815,11 +845,9 @@ export interface SessionChatProps {
   readonly rest?: EventStreamRest;
   /** Opens a rested stream again: once its tab is seen or turned to. */
   readonly onWake?: () => void;
-  /** Drawn under the notice of a lost turn: the way to go on from it. */
-  readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
-  /** The cut-off turn the host says itself was cut off (`FromSaveNote`). */
+  /** The cut-off turn the host says itself was cut off, over the message box. */
   readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
@@ -988,28 +1016,21 @@ function RemindedLine({
 }) {
   const { t } = useBlockText();
   return (
-    <div
+    <ChatNotice
       data-slot="session-reminded"
-      className="flex w-[min(--spacing(170),100%)] min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-control bg-secondary px-3 py-1.5 text-control"
+      mark={<Clock className="size-4" strokeWidth={1.75} aria-hidden="true" />}
+      time={when}
+      detail={item.text}
     >
-      <Clock
-        className="size-3.5 shrink-0 text-muted-foreground"
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
-      <span className="shrink-0 text-caption text-subtle-foreground tabular-nums">
-        {when}
-      </span>
-      <span className="shrink-0 font-medium">{t("session.chat.reminded")}</span>
-      <span className="min-w-0 [overflow-wrap:anywhere]">{item.text}</span>
-    </div>
+      {t("session.chat.reminded")}
+    </ChatNotice>
   );
 }
 
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "handedFiles", "unsentFiles", "reminded", "settled"]);
+>(["tools", "handedFiles", "unsentFiles", "settled"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1062,10 +1083,7 @@ function spokenLine(
 
 /** A turn's failure is said once, as a line of the record, not as the agent's words. */
 const isTurnFailure = (item: Extract<ChatItem, { kind: "reply" }>): boolean =>
-  item.error &&
-  !item.withheld &&
-  !item.workspaceQuotaExceeded &&
-  item.ownershipLost === undefined;
+  item.error && !item.withheld;
 
 /** The session's conversation: the reader on the right, everybody else on the left. */
 export function SessionChat({
@@ -1084,7 +1102,6 @@ export function SessionChat({
   onReconnect,
   rest = "awake",
   onWake,
-  lostTurnAction,
   noApproverAction,
   finishedAt,
   unconfirmed = [],
@@ -1156,10 +1173,9 @@ export function SessionChat({
   // That a turn was cut off is said once: by the line where the session went
   // on without it, or the note over the composer.
   const leftBehind = (item: ChatItem) =>
-    item.kind === "reply" &&
-    item.ownershipLost !== undefined &&
-    (item.ownershipLost === cutTold ||
-      saves.some(({ after }) => String(after) === item.ownershipLost));
+    item.kind === "cut" &&
+    (item.turn.turn_id === cutTold ||
+      saves.some(({ after }) => String(after) === item.turn.turn_id));
   const lines = items.filter((item) => !isLater(item) && !leftBehind(item));
   const drawn = withRestarts(
     groupTools(withHandoffs(lines, handoffs)),
@@ -1294,17 +1310,24 @@ export function SessionChat({
             ) : item.kind === "tools" ? (
               <ToolCalls calls={item.calls} />
             ) : item.kind === "notice" ? (
-              <NoticeLine
-                time={time(item.at)}
-                text={item.text}
-                href={item.href}
-              >
+              <ChatNotice time={time(item.at)}>
+                {item.href === undefined ? (
+                  item.text
+                ) : (
+                  <Link href={item.href} target="_blank" rel="noreferrer">
+                    {item.text}
+                  </Link>
+                )}
                 {item.noApprover ? noApproverAction?.() : null}
-              </NoticeLine>
+              </ChatNotice>
+            ) : item.kind === "cut" ? (
+              <CutTurnLine turn={item.turn} time={time(item.at)} />
+            ) : item.kind === "overQuota" ? (
+              <ChatNotice time={time(item.at)}>
+                {t("session.chat.workspaceQuotaExceeded")}
+              </ChatNotice>
             ) : item.kind === "lateForSlack" ? (
-              <Text variant="meta" className="text-center">
-                {t("session.record.lateForSlack")}
-              </Text>
+              <ChatNotice>{t("session.record.lateForSlack")}</ChatNotice>
             ) : item.kind === "handedFiles" ? (
               <HandedFileCards files={item.files} sessionId={sessionId} />
             ) : item.kind === "unsentFiles" ? (
@@ -1327,19 +1350,13 @@ export function SessionChat({
                 time={time(item.at)}
               />
             ) : isTurnFailure(item) ? (
-              <Text
-                variant="meta"
+              <ChatNotice
                 data-slot="session-turn-failed"
-                className="text-center [overflow-wrap:anywhere]"
+                mark={<StatusDot status="failed" />}
+                time={time(item.at)}
               >
-                <StatusDot
-                  status="failed"
-                  className="me-1.5 inline-block align-middle"
-                />
-                <span className="whitespace-pre-wrap">
-                  {failedWords(item, t, budgetZeroSaid)}
-                </span>
-              </Text>
+                {failedWords(item, t, budgetZeroSaid)}
+              </ChatNotice>
             ) : (
               <ChatMessage
                 side="other"
@@ -1359,24 +1376,6 @@ export function SessionChat({
                   <span className="text-muted-foreground">
                     {t("session.sourceDeleted")}
                   </span>
-                ) : item.workspaceQuotaExceeded ? (
-                  t("session.chat.workspaceQuotaExceeded")
-                ) : item.ownershipLost !== undefined ? (
-                  <div className="flex flex-col items-start gap-3">
-                    <span>
-                      {t(
-                        item.emergencyStopped
-                          ? "session.event.emergencyStopped"
-                          : (item.cutOffWords ??
-                              "session.event.workerOwnershipLost"),
-                      )}
-                    </span>
-                    <CutTurnGoOn
-                      workerGone={item.workerGone}
-                      outside={item.reachedOutside}
-                      action={lostTurnAction?.(item.ownershipLost)}
-                    />
-                  </div>
                 ) : (
                   <Markdown
                     text={item.text}
@@ -1412,7 +1411,7 @@ export function SessionChat({
         ) : null}
         {later.map((item) =>
           item.kind === "reminded" ? (
-            <li key={item.id} className={CHAT_INDENT}>
+            <li key={item.id}>
               <RemindedLine item={item} when={when(item.at)} />
             </li>
           ) : null,

@@ -20,7 +20,7 @@ export function attentionOf(parts: readonly Attention[]): Attention {
 }
 
 /**
- * For the workspace managers only (only they ask): skill versions waiting for
+ * For the workspace owners only (only they ask): skill versions waiting for
  * review, and repository skills to look at (an update's notice, a held-back
  * update, no version).
  */

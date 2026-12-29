@@ -20,16 +20,15 @@ import {
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
 import {
-  type CaptureRefused,
   copyIndex,
   IGNORED_LISTING_BYTES,
   ignoredPaths,
   lineEndingProblem,
   namesOf,
-  refused,
   required,
   trackedSizes,
   unrepresentable,
+  withLinks,
 } from "./capture-checks.ts";
 import {
   localSources,
@@ -37,6 +36,14 @@ import {
   originUpstream,
   type SessionHistory,
 } from "./capture-history.ts";
+import {
+  because,
+  type CaptureRefused,
+  NO_COMMIT,
+  NO_REPOSITORY,
+  refused,
+  unreadable,
+} from "./capture-refusal.ts";
 import {
   AS_STORED,
   remotesOf,
@@ -56,7 +63,6 @@ import {
   type Quoting,
   quoting,
   quotingOf,
-  withoutPath,
 } from "./message-of.ts";
 import {
   check,
@@ -100,10 +106,10 @@ export type WorkspaceCapture = {
    */
   fingerprint: string;
   /**
-   * Paths .gitignore keeps out of the capture, a directory as one entry
-   * ending in `/`: `count` in all, `paths` the first of them in name
-   * order that may be shown. Werft's own instruction files are not among
-   * them, since every restore writes those again.
+   * Paths left out: untracked links, then what .gitignore keeps out (a
+   * directory once, ending in `/`), each in name order. `paths` are the first
+   * that may be shown; Werft's instruction files, rewritten by every restore,
+   * are not among them.
    */
   ignored: { count: number; paths: string[] };
   submodules?: LeftSubmodules;
@@ -351,10 +357,10 @@ const SNAPSHOT_IDENTITY = {
  * approximated: an unborn HEAD, a shallow or partial clone, sparse checkout,
  * a split index, unmerged paths, entries marked assume-unchanged or
  * skip-worktree (their disk content is not what `add -u` stages), a tracked
- * submodule the session added or changed something in, untracked symlinks, a
- * tracked path that is now a special file, and untracked nested repositories. An untracked special file (a FIFO,
- * say) is neither refused nor captured: git does not list it as untracked,
- * so it is left out, and a resumed session starts without it. Ignored
+ * submodule the session added or changed something in, a tracked path that
+ * is now a special file, and untracked nested repositories. An untracked
+ * link is left out unfollowed, wherever it points, and named in `ignored`;
+ * a special file (a FIFO, say), which git does not list, unnamed. Ignored
  * files are not captured at all — build output and dependencies, but also an
  * ignored `.env`; a resumed session starts without them.
  *
@@ -386,7 +392,7 @@ type WorkspaceCaptureInput = {
    * For a session without a repository: first marks every new file in the
    * workspace's own index intent-to-add, the one change a capture makes, so
    * the files ride the bundle — symlinks included, which the untracked
-   * path refuses — rather than travel as untracked files. A regular file of
+   * path leaves out — rather than travel as untracked files. A regular file of
    * `LARGE_NEW_FILE_BYTES` or more is left unmarked and travels untracked.
    */
   markNewFiles?: boolean;
@@ -478,7 +484,10 @@ export async function captureWorkspace(
     await rm(input.bundlePath, { force: true });
   }
   return refused(
-    "the workspace changed during both checkpoint capture attempts",
+    because(
+      "changing",
+      "the workspace changed during both checkpoint capture attempts",
+    ),
   );
 }
 
@@ -570,9 +579,7 @@ async function captureWorkspaceOnce(
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
-  if (scratch === undefined) {
-    return refused("the workspace .git is not a directory");
-  }
+  if (scratch === undefined) return refused(NO_REPOSITORY);
   try {
     const repository = join(scratch, "checkpoint.git");
     const neutralized: Array<[string, string]> = [];
@@ -669,9 +676,13 @@ async function captureWorkspaceOnce(
     const identFile = expanded.split("\n").find((path) => path !== "");
     if (identFile !== undefined) {
       return refused(
-        quoting(
-          (quote) =>
-            `${quote(identFile)} has the ident attribute and changed, and a restore would rewrite its $Id$`,
+        because(
+          "file_rewritten",
+          quoting(
+            (quote) =>
+              `${quote(identFile)} has the ident attribute and changed, and a restore would rewrite its $Id$`,
+          ),
+          identFile,
         ),
       );
     }
@@ -727,11 +738,10 @@ async function captureWorkspaceOnce(
       const name = branch.stdout.trim();
       const valid = await workspace(["check-ref-format", name]);
       if (!name.startsWith("refs/heads/") || valid.code !== 0) {
-        return refused(
-          quoting(
-            (quote) => `HEAD is on a ref git would not restore: ${quote(name)}`,
-          ),
+        const reason = quoting(
+          (quote) => `HEAD is on a ref git would not restore: ${quote(name)}`,
         );
+        return refused(because("git_setup", reason));
       }
       refs.push([name, headCommit]);
       const upstream = await originUpstream(
@@ -1008,6 +1018,7 @@ async function captureWorkspaceOnce(
     }
 
     const untracked: UntrackedCapture[] = [];
+    const links: string[] = [];
     const counted = new Set<string>();
     const sizes = new Set<number>();
     let total = 0;
@@ -1020,13 +1031,19 @@ async function captureWorkspaceOnce(
           : { fdDirectory: input.fdDirectory }),
       });
       if (opened.status === "refused") {
-        return refused(withoutPath(opened.reason, path));
+        // The open takes no link; one is left out rather than refusing all.
+        const found = await lstat(join(root, path)).catch(() => null);
+        if (opened.found === "no_regular_file" && found?.isSymbolicLink()) {
+          links.push(path);
+          continue;
+        }
+        return refused(unreadable(path, opened));
       }
-      const over = () =>
-        refused(
-          `the untracked files are over the ${limits.maxUntrackedBytes} bytes this checkpoint has left`,
-          true,
-        );
+      const over = () => ({
+        status: "refused" as const,
+        reason: `the untracked files are over the ${limits.maxUntrackedBytes} bytes this checkpoint has left`,
+        overLimit: true as const,
+      });
       try {
         // Only a file of a size seen before can be stored bytes already
         // counted; any other is refused unread.
@@ -1044,9 +1061,12 @@ async function captureWorkspaceOnce(
         );
         if (parts === undefined) {
           return refused(
-            quoting(
-              (quote) =>
-                `untracked file ${quote(JSON.stringify(path))} changed while it was read`,
+            because(
+              "changing",
+              quoting(
+                (quote) =>
+                  `untracked file ${quote(JSON.stringify(path))} changed while it was read`,
+              ),
             ),
           );
         }
@@ -1114,7 +1134,7 @@ async function captureWorkspaceOnce(
         gitCommit,
         headCommit,
         fingerprint,
-        ignored,
+        ignored: withLinks(links, ignored),
         ...(submodules && { submodules }),
         ...(light === undefined
           ? {}
@@ -1147,7 +1167,7 @@ async function captureWorkspaceOnce(
       error instanceof GitResourceLimitError ||
       error instanceof GitOutputLimitError
     ) {
-      return refused(quotingOf(error));
+      return refused(because("git_limit", quotingOf(error)));
     }
     throw error;
   } finally {
@@ -1225,7 +1245,7 @@ async function beforeStaging(
     ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
     env,
   );
-  if (head.code !== 0) return refused("HEAD has no commit yet");
+  if (head.code !== 0) return refused(NO_COMMIT);
   // Copied, bounded, before any git command reads it: an index a previous
   // engine grew to gigabytes would otherwise be loaded whole by the checks.
   const copied = await copyIndex(gitDirectory, index, limits.maxIndexBytes);
@@ -1238,7 +1258,7 @@ async function beforeStaging(
   }, gitDirectory);
   if (problem !== undefined) return refused(problem);
   const staged = await trackedSizes(indexed, root, limits, signal);
-  if (staged !== undefined) return refused(staged.reason, staged.overLimit);
+  if (staged !== undefined) return refused(staged);
   const headCommit = new TextDecoder().decode(head.stdout).trim();
   const text =
     (run: CaptureGit, env: Record<string, string>): SubmoduleGit =>
@@ -1274,7 +1294,7 @@ async function beforeStaging(
     },
   });
   return checked.status === "refused"
-    ? refused(checked.reason)
+    ? checked
     : { headCommit, submodules: checked.submodules };
 }
 
@@ -1313,15 +1333,21 @@ async function untrackedPaths(
   }
   const others = namesOf(listed);
   if (others === undefined) {
-    return refused("an untracked file's name is not valid UTF-8");
+    return refused(
+      because("file_name", "an untracked file's name is not valid UTF-8"),
+    );
   }
   const paths = others.split("\0").filter((path) => path !== "");
   const nested = paths.find((path) => path.endsWith("/"));
   if (nested !== undefined) {
     return refused(
-      quoting(
-        (quote) =>
-          `untracked ${quote(nested)} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
+      because(
+        "nested_repository",
+        quoting(
+          (quote) =>
+            `untracked ${quote(nested)} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
+        ),
+        nested,
       ),
     );
   }
@@ -1401,7 +1427,7 @@ async function workspaceMarker(
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "marker");
   if (scratch === undefined) {
-    return refused("the workspace .git is not a directory");
+    return refused(NO_REPOSITORY);
   }
   const run = (args: string[], index?: string) =>
     runGitBytes(args, {
@@ -1425,7 +1451,7 @@ async function workspaceMarker(
       "--quiet",
       "HEAD^{commit}",
     ]);
-    if (head.code !== 0) return refused("HEAD has no commit yet");
+    if (head.code !== 0) return refused(NO_COMMIT);
     const index = join(scratch, "index");
     const copied = await copyIndex(gitDirectory, index, limits.maxIndexBytes);
     if (copied !== undefined) return refused(copied);

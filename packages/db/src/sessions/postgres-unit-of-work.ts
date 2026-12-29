@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   attemptStateSchema,
-  type CheckpointBlockReason,
   type ConversationId,
   type CountSessionsQuery,
   type CountSessionsResponse,
   type CreateSessionResponse,
-  checkpointBlockReasonSchema,
   executionObservationSchema,
   type InputWait,
   knownSurface,
@@ -73,6 +71,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
+  lockSender,
   lockSessionReach,
   lockSessionWriting,
   lockStartPermission,
@@ -101,14 +100,16 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { dbNow } from "../db-clock.ts";
-import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import {
+  captureWorkspaceMcpStart,
+  skillsStillOn,
+} from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
 import { readWorkspaceLimitMode } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
   agents,
-  agentVersions,
   attempts,
   checkpoints,
   events,
@@ -186,6 +187,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { publicPendingReason, saveBlockOfRow } from "./save-block-row.ts";
 import { countVisibleSessions } from "./session-agent-counts.ts";
 import {
   carriedTurnViews,
@@ -235,6 +237,7 @@ import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { eventShown } from "./withheld-events.ts";
+import { turnWaitsForSave } from "./worker-change.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -295,7 +298,7 @@ export function createPostgresSessionUnitOfWork(
         });
         // Who asks is judged first, so every refusal below (a paused agent,
         // a repository the catalog lost) is said only to someone who may
-        // still use the agent: it names the agent's admins or its state.
+        // still use the agent: it names the agent's managers or its state.
         const requester = await lockRequester(
           tx,
           input.principal,
@@ -477,6 +480,7 @@ export function createPostgresSessionUnitOfWork(
             ? await captureGitHubPolicyStart(tx, input.agentReleaseId)
             : null;
         const model = input.model ?? null;
+        const on = await skillsStillOn(tx, workspaceId, input);
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
@@ -485,7 +489,7 @@ export function createPostgresSessionUnitOfWork(
           createdAt: sql`clock_timestamp()`,
           ...repositoryColumns(input.repository),
           attachedRepositoryIds: input.attachedRepositoryIds ?? null,
-          extensions: input.extensions ?? null,
+          extensions: on.extensions ?? null,
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
@@ -602,19 +606,16 @@ export function createPostgresSessionUnitOfWork(
           receipt_id: receiptId,
           receipt_status: "accepted",
           status: "queued",
-          ...(input.extensions && input.extensions.length > 0
-            ? { extensions: input.extensions }
-            : {}),
+          ...(on.extensions?.length ? { extensions: on.extensions } : {}),
         };
         await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
           // A replay answers through the response schema, which drops
           // `extension_plugins`: only the receipt keeps it.
-          result:
-            input.extensionPlugins && input.extensionPlugins.length > 0
-              ? { ...response, extension_plugins: input.extensionPlugins }
-              : response,
+          result: on.extensionPlugins?.length
+            ? { ...response, extension_plugins: on.extensionPlugins }
+            : response,
         });
         return { outcome: "accepted", response };
       });
@@ -685,11 +686,7 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.handedOnEnded(tx, from)) {
           return { outcome: "conflict" };
         }
-        const requester = await lockRequester(
-          tx,
-          input.principal,
-          "sessions:write",
-        );
+        const requester = await lockSender(tx, input.principal);
         if (!requester) return { outcome: "actor_inactive" };
         // The locks the input's surface takes before the session's row, so
         // that it and whoever takes them in that order never wait on each
@@ -775,7 +772,7 @@ export function createPostgresSessionUnitOfWork(
                 channelId: input.callerSubject?.surface.channel_id ?? null,
               })
             : null;
-        // Taken before the reach so the admin rows come before its team
+        // Taken before the reach so the manager rows come before its team
         // member rows; said after it, and before the usage refusal, so a
         // creator who lost the agent hears why their preview stopped.
         const previewHeld =
@@ -1178,22 +1175,6 @@ export function createPostgresSessionReader(
         eq(workerLaunches.executionId, attempts.executionId),
       );
 
-  // A reason a newer build recorded reads as unknown after a rollback
-  // rather than failing the whole detail.
-  function publicPendingReason(
-    sessionId: string,
-    stored: string | null,
-  ): CheckpointBlockReason | "unknown" | null {
-    if (stored === null) return null;
-    const parsed = checkpointBlockReasonSchema.safeParse(stored);
-    if (parsed.success) return parsed.data;
-    options.logger?.warn("Stored checkpoint pending reason is unknown", {
-      session_id: sessionId,
-      checkpoint_pending_reason: stored,
-    });
-    return "unknown";
-  }
-
   // A list row says only which stage; the detail says what it waits on.
   function summaryWait(wait: InputWait | null) {
     return wait === null ? null : { state: wait.state };
@@ -1257,16 +1238,11 @@ export function createPostgresSessionReader(
               name: agents.name,
               activeReleaseId: agents.activeReleaseId,
               status: agents.status,
-              versionNo: agentVersions.versionNo,
               createdAt: agentReleases.createdAt,
               earlier: earlierInSecond(agentReleases),
             })
             .from(agentReleases)
             .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-            .innerJoin(
-              agentVersions,
-              eq(agentVersions.id, agentReleases.versionId),
-            )
             .where(inArray(agentReleases.id, releaseIds));
     const creators =
       creatorIds.length === 0
@@ -1322,7 +1298,6 @@ export function createPostgresSessionReader(
             ? {
                 id: saved.id,
                 name: saved.name,
-                settings_version_no: saved.versionNo,
                 settings_label: releaseLabel(saved.createdAt, saved.earlier),
                 ...releaseStanding(row, saved),
                 archived: saved.status === "archived",
@@ -1356,7 +1331,7 @@ export function createPostgresSessionReader(
         closed_unfinished:
           row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
-        admin_termination: row.adminStop,
+        termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
@@ -1502,6 +1477,7 @@ export function createPostgresSessionReader(
               id: attempts.id,
               executionId: attempts.executionId,
               startedAt: attempts.startedAt,
+              stopAskedAt: attempts.stopAskedAt,
             })
             .from(attempts)
             .where(eq(attempts.sessionId, sessionId))
@@ -1639,10 +1615,11 @@ export function createPostgresSessionReader(
               lastCompletedTurnId:
                 completed?.sequence == null ? null : String(completed.sequence),
               lastTranscriptPersistedAt: row.lastTranscriptPersistedAt,
-              pendingReason: publicPendingReason(
-                sessionId,
-                row.checkpointPendingReason,
-              ),
+              pendingReason: publicPendingReason(row, options.logger),
+              pendingCause: saveBlockOfRow(row),
+              nextTurnWaits:
+                summary.status === "queued" &&
+                turnWaitsForSave(row, lastAttempt),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
             task:

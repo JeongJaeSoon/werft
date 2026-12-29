@@ -33,7 +33,7 @@ import {
  * leaves no span at the collector. That collector is the connection the
  * console starts with; no session waits for it, or has its words sent to it.
  * What an engine writes about itself goes to a second address of it, through
- * the connection an admin makes for that engine.
+ * the connection an owner makes for that engine.
  */
 const env = await e2eStack();
 const api = new Api(env);
@@ -393,7 +393,7 @@ async function dmAgent(): Promise<string> {
   if (agentId === undefined) throw new Error("e2eStack made no agent");
   await web("PUT", `/v1/agents/${agentId}/dm/settings`, { dm_enabled: true });
   for (const rollout of ["shadow", "on"]) {
-    await web("POST", `/v1/agents/${agentId}/slack/notice/rollout`, {
+    await web("POST", `/v1/agents/${agentId}/slack/conversation/rollout`, {
       rollout,
     });
   }

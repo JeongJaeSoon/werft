@@ -35,7 +35,7 @@ const ADMIN = randomUUID();
 const APP_ID = 4242;
 const INSTALLATION = 77;
 const { cookieFor, identity, keyStore } = fakeWebSessions(WORKSPACE);
-const cookie = cookieFor("admin", { userId: ADMIN });
+const cookie = cookieFor("owner", { userId: ADMIN });
 
 const TAB = { id: randomUUID(), name: "Tab" };
 const PINNED = { id: randomUUID(), name: "Pinned" };
@@ -54,11 +54,11 @@ beforeAll(async () => {
   await db.insert(schema.users).values({
     id: ADMIN,
     email: "admin@example.invalid",
-    displayName: "Admin",
+    displayName: "Owner",
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId: WORKSPACE, userId: ADMIN, role: "admin" });
+    .values({ workspaceId: WORKSPACE, userId: ADMIN, role: "owner" });
   for (const { id, name } of [TAB, PINNED]) {
     await fixtureAgent(db, {
       id,

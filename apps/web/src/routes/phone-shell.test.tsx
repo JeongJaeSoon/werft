@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
@@ -73,7 +74,7 @@ const answerable = (count: number, more = false) => ({
 });
 
 describe("the phone's header line", () => {
-  test("an admin page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
+  test("an owner page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
     renderAt("/agents", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
@@ -111,7 +112,7 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(headerTitle(line)).toBe(title));
   });
 
-  test("루틴 한 줄의 쪽은 루틴 이름을 머리에 두고 그 에이전트의 루틴 탭으로 돌아간다", async () => {
+  test("루틴 한 줄의 쪽은 루틴 이름을 머리에 두고 그 에이전트의 루틴 목록으로 돌아간다", async () => {
     const line = routine();
     renderAt(detailAt(line.id), {
       ...agentServer().routes,
@@ -149,7 +150,7 @@ describe("the phone's header line", () => {
   const readOnly = {
     "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
   };
-  const MISSING_SCOPE = "sessions:write 권한이 있어야 할 수 있습니다.";
+  const MISSING_SCOPE = "워크스페이스의 멤버만 할 수 있습니다.";
   for (const [path, title] of [
     ["/dm", "에이전트"],
     ["/dm/agent-1", "대화"],
@@ -193,7 +194,7 @@ describe("the phone's header line", () => {
     });
   }
 
-  test("an admin page has no pen, for a person who cannot write sessions either", async () => {
+  test("an owner page has no pen, for a person who cannot write sessions either", async () => {
     renderAt("/agents", readOnly);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
@@ -442,7 +443,7 @@ describe("the phone's header line", () => {
 
   // The members page and the usage page keep their title over every tab.
   for (const [path, title] of [
-    ["/members/teams", "구성원·팀"],
+    ["/members/teams", "멤버·팀"],
     ["/operations/usage", "사용량"],
   ] as const) {
     test(`${path} is a tab of its item's page: the title on the line, back to More`, async () => {
@@ -463,7 +464,7 @@ describe("the phone's header line", () => {
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
   });
 
-  // The admin side's "Workspace settings" row and the settings' "General" share
+  // The owner side's "Workspace settings" row and the settings' "General" share
   // this address; the line says the page's own word, as its h1 does.
   for (const [locale, title] of [
     ["ko", "일반"],
@@ -500,7 +501,7 @@ describe("the phone's header line", () => {
 });
 
 describe("the phone's tab line", () => {
-  test("four tabs in the prototype's order; on an admin page More is the current one", async () => {
+  test("four tabs in the prototype's order; on an owner page More is the current one", async () => {
     renderAt("/agents", signedIn);
     const bar = await tabBar();
     expect(tabs(bar)).toEqual([
@@ -584,9 +585,9 @@ describe("the phone's tab line", () => {
     (agents: readonly ReturnType<typeof workAgent>[]) => () => {
       // The answer holds whole agents, without the list's card fields.
       const base = agentServer().detail().agent;
-      return json(200, {
-        items: agents.map(({ id, name }) => ({ ...base, id, name })),
-      });
+      return assignedAgents(
+        agents.map(({ id, name }) => ({ ...base, id, name })),
+      );
     };
 
   test("a member counts the setup of the agents they administer alone", async () => {
@@ -598,7 +599,7 @@ describe("the phone's tab line", () => {
     renderAt("/dm", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(0)),
-      "GET /v1/administered-agents": administered([mine, quiet]),
+      "GET /v1/assigned-agents": administered([mine, quiet]),
       "GET /v1/agents": () =>
         json(200, { items: [mine, quiet, other], next_cursor: null }),
     });
@@ -611,7 +612,7 @@ describe("the phone's tab line", () => {
     const { api } = renderAt("/dm", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(0)),
-      "GET /v1/administered-agents": administered([workAgent("내 것")]),
+      "GET /v1/assigned-agents": administered([workAgent("내 것")]),
       "GET /v1/agents": () =>
         json(500, { error: { code: "INTERNAL", message: "no" } }),
     });
@@ -627,11 +628,11 @@ describe("the phone's tab line", () => {
   test("a member who administers no agent has no setup to wait for", async () => {
     renderAt("/dm", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/pending-requests": () => json(200, answerable(0)),
-      "GET /v1/administered-agents": administered([]),
+      "GET /v1/pending-requests": () => json(200, answerable(1)),
+      "GET /v1/assigned-agents": administered([]),
     });
     await within(await tabBar()).findByRole("link", {
-      name: "수신함 할 일 0개",
+      name: "수신함 할 일 1개",
     });
   });
 
@@ -649,18 +650,19 @@ describe("the phone's tab line", () => {
     );
   });
 
-  test("nothing to answer counts 0", async () => {
-    renderAt("/dm", {
+  test("nothing to answer shows no count", async () => {
+    const { api } = renderAt("/dm", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(0)),
       "GET /v1/agents": noAgents,
     });
-    const inbox = await within(await tabBar()).findByRole("link", {
-      name: "수신함 할 일 0개",
-    });
-    expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
-      "0",
+    const bar = await tabBar();
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === "/v1/agents")).toBe(true),
     );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const inbox = within(bar).getByRole("link", { name: "수신함" });
+    expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
   });
 
   for (const [when, agents] of [

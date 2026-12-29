@@ -31,11 +31,11 @@ async function admin(workspaceId: string) {
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId: id, role: "admin" });
+    .values({ workspaceId, userId: id, role: "owner" });
   return id;
 }
 
-test("every login-method write is refused to an admin who is no longer the primary owner", async () => {
+test("every login-method write is refused to an owner who is no longer the primary owner", async () => {
   const workspaceId = randomUUID();
   await db
     .insert(schema.workspaces)
@@ -73,8 +73,6 @@ test("every login-method write is refused to an admin who is no longer the prima
   const writes = {
     setPasswordLogin: () =>
       settings.setPasswordLogin({ value: "emergency_only", audit }),
-    setEmergencyAdmin: () =>
-      settings.setEmergencyAdmin({ userId: former, audit }),
     create: () =>
       providers.create({ id, displayName: "IdP", endpoints, audit }),
     update: () => providers.update({ id, ifMatch: 1, changes: {}, audit }),

@@ -1,7 +1,5 @@
 export const agentSkillsKo = {
   "agentSkills.title": "스킬",
-  "agentSkills.description":
-    "스킬 라이브러리에서 승인된 스킬 가운데 이 에이전트가 쓸 것을 고릅니다. 바꾼 것은 다음 메시지부터 적용됩니다.",
   "agentSkills.empty": "이 에이전트가 쓰는 스킬이 없습니다.",
   "agentSkills.library": "스킬 라이브러리",
   "agentSkills.fromWorkspace": "워크스페이스",
@@ -38,7 +36,7 @@ export const agentSkillsKo = {
     "{name} 스킬은 그사이 이 에이전트에서 빠져 바꾸지 않았습니다. 쓰려면 다시 추가하세요.",
   "agentSkills.followOff":
     "{name} 스킬은 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
-  "agentSkills.hidden": "어드민이 숨김",
+  "agentSkills.hidden": "오너가 숨김",
   "agentSkills.hiddenNote":
     "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
   "agentSkills.withdrawn": "회수됨",
@@ -47,7 +45,7 @@ export const agentSkillsKo = {
   "newSession.skillRequiredUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name} 스킬을 빼야 세션을 시작할 수 있습니다.",
   "newSession.skillRefused":
-    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 설정 탭에서 지정을 확인하세요.",
+    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 스킬에서 지정을 확인하세요.",
   "newSession.skillsUnsupported":
     "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
   "newSession.skillToolMissing":
@@ -56,8 +54,6 @@ export const agentSkillsKo = {
 
 export const agentSkillsEn = {
   "agentSkills.title": "Skills",
-  "agentSkills.description":
-    "Choose which approved skills from the Skill library this agent uses. A change applies from the next message.",
   "agentSkills.empty": "This agent uses no skills.",
   "agentSkills.library": "Skill library",
   "agentSkills.fromWorkspace": "Workspace",
@@ -94,7 +90,7 @@ export const agentSkillsEn = {
     "{name} was removed from this agent in the meantime, so nothing changed. Add it again to use it.",
   "agentSkills.followOff":
     "{name} is off, so nothing changed. Turn it on, then have it follow the current version.",
-  "agentSkills.hidden": "Hidden by an admin",
+  "agentSkills.hidden": "Hidden by an owner",
   "agentSkills.hiddenNote":
     "This skill is off in the workspace settings. Sessions run without it from their next turn.",
   "agentSkills.withdrawn": "Withdrawn",
@@ -103,7 +99,7 @@ export const agentSkillsEn = {
   "newSession.skillRequiredUnsupported":
     "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
   "newSession.skillRefused":
-    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Settings tab.",
+    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Skills page.",
   "newSession.skillsUnsupported":
     "This agent's runtime does not support skills. Check the agent's and the workspace's skill attachments.",
   "newSession.skillToolMissing":
@@ -112,8 +108,6 @@ export const agentSkillsEn = {
 
 export const agentSkillsJa = {
   "agentSkills.title": "スキル",
-  "agentSkills.description":
-    "スキルライブラリで承認されたスキルのうち、このエージェントが使うものを選びます。変更は次のメッセージから適用されます。",
   "agentSkills.empty": "このエージェントが使うスキルはありません。",
   "agentSkills.library": "スキルライブラリ",
   "agentSkills.fromWorkspace": "ワークスペース",
@@ -151,7 +145,7 @@ export const agentSkillsJa = {
     "{name} はその間にこのエージェントから外されたため、変更していません。使うにはもう一度追加してください。",
   "agentSkills.followOff":
     "{name} はオフのため、変更していません。オンにしてから現在のバージョンに従わせてください。",
-  "agentSkills.hidden": "管理者が非表示",
+  "agentSkills.hidden": "オーナーが非表示",
   "agentSkills.hiddenNote":
     "このスキルはワークスペースの設定でオフになっています。セッションは次のターンからこのスキルなしで動きます。",
   "agentSkills.withdrawn": "回収済み",
@@ -160,7 +154,7 @@ export const agentSkillsJa = {
   "newSession.skillRequiredUnsupported":
     "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
   "newSession.skillRefused":
-    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントの設定タブで指定を確認してください。",
+    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントのスキルで指定を確認してください。",
   "newSession.skillsUnsupported":
     "このエージェントの実行環境はスキルに対応していません。エージェントとワークスペースのスキル指定を確認してください。",
   "newSession.skillToolMissing":

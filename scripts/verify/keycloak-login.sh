@@ -195,7 +195,8 @@ ok
 
 # bo first joins with a password under the address Keycloak vouches for. The
 # owner's test sign-in left bo's Keycloak session in this browser, so the
-# sign-in comes back without the form and lands on bo's account.
+# sign-in comes back without the form and lands on bo's account. A member who
+# manages no agent has no overview: `/` sends them to the inbox.
 step=kc-auto-link
 WU invite owner bo member bo@acme.example >/dev/null || fail "invite bo"
 WU accept bo >/dev/null || fail "bo accepts with a password"
@@ -203,7 +204,7 @@ bo_id=$(sql "select id from users where email = 'bo@acme.example'")
 [ -n "$bo_id" ] || fail "bo has no account"
 werft_logout
 sign_in_with_keycloak
-on_console /
+on_console /inbox
 expect_me "200 bo@acme.example"
 row=$(sql "select u.password_hash is not null, (select count(*) from login_methods l where l.user_id = u.id and l.kind = 'oidc'), (select count(*) from receipts r where r.operation = 'link_login_method' and r.result->>'via' = 'verified_email' and r.actor->>'actor_user_id' = u.id::text) from users u where u.id = '$bo_id'")
 [ "$row" = "t|1|1" ] || fail "bo after the sign-in (password kept|oidc methods|receipts): ${row:-none}"
@@ -213,7 +214,7 @@ echo "  bo: password kept, 1 unconfirmed Keycloak method, 1 receipt"
 # The second sign-in takes the link, not the address.
 werft_logout
 sign_in_with_keycloak
-on_console /
+on_console /inbox
 expect_me "200 bo@acme.example"
 row=$(sql "select (select count(*) from login_methods l where l.user_id = u.id and l.kind = 'oidc'), (select count(*) from receipts r where r.operation = 'link_login_method' and r.actor->>'actor_user_id' = u.id::text) from users u where u.id = '$bo_id'")
 [ "$row" = "1|1" ] || fail "bo after the second sign-in (oidc methods|receipts): ${row:-none}"
@@ -225,7 +226,7 @@ werft_logout
 keycloak_logout
 sign_in_with_keycloak
 keycloak_login ana
-on_console /
+on_console /inbox
 expect_me "200 ana@acme.example"
 row=$(sql "select m.role, u.password_hash is null from users u join memberships m on m.user_id = u.id where u.email = 'ana@acme.example'")
 [ "$row" = "member|t" ] || fail "ana's account: ${row:-none}"
@@ -244,7 +245,7 @@ expect_primary() {
   [ "$got" = "$1" ] || fail "the primary owner is ${got:-nobody}, not $1"
 }
 TRANSFER='button[aria-label="프라이머리 오너 넘기기"]'
-# Fills the transfer form for the admin with this name and email.
+# Fills the transfer form for the owner with this name and email.
 transfer_to() {
   B open "$CONSOLE_ORIGIN/settings/workspace" >/dev/null || fail "open the settings"
   local picked=
@@ -259,13 +260,13 @@ transfer_to() {
     [ "$picked" = picked ] && break
     sleep 0.5
   done
-  [ "$picked" = picked ] || fail "$2 is not among the admins to pick"
+  [ "$picked" = picked ] || fail "$2 is not among the owners to pick"
   type_in '[role=dialog] input[autocomplete=off]:not([role=combobox])' "$1"
 }
 name_of() { sql "select display_name from users where id = '$1'"; }
 ap_as owner 2>/dev/null || fail "no owner cookie"
-web PATCH "/v1/members/$ana_id" '{"role":"admin"}'
-[ "$WEB_STATUS" = 200 ] || fail "making ana an admin answered $WEB_STATUS: $WEB_BODY"
+web PATCH "/v1/members/$ana_id" '{"role":"owner"}'
+[ "$WEB_STATUS" = 200 ] || fail "making ana an owner answered $WEB_STATUS: $WEB_BODY"
 expect_primary "$owner_id"
 werft_logout
 login=$(B login owner) || fail "browser login"
@@ -274,8 +275,8 @@ transfer_to "$(name_of "$ana_id")" ana@acme.example
 B type-password '[role=dialog] [name=current_password]' owner >/dev/null || fail "no password field"
 shot
 click '[role=dialog] button[type=submit]'
-# The owner is an admin at once, with no transfer row and no reload.
-expect_text '[aria-label="사용자 메뉴"]' "어드민"
+# Who handed it over is a plain owner at once: no transfer row, no reload.
+expect_text '[aria-label="사용자 메뉴"]' "오너"
 expect_primary "$ana_id"
 echo "  owner -> ana with the owner's password"
 

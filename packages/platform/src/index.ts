@@ -13,7 +13,6 @@ export * from "./extensions/api-connections/service.ts";
 export * from "./extensions/api-connections/session-note.ts";
 export * from "./extensions/api-connections/stand-in.ts";
 export * from "./agents/agent-name.ts";
-export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-budget-alerts.ts";
@@ -85,7 +84,12 @@ export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
 export * from "./access-control/console-session.ts";
+export { createReadingPolicy } from "./access-control/one-read.ts";
 export * from "./access-control/password-sign-in.ts";
+export {
+  type StoredPermissionPolicy,
+  storedPermissionPolicy,
+} from "./access-control/former-permission-policy.ts";
 export * from "./access-control/permission-policy.ts";
 export * from "./access-control/permission-service.ts";
 export * from "./access-control/ports/permission-store.ts";
@@ -101,6 +105,8 @@ export * from "./sessions/turn-text-authors.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/inbound-handling.ts";
+export * from "./standing-notices.ts";
+export * from "./turn-notices.ts";
 export * from "./surface/stop-request.ts";
 export * from "./surface/thread-command.ts";
 export * from "./surface/model-cut-notice.ts";
@@ -142,6 +148,7 @@ export * from "./surface/ports/code-channel-store.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";
+export * from "./surface/asked-language.ts";
 export * from "./surface/own-account-work.ts";
 export * from "./surface/ports/account-ask-pass-store.ts";
 export * from "./surface/surface-binding-service.ts";
@@ -292,6 +299,7 @@ export * from "./waits/ports/session-restart-store.ts";
 export * from "./waits/ports/wait-arm-store.ts";
 export * from "./waits/ports/wait-author-store.ts";
 export * from "./waits/ports/wait-list-store.ts";
+export * from "./waits/follow-reviews.ts";
 export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";
@@ -473,7 +481,6 @@ export {
   MEMORY_FILE_FIELDS,
   MEMORY_FILE_OPERATIONS,
 } from "./sessions/receipt-memory-files.ts";
-export * from "./action/change-request/pull-request-settings-retired.ts";
 export * from "./action/change-request/pull-request-tail.ts";
 export * from "./github/service/github-connection-resolver.ts";
 export * from "./github/service/github-gate.ts";
@@ -490,6 +497,7 @@ export * from "./sessions/session-purge.ts";
 export * from "./sessions/session-stop.ts";
 export * from "./sessions/egress-access-read.ts";
 export * from "./sessions/egress-denial-read.ts";
+export * from "./sessions/egress-log-read.ts";
 export * from "./sessions/launch-record-read.ts";
 export * from "./sessions/overview-service.ts";
 export * from "./sessions/timeline-service.ts";
@@ -631,7 +639,6 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
-export * from "./extensions/mcp/post-mode.ts";
 export {
   mcpServerNeed,
   workspaceMcpServerShapeProblem,

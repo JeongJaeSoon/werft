@@ -24,17 +24,17 @@ const user = (id: string, role: WorkspaceRole) =>
     { kind: "web" },
     crypto.randomUUID(),
   );
-const admin = user(ADMIN, "admin");
+const admin = user(ADMIN, "owner");
 const agentAdmin = user(AGENT_ADMIN, "member");
 const member = user(crypto.randomUUID(), "member");
-// A key an admin made, holding every scope an admin has.
+// A key an owner made, holding every scope an owner has.
 const adminKey = callerFor(
   {
     kind: "api_key",
     id: crypto.randomUUID(),
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "api" },
   crypto.randomUUID(),
@@ -49,11 +49,10 @@ const agents: AgentAuthority = {
       ? AGENT
       : null;
   },
-  async isAdmin(workspaceId, agentId, userId) {
-    return (
-      workspaceId === WORKSPACE && agentId === AGENT && userId === AGENT_ADMIN
-    );
-  },
+  relationTo: async (workspaceId, agentId, userId) =>
+    workspaceId === WORKSPACE && agentId === AGENT && userId === AGENT_ADMIN
+      ? "manager"
+      : null,
 };
 
 function serviceWith(
@@ -83,7 +82,7 @@ function serviceWith(
             status: "ok",
             principal: subject.principal,
             ...(subject.principal.kind === "api_key"
-              ? { keyCreator: { userId: ADMIN, role: "admin" } }
+              ? { keyCreator: { userId: ADMIN, role: "owner" } }
               : {}),
           }),
         },
@@ -105,7 +104,7 @@ const outcome = async (promise: Promise<unknown>) => {
 const on = async () => ({ public_web_read: true });
 
 describe("one agent's public web read", () => {
-  test("[보안] an admin turns it on for the agent asked", async () => {
+  test("[보안] an owner turns it on for the agent asked", async () => {
     const { service, calls } = serviceWith();
     expect(await outcome(service.putAgentPublicWebRead(admin, AGENT, on))).toBe(
       '{"public_web_read":true,"workspace_public_web_read":false}',
@@ -120,14 +119,14 @@ describe("one agent's public web read", () => {
     ]);
   });
 
-  test("[보안] the agent's admin, a member and an admin's key are refused before the body is read", async () => {
+  test("[보안] the agent's manager, a member and an owner's key are refused before the body is read", async () => {
     const { service, calls } = serviceWith();
     const read: string[] = [];
     const answers = [];
     for (const [who, caller] of [
-      ["agent admin", agentAdmin],
+      ["agent manager", agentAdmin],
       ["member", member],
-      ["admin key", adminKey],
+      ["owner key", adminKey],
     ] as const) {
       answers.push(
         await outcome(
@@ -142,7 +141,7 @@ describe("one agent's public web read", () => {
       'FORBIDDEN {"reason_code":"role"}',
       'FORBIDDEN {"reason_code":"role"}',
     ]);
-    // Even a key an admin made: the switch is a person's.
+    // Even a key an owner made: the switch is a person's.
     expect(answers[2]).toMatch(/^FORBIDDEN/);
     expect(read).toEqual([]);
     expect(calls).toEqual([]);
@@ -160,7 +159,7 @@ describe("one agent's public web read", () => {
     ).toBe('FORBIDDEN {"reason_code":"person_required"}');
   });
 
-  test("the agent's admin reads the value; a member who does not manage it does not", async () => {
+  test("the agent's manager reads the value; a member who does not manage it does not", async () => {
     const { service } = serviceWith();
     expect(
       await outcome(service.getAgentPublicWebRead(agentAdmin, AGENT)),
@@ -170,7 +169,7 @@ describe("one agent's public web read", () => {
     );
   });
 
-  test("an agent the store does not find, or an admin who left, is answered as such", async () => {
+  test("an agent the store does not find, or an owner who left, is answered as such", async () => {
     expect(
       await outcome(
         serviceWith({ outcome: "not_found" }).service.putAgentPublicWebRead(

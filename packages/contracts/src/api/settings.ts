@@ -49,19 +49,12 @@ export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
 export const WARM_SEATS_MAX = 100;
 /** Seconds a turn is open before it is long work. */
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
-/** Read by nothing; kept with its key for two releases. */
-export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
 /** Whether a turn that ran long is asked to give its slot up. */
 export const TURN_YIELD_ENABLED_DEFAULT = true;
-/** Read by nothing; kept with its key for two releases. */
-export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
-/** Read by nothing; kept with its key until the contract drops it. */
-export const CONVERSATION_CELLS_DEFAULT = 8;
 
 const MIB = 1024 * 1024;
 /** A replay page is held while it is written, by up to 32 streams at once. */
 export const EVENT_REPLAY_BATCH_BYTES_MAX = 16 * MIB;
-export const TRACE_CONTENT_BYTES_MAX = MIB;
 /** The ingest listener's body size is set to this when it starts. */
 export const TRACE_INGEST_REQUEST_BYTES_MAX = 64 * MIB;
 export const TRACE_INGEST_BYTES_MAX = 1024 * MIB;
@@ -144,9 +137,8 @@ function installationSettings<
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
- * key. `removedEnv` is the variable a key was read from before: migrate only
- * says it ignored it, and a row an earlier migrate refused still names it. A
- * key born in the console has none.
+ * key. `removedEnv` is the variable a key was read from before, where ignoring
+ * it would change security, data or cost: migrate only says it ignored it.
  */
 export const INSTALLATION_CONFIG = installationSettings({
   /** How long a registered permission or question takes answers. */
@@ -183,18 +175,6 @@ export const INSTALLATION_CONFIG = installationSettings({
     schema: workspaceEnforceSchema,
     default: "warn",
     applies: "next_turn",
-  },
-  /**
-   * Read by nothing: a turn runs 3600 seconds before it goes on in a new
-   * one. A save is taken and changes nothing, so a web or api of the release
-   * before still reads and saves it. The stored value stays.
-   */
-  max_turn_seconds: {
-    removedEnv: "MAX_TURN_SECONDS",
-    schema: z.number().int().min(1).max(MAX_TURN_SECONDS_MAX),
-    default: 3600,
-    applies: "now",
-    move: { file: false, why: "retired", ticket: "94S-3817" },
   },
   /**
    * Retries of a failed provider request before the turn fails; 0 fails it
@@ -277,7 +257,7 @@ export const INSTALLATION_CONFIG = installationSettings({
   },
   /**
    * Days a session goes unused before it is gone: told seven days before,
-   * hidden then, and purged seven days after unless an admin restores it.
+   * hidden then, and purged seven days after unless an owner restores it.
    * 0 tells and hides none; sessions already hidden are still purged.
    */
   session_cleanup_after_days: {
@@ -461,17 +441,6 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "now",
   },
   /**
-   * Read by nothing: a session is long work by its last turn alone. The key
-   * and its stored value stay for two releases, so a web or api of the
-   * release before still reads and saves it, and are removed after.
-   */
-  queue_long_session_sec: {
-    schema: z.number().int().min(1).max(86_400),
-    default: QUEUE_LONG_SESSION_SEC_DEFAULT,
-    applies: "now",
-    move: { file: false, why: "retired", ticket: "94S-3817" },
-  },
-  /**
    * Whether a turn that ran past `queue_long_turn_sec` is asked to stop
    * before its next tool when another owner's session would take its slot. The
    * turn goes on by itself, in a turn of its own, once a slot is free again.
@@ -481,31 +450,6 @@ export const INSTALLATION_CONFIG = installationSettings({
     schema: z.boolean(),
     default: TURN_YIELD_ENABLED_DEFAULT,
     applies: "now",
-  },
-  /**
-   * Read by nothing: a turn may be asked to give its slot up once it ran
-   * past `queue_long_turn_sec`. The key and its stored value stay for two
-   * releases, so a web or api of the release before still reads and saves
-   * it, and are removed after.
-   */
-  turn_yield_after_sec: {
-    schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),
-    default: TURN_YIELD_AFTER_SEC_DEFAULT,
-    applies: "now",
-    move: { file: false, why: "retired", ticket: "94S-3817" },
-  },
-  /**
-   * Read by nothing: how many turns run at once is the conversation runtime's
-   * to say by its memory, and M1 judgments wait only in the egress proxy's
-   * line and the provider's. A save is taken and changes nothing. The key
-   * leaves the contract in the next release; its stored value follows the
-   * two-release rule.
-   */
-  conversation_cells: {
-    schema: z.number().int().min(2).max(1024),
-    default: CONVERSATION_CELLS_DEFAULT,
-    applies: "now",
-    move: { file: false, why: "retired", ticket: "94S-3817" },
   },
   /**
    * How long a task an agent proposes on its own stays open for [Start]; a
@@ -550,34 +494,12 @@ export const INSTALLATION_CONFIG = installationSettings({
    * event; read when a stream opens.
    */
   event_replay_batch_bytes: {
-    removedEnv: "SSE_REPLAY_MAX_BYTES",
     schema: z.number().int().min(1).max(EVENT_REPLAY_BATCH_BYTES_MAX),
     default: MIB,
     applies: "next_call",
   },
-  /**
-   * Read by nothing: no prompt, answer or tool input and output is put on a
-   * span. This key, `trace_content_bytes` and `trace_bytes_per_trace` stay
-   * with their stored values for two releases, so an api of the release
-   * before still finds the choice that kept them off, and are removed after.
-   */
-  trace_content_mode: {
-    removedEnv: "TRACE_CONTENT_MODE",
-    schema: z.enum(["full", "metadata"]),
-    default: "full",
-    applies: "next_turn",
-    move: { file: false, why: "retired", ticket: "94S-1106" },
-  },
-  trace_content_bytes: {
-    removedEnv: "TRACE_CONTENT_MAX_BYTES",
-    schema: z.number().int().min(1).max(TRACE_CONTENT_BYTES_MAX),
-    default: 32_768,
-    applies: "next_turn",
-    move: { file: false, why: "retired", ticket: "94S-1106" },
-  },
   /** Bytes of one request the trace ingest takes; read at each request. */
   trace_ingest_request_bytes: {
-    removedEnv: "TRACE_INGEST_MAX_REQUEST_BYTES",
     schema: z.number().int().min(1).max(TRACE_INGEST_REQUEST_BYTES_MAX),
     default: 4 * MIB,
     applies: "next_call",
@@ -587,25 +509,15 @@ export const INSTALLATION_CONFIG = installationSettings({
    * answers 429 with Retry-After. Read at each request.
    */
   trace_ingest_bytes_per_minute: {
-    removedEnv: "TRACE_INGEST_MAX_BYTES_PER_MIN",
     schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
     default: 32 * MIB,
     applies: "next_call",
-  },
-  /** Read by nothing, as `trace_content_mode` says. */
-  trace_bytes_per_trace: {
-    removedEnv: "TRACE_MAX_BYTES_PER_TRACE",
-    schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
-    default: 20 * MIB,
-    applies: "next_call",
-    move: { file: false, why: "retired", ticket: "94S-1106" },
   },
   /**
    * How long a Slack row held for a web input's post waits for Slack to
    * place that post before it closes unsent. Read at each Slack pass.
    */
   slack_input_hold_sec: {
-    removedEnv: "SLACK_ROLE_INPUT_HOLD_SEC",
     schema: z.number().int().min(1).max(SLACK_INPUT_HOLD_SEC_MAX),
     default: 3600,
     applies: "now",
@@ -616,7 +528,6 @@ export const INSTALLATION_CONFIG = installationSettings({
    * turn that answers it; 0 waits for none. Read at each Slack pass.
    */
   slack_task_reply_wait_sec: {
-    removedEnv: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
     schema: z.number().int().min(0).max(SLACK_TASK_REPLY_WAIT_SEC_MAX),
     default: 30,
     applies: "now",

@@ -219,6 +219,7 @@ export function createWorkerHost(
             }
           : {}),
         logger: checkpointLogger,
+        mayName: (path) => host?.secrets.forReader(path) === path,
         objectPrefix: () => objectToken.prefix(),
         objects,
         transcriptWrites: {

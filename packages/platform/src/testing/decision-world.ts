@@ -32,13 +32,14 @@ export const PLACE = {
   channelId: "G0PRIVATE",
 };
 
-// Everyone but the primary owner and the admin is a member. `team` staffs the
-// agent's managing team without administering it; `outside` only uses it.
+// Everyone but the primary owner is a member. `agent_admin` is
+// the agent's manager, by managing one of its teams, and `team_member` is in
+// that team; `outside` only uses the agent.
 export const PEOPLE = {
   primary: id(),
   admin: id(),
   agent_admin: id(),
-  team: id(),
+  team_member: id(),
   outside: id(),
 };
 export type Person = keyof typeof PEOPLE;
@@ -51,7 +52,7 @@ export const COLUMNS = [
 export type Column = (typeof COLUMNS)[number];
 export const roleOf = (column: Column): WorkspaceRole =>
   column === "primary" || column === "admin" || column === "personal_key"
-    ? "admin"
+    ? "owner"
     : "member";
 
 export type Target = Omit<AuthorizationResource, "owner_scope">;
@@ -107,9 +108,18 @@ export async function reason(
     permissions: { sources: async () => world.sources ?? [] },
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async (_w, _a, userId) => userId === PEOPLE.agent_admin,
-      isInside: async (_w, _a, userId) =>
-        userId === PEOPLE.agent_admin || userId === PEOPLE.team,
+      relationTo: async (_w, _a, userId) =>
+        userId === PEOPLE.agent_admin
+          ? "manager"
+          : userId === PEOPLE.team_member
+            ? "team_member"
+            : null,
+      relationToTeam: async (_w, _t, userId) =>
+        userId === PEOPLE.agent_admin
+          ? "manager"
+          : userId === PEOPLE.team_member
+            ? "member"
+            : null,
       ...world.agents,
     },
     // An agent key's session, which every person of the workspace sees.

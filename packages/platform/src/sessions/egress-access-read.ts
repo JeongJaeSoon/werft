@@ -48,9 +48,12 @@ export interface EgressAccessReadStore {
    * host, port and network, the latest reached first. With `agentId`, that
    * agent's alone, and null when it is no live agent of the workspace;
    * `presentTeamOnly` leaves out those of before its managing team came to it.
+   * The turns of a line are of the sessions `viewer` may view, and left out
+   * where they may view none.
    */
   summaries(input: {
     workspaceId: string;
+    viewer: SessionViewer;
     agentId?: string;
     presentTeamOnly?: boolean;
     route?: ListEgressAccessesQuery["route"];
@@ -80,7 +83,7 @@ export interface EgressAccessReadStore {
 /**
  * The addresses a session's engine reached outside, for its record. Only
  * whoever may read the session at all, and of them only the readers of the
- * agent's records: the workspace's admins and the agent's admins.
+ * agent's records: the workspace's owners and the agent's managers.
  */
 export function createEgressAccessReadService(deps: {
   authorization: AuthorizationPolicy;
@@ -136,7 +139,7 @@ export function createEgressAccessReadService(deps: {
     };
   };
   return {
-    /** Every agent's requests: the workspace's admins only. */
+    /** Every agent's requests: the workspace's owners only. */
     async listWorkspaceEgressRequests(
       caller: Caller,
       query: ListEgressRequestsQuery,
@@ -144,7 +147,7 @@ export function createEgressAccessReadService(deps: {
       return requestPage(caller, query);
     },
 
-    /** One agent's requests: the workspace's admins and the agent's admins. */
+    /** One agent's requests: the workspace's owners and the agent's managers. */
     async listAgentEgressRequests(
       caller: Caller,
       rawAgentId: string,
@@ -201,7 +204,7 @@ export function createEgressAccessReadService(deps: {
       return { items: page.items, next_cursor: page.nextCursor };
     },
 
-    /** Every agent's lines: the workspace's admins only. */
+    /** Every agent's lines: the workspace's owners only. */
     async listWorkspaceEgressAccesses(
       caller: Caller,
       query: ListEgressAccessesQuery,
@@ -213,12 +216,13 @@ export function createEgressAccessReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           ...pageOf(query),
         }),
       );
     },
 
-    /** One agent's lines: the workspace's admins and the agent's admins. */
+    /** One agent's lines: the workspace's owners and the agent's managers. */
     async listAgentEgressAccesses(
       caller: Caller,
       rawAgentId: string,
@@ -233,6 +237,7 @@ export function createEgressAccessReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           agentId,
           presentTeamOnly: await readsPresentTeamOnly(
             authorization,

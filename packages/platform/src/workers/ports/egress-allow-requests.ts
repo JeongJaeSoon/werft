@@ -5,6 +5,7 @@ import type {
   EgressDestinationNetwork,
   EgressEntryMethod,
 } from "@werft-ai/contracts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { EgressDestinationChange } from "./egress-destinations.ts";
 
 /** One page of requests, the latest asked first. */
@@ -12,6 +13,9 @@ export type EgressAllowRequestPage = {
   items: EgressAllowRequest[];
   nextCursor: string | null;
 };
+
+/** Whose viewable sessions the turns of a request's asks are counted of. */
+type ReadBy = { viewer: SessionViewer };
 
 export type EgressAllowRequestStore = {
   /**
@@ -22,16 +26,18 @@ export type EgressAllowRequestStore = {
    * the agent has no recorded refusal of it; `presentTeamOnly` reads no
    * refusal of before its managing team came to it.
    */
-  create(input: {
-    principal: EgressDestinationChange["principal"];
-    actorUserId: string;
-    workspaceId: string;
-    agentId: string;
-    presentTeamOnly?: boolean;
-    host: string;
-    port: number;
-    note: string | null;
-  }): Promise<
+  create(
+    input: ReadBy & {
+      principal: EgressDestinationChange["principal"];
+      actorUserId: string;
+      workspaceId: string;
+      agentId: string;
+      presentTeamOnly?: boolean;
+      host: string;
+      port: number;
+      note: string | null;
+    },
+  ): Promise<
     | {
         outcome: "created" | "joined" | "already_requested";
         request: EgressAllowRequest;
@@ -50,14 +56,16 @@ export type EgressAllowRequestStore = {
    * only that agent's ask on each; null when it is no live agent.
    * `presentTeamOnly` leaves out those of before its managing team came to it.
    */
-  list(input: {
-    workspaceId: string;
-    state?: "open" | "closed";
-    agentId?: string;
-    presentTeamOnly?: boolean;
-    cursor?: string;
-    limit: number;
-  }): Promise<(EgressAllowRequestPage & { openCount: number }) | null>;
+  list(
+    input: ReadBy & {
+      workspaceId: string;
+      state?: "open" | "closed";
+      agentId?: string;
+      presentTeamOnly?: boolean;
+      cursor?: string;
+      limit: number;
+    },
+  ): Promise<(EgressAllowRequestPage & { openCount: number }) | null>;
   /**
    * Allows an open request in one transaction: the allowed addresses (one
    * for the workspace, or one per agent that asked and is not archived), the
@@ -66,14 +74,15 @@ export type EgressAllowRequestStore = {
    * requesters_archived, and the request stays open.
    */
   allow(
-    input: EgressDestinationChange & {
-      id: string;
-      scope: EgressAllowRequestScope;
-      network: EgressDestinationNetwork;
-      /** Null: every method. */
-      methods: EgressEntryMethod[] | null;
-      newId: () => EgressDestinationId;
-    },
+    input: EgressDestinationChange &
+      ReadBy & {
+        id: string;
+        scope: EgressAllowRequestScope;
+        network: EgressDestinationNetwork;
+        /** Null: every method. */
+        methods: EgressEntryMethod[] | null;
+        newId: () => EgressDestinationId;
+      },
   ): Promise<
     | { outcome: "allowed"; request: EgressAllowRequest }
     | {
@@ -84,13 +93,13 @@ export type EgressAllowRequestStore = {
           | "agent_not_found"
           | "packages_redirect_host"
           | "requesters_archived"
-          /** An admin's block row shuts the address. */
+          /** An owner's block row shuts the address. */
           | "address_blocked";
       }
   >;
   /** Returns an open request with a reason, and its receipt. */
   return(
-    input: EgressDestinationChange & { id: string; reason: string },
+    input: EgressDestinationChange & ReadBy & { id: string; reason: string },
   ): Promise<
     | { outcome: "returned"; request: EgressAllowRequest }
     | { outcome: "not_found" | "closed" | "actor_inactive" }

@@ -10,6 +10,7 @@ import {
   plainTextHostExtractor,
   pluginSlugOf,
   resolveSessionExtensions,
+  sessionExtensionsOf,
   skillDirectoryOf,
 } from "@werft-ai/platform";
 import { inProcessSkillGate } from "@werft-ai/platform/testing/skill-gate";
@@ -79,7 +80,7 @@ async function workspace() {
     [connectionId, workspaceId],
   );
   const userId = randomUUID();
-  const role: WorkspaceRole = "admin";
+  const role: WorkspaceRole = "owner";
   await db.insert(users).values({
     id: userId,
     email: `owner-${userId}@example.invalid`,
@@ -452,6 +453,73 @@ describe("a session that pinned a repository skill", () => {
     expect(served.digest).toBe(pdf.digest);
     expect(served.tar.byteLength).toBeGreaterThan(0);
   });
+});
+
+describe("a skill switched off after a start resolved it", () => {
+  test.each(["switched off", "removed"] as const)(
+    "is left out of the session: %s before the acceptance",
+    async (change) => {
+      const ws = await workspace();
+      const pdf = await ws.version("skills:pdf");
+      const notes = await ws.version("notes");
+      await ws.fromRepository("skills:pdf", true);
+      await ws.attach(pdf);
+      await ws.attach(notes);
+      const resolved = await sessionExtensionsOf(
+        {
+          store: ws.store,
+          skillCalling: () => ({ tool: "Skill", names: "bundle_qualified" }),
+        },
+        {
+          workspaceId: ws.workspaceId,
+          agentId: ws.agentId,
+          runtimeKind: "claude_agent_sdk",
+          tools: ["Skill"],
+        },
+      );
+      if (!resolved.ok) throw new Error(resolved.refusal.code);
+      expect(resolved.extensions.map((one) => one.name).sort()).toEqual([
+        "notes",
+        "skills:pdf",
+      ]);
+
+      if (change === "removed") await ws.removeRepository();
+      else await ws.setEnabled("skills:pdf", false);
+      const accepted = await createPostgresSessionUnitOfWork(
+        db,
+      ).acceptInputAtomic({
+        limits: { storageLimitBytes: 1e15 },
+        principal: ws.owner,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        agentReleaseId: ws.agentReleaseId,
+        model: TEST_MODEL,
+        repository: "none",
+        message: "first input",
+        extensions: resolved.extensions,
+        extensionPlugins: resolved.extensions.map((one) => ({
+          name: one.name,
+          plugin_name: one.name,
+        })),
+      });
+      if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+      const kept = resolved.extensions.filter((one) => one.name === "notes");
+      expect(accepted.response.extensions).toEqual(kept);
+      const [session] = await db
+        .select({ extensions: schema.sessions.extensions })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, accepted.response.session_id));
+      expect(session?.extensions).toEqual(kept);
+      const [receipt] = await db
+        .select({ result: schema.receipts.result })
+        .from(schema.receipts)
+        .where(eq(schema.receipts.id, accepted.response.receipt_id));
+      expect(receipt?.result).toMatchObject({
+        extensions: kept,
+        extension_plugins: [{ name: "notes", plugin_name: "notes" }],
+      });
+    },
+  );
 });
 
 describe("a GitHub version whose source was removed", () => {

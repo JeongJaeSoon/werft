@@ -252,13 +252,13 @@ async function agentInSlack({
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "admin" });
+    .values({ workspaceId, userId: ownerId, role: "owner" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -276,13 +276,14 @@ async function agentInSlack({
   await db
     .insert(schema.memberTeams)
     .values({ id: managingTeamId, workspaceId, name: "notes" });
-  // An agent's managing team keeps an active member: the owner, who
+  // An agent's managing team keeps an active manager: the owner, who
   // administers it anyway.
   await db.insert(schema.memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
     teamId: managingTeamId,
     userId: owner.actor?.userId ?? "",
+    role: "manager",
   });
   const created = await agentsService.createAgent(owner, {
     slug: "notes",
@@ -1165,8 +1166,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     const editsDue = async () => {
       await db
         .update(slackOutbox)
-        .set({ nextAttemptAt: sql`now()` })
-        .where(eq(slackOutbox.kind, "progress"));
+        .set({ nextAttemptAt: sql`now()`, settleNextAt: null });
       await db.execute(
         sql`UPDATE slack_outbox_rate_blocks SET blocked_until = now() - interval '1 second'`,
       );
@@ -2632,7 +2632,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
             inputId: receipt.inputId,
           });
         expect(await resend(randomUUID())).toBe("not_found");
-        // A suspended account sends nothing again. Another admin keeps the
+        // A suspended account sends nothing again. Another owner keeps the
         // workspace a live one while it is suspended.
         const keeper = randomUUID();
         await db.insert(users).values({
@@ -2644,7 +2644,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         await db.insert(memberships).values({
           workspaceId: fixture.workspaceId,
           userId: keeper,
-          role: "admin",
+          role: "owner",
         });
         await db.execute(
           sql`UPDATE users SET disabled_at = now() WHERE id = ${owner}::uuid`,
@@ -9451,9 +9451,16 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       if (archived) {
         await db.delete(events).where(eq(events.sessionId, sessionId));
       }
+      // The line that asked for the decision says there is none to make.
+      const asked = SLACK_NOTICE_MESSAGES.ko.needsPersonRecovery;
       expect(await lastWords()).toEqual([
         expect.stringContaining(werftWord("closed")),
+        expect.stringContaining(asked),
       ]);
+      const redrawn = slack.updates.filter(({ text }) => text.includes(asked));
+      expect(redrawn).toHaveLength(1);
+      expect(redrawn[0]?.text).toContain(slackWerftWord("ko", "over"));
+      expect(JSON.stringify(redrawn)).not.toContain('"button"');
       expect(posted()).toHaveLength(before);
       const [link] = await db
         .select({ closedReason: sessionLinks.closedReason })

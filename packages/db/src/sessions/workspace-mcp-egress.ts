@@ -1,4 +1,5 @@
 import {
+  type AgentAccountOff,
   type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
@@ -76,8 +77,17 @@ function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
   return workspaceMcpStartSchema.safeParse(value).data?.servers ?? [];
 }
 
+/** The servers the session goes without, for its claim to tell, and why. */
+export const sessionMcpGoneWithoutOf = (session: {
+  workspaceMcpStart: unknown;
+}) => ({
+  workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
+  signInAgain: sessionSignInAgainOf(session),
+  agentAccountOff: sessionAgentAccountOffOf(session),
+});
+
 /** The servers its person has to sign in to again for the session to have. */
-export const sessionSignInAgainOf = (session: {
+const sessionSignInAgainOf = (session: {
   workspaceMcpStart: unknown;
 }): string[] =>
   (
@@ -85,9 +95,18 @@ export const sessionSignInAgainOf = (session: {
       ?.sign_in_again ?? []
   ).map(({ name }) => name);
 
+/** The servers only the agent's own account would do for, and what would. */
+function sessionAgentAccountOffOf(session: {
+  workspaceMcpStart: unknown;
+}): Pick<AgentAccountOff, "name" | "todo">[] | undefined {
+  return workspaceMcpStartSchema
+    .safeParse(session.workspaceMcpStart)
+    .data?.agent_account_off?.map(({ name, todo }) => ({ name, todo }));
+}
+
 /**
  * Whether two snapshots give a session the same servers and tools, and name
- * the same ones to be signed in to again: that is told as a worker starts.
+ * the same ones it has no account for: that is told as a worker starts.
  * What they left out is apart: only a claim's notice reads it, and no worker
  * runs it.
  */
@@ -96,6 +115,7 @@ export function sameWorkspaceMcpServers(a: unknown, b: unknown): boolean {
     canonicalJsonOfJson([
       snapshotOf(workspaceMcpStart),
       sessionSignInAgainOf({ workspaceMcpStart }),
+      sessionAgentAccountOffOf({ workspaceMcpStart }) ?? [],
     ]),
   );
   return one === other;
@@ -385,7 +405,7 @@ type ListedServer = Parameters<typeof toolRulesOf>[0] & {
  * tools the session started with, those still listed, less every deny source.
  * The rules are those of now, not as the session started: a tool blocked since
  * is refused, whatever the snapshot listed. A look-around run (`readsOnly`)
- * reads only, whatever an admin allowed: a tool the server did not mark
+ * reads only, whatever an owner allowed: a tool the server did not mark
  * read-only is refused in its turn and for as long as the attempt that ran it
  * lasts.
  */
@@ -552,6 +572,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           : await sessionMcpAudience(db, answered, {
               ...where,
               routine: cause?.kind === "routine",
+              cause,
               askedInside: () =>
                 attemptAskedInside(
                   db,

@@ -109,7 +109,7 @@ const repositoryView = (
       : rulesInFile(repository.file.text).map(({ names: _, ...rule }) => rule),
 });
 
-/** Who may read and change the rules: an admin, signed in to the console. */
+/** Who may read and change the rules: an owner, signed in to the console. */
 export async function maskingRuleManager(
   authorization: AuthorizationPolicy,
   caller: Caller,

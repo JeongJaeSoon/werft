@@ -1,4 +1,5 @@
 import {
+  addEventText,
   agentBudgetUrl,
   BUDGET_ACCOUNT_NOTICE,
   type BudgetZeroReader,
@@ -320,7 +321,8 @@ export function saidBetweenQuestions(
       after = true;
       if (calls[index] === asks) parts = [];
     } else if (text !== null && text.trim() !== "") {
-      parts = after ? [text] : [...parts, text];
+      if (after) parts = [];
+      addEventText(parts, payload);
       after = false;
     }
   }
@@ -697,16 +699,11 @@ export async function enqueueSlackWorkReports(deps: {
 }
 
 const lateStartRow = (start: SurfaceLateStart) => ({
-  kind: "progress" as const,
-  dedupeKey: start.over ? `${start.lineKey}:over` : start.lineKey,
-  progressKey: start.lineKey,
+  kind: "failure_notice" as const,
+  dedupeKey: start.lineKey,
 });
 
-/**
- * Tells each thread, once, that what a person asked for there starts late, and
- * takes the line down once it started or never will. The removal names no
- * session, so a mute or a closed thread since leaves no such line up.
- */
+/** Tells each thread, once, that what a person asked for there starts late. */
 export async function enqueueSlackLateStarts(deps: {
   outbox: Pick<SurfaceOutboxDue, "lateStarts"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
@@ -728,14 +725,12 @@ export async function enqueueSlackLateStarts(deps: {
       channelId: start.channelId,
       threadTs: start.threadTs,
       surfaceUserId: null,
-      ...(start.over
-        ? { sessionId: null, sessionLinkId: null }
-        : { sessionId: start.sessionId, sessionLinkId: start.sessionLinkId }),
+      sessionId: start.sessionId,
+      sessionLinkId: start.sessionLinkId,
       body: asWerftNotice({
         ...slackNoticeSaid(locale, { message: "startLate" }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
-        ...(start.over ? { remove_post: true } : {}),
       }),
     });
     return true;
@@ -866,11 +861,11 @@ export async function enqueueSlackTurnAnswers(deps: {
             turn.outsideRoutine,
           )
         : null;
-    // A workspace admin reading a budget line no one else does is given the
+    // A workspace owner reading a budget line no one else does is given the
     // page that sets the budget, in place of the session's link.
     const budgetUrl =
       refusal != null &&
-      turn.budgetZeroReader?.role === "admin" &&
+      turn.budgetZeroReader?.role === "owner" &&
       (alone !== null || turn.channelId.startsWith("D")) &&
       (refusal.zero === true ||
         (turn.budgetTellable === true &&

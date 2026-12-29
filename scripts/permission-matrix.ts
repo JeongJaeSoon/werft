@@ -69,7 +69,14 @@ export async function across(
  * and the far one is not, so an act on frozen sessions alone reads as "if".
  */
 const near = (person: Person): World => ({
-  agents: { isAdmin: async (_w, _a, userId) => userId !== PEOPLE.outside },
+  agents: {
+    relationTo: async (_w, _a, userId) =>
+      userId === PEOPLE.outside
+        ? null
+        : userId === PEOPLE.team_member
+          ? "team_member"
+          : "manager",
+  },
   sessions: {
     frozen: async () => true,
     originOf: async () => ({
@@ -84,7 +91,7 @@ const far: World = {
     usageOf: async (_w, _a, who) =>
       who.userId === PEOPLE.outside
         ? { allowed: false }
-        : { allowed: true, basis: "agent_admin", teamId: null },
+        : { allowed: true, basis: "manager", teamId: null },
   },
   sessions: {
     visibleTo: async () => false,
@@ -114,6 +121,7 @@ const TARGETS = [
   on("artifact"),
   on("mcp_server"),
   on("user"),
+  on("team"),
 ];
 
 /** What the policy answers one person, with the rules assigned to them. */
@@ -129,15 +137,19 @@ export function personCell(
   );
 }
 
-/** Workspace admin, agent admin, member, whether it can be assigned. */
+/**
+ * Workspace owner, manager and member of the team (or the agent), any other
+ * member, whether it can be assigned.
+ */
 export async function actionCells(
   action: AuthorizationAction,
-): Promise<[Cell, Cell, Cell, Cell]> {
+): Promise<[Cell, Cell, Cell, Cell, Cell]> {
   const cell = (person: Person) => personCell(person, action);
   const admin = await cell("admin");
   return [
     admin === "no" && (await cell("primary")) !== "no" ? "primary" : admin,
     await cell("agent_admin"),
+    await cell("team_member"),
     await cell("outside"),
     ASSIGNABLE_ACTIONS.has(action) ? "yes" : "no",
   ];

@@ -341,11 +341,11 @@ describe("루틴 한 줄의 쪽", () => {
   test.each([
     [
       "guest_instructions",
-      "게스트가 만든 루틴이라 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+      "게스트가 만든 루틴이라 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
     ],
     [
       "writer_unconfirmed",
-      "만든 사람이 구성원인지 확인할 수 없어 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+      "만든 사람이 멤버인지 확인할 수 없어 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
     ],
   ] as const)(
     "a routine held for %s says why, and is read and saved from there",
@@ -826,10 +826,14 @@ describe("멈춤, 다시 켜기, 삭제", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("link", { name: "첫째 열기" }));
     await user.click(await screen.findByRole("button", { name: "멈춤" }));
-    const refusal =
-      "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 구성원.";
+    const refusal = "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 멤버.";
     expect(await screen.findByText(refusal)).toBeDefined();
-    await user.click(screen.getByRole("link", { name: "루틴" }));
+    await user.click(
+      within(screen.getByRole("navigation", { name: "위치" })).getByRole(
+        "link",
+        { name: "루틴" },
+      ),
+    );
     await user.click(await screen.findByRole("link", { name: "둘째 열기" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "둘째" }),

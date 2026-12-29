@@ -29,21 +29,21 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | --- | --- | --- | --- | --- | --- | --- |
 | 워크스페이스, 사용자, 팀, 에이전트, 세션의 ID | 없음 | `<uuid>` | api → 모두 | API, 콘솔 주소, 로그 | 그대로. 행이 있는 동안 | 보임. 공개 |
 | 턴 번호 (turn ID) | 없음 | 에이전트 세션은 세션 안의 순번, 대화 서버의 턴은 `<uuid>` | api → 콘솔, SDK, worker, 대화 서버 | API, 이벤트 | 그대로 | 보임. 공개 |
-| 시도 번호 (attempt ID) | `attemptId` | `att_<uuid>` | api → worker, 콘솔 | API 이벤트, 로그 | 그대로 | 보임. 공개 |
-| 실행 번호 (execution ID) | `executionId` | `exec-<uuid>` | 실행 배정기 → worker, Kubernetes | Pod 이름표, 로그 | 그대로 | 보임. 운영자 |
+| 턴 시도 ID (attempt ID) | `attemptId` | `att_<uuid>` | api → worker, 콘솔 | API 이벤트, 로그 | 그대로 | 보임. 공개 |
+| 작업자 실행 ID (execution ID) | `executionId` | `exec-<uuid>` | 실행 배정기 → worker, Kubernetes | Pod 이름표, 로그 | 그대로 | 보임. 운영자 |
 | 실행 시작 지문 | 없음 | `<64자 16진수>`. 저장된 해시를 다시 해시함 | api → 실행 배정기 | 실행 자원의 이름표 | 저장된 해시에서 계산 | 보임. 운영자 |
 | 대화 서버 번호, 맡은 번호 (runtime ID, lease ID) | 없음 | `<uuid>` | 대화 서버, api → 서로 | `/conversation-runtime/*` 요청 | 그대로. 맡은 동안 | 보임. 운영자 |
 | 요청 번호 (request ID) | 없음 | `<uuid>` | api → 부른 쪽 | `X-Request-Id`, 로그 | 감사 기록에 그대로 | 보임. 문의할 때 쓰는 번호 |
-| 관측용 추적 ID (trace ID) | 없음 | `<32자 16진수>`. 세션과 턴에서 계산 | api, worker → 추적 수집기 | 추적 데이터 | 저장하지 않음 | 보임. 운영자 |
+| 추적 ID (trace ID) | 없음 | `<32자 16진수>`. 세션과 턴에서 계산 | api, worker → 추적 수집기 | 추적 데이터 | 저장하지 않음 | 보임. 운영자 |
 | 확인 요청 번호 | `approvalRequestId` | `req_<uuid>` | worker → 콘솔, Slack | API 이벤트 | 그대로 | 보임. 공개 |
 | 도구 호출 번호 | 없음 | 모델이 정함 | 모델 → worker, 콘솔 | 확인 요청의 다른 칸 | 그대로 | 보임. 공개 |
-| 처리 기록 번호 (receipt ID) | 없음 | `<uuid>` | api → 콘솔 | API | 그대로 | 보임. 공개 |
+| 접수 ID (receipt ID) | 없음 | `<uuid>` | api → 콘솔 | API | 그대로 | 보임. 공개 |
 | 저장한 설정의 지문 (코드에 남은 옛 이름 release ID) | 없음 | `sha256:<64자 16진수>` | api가 설정의 내용에서 계산 | API의 옛 칸 | 옛 칸은 걷어 냄. 에이전트에 판(release)은 없고, 저장하면 바로 적용됨 | 보임. 화면과 공개 문서에 쓰지 않음 |
 | 저장소 참조 (repository ref) | 없음 | `r1.<글자>` | api → SDK, 콘솔 | API | 저장하지 않음. 풀면 번호가 나옴 | 보임. 공개 |
 | 이벤트 이어보기 위치 | `eventCursor` | `ev_<36진수>` | api → SDK, 콘솔, worker | `Last-Event-ID` | 저장하지 않음 | 보임. 뜻은 약속하지 않음 |
 | 목록 이어보기 위치 (cursor) | 없음 | base64url로 적은 JSON | api → SDK, 콘솔 | 목록 API | 저장하지 않음 | 남기지 않음. 검색어가 들어가는 것이 있음 |
 | 중복 방지 키 (idempotency key) | 없음 | 부르는 쪽이 정한 1~255자. SDK는 비우면 `<uuid>` | SDK, 사용자 → api | `Idempotency-Key` | 그대로. 부른 사람, 작업, 대상과 함께 견줌 | 남기지 않음. 무엇이든 들어올 수 있음 |
-| 모델 호출 번호 (exchange ID) | 없음 | `<uuid>` | proxy → api | `x-werft-exchange-id` | 사용량 기록에 그대로 | 보임. 내부 |
+| 모델 호출 ID (exchange ID) | 없음 | `<uuid>` | proxy → api | `x-werft-exchange-id` | 사용량 기록에 그대로 | 보임. 내부 |
 | 잠금 번호 (fence) | 없음 | `<uuid>` | db → 같은 일을 맡은 프로세스 | DB 안에서만 | 그대로. 맡은 동안 | 남기지 않음. 내부 |
 
 ## 추적 번호
@@ -58,8 +58,8 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | --- | --- | --- | --- | --- | --- | --- |
 | API 키 | `apiKey` | `werft_<43자>`. 읽기만: `csp_<43자>` | api → 사용자의 프로그램 | `Authorization: Bearer` | 해시만. 비우면 90일. 최대는 개인과 에이전트 키 365일(없앨 수 있음), 조직 API 키 90일(없앨 수 없음). 옛 모양의 키도 만료나 폐기 전까지 되고 만료가 없는 것도 있어, 옛 모양을 지우지 않음 | 가림. 만들 때 한 번 보임 |
 | 웹 로그인 token | `webLoginToken` | `aps_<43자>` | api → 브라우저 | 쿠키 `__Host-werft_session` | 해시만. 14일이고 쓰면 한 시간에 한 번 늘어남. 로그인부터 기본 90일까지 | 가림. 브라우저 안 |
-| 비밀번호 재설정 token | `passwordResetToken` | `apr_<43자>` | api → 재설정하는 사람 | 재설정 링크, 만든 API의 답, 복구 명령의 출력. 쓸 때는 요청 본문 | 해시만. 60분, 한 번 | 가림. 만든 어드민과 받은 사람 |
-| 초대 token | `inviteToken` | `apv_<43자>` | api → 초대받은 사람 | 초대 링크 | 해시만. 7일, 한 번 | 가림. 만든 어드민과 받은 사람 |
+| 비밀번호 재설정 token | `passwordResetToken` | `apr_<43자>` | api → 재설정하는 사람 | 재설정 링크, 만든 API의 답, 복구 명령의 출력. 쓸 때는 요청 본문 | 해시만. 60분, 한 번 | 가림. 만든 오너와 받은 사람 |
+| 초대 token | `inviteToken` | `apv_<43자>` | api → 초대받은 사람 | 초대 링크 | 해시만. 7일, 한 번 | 가림. 만든 오너와 받은 사람 |
 | 첫 설정 token | `setupToken` | `apb_<43자>` | 설치 명령 → 첫 관리자 | 첫 설정 링크 | 해시만. 24시간, 한 번 | 가림. 설치한 사람 |
 | 로그인 확인값 셋 (OIDC state, nonce, verifier) | `oidcCheck` | `<43자>` | api → 로그인 서비스 → api | state와 nonce는 로그인 주소, verifier는 코드를 바꿀 때. 셋 다 암호화한 쿠키 | DB에 저장하지 않음. 10분 | 가림. state와 nonce는 주소창에 잠깐 |
 | 앱 연결 확인값 (Slack, GitHub, MCP의 state와 verifier) | `connectCheck` | `<43자>` | api → 각 서비스 → api | 돌아오는 주소 | state는 해시, verifier는 암호화. 10분, GitHub 앱은 60분 | 가림. 주소창에 잠깐 |
@@ -113,7 +113,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 콘솔 → api | HTTP, 이벤트 스트림 | 웹 로그인 쿠키 | 세션, 턴, 이어보기 위치 |
 | 사용자의 프로그램 → api | HTTP | API 키 | 세션, 중복 방지 키 |
 | api → proxy (판단, 요약, 제목, 판정) | 모델 API의 원래 모양 | 그 일에만 쓰는 token | 없음 |
-| 실행 배정기 → Kubernetes, Docker | 각자의 API | 서비스 계정, 소켓 | 실행 번호 |
+| 실행 배정기 → Kubernetes, Docker | 각자의 API | 서비스 계정, 소켓 | 작업자 실행 ID |
 
 ## 이름과 모양의 규칙
 

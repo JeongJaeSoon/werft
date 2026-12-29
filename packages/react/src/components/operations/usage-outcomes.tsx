@@ -10,7 +10,10 @@ import {
 } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
-import type { UsageOutcomesMessages } from "./messages.ts";
+import {
+  costWithUnknownPrice,
+  type UsageOutcomesMessages,
+} from "./messages.ts";
 import { Value } from "./placeholders.tsx";
 import { HEAD_SLOT, ROW_SLOT, TABLE_SLOT, UsageCard } from "./usage-card.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -76,10 +79,16 @@ export function UsageOutcomes({
   error,
   messages: override,
 }: UsageOutcomesProps): JSX.Element | null {
-  const { messages, format } = useOperationsMessages("usageOutcomes", override);
+  const { messages, ...words } = useOperationsMessages(
+    "usageOutcomes",
+    override,
+  );
+  const { format } = words;
   // A team that uses no repository never opens one; an older server says nothing.
   if (!error && data?.pull_requests_ever === false) return null;
   const loading = data === undefined;
+  const unpriced = data?.unknown_price?.call_count ?? 0;
+  const talkUnpriced = data?.conversation_unknown_price_call_count ?? 0;
   const rows = USAGE_OUTCOME_KINDS.map((kind) => ({
     kind,
     ...(data
@@ -148,7 +157,11 @@ export function UsageOutcomes({
                   <Value loading={loading}>
                     {row.costEachUsd === null
                       ? "—"
-                      : format.usd(row.costEachUsd)}
+                      : costWithUnknownPrice(
+                          words,
+                          row.costEachUsd,
+                          unpriced + talkUnpriced,
+                        )}
                   </Value>
                 </GridTableCell>
               </GridTableRow>
@@ -158,8 +171,15 @@ export function UsageOutcomes({
             <Text as="p" className="px-4 text-caption text-subtle-foreground">
               {messages.basis(
                 format.count(data.session_count),
-                format.usd(data.cost_usd),
-                format.usd(data.conversation_cost_usd),
+                costWithUnknownPrice(words, data.cost_usd, unpriced),
+                // An older server may send no amount: "—", not $0.00.
+                talkUnpriced === 0
+                  ? format.usd(data.conversation_cost_usd)
+                  : costWithUnknownPrice(
+                      words,
+                      data.conversation_cost_usd,
+                      talkUnpriced,
+                    ),
               )}
               {data.cost_complete && data.conversation_cost_complete
                 ? null

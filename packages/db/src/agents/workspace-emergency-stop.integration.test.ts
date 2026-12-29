@@ -28,7 +28,7 @@ import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency
 /**
  * What only separate connections show of a workspace's emergency stop: a
  * session start's gate holds the workspace's row shared and the stop waits
- * for it; a stop waits for a turn-on still to commit, and two admins' stops
+ * for it; a stop waits for a turn-on still to commit, and two owners' stops
  * for each other. PGlite runs one statement at a time, so no such wait
  * exists there.
  */
@@ -60,8 +60,8 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     const workspaceId = randomUUID();
     await makeFixtureRelease(db, { workspaceId });
     const admins = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ] as const;
     return { workspaceId, admins };
   }
@@ -162,7 +162,7 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     async (asker) => {
       const stage = await slackAcceptanceStage(db);
       const { workspaceId, agentId } = stage;
-      const admin = await person(db, workspaceId, "admin");
+      const admin = await person(db, workspaceId, "owner");
       const caller = await START_ASKERS[asker](db, stage);
       let attempts = 0;
       const counted = new Proxy(db, {
@@ -211,6 +211,73 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     60_000,
   );
 
+  test("a person's input under way as it runs is refused, and both end on their first try", async () => {
+    const stage = await slackAcceptanceStage(db);
+    const { workspaceId } = stage;
+    const admin = await person(db, workspaceId, "owner");
+    const uow = () => createSessionUnitOfWorkWithoutSurface(db);
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const made = await uow().acceptInputAtomic(
+        plainStart(stage, stage.caller),
+      );
+      if (made.outcome !== "accepted") throw new Error(made.outcome);
+      ids.push(made.response.session_id);
+    }
+    // The stop takes the workspace's sessions in id order.
+    const [first, second] = ids.sort();
+    if (!first || !second) throw new Error("no sessions");
+    let attempts = 0;
+    const counted = new Proxy(db, {
+      get(target, name) {
+        const value = Reflect.get(target, name, target);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (name === "transaction") attempts += 1;
+          return Reflect.apply(value, target, args);
+        };
+      },
+    });
+    // Whoever holds the first session keeps the stop between the workspace's
+    // row and the second session's.
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
+        first,
+      ]);
+      const stopping = createPostgresWorkspaceEmergencyStopStore(counted).stop({
+        principal: admin,
+        workspaceId,
+        actorUserId: idOf(admin),
+        reason: "a leak suspected",
+      });
+      await waitForLockWaiters(1);
+      const appending = createSessionUnitOfWorkWithoutSurface(
+        counted,
+      ).appendInputAtomic({
+        sessionId: second,
+        principal: stage.caller,
+        idempotencyKey: randomUUID(),
+        payloadHash: "append",
+        message: "more",
+        limits: { storageLimitBytes: 1e15 },
+      });
+      await waitForLockWaiters(2);
+      await holder.query("COMMIT");
+      const [stopped, appended] = await Promise.all([stopping, appending]);
+      expect(stopped).toMatchObject({ outcome: "stopped" });
+      expect(appended).toMatchObject({
+        outcome: "emergency_stopped",
+        workspaceStopped: true,
+      });
+      expect(attempts).toBe(2);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => {});
+      holder.release();
+    }
+  }, 60_000);
+
   test("a stop sent while a turn-on of the stopped workspace is still to commit waits for it, then stops the workspace again", async () => {
     const { workspaceId, admins } = await workspace();
     expect((await stop(workspaceId, admins[0])).outcome).toBe("stopped");
@@ -247,7 +314,7 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     expect(await stopReceipts(workspaceId)).toBe(2);
   }, 60_000);
 
-  test("two admins stopping at once: one stops it, the other is told it is stopped already, and one stop receipt is written", async () => {
+  test("two owners stopping at once: one stops it, the other is told it is stopped already, and one stop receipt is written", async () => {
     const { workspaceId, admins } = await workspace();
     const holder = await pool.connect();
     let outcomes: string[] = [];

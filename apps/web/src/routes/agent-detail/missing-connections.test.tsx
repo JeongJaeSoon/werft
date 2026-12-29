@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
+import { agentMenu } from "../../test-support/agent-menu.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  asReader,
+} from "../../test-support/fake-agents.ts";
 import {
   apiError,
   GITHUB_SETTINGS,
@@ -32,7 +38,6 @@ function githubTab(
     github: null,
     settings_revision: null,
     selected_repositories: [],
-    start_repository_id: null,
     push_attached: "deny",
     legacy_defaults: null,
     options: {
@@ -136,26 +141,33 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     ).toBe("/settings/workspace/integrations/github");
   });
 
-  test("어드민이 아닌 에이전트 관리자의 GitHub 줄은 설정 화면 링크 대신 어드민에게 요청하라고 한다", async () => {
+  test("오너가 아닌 에이전트 관리자의 GitHub 줄은 설정 화면 링크 대신 오너에게 요청하라고 한다", async () => {
     const who = memberMe();
     renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, who),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [{ user_id: who.user?.id, name: "Kim", email: null }],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: who.user?.id ?? "",
+            display_name: "Kim",
+            email: "kim@example.com",
+            created_by: null,
+            created_at: "2026-10-01T00:00:00.000Z",
+          },
+        ],
+        teams: [],
+      })),
     });
     await waitFor(async () =>
       expect(await lines()).toEqual([
         "Slack이 아직 연결되지 않았습니다연결하기: Slack",
-        "GitHub가 아직 연결되지 않았습니다어드민에게 요청하세요.",
+        "GitHub가 아직 연결되지 않았습니다오너에게 요청하세요.",
       ]),
     );
   });
 
-  test("Slack의 연결하기는 그 에이전트의 Slack 탭을 연다", async () => {
+  test("Slack의 연결하기는 그 에이전트의 Slack 쪽을 연다", async () => {
     const user = await setupUser();
     const { history } = renderAt(DETAIL, routes());
     await user.click(
@@ -243,7 +255,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
       DETAIL,
       routes({ bot: true, settings: APP_INSTALLED }),
     );
-    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
     );
@@ -256,7 +268,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
       [`GET ${PATH}/identities`]: () => apiError(500, "INTERNAL", "boom"),
       [`GET ${GITHUB_SETTINGS}`]: () => apiError(500, "INTERNAL", "boom"),
     });
-    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
     );
@@ -265,7 +277,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
 
   test.each([
     ["Slack 연결 목록", `${PATH}/identities`, [`${PATH}/github`]],
-    ["에이전트의 GitHub 탭", `${PATH}/github`, [`${PATH}/identities`]],
+    ["에이전트의 GitHub 쪽", `${PATH}/github`, [`${PATH}/identities`]],
     [
       "워크스페이스의 GitHub 설정",
       GITHUB_SETTINGS,
@@ -278,7 +290,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
         ...routes(),
         [`GET ${slow}`]: () => new Promise<Response>(() => {}),
       });
-      await screen.findByRole("tablist", { name: "에이전트 상세" });
+      await agentMenu(screen).ready();
       await waitFor(() => {
         for (const path of [slow, ...others]) {
           expect(api.calls.some((c) => c.path === path)).toBe(true);
@@ -288,15 +300,15 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     },
   );
 
-  test("서버가 설정을 보여 주지 않는 구성원에게는 칸도 개요의 연결 구역도 없다", async () => {
+  test("서버가 설정을 보여 주지 않는 멤버에게는 칸도 개요의 연결 구역도 없다", async () => {
     const refused = () => apiError(404, "NOT_FOUND", "no such agent");
     const { api } = renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/identities`]: refused,
       [`GET ${PATH}/github`]: refused,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
+      ...asReader(agentServer()),
     });
     await screen.findByText(/보기만 할 수 있습니다/);
     expect(box()).toBeNull();

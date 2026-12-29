@@ -80,6 +80,7 @@ import {
 import { useOverviewReader } from "../routes/home-overview.ts";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
 import { MyAvatar } from "./agent-avatar.tsx";
+import { AgentNavList, useMenuAgent } from "./agent-menu.tsx";
 import { useOwnerlessAttention } from "./agent-ownerless.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
@@ -218,7 +219,7 @@ const WORKSPACE_SETTINGS_ITEM: NavItem = {
 };
 
 /**
- * The sidebar's two sides, each a list of rows: the work side, then the admin
+ * The sidebar's two sides, each a list of rows: the work side, then the owner
  * side. The switch shows one of them, the one the address belongs to.
  */
 export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
@@ -242,7 +243,7 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
     },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
   );
-  // Members, the audit log and settings are the workspace managers'. A
+  // Members, the audit log and settings are the workspace owners'. A
   // member's own settings open from the account menu; the screens and the
   // server keep the rights. Reading the log can be given to a member or denied
   // to a manager, who still has its retention setting on that page.
@@ -400,15 +401,15 @@ interface UnlistedScreen extends NavItem {
  * row. The search lists them.
  */
 export function useUnlistedScreens(): readonly UnlistedScreen[] {
-  const ownerless = useHasPermission("agent.ownerless.manage");
-  const cleanups = useHasPermission("session.admin_list");
+  const ownerless = useHasPermission("agent.without_manager.assign");
+  const cleanups = useHasPermission("session.workspace_list");
   const hides = useHasPermission("conversation.hide");
   const packages = useHasPermission("workspace.manage");
   const slackApprovals = useSlackApprovals().access === "some";
   return allowed<UnlistedScreen>(
     ownerless && {
       to: "/agents/ownerless",
-      label: "ownerlessAgents.nav",
+      label: "agentsWithoutManager.nav",
       icon: User,
       under: "nav.agents",
     },
@@ -430,7 +431,7 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       icon: EyeOff,
       under: "nav.sessions",
     },
-    // Every member reads the rules; only admins change them.
+    // Every member reads the rules; only owners change them.
     {
       to: "/achievements/rules",
       label: "achievementRules.nav",
@@ -527,13 +528,19 @@ export function AppSidebar({
   });
   const [work, admin] = groups;
   // The address says which side shows: the work side's own addresses, and
-  // the admin side for everything else, the settings included.
+  // the owner side for everything else, the settings included.
   const side = isWorkPath(pathname) ? work : admin;
   // A settings page lists the settings pages in place of the side's rows, for
   // those who have any: the few a member may open by address leave the rows.
   const settings = useWorkspaceSettingsNavGroups();
   const inSettings = isSettingsPath(pathname) && settings.length > 0;
-  const back = admin.items[0];
+  // An agent's pages list each other the same way.
+  const agent = useMenuAgent();
+  const back = agent
+    ? ({ to: "/agents", label: "shell.backToAgents" } as const)
+    : inSettings && admin.items[0]
+      ? ({ to: admin.items[0].to, label: "shell.backToAdmin" } as const)
+      : null;
   const appName = t("common.appName");
   const workspace = me?.workspace?.name;
   return (
@@ -587,7 +594,9 @@ export function AppSidebar({
           </AppNavSwitchItem>
         </AppNavSwitch>
         <MenuSearch groups={groups} onNavigate={onNavigate} />
-        {inSettings ? (
+        {agent ? (
+          <AgentNavList agent={agent} onNavigate={onNavigate} />
+        ) : inSettings ? (
           <AppNavList aria-label={t("nav.label")}>
             <AppNavTitle>{t("nav.workspaceSettings")}</AppNavTitle>
             {settings.map((group) => (
@@ -610,9 +619,9 @@ export function AppSidebar({
         {/* Below md the account menu takes the foot's width, the screen's
             less the gutters. */}
         <AppNavFoot className="max-md:relative">
-          {/* Out of the settings, just above the person: the top stays the
+          {/* Out of the settings or the agent, just above the person: the top stays the
               head every side has. */}
-          {inSettings && back ? (
+          {back ? (
             <AppNavItem
               variant="back"
               icon={<ArrowLeft aria-hidden="true" />}
@@ -623,7 +632,7 @@ export function AppSidebar({
                 activeOptions={{ exact: true }}
                 onClick={onNavigate}
               >
-                {t("shell.backToAdmin")}
+                {t(back.label)}
               </Link>
             </AppNavItem>
           ) : null}

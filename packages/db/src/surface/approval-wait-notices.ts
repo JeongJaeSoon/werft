@@ -18,7 +18,10 @@ import {
   type ApprovalWaitNotice,
   type ApprovalWaitNotices,
   answerableInParkedTurn,
+  type Expression,
+  expression,
   parkedGroupWaits,
+  sessionOver,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -34,7 +37,7 @@ const turnOf = (row: SQL) => sql`split_part(${row}.dedupe_key, ':', 2)::bigint`;
  * waits: a parked request of the turn unanswered, and the session paused by
  * the platform on it, not by a person. The expiry's line is written once the
  * group waits no more, so it goes regardless. A direct message also needs its
- * person still the agent's admin (or, told as the requester, still a member)
+ * person still the agent's manager (or, told as the requester, still a member)
  * with the Slack account it goes to still linked; whether they are in the
  * private channels of the work (`member_of`) the sender asks Slack before it
  * goes.
@@ -50,17 +53,22 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 
 /**
  * Whether a call already sent (`called`) still holds: a request of its turn
- * takes an answer, past its expiry and under a person's pause too, and the
- * person of a direct message may still give it.
+ * takes an answer, past its expiry and under a person's pause too, its session
+ * is neither closed nor hidden, and the person of a direct message may still
+ * give it.
  */
-const approvalCallStands = (db: Database, row: SQL) => sql`(
-  EXISTS (${answerableInParkedTurn(db, turnOf(row), sql`${row}.session_id`)})
+const approvalCallStands = (db: Database, row: Expression) => sql`(
+  NOT ${sessionOver(expression(sql`${row}.session_id`))}
+  AND EXISTS (${answerableInParkedTurn(db, turnOf(row), sql`${row}.session_id`)})
   AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
 )`;
 
 /** Whether an approval wait's row, `sent` or still to go, holds. */
-export const approvalRowHolds = (db: Database, row: SQL, sent: boolean) =>
-  sent ? approvalCallStands(db, row) : approvalWaits(db, row);
+export const approvalRowHolds = (
+  db: Database,
+  row: Expression,
+  sent: boolean,
+) => (sent ? approvalCallStands(db, row) : approvalWaits(db, row));
 
 /**
  * The outbox row `row` is a thread's line of an approval wait that ended with
@@ -132,7 +140,10 @@ async function takesLine(tx: Database, linkId: string): Promise<boolean> {
 async function enqueueLine(
   tx: Database,
   input: ApprovalWaitNotice,
-  to: { userId?: UserId; body?: Pick<SurfaceOutboxBody, "called" | "calls"> },
+  to: {
+    userId?: UserId | undefined;
+    body?: Pick<SurfaceOutboxBody, "called" | "calls">;
+  },
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
   const link = await sessionNoticeThread(tx, input.sessionId);
   if (!link || !(await takesLine(tx, link.id))) return "no_thread";
@@ -182,12 +193,13 @@ const channelRefs = (
 
 /**
  * The line in the session's thread that its parked turn waits on its person,
- * once per group and stage. In the caller's transaction.
+ * or on nobody Slack knows, once per group and stage. In the caller's
+ * transaction.
  */
 export const enqueueApprovalWaitLine: ApprovalWaitNotices["line"] = (
   tx,
   input,
-) => enqueueLine(tx, input, { userId: input.recipient.userId });
+) => enqueueLine(tx, input, { userId: input.recipient?.userId });
 
 /**
  * The line in the session's thread that calls people to its parked turn, once

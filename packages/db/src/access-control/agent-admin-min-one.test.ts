@@ -20,12 +20,9 @@ import {
 import { fixtureAgent, withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 
-const REFUSED = /would be left with no admin/;
-
-// Since the managing-team rule, only an agent of the holding team keeps an
-// admin row: any other agent's admins are its managing team's members. The
-// agents below are the holding team's unless a test says not.
-describe("an agent of the holding team keeps an admin row", () => {
+// An agent is made with a manager row. The managers of its managing team
+// manage it whatever rows it has, so every one of them may go later.
+describe("an agent is made with a manager row", () => {
   let client: PGlite;
   let db: Database;
   let workspaceId: string;
@@ -42,10 +39,7 @@ describe("an agent of the holding team keeps an admin row", () => {
     await client.close();
   });
 
-  async function person(
-    role: WorkspaceRole = "member",
-    disabled = false,
-  ): Promise<Caller> {
+  async function person(role: WorkspaceRole = "member"): Promise<Caller> {
     const userId = randomUUID();
     await db.insert(users).values({
       id: userId,
@@ -53,12 +47,7 @@ describe("an agent of the holding team keeps an admin row", () => {
       passwordHash: "argon2id$placeholder",
       displayName: role,
     });
-    await db.insert(memberships).values({
-      workspaceId,
-      userId,
-      role,
-      ...(disabled ? { disabledAt: new Date() } : {}),
-    });
+    await db.insert(memberships).values({ workspaceId, userId, role });
     return callerFor(
       {
         kind: "user",
@@ -73,51 +62,20 @@ describe("an agent of the holding team keeps an admin row", () => {
   }
   const idOf = (caller: Caller) => caller.actor?.userId ?? "";
 
-  async function team(holdsUnassigned = false): Promise<string> {
+  async function team(): Promise<string> {
     const id = randomUUID();
-    await db
-      .insert(memberTeams)
-      .values({ id, workspaceId, name: id, holdsUnassigned });
+    await db.insert(memberTeams).values({ id, workspaceId, name: id });
     return id;
   }
 
-  async function agent(
-    admins: { users?: Caller[]; teams?: string[] } = {},
-    createdBy: Caller | null = null,
-    held = true,
-  ): Promise<string> {
+  async function agent(user: Caller, teams: string[] = []): Promise<string> {
     const id = randomUUID();
-    const values = {
-      id,
-      workspaceId,
-      managingTeamId: await team(held),
-      slug: `a-${id.slice(0, 8)}`,
-      name: "agent",
-      createdBy: createdBy ? idOf(createdBy) : null,
-    };
-    const users = admins.users ?? [];
-    const teams = admins.teams ?? [];
-    if (users.length === 0 && teams.length === 0) {
-      // A row from before agents were made with an admin.
-      await client.exec(
-        "ALTER TABLE agents DISABLE TRIGGER agents_start_with_admin",
-      );
-      try {
-        await db.insert(agents).values(values);
-      } finally {
-        await client.exec(
-          "ALTER TABLE agents ENABLE TRIGGER agents_start_with_admin",
-        );
-      }
-      return id;
-    }
+    const managingTeamId = await team();
     await db.transaction(async (tx) => {
-      await tx.insert(agents).values(values);
-      for (const user of users) {
-        await tx
-          .insert(agentAdmins)
-          .values({ workspaceId, agentId: id, userId: idOf(user) });
-      }
+      await tx.insert(agents).values({ ...agentValues(id), managingTeamId });
+      await tx
+        .insert(agentAdmins)
+        .values({ workspaceId, agentId: id, userId: idOf(user) });
       for (const teamId of teams) {
         await tx
           .insert(agentAdminTeams)
@@ -142,228 +100,40 @@ describe("an agent of the holding team keeps an admin row", () => {
     ).map((row) => row.id),
   });
 
-  test("the database refuses deleting an agent's last person admin, and keeps the row", async () => {
+  test("its manager rows may all go, in the database and through the store", async () => {
+    const owner = await person("owner");
     const only = await person();
-    const agentId = await agent({ users: [only] });
-    await expect(
-      client.query("DELETE FROM agent_admins WHERE agent_id = $1", [agentId]),
-    ).rejects.toThrow(REFUSED);
-    expect(await rowsOf(agentId)).toEqual({ users: [idOf(only)], teams: [] });
-  });
-
-  test("the last admin team's row goes only with an archive of that team in the same transaction", async () => {
-    const teamId = await team();
-    const agentId = await agent({ teams: [teamId] });
-    await expect(
-      client.query(
-        "DELETE FROM agent_admin_teams WHERE agent_id = $1 AND team_id = $2",
-        [agentId, teamId],
-      ),
-    ).rejects.toThrow(REFUSED);
-    expect(await rowsOf(agentId)).toEqual({ users: [], teams: [teamId] });
-
-    await client.transaction(async (tx) => {
-      await tx.query("DELETE FROM agent_admin_teams WHERE team_id = $1", [
-        teamId,
-      ]);
-      await tx.query(
-        "UPDATE member_teams SET archived_at = now() WHERE id = $1",
-        [teamId],
-      );
-    });
-    expect(await rowsOf(agentId)).toEqual({ users: [], teams: [] });
-  });
-
-  test("a team's archive lets its rows' deletes through, not a row moved to another agent", async () => {
-    const teamId = await team();
-    const from = await agent({ teams: [teamId] });
-    const to = await agent({ teams: [await team()] });
-    await expect(
-      client.transaction(async (tx) => {
-        await tx.query(
-          "UPDATE member_teams SET archived_at = now() WHERE id = $1",
-          [teamId],
-        );
-        await tx.query(
-          "UPDATE agent_admin_teams SET agent_id = $2 WHERE agent_id = $1 AND team_id = $3",
-          [from, to, teamId],
-        );
-      }),
-    ).rejects.toThrow(REFUSED);
-    expect(await rowsOf(from)).toEqual({ users: [], teams: [teamId] });
-  });
-
-  test("a team archived in an earlier transaction lets no row go, and a row kept on its agent passes", async () => {
-    const earlier = await team();
-    const byEarlier = await agent({ teams: [earlier] });
-    // An earlier transaction's start; PGlite's clock can repeat within one.
-    await client.query(
-      "UPDATE member_teams SET archived_at = now() - interval '1 minute' WHERE id = $1",
-      [earlier],
-    );
-    await expect(
-      client.query("DELETE FROM agent_admin_teams WHERE team_id = $1", [
-        earlier,
-      ]),
-    ).rejects.toThrow(REFUSED);
-    expect(await rowsOf(byEarlier)).toEqual({ users: [], teams: [earlier] });
-
-    const teamId = await team();
-    const agentId = await agent({ teams: [teamId] });
-    await client.transaction(async (tx) => {
-      await tx.query(
-        "UPDATE agent_admin_teams SET agent_id = agent_id WHERE team_id = $1",
-        [teamId],
-      );
-      await tx.query("DELETE FROM agent_admin_teams WHERE team_id = $1", [
-        teamId,
-      ]);
-      await tx.query(
-        "UPDATE member_teams SET archived_at = now() WHERE id = $1",
-        [teamId],
-      );
-    });
-    expect(await rowsOf(agentId)).toEqual({ users: [], teams: [] });
-  });
-
-  test("checked at commit: a transaction may swap the last admin, and one of two may go", async () => {
-    const first = await person();
-    const second = await person();
-    const agentId = await agent({ users: [first] });
-    await client.transaction(async (tx) => {
-      await tx.query("DELETE FROM agent_admins WHERE agent_id = $1", [agentId]);
-      await tx.query(
-        "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
-        [workspaceId, agentId, idOf(second)],
-      );
-    });
-    expect(await rowsOf(agentId)).toEqual({ users: [idOf(second)], teams: [] });
-
-    const teamId = await team();
-    await db.insert(agentAdminTeams).values({ workspaceId, agentId, teamId });
-    await client.query(
-      "DELETE FROM agent_admins WHERE agent_id = $1 AND user_id = $2",
-      [agentId, idOf(second)],
-    );
-    expect(await rowsOf(agentId)).toEqual({ users: [], teams: [teamId] });
-  });
-
-  test("a deleted agent's admin rows may go", async () => {
-    const only = await person();
-    const agentId = await agent({ users: [only] });
-    await db
-      .update(agents)
-      .set({ deletedAt: new Date(), deletedBy: idOf(only), status: "archived" })
-      .where(eq(agents.id, agentId));
-    await client.query("DELETE FROM agent_admins WHERE agent_id = $1", [
-      agentId,
-    ]);
-    expect(await rowsOf(agentId)).toEqual({ users: [], teams: [] });
-  });
-
-  test("the store answers last_admin before the database would, for a person and for a team", async () => {
-    const owner = await person("admin");
-    const store = createPostgresAgentAdminStore(db);
-    const remove = (agentId: string, kind: "user" | "team", id: string) =>
-      store.remove({
-        actor: {
-          principal: owner,
-          workspaceId,
-          userId: idOf(owner),
-        },
-        receiptId: randomUUID(),
-        agentId,
-        subject: { kind, id },
-      });
-
-    const only = await person();
-    const byPerson = await agent({ users: [only] });
-    expect(await remove(byPerson, "user", idOf(only))).toEqual({
-      outcome: "last_admin",
-    });
-    expect(await rowsOf(byPerson)).toEqual({ users: [idOf(only)], teams: [] });
-
-    const teamId = await team();
-    const byTeam = await agent({ teams: [teamId] });
-    expect(await remove(byTeam, "team", teamId)).toEqual({
-      outcome: "last_admin",
-    });
-    expect(await rowsOf(byTeam)).toEqual({ users: [], teams: [teamId] });
-
-    // Someone who is not an admin is still unchanged, not refused.
-    const stranger = await person();
-    expect(await remove(byPerson, "user", idOf(stranger))).toMatchObject({
-      outcome: "unchanged",
-    });
-
-    // With a second admin, either goes.
-    await db
-      .insert(agentAdminTeams)
-      .values({ workspaceId, agentId: byPerson, teamId });
-    expect(await remove(byPerson, "user", idOf(only))).toMatchObject({
-      outcome: "removed",
-    });
-    expect(await rowsOf(byPerson)).toEqual({ users: [], teams: [teamId] });
-  });
-
-  test("any other agent's admin rows may all go, in the database and through the store", async () => {
-    const owner = await person("admin");
-    const only = await person();
-    const bySql = await agent({ users: [only] }, null, false);
+    const bySql = await agent(only);
     await client.query("DELETE FROM agent_admins WHERE agent_id = $1", [bySql]);
     expect(await rowsOf(bySql)).toEqual({ users: [], teams: [] });
 
     const teamId = await team();
-    const byStore = await agent(
-      { users: [only], teams: [teamId] },
-      null,
-      false,
-    );
+    const byStore = await agent(only, [teamId]);
     const store = createPostgresAgentAdminStore(db);
+    const remove = (subject: { kind: "user" | "team"; id: string }) =>
+      store.remove({
+        actor: { principal: owner, workspaceId, userId: idOf(owner) },
+        receiptId: randomUUID(),
+        agentId: byStore,
+        subject,
+      });
+    // Someone who is not a manager is unchanged.
+    expect(
+      await remove({ kind: "user", id: idOf(await person()) }),
+    ).toMatchObject({ outcome: "unchanged" });
     for (const subject of [
       { kind: "user" as const, id: idOf(only) },
       { kind: "team" as const, id: teamId },
     ]) {
-      expect(
-        await store.remove({
-          actor: { principal: owner, workspaceId, userId: idOf(owner) },
-          receiptId: randomUUID(),
-          agentId: byStore,
-          subject,
-        }),
-      ).toMatchObject({ outcome: "removed" });
+      expect(await remove(subject)).toMatchObject({ outcome: "removed" });
     }
     expect(await rowsOf(byStore)).toEqual({ users: [], teams: [] });
-  });
-
-  test("the store refuses the last admin on its own, with the database trigger off", async () => {
-    const owner = await person("admin");
-    const only = await person();
-    const agentId = await agent({ users: [only] });
-    await client.exec(
-      "ALTER TABLE agent_admins DISABLE TRIGGER agent_admins_keep_one",
-    );
-    try {
-      expect(
-        await createPostgresAgentAdminStore(db).remove({
-          actor: { principal: owner, workspaceId, userId: idOf(owner) },
-          receiptId: randomUUID(),
-          agentId,
-          subject: { kind: "user", id: idOf(only) },
-        }),
-      ).toEqual({ outcome: "last_admin" });
-    } finally {
-      await client.exec(
-        "ALTER TABLE agent_admins ENABLE TRIGGER agent_admins_keep_one",
-      );
-    }
-    expect(await rowsOf(agentId)).toEqual({ users: [idOf(only)], teams: [] });
   });
 
   const MADE_BARE = /was made with no admin/;
   const agentRow = (id: string) => [id, workspaceId, `a-${id.slice(0, 8)}`];
 
-  test("the database refuses an agent with no admin row at commit, and keeps no row", async () => {
+  test("the database refuses an agent with no manager row at commit, and keeps no row", async () => {
     const managingTeamId = await team();
     const id = randomUUID();
     await expect(
@@ -396,7 +166,7 @@ describe("an agent of the holding team keeps an admin row", () => {
     ).toEqual([]);
   });
 
-  test("an agent passes with a person or team admin added later in the same transaction", async () => {
+  test("an agent passes with a person or team manager added later in the same transaction", async () => {
     const managingTeamId = await team();
     const only = await person();
     const byPerson = randomUUID();
@@ -424,7 +194,7 @@ describe("an agent of the holding team keeps an admin row", () => {
     expect(await rowsOf(byTeam)).toEqual({ users: [], teams: [teamId] });
   });
 
-  test("the fixtures make an agent with an admin: a person given, or a team of its own", async () => {
+  test("the fixtures make an agent with a manager: a person given, or a team of its own", async () => {
     const only = await person();
     const managingTeamId = await team();
     const byPerson = randomUUID();
@@ -446,7 +216,7 @@ describe("an agent of the holding team keeps an admin row", () => {
       ),
       [...agentRow(viaSql), managingTeamId],
     );
-    // An upsert that only updates an agent adds no admin team to it.
+    // An upsert that only updates an agent adds no additional team to it.
     for (const agentId of [viaSql, byPerson]) {
       await client.query(
         withAdminTeam(

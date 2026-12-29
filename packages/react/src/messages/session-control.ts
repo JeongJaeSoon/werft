@@ -8,7 +8,7 @@ export const sessionControlKo = {
   "session.refused.note.writer_unnamed":
     "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
   "session.refused.note.member_approval_only":
-    "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
+    "이 승인은 멤버만 할 수 있습니다. 멤버에게 부탁하세요.",
   "session.refused.note.code_channel_only":
     "승인하거나 답하려면 이 작업의 코드 채널에도 들어가 있어야 합니다. 아직이면 그 채널에 있는 사람에게 초대를 부탁하세요. 이미 들어가 있으면 잠시 뒤 다시 해 보세요.",
   "session.refused.note.lasting_choice":
@@ -24,7 +24,7 @@ export const sessionControlKo = {
   "session.control.terminate.confirm": "세션 끝내기",
   "session.control.restart": "새로 시작",
   "session.control.restart.done":
-    "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
+    "새로 시작했습니다. 앞 대화는 이어받지 않고, 저장한 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
   "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 대화 끝에 보입니다.",
   "session.refused.requester_inactive":
@@ -53,7 +53,7 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate.confirm": "End session",
   "session.control.restart": "Start over",
   "session.control.restart.done":
-    "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
+    "Started over. The conversation so far is not carried over, and the saved work files are as they were. Send what you want done again.",
   "session.control.cancel": "Cancel",
   "session.control.sent":
     "Request sent. The new state shows at the end of the conversation.",
@@ -83,7 +83,7 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate.confirm": "セッションを終了",
   "session.control.restart": "最初からやり直す",
   "session.control.restart.done":
-    "最初からやり直します。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
+    "最初からやり直します。これまでの会話は引き継がず、保存済みの作業ファイルはそのままです。やりたいことをもう一度送ってください。",
   "session.control.cancel": "キャンセル",
   "session.control.sent":
     "リクエストを送信しました。新しい状態は会話の最後に表示されます。",

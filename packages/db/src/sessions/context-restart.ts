@@ -16,7 +16,7 @@ import { hasRestorePoint } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import type { RestartColumn } from "./session-state.ts";
-import { pointerWorkspace, volumeIsStale } from "./workspace-volume.ts";
+import { restartedWorkspace, volumeIsStale } from "./workspace-volume.ts";
 
 /** Nothing of what SESSION_STATE says a restart leaves. */
 type RestartWrites = Partial<Record<RestartColumn, unknown>>;
@@ -72,6 +72,7 @@ export async function retireContext(
     contextResetCheckpointRevision:
       session.checkpointRevision ?? session.contextResetCheckpointRevision,
     checkpointPendingReason: null,
+    checkpointPendingCause: null,
     checkpointPendingAttemptId: null,
     // A fallback base is at or below the retired pointer, so it goes with it.
     checkpointFallbackRevision: null,
@@ -320,7 +321,8 @@ export async function applyContextRestart(
   now: Date,
 ): Promise<SessionRow> {
   if (session.contextRestartRequestedAt === null) return session;
-  const { lastRanTurn } = await contextCoverage(tx, session);
+  const coverage = await contextCoverage(tx, session);
+  const { lastRanTurn } = coverage;
   // A cut-off turn did not run to its end, so coverage leaves it out; it is
   // of the old context all the same, and is not carried on from here.
   const [cut] = await tx
@@ -351,11 +353,7 @@ export async function applyContextRestart(
       contextRestartRequestedAt: null,
       // A second restart before any checkpoint of the new context finds the
       // pointer where the first left it: the same workspace is brought back.
-      // A stale volume is written over with it at once, so one whose objects
-      // are gone is not named: the workspace then starts over.
-      workspaceRestoreRevision: (await volumeIsStale(tx, session))
-        ? await pointerWorkspace(tx, session)
-        : session.checkpointRevision,
+      ...(await restartedWorkspace(tx, session, coverage)),
       updatedAt: now,
     } satisfies RestartWrites)
     .where(eq(sessions.id, session.id))

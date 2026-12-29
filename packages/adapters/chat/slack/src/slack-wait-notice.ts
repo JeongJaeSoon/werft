@@ -108,11 +108,11 @@ export function createWaitPress(
         },
         result === "unlinked"
           ? deps.connectUrl
-          : // Slack cannot tell an agent's admin apart; the console, where
+          : // Slack cannot tell an agent's manager apart; the console, where
             // one can turn it off, judges who opens it.
             result === "refused"
             ? new URL(
-                `/agents/${agentId}?tab=conversations#watch`,
+                `/agents/${agentId}?tab=routines#watching`,
                 deps.connectUrl,
               ).toString()
             : undefined,

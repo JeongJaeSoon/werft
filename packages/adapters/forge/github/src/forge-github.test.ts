@@ -798,7 +798,6 @@ describe("session writes under a stopped installation", () => {
                 pushAttached: "allow",
                 agentSettingsRevision: null,
                 currentRepositories: null,
-                startRepositoryId: null,
                 startActionsAllow: null,
               },
               ceiling: GITHUB_CEILING_NONE,

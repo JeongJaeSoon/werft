@@ -32,7 +32,7 @@ beforeEach(async () => {
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId: owner, role: "admin" });
+    .values({ workspaceId, userId: owner, role: "owner" });
   await db
     .update(schema.workspaces)
     .set({ primaryOwnerUserId: owner })

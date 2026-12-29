@@ -168,7 +168,7 @@ export interface GitHubPinStore {
         | { pinnedBy: "claim"; audit: ClaimPinAudit }
       ),
   ): Promise<{ pin: GitHubRepositoryPin | null; created: boolean }>;
-  /** An admin's change; the connection must be of the workspace and role. */
+  /** An owner's change; the connection must be of the workspace and role. */
   set(input: {
     workspaceId: string;
     repositoryId: string;

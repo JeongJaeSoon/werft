@@ -102,41 +102,8 @@ export const GITHUB_CEILING_DEFAULT: GitHubCeiling = {
   merge: false,
 };
 
-// Pull request settings are retired: a pull request uses the repository's
-// template, else the platform's, and always links the session. The schemas
-// stay for the reads, which answer the defaults until they are removed.
-export const PULL_REQUEST_FORMATTING_VALUES = ["on", "off"] as const;
-export const PULL_REQUEST_TEMPLATE_MODE_VALUES = [
-  "repository_first",
-  "override",
-] as const;
-export const PULL_REQUEST_SESSION_LINK_VALUES = ["url", "id"] as const;
 /** A repository template's size limit in UTF-8 bytes. */
 export const PULL_REQUEST_TEMPLATE_MAX_BYTES = 16 * 1024;
-
-export const pullRequestTemplateTextSchema = z
-  .string()
-  .refine(
-    (text) =>
-      new TextEncoder().encode(text).length <= PULL_REQUEST_TEMPLATE_MAX_BYTES,
-    { message: "The template is over 16 KiB" },
-  );
-
-export const pullRequestSettingsSchema = z
-  .object({
-    formatting: z.enum(PULL_REQUEST_FORMATTING_VALUES),
-    default_template: pullRequestTemplateTextSchema.nullable(),
-    template_mode: z.enum(PULL_REQUEST_TEMPLATE_MODE_VALUES),
-    session_link: z.enum(PULL_REQUEST_SESSION_LINK_VALUES),
-  })
-  .strict();
-
-export const DEFAULT_PULL_REQUEST_SETTINGS: PullRequestSettings = {
-  formatting: "on",
-  default_template: null,
-  template_mode: "repository_first",
-  session_link: "url",
-};
 
 /** `details.reason_code` of a refused GitHub token (`GITHUB_REFUSED`). */
 export const GITHUB_REFUSAL_VALUES = [
@@ -274,8 +241,14 @@ export function githubPermissionsFor(
         feature: "review",
         permissions: { contents: "read", pull_requests: "write" },
       };
-    case "outcome_refresh":
     case "pull_request_read":
+      // The base branch's rules are read with the contents.
+      return {
+        role: "author",
+        feature: null,
+        permissions: { contents: "read", pull_requests: "read" },
+      };
+    case "outcome_refresh":
       return {
         role: "author",
         feature: null,
@@ -395,7 +368,7 @@ export const GITHUB_INSTALLATION_STATUS_VALUES = [
   "unknown",
 ] as const;
 
-/** What only admins read of an installation. */
+/** What only owners read of an installation. */
 export const githubInstallationDetailSchema = z
   .object({
     connection_id: z.string().min(1),
@@ -529,10 +502,6 @@ export const githubSettingsResponseSchema = z.object({
     review: z.number().int().nonnegative(),
   }),
   oauth: githubOAuthSchema,
-  /** Deprecated: always the defaults. */
-  pull_request: pullRequestSettingsSchema,
-  /** Deprecated: always 0. */
-  pull_request_revision: z.number().int().nonnegative(),
   /** Every registered App, author ones first; several may share a role. */
   connections: z.array(githubSettingsConnectionSchema),
   /**
@@ -556,46 +525,6 @@ export const putGitHubSettingsRequestSchema = z
     revision: z.number().int().nonnegative(),
   })
   .strict();
-
-export const AGENT_PULL_REQUEST_FORMATTING_VALUES = [
-  "inherit",
-  "on",
-  "off",
-] as const;
-
-/**
- * A file name in `.github/PULL_REQUEST_TEMPLATE/`, compared to the names found
- * there and never used as a path, so any printable text is harmless; the
- * bound only keeps the row small.
- */
-export const pullRequestTemplateNameSchema = z
-  .string()
-  .min(1)
-  .max(100)
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point
-  .regex(/^[^\u0000-\u001f\u007f]+$/)
-  // A lone surrogate cannot be written to the receipt's jsonb.
-  .refine((name) => !/\p{Cs}/u.test(name), "not valid Unicode");
-
-export const agentPullRequestSettingsSchema = z
-  .object({
-    formatting: z.enum(AGENT_PULL_REQUEST_FORMATTING_VALUES),
-    template: pullRequestTemplateTextSchema.nullable(),
-    template_name: pullRequestTemplateNameSchema.nullable(),
-  })
-  .strict();
-
-export const DEFAULT_AGENT_PULL_REQUEST_SETTINGS: AgentPullRequestSettings = {
-  formatting: "inherit",
-  template: null,
-  template_name: null,
-};
-
-/** Deprecated: always the defaults, at revision 0. */
-export const agentPullRequestResponseSchema = z.object({
-  pull_request: agentPullRequestSettingsSchema,
-  pull_request_revision: z.number().int().nonnegative(),
-});
 
 // Printable ASCII without spaces, as GitHub hands it out; a pasted space or
 // newline is refused rather than kept. The same rule as the Slack secrets
@@ -660,13 +589,6 @@ export type GitHubSettingsResponse = z.infer<
 >;
 export type PutGitHubSettingsRequest = z.infer<
   typeof putGitHubSettingsRequestSchema
->;
-export type PullRequestSettings = z.infer<typeof pullRequestSettingsSchema>;
-export type AgentPullRequestSettings = z.infer<
-  typeof agentPullRequestSettingsSchema
->;
-export type AgentPullRequestResponse = z.infer<
-  typeof agentPullRequestResponseSchema
 >;
 export type GitHubPurpose = z.infer<typeof githubPurposeSchema>;
 export type GitHubAppRole = z.infer<typeof githubAppRoleSchema>;

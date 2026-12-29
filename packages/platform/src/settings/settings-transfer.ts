@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type AuthorizationAction,
   canonicalJsonOfJson,
   type MaskingRuleFile,
   type SettingDefinition,
@@ -8,7 +9,7 @@ import {
   type SettingsPlanLeave,
   type SettingsTodoItem,
 } from "@werft-ai/contracts";
-import { PRIMARY_OWNER_ACTIONS } from "../access-control/index.ts";
+import { needsOf } from "../access-control/index.ts";
 import { connectionNetworkOf, describeConfigError } from "../catalog/index.ts";
 import type { SettingEntryAdd } from "../ports/setting-section.ts";
 import { redirectHostOverlaps } from "../workers/index.ts";
@@ -164,7 +165,7 @@ export function planSettingsTransfer(
       primary_owner:
         reason === "not_allowed" &&
         action !== undefined &&
-        (PRIMARY_OWNER_ACTIONS as ReadonlySet<string>).has(action),
+        needsOf(action as AuthorizationAction)?.workspace === "primary_owner",
     });
 
   /** The entries a setting may name: here and in use, or added now. */

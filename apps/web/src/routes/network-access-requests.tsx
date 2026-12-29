@@ -49,6 +49,7 @@ import {
   RulesFields,
   rulesBody,
 } from "./network-access-rules.tsx";
+import { dayText } from "./secrets-table.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 /** One sentence for each reason the server refuses a decision. */
@@ -87,6 +88,7 @@ function useRequestWrite<V, R>(
         scopedKey(client, "egress-destinations"),
         scopedKey(client, "agent-egress-allow-requests"),
         scopedKey(client, "agent-egress-destinations"),
+        scopedKey(client, "egress-log"),
         // An address opened now is open to the secrets that go there too.
         scopedKey(client, "agent-api-connections"),
       ],
@@ -97,7 +99,7 @@ function useRequestWrite<V, R>(
 }
 
 /**
- * The agents' admins' requests to allow an address they were refused: the
+ * The agents' managers' requests to allow an address they were refused: the
  * open ones to allow or decline, or the decided ones to look back on.
  */
 export function AddressRequests({
@@ -231,6 +233,22 @@ function RequestRow({
   const [returning, setReturning] = useState(false);
   const address = addressOf(request.host, request.port);
   const nameOf = (agentId: string) => names.get(agentId) ?? agentId;
+  const deniedOf = (ask: EgressAllowRequest["agents"][number]) => {
+    // Left out for an agent's manager alone, who does not read this list.
+    if (!ask.first_denied_on || !ask.last_denied_on) return "";
+    const days = {
+      first: dayText(ask.first_denied_on, locale),
+      last: dayText(ask.last_denied_on, locale),
+    };
+    return ` · ${
+      ask.recorded_denied_turns === undefined
+        ? t("networkAccess.requests.deniedDays", days)
+        : t("networkAccess.requests.denied", {
+            count: String(ask.recorded_denied_turns),
+            ...days,
+          })
+    }`;
+  };
   return (
     <RowListItem className="items-start">
       <RowLines>
@@ -263,12 +281,7 @@ function RequestRow({
                 t("networkAccess.createdByUnknown"),
               at: formatTableDateTime(ask.requested_at, locale),
             })}
-            {" · "}
-            {t("networkAccess.requests.denied", {
-              count: String(ask.recorded_denied_turns),
-              first: formatTableDateTime(ask.first_denied_at, locale),
-              last: formatTableDateTime(ask.last_denied_at, locale),
-            })}
+            {deniedOf(ask)}
             {ask.note === null
               ? null
               : ` · ${t("networkAccess.requests.note", { note: ask.note })}`}
@@ -397,8 +410,8 @@ export function AllowDialog({
   /** What was refused: its methods are picked ahead. */
   readonly refusals: Parameters<typeof allowRequestRules>[0];
   readonly description: string;
-  /** The words for allowing it for the agents only. */
-  readonly agentScope: string;
+  /** The words for allowing it for the agents only; without, all it is for. */
+  readonly agentScope: string | undefined;
   readonly defaultScope?: EgressAllowRequestScope | undefined;
   readonly write: (client: ApiClient, body: AllowBody) => Promise<unknown>;
   readonly onOutcome: (outcome: Outcome) => void;
@@ -473,7 +486,9 @@ export function AllowDialog({
           <NativeSelectOption value="workspace">
             {t("networkAccess.scope.workspace")}
           </NativeSelectOption>
-          <NativeSelectOption value="agent">{agentScope}</NativeSelectOption>
+          {agentScope === undefined ? null : (
+            <NativeSelectOption value="agent">{agentScope}</NativeSelectOption>
+          )}
         </NativeSelect>
       </Field>
       <RulesFields

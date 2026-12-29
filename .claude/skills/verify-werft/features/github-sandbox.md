@@ -3,10 +3,9 @@
 owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을 정하면, 에이전트의 GitHub 설정(저장소 범위·기능·Actions 허용 목록·push 정책) 안에서 세션이 실제 GitHub 저장소를 clone하고, 세션 안의 `git push`로 올리고, PR을 열고, 허용 목록의 workflow를 dispatch한다. 모든 토큰은 GitHub 게이트 한 곳이 발급하고, 발급과 거절은 receipt로 남는다.
 ## Sub-features
 
-- `app-register` `PUT /v1/workspaces/{id}/github-app`(admin, cookie만, master key 필요) → `github_app`(`app_id`, `slug`, `permissions`, `warnings`)과 `set_github_app` receipt. `GET`은 `check.state: "ok"`와 sandbox 저장소의 `installation_id`.
+- `app-register` `PUT /v1/workspaces/{id}/github-app`(owner, cookie만, master key 필요) → `github_app`(`app_id`, `slug`, `permissions`, `warnings`)과 `set_github_app` receipt. `GET`은 `check.state: "ok"`와 sandbox 저장소의 `installation_id`.
 - `ceiling` `GET`·`PUT /v1/workspaces/{id}/github-settings`: `ceiling`(workflows·actions·checks·issues·review), `revision`(처음 0, 쓸 때마다 +1, 다르면 `409 REVISION_CONFLICT`), `apps.author.permissions`. `set_github_ceiling` receipt.
-- `agent-github` 설정(`repositories`, `features`, `actions_allow`)과 push 정책 `push_attached`는 `PUT /v1/agents/{id}/github/settings` `{expected_revision, settings, push_attached}`로 저장한다. `push_attached`는 `settings` 밖의 칸이고, 빼면 첫 저장은 지금 설정의 값(지금 설정이나 그 GitHub 설정이 없으면 `allow`)을, 그 뒤 저장은 행의 값을 그대로 둔다(웹 세션만, API key는 `403 web_session_required`, 어긋난 revision은 `409 REVISION_CONFLICT`). 설정 행이 아직 없는 에이전트의 첫 저장은 `expected_revision: null`이다. 읽기는 `GET /v1/agents/{id}/github`의 `github`·`settings_revision`·`legacy_defaults`·`options`. 설정 행이 생긴 에이전트에 `github`가 든 `POST …/settings` 요청은 `409 github_settings_exist`다. 아래 3단계의 본문 `github`는 행이 없는 에이전트의 첫 설정에만 쓴다. `start_repository_id`는 아무것도 읽지 않는다. 요청에서는 빼도 되고(웹은 옛 API를 위해 null을 보낸다), 응답에서는 늘 null이다.
-- `clone` 세션 생성(`agent_id`) → worker가 egress proxy로 clone. 시작 저장소 규칙: 요청의 `repository_id`가 있으면 그 저장소, 없으면 설정 행이 있는 에이전트는 저장소 없이 시작해 `attach_repository`로 붙인 저장소를 받아 오고, 행이 없는 에이전트(아래 3단계의 `github`로 설정한 경우)는 지금 설정의 저장소로 시작한다. 게이트가 `mint_github_token`(`purpose: clone`)을 남긴다.
+- `agent-github` 설정(`repositories`, `features`, `actions_allow`)과 push 정책 `push_attached`는 `PUT /v1/agents/{id}/github/settings` `{expected_revision, settings, push_attached}`로 저장한다. `push_attached`는 `settings` 밖의 칸이고, 빼면 첫 저장은 지금 설정의 값(지금 설정이나 그 GitHub 설정이 없으면 `allow`)을, 그 뒤 저장은 행의 값을 그대로 둔다(웹 세션만, API key는 `403 web_session_required`, 어긋난 revision은 `409 REVISION_CONFLICT`). 설정 행이 아직 없는 에이전트의 첫 저장은 `expected_revision: null`이다. 읽기는 `GET /v1/agents/{id}/github`의 `github`·`settings_revision`·`legacy_defaults`·`options`. 설정 행이 생긴 에이전트에 `github`가 든 `POST …/settings` 요청은 `409 github_settings_exist`다. 아래 3단계의 본문 `github`는 행이 없는 에이전트의 첫 설정에만 쓴다.- `clone` 세션 생성(`agent_id`) → worker가 egress proxy로 clone. 시작 저장소 규칙: 요청의 `repository_id`가 있으면 그 저장소, 없으면 설정 행이 있는 에이전트는 저장소 없이 시작해 `attach_repository`로 붙인 저장소를 받아 오고, 행이 없는 에이전트(아래 3단계의 `github`로 설정한 경우)는 지금 설정의 저장소로 시작한다. 게이트가 `mint_github_token`(`purpose: clone`)을 남긴다.
 - `push` 턴 안의 Bash에서 `git push`. 서버가 검사한 뒤 App 이름으로 보내고, `GET …/pushes`에 `sent` → `pushed`(GitHub가 거절하면 `refused`와 `reason`)로 남는다. 보내기 전에 거절한 것은 `git push`의 출력과 `push` receipt에만 있다.
 - `pull-request` `POST …/pull-requests` `{head, title, …}` → 201 `created: true`, 다시 부르면 `created: false`. 이 세션이 push하지 않은 브랜치는 `PUSH_NOT_PUSHED`. GitHub 작성자는 `app/werft-sandbox-agent`.
 - `dispatch` `POST /v1/sessions/{id}/github/workflow-dispatches` `{workflow, ref, inputs?}`. 게이트 순서대로 거절한다: 목록 밖 `403 workflow_not_allowed`, `agent/…` ref `403 agent_ref_refused`, 에이전트가 push하거나 병합한 적 있는 브랜치 `403 pushed_ref_refused`, App에 권한이 없으면 `409 app_permission_missing`(GitHub가 발급을 거절). 성공은 201 `{receipt_id, run}`.
@@ -17,7 +16,7 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 
 ## How to get to it (user POV)
 
-- 웹: 설정 > 연결·도구 > 앱 연동 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 탭. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
+- 웹: 설정 > 연결·도구 > 앱 연동 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 화면. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
 - push는 세션의 셸에서, PR·dispatch는 에이전트의 도구나 세션 API로 한다. 콘솔에는 세션 결과물의 push 기록과 PR 목록만 보인다.
 - GitHub 쪽 확인과 정리는 이 머신에 로그인된 `gh`로 한다.
 
@@ -146,7 +145,7 @@ ap_web GET "/v1/agents/$AID/github/activity" | head -1 | jq -c '[.items[] | {ope
 ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, status, result->>'purpose' purpose, result->>'reason_code' reason from receipts where target_ref->>'session_id' = '$SID' order by created_at"
 ```
 
-기대: 오류는 모두 `error.code: "GITHUB_REFUSED"`와 `details.reason_code`·`details.receipt_id`다. 목록 밖 `403 workflow_not_allowed`, `agent/` ref `403 agent_ref_refused`, 기록 없는 run의 rerun `403 run_ref_unprovable`은 GitHub를 부르지 않고 `dispatch_workflow`·`rerun_workflow` failed receipt를 남긴다. receipt `result`에는 `workflow`·`ref`·`purpose`·`agent_id`·`agent_release_id`·`repository_id`·`reason_code`가 있고 `inputs` 값은 없다. 목록 안 dispatch와 run 조회는 App 권한과 sandbox 워크플로에 달렸다(Gotchas). activity(최근 순)와 DB에 `mint_github_token`(`clone`·`push`·`pull_request`)이 succeeded, `create_agent_release`·`activate_agent`가 있다.
+기대: 오류는 모두 `error.code: "GITHUB_REFUSED"`와 `details.reason_code`·`details.receipt_id`다. 목록 밖 `403 workflow_not_allowed`, `agent/` ref `403 agent_ref_refused`, 기록 없는 run의 rerun `403 run_ref_unprovable`은 GitHub를 부르지 않고 `dispatch_workflow`·`rerun_workflow` failed receipt를 남긴다. receipt `result`에는 `workflow`·`ref`·`purpose`·`agent_id`·`agent_release_id`·`repository_id`·`reason_code`가 있고 `inputs` 값은 없다. 목록 안 dispatch와 run 조회는 App 권한과 sandbox 워크플로에 달렸다(Gotchas). activity(최근 순)와 DB에 `mint_github_token`(`clone`·`push`·`pull_request`)이 succeeded, `save_agent_settings`·`activate_agent`가 있다.
 
 기대: receipt의 `actor`는 플랫폼 쪽 행위자다. `open_pull_request`와 `comment_pull_request`는 그 route를 부른 호출자, 곧 이 절차의 개인 key(`principal.kind: "api_key"`)와 그 소유자(`actor_user_id`)다. `push` receipt의 `actor`는 그 턴을 시킨 사람과 에이전트다. 작성용 App은 receipt가 아니라 GitHub 쪽 결과(PR 작성자, 코멘트 작성자)에서 확인하고, 두 쪽이 서로 어긋나지 않아야 한다. `actor`는 위 DB 조회에 `actor`와 `result->'approved_by'` 칸을 더해 읽는다.
 

@@ -83,7 +83,7 @@ const app = (
   });
 
 const signedIn = (csrf = true) => ({
-  Cookie: cookieFor("admin"),
+  Cookie: cookieFor("owner"),
   ...(csrf ? { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE } : {}),
 });
 

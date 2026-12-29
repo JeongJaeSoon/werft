@@ -42,18 +42,19 @@ import {
 import { secretLikeLines } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
+  type AgentAuthority,
   type AuthorizationPolicy,
+  actionsOf,
   type Caller,
-  MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,
   type Principal,
   receiptActorOf,
   requirePermitted,
   SessionServiceError,
-  TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
+  TEAM_WITHOUT_MANAGER,
 } from "../access-control/index.ts";
 import {
   connectionModels,
@@ -136,7 +137,7 @@ export async function resolveAgentRelease(
       (release.runtime_config_snapshot.runtime as { kind?: unknown } | null)
         ?.kind === "codex_app_server";
     throw new SessionServiceError(
-      "RELEASE_SPEC_UNAVAILABLE",
+      "AGENT_SETTINGS_UNAVAILABLE",
       `Connection ${connectionId} of these settings is disabled or not in this host's settings${ranCodex ? " (it ran the Codex engine, which has been removed)" : ""}; choose an enabled connection in the agent's settings and save`,
       undefined,
       { reason_code: "connection_missing", connection_id: connectionId },
@@ -150,7 +151,7 @@ export async function resolveAgentRelease(
   const model = releaseModel(release);
   if (model !== undefined && !connectionModels(connection).includes(model)) {
     throw new SessionServiceError(
-      "RELEASE_SPEC_UNAVAILABLE",
+      "AGENT_SETTINGS_UNAVAILABLE",
       `Model ${model} of these settings was taken off the model list of connection ${connectionId}; choose a model the connection offers in the agent's settings and save`,
       undefined,
       { reason_code: "model_removed", connection_id: connectionId },
@@ -165,7 +166,7 @@ export async function resolveAgentRelease(
  */
 function removedRuntime(connectionId: string): SessionServiceError {
   return new SessionServiceError(
-    "RELEASE_SPEC_UNAVAILABLE",
+    "AGENT_SETTINGS_UNAVAILABLE",
     `Connection ${connectionId} of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save`,
     undefined,
     { reason_code: "connection_missing", connection_id: connectionId },
@@ -181,18 +182,18 @@ export function releaseUnreadable(
   unreadable: UnreadableRelease,
 ): SessionServiceError {
   return new SessionServiceError(
-    "RELEASE_SPEC_UNAVAILABLE",
+    "AGENT_SETTINGS_UNAVAILABLE",
     `The agent's settings (${unreadable.id}) were stored by a newer build and this build cannot read them; upgrade to a newer build, or restore earlier settings from the agent's change history`,
     undefined,
     {
-      reason_code: "release_unreadable",
-      release_id: unreadable.id,
+      reason_code: "settings_unreadable",
+      settings_id: unreadable.id,
       unreadable: unreadable.reason_code,
     },
   );
 }
 
-export type NotRunnableReason = "agent_inactive" | "release_unapproved";
+export type NotRunnableReason = "agent_inactive" | "settings_unapproved";
 
 /**
  * Why a new session cannot run this release, or null. Approval is the
@@ -207,7 +208,7 @@ export async function releaseNotRunnableReason(
   if ((await store.agentStatus(workspaceId, release.agent_id)) !== "active") {
     return "agent_inactive";
   }
-  return release.approved_at === null ? "release_unapproved" : null;
+  return release.approved_at === null ? "settings_unapproved" : null;
 }
 
 /**
@@ -306,8 +307,7 @@ const REFUSALS = {
   outranked: OUTRANKED,
   team_not_found: TEAM_NOT_FOUND,
   team_not_allowed: TEAM_NOT_ALLOWED,
-  team_holding: TEAM_HOLDING,
-  team_empty: () => MANAGING_TEAM_EMPTIED([]),
+  team_empty: () => TEAM_WITHOUT_MANAGER([]),
 };
 type Refusal = keyof typeof REFUSALS;
 
@@ -343,6 +343,8 @@ export function createAgentService(deps: {
   /** Where a new release's instruction file is read; absent, none is. */
   releaseInstructions?: ReleaseInstructionsSource;
   extensions?: SessionExtensionsDeps;
+  /** Who a person is to an agent; absent, no answer says what they may do. */
+  relationTo?: AgentAuthority["relationTo"];
   /** Where a summary's fleet fields are read; absent, it has none. */
   fleet?: SessionFleetReader;
 }) {
@@ -397,7 +399,7 @@ export function createAgentService(deps: {
 
   const githubInvalid = (
     field: string,
-    reason: GitHubRefusal | "release_repository_outside",
+    reason: GitHubRefusal | "settings_repository_outside",
   ) =>
     new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
       field,
@@ -443,7 +445,7 @@ export function createAgentService(deps: {
       }
     }
     if (repositoryId !== null && !github.repositories.includes(repositoryId)) {
-      throw githubInvalid("github.repositories", "release_repository_outside");
+      throw githubInvalid("github.repositories", "settings_repository_outside");
     }
     if (github.actions_allow.length > 0 && !github.features.actions) {
       throw githubInvalid("github.actions_allow", "actions_off");
@@ -585,7 +587,7 @@ export function createAgentService(deps: {
       expectedActivationRevision: number;
       intent: Exclude<ActivationIntent, { kind: "direct" }>;
       reason: ReleaseReason;
-      /** False: the release is made and left for its admin to try. */
+      /** False: the release is made and left for its manager to try. */
       activate?: boolean;
     },
   ): Promise<ReleaseOutcome> {
@@ -603,7 +605,7 @@ export function createAgentService(deps: {
       return failed(reason);
     }
     if ((await extensionRefusal(caller.ownerId, input.agentId, run)) !== null) {
-      return failed("release_refused");
+      return failed("settings_refused");
     }
     // An agent with a settings row has the row decide, and its release has no
     // GitHub pin or repository. One without keeps the active release's.
@@ -616,12 +618,12 @@ export function createAgentService(deps: {
       active === null &&
       (await activeUnreadable(caller.ownerId, input.agentId)) !== null
     ) {
-      return failed("release_unreadable");
+      return failed("settings_unreadable");
     }
     const repositoryId = carry ? (active?.repository_id ?? null) : null;
     const github = carry ? carriedPin(active?.policy_pins.github) : undefined;
     if (releaseRepositoryRefusal(repositoryId) !== null) {
-      return failed("release_refused");
+      return failed("settings_refused");
     }
     if (github !== undefined) {
       try {
@@ -639,7 +641,7 @@ export function createAgentService(deps: {
           ? "model_not_in_connection"
           : resolved.error.field === "card.judgment_model"
             ? "judgment_model_not_in_connection"
-            : "release_refused",
+            : "settings_refused",
       );
     }
     const instructions = await instructionsSnapshot(
@@ -1073,7 +1075,6 @@ export function createAgentService(deps: {
             billing:
               connection.provider.billing === "none" ? "none" : "metered",
             models: connectionModels(connection),
-            model_successors: {},
           })),
       };
     },
@@ -1172,11 +1173,27 @@ export function createAgentService(deps: {
       };
     },
 
+    /**
+     * What the caller may do to an agent, for the answer that carries it. With
+     * no agent, the one they are making, whose manager they become.
+     */
+    async actionsOn(
+      caller: Caller,
+      agentId: string | null,
+    ): Promise<Pick<AgentDetail, "actions">> {
+      if (agentId === null)
+        return { actions: actionsOf(caller, "agent", "manager") };
+      const { userId, workspaceId } = caller.actor ?? {};
+      if (!deps.relationTo || !userId || !workspaceId) return {};
+      const relation = await deps.relationTo(workspaceId, agentId, userId);
+      return { actions: actionsOf(caller, "agent", relation) };
+    },
+
     async createAgent(
       caller: Caller,
       request: CreateAgentRequest,
     ): Promise<SaveAgentResponse> {
-      // The store makes the creator the agent's admin.
+      // The store makes the creator the agent's manager.
       const userId = await onWorkspace(caller, "agent.create");
       if (request.monthly_budget_usd !== undefined) {
         await onWorkspace(caller, "agent.budget.manage");

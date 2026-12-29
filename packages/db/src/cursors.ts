@@ -135,7 +135,7 @@ export function decodeAuditTargetCursor(value: string): AuditTargetCursor {
   );
 }
 
-// The cleanup's admin list pages on (at, session id), `at` as the audit
+// The cleanup's owner list pages on (at, session id), `at` as the audit
 // cursor writes it, or `infinity` for a notice whose time is not set yet.
 // The list it was minted for comes with it.
 export type SessionCleanupCursor = { list: string; at: string; id: string };
@@ -250,14 +250,13 @@ export function decodeMemoryRefusalCursor(value: string): MemoryRefusalCursor {
   );
 }
 
-// Refused destinations page on (last_at, agent, host, port), newest first:
-// the last three make a line's key. A line of sessions without an agent
-// carries an empty agent, as the query orders it.
+// Refused destinations page on the UTC day last refused, newest first, then
+// on what names the line; "" for one of sessions without an agent.
 export type EgressDenialSummaryCursor = {
-  last_at: string;
-  agent: string;
+  last_on: string;
   host: string;
   port: number;
+  agent: string;
 };
 
 export function encodeEgressDenialSummaryCursor(
@@ -270,21 +269,48 @@ export function decodeEgressDenialSummaryCursor(
   value: string,
 ): EgressDenialSummaryCursor {
   return decodeJsonCursor(value, (parsed) =>
-    typeof parsed.last_at === "string" &&
-    PG_TIMESTAMPTZ_TEXT.test(parsed.last_at) &&
-    (parsed.agent === "" || uuidSchema.safeParse(parsed.agent).success) &&
-    typeof parsed.host === "string" &&
-    parsed.host.length > 0 &&
-    parsed.host.length <= 253 &&
-    Number.isInteger(parsed.port) &&
-    (parsed.port as number) >= 1 &&
-    (parsed.port as number) <= 65535
-      ? {
-          last_at: parsed.last_at,
-          agent: parsed.agent as string,
-          host: parsed.host,
-          port: parsed.port as number,
-        }
+    isAddressCursor(parsed, ["agent"])
+      ? (parsed as EgressDenialSummaryCursor)
+      : undefined,
+  );
+}
+
+/** A UTC day, a port and a host, and with them `named`, each a text. */
+const isAddressCursor = (
+  parsed: Record<string, unknown>,
+  named: readonly string[],
+) =>
+  typeof parsed.last_on === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(parsed.last_on) &&
+  Number.isInteger(parsed.port) &&
+  (parsed.port as number) >= 1 &&
+  (parsed.port as number) <= 65535 &&
+  // PostgreSQL holds no NUL in text.
+  ["host", ...named].every((name) => {
+    const text = parsed[name];
+    return typeof text === "string" && !text.includes("\0");
+  });
+
+// The access log pages on the UTC day last reached or refused, newest first,
+// then on what names the line; "" for what it has none of.
+export type EgressLogCursor = {
+  last_on: string;
+  host: string;
+  port: number;
+  result: string;
+  route: string;
+  route_ref: string;
+  agent: string;
+};
+
+export function encodeEgressLogCursor(cursor: EgressLogCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeEgressLogCursor(value: string): EgressLogCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    isAddressCursor(parsed, ["result", "route", "route_ref", "agent"])
+      ? (parsed as EgressLogCursor)
       : undefined,
   );
 }
@@ -310,21 +336,8 @@ export function encodeEgressAccessSummaryCursor(
 export function decodeEgressAccessSummaryCursor(
   value: string,
 ): EgressAccessSummaryCursor {
-  // PostgreSQL holds no NUL in text.
-  const text = (one: unknown) => typeof one === "string" && !one.includes("\0");
   return decodeJsonCursor(value, (parsed) =>
-    typeof parsed.last_on === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(parsed.last_on) &&
-    Number.isInteger(parsed.port) &&
-    (parsed.port as number) >= 1 &&
-    (parsed.port as number) <= 65535 &&
-    [
-      parsed.host,
-      parsed.route,
-      parsed.route_ref,
-      parsed.network,
-      parsed.agent,
-    ].every(text)
+    isAddressCursor(parsed, ["route", "route_ref", "network", "agent"])
       ? (parsed as EgressAccessSummaryCursor)
       : undefined,
   );
@@ -478,6 +491,13 @@ export function decodeModelCallCursor(
 }
 
 // Members page oldest membership first; created_at is text for the same reason.
+/** A read whose cursor's timestamp is well formed and out of range fails only at the cast. */
+export function refuseUncastCursor(error: unknown): never {
+  const code = (error as { cause?: { code?: unknown } })?.cause?.code;
+  if (code === "22007" || code === "22008") throw new InvalidCursorError();
+  throw error;
+}
+
 export type MemberCursor = { created_at: string; user_id: string };
 
 export function encodeMemberCursor(cursor: MemberCursor): string {

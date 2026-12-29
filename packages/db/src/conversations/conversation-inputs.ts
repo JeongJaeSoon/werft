@@ -17,6 +17,7 @@ import type {
 import { type SQL, sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
+import { storedReason } from "../schema-shared.ts";
 import {
   attachMessageFiles,
   filesOfInputs,
@@ -198,7 +199,7 @@ export async function unmirroredWebInputs(
       ];
     }
     // The DM is opened only for the person's own message, on a grant an
-    // admin approved: a scope the manifest asks for is not one the install holds.
+    // owner approved: a scope the manifest asks for is not one the install holds.
     if (!row.dm_open_granted) {
       return [{ ...input, place: "web_only", reason: "no_dm_scope" }];
     }
@@ -587,7 +588,7 @@ export function createPostgresConversationInputStore(
     request: Parameters<ConversationInputStore["keepNotStarted"]>[0],
   ): Promise<void> {
     await db.execute(sql`
-      UPDATE conversation_inputs SET not_started_reason = ${request.reason}
+      UPDATE conversation_inputs SET not_started_reason = ${storedReason(request.reason)}
       WHERE id = ${request.inputId}::uuid
         AND workspace_id = ${request.workspaceId}::uuid
         AND client_message_id IS NOT NULL`);

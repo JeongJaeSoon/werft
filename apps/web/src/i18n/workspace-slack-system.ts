@@ -1,7 +1,7 @@
 export const workspaceSlackSystemKo = {
   "slackSystem.title": "Werft 앱",
   "slackSystem.hint":
-    "워크스페이스에 하나 있는 시스템 앱입니다. 구성원에게 알림 DM을 보내고, Slack 계정을 연결할 때도 씁니다. 에이전트가 아니어서 말을 걸거나 일을 맡길 수 없고, 에이전트나 루틴이 보내는 앱으로 고를 수도 없습니다.",
+    "멤버에게 알림 DM을 보내는 앱입니다. 일을 맡길 수는 없습니다.",
   "slackSystem.connected": "연결됨",
   "slackSystem.broken": "끊김",
   "slackSystem.notInstalled": "설치 전",
@@ -19,9 +19,9 @@ export const workspaceSlackSystemKo = {
   "slackSystem.broken.hint":
     "{at}에 확인했습니다. 그동안의 알림은 콘솔에 남아 있고, 다시 설치해도 지난 알림을 DM으로 다시 보내지는 않습니다.",
   "slackSystem.broken.action": "다시 설치",
-  "slackSystem.reach": "DM을 받을 수 있는 구성원",
+  "slackSystem.reach": "DM을 받을 수 있는 멤버",
   "slackSystem.reach.hint":
-    "Slack 계정을 연결한 활성 구성원에게만 보냅니다. 연결하지 않은 사람은 콘솔에서 봅니다. 이메일이 같다고 짐작해 보내지 않습니다.",
+    "Slack 계정을 연결하지 않은 사람은 콘솔에서 봅니다.",
   "slackSystem.reach.value": "활성 {active}명 중 {reachable}명",
   "slackSystem.last": "마지막 전송",
   "slackSystem.last.none": "아직 보낸 알림이 없습니다",
@@ -36,8 +36,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.test.queued":
     "내 Slack으로 시험 알림을 보내는 중입니다. 결과는 마지막 전송에 나옵니다.",
   "slackSystem.off": "알림 연결 해제",
-  "slackSystem.off.hint":
-    "알림 DM이 멈추고 콘솔에만 남습니다. 구성원의 Slack 계정 연결은 그대로입니다.",
+  "slackSystem.off.hint": "알림 DM이 멈추고 콘솔에만 남습니다.",
   "slackSystem.off.action": "연결 해제",
   "slackSystem.off.title": "알림 연결을 해제할까요?",
   "slackSystem.off.done":
@@ -45,12 +44,11 @@ export const workspaceSlackSystemKo = {
   "slackSystem.off.tokenKept":
     "알림 연결을 해제했습니다. 다만 Slack에 봇 토큰을 폐기해 달라고 한 요청을 확인하지 못했습니다. 확실히 하려면 Slack의 앱 관리 화면에서 이 앱을 삭제하세요.",
   "slackSystem.notices": "보내는 알림",
-  "slackSystem.notices.hint":
-    "구성원이 끌 수 없는 알림입니다. 같은 내용이 콘솔에도 늘 남습니다.",
+  "slackSystem.notices.show": "{count}가지 보기",
   "slackSystem.notices.what": "알림",
   "slackSystem.notices.who": "받는 사람",
   "slackSystem.notices.where": "콘솔에서 보이는 곳",
-  "slackSystem.notices.key": "어드민이 개인 API 키를 폐기함",
+  "slackSystem.notices.key": "오너가 개인 API 키를 폐기함",
   "slackSystem.notices.key.who": "키 주인",
   "slackSystem.notices.key.where": "콘솔 위 알림 띠, 내 API 키",
   "slackSystem.notices.received": "프라이머리 오너가 됨",
@@ -59,13 +57,13 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.given": "프라이머리 오너를 넘김",
   "slackSystem.notices.given.who": "넘긴 사람",
   "slackSystem.notices.given.where": "콘솔 위 알림 띠, 감사 기록",
-  "slackSystem.notices.ended": "다른 어드민이 Werft 앱을 해제하거나 삭제함",
+  "slackSystem.notices.ended": "다른 오너가 Werft 앱을 해제하거나 삭제함",
   "slackSystem.notices.ended.who": "프라이머리 오너",
   "slackSystem.notices.ended.where": "콘솔 위 알림 띠, 감사 기록",
-  "slackSystem.notices.hidden": "어드민이 대화를 숨김",
+  "slackSystem.notices.hidden": "오너가 대화를 숨김",
   "slackSystem.notices.hidden.who": "프라이머리 오너",
   "slackSystem.notices.hidden.where": "세션 > 숨긴 대화",
-  "slackSystem.notices.hiddenYours": "말하던 대화를 어드민이 숨김",
+  "slackSystem.notices.hiddenYours": "말하던 대화를 오너가 숨김",
   "slackSystem.notices.hiddenYours.who": "그 대화에서 말한 사람",
   "slackSystem.notices.hiddenYours.where": "그 대화의 주소",
   "slackSystem.notices.hideDone": "숨겨 달라고 부탁한 대화를 숨김",
@@ -75,11 +73,11 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.hideRefused.who": "부탁한 사람",
   "slackSystem.notices.hideRefused.where": "그 대화가 그대로 보임",
   "slackSystem.notices.hideAsked": "대화 숨기기 부탁이 옴",
-  "slackSystem.notices.hideAsked.who": "부탁한 사람이 아닌 어드민 모두",
+  "slackSystem.notices.hideAsked.who": "부탁한 사람이 아닌 오너 모두",
   "slackSystem.notices.hideAsked.where": "세션 > 숨긴 대화",
   "slackSystem.notices.approve": "새 버전에서 승인할 Slack 앱이 생김",
   "slackSystem.notices.approve.who":
-    "그 앱을 승인할 수 있는 사람(어드민, 에이전트 관리자)",
+    "그 앱을 승인할 수 있는 사람(오너, 에이전트 관리자)",
   "slackSystem.notices.approve.where": "에이전트 > Slack 앱 승인",
   "slackSystem.installed":
     "Werft 앱을 설치했습니다. 이제 보안 알림을 Slack DM으로도 보냅니다.",
@@ -105,7 +103,7 @@ export const workspaceSlackSystemEn: Record<
 > = {
   "slackSystem.title": "Werft app",
   "slackSystem.hint":
-    "The workspace's one system app. It sends members notices by DM and is used to link Slack accounts. It is not an agent: nobody can talk to it or give it work, and no agent or routine can send through it.",
+    "The app that sends members notices by DM. It cannot be given work.",
   "slackSystem.connected": "Connected",
   "slackSystem.broken": "Disconnected",
   "slackSystem.notInstalled": "Not installed",
@@ -125,7 +123,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.broken.action": "Reinstall",
   "slackSystem.reach": "Members who can get a DM",
   "slackSystem.reach.hint":
-    "Only active members who linked their Slack account. Others see notices in the console. Werft never guesses a person from a matching email.",
+    "People who haven't linked a Slack account see notices in the console.",
   "slackSystem.reach.value": "{reachable} of {active} active",
   "slackSystem.last": "Last sent",
   "slackSystem.last.none": "No notices sent yet",
@@ -140,8 +138,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.test.queued":
     "Sending a test notice to your Slack. The result shows under Last sent.",
   "slackSystem.off": "Disconnect notices",
-  "slackSystem.off.hint":
-    "Notice DMs stop and stay in the console only. Members' linked Slack accounts are kept.",
+  "slackSystem.off.hint": "Notice DMs stop and stay in the console only.",
   "slackSystem.off.action": "Disconnect",
   "slackSystem.off.title": "Disconnect notices?",
   "slackSystem.off.done":
@@ -149,12 +146,11 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.off.tokenKept":
     "Disconnected notices, but could not confirm that Slack revoked the bot token. To be sure, delete the app in Slack's app settings.",
   "slackSystem.notices": "Notices it sends",
-  "slackSystem.notices.hint":
-    "Members cannot turn these notices off. The same facts always stay in the console.",
+  "slackSystem.notices.show": "Show all {count}",
   "slackSystem.notices.what": "Notice",
   "slackSystem.notices.who": "Sent to",
   "slackSystem.notices.where": "In the console",
-  "slackSystem.notices.key": "An admin revoked a personal API key",
+  "slackSystem.notices.key": "An owner revoked a personal API key",
   "slackSystem.notices.key.who": "The key's owner",
   "slackSystem.notices.key.where":
     "The bar at the top of the console, My API keys",
@@ -166,14 +162,14 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.given.where":
     "The bar at the top of the console, Audit log",
   "slackSystem.notices.ended":
-    "Another admin disconnected or deleted the Werft app",
+    "Another owner disconnected or deleted the Werft app",
   "slackSystem.notices.ended.who": "The primary owner",
   "slackSystem.notices.ended.where":
     "The bar at the top of the console, Audit log",
-  "slackSystem.notices.hidden": "An admin hid a conversation",
+  "slackSystem.notices.hidden": "An owner hid a conversation",
   "slackSystem.notices.hidden.who": "The primary owner",
   "slackSystem.notices.hidden.where": "Sessions > Hidden conversations",
-  "slackSystem.notices.hiddenYours": "An admin hid a conversation you spoke in",
+  "slackSystem.notices.hiddenYours": "An owner hid a conversation you spoke in",
   "slackSystem.notices.hiddenYours.who": "Who spoke in it",
   "slackSystem.notices.hiddenYours.where": "The conversation's address",
   "slackSystem.notices.hideDone":
@@ -185,11 +181,11 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.hideRefused.who": "The person who asked",
   "slackSystem.notices.hideRefused.where": "The conversation, still there",
   "slackSystem.notices.hideAsked": "Someone asked to hide a conversation",
-  "slackSystem.notices.hideAsked.who": "Every admin but the one who asked",
+  "slackSystem.notices.hideAsked.who": "Every owner but the one who asked",
   "slackSystem.notices.hideAsked.where": "Sessions > Hidden conversations",
   "slackSystem.notices.approve": "A new version has Slack apps to approve",
   "slackSystem.notices.approve.who":
-    "People who can approve them (admins, agent admins)",
+    "People who can approve them (owners, agent managers)",
   "slackSystem.notices.approve.where": "Agents > Slack app approvals",
   "slackSystem.installed":
     "Installed the Werft app. Security notices now also go out by Slack DM.",
@@ -215,7 +211,7 @@ export const workspaceSlackSystemJa: Record<
 > = {
   "slackSystem.title": "Werft アプリ",
   "slackSystem.hint":
-    "ワークスペースに1つだけのシステムアプリです。メンバーに通知を DM で送り、Slack アカウントの連携にも使います。エージェントではないため、話しかけたり仕事を依頼したりはできません。エージェントやルーティンの送信元にも選べません。",
+    "メンバーに通知を DM で送るアプリです。仕事は依頼できません。",
   "slackSystem.connected": "接続済み",
   "slackSystem.broken": "切断",
   "slackSystem.notInstalled": "未インストール",
@@ -235,7 +231,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.broken.action": "再インストール",
   "slackSystem.reach": "DM を受け取れるメンバー",
   "slackSystem.reach.hint":
-    "Slack アカウントを連携した有効なメンバーにのみ送ります。連携していない人はコンソールで確認します。メールアドレスの一致から推測して送ることはありません。",
+    "Slack アカウントを連携していない人はコンソールで確認します。",
   "slackSystem.reach.value": "有効な{active}名のうち{reachable}名",
   "slackSystem.last": "最終送信",
   "slackSystem.last.none": "送信した通知はまだありません",
@@ -250,8 +246,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.test.queued":
     "自分の Slack にテスト通知を送信しています。結果は「最終送信」に表示されます。",
   "slackSystem.off": "通知の接続を解除",
-  "slackSystem.off.hint":
-    "通知の DM が止まり、コンソールにのみ残ります。メンバーの Slack アカウント連携はそのままです。",
+  "slackSystem.off.hint": "通知の DM が止まり、コンソールにのみ残ります。",
   "slackSystem.off.action": "接続を解除",
   "slackSystem.off.title": "通知の接続を解除しますか？",
   "slackSystem.off.done":
@@ -259,12 +254,11 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.off.tokenKept":
     "通知の接続を解除しました。ただし、Slack でボットトークンが失効したことを確認できませんでした。確実にするには、Slack のアプリ管理画面でこのアプリを削除してください。",
   "slackSystem.notices": "送信する通知",
-  "slackSystem.notices.hint":
-    "メンバーがオフにできない通知です。同じ内容は常にコンソールにも残ります。",
+  "slackSystem.notices.show": "{count}件を見る",
   "slackSystem.notices.what": "通知",
   "slackSystem.notices.who": "送信先",
   "slackSystem.notices.where": "コンソールの表示場所",
-  "slackSystem.notices.key": "管理者が個人 API キーを失効",
+  "slackSystem.notices.key": "オーナーが個人 API キーを失効",
   "slackSystem.notices.key.who": "キーの所有者",
   "slackSystem.notices.key.where": "コンソール上部の通知バー、自分の API キー",
   "slackSystem.notices.received": "プライマリーオーナーに就任",
@@ -273,13 +267,13 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.given": "プライマリーオーナーを譲渡",
   "slackSystem.notices.given.who": "譲渡した人",
   "slackSystem.notices.given.where": "コンソール上部の通知バー、監査ログ",
-  "slackSystem.notices.ended": "ほかの管理者が Werft アプリを解除または削除",
+  "slackSystem.notices.ended": "ほかのオーナーが Werft アプリを解除または削除",
   "slackSystem.notices.ended.who": "プライマリーオーナー",
   "slackSystem.notices.ended.where": "コンソール上部の通知バー、監査ログ",
-  "slackSystem.notices.hidden": "管理者が会話を非表示",
+  "slackSystem.notices.hidden": "オーナーが会話を非表示",
   "slackSystem.notices.hidden.who": "プライマリーオーナー",
   "slackSystem.notices.hidden.where": "セッション > 非表示の会話",
-  "slackSystem.notices.hiddenYours": "参加していた会話を管理者が非表示",
+  "slackSystem.notices.hiddenYours": "参加していた会話をオーナーが非表示",
   "slackSystem.notices.hiddenYours.who": "その会話で発言した人",
   "slackSystem.notices.hiddenYours.where": "その会話の URL",
   "slackSystem.notices.hideDone": "依頼された会話を非表示",
@@ -289,12 +283,12 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.hideRefused.who": "依頼した人",
   "slackSystem.notices.hideRefused.where": "その会話がそのまま表示される",
   "slackSystem.notices.hideAsked": "会話を非表示にする依頼が届いた",
-  "slackSystem.notices.hideAsked.who": "依頼した人を除くすべての管理者",
+  "slackSystem.notices.hideAsked.who": "依頼した人を除くすべてのオーナー",
   "slackSystem.notices.hideAsked.where": "セッション > 非表示の会話",
   "slackSystem.notices.approve":
     "新しいバージョンで承認待ちの Slack アプリが発生",
   "slackSystem.notices.approve.who":
-    "そのアプリを承認できる人（管理者、エージェント管理者）",
+    "そのアプリを承認できる人（オーナー、エージェント管理者）",
   "slackSystem.notices.approve.where": "エージェント > Slack アプリの承認",
   "slackSystem.installed":
     "Werft アプリをインストールしました。セキュリティ通知を Slack の DM でも送ります。",

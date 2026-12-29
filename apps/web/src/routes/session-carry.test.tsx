@@ -46,7 +46,6 @@ const detail = {
   agent: {
     id: AGENT_ID,
     name: "결제 담당",
-    settings_version_no: 1,
     settings_label: null,
     settings_is_active: true,
   },
@@ -403,7 +402,7 @@ describe("이어 하는 새 세션", () => {
     );
     await screen.findByText(turn.asked);
     expect(document.body.textContent).toMatch(
-      /첫 메시지를 보내면 .+ 구성원이 이 대화를 볼 수 있습니다\./,
+      /첫 메시지를 보내면 .+의 사람이 이 대화를 볼 수 있습니다\./,
     );
     const user = await setupUser();
     await user.type(await box(), "팀과 보자");

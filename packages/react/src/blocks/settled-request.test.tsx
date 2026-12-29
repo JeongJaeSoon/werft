@@ -165,4 +165,28 @@ describe("a request once it is settled", () => {
       expect(words(view)).toBe(text);
     },
   );
+
+  test.each([
+    "allowed",
+    "allowed_session",
+    "denied",
+    "cancelled_beside_denied",
+  ] as const)(
+    "%s: a call auto mode refused still says why, and nothing of what an allow would do",
+    (outcome) => {
+      const view = line({
+        outcome,
+        request: {
+          ...RUN,
+          classifier: { verdict: "blocked", reason: "Deletes files" },
+        } as PendingRequest,
+      });
+      const note = view.container.querySelector(
+        '[data-slot="classifier-note"]',
+      );
+      expect(note?.textContent).toBe(
+        "Auto mode blocked this tool callAuto mode's reason: Deletes files",
+      );
+    },
+  );
 });

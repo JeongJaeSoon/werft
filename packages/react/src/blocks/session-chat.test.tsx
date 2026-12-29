@@ -11,6 +11,7 @@ import { withQueryScope } from "@werft-ai/core";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
 import { withRestarts } from "./session-chat-lines.ts";
+import { cutTurnWords } from "./session-steps.ts";
 import type { SessionWatching } from "./session-watching.ts";
 
 const { render, act } = await setupDom();
@@ -97,6 +98,60 @@ const EVENTS: SessionEventFrame[] = [
   }),
 ];
 
+describe("a long answer the record keeps in parts", () => {
+  const answer = `# 답\n\n${"아주 긴 답 ".repeat(10_000)}\n\n끝`;
+  const part = (id: number, text: string): SessionEventFrame =>
+    frame(`${id}`, "1", "1", {
+      event: "assistant",
+      data: {
+        type: "assistant",
+        text,
+        ...(id === 1 ? {} : { continues: true as const }),
+      },
+    });
+  // Parted beside a space, which a part shown alone would lose.
+  const parts = [
+    part(1, answer.slice(0, 20_001)),
+    part(2, answer.slice(20_001, 40_002)),
+    part(3, answer.slice(40_002)),
+  ];
+  const replies = (frames: SessionEventFrame[]) =>
+    chatItems(frames, undefined, ({ key }) => key).flatMap((item) =>
+      item.kind === "reply" ? [item.text] : [],
+    );
+
+  test("is one reply with every letter of it, a part sent twice or a line of the server's between them too", () => {
+    expect(answer.length).toBeGreaterThan(60_000);
+    expect(replies(parts)).toEqual([answer]);
+    const [first, second, third] = parts as [
+      SessionEventFrame,
+      SessionEventFrame,
+      SessionEventFrame,
+    ];
+    const status = frame("s", "1", "1", {
+      event: "status",
+      data: { phase: "running" },
+    } as SessionEventFrame["payload"]);
+    expect(replies([first, second, second, status, third])).toEqual([answer]);
+  });
+
+  test("grows as its parts come, and shows a part whose start is gone as it is", () => {
+    expect(replies(parts.slice(0, 2))).toEqual([
+      answer.slice(0, 40_002).trim(),
+    ]);
+    expect(replies(parts.slice(2))).toEqual([answer.slice(40_002).trim()]);
+    // An answer of another turn is no start of it.
+    const other = frame("0", "0", "1", {
+      event: "assistant",
+      data: { type: "assistant", text: "Before" },
+    });
+    expect(replies([other, ...parts.slice(2)])).toEqual([
+      "Before",
+      answer.slice(40_002).trim(),
+    ]);
+  });
+});
+
 const shape = (items: ReturnType<typeof chatItems>) =>
   items.map((item) =>
     item.kind === "user"
@@ -111,9 +166,7 @@ const shape = (items: ReturnType<typeof chatItems>) =>
               ? ["reminded", item.text]
               : item.kind === "settled"
                 ? ["settled", item.settled.outcome]
-                : item.kind === "lateForSlack" ||
-                    item.kind === "unsentFiles" ||
-                    item.kind === "handedFiles"
+                : item.kind !== "tool"
                   ? [item.kind]
                   : [
                       "tool",
@@ -380,11 +433,10 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     expect(shape(items)).toEqual([
       ["user", "Run the ten steps", null],
       ["reply", "Secret answer", false],
-      ["reply", "", false],
+      ["cut"],
       ["user", "Follow-up", null],
     ]);
-    expect(items[2]).toMatchObject({ error: true, ownershipLost: "1" });
-    expect(items.filter((item) => "ownershipLost" in item)).toHaveLength(1);
+    expect(items[2]).toMatchObject({ turn: { turn_id: "1" } });
   });
 
   test.each([
@@ -476,66 +528,22 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     expect(said(false, true)).toEqual(["session.event.takenAlongUnwritten"]);
   });
 
-  test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
-    const marks = (terminal_reason: string) => {
-      const [, cut] = chatItems(
-        [],
-        [
-          {
-            ...turn("1", "Run the ten steps", null),
-            status: "failed",
-            terminal_reason,
-            ended_at: "2026-11-23T01:01:30.000Z",
-          },
-        ],
-        () => "",
-      );
-      return cut;
+  test.each([
+    ["worker_ownership_lost", "session.event.workerOwnershipLost"],
+    ["worker_gone", "session.event.workerGone"],
+    ["emergency_stopped", "session.event.emergencyStopped"],
+    ["storage_unavailable", "session.event.storageUnavailable"],
+  ])("a turn cut off for %s reads in words of its own", (reason, words) => {
+    const cut = {
+      ...turn("1", "Run the ten steps", null),
+      status: "failed" as const,
+      terminal_reason: reason,
     };
-    expect(marks("worker_ownership_lost")).toMatchObject({
-      ownershipLost: "1",
-      workerGone: false,
-      emergencyStopped: false,
-    });
-    expect(marks("worker_gone")).toMatchObject({
-      ownershipLost: "1",
-      workerGone: true,
-      emergencyStopped: false,
-    });
-    expect(marks("emergency_stopped")).toMatchObject({
-      ownershipLost: "1",
-      workerGone: false,
-      emergencyStopped: true,
-    });
-    // Cut off like the others, so it carries the same action to go on.
-    expect(marks("storage_unavailable")).toMatchObject({
-      ownershipLost: "1",
-      workerGone: false,
-      emergencyStopped: false,
-    });
-  });
-
-  test("a reason with words of its own reads in them; a lost lease has none", () => {
-    const words = (terminal_reason: string) => {
-      const [, cut] = chatItems(
-        [],
-        [
-          {
-            ...turn("1", "Run the ten steps", null),
-            status: "failed",
-            terminal_reason,
-            ended_at: "2026-11-23T01:01:30.000Z",
-          },
-        ],
-        () => "",
-      );
-      return cut?.kind === "reply" ? cut.cutOffWords : null;
-    };
-    expect(words("storage_unavailable")).toBe(
-      "session.event.storageUnavailable",
-    );
-    expect(words("worker_gone")).toBe("session.event.workerGone");
-    expect(words("worker_ownership_lost")).toBeUndefined();
+    expect(shape(chatItems([], [cut], () => ""))).toEqual([
+      ["user", "Run the ten steps", null],
+      ["cut"],
+    ]);
+    expect(cutTurnWords(cut, (key) => key)).toBe(words);
   });
 
   test("a storage outage's notice reads in each language as the product says it", async () => {
@@ -595,13 +603,9 @@ describe("chatItems for a turn stopped by the workspace limit", () => {
     expect(shape(items)).toEqual([
       ["user", "Write a big file", null],
       ["reply", "Secret answer", false],
-      ["reply", "", false],
+      ["overQuota"],
       ["user", "Follow-up", null],
     ]);
-    expect(items[2]).toMatchObject({
-      error: true,
-      workspaceQuotaExceeded: true,
-    });
   });
 });
 describe("chatItems for what the engine said after its turn ended", () => {
@@ -1073,7 +1077,7 @@ describe("chatItems for a request no one may answer", () => {
       },
     });
 
-  test("is one notice line, marked for the way to name an admin", () => {
+  test("is one notice line, marked for the way to name a manager", () => {
     const items = chatItems(
       [refused("5", "private_channel"), refused("6", "scheduled")],
       [],
@@ -1103,6 +1107,39 @@ describe("chatItems for a request no one may answer", () => {
       ),
     ).toEqual([]);
   });
+});
+
+test("a pull request found later is a notice of the platform's, with its way to GitHub", () => {
+  const url = "https://github.com/acme/app/pull/8";
+  const { container, unmount } = draw(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={CLIENT}
+        locale="ko"
+        renderLink={({ children }) => <a href="/">{children}</a>}
+      >
+        <SessionChat
+          events={[
+            frame("5", "1", "1", {
+              event: "system",
+              data: {
+                type: "system",
+                subtype: "pull_request_found",
+                number: 8,
+                url,
+              },
+            }),
+          ]}
+          state="open"
+          turns={[]}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const link = container.querySelector("[data-slot=chat-notice] a");
+  expect(link?.getAttribute("href")).toBe(url);
+  expect(link?.textContent).toContain("PR을 열었습니다: #8");
+  unmount();
 });
 
 describe("chatItems for a push or a pull request that did not happen", () => {
@@ -2328,10 +2365,10 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     const at = (words: string) => lines.findIndex((l) => l.includes(words));
     expect([
       at("첫 글"),
-      at("리마인드리뷰가 달렸는지 본다"),
+      at("리뷰가 달렸는지 본다"),
       at("둘째 글"),
       at("PR이 병합되어 닫혔습니다."),
-      at("리마인드배포를 본다"),
+      at("배포를 본다"),
     ]).toEqual([0, 1, 2, 3, 4]);
   });
 

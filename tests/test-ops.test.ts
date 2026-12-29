@@ -29,6 +29,7 @@ import {
   MIGRATIONS_FOLDER,
   type MigrationEntry,
   readBaseline,
+  readMigrations,
 } from "@werft-ai/db/migration-journal";
 import { manifestRefFor } from "@werft-ai/platform";
 import {
@@ -1299,7 +1300,10 @@ exit 0
         folder: "/srv/werft/infra",
         localstack: "ls1",
         sessions: "s1",
+        up: "api",
         versions: "2 300",
+        "workers-up": "",
+        running: "",
         ...answers,
       };
       for (const [name, value] of Object.entries(all))
@@ -1310,6 +1314,7 @@ exit 0
           JSON.stringify({
             services: {
               api: { environment: { S3_BUCKET: bucket } },
+              localstack: { environment: { AWS_DEFAULT_REGION: "r" } },
               postgres: {
                 environment: {
                   POSTGRES_DB: "sessions",
@@ -1331,12 +1336,19 @@ exit 0
             `esac
 case "$*" in
   *"SELECT DISTINCT session_id"*) cat "${world}/sessions" ;;
+  *" ps --services --status running --status restarting") tr ' ' '\\n' < "${world}/running" ;;
+  *" exec -T postgres pg_dump "*) echo "-- PostgreSQL database dump complete" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
   *" ps -q localstack") cat "${world}/localstack" ;;
   *" ps -aq localstack") echo ls1 ;;
   *" ps -aq postgres") echo pg1 ;;
+  "ps -a --filter status=running --filter status=restarting --filter status=paused "*"label=werft.installation=t "*) cat "${world}/workers-up" ;;
+  "ps -a --filter status=running --filter status=restarting --filter status=paused "*"label=com.docker.compose.project=werft-test-ops "*) [ ! -e "${world}/ps-fails" ] || exit 1; cat "${world}/up" ;;
+  *" exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -U postgres -d sessions")
+    cat > "${world}/forgotten"
+    [ ! -e "${world}/forget-fails" ] || { echo "the database has another connection" >&2; exit 3; } ;;
   *" ps -q --status running "*) echo up1 ;;
   *" exec -T postgres sh -c "*)
     for n in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD; do
@@ -1375,7 +1387,7 @@ case "$*" in
     fi ;;
 esac
 case "$*" in
-  *"checkpoint-pins-cli.ts plans "*|*"object-store-cli.ts create-only-check") exit 0 ;;
+  *"checkpoint-pins-cli.ts plans "*|*"object-store-cli.ts create-only-check"|*"object-store-cli.ts check-target") exit 0 ;;
   *"object-store-cli.ts versions") cat "${world}/versions"; exit 0 ;;
   *"object-store-cli.ts download "*)
     mkdir -p "$last/sessions/s1"
@@ -1429,6 +1441,27 @@ exec "${process.execPath}" "$@"
 
     const APPS = "up api scheduler reconciler slack maintenance";
 
+    test.each([
+      [
+        "one app off",
+        "postgres localstack egress-proxy slack scheduler reconciler maintenance",
+        ["up --no-recreate --no-deps slack scheduler reconciler maintenance"],
+      ],
+      ["every app off", "postgres localstack egress-proxy", []],
+    ])(
+      "a backup with %s starts only what it stopped",
+      async (_, running, started) => {
+        const { env, steps } = await installation({ running });
+        const result = await run(["backup"], env);
+        expect(result.stderr).toContain("backup: done");
+        expect(result.exitCode).toBe(0);
+        expect(
+          (await steps()).filter((step) => step.startsWith("up ")),
+        ).toEqual(started);
+      },
+      SHARED_MS,
+    );
+
     test(
       "a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts",
       async () => {
@@ -1471,9 +1504,18 @@ exec "${process.execPath}" "$@"
         "this installation runs from /srv/werft, not from ",
       ],
       [
-        "with LocalStack's own settings changed says to put them back",
+        "with AWS_REGION changed says to put it back",
+        {
+          "hash-running": "old",
+          folder: `${repoRoot}/infra`,
+          "inspect-env": "AWS_DEFAULT_REGION=before",
+        },
+        "LocalStack runs with before. ",
+      ],
+      [
+        "with the definition changed otherwise says to back up first",
         { "hash-running": "old", folder: `${repoRoot}/infra` },
-        "Put the old value back and run start again",
+        "To keep the objects, take a backup first: ",
       ],
     ])(
       "a start that would recreate LocalStack is refused before it changes anything: %s",
@@ -1496,6 +1538,121 @@ exec "${process.execPath}" "$@"
         expect(result.stderr).toContain("start: done");
         expect(result.exitCode).toBe(0);
         expect(await steps()).toEqual([APPS]);
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["every container is down", { up: "" }, "BEGIN;"],
+      ["only its stores are up", { up: "postgres\nlocalstack" }, "BEGIN;"],
+      ["a component is up", { up: "localstack\negress-proxy" }, null],
+      ["a worker is up", { "workers-up": "worker" }, null],
+      ["docker does not say what is up", { "ps-fails": "1" }, null],
+    ])(
+      "a start where %s clears the earlier containers' addresses only with nothing left that holds one",
+      async (_, answers, sql) => {
+        const { env, steps, world } = await installation({
+          up: "",
+          ...answers,
+        });
+        const result = await run(["start"], env);
+        expect(result.stderr).toContain("start: done");
+        expect(result.stderr).not.toContain("were not cleared");
+        expect(result.exitCode).toBe(0);
+        const asked = await readFile(join(world, "forgotten"), "utf8").catch(
+          () => null,
+        );
+        expect(asked?.split("\n")[0] ?? null).toBe(sql);
+        // Alone, so that no component is up when its addresses are cleared.
+        expect(await steps()).toEqual(
+          sql === null ? [APPS] : ["up postgres", APPS],
+        );
+      },
+      SHARED_MS,
+    );
+
+    test(
+      "a start that cannot clear the addresses says so and goes up",
+      async () => {
+        const { env, steps } = await installation({
+          "forget-fails": "1",
+          up: "",
+        });
+        const result = await run(["start"], env);
+        expect(result.stderr).toContain(
+          "the addresses of the earlier containers were not cleared (the database has another connection); a private connection to one of them can be refused for up to 5 minutes",
+        );
+        expect(result.stderr).toContain("start: done");
+        expect(result.exitCode).toBe(0);
+        expect(await steps()).toEqual(["up postgres", APPS]);
+      },
+      SHARED_MS,
+    );
+
+    /** A `backup --stop` of this installation, as far as reseed reads one. */
+    async function backupOf(dir: string) {
+      const backup = join(dir, "backup");
+      const file = "objects/sessions/s1/workspace.bundle";
+      await mkdir(join(backup, "objects/sessions/s1"), { recursive: true });
+      await writeFile(join(backup, file), "bundle\n");
+      await writeFile(
+        join(backup, "manifest.json"),
+        JSON.stringify({
+          objects: { bucket: BUCKET, count: 2 },
+          schema: {
+            applied: readMigrations(MIGRATIONS_FOLDER).map(
+              ({ hash, when }) => ({ hash, when }),
+            ),
+            head_tag: "head",
+          },
+          source: { project: "werft-test-ops" },
+          version: 1,
+        }),
+      );
+      const sums = [];
+      for (const name of ["manifest.json", file]) {
+        const bytes = await readFile(join(backup, name));
+        const sum = createHash("sha256").update(bytes).digest("hex");
+        sums.push(`${sum}  ${name}\n`);
+      }
+      await writeFile(join(backup, "SHA256SUMS"), sums.join(""));
+      return backup;
+    }
+
+    test(
+      "a reseed from another folder is refused before it stops anything while LocalStack holds objects",
+      async () => {
+        const { dir, env, steps } = await installation({
+          "hash-running": "old",
+        });
+        const result = await run(["reseed", await backupOf(dir)], env);
+        expect(result.stderr).toContain(
+          "reseed: this installation runs from /srv/werft, not from ",
+        );
+        expect(result.stderr).toContain("nothing was changed");
+        expect(result.exitCode).toBe(1);
+        expect(await steps()).toEqual(["object-store versions"]);
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["an emptied one", { "hash-running": "old", versions: "0 0" }],
+      ["none", { localstack: "" }],
+    ])(
+      "a reseed goes on with %s, whatever folder it runs from, and clears the addresses before the apps",
+      async (_, answers) => {
+        const { dir, env, steps, world } = await installation({
+          up: "",
+          ...answers,
+        });
+        const result = await run(["reseed", await backupOf(dir)], env);
+        expect(result.stderr).toContain("reseed: 2 objects back in ");
+        expect(result.exitCode).toBe(0);
+        const ran = await steps();
+        expect(ran).toContain("stop writers");
+        expect(ran.slice(-2)).toEqual(["up postgres", APPS]);
+        expect(await exists(join(world, "forgotten"))).toBe(true);
       },
       SHARED_MS,
     );
@@ -2396,7 +2553,7 @@ exec "${bun}" "$@"
     const called = await dockerCalls();
     expect(called).toContain("up -d --wait");
     expect(called).not.toContain(" down");
-    expect(called).not.toContain(" -v");
+    expect(called).not.toMatch(/ rm( .*)? -v/);
     expect(await readFile(join(dir, "state", "history.log"), "utf8")).toContain(
       " start by ",
     );
@@ -2492,7 +2649,7 @@ exec "${bun}" "$@"
         .replace(/echo '\{"services".*' ;;/, `echo '${render}' ;;`)
         .replace(
           "esac\nexit 0",
-          'esac\ncase "$*" in *" ps -q localstack") echo running ;; *" port localstack 4566") echo 127.0.0.1:4566 ;; *" config --hash localstack") echo "localstack same" ;; *config-hash*) echo same ;; esac\nexit 0',
+          'esac\ncase "$*" in *" ps -q localstack") echo running ;; *" port localstack 4566") echo 127.0.0.1:4566 ;; *" config --hash localstack") echo "localstack same" ;; *config-hash*) echo same ;; "ps -a --filter status="*) echo api ;; esac\nexit 0',
         ),
       { mode: 0o755 },
     );
@@ -2653,7 +2810,9 @@ exec "${bun}" "$@"
 
   const OVERLAY = `-f ${repoRoot}/infra/compose.conversation-runtime.yml`;
   const started = async () =>
-    (await dockerCalls()).split("\n").filter((line) => line.includes(" up "));
+    (await dockerCalls())
+      .split("\n")
+      .filter((line) => line.includes(" up ") && !line.endsWith(" postgres"));
 
   test("deploy lays the overlay and starts the runtime unasked, and the upgrade after it does too", async () => {
     await freshHost();

@@ -3,7 +3,7 @@ title: "Achievement rules"
 description: Define achievement rules and decision models for session outputs, review OpenAI data and cost, and query achievements via API.
 ---
 
-This page explains how workspace admins configure achievement rules and a decision model to count session outputs, and how members and developers confirm or query achievements through the API.
+This page explains how workspace owners configure achievement rules and a decision model to count session outputs, and how members and developers confirm or query achievements through the API.
 
 Werft records factual session outputs (**evidence**) and counts evidence matching workspace **achievement rules** as **achievements**. A session's **Outputs** tab shows its achievements and a row for each changed file, pull request, review, push, and `out/` file, while the **Achievements** screen in the sidebar aggregates counted achievements.
 
@@ -24,7 +24,7 @@ Because `out/` files and conversations are agent-authored text, they are exclude
 
 Achievement rules require an enabled decision model (`openai_decisions` connection fixed to `gpt-6-luna`). Without an enabled decision model, the **Achievement rules** screen locks to read-only, all rule edits, confirmations, rejections, and re-judgments are refused, and even count-at-once rules stop counting.
 
-1. As a workspace admin, open **Achievements > Achievement rules** and click **Set up decision model** in the header.
+1. As a workspace owner, open **Achievements > Achievement rules** and click **Set up decision model** in the header.
 2. Enter the endpoint (default `https://api.openai.com`) and OpenAI API key, then save. The key is stored encrypted with only its last four characters shown; rotate keys, disable, or re-enable in the same dialog.
 3. If **AI that judges** has no connection selected, the first connection created is selected automatically. This connection is used only for judging and never runs agents.
 
@@ -34,7 +34,7 @@ If no connection is selected or the selected one is disabled, rules judged by AI
 
 ## Create categories, types, and rules
 
-Workspace admins configure rules under **Achievements > Achievement rules** (other members have read-only access).
+Workspace owners configure rules under **Achievements > Achievement rules** (other members have read-only access).
 
 1. Create a **category** to group rules (name 1–32 characters). Renaming updates past achievements' category label; categories with active rules cannot be archived.
 2. Pick a built-in **achievement type** (`pull_request`, `code_review`, `document`) or create a custom type with a name, key, and one evidence kind (up to 50 unarchived types per workspace). A custom type's key and evidence kind are immutable after creation, and its achievements carry only title, link, evidence kind, and evidence ID.
@@ -62,7 +62,7 @@ Configure these under **AI judging** on **Achievement rules**. Sessions without 
 | Judging cost per day (USD) | $1 | Daily workspace Luna cost cap (defers Luna to 00:00 UTC next day; `always` continues) |
 | Most judgments per session | 20 | Maximum Luna-calling judgments per session (`always` excluded) |
 
-Failed judgments (error, 10-second timeout, or malformed response) retry up to three times after 1, 5, and 30 minutes. Persistent failures show their reason on the session detail, where admins can trigger a manual re-judgment.
+Failed judgments (error, 10-second timeout, or malformed response) retry up to three times after 1, 5, and 30 minutes. Persistent failures show their reason on the session detail, where owners can trigger a manual re-judgment.
 
 ## Data sent to OpenAI and cost
 
@@ -92,10 +92,10 @@ One judgment covering four PR/review pairs costs about $0.00025, so the default 
 | Action | Allowed roles |
 | --- | --- |
 | Read categories, types, rules, and judging settings | Workspace members |
-| Set up the decision model | Admins |
-| Edit categories, types, rules, and judging settings; re-judge a session | Admins |
-| Confirm or reject an achievement | Admins, that agent's admins |
-| View judging cost and 30-day counts (settings screen) | Whole-workspace usage readers (admins) |
+| Set up the decision model | Owners |
+| Edit categories, types, rules, and judging settings; re-judge a session | Owners |
+| Confirm or reject an achievement | Owners, that agent's managers and team members |
+| View judging cost and 30-day counts (settings screen) | Whole-workspace usage readers (owners) |
 
 Editing rules or judging settings, confirming or rejecting achievements, and re-judging sessions require a web login cookie (API keys are refused), and confirming/rejecting/re-judging also requires read access to the session. Every change writes a receipt without including the rule definition text.
 

@@ -170,6 +170,7 @@ import {
   enqueueApprovalWaitLine,
   takeApprovalStage,
 } from "./surface/approval-wait-notices.ts";
+import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
@@ -473,6 +474,7 @@ export {
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
 export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export { createPostgresEgressLogRead } from "./sessions/egress-log-reads.ts";
 export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { createPostgresSessionEndingReadStore } from "./sessions/ending-rows.ts";
@@ -625,7 +627,7 @@ export const createPostgresWorkerPendingStore = (
   logger?: SignalTelling["logger"],
 ) => createWorkerPendingStoreWith(db, slackSessionThreadNotices, logger);
 
-/** Keeps a refusal the forward proxy reported, and tells the agent's admins when they come often. */
+/** Keeps a refusal the forward proxy reported, and tells the agent's managers when they come often. */
 export const recordEgressDenial = (
   db: Database,
   report: EgressDenialReport,
@@ -774,8 +776,8 @@ const departedTurnsSurface = {
 };
 
 /**
- * The members: calls to a workspace MCP server go out under the external
- * account of whoever connected it, so that stops with their access.
+ * The members: a person's own MCP connections, and the sign-ins they have not
+ * finished, end with their access. The workspace's and agents' stay.
  */
 export const createPostgresMemberStore = (db: Database) =>
   createMemberStoreWith(db, departedTurnsSurface, disconnectWorkspaceMcpOf);
@@ -833,6 +835,7 @@ const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...threadPostsParticipation,
+  askedLanguage: askedLanguageLine,
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
@@ -1144,7 +1147,7 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCleanupNotices,
   );
 
-/** The admin's list and restore of the sessions the cleanup told or hid. */
+/** The owner's list and restore of the sessions the cleanup told or hid. */
 export const createPostgresSessionCleanupAdmin = (db: Database) =>
   createSessionCleanupAdminWith(db, sessionSources);
 
@@ -1172,7 +1175,7 @@ export const createPostgresAchievementJudgments = (db: Database) =>
 export const createPostgresJudgmentEgress = (db: Database) =>
   createJudgmentEgressWith(db, sessionSources);
 
-/** The company's masking rule file, its admins told as member notices. */
+/** The company's masking rule file, its owners told as member notices. */
 export const createPostgresMaskingRepositoryStore = (db: Database) =>
   createMaskingRepositoryStoreWith(db, tellMaskingFile);
 
@@ -1322,6 +1325,7 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
+export { nameEarlierNotices } from "./surface/earlier-notices.ts";
 export {
   EDITED_TEXT_RETENTION_MS,
   type EditedTexts,

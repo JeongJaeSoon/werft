@@ -161,28 +161,121 @@ function useSaveSetting(agentId: string) {
   return { save, outcome, clear: () => setOutcome(null) };
 }
 
-/** What the agent is and which models it runs; each setting saves by itself. */
-export function AgentBasics({
-  detail,
-  manages,
-}: {
-  readonly detail: AgentDetail;
-  readonly manages: boolean;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const { agent } = detail;
-  const [copyFailed, setCopyFailed] = useState(false);
-  const { save, outcome, clear } = useSaveSetting(agent.id);
-  const catalog = useQuery({ ...connectionsQuery(client), enabled: manages });
-  const card = savedCard(detail);
-  const connection = savedConnection(detail);
-  const said = (setting: Setting) => (
+/** Said under the setting it is of. */
+const saidOf =
+  (outcome: ReturnType<typeof useSaveSetting>["outcome"]) =>
+  (setting: Setting) => (
     // Mounted before it has words, so they are announced without moving focus.
     <div aria-live="polite" className="empty:hidden">
       {outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null}
     </div>
   );
+
+interface SettingsProps {
+  readonly detail: AgentDetail;
+  readonly manages: boolean;
+}
+
+/** What the agent is called and looks like; each setting saves by itself. */
+export function AgentBasics({ detail, manages }: SettingsProps) {
+  const { t } = useI18n();
+  const { agent } = detail;
+  const [copyFailed, setCopyFailed] = useState(false);
+  const { save, outcome, clear } = useSaveSetting(agent.id);
+  const said = saidOf(outcome);
+  const text = (
+    setting: "name" | "description",
+    label: string,
+    value: string,
+  ) => (
+    <SettingRow
+      title={label}
+      meta={said(setting)}
+      stackOnPhone={setting === "description"}
+      actions={
+        <>
+          <Text as="span" variant="sub" className={VALUE}>
+            {value || t("agent.panel.none")}
+          </Text>
+          {manages ? (
+            <ChangeText
+              setting={setting}
+              label={label}
+              value={value}
+              save={save}
+              error={
+                outcome?.setting === setting && outcome.kind === "error"
+                  ? outcome.text
+                  : null
+              }
+              onOpen={clear}
+            />
+          ) : null}
+        </>
+      }
+    />
+  );
+
+  return (
+    <SettingsSection
+      title={t("agent.basic.title")}
+      rows={
+        <>
+          {text("name", t("agents.name"), agent.name)}
+          {agent.character ? (
+            <CharacterRow
+              agent={{ ...agent, character: agent.character }}
+              save={manages ? save : null}
+              said={said("character")}
+            />
+          ) : null}
+          <SettingRow
+            title={t("agents.slug")}
+            description={t("agent.basic.slugHint")}
+            meta={
+              copyFailed ? (
+                <FieldError>{t("agent.card.copyFailed")}</FieldError>
+              ) : null
+            }
+            actions={
+              <>
+                <Badge variant="gray" className="min-w-0 font-mono">
+                  {agent.slug}
+                </Badge>
+                <CopyButton
+                  value={agent.slug}
+                  variant="outline"
+                  size="sm"
+                  label={t("agent.basic.copySlug")}
+                  description={t("agents.slug")}
+                  copiedLabel={t("agent.card.copied")}
+                  iconClassName="size-3.5"
+                  onResult={(ok) => setCopyFailed(!ok)}
+                />
+              </>
+            }
+          />
+          {text(
+            "description",
+            t("agents.description"),
+            agent.description ?? "",
+          )}
+          <DmSetting agent={agent} manages={manages} />
+        </>
+      }
+    />
+  );
+}
+
+/** Which models the agent runs and what it answers in. */
+export function AgentModel({ detail, manages }: SettingsProps) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const { save, outcome } = useSaveSetting(detail.agent.id);
+  const catalog = useQuery({ ...connectionsQuery(client), enabled: manages });
+  const card = savedCard(detail);
+  const connection = savedConnection(detail);
+  const said = saidOf(outcome);
   // The choice being saved shows until the answer; a refusal puts the saved
   // one back.
   const select = (
@@ -213,38 +306,6 @@ export function AgentBasics({
         ))}
       </NativeSelect>
     ) : null;
-  const text = (
-    setting: "name" | "description",
-    label: string,
-    value: string,
-  ) => (
-    <SettingRow
-      title={label}
-      meta={said(setting)}
-      stackOnPhone
-      actions={
-        <>
-          <Text as="span" variant="sub" className={VALUE}>
-            {value || t("agent.panel.none")}
-          </Text>
-          {manages ? (
-            <ChangeText
-              setting={setting}
-              label={label}
-              value={value}
-              save={save}
-              error={
-                outcome?.setting === setting && outcome.kind === "error"
-                  ? outcome.text
-                  : null
-              }
-              onOpen={clear}
-            />
-          ) : null}
-        </>
-      }
-    />
-  );
   const models = card
     ? modelChoices(catalog.data?.items, connection, card.model)
     : [];
@@ -261,139 +322,93 @@ export function AgentBasics({
 
   return (
     <SettingsSection
-      title={t("agent.basic.title")}
+      title={t("agent.model.title")}
       description={t("agent.basic.intro")}
       rows={
-        <>
-          {text("name", t("agents.name"), agent.name)}
-          {agent.character ? (
-            <CharacterRow
-              agent={{ ...agent, character: agent.character }}
-              save={manages ? save : null}
-              said={said("character")}
+        card ? (
+          <>
+            <SettingRow
+              title={t("agentCard.model")}
+              meta={
+                <>
+                  {manages ? null : current?.label}
+                  {catalog.error ? (
+                    <FieldError>
+                      {t("agentCard.modelsFailed", {
+                        reason: t(errorKey((catalog.error as ApiError).code)),
+                      })}
+                    </FieldError>
+                  ) : null}
+                  {catalog.data?.items.length === 0 ? (
+                    <FieldError>{t("agentCard.connectionNone")}</FieldError>
+                  ) : null}
+                  {unlisted(current) ? (
+                    <Warning>{t("agentCard.modelUncatalogedWarning")}</Warning>
+                  ) : null}
+                  {said("model")}
+                </>
+              }
+              stackOnPhone={manages}
+              control={select(
+                "model",
+                t("agentCard.model"),
+                modelKey(connection, card.model),
+                models.map(({ value, label, offered }) => ({
+                  value,
+                  label: offered ? label : uncataloged(label),
+                })),
+              )}
             />
-          ) : null}
-          <SettingRow
-            title={t("agents.slug")}
-            description={t("agent.basic.slugHint")}
-            meta={
-              copyFailed ? (
-                <FieldError>{t("agent.card.copyFailed")}</FieldError>
-              ) : null
-            }
-            stackOnPhone
-            actions={
-              <>
-                <Badge variant="gray" className="min-w-0 font-mono">
-                  {agent.slug}
-                </Badge>
-                <CopyButton
-                  value={agent.slug}
-                  variant="outline"
-                  size="sm"
-                  label={t("agent.basic.copySlug")}
-                  description={t("agents.slug")}
-                  copiedLabel={t("agent.card.copied")}
-                  iconClassName="size-3.5"
-                  onResult={(ok) => setCopyFailed(!ok)}
-                />
-              </>
-            }
-          />
-          {text(
-            "description",
-            t("agents.description"),
-            agent.description ?? "",
-          )}
-          {card ? (
-            <>
-              <SettingRow
-                title={t("agentCard.model")}
-                description={t("agent.basic.modelHint")}
-                meta={
-                  <>
-                    {manages ? null : current?.label}
-                    {catalog.error ? (
-                      <FieldError>
-                        {t("agentCard.modelsFailed", {
-                          reason: t(errorKey((catalog.error as ApiError).code)),
-                        })}
-                      </FieldError>
-                    ) : null}
-                    {catalog.data?.items.length === 0 ? (
-                      <FieldError>{t("agentCard.connectionNone")}</FieldError>
-                    ) : null}
-                    {unlisted(current) ? (
-                      <Warning>
-                        {t("agentCard.modelUncatalogedWarning")}
-                      </Warning>
-                    ) : null}
-                    {said("model")}
-                  </>
-                }
-                stackOnPhone={manages}
-                control={select(
-                  "model",
-                  t("agentCard.model"),
-                  modelKey(connection, card.model),
-                  models.map(({ value, label, offered }) => ({
-                    value,
-                    label: offered ? label : uncataloged(label),
+            <SettingRow
+              title={t("agentCard.judgmentModel")}
+              description={t("agent.basic.judgmentHint")}
+              meta={
+                <>
+                  {manages ? null : judging || t("agent.basic.judgmentSame")}
+                  {unlisted(judges.find(({ model }) => model === judging)) ? (
+                    <Warning>
+                      {t("agentCard.judgmentModelUncatalogedWarning")}
+                    </Warning>
+                  ) : null}
+                  {said("judgmentModel")}
+                </>
+              }
+              stackOnPhone={manages}
+              control={select(
+                "judgmentModel",
+                t("agentCard.judgmentModel"),
+                judging,
+                [
+                  { value: "", label: t("agent.basic.judgmentSame") },
+                  ...judges.map(({ model, offered }) => ({
+                    value: model,
+                    label: offered ? model : uncataloged(model),
                   })),
-                )}
-              />
-              <SettingRow
-                title={t("agentCard.judgmentModel")}
-                description={t("agent.basic.judgmentHint")}
-                meta={
-                  <>
-                    {manages ? null : judging || t("agent.basic.judgmentSame")}
-                    {unlisted(judges.find(({ model }) => model === judging)) ? (
-                      <Warning>
-                        {t("agentCard.judgmentModelUncatalogedWarning")}
-                      </Warning>
-                    ) : null}
-                    {said("judgmentModel")}
-                  </>
-                }
-                stackOnPhone={manages}
-                control={select(
-                  "judgmentModel",
-                  t("agentCard.judgmentModel"),
-                  judging,
-                  [
-                    { value: "", label: t("agent.basic.judgmentSame") },
-                    ...judges.map(({ model, offered }) => ({
-                      value: model,
-                      label: offered ? model : uncataloged(model),
-                    })),
-                  ],
-                )}
-              />
-              <SettingRow
-                title={t("agentCard.language")}
-                description={t("agentCard.language.hint")}
-                meta={
-                  <>
-                    {manages ? null : languageLabel(t, card.language)}
-                    {said("language")}
-                  </>
-                }
-                stackOnPhone={manages}
-                control={select(
-                  "language",
-                  t("agentCard.language"),
-                  card.language,
-                  AGENT_CARD_LANGUAGE_VALUES.map((value) => ({
-                    value,
-                    label: languageLabel(t, value),
-                  })),
-                )}
-              />
-            </>
-          ) : null}
-          <DmSetting agent={agent} manages={manages} />
-        </>
+                ],
+              )}
+            />
+            <SettingRow
+              title={t("agentCard.language")}
+              description={t("agentCard.language.hint")}
+              meta={
+                <>
+                  {manages ? null : languageLabel(t, card.language)}
+                  {said("language")}
+                </>
+              }
+              stackOnPhone={manages}
+              control={select(
+                "language",
+                t("agentCard.language"),
+                card.language,
+                AGENT_CARD_LANGUAGE_VALUES.map((value) => ({
+                  value,
+                  label: languageLabel(t, value),
+                })),
+              )}
+            />
+          </>
+        ) : null
       }
     >
       <HeldSettings detail={detail} manages={manages} />
@@ -420,9 +435,7 @@ function CharacterRow({
   return (
     <SettingRow
       title={t("agent.basic.character")}
-      description={t("agent.basic.characterHint")}
       meta={said}
-      stackOnPhone
       actions={
         <>
           <AgentFace

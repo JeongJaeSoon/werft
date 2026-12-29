@@ -16,7 +16,6 @@ import { createPendingRequestService } from "../sessions/pending-service.ts";
 import type { RequestPlace } from "../sessions/ports/session-share-store.ts";
 import { createSessionService } from "../sessions/session-service.ts";
 import { createUsageService } from "../usage/usage-service.ts";
-import { judgedAction } from "./action-rules.ts";
 import {
   ACTION_SCOPES,
   type AuthorizationPolicy,
@@ -26,10 +25,10 @@ import {
   deciderKeyOf,
   type IdentityReader,
   type IdentityReading,
-  MANAGEMENT_ROLES,
   mustRecord,
   noAgentAuthority,
   RECORDED_ALLOW_ACTIONS,
+  RELATION_ACTIONS,
   receiptActorOf,
 } from "./policy.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
@@ -356,7 +355,7 @@ describe("authorize", () => {
       outcome: "allow",
       reason_code: "ok",
       effective_scopes: without("sessions:recover"),
-      policy_version: "m17",
+      policy_version: "m18",
     });
   });
 
@@ -445,19 +444,7 @@ describe("authorize", () => {
     });
   });
 
-  test("an action with no rule, or on a resource it cannot apply to, is an error", async () => {
-    expect(
-      await decide(
-        request(web, {
-          action: "memory.read",
-          resource: {
-            kind: "workspace",
-            id: WORKSPACE_A,
-            owner_scope: WORKSPACE_A,
-          },
-        }),
-      ),
-    ).toMatchObject({ outcome: "deny", reason_code: "error" });
+  test("an action on a resource it cannot apply to is an error", async () => {
     expect(
       await decide(
         request(web, {
@@ -532,7 +519,7 @@ const owner: Principal = {
   kind: "user",
   id: OWNER_USER,
   workspace_id: WORKSPACE_A,
-  role: "admin",
+  role: "owner",
   scopes: [...SESSION_SCOPE_VALUES],
 };
 
@@ -547,7 +534,7 @@ function workspaceKey(scopes: readonly SessionScope[]): Principal {
 }
 
 function personalKeyReader(
-  role: "admin" | "member",
+  role: "owner" | "member",
   status: "ok" | "disabled" = "ok",
 ): IdentityReader {
   return {
@@ -625,7 +612,7 @@ describe("management actions", () => {
       expect(
         await decide(
           onWorkspace(personal, action),
-          createAuthorizationPolicy({ identity: personalKeyReader("admin") }),
+          createAuthorizationPolicy({ identity: personalKeyReader("owner") }),
         ),
       ).toMatchObject({ outcome: "deny", reason_code: "role" });
     }
@@ -677,7 +664,7 @@ describe("personal and service keys", () => {
       outcome: "allow",
     });
     const asOwner = createAuthorizationPolicy({
-      identity: personalKeyReader("admin"),
+      identity: personalKeyReader("owner"),
     });
     expect(
       await decide(request(personal, { action: "session.recover" }), asOwner),
@@ -702,7 +689,7 @@ describe("personal and service keys", () => {
       await decide(
         request(personal),
         createAuthorizationPolicy({
-          identity: personalKeyReader("admin", "disabled"),
+          identity: personalKeyReader("owner", "disabled"),
         }),
       ),
     ).toMatchObject({ outcome: "deny", reason_code: "disabled" });
@@ -736,7 +723,7 @@ describe("personal and service keys", () => {
         reread: async (subject) => ({
           status: "ok",
           principal: subject.principal,
-          keyCreator: { userId: OWNER_USER, role: "admin" },
+          keyCreator: { userId: OWNER_USER, role: "owner" },
         }),
       },
     });
@@ -782,7 +769,10 @@ describe("naming a release", () => {
 
   test("a start on a channel binding takes only a release of that agent", async () => {
     const agentId = "019a0000-0000-7000-8000-00000000b0c1";
-    const onTeam = { ...noAgentAuthority, isInside: async () => true };
+    const onTeam = {
+      ...noAgentAuthority,
+      relationTo: async () => "team_member" as const,
+    };
     const answer = async (owner: string | null | undefined) =>
       (
         await decide(
@@ -980,14 +970,11 @@ describe("decision log", () => {
       outcome: "allow",
       reason_code: "ok",
       effective_scopes: [],
-      policy_version: "m17",
+      policy_version: "m18",
       decision_id: crypto.randomUUID(),
     };
-    // Of the actions the policy can allow at all: one with no rule yet
-    // (artifact.read) is refused whoever asks.
     const ordinary = AUTHORIZATION_ACTION_VALUES.filter(
-      (action) =>
-        judgedAction(action) && !mustRecord(request(web, { action }), allowed),
+      (action) => !mustRecord(request(web, { action }), allowed),
     );
     expect([...ordinary].sort()).toEqual([
       "agent.read",
@@ -1031,8 +1018,8 @@ describe("decision log", () => {
         subject: { ...asked.subject, read_only: true as const, ...more },
       };
     };
-    const kept = AUTHORIZATION_ACTION_VALUES.filter(
-      (action) => judgedAction(action) && mustRecord(get(action), allowed),
+    const kept = AUTHORIZATION_ACTION_VALUES.filter((action) =>
+      mustRecord(get(action), allowed),
     );
     expect([...kept].sort()).toEqual([
       "agent.budget_read",
@@ -1047,10 +1034,10 @@ describe("decision log", () => {
       "egress_destination.read",
       "judgment.read",
       "launch_record.read",
-      "session.admin_list",
       "session.approve",
       "session.audit_read",
       "session.share",
+      "session.workspace_list",
       "task.spawn",
       "usage.agent_read",
       "usage.installation_read",
@@ -1074,7 +1061,7 @@ describe("decision log", () => {
       outcome: "allow",
       reason_code: "ok",
       effective_scopes: [],
-      policy_version: "m17",
+      policy_version: "m18",
       decision_id: crypto.randomUUID(),
     };
     expect(
@@ -1087,10 +1074,8 @@ describe("decision log", () => {
   });
 
   test("every management action is kept when allowed", () => {
-    for (const action of Object.keys(MANAGEMENT_ROLES)) {
-      expect(RECORDED_ALLOW_ACTIONS.has(action as AuthorizationAction)).toBe(
-        true,
-      );
+    for (const action of RELATION_ACTIONS) {
+      expect(RECORDED_ALLOW_ACTIONS.has(action)).toBe(true);
     }
   });
 
@@ -1223,95 +1208,6 @@ describe("decision log", () => {
   });
 });
 
-describe("access axes", () => {
-  const web = callerFor(member, { kind: "web" }, "req-access");
-  const SERVER = "019a0000-0000-7000-8000-0000000000f1";
-  const turn = { session_id: SESSION, turn_id: 1 };
-  const acts: AuthorizationRequest[] = [
-    request(web, {
-      action: "memory.read",
-      resource: { kind: "memory", id: null, owner_scope: web.ownerId },
-      access: { axis: "memory", scopes: ["session", "agent"], ...turn },
-    }),
-    request(web, {
-      action: "memory.write",
-      resource: { kind: "memory", id: null, owner_scope: web.ownerId },
-      access: { axis: "memory", scopes: ["session"], ...turn },
-    }),
-    request(web, {
-      action: "mcp.use",
-      resource: { kind: "mcp_server", id: SERVER, owner_scope: web.ownerId },
-      access: {
-        axis: "mcp",
-        server_id: SERVER,
-        tool: "search",
-        attempt_id: "att-1",
-        ...turn,
-      },
-    }),
-    request(web, {
-      action: "delivery.send",
-      access: { axis: "delivery", ...turn },
-    }),
-  ];
-
-  function logged() {
-    const entries: Parameters<DecisionLog["record"]>[0][] = [];
-    const decisions: DecisionLog = {
-      async record(entry) {
-        entries.push(entry);
-      },
-    };
-    return { entries, policy: createAuthorizationPolicy({ decisions }) };
-  }
-
-  test("an access act is refused by a policy assembled without its log", async () => {
-    const unlogged = createAuthorizationPolicy();
-    for (const act of acts) {
-      for (const record of [undefined, "deny"] as const) {
-        const decision = authorizationDecisionSchema.parse(
-          await unlogged.authorize(act, record ? { record } : undefined),
-        );
-        expect(decision).toMatchObject({
-          outcome: "deny",
-          reason_code: "error",
-        });
-      }
-    }
-  });
-
-  test("every axis is still refused, and the refusal is kept with its ask", async () => {
-    for (const act of acts) {
-      const { entries, policy: using } = logged();
-      const decision = await decide(act, using);
-      expect(decision).toMatchObject({ outcome: "deny", reason_code: "error" });
-      expect(entries).toEqual([{ request: act, decision, ordinary: false }]);
-    }
-  });
-
-  test("an allow on an access axis must be kept", () => {
-    const allowed: AuthorizationDecision = {
-      outcome: "allow",
-      reason_code: "ok",
-      effective_scopes: [],
-      policy_version: "m16",
-      decision_id: crypto.randomUUID(),
-    };
-    for (const act of acts) {
-      expect(mustRecord(act, allowed)).toBe(true);
-    }
-    expect(mustRecord(request(web), allowed)).toBe(false);
-  });
-
-  test("what a screen asks with record: false leaves no row", async () => {
-    const { entries, policy: screen } = logged();
-    for (const act of acts) {
-      await screen.authorize(act, { record: false });
-    }
-    expect(entries).toEqual([]);
-  });
-});
-
 describe("authorize when its store cannot be read", () => {
   const down = Object.assign(new Error("connection terminated"), {
     code: "57P01",
@@ -1383,7 +1279,7 @@ describe("authorize when its store cannot be read", () => {
 describe("authorize, for any caller, action and store failure", () => {
   // Written out, not read from the contract: the scopes each role holds, the
   // scope each session action needs, and who takes each management action
-  // (these roles, and the agent's admins where `agentAdmin`).
+  // (these roles, and the agent's managers where `agentAdmin`).
   const ALL: SessionScope[] = [
     "sessions:read",
     "sessions:write",
@@ -1391,8 +1287,8 @@ describe("authorize, for any caller, action and store failure", () => {
     "sessions:control",
     "sessions:recover",
   ];
-  const CEILING: Record<"admin" | "member", SessionScope[]> = {
-    admin: ALL,
+  const CEILING: Record<"owner" | "member", SessionScope[]> = {
+    owner: ALL,
     member: [
       "sessions:read",
       "sessions:write",
@@ -1410,17 +1306,17 @@ describe("authorize, for any caller, action and store failure", () => {
   const MANAGES: Partial<
     Record<
       AuthorizationAction,
-      { roles: ("admin" | "member")[]; agentAdmin: boolean }
+      { roles: ("owner" | "member")[]; agentAdmin: boolean }
     >
   > = {
-    "workspace.manage": { roles: ["admin"], agentAdmin: false },
-    "member.manage": { roles: ["admin"], agentAdmin: false },
-    "api_key.manage_own": { roles: ["admin", "member"], agentAdmin: false },
-    "agent.manage": { roles: ["admin"], agentAdmin: true },
-    "binding.manage": { roles: ["admin"], agentAdmin: true },
+    "workspace.manage": { roles: ["owner"], agentAdmin: false },
+    "member.manage": { roles: ["owner"], agentAdmin: false },
+    "api_key.manage_own": { roles: ["owner", "member"], agentAdmin: false },
+    "agent.manage": { roles: ["owner"], agentAdmin: true },
+    "binding.manage": { roles: ["owner"], agentAdmin: true },
     "binding.approve": { roles: [], agentAdmin: true },
-    "routine.manage": { roles: ["admin"], agentAdmin: true },
-    "routine.resume": { roles: ["admin"], agentAdmin: true },
+    "routine.manage": { roles: ["owner"], agentAdmin: true },
+    "routine.resume": { roles: ["owner"], agentAdmin: true },
   };
   const ON_WORKSPACE = [
     "workspace.manage",
@@ -1434,7 +1330,7 @@ describe("authorize, for any caller, action and store failure", () => {
   type Asker = {
     kind: "user" | "service_key" | "personal_key";
     // The user's role, or a personal key's creator's.
-    role: "admin" | "member";
+    role: "owner" | "member";
     scopes: SessionScope[];
     agentAdmin: boolean;
     // Asked for the turn whose card is answered.
@@ -1442,7 +1338,7 @@ describe("authorize, for any caller, action and store failure", () => {
   };
   const askerArb: fc.Arbitrary<Asker> = fc.record({
     kind: fc.constantFrom("user", "service_key", "personal_key"),
-    role: fc.constantFrom("admin", "member"),
+    role: fc.constantFrom("owner", "member"),
     scopes: fc.subarray(ALL),
     agentAdmin: fc.boolean(),
     requester: fc.boolean(),
@@ -1513,13 +1409,13 @@ describe("authorize, for any caller, action and store failure", () => {
     const need = NEEDS[action];
     if (need !== undefined) {
       if (!held.includes(need)) return { allow: false, held };
-      // A card in the console: its requester, a manager or the agent's admin,
+      // A card in the console: its requester, an owner or the agent's team,
       // and only a signed-in person.
       if (action === "session.approve") {
         return {
           allow:
             a.kind === "user" &&
-            (a.requester || a.role === "admin" || a.agentAdmin),
+            (a.requester || a.role === "owner" || a.agentAdmin),
           held,
         };
       }
@@ -1542,7 +1438,7 @@ describe("authorize, for any caller, action and store failure", () => {
   const STORES = [
     "identity",
     "agentOf",
-    "isAdmin",
+    "relationTo",
     "usageOf",
     "visibleTo",
     "originOf",
@@ -1583,7 +1479,8 @@ describe("authorize, for any caller, action and store failure", () => {
       },
       agents: {
         agentOf: () => read("agentOf", AGENT),
-        isAdmin: () => read("isAdmin", a.agentAdmin),
+        relationTo: () =>
+          read("relationTo", a.agentAdmin ? ("manager" as const) : null),
         usageOf: () =>
           read("usageOf", {
             allowed: true,
@@ -1675,19 +1572,19 @@ describe("authorize, for any caller, action and store failure", () => {
           ],
           // No key answers a card, whatever its scopes and creator.
           [
-            asker({ kind: "personal_key", role: "admin", scopes: ALL }),
+            asker({ kind: "personal_key", role: "owner", scopes: ALL }),
             "session.approve",
             { outcome: "deny", reason_code: "role" },
           ],
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "session.approve",
             { outcome: "allow", reason_code: "ok" },
           ],
-          // Only the agent's admins approve a binding, a workspace admin
+          // Only the agent's managers approve a binding, a workspace owner
           // included only as one.
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "binding.approve",
             { outcome: "deny", reason_code: "role" },
           ],
@@ -1767,14 +1664,14 @@ describe("authorize, for any caller, action and store failure", () => {
           [asker({}), "session.read", "identity", false, "deny"],
           // An allow whose record cannot be written is undecided.
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "session.approve",
             "record",
             true,
             "undecided",
           ],
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "session.approve",
             "record",
             false,
@@ -1783,7 +1680,7 @@ describe("authorize, for any caller, action and store failure", () => {
           [
             asker({ agentAdmin: true }),
             "binding.approve",
-            "isAdmin",
+            "relationTo",
             true,
             "undecided",
           ],
@@ -1799,7 +1696,7 @@ describe("callers that turned a failed check into less, when the store cannot be
     outcome: "allow",
     reason_code: "ok",
     effective_scopes: [...SESSION_SCOPE_VALUES],
-    policy_version: "m17",
+    policy_version: "m18",
     decision_id: "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2e",
   };
 
@@ -1824,7 +1721,7 @@ describe("callers that turned a failed check into less, when the store cannot be
     const error = await services({
       usageOfRelease: async () => ({
         agentId: "019a0000-0000-7000-8000-0000000000aa",
-        relation: "outside" as const,
+        relation: null,
       }),
       authorize: async () => {
         throw undecided();

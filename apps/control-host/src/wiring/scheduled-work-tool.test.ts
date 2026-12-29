@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { settledNotices } from "@werft-ai/db/testing/settle-notices";
 import { StructuredLogger } from "@werft-ai/observability";
 import { type ConversationToolTurn, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -16,10 +17,7 @@ import { consoleCallerOf } from "./chat-slack.ts";
 import { consoleScheduledWork } from "./scheduled-work.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import { slackHome } from "./slack-home.ts";
-import {
-  slackRoutinePauser,
-  slackRoutineResumedLines,
-} from "./slack-routine-pause.ts";
+import { slackRoutinePauser } from "./slack-routine-pause.ts";
 
 /**
  * Who stops an agent's work at set times: said in words, pressed in a thread
@@ -46,7 +44,7 @@ const slackUser = (id: string) => ({
 });
 const secrets = () => ({ get: async () => randomUUID() }) as never;
 
-function wired(resumed?: (routineId: string) => Promise<void>) {
+function wired() {
   const { authorization, channelMembers } = wireAuthorization({
     db,
     apiUrl: "https://slack.example/api",
@@ -86,7 +84,6 @@ function wired(resumed?: (routineId: string) => Promise<void>) {
     logger,
     consoleOrigin: "https://console.example",
     followUps: "on" as const,
-    resumed,
   };
   const slack = {
     ...deps,
@@ -277,11 +274,10 @@ beforeAll(async () => {
     guest: await stage.member(null),
   };
   await client.query(
-    "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+    "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
     [people.admin.userId],
   );
-  // The agent's managing team is a team of its own, and `other` is not on it.
-  await client.query("UPDATE member_teams SET holds_unassigned = false");
+  // `other` is not on the agent's managing team.
   await client.query("DELETE FROM member_team_members WHERE user_id <> $1", [
     people.team.userId,
   ]);
@@ -363,7 +359,7 @@ describe("who stops a routine", () => {
           {
             kind: "confirmed",
             userId: person.userId,
-            role: who === "admin" ? "admin" : "member",
+            role: who === "admin" ? "owner" : "member",
           },
           at(person),
           { act: "routine_pause", id: onTab },
@@ -411,7 +407,11 @@ describe("a button pressed away from the routine's channel", () => {
     expect(await pauser.resume(press(people.other, id, "D0ELSE"))).toBe(
       "refused",
     );
+    // The team's member stops it, and only its managers turn it on again.
     expect(await pauser.resume(press(people.team, id, "D0ELSE"))).toBe(
+      "refused",
+    );
+    expect(await pauser.resume(press(people.admin, id, "D0ELSE"))).toBe(
       "resumed",
     );
   }, 30_000);
@@ -428,27 +428,12 @@ describe("turning a routine back on in words", () => {
     expect(await stateOf("routines", id)).toBe("paused");
     expect(await lines()).toMatchObject([{ body: { resume_routine_id: id } }]);
     expect(await pauser.resume(press(people.other, id))).toBe("refused");
-    expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+    expect(await pauser.resume(press(people.team, id))).toBe("refused");
+    expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
   }, 30_000);
 });
 
 describe("the line of a paused routine, once it is back on", () => {
-  const edits: { ts: string; text: string; blocks: unknown[] }[] = [];
-  let fails = false;
-  const resumed = slackRoutineResumedLines({
-    get db() {
-      return db;
-    },
-    secrets,
-    botApi: {
-      updateMessage: async (_token, input) => {
-        if (fails) throw new Error("slack is down");
-        edits.push(input as (typeof edits)[number]);
-      },
-    },
-    logger,
-    now: () => new Date("2026-12-27T01:00:00Z"),
-  });
   /** A routine stopped in words, its line posted. */
   async function stoppedLine(ts: string) {
     await lines();
@@ -460,24 +445,19 @@ describe("the line of a paused routine, once it is back on", () => {
     );
     return id;
   }
-  /** Edits made since the last look, once nothing more is under way. */
-  const edited = async () => {
-    await Bun.sleep(50);
-    return edits.splice(0);
-  };
-
   test.each(["thread", "home", "console"] as const)(
     "says so in place of its button, turned on from the %s",
     async (from) => {
       const id = await stoppedLine("1792700001.000100");
-      const { pauser, home, routines } = wired(resumed);
+      expect(await settledNotices(db)).toEqual([]);
+      const { pauser, home, routines } = wired();
       if (from === "thread") {
-        expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+        expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
       } else {
         const person = {
           kind: "confirmed",
           userId: people.admin.userId,
-          role: "admin",
+          role: "owner",
         } as const;
         if (from === "home") {
           expect(
@@ -494,40 +474,22 @@ describe("the line of a paused routine, once it is back on", () => {
           );
         }
       }
-      const [edit, ...more] = await edited();
-      expect(more).toEqual([]);
-      expect(edit?.ts).toBe("1792700001.000100");
-      const drawn = JSON.stringify(edit?.blocks);
-      expect(drawn).toContain("Weekly report");
-      // Who stopped it stays; who turned it on is not named.
-      expect(drawn).toContain(`<@${people.maker.slackUserId}>`);
-      expect(drawn).not.toContain(people.team.slackUserId);
-      expect(drawn).toContain(
-        `<!date^${Date.UTC(2026, 11, 27, 1) / 1000}^{time}|01:00 UTC>`,
-      );
-      expect(drawn).not.toContain('"actions"');
+      expect(await settledNotices(db)).toMatchObject([
+        { tells: "schedule.routine_stopped", standing: "went_on" },
+      ]);
       // A press that comes after finds nothing left to edit.
-      expect(await pauser.resume(press(people.team, id))).toBe("already_on");
-      expect(await edited()).toEqual([]);
+      expect(await pauser.resume(press(people.admin, id))).toBe("already_on");
+      expect(await settledNotices(db)).toEqual([]);
     },
     30_000,
   );
 
-  test("a routine that is not on keeps the button", async () => {
-    const id = await stoppedLine("1792700001.000200");
-    await resumed(id);
-    expect(await edited()).toEqual([]);
-  }, 30_000);
-
-  test("one Slack did not take the edit of is on all the same, and a press of its button edits it", async () => {
+  test("one whose edit Slack gave no answer to is on all the same, and is edited again", async () => {
     const id = await stoppedLine("1792700001.000300");
-    const { pauser } = wired(resumed);
-    fails = true;
-    expect(await pauser.resume(press(people.team, id))).toBe("resumed");
-    expect(await edited()).toEqual([]);
-    fails = false;
-    expect(await pauser.resume(press(people.team, id))).toBe("already_on");
-    expect(await edited()).toHaveLength(1);
+    const { pauser } = wired();
+    expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
+    expect(await settledNotices(db, { lost: true })).toHaveLength(1);
+    expect(await settledNotices(db)).toMatchObject([{ standing: "went_on" }]);
   }, 30_000);
 });
 
@@ -662,7 +624,7 @@ describe("a look back", () => {
       });
       expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
 
-      await present([people.team]);
+      await present([people.admin]);
       const out = await told();
       expect(out).not.toHaveProperty("may_be_missing");
       expect(JSON.stringify(out)).not.toContain(id);
@@ -722,7 +684,7 @@ describe("a look back", () => {
       expect(await said(people.maker, { action: "stop", id: asked })).toEqual({
         outcome: "stopped",
       });
-      expect(await pauser.stopLookBack(press(people.team, pressed))).toBe(
+      expect(await pauser.stopLookBack(press(people.admin, pressed))).toBe(
         "stopped",
       );
       const texts = (await lines()).map(({ body }) => String(body.text));

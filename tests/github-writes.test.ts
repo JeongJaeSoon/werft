@@ -70,7 +70,7 @@ type Services = ReturnType<typeof services>;
 type Actor = Parameters<Services["work"]["dispatch"]>[0];
 type Call = (services: Services, actor: Actor) => Promise<unknown>;
 /**
- * `admin` is a workspace admin's act on a session they cannot speak to, so it
+ * `admin` is a workspace owner's act on a session they cannot speak to, so it
  * is judged by its own action and not as a session write.
  */
 type Method = { write: Call } | { read: Call } | { admin: Call };
@@ -132,6 +132,13 @@ const METHODS: {
     hasBranch: {
       read: ({ work }, actor) => work.hasBranch(actor, SESSION, "app", "main"),
     },
+    mergeStatus: {
+      read: ({ work }, actor) => work.mergeStatus(actor, SESSION, PULL, "app"),
+    },
+    readCiLog: {
+      read: ({ work }, actor) =>
+        work.readCiLog(actor, SESSION, { run_id: 42 }, 1_000),
+    },
     rerun: { write: ({ work }, actor) => work.rerun(actor, SESSION, 42, {}) },
     review: {
       write: ({ work }, actor) =>
@@ -163,7 +170,9 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   pullRequestsOpenedFrom: "read",
   isAncestor: "read",
   getPullRequest: "read",
+  getMergeConditions: "read",
   listPullRequestReviews: "read",
+  reviewHasComments: "read",
   getRepositoryPermission: "read",
   itemState: "read",
   lastChangedItem: "read",
@@ -183,6 +192,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   updatePullRequest: "write",
   mergePullRequest: "write",
   upsertComment: "write",
+  replyToReviewComment: "write",
   dispatchWorkflow: "write",
   rerunWorkflow: "write",
   submitReview: "write",
@@ -236,7 +246,7 @@ const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 function person(
   by: "web" | "key" | "agent key",
   who: { kind: "member" | "guest"; external: boolean; alone: boolean },
-  role: "member" | "admin" = "member",
+  role: "member" | "owner" = "member",
   access: "view" | "continue" = "continue",
 ) {
   const scopes = [...scopesForRole(role)];
@@ -269,7 +279,7 @@ function person(
     },
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async () => false,
+      relationTo: async () => null,
     },
     slackGuests: { enabled: async () => true },
     linkedSlack: { kindOf: async () => who },
@@ -353,7 +363,7 @@ describe("what a caller writes to GitHub", () => {
     const { actor, services: made } = person(
       "web",
       { kind: "member", external: false, alone: false },
-      "admin",
+      "owner",
       "view",
     );
     const told: string[] = [];
@@ -417,7 +427,7 @@ describe("what a caller writes to GitHub", () => {
     }
   });
 
-  test("an admin's write is refused to anyone who is not an admin", async () => {
+  test("an owner's write is refused to anyone who is not an owner", async () => {
     for (const by of ["web", "key", "agent key"] as const) {
       const { actor, services: made } = person(by, {
         kind: "member",
@@ -432,7 +442,7 @@ describe("what a caller writes to GitHub", () => {
     }
   });
 
-  test("an admin's write asks of the admin what any write to GitHub asks", async () => {
+  test("an owner's write asks of the owner what any write to GitHub asks", async () => {
     const outside = { external: false, alone: false };
     for (const [who, expected] of [
       [{ ...outside, kind: "member" }, "went on"],
@@ -440,7 +450,7 @@ describe("what a caller writes to GitHub", () => {
       [{ ...outside, kind: "member", external: true }, "member_approval_only"],
       [{ ...outside, kind: "guest", alone: true }, "went on"],
     ] as const) {
-      const { actor, services: made } = person("web", who, "admin");
+      const { actor, services: made } = person("web", who, "owner");
       for (const [name, method] of methods) {
         if (!("admin" in method)) continue;
         expect([who, name, await outcomeOf(method.admin(made, actor))]).toEqual(
@@ -470,6 +480,7 @@ describe("what a caller writes to GitHub", () => {
       [`${ACTION}/change-request/pull-request-service.ts`]: [
         "createPullRequest",
         "mergePullRequest",
+        "replyToReviewComment",
         "updatePullRequest",
         "upsertComment",
       ],
@@ -480,6 +491,8 @@ describe("what a caller writes to GitHub", () => {
       ],
     });
     expect(granted.sort()).toEqual([
+      // Reads the checks a pull request waits for.
+      `${ACTION}/change-request/merge-standing.ts`,
       `${ACTION}/change-request/pull-request-service.ts`,
       // Pushes what a session's own git push holds, judged before it is sent.
       `${ACTION}/change-request/push-sender.ts`,

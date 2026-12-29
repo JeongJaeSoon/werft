@@ -105,7 +105,6 @@ function attached(
                 repositories: ["app"],
                 features: features(options.agentMerge),
                 actionsAllow: [],
-                startRepositoryId: null,
                 pushAttached: "allow",
                 revision: 2,
                 updatedBy: "user-1",

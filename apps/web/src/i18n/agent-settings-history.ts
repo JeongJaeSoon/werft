@@ -1,8 +1,7 @@
 export const agentSettingsHistoryKo = {
   "agent.settingsLabel": "{settings} · {connection}",
   "agent.settingsHistory.title": "변경 이력",
-  "agent.settingsHistory.auto":
-    "에이전트가 쓴 설정이 여기에 남습니다. 지금 설정이 아닌 줄은 그 설정으로 되돌릴 수 있습니다.",
+  "agent.settingsHistory.auto": "지난 설정으로 되돌릴 수 있습니다.",
   "agent.settingsHistory.colWhen": "저장 시각",
   "agent.settingsHistory.colBy": "만든 사람",
   "agent.settingsHistory.colWhat": "바뀐 것",
@@ -17,7 +16,7 @@ export const agentSettingsHistoryKo = {
   "agent.settingsHistory.instructionsRefused":
     "저장소의 지침 파일을 쓸 수 없습니다({size} KiB를 넘는 파일, 저장소 밖을 가리키는 링크 등). 대화 판단은 고정 기준만 쓰고, 파일이 그대로면 세션도 시작하지 않습니다.",
   "agent.settingsHistory.colActions": "되돌리기",
-  "agent.settingsHistory.byMember": "구성원",
+  "agent.settingsHistory.byMember": "멤버",
   "agent.settingsHistory.emptyBody":
     "저장한 설정을 쓰기 시작하면 여기에 남습니다.",
   "agent.settingsHistory.accessKept": "되돌리기에 들지 않음",
@@ -105,8 +104,7 @@ export const agentSettingsHistoryEn: Record<
 > = {
   "agent.settingsLabel": "{settings} · {connection}",
   "agent.settingsHistory.title": "Change history",
-  "agent.settingsHistory.auto":
-    "Settings the agent has run on are kept here. You can go back to the settings of any row that is not the current one.",
+  "agent.settingsHistory.auto": "You can go back to earlier settings.",
   "agent.settingsHistory.colWhen": "Saved",
   "agent.settingsHistory.colBy": "Saved by",
   "agent.settingsHistory.colWhat": "Changed",
@@ -210,8 +208,7 @@ export const agentSettingsHistoryJa: Record<
 > = {
   "agent.settingsLabel": "{settings} · {connection}",
   "agent.settingsHistory.title": "変更履歴",
-  "agent.settingsHistory.auto":
-    "エージェントが使った設定がここに残ります。現在の設定でない行は、その設定に戻せます。",
+  "agent.settingsHistory.auto": "以前の設定に戻せます。",
   "agent.settingsHistory.colWhen": "保存日時",
   "agent.settingsHistory.colBy": "保存した人",
   "agent.settingsHistory.colWhat": "変更点",

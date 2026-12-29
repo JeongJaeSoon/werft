@@ -38,8 +38,8 @@ const ask = (agentId: string, note: string | null = null) => ({
   agent_id: agentId,
   requested_by: { user_id: USER_ID, display_name: "Owner" },
   note,
-  first_denied_at: AT,
-  last_denied_at: LATER,
+  first_denied_on: AT.slice(0, 10),
+  last_denied_on: LATER.slice(0, 10),
   recorded_denied_turns: 3,
   requested_at: LATER,
 });
@@ -129,6 +129,17 @@ describe("허용 요청 탭", () => {
     expect(row.textContent).toContain("메모: release notes");
     expect(row.textContent).toContain("같은 주소의 이전 요청을 거절함");
     expect(row.textContent).toContain("이유: Use the mirror");
+  });
+
+  test("막힌 턴 수가 없는 요청은 막힌 날만 보인다", async () => {
+    const { recorded_denied_turns: _, ...uncounted } = ask(AGENT);
+    renderAt(PAGE, routes([request({ agents: [uncounted, ask(OTHER)] })]));
+    await requestsTab();
+    const lines = await screen.findAllByText(/요청한 사람 Owner/);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.textContent).toMatch(/ · 막힘 · 처음 \S.* · 마지막 \S/);
+    expect(lines[0]?.textContent).not.toMatch(/턴|0개|undefined|세션/);
+    expect(lines[1]?.textContent).toContain("막힌 턴 3개");
   });
 
   test("[보안] 허용: 고른 범위를 보내고, 서버가 사설이라고 답하면 확인 뒤에만 acknowledge_private를 싣는다", async () => {
@@ -492,7 +503,7 @@ describe("열린 주소 요청 수", () => {
     });
   }
 
-  test("[보안] 구성원은 요청 수를 묻지 않는다", async () => {
+  test("[보안] 멤버는 요청 수를 묻지 않는다", async () => {
     const { api } = renderAt("/", {
       ...routes([OPEN], [], memberMe()),
     });
@@ -503,7 +514,7 @@ describe("열린 주소 요청 수", () => {
 
   // The menu hides the count's item from a member, so only the hook itself
   // shows that it never asks on its own.
-  test("[보안] 요청 수 훅은 관리자에게만 묻고, 구성원에게는 0을 낸다", async () => {
+  test("[보안] 요청 수 훅은 관리자에게만 묻고, 멤버에게는 0을 낸다", async () => {
     const count = async (signedIn: ReturnType<typeof me>) => {
       const api = fakeApi(routes([OPEN], [], signedIn));
       const client = createApiClient({

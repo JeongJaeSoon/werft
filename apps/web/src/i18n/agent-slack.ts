@@ -14,6 +14,7 @@ export const agentSlackKo = {
   "agentSlack.rejectChannel": "채널 거절: {channel}",
   "agentSlack.rejected":
     "채널 연결을 거절했습니다. 봇은 채널에 남아 있으니, 내보내려면 Slack에서 빼세요.",
+  "agentSlack.hiddenPrivate": "볼 수 없는 비공개 채널 {count}개",
   "agentSlack.left": "채널에서 내보내짐",
   "agentSlack.leftHint": "다시 쓰려면 Slack에서 초대하세요.",
   "agentSlack.goneHint": "Slack에서 삭제된 채널입니다.",
@@ -31,7 +32,7 @@ export const agentSlackKo = {
   "slack.appCheck.cutShort":
     '만들다가 끊겨서 앱이 생겼는지 알 수 없습니다. Slack에 "{name}" 앱이 있으면 삭제한 뒤 다시 만드세요.',
   "slack.appCheck.askAdmin":
-    "만들다가 끊겼습니다. 어드민이 콘솔에서 다시 만듭니다.",
+    "만들다가 끊겼습니다. 오너가 콘솔에서 다시 만듭니다.",
   "slack.appCheck.recreate": "다시 만들기",
   "slack.appCheck.left":
     "앱을 삭제했지만 Slack에 남아 있습니다. Slack에서 삭제한 뒤 [다시 확인]을 누르세요.",
@@ -62,6 +63,7 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.rejectChannel": "Reject channel: {channel}",
   "agentSlack.rejected":
     "Rejected the channel. The bot is still in it; remove it in Slack to make it leave.",
+  "agentSlack.hiddenPrivate": "Private channels you cannot see: {count}",
   "agentSlack.left": "Removed from the channel",
   "agentSlack.leftHint": "To use it again, invite it in Slack.",
   "agentSlack.goneHint": "This channel was deleted in Slack.",
@@ -79,7 +81,7 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.cutShort":
     'Creation was cut short, so the app may or may not exist. If Slack has a "{name}" app, delete it, then create it again.',
   "slack.appCheck.askAdmin":
-    "Creation was cut short. An admin creates the app again in the console.",
+    "Creation was cut short. An owner creates the app again in the console.",
   "slack.appCheck.recreate": "Create again",
   "slack.appCheck.left":
     "The app was deleted here but is still in Slack. Delete it in Slack, then select Check again.",
@@ -110,6 +112,7 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.rejectChannel": "チャンネルを却下: {channel}",
   "agentSlack.rejected":
     "チャンネルの接続を却下しました。ボットはチャンネルに残っています。外すには Slack で削除してください。",
+  "agentSlack.hiddenPrivate": "表示できない非公開チャンネル：{count} 件",
   "agentSlack.left": "チャンネルから外された",
   "agentSlack.leftHint": "再び使うには Slack で招待してください。",
   "agentSlack.goneHint": "Slack で削除されたチャンネルです。",
@@ -127,7 +130,7 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.cutShort":
     "作成が途中で止まり、アプリができたかどうか分かりません。Slack に「{name}」アプリがあれば削除してから、作り直してください。",
   "slack.appCheck.askAdmin":
-    "作成が途中で止まりました。管理者がコンソールで作り直します。",
+    "作成が途中で止まりました。オーナーがコンソールで作り直します。",
   "slack.appCheck.recreate": "作り直す",
   "slack.appCheck.left":
     "アプリを削除しましたが、Slack に残っています。Slack で削除してから [再確認] を押してください。",

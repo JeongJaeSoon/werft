@@ -83,8 +83,10 @@ describe("the tool table", () => {
     "comment_pull_request",
     "close_other_pull_request",
     "merge_pull_request",
+    "read_merge_status",
     "dispatch_workflow",
     "rerun_workflow",
+    "read_ci_log",
     "submit_review",
     "check_github_switches",
     "list_repositories",
@@ -138,6 +140,7 @@ describe("the tool table", () => {
       merge_pull_request: "merge",
       dispatch_workflow: "actions",
       rerun_workflow: "actions",
+      read_ci_log: "workflows",
       submit_review: "review",
     });
   });
@@ -212,15 +215,18 @@ describe("githubMcpTools", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "check_github_switches",
       "list_repositories",
       "attach_repository",
     ];
     expect(githubMcpTools(settings({}))).toEqual(always);
-    // Workflow edits add no tool; running a workflow is its own switch.
+    // The switch for reading CI adds the log; running a workflow is its own.
     expect(
-      githubMcpTools(settings({ workflows: true, checks: true, issues: true })),
-    ).toEqual(always);
+      githubMcpTools(
+        settings({ workflows: true, checks: true, issues: true }),
+      ).filter((tool) => !always.includes(tool)),
+    ).toEqual(["read_ci_log"]);
     expect<string[]>(
       githubMcpTools(
         settings({ workflows: true, actions: true, review: true }),
@@ -416,7 +422,7 @@ describe("the tool envelope", () => {
       "`restore_failed`",
       "`commit`",
       "`not_attached`",
-      "`allowed_in_newer_release`",
+      "`allowed_in_newer_settings`",
       "`remote`",
       "`origin`",
     ]) {
@@ -437,7 +443,7 @@ describe("listedRepositorySchema", () => {
       "pending",
       "failed",
       "available",
-      "allowed_in_newer_release",
+      "allowed_in_newer_settings",
     ]) {
       expect(
         listedRepositorySchema.safeParse({ ...entry, status }).success,
@@ -449,7 +455,7 @@ describe("listedRepositorySchema", () => {
       "pending",
       "failed",
       "available",
-      "allowed_in_newer_release",
+      "allowed_in_newer_settings",
     ]);
     for (const status of ["not_attached", "revoked"]) {
       expect(

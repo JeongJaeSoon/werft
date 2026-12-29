@@ -14,7 +14,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
+const ACCESS = `/agents/${AGENT_ID}?tab=mcp`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const SERVER_ID = "3f2b1c4d-0000-4000-8000-000000000001";
 const TOOLS = `${SERVERS}/${SERVER_ID}/tools`;
@@ -56,7 +56,7 @@ function server(
 
 async function opened() {
   const mcp = (
-    await screen.findByRole("heading", { name: "MCP 서버" })
+    await screen.findByRole("heading", { level: 2, name: "MCP 서버" })
   ).closest("section") as HTMLElement;
   const user = await setupUser();
   await user.click(await within(mcp).findByRole("button", { name: "wiki" }));
@@ -230,9 +230,9 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
 
   test("someone who does not manage the agent sees the tools and cannot block", async () => {
     const { api } = renderAt(ACCESS, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       // A member outside the managing team: its members manage the agent.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),

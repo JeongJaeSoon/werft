@@ -20,6 +20,7 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
   WorkspaceMcpRefusalRecord,
+  WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
@@ -67,7 +68,7 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
   workspace_server_unavailable:
     "The workspace MCP server is gone, moved, or no longer on for this agent",
   oauth_needs_reauth:
-    "The workspace MCP server has to be connected again by a workspace admin",
+    "The workspace MCP server has to be connected again by a workspace owner",
   credential_unavailable:
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
@@ -84,12 +85,12 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
   attempt_no_turn:
     "Workspace MCP servers' tools are not called before the session's worker has taken a turn",
   address_not_allowed:
-    "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace admin has to check where its name points",
+    "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace owner has to check where its name points",
 };
 
 /** `oauth_needs_reauth` where the agent's own connection is the call's. */
 const AGENT_NEEDS_REAUTH =
-  "The agent's own connection to the MCP server has to be connected again by an admin of the agent";
+  "The agent's own connection to the MCP server has to be connected again by a manager of the agent";
 
 /**
  * The code of a refusal the agent is told in words, by the egress proxy
@@ -115,6 +116,18 @@ function toldCode(
       return undefined;
   }
 }
+
+/** What would have the agent's connection used, when it has one. */
+const agentAccountTodoOf = ({
+  agentConnection,
+  audience,
+}: Pick<WorkspaceMcpSessionState, "agentConnection" | "audience">) =>
+  agentConnection !== null &&
+  audience !== null &&
+  "todo" in audience &&
+  audience.todo !== undefined
+    ? { agent_account_todo: audience.todo }
+    : {};
 
 export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
   store: WorkspaceMcpEgressStore;
@@ -215,6 +228,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
             ...connection,
             ...(called === null ? {} : { tool: called }),
             reason: why,
+            ...(used === null && why === "credential_unavailable"
+              ? agentAccountTodoOf(state)
+              : {}),
             ...(forRequester ? { for_requester: true } : {}),
             ...state.routine,
           },

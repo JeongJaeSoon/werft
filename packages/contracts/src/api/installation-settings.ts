@@ -238,8 +238,6 @@ export const settingsConnectionSchema = z
     auth_kind: z.enum(["api_key", "bearer"]),
     /** The models an agent may name on this connection, in order. */
     models: z.array(z.string().min(1)),
-    /** Always null: models have no series. Kept for clients of earlier versions. */
-    model_families: z.null(),
     credential: settingsCredentialViewSchema,
     ...entryTimes,
     /** Each of `models`, in its order; an older API leaves it out. */

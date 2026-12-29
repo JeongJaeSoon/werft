@@ -13,7 +13,7 @@ import { insertSystemReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedSet, moveSet, repositoryOf } from "./masking-rules.ts";
 
-/** Tells the workspace's admins about its rule file, in the caller's transaction. */
+/** Tells the workspace's owners about its rule file, in the caller's transaction. */
 export type TellMaskingFile = (
   tx: Database,
   told: {

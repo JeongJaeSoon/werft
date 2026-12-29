@@ -3,6 +3,7 @@ import {
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_INPUT_MIRROR_EVENT_TYPE,
   SLACK_USER_CHANNEL_CODE,
+  type SlackSaid,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
 } from "@werft-ai/contracts";
@@ -34,6 +35,7 @@ import {
   type SlackDirectMessageApi,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { slackCutLine, withCutLine } from "./slack-cut-line.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
@@ -64,6 +66,7 @@ import {
   slackNamedPost,
   slackPostSender,
 } from "./slack-sender-name.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
@@ -258,19 +261,21 @@ async function guardedRow(
     emptied(text)
       ? asWerftNotice({ ...body, text: empty, tells: "answer.empty" })
       : null;
-  // Cut before the guard: past what a post's blocks can show, nothing more
-  // can be shown, and the guard's time grows with what it reads.
-  const kept =
-    row.body.blocks === undefined
-      ? guard(slackGuardSource(row.body.text, row.body.tail))
-      : null;
+  const { text, tail } = row.body;
+  // Cut before the guard, whose time grows with what it reads.
+  const source = slackGuardSource(text, tail);
+  const kept = row.body.blocks === undefined ? guard(source) : null;
+  // What is left may fit a post once rendered: nothing else would say then
+  // that it is not all.
+  const told = (kept: string) =>
+    source === text ? kept : withCutLine(kept, slackCutLine(row.body), tail);
   return {
     guard,
     dropped,
     body:
       kept === null
         ? row.body
-        : (orEmpty(row.body, kept) ?? { ...row.body, text: kept }),
+        : (orEmpty(row.body, kept) ?? { ...row.body, text: told(kept) }),
     /** The body as it goes out, its line and the text that carries both. */
     words(
       kind: SurfaceOutboxClaim["kind"],
@@ -301,30 +306,45 @@ async function guardedRow(
   };
 }
 
-/** A sent reply as it is drawn again, with the line it should carry now. */
-export async function slackReplyAgain(
-  row: Pick<SurfaceOutboxClaim, "channelId" | "body" | "workspaceId"> & {
+/** A reply whose words give way to Werft's own notice, as escaped mrkdwn. */
+export function slackReplyInstead({ tells, text }: SlackSaid): {
+  text: string;
+  blocks: unknown[];
+} {
+  return { text, blocks: slackWerftSaid(tells, text) ?? [] };
+}
+
+/** A sent post as it is drawn again, with the line it should carry now. */
+export async function slackPostAgain(
+  row: Pick<
+    SurfaceOutboxClaim,
+    "kind" | "channelId" | "body" | "workspaceId"
+  > & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
   foot: SurfaceOutboxBody["foot"] | null,
   aiLabel: SurfaceAiLabel | undefined,
   company?: SlackCompanyRules,
-): Promise<{ text: string; blocks: unknown[] }> {
-  const guarded = await guardedRow(company, { ...row, kind: "reply" });
+): Promise<{ text: string; blocks: unknown[]; guard: SlackTextGuard }> {
+  const guarded = await guardedRow(company, row);
   const { foot: _, link_url, ...said } = guarded.body;
   const linked =
     foot?.link || link_url === undefined ? said : { ...said, link_url };
   const { shown, label, text } = guarded.words(
-    "reply",
+    row.kind,
     foot == null ? linked : { ...linked, foot },
     aiLabel,
   );
   const drawn = slackOutboxPresentation(
-    { kind: "reply", body: shown },
+    { kind: row.kind, body: shown },
     guarded.guard,
     label,
   );
-  return { text, blocks: drawn.kind === "blocks" ? drawn.blocks : [] };
+  return {
+    text,
+    blocks: drawn.kind === "blocks" ? drawn.blocks : [],
+    guard: guarded.guard,
+  };
 }
 
 export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
@@ -369,10 +389,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
   const footOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
     if (claim.kind !== "reply" && claim.kind !== "input_notice") return null;
     const { id, channelId, body } = claim;
-    const read = await deps
-      .foot?.({ id, channelId, locale: body.locale }, botToken)
-      .catch(() => null);
-    return read?.foot ?? null;
+    return (
+      (await deps
+        .foot?.({ id, channelId, locale: body.locale }, botToken)
+        .catch(() => null)) ?? null
+    );
   };
   const postMessage = async (
     botToken: string,
@@ -503,23 +524,6 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     reposting();
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
-  };
-
-  // A post already gone is what was asked. With no post to name, or no way
-  // to delete, nothing goes.
-  const removePost = async (
-    botToken: string,
-    claim: SurfaceOutboxClaim,
-    ts: string | null | undefined,
-  ): Promise<SlackSendResponse | "stopped"> => {
-    if (ts == null || deps.slack.deleteMessage === undefined) return "stopped";
-    const response = await deps.slack.deleteMessage(botToken, {
-      channelId: claim.channelId,
-      ts,
-    });
-    return editRefusal(response) === "gone"
-      ? { ...response, body: { ok: true, ts } }
-      : response;
   };
 
   // A row only its reader sees.
@@ -690,7 +694,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           };
     }
     const iconUrl = await senderImage(botToken, claim);
-    const foot = await footOf(botToken, claim);
+    const under = await footOf(botToken, claim);
+    const foot = under?.foot ?? null;
     const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
@@ -712,7 +717,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // A card's text is its own, escaped and linked already.
     // A model notice links the session, where the fix is made; an approval
     // wait links it too, where the request is answered, and so does an agent
-    // admin's line, where the level it ran at is told.
+    // owner's line, where the level it ran at is told.
     const linkedSession =
       claim.kind === "agent_admin_dm"
         ? (claim.body.session_id ?? null)
@@ -734,7 +739,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const link =
       settingsAgent !== undefined && deps.consoleOrigin !== null
         ? new URL(
-            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "settings"}`,
+            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "runtime"}`,
             deps.consoleOrigin,
           ).toString()
         : modelLink;
@@ -746,7 +751,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // The progress message leads on from there.
     if (claim.kind === "reply" && foot?.link) delete body.link_url;
     // The text: the notification, and the post when blocks cannot carry it.
-    const { shown, label, text } = words(claim.kind, body, postedAs?.aiLabel);
+    const instead =
+      under?.instead === undefined ? null : slackReplyInstead(under.instead);
+    const { shown, label, text } =
+      instead === null
+        ? words(claim.kind, body, postedAs?.aiLabel)
+        : { shown: instead, label: undefined, text: instead.text };
     // The row as it goes out, so its blocks hold what its text does.
     const byDm = claim.body.by_dm === true;
     const going = {
@@ -760,9 +770,6 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     let edited = false;
     const send = async () => {
       const progress = postedAs?.progress;
-      if (claim.body.remove_post) {
-        return removePost(botToken, claim, progress?.ts);
-      }
       if (claim.kind === "notice" && claim.surfaceUserId !== null && !byDm) {
         const alone = await postEphemeral(
           botToken,

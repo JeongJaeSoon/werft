@@ -42,13 +42,13 @@ export function createPostgresApiConnectionStore(
     NO_CREDENTIAL_ROUTES,
 ): ApiConnectionStore {
   // The right is read again inside the write's transaction: a person removed
-  // from the agent's administrators meanwhile changes nothing.
+  // from the agent's managers meanwhile changes nothing.
   async function authorize(
     tx: Database,
     caller: Caller,
     agentId: string | null,
   ): Promise<
-    | { userId: UserId; workspaceManager: boolean }
+    | { userId: UserId; workspaceAdmin: boolean }
     | { refused: "actor_inactive" | "outranked" | "not_found" }
   > {
     const userId = caller.actor?.userId;
@@ -57,8 +57,8 @@ export function createPostgresApiConnectionStore(
     if (role === null) return { refused: "actor_inactive" };
     const holds = await holdsRight(tx, caller.ownerId, userId, {
       role,
-      action: "api_connection.manage",
-      // Null for a workspace connection, which only those roles hold.
+      // An agent's own connection is one of its settings.
+      action: agentId === null ? "api_connection.manage" : "agent.manage",
       agentId,
     });
     if (!holds) return { refused: "outranked" };
@@ -66,7 +66,7 @@ export function createPostgresApiConnectionStore(
       return { refused: "not_found" };
     return {
       userId: parseUserId(userId),
-      workspaceManager: roleHolds(role, "api_connection.manage"),
+      workspaceAdmin: roleHolds(role, "api_connection.manage"),
     };
   }
 
@@ -182,8 +182,8 @@ export function createPostgresApiConnectionStore(
           id,
           workspaceId,
           agentId: agentId === null ? null : parseAgentId(agentId),
-          // Opening an address is a workspace admin's to do.
-          opensHosts: actor.workspaceManager,
+          // Opening an address is a workspace owner's to do.
+          opensHosts: actor.workspaceAdmin,
           name: request.name,
           ...rules,
           createdByUserId: actor.userId,

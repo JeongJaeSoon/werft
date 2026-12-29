@@ -409,7 +409,6 @@ function SlackCard({
           titleAs="h3"
           titleRef={tokenHeadingRef}
           title={t("workspace.tokenSection")}
-          description={t("workspace.tokenSectionHint")}
           box
         >
           <div className="flex flex-col items-start gap-3">
@@ -433,7 +432,6 @@ function SlackCard({
             titleAs="h3"
             titleRef={tokenHeadingRef}
             title={t("workspace.tokenSection")}
-            description={t("workspace.tokenSectionHint")}
             rows={
               token.isPending || deciding ? (
                 <RowListItem>
@@ -502,7 +500,6 @@ function SlackCard({
           ) : undefined
         }
         summary={status}
-        description={t("workspace.slackCardHint")}
       />
       {body}
     </section>
@@ -858,7 +855,7 @@ export const reasonCodeOf = (error: unknown): string | undefined => {
 };
 
 // The API names this reason when it runs without its secret key; a retry
-// cannot help, an administrator has to configure the store. Other
+// cannot help, an owner has to configure the store. Other
 // non-retryable BACKEND_UNAVAILABLE answers (Slack refusing a call, an unset
 // address) are not this.
 export const storeOff = (error: unknown) =>

@@ -30,7 +30,7 @@ test.each([
     ENDED_ADMISSION_STATES,
   ],
   [
-    "the console's admin stop, agent stop and zero budget",
+    "the console's owner stop, agent stop and zero budget",
     ["stopping", "stopped", "closing", "closed"],
     ENDED_ADMISSION_STATES,
   ],

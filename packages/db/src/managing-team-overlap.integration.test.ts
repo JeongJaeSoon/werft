@@ -307,7 +307,7 @@ integration("a change of managing team beside another write", () => {
         lastDeniedAt: new Date(),
         recordedDeniedTurns: 1,
       });
-      return { id: request.id, by: await person(db, w.workspaceId, "admin") };
+      return { id: request.id, by: await person(db, w.workspaceId, "owner") };
     };
     const allow = async (
       w: World,
@@ -318,6 +318,7 @@ integration("a change of managing team beside another write", () => {
         await createPostgresEgressAllowRequestStore(on).allow({
           principal: by,
           actorUserId: idOf(by),
+          viewer: { userId: idOf(by), apiKeyId: null, agentIds: [] },
           workspaceId: w.workspaceId,
           id,
           scope: "agent",

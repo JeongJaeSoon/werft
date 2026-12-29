@@ -1,4 +1,5 @@
 import { flowKo, formsKo, sessionsKo } from "@werft-ai/react";
+import { accessLogKo } from "./access-log.ts";
 import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
@@ -14,6 +15,7 @@ import { agentInstructionsKo } from "./agent-instructions.ts";
 import { agentIsolationKo } from "./agent-isolation.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
+import { agentMenuKo } from "./agent-menu.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentPackagesKo } from "./agent-packages.ts";
@@ -96,28 +98,28 @@ import { workspaceSlackSystemKo } from "./workspace-slack-system.ts";
  */
 export const slackKo = {
   "slack.error.config":
-    "워크스페이스의 Slack 앱 생성 설정이 필요합니다. 어드민에게 설정을 요청하세요.",
+    "워크스페이스의 Slack 앱 생성 설정이 필요합니다. 오너에게 설정을 요청하세요.",
   "slack.error.refused":
-    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
+    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 오너에게 알려 주세요.",
   "slack.error.noAnswer":
-    "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
+    "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 화면에서 설치를 처음부터 다시 시작하세요.",
   "slack.error.unknown":
-    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
+    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 오너에게 알려 주세요.",
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
   "slack.error.creating":
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
   "slack.error.denied":
-    "Slack에서 설치를 허용하지 않았습니다. Slack 탭에서 다시 설치할 수 있습니다.",
+    "Slack에서 설치를 허용하지 않았습니다. Slack 화면에서 다시 설치할 수 있습니다.",
   "slack.error.expired":
-    "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 탭에서 다시 설치하세요.",
+    "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 화면에서 다시 설치하세요.",
   "slack.error.gone":
     "Slack에 이 앱이 더 이상 없습니다. 위험 구역에서 앱을 삭제한 뒤 다시 설치하면 새 앱이 만들어집니다.",
   "slack.error.rejected":
-    "Slack 앱이나 워크스페이스가 일치하지 않아 설치하지 못했습니다. Slack 탭에서 다시 시작하세요.",
+    "Slack 앱이나 워크스페이스가 일치하지 않아 설치하지 못했습니다. Slack 화면에서 다시 시작하세요.",
   "slack.error.cursor":
     "채널 목록이 바뀌었습니다. 새로고침하여 처음부터 검색하세요.",
   "slack.error.botUnknown":
@@ -131,13 +133,13 @@ export const slackKo = {
   "agents.flow.channels": "채널 연결",
   "slack.app": "Slack 앱",
   "slack.installLeft.eventsUrl":
-    "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 탭에서 다시 확인을 누르세요.",
+    "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 화면에서 다시 확인을 누르세요.",
   "slack.installLeft.finalize":
-    "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 탭에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.",
+    "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 화면에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.",
   "slack.installLeft.configError":
-    "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
+    "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 화면의 채널 목록에서 까닭을 확인하세요.",
   "slack.installLeft.joinFailed":
-    "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
+    "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 화면의 채널 목록에서 까닭을 확인하세요.",
   "slack.joinHintAuto":
     "공개 채널은 반응을 켜면 봇이 자동으로 참여합니다. 비공개 채널은 /invite로 봇을 초대하세요.",
   "slack.appId": "앱 ID",
@@ -176,16 +178,16 @@ export const slackKo = {
     "Slack이 이 앱의 설정 갱신에 답하지 않았습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 다시 확인을 누르세요. 누르지 않으면 서버가 다음에 시작할 때 다시 시도합니다.",
   "slack.repositoryRequired.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.repositoryRequired.body":
-    "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
+    "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 모델과 지침에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user} 님을 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.settingsUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.settingsUnavailable.body":
-    "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
+    "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 모델과 지침에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
   "slack.noActiveSettings.title": "지금 설정이 없습니다",
   "slack.noActiveSettings.body":
-    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 모델과 지침에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
   "slack.configToken.unset":
@@ -193,7 +195,7 @@ export const slackKo = {
   "slack.configToken.needs_reentry":
     "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
   "slack.configToken.settings": "앱 연동 > Slack에서 토큰 등록",
-  "slack.configToken.askAdmin": "어드민에게 토큰 등록을 요청하세요.",
+  "slack.configToken.askAdmin": "오너에게 토큰 등록을 요청하세요.",
   "slack.install": "Slack 앱 설치",
   "slack.reinstall": "다시 설치",
   "slack.working": "준비 중…",
@@ -201,7 +203,7 @@ export const slackKo = {
   "slack.delete": "앱 삭제",
   "slack.deleteTitle": "Slack 앱 삭제",
   "slack.deleteWarning":
-    "Slack에서 앱을 지우고 저장한 자격도 삭제합니다. 되돌릴 수 없고, 다시 연결하면 새 앱이 생깁니다.",
+    "Slack 앱과 저장한 자격을 삭제합니다. 되돌릴 수 없습니다.",
   "slack.deleted": "Slack 앱을 삭제했습니다.",
   "slack.deletedStillCleaning":
     "Slack 앱을 삭제했습니다. Slack이 아직 답하지 않아, Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
@@ -212,7 +214,7 @@ export const slackKo = {
   "slack.revoke": "연결 해제",
   "slack.revokeTitle": "Slack 연결 해제",
   "slack.revokeWarning":
-    "이 에이전트의 Slack 신원과 채널 연결을 해제합니다. 이후 이벤트는 받지 않고, Slack 앱은 남아 다시 설치할 수 있습니다.",
+    "채널 연결도 모두 해지되고, Slack의 글을 더 받지 않습니다. 앱은 남지만, 다시 설치하면 채널을 새로 연결해야 합니다.",
   "slack.revoked": "Slack 연결을 해제했습니다.",
   "slack.activateFirst": "에이전트를 먼저 켠 뒤 Slack 앱을 만들 수 있습니다.",
   "slack.channels": "채널",
@@ -228,14 +230,11 @@ export const slackKo = {
     "에이전트가 소개와 알림을 올릴 홈 채널을 먼저 고르세요. 고른 채널은 바로 사용으로 켜집니다. 비공개 채널은 채널에서 /invite로 봇을 초대해야 합니다.",
   "slack.channelHome": "{channel} 홈 지정",
   "slack.channelConnect": "{channel} 연결",
-  "slack.channelsAudience":
-    "이 채널의 모든 사람이 답을 읽습니다. 담당 팀 밖 사람도 포함됩니다.",
+  "slack.channelsAudience": "담당 팀 밖 사람도 이 채널의 답을 읽습니다.",
   "slack.connectedChannels": "연결된 채널",
   "slack.noConnectedChannels": "연결된 채널이 없습니다",
   "slack.addChannelHint": "채널 추가에서 이 에이전트가 반응할 채널을 고르세요.",
   "slack.addChannel": "채널 추가",
-  "slack.tokenHint":
-    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 앱 연동 > Slack에서 합니다.",
   "slack.tokenManage": "앱 연동 > Slack에서 관리",
   "slack.appsEmpty": "이 에이전트의 Slack 앱이 아직 없습니다.",
   "slack.appName": "{name} 앱",
@@ -288,8 +287,7 @@ export const slackKo = {
   "slack.agentAccount.resume": "다시 켜기",
   "slack.agentAccount.resumeOf": "{channel}에서 에이전트 계정 다시 켜기",
   "slack.judgments": "판단 기록",
-  "slack.judgments.hint":
-    "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다. 글 본문은 링크를 눌러 Slack에서 봅니다.",
+  "slack.judgments.hint": "채널 글에 답할지 판단한 기록입니다.",
   "slack.judgments.visibleOnly":
     "비공개 채널의 기록은 그 채널에 있는 사람에게만 보이고, 숫자는 내가 볼 수 있는 채널만 센 것입니다.",
   "slack.judgments.hintQuiet":
@@ -299,11 +297,11 @@ export const slackKo = {
   "slack.judgments.knobs":
     "판단이 너무 잦거나 드물면 먼저 제안하기 설정이나 에이전트 지침으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
-    "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+    "판단 기록은 워크스페이스 오너와 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
   "slack.judgments.empty": "볼 수 있는 판단 기록이 없습니다",
   "slack.judgments.emptyHint":
-    "먼저 제안하기를 켜고 듣기가 '모든 글'인 채널에 글이 쌓이면 판단 기록이 생깁니다.",
+    "먼저 제안하기를 켜고 듣기를 ‘모든 글’로 두면 생깁니다.",
   "slack.judgments.byChannel": "채널별 판단",
   "slack.judgments.count": "판단 수",
   "slack.judgments.deferred": "미룸",
@@ -366,7 +364,7 @@ export const slackKo = {
   "slack.judgments.reason.concurrency_limited": "순서를 기다려 미룸",
   "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
-  "slack.judgments.reason.no_active_release": "지금 설정 없음",
+  "slack.judgments.reason.no_active_settings": "지금 설정 없음",
   "slack.judgments.reason.model_unavailable": "모델을 쓸 수 없음",
   "slack.judgments.reason.timed_out": "시간 초과",
   "slack.judgments.reason.unreachable": "모델에 닿지 못함",
@@ -438,7 +436,7 @@ export const slackKo = {
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.title": "{channel}에서 긴급 정지",
   "slack.emergencyStop.description":
-    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 어드민이 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
+    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 오너가 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
   "slack.emergencyStop.reason": "이유",
   "slack.emergencyStop.reasonHint": "감사 기록에 남습니다.",
   "slack.emergencyStop.reasonRequired": "이유를 입력하세요.",
@@ -461,8 +459,7 @@ export const slackKo = {
   "slack.partial": "일부 채널이 없거나 이전 검색 결과일 수 있습니다.",
   "slack.more": "더 보기",
   "slack.reinstallTitle": "Slack 앱 다시 설치",
-  "slack.reinstallHint":
-    "권한이나 이벤트 설정이 바뀌었을 때 다시 설치합니다. Slack 동의 화면으로 이동합니다.",
+  "slack.reinstallHint": "권한이 바뀌었을 때 다시 설치합니다.",
   "slack.installHint":
     "Slack 동의 화면으로 이동해 이 워크스페이스에 앱을 설치합니다.",
   "slack.installed": "Slack에 앱을 설치했습니다.",
@@ -471,8 +468,7 @@ export const slackKo = {
   "slack.copied": "복사됨",
   "slack.copy": "복사",
   "slack.inviteTitle": "채널에 초대",
-  "slack.inviteHint":
-    "Slack 채널 입력창에 붙여 넣어 보내면 봇이 그 채널에 초대됩니다.",
+  "slack.inviteHint": "채널에 붙여 넣으면 초대됩니다.",
   "slack.openInSlack": "Slack에서 열기",
   "slack.newTab": "(새 탭에서 열림)",
   "slack.copyFailed":
@@ -556,7 +552,9 @@ export const ko = {
   ...googleDriveKo,
   ...agentGitHubKo,
   ...agentInstructionsKo,
+  ...accessLogKo,
   ...agentAccessKo,
+  ...agentMenuKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
   ...watchedWaitsKo,

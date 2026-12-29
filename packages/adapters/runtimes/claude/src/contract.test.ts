@@ -808,8 +808,14 @@ describe("claudeContractRun", () => {
     script.push(toolUseFrame("toolu_a"));
     await collect(events, 2);
     const classifier = { verdict: "blocked" as const, reason: "Looks risky" };
+    const classifierLimit = {
+      kind: "in_a_row" as const,
+      count: 3,
+      reason: "Looks risky",
+    };
     const decision = onPermission?.({
       classifier,
+      classifierLimit,
       held: true,
       input: { command: "ls" },
       requestId: "toolu_a",
@@ -821,6 +827,7 @@ describe("claudeContractRun", () => {
     const request = requestOf((await collect(events, 1))[0]);
     expect(request).toMatchObject({
       classifier,
+      classifierLimit,
       held: true,
       acceptsNote: true,
     });

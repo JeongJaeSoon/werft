@@ -81,7 +81,7 @@ export const DEFAULT_GIT_DIFF_TIMEOUT_MS = 20_000;
  * git commands and their configuration. Limits and git's own version are in
  * the version already.
  */
-export const GIT_BUNDLE_VERIFIER_RULES = 4;
+export const GIT_BUNDLE_VERIFIER_RULES = 5;
 /**
  * The refs one capture writes at most besides its stash entries, which come
  * in any number: HEAD's commit, the worktree, the index, the instructions, a
@@ -562,7 +562,11 @@ export async function openLightChain(
     join(repository, "shallow"),
     needs.map((oid) => `${oid}\n`).join(""),
   );
-  const had = [...needs];
+  // A chain can come to need more of the remote as it grows, and the link that
+  // first builds on such a commit is the one that carries it: git takes no name
+  // it has no object for, so each counts as had from there on.
+  let awaited = [...needs];
+  const had: string[] = [];
   for (const [index, link] of links.entries()) {
     const pack = join(repository, "objects", "pack", `pack-link-${index}.pack`);
     await copyPack(link.path, pack);
@@ -572,6 +576,18 @@ export async function openLightChain(
       link.bytes,
     );
     if (indexed.exitCode !== 0) return refused("git index-pack", indexed);
+    if (awaited.length > 0) {
+      const arrived = await git(
+        ["rev-list", "--no-walk", "--ignore-missing", ...awaited, "--"],
+        repository,
+      );
+      if (arrived.exitCode !== 0 || arrived.truncated) {
+        return refused("git rev-list", arrived);
+      }
+      const here = new Set(arrived.stdout.split("\n"));
+      had.push(...awaited.filter((oid) => here.has(oid)));
+      awaited = awaited.filter((oid) => !here.has(oid));
+    }
     const reached = await git(
       ["rev-list", "--objects", "--quiet", ...link.tips, "--not", ...had, "--"],
       repository,

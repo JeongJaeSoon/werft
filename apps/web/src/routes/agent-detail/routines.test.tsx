@@ -36,7 +36,7 @@ const bodyRows = (list: HTMLElement, count: number) =>
     return found;
   });
 
-describe("에이전트 상세의 루틴 탭", () => {
+describe("에이전트 루틴 쪽", () => {
   test("lists each routine with its state, kind, schedule in its own zone, where it reports and its next run, under the prototype's six column names", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
@@ -178,7 +178,9 @@ describe("에이전트 상세의 루틴 탭", () => {
       await screen.findByRole("heading", { name: "어제 실패한 배포" }),
     ).toBeDefined();
     expect(
-      screen.getByRole("link", { name: "루틴" }).getAttribute("href"),
+      within(screen.getByRole("navigation", { name: "위치" }))
+        .getByRole("link", { name: "루틴" })
+        .getAttribute("href"),
     ).toBe(`/agents/${AGENT_ID}?tab=routines`);
   });
 
@@ -209,7 +211,7 @@ describe("에이전트 상세의 루틴 탭", () => {
 
   test("an agent with none says so, and tells a reader who makes them", async () => {
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...memberRoutes,
       [`GET ${LIST}`]: () => listed([], 0, 0),
     });
@@ -301,7 +303,7 @@ describe("에이전트 상세의 루틴 탭", () => {
     const mine = routine({ name: "내 것", created_by_user_id: USER_ID });
     const theirs = routine({ name: "남의 것" });
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...memberRoutes,
       [`GET ${LIST}`]: () => listed([mine, theirs]),
     });

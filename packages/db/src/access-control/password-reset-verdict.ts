@@ -54,7 +54,7 @@ export async function recordPrimaryOwnerReset(
     result: { reason_code: "primary_owner" },
     error: {
       code: "REVISION_CONFLICT",
-      message: "The primary owner's password is not reset by an admin",
+      message: "The primary owner's password is not reset by an owner",
     },
   });
 }

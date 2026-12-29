@@ -1,4 +1,5 @@
 import type {
+  ListMemberCandidatesQuery,
   ListTeamsQuery,
   PaginationQuery,
   TeamMemberRole,
@@ -6,6 +7,12 @@ import type {
 import type { Principal } from "../index.ts";
 
 export type TeamPage<T> = { items: T[]; nextCursor: string | null };
+
+/** People to pick one from, for a reader the member list may be closed to. */
+export type MemberCandidatePage = TeamPage<{
+  userId: string;
+  displayName: string | null;
+}>;
 
 export type Team = {
   id: string;
@@ -20,11 +27,11 @@ export type Team = {
   managingSlackChannelId: string | null;
 };
 
-/** An active lead of a team, as every member of the workspace reads one. */
+/** An active manager of a team, as every member of the workspace reads one. */
 export type TeamLead = { userId: string; displayName: string | null };
 
-/** A team as the list reads it: its active leads, earliest added first. */
-export type TeamListItem = Team & { leads: TeamLead[] };
+/** A team as the list reads it: its active managers, earliest added first. */
+export type TeamListItem = Team & { managers: TeamLead[] };
 
 export type TeamMember = {
   userId: string;
@@ -36,11 +43,15 @@ export type TeamMember = {
   disabledAt: Date | null;
 };
 
-export type TeamDetail = Team & { members: TeamMember[] };
+export type TeamDetail = Team & {
+  members: TeamMember[];
+  /** The permissions name the team: only an owner adds or removes its people. */
+  hasAssignment: boolean;
+};
 
 /**
  * Who is changing a team. Each write re-reads, under a share lock, that this
- * person is still a live admin of `workspaceId`.
+ * person is live and may still make it.
  */
 export type TeamActor = {
   principal: Principal;
@@ -59,7 +70,7 @@ export type RenameTeamResult =
   | { outcome: "not_found" | "name_taken" | "actor_inactive" };
 
 /**
- * `actor_inactive`: the person is no longer a live admin of the workspace nor
+ * `actor_inactive`: the person is no longer a live owner of the workspace nor
  * a live member of the team. `unchanged`: the channel already was this; no
  * receipt.
  */
@@ -79,10 +90,14 @@ export type DeleteTeamResult =
 /**
  * `managing_team_emptied`: removing the person would leave these agents'
  * managing team with no active member, so nothing is written.
+ * `last_team_manager`: people would be left in the team and none of them
+ * would manage it, so nothing is written.
  * `not_member`: the person is not a live member of the team's workspace.
  * `unchanged`: already in (add) or already out (remove); no receipt.
  * `member_disabled`: the person's membership or account is off, so a remove
  * or a role change on them is refused and nothing is written.
+ * `team_has_assignment`: the team has a role or a permission assigned and the
+ * actor is no owner; add and remove alone answer it.
  */
 export type TeamMembershipResult =
   | { outcome: "added" | "removed" | "changed" | "unchanged"; team: Team }
@@ -92,7 +107,9 @@ export type TeamMembershipResult =
         | "not_found"
         | "not_member"
         | "actor_inactive"
-        | "member_disabled";
+        | "last_team_manager"
+        | "member_disabled"
+        | "team_has_assignment";
     };
 
 export interface TeamStore {
@@ -104,7 +121,7 @@ export interface TeamStore {
   ): Promise<RenameTeamResult>;
   /**
    * Names the Slack channel the team's agents announce themselves in, or
-   * takes it off with null. Open to the workspace's admins and to the team's
+   * takes it off with null. Open to the workspace's owners and to the team's
    * own live members, who administer its agents.
    */
   setManagingChannel(
@@ -115,8 +132,16 @@ export interface TeamStore {
    * it manages a live agent.
    */
   delete(input: Write & { teamId: string }): Promise<DeleteTeamResult>;
+  /**
+   * As `role`, a member unless it says; the first active person of a team
+   * nobody manages manages it whatever it says.
+   */
   addMember(
-    input: Write & { teamId: string; userId: string },
+    input: Write & {
+      teamId: string;
+      userId: string;
+      role?: TeamMemberRole | undefined;
+    },
   ): Promise<TeamMembershipResult>;
   removeMember(
     input: Write & { teamId: string; userId: string },
@@ -135,13 +160,19 @@ export interface TeamStore {
     query: ListTeamsQuery,
   ): Promise<TeamPage<TeamListItem> & { total: number }>;
   get(workspaceId: string, teamId: string): Promise<TeamDetail | null>;
+  /** The active members not in the team; null when there is no such team. */
+  memberCandidates(
+    workspaceId: string,
+    teamId: string,
+    query: ListMemberCandidatesQuery,
+  ): Promise<MemberCandidatePage | null>;
   /** One page of the live teams a live member of the workspace is in now. */
   listJoined(
     workspaceId: string,
     userId: string,
     query: PaginationQuery,
   ): Promise<TeamPage<Pick<Team, "id" | "name"> & { role: TeamMemberRole }>>;
-  /** The workspace's live admins by name, which any member may read. */
+  /** The workspace's live owners by name, which any member may read. */
   workspaceAdmins(
     workspaceId: string,
   ): Promise<{ displayName: string | null; primaryOwner: boolean }[]>;

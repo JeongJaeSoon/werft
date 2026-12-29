@@ -1,6 +1,7 @@
 // Test fixtures only: an agent row needs a managing team, so a test that
 // inserts one directly takes the workspace's fixture team from here.
 import { randomUUID } from "node:crypto";
+import type { TeamMemberRole } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -41,39 +42,40 @@ export async function fixtureTeam(
 }
 
 /**
- * Puts a member on the workspace's fixture team, inside every agent it
- * manages: only those inside an agent start it.
+ * Puts a member on the workspace's fixture team: a manager of it, and so of
+ * every agent it manages, unless `role` says otherwise.
  */
 export async function joinFixtureTeam(
   db: Database,
   workspaceId: string,
   userId: string,
+  role: TeamMemberRole = "manager",
 ): Promise<void> {
+  const teamId = await fixtureTeam(db, workspaceId);
   await db
     .insert(memberTeamMembers)
-    .values({
-      id: randomUUID(),
-      workspaceId,
-      teamId: await fixtureTeam(db, workspaceId),
-      userId,
-    })
+    .values({ id: randomUUID(), workspaceId, teamId, userId, role })
     .onConflictDoNothing();
 }
 
 /**
- * Marks the workspace's fixture team as the holding team of migration 0243:
- * its members stay inside every agent it manages but administer none (only
- * its leads would), for a test about someone inside an agent who is not its
- * admin. Workspace-wide sessions of its agents reach every member.
+ * Leaves everyone now on the workspace's fixture team a plain member of it:
+ * inside every agent it manages but managing none, for a test about someone
+ * inside an agent who is not its manager. The team is left without a manager,
+ * which the database refuses of a person's own change.
  */
-export async function holdFixtureTeam(
+export async function lowerFixtureTeam(
   db: Database,
   workspaceId: string,
 ): Promise<void> {
-  await db
-    .update(memberTeams)
-    .set({ holdsUnassigned: true })
-    .where(eq(memberTeams.id, await fixtureTeam(db, workspaceId)));
+  const teamId = await fixtureTeam(db, workspaceId);
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx
+      .update(memberTeamMembers)
+      .set({ role: "member" })
+      .where(eq(memberTeamMembers.teamId, teamId));
+  });
 }
 
 /**

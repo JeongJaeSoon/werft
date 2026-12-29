@@ -2566,6 +2566,7 @@ describe("WorkerGateway", () => {
       manifest_ref: "sessions/s/checkpoints/0000000004/att_1/manifest.json",
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
       leave_out_remote: true,
+      takes_cause: true,
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([
@@ -4006,7 +4007,7 @@ describe("authorizeEgress", () => {
       status: 403,
       code: "FORBIDDEN",
       message:
-        "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again",
+        "An owner emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again",
       retryable: false,
       reasonCode: "workspace_stopped",
     };

@@ -131,7 +131,7 @@ beforeEach(async () => {
   for (const [user, role] of [
     [CREATOR, "member"],
     [NAMED, "member"],
-    [ADMIN, "admin"],
+    [ADMIN, "owner"],
   ] as const) {
     await client.query(
       `INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'person')`,
@@ -150,8 +150,8 @@ beforeEach(async () => {
     );
   }
   await client.query(
-    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
-     VALUES ($1, $2, $3, $4)`,
+    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+     VALUES ($1, $2, $3, $4, 'manager')`,
     [randomUUID(), WORKSPACE, TEAM, NAMED],
   );
   work = await openWork("C1", "900.000100");
@@ -703,15 +703,15 @@ test("an approval wait's direct message follows the share's own people and teams
     await line("approval_dm", key, work, body);
     return (await sends()).includes(key);
   };
-  // Another session names the admin, and is shown to a team of theirs.
+  // Another session names the owner, and is shown to a team of theirs.
   const elsewhere = randomUUID();
   await client.query(
     "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'else')",
     [elsewhere, WORKSPACE],
   );
   await client.query(
-    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
-     VALUES ($1, $2, $3, $4)`,
+    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+     VALUES ($1, $2, $3, $4, 'manager')`,
     [randomUUID(), WORKSPACE, elsewhere, ADMIN],
   );
   for (const [user, team] of [

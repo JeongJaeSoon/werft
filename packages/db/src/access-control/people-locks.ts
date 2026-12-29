@@ -1,9 +1,14 @@
 import type { WorkspaceRole } from "@werft-ai/contracts";
-import { type Principal, SessionServiceError } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  managesMembers,
+  type Principal,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { memberships, users, workspaces } from "../schema.ts";
+import { invites, memberships, users, workspaces } from "../schema.ts";
 
 /**
  * The actor's user row, before any membership: accepting takes it in that
@@ -83,6 +88,76 @@ export async function lockPeople(
     )
     .orderBy(asc(memberships.userId))
     .for("share", { of: memberships });
+}
+
+/**
+ * The account at an invite's address with its membership, if any, and whether
+ * the invite is live: unexpired after these waits, its sender one who may still
+ * send it. Taken with the invite locked, before anything is written: a disable
+ * or a demotion of the sender waits for the accept or is seen here. The rows go
+ * in user_id order, as those take them.
+ */
+export async function lockInviteParties(
+  tx: Database,
+  invite: { id: string; workspaceId: string; email: string; invitedBy: string },
+) {
+  const accounts = await tx
+    .select({
+      id: users.id,
+      email: users.email,
+      passwordHash: users.passwordHash,
+      disabledAt: users.disabledAt,
+    })
+    .from(users)
+    .where(or(eq(users.id, invite.invitedBy), eq(users.email, invite.email)))
+    .orderBy(asc(users.id))
+    .for("update");
+  const members = await tx
+    .select({
+      userId: memberships.userId,
+      role: memberships.role,
+      disabledAt: memberships.disabledAt,
+    })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.workspaceId, invite.workspaceId),
+        inArray(
+          memberships.userId,
+          accounts.map((row) => row.id),
+        ),
+      ),
+    )
+    .orderBy(asc(memberships.userId))
+    .for("update");
+  const account = accounts.find((row) => row.email === invite.email);
+  const sender = members.find((row) => row.userId === invite.invitedBy);
+  return {
+    account,
+    membership: members.find((row) => row.userId === account?.id),
+    live:
+      sender?.disabledAt === null &&
+      managesMembers(sender.role) &&
+      accounts.some(
+        (row) => row.id === invite.invitedBy && row.disabledAt === null,
+      ) &&
+      (await tx.$count(
+        invites,
+        and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)),
+      )) > 0,
+  };
+}
+
+/**
+ * What `lockInviteParties` asks of the sender, with nothing held, for a read
+ * ahead of the accept: an invite reads the same there as when it is taken.
+ */
+export async function inviteSenderManages(
+  db: Database,
+  invite: { workspaceId: string; invitedBy: string },
+): Promise<boolean> {
+  const { role } = await readRole(db, invite.workspaceId, invite.invitedBy);
+  return role !== null && managesMembers(role);
 }
 
 // Authorization read the membership before this transaction opened. The share
@@ -195,7 +270,7 @@ export async function holdPrimaryOwner(
   );
 }
 
-/** Names `userId` the workspace's primary owner; the receipt that made them admin is the record. */
+/** Names `userId` the workspace's primary owner; the receipt that made them owner is the record. */
 export async function namePrimaryOwner(
   tx: Database,
   workspaceId: string,
@@ -207,7 +282,7 @@ export async function namePrimaryOwner(
     .where(eq(workspaces.id, workspaceId));
 }
 
-// The constraint triggers that keep every workspace a live admin.
+// The constraint triggers that keep every workspace a live owner.
 const KEEP_ADMIN = [
   "memberships_keep_admin_update",
   "memberships_keep_admin_delete",
@@ -215,7 +290,7 @@ const KEEP_ADMIN = [
   "users_keep_admin_insert",
 ];
 
-/** The commit was refused because a workspace would be left with no live admin. */
+/** The commit was refused because a workspace would be left with no live owner. */
 export function leftWithoutAdmin(error: unknown): boolean {
   return KEEP_ADMIN.includes(String(findPgError(error, "23514")?.constraint));
 }

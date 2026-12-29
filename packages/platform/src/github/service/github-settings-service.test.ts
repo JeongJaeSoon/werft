@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  DEFAULT_PULL_REQUEST_SETTINGS,
   GITHUB_CEILING_NONE,
   type GitHubAppCheckFailure,
   type GitHubAppRole,
@@ -59,7 +58,7 @@ function apiKey(): Caller {
       id: "key-1",
       owner_id: WORKSPACE,
       workspace_id: WORKSPACE,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     crypto.randomUUID(),
@@ -300,14 +299,12 @@ const ACTIONS_ON: GitHubCeiling = { ...GITHUB_CEILING_NONE, actions: true };
 describe("GitHub settings service", () => {
   test("GET by any member returns ceiling, revision, agents_using and apps", async () => {
     const { service } = harness();
-    expect(await service.get(user("admin"), WORKSPACE)).toMatchObject({
+    expect(await service.get(user("owner"), WORKSPACE)).toMatchObject({
       revision: 0,
     });
     expect(await service.get(user("member"), WORKSPACE)).toEqual({
       ceiling: GITHUB_CEILING_NONE,
       revision: 0,
-      pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
-      pull_request_revision: 0,
       agents_using: {
         workflows: 0,
         actions: 2,
@@ -357,7 +354,7 @@ describe("GitHub settings service", () => {
         { id: "conn-r", role: "reviewer", appId: 13 },
       ],
     });
-    const { connections } = await service.get(user("admin"), WORKSPACE);
+    const { connections } = await service.get(user("owner"), WORKSPACE);
     expect(connections.map((each) => [each.connection_id, each.role])).toEqual([
       ["conn-a", "author"],
       ["conn-b", "author"],
@@ -433,7 +430,7 @@ describe("GitHub settings service", () => {
         },
       ],
     });
-    const { connections } = await service.get(user("admin"), WORKSPACE);
+    const { connections } = await service.get(user("owner"), WORKSPACE);
     const byId = new Map(connections.map((each) => [each.connection_id, each]));
     expect(byId.get("conn-a")).toMatchObject({
       name: "stored-11",
@@ -558,7 +555,7 @@ describe("GitHub settings service", () => {
         },
       ],
     });
-    for (const role of ["admin", "member"] as const) {
+    for (const role of ["owner", "member"] as const) {
       const { connections } = await service.get(user(role), WORKSPACE);
       const byId = new Map(
         connections.map((each) => [each.connection_id, each]),
@@ -576,7 +573,7 @@ describe("GitHub settings service", () => {
         ["acme", "unknown"],
         ["beta", "unknown"],
       ]);
-      if (role === "admin") {
+      if (role === "owner") {
         expect(failed?.installations[0]?.detail).toMatchObject({
           approval: "unknown",
           repository_count: null,
@@ -625,7 +622,7 @@ describe("GitHub settings service", () => {
         },
       ],
     });
-    const managed = await service.get(user("admin"), WORKSPACE);
+    const managed = await service.get(user("owner"), WORKSPACE);
     expect(
       managed.connections[0]?.installations.map(
         (each) => each.detail?.connected,
@@ -653,7 +650,7 @@ describe("GitHub settings service", () => {
         },
       ],
     });
-    const { connections } = await service.get(user("admin"), WORKSPACE);
+    const { connections } = await service.get(user("owner"), WORKSPACE);
     expect(connections[0]).toMatchObject({
       key_status: "ok",
       check: { state: "ok" },
@@ -668,7 +665,7 @@ describe("GitHub settings service", () => {
         { id: "conn-r", role: "reviewer", appId: 13 },
       ],
     });
-    const { connections } = await service.get(user("admin"), WORKSPACE);
+    const { connections } = await service.get(user("owner"), WORKSPACE);
     expect(connections.map((each) => each.connection_id)).toEqual(["conn-r"]);
   });
 
@@ -686,7 +683,7 @@ describe("GitHub settings service", () => {
         { id: "conn-r", role: "reviewer", appId: 13 },
       ],
     });
-    const { connections } = await service.get(user("admin"), WORKSPACE);
+    const { connections } = await service.get(user("owner"), WORKSPACE);
     expect(connections.map((each) => each.connection_id)).toEqual([
       "conn-a",
       "conn-r",
@@ -702,13 +699,13 @@ describe("GitHub settings service", () => {
 
   test("GET for another workspace is NOT_FOUND", async () => {
     const { service } = harness();
-    expect((await refusal(service.get(user("admin"), OTHER))).code).toBe(
+    expect((await refusal(service.get(user("owner"), OTHER))).code).toBe(
       "NOT_FOUND",
     );
     expect(
       (
         await refusal(
-          service.get(user("admin", { workspace: OTHER }), WORKSPACE),
+          service.get(user("owner", { workspace: OTHER }), WORKSPACE),
         )
       ).code,
     ).toBe("NOT_FOUND");
@@ -721,15 +718,15 @@ describe("GitHub settings service", () => {
     );
   });
 
-  test("any admin signed in to the console can PUT, and each write names who made it", async () => {
+  test("any owner signed in to the console can PUT, and each write names who made it", async () => {
     const { service, puts } = harness();
-    const first = user("admin");
+    const first = user("owner");
     const stored = await service.put(first, WORKSPACE, async () => ({
       ceiling: ACTIONS_ON,
       revision: 0,
     }));
     expect(stored).toMatchObject({ ceiling: ACTIONS_ON, revision: 1 });
-    const second = user("admin");
+    const second = user("owner");
     expect(
       await service.put(second, WORKSPACE, async () => ({
         ceiling: GITHUB_CEILING_NONE,
@@ -747,7 +744,7 @@ describe("GitHub settings service", () => {
     ]);
   });
 
-  test("turning merge on is a manager's: a member is FORBIDDEN, an admin stores it", async () => {
+  test("turning merge on is a manager's: a member is FORBIDDEN, an owner stores it", async () => {
     const MERGE_ON: GitHubCeiling = { ...GITHUB_CEILING_NONE, merge: true };
     const denied = harness();
     expect(
@@ -762,7 +759,7 @@ describe("GitHub settings service", () => {
     ).toBe("FORBIDDEN");
     expect(denied.puts).toEqual([]);
     const allowed = harness();
-    await allowed.service.put(user("admin"), WORKSPACE, async () => ({
+    await allowed.service.put(user("owner"), WORKSPACE, async () => ({
       ceiling: MERGE_ON,
       revision: 0,
     }));
@@ -786,7 +783,7 @@ describe("GitHub settings service", () => {
     expect(puts).toEqual([]);
   });
 
-  test("an API key, or an admin off the web surface, is FORBIDDEN", async () => {
+  test("an API key, or an owner off the web surface, is FORBIDDEN", async () => {
     const { service, puts } = harness();
     const body = async () => ({ ceiling: ACTIONS_ON, revision: 0 });
     expect((await refusal(service.put(apiKey(), WORKSPACE, body))).code).toBe(
@@ -794,7 +791,7 @@ describe("GitHub settings service", () => {
     );
     expect(
       await refusal(
-        service.put(user("admin", { surface: "api" }), WORKSPACE, body),
+        service.put(user("owner", { surface: "api" }), WORKSPACE, body),
       ),
     ).toEqual({
       code: "FORBIDDEN",
@@ -805,14 +802,14 @@ describe("GitHub settings service", () => {
 
   test("a stale revision is REVISION_CONFLICT", async () => {
     const { service } = harness();
-    await service.put(user("admin"), WORKSPACE, async () => ({
+    await service.put(user("owner"), WORKSPACE, async () => ({
       ceiling: ACTIONS_ON,
       revision: 0,
     }));
     expect(
       (
         await refusal(
-          service.put(user("admin"), WORKSPACE, async () => ({
+          service.put(user("owner"), WORKSPACE, async () => ({
             ceiling: GITHUB_CEILING_NONE,
             revision: 0,
           })),
@@ -823,11 +820,11 @@ describe("GitHub settings service", () => {
 });
 
 describe("storing the OAuth client secret", () => {
-  test("an admin stores it for the App shown; only that it is set comes back", async () => {
+  test("an owner stores it for the App shown; only that it is set comes back", async () => {
     const { service, secrets } = harness();
     const typed = fakeGitHubClientSecret();
     const stored = await service.putOAuthClientSecret(
-      user("admin"),
+      user("owner"),
       WORKSPACE,
       async () => ({ client_id: "Iv23liClient", client_secret: typed }),
     );
@@ -855,13 +852,13 @@ describe("refusing the OAuth client secret", () => {
     throw new Error("the body was read");
   };
 
-  test("a member, an API key, an admin off the web or another workspace", async () => {
+  test("a member, an API key, an owner off the web or another workspace", async () => {
     const { service, secrets } = harness();
     for (const [caller, workspaceId, code] of [
       [user("member"), WORKSPACE, "FORBIDDEN"],
       [apiKey(), WORKSPACE, "FORBIDDEN"],
-      [user("admin", { surface: "api" }), WORKSPACE, "FORBIDDEN"],
-      [user("admin"), OTHER, "NOT_FOUND"],
+      [user("owner", { surface: "api" }), WORKSPACE, "FORBIDDEN"],
+      [user("owner"), OTHER, "NOT_FOUND"],
     ] as const) {
       expect(
         (
@@ -878,7 +875,7 @@ describe("refusing the OAuth client secret", () => {
     const { service } = harness({ authorApp: false });
     expect(
       await refusal(
-        service.putOAuthClientSecret(user("admin"), WORKSPACE, unread),
+        service.putOAuthClientSecret(user("owner"), WORKSPACE, unread),
       ),
     ).toEqual({
       code: "GITHUB_LINK_NOT_CONFIGURED",
@@ -890,7 +887,7 @@ describe("refusing the OAuth client secret", () => {
     const { service, secrets } = harness();
     expect(
       await refusal(
-        service.putOAuthClientSecret(user("admin"), WORKSPACE, async () => ({
+        service.putOAuthClientSecret(user("owner"), WORKSPACE, async () => ({
           client_id: "Iv23liReplaced",
           // Refused before it is stored, as in the callback fixtures.
           client_secret: "",
@@ -908,7 +905,7 @@ describe("refusing the OAuth client secret", () => {
     expect(
       (
         await refusal(
-          service.putOAuthClientSecret(user("admin"), WORKSPACE, unread),
+          service.putOAuthClientSecret(user("owner"), WORKSPACE, unread),
         )
       ).code,
     ).toBe("BACKEND_UNAVAILABLE");

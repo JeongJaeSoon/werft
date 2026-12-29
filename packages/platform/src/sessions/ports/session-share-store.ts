@@ -7,9 +7,12 @@ import type {
   SessionShareScope,
   SessionShareView,
   SessionStatus,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal, SessionReachAct } from "../../access-control/index.ts";
+import type {
+  ApproverCandidate,
+  Principal,
+  SessionReachAct,
+} from "../../access-control/index.ts";
 
 /**
  * Who is looking at a session. A key no person stands behind (a service
@@ -93,13 +96,6 @@ export type RequestPlace = {
   channels: readonly PrivateChannelPlace[];
 };
 
-/** A live member of the workspace whom the approver table may name. */
-export type ApproverCandidate = {
-  userId: string;
-  role: WorkspaceRole;
-  agentAdmin: boolean;
-};
-
 /** Who made a session. A null user is a key's session. */
 export type SessionOrigin = {
   creatorUserId: string | null;
@@ -117,10 +113,11 @@ export type SessionShare = {
   updatedAt: Date | null;
   /**
    * `workspace` would reach only those inside the session's agent, whatever
-   * the scope is now: axis B is `managing_team` and the agent is not held by
-   * the "Unassigned agents" team of migration 0243 (`holds_unassigned`).
+   * the scope is now; false for a session with no agent.
    */
   audienceLimited: boolean;
+  /** As the contract's `audience_teams`. */
+  audienceTeams?: string[];
   /** As the contract's `audience`. */
   audience?: SessionShareView["audience"];
 };
@@ -192,7 +189,7 @@ export interface SessionShareStore {
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
-  /** Whether an admin hid it with its conversation. Read now, never cached. */
+  /** Whether an owner hid it with its conversation. Read now, never cached. */
   hiddenByAdmin(sessionId: string): Promise<boolean>;
   /**
    * Whether the session's requester was disabled and the frozen list may
@@ -284,8 +281,8 @@ export interface SessionShareStore {
     turnId: string,
   ): Promise<RequestPlace | null>;
   /**
-   * The live members who are the workspace's admins, the agent's
-   * admins, or the requester: everyone the table could name, a page at a
+   * The live members who are the workspace's owners, the agent's
+   * managers, or the requester: everyone the table could name, a page at a
    * time, the requester first. Each is in one page only.
    */
   approverCandidatePages(

@@ -323,7 +323,7 @@ export function claudeStartConfig(
     ...(config.egressTraceId === undefined
       ? {}
       : { egressTraceId: config.egressTraceId }),
-    // Same reason: an admin turns it on and off between two starts.
+    // Same reason: an owner turns it on and off between two starts.
     ...(config.telemetry === undefined ? {} : { telemetry: config.telemetry }),
     // Same reason: what a run trusts moves at every rotation.
     ...(config.egressTrust === undefined
@@ -803,6 +803,9 @@ class ClaudeContractRun implements AgentRun {
         : {}),
       ...(view.kind === "permission" && request.classifier !== undefined
         ? { classifier: request.classifier }
+        : {}),
+      ...(view.kind === "permission" && request.classifierLimit !== undefined
+        ? { classifierLimit: request.classifierLimit }
         : {}),
       ...(view.kind === "permission" && request.held === true
         ? { held: true as const }

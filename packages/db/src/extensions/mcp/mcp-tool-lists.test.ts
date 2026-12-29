@@ -25,8 +25,8 @@ import { workspaceMcpConnections, workspaces } from "../../schema.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import {
   fixtureTeam,
-  holdFixtureTeam,
   joinFixtureTeam,
+  lowerFixtureTeam,
 } from "../../testing/fixture-team.ts";
 import { idOf, person } from "../../testing/people.ts";
 import {
@@ -61,7 +61,7 @@ describe("the tools a server lists to each account", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const ada = await person(db, ws, "member");
     const bo = await person(db, ws, "member");
     const agentId = await fixtureAgent(db, {
@@ -234,10 +234,10 @@ describe("the tools a server lists to each account", () => {
       expected_tool_choices: {},
     });
     expect(await onTab(lead)).toMatchObject({ agent_blocked: true });
-    // Of a holding team, a member reads the agent's settings and manages none.
+    // A plain member of its team reads the agent's settings and manages none.
     const published = { workspaceId: at.ws, agentId: at.agentId };
     await activateRelease(db, await makeFixtureRelease(db, published));
-    await holdFixtureTeam(db, at.ws);
+    await lowerFixtureTeam(db, at.ws);
     expect(await onTab(lead)).toBeUndefined();
     expect((await at.agentTab.list(lead, at.agentId)).items).toHaveLength(1);
   });

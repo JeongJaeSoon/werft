@@ -102,7 +102,7 @@ const at = (person: Person) => ({
 const confirmed = ({ userId }: Person) => ({
   kind: "confirmed" as const,
   userId,
-  role: userId === admin.userId ? ("admin" as const) : ("member" as const),
+  role: userId === admin.userId ? ("owner" as const) : ("member" as const),
 });
 const workOf = (person: Person, home = homeWith()) =>
   home.work(confirmed(person), at(person));
@@ -322,7 +322,7 @@ beforeAll(async () => {
   gone = await stage.member();
   admin = await stage.member();
   await client.query(
-    "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+    "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
     [admin.userId],
   );
   await client.query(
@@ -442,7 +442,7 @@ describe("the work the Home tab shows a person", () => {
   test("one who may answer for others is shown what names them, and what nobody else is there to answer", async () => {
     const calledIn = await work(
       other,
-      "Theirs, calling an admin",
+      "Theirs, calling an owner",
       question(`<@${admin.slackUserId}> may I?`),
     );
     const left = await work(gone, "Of one who left", permission);
@@ -450,10 +450,16 @@ describe("the work the Home tab shows a person", () => {
     const waiting = (await workOf(admin)).waiting.map((row) => row.sessionId);
     expect(waiting).toEqual([calledIn.id, left.id]);
     expect(waiting).not.toContain(theirs.id);
-    // A member who may not answer them is not told of them.
+    // One of the agent's team may answer for who left, not what calls another.
     const mine = (await workOf(me)).waiting.map((row) => row.sessionId);
     expect(mine).not.toContain(calledIn.id);
-    expect(mine).not.toContain(left.id);
+    expect(mine).toContain(left.id);
+    // Someone off the team may answer neither, and is told of neither.
+    const off = await stage.member();
+    await client.query("DELETE FROM member_team_members WHERE user_id = $1", [
+      off.userId,
+    ]);
+    expect((await workOf(off)).waiting).toEqual([]);
   }, 30_000);
 
   test("a look back is shown to whoever asked for it, once it wakes its agent", async () => {
@@ -1307,7 +1313,7 @@ describe("the Home tab and the channels its work stands in", () => {
     expect(await waits(others.asking)).toBe(true);
   }, 60_000);
 
-  test("nothing of a conversation an admin hid is on the tab", async () => {
+  test("nothing of a conversation an owner hid is on the tab", async () => {
     await setBinding("public_channel");
     const doing = await work(me, "Mine, hidden while it runs");
     const asking = await work(me, "Mine, hidden while it asks", permission);
@@ -1689,7 +1695,7 @@ test("a request asked in a DM is answered on its card only while its session is 
 }, 30_000);
 
 // Last: every test here is of this one agent.
-test("nothing of a deleted agent's is on the tab, and its [Turn back on] turns nothing on for its maker or an admin", async () => {
+test("nothing of a deleted agent's is on the tab, and its [Turn back on] turns nothing on for its maker or an owner", async () => {
   const on = await routine(me, "On at the deletion");
   const paused = await routine(me, "Paused at the deletion", "paused");
   const reminder = await lookBack(me, "Open at the deletion");

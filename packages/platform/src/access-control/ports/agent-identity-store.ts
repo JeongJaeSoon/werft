@@ -49,7 +49,7 @@ export interface AgentIdentityStore {
   /**
    * Pins the agent to the verified install of `appId` in `teamId`, under the
    * install's row lock so two links cannot both win it. Re-reads the
-   * caller's membership and right (their role, or admin of that agent)
+   * caller's membership and right (their role, or manager of that agent)
    * in the same transaction. Writes a `link_agent_identity` receipt.
    */
   link(input: {

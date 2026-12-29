@@ -6,7 +6,7 @@ import { installationConfig } from "../schema.ts";
 
 export const BUDGET_TIME_ZONE_KEY = "budget_time_zone";
 /**
- * Written with the zone by the save that changes it, never by an admin:
+ * Written with the zone by the save that changes it, never by an owner:
  * `{previous, applies_from}`, the zone that cut months when the save came
  * and the instant the saved one takes over. The latest change only, as an
  * API older than the history below writes it too.

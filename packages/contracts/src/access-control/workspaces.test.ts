@@ -145,7 +145,6 @@ describe("workspace", () => {
       web_search_domains: null,
       public_web_read: false,
       new_agent_packages: false,
-      personal_mcp_review_all: false,
       channel_history_days: 7,
       channel_history_posts: 50,
       channel_search: true,
@@ -262,18 +261,14 @@ describe("workspace", () => {
     expect("web_fetch_preflight" in old).toBe(false);
   });
 
-  test("personal_mcp_review_all is off unless a boolean true is stored", () => {
-    for (const schema of [
-      workspaceSettingsSchema,
-      storedWorkspaceSettingsSchema,
-    ]) {
-      expect(schema.parse({}).personal_mcp_review_all).toBe(false);
-      expect(
-        schema.parse({ personal_mcp_review_all: true }).personal_mcp_review_all,
-      ).toBe(true);
-      expect(
-        schema.safeParse({ personal_mcp_review_all: "true" }).success,
-      ).toBe(false);
+  test("a switch an earlier release stored is passed over, whatever it holds", () => {
+    for (const personal_mcp_review_all of [true, "true"]) {
+      const read = storedWorkspaceSettingsSchema.parse({
+        personal_mcp_review_all,
+        kill_switch: true,
+      });
+      expect(read.kill_switch).toBe(true);
+      expect("personal_mcp_review_all" in read).toBe(false);
     }
   });
 
@@ -297,10 +292,10 @@ describe("workspace", () => {
 
   test("a member patch says what it changes", () => {
     expect(updateMemberRequestSchema.safeParse({}).success).toBe(false);
-    expect(updateMemberRequestSchema.safeParse({ role: "admin" }).success).toBe(
+    expect(updateMemberRequestSchema.safeParse({ role: "owner" }).success).toBe(
       true,
     );
-    expect(updateMemberRequestSchema.safeParse({ role: "admin" }).success).toBe(
+    expect(updateMemberRequestSchema.safeParse({ role: "owner" }).success).toBe(
       true,
     );
     expect(updateMemberRequestSchema.safeParse({ role: "guest" }).success).toBe(
@@ -455,7 +450,7 @@ describe("auth requests", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: WORKSPACE_ID,
-        role: "admin",
+        role: "owner",
         scopes: ["sessions:read"],
       },
       user: {
@@ -500,7 +495,7 @@ describe("auth requests", () => {
     expect(
       loginResponseSchema.safeParse({
         ...login,
-        role: "admin",
+        role: "owner",
         scopes: ["sessions:recover"],
       }).success,
     ).toBe(true);
@@ -510,7 +505,7 @@ describe("auth requests", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: WORKSPACE_ID,
-        role: "admin",
+        role: "owner",
         scopes: ["sessions:read"],
       },
       user: {
@@ -550,7 +545,7 @@ describe("auth requests", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: WORKSPACE_ID,
-        role: "admin",
+        role: "owner",
         scopes: ["sessions:read"],
       },
       user: {
@@ -621,7 +616,7 @@ describe("auth requests", () => {
         settings: {},
         created_at: AT,
       },
-      role: "admin",
+      role: "owner",
     };
     expect(bootstrapResponseSchema.safeParse(body).success).toBe(true);
     expect(

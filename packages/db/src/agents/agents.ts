@@ -44,12 +44,10 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import {
   actorStillMember,
-  administers,
   agentUsable,
   callerHoldsRight,
   holdsRight,
   insideAgent,
-  liveMember,
   lockAgentKeyIssue,
   lockedRole,
   lockTeamsForRule,
@@ -57,9 +55,10 @@ import {
   managingTeamAllowed,
   namedPeople,
   newAgentPackages,
-  ownerlessNow,
   revokeAgentIdentities,
-  teamKeepsAdmin,
+  staffsAgent,
+  teamHasManager,
+  withoutManager,
 } from "../access-control/index.ts";
 import {
   containsPattern,
@@ -93,6 +92,7 @@ import {
   surfaceBindings,
   workspaces,
 } from "../schema.ts";
+import { storedReason } from "../schema-shared.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
@@ -100,7 +100,8 @@ import { newCharacter, redrawCharacter } from "./agent-character.ts";
 import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
-  audienceLimited,
+  audienceTeams,
+  draftOf,
   emergencyStopperName,
   managingTeamName,
 } from "./agent-row.ts";
@@ -110,7 +111,11 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
-import { agentReleaseColumns, type ReleaseRow } from "./live-columns.ts";
+import {
+  agentColumns,
+  agentReleaseColumns,
+  type ReleaseRow,
+} from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
@@ -281,12 +286,12 @@ async function detailOf(
 ): Promise<AgentRecord | null> {
   const [row] = await db
     .select({
-      agent: agents,
+      agent: agentColumns,
       teamName: managingTeamName,
-      audienceLimited,
+      audienceTeams,
       stopperName: emergencyStopperName,
       awaitingBudget: awaitingBudget(),
-      ownerless: ownerlessNow(db),
+      ownerless: withoutManager(db),
     })
     .from(agents)
     .where(
@@ -311,7 +316,7 @@ async function detailOf(
       agent,
       row.teamName,
       row.ownerless,
-      row.audienceLimited,
+      row.audienceTeams,
       row.stopperName,
       row.awaitingBudget,
     ),
@@ -328,14 +333,7 @@ async function detailOf(
       "unreadable" in release ? [release.unreadable] : [],
     ),
     behavior_revision: agent.behaviorRevision,
-    draft:
-      agent.draftVersionId === null || agent.draftConnectionId === null
-        ? null
-        : {
-            version_id: agent.draftVersionId,
-            connection_id: agent.draftConnectionId,
-            failure: agent.draftFailure,
-          },
+    draft: draftOf(agent),
   };
 }
 
@@ -451,7 +449,7 @@ export async function lockAgent(
  * The agent row for a change to its settings, with the acting person's right
  * to make it read again under locks: their membership first, then the agent,
  * then what `holdsRight` rests on (agent-rbac R1). A managing-team change or
- * a lead's demotion committed after the policy's decision is seen here, or
+ * a team manager's demotion committed after the policy's decision is seen here, or
  * waits for this write.
  */
 export async function lockAgentToChange(
@@ -502,12 +500,12 @@ export function createPostgresAgentStore(
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
       const rows = await db
         .select({
-          agent: agents,
+          agent: agentColumns,
           teamName: managingTeamName,
-          audienceLimited,
+          audienceTeams,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
-          ownerless: ownerlessNow(db),
+          ownerless: withoutManager(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
         .from(agents)
@@ -531,7 +529,9 @@ export function createPostgresAgentStore(
             // The release's connection is a setting: filtering on it keeps
             // only the agents whose settings the reader reads, so the rows
             // never tell anyone else which connection an agent runs on.
-            query.ownerless === undefined ? undefined : ownerlessNow(db),
+            query.without_manager === undefined
+              ? undefined
+              : withoutManager(db),
             query.awaiting_budget === undefined ? undefined : agentBudgetZero,
             query.managing_team_id === undefined
               ? undefined
@@ -563,7 +563,7 @@ export function createPostgresAgentStore(
             row.agent,
             row.teamName,
             row.ownerless,
-            row.audienceLimited,
+            row.audienceTeams,
             row.stopperName,
             row.awaitingBudget,
           ),
@@ -588,12 +588,12 @@ export function createPostgresAgentStore(
       if (who.keyAgentId !== null && keyAgentId === null) return [];
       const rows = await db
         .select({
-          agent: agents,
+          agent: agentColumns,
           teamName: managingTeamName,
-          audienceLimited,
+          audienceTeams,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
-          ownerless: ownerlessNow(db),
+          ownerless: withoutManager(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
         .from(agents)
@@ -619,7 +619,7 @@ export function createPostgresAgentStore(
           row.agent,
           row.teamName,
           row.ownerless,
-          row.audienceLimited,
+          row.audienceTeams,
           row.stopperName,
           row.awaitingBudget,
         ),
@@ -635,14 +635,11 @@ export function createPostgresAgentStore(
       const [row] = await db
         .select({
           all: sql<number>`count(*)::int`,
-          administered: sql<number>`(count(*) filter (where ${and(
-            administers(db, workspaceId, person, agents.id),
-            liveMember(db, workspaceId, person),
-          )}))::int`,
+          assigned: sql<number>`(count(*) filter (where ${staffsAgent(db, workspaceId, person, agents.id)}))::int`,
           active: sql<number>`(count(*) filter (where ${agents.status} = 'active' and ${agents.activeReleaseId} is not null))::int`,
           draft: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${agents.activeReleaseId} is null))::int`,
           inactive: sql<number>`(count(*) filter (where ${agents.status} = 'archived' or (${agents.status} <> 'active' and ${agents.activeReleaseId} is not null)))::int`,
-          ownerless: sql<number>`(count(*) filter (where ${ownerlessNow(db)}))::int`,
+          ownerless: sql<number>`(count(*) filter (where ${withoutManager(db)}))::int`,
           awaitingBudget: sql<number>`(count(*) filter (where ${agentBudgetZero}))::int`,
           slackInstalled: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${slackInstalledNow(db, workspaceId, agents.id)}))::int`,
         })
@@ -656,11 +653,11 @@ export function createPostgresAgentStore(
         );
       return {
         all: row?.all ?? 0,
-        administered: row?.administered ?? 0,
+        assigned: row?.assigned ?? 0,
         active: row?.active ?? 0,
         draft: row?.draft ?? 0,
         inactive: row?.inactive ?? 0,
-        ownerless: row?.ownerless ?? 0,
+        without_manager: row?.ownerless ?? 0,
         awaiting_budget: row?.awaitingBudget ?? 0,
         slack_installed: row?.slackInstalled ?? 0,
       };
@@ -749,11 +746,11 @@ export function createPostgresAgentStore(
           input.managingTeam.id,
           {
             userId: input.createdBy,
-            manager: roleHolds(role, "agent.admin.manage"),
+            manager: roleHolds(role, "agent.managers.manage"),
           },
         );
         if (allowed !== "ok") return { outcome: allowed };
-        if (!(await teamKeepsAdmin(tx, input.managingTeam.id.toLowerCase()))) {
+        if (!(await teamHasManager(tx, input.managingTeam.id.toLowerCase()))) {
           return { outcome: "team_empty" };
         }
         const [workspace] = await tx
@@ -1209,7 +1206,7 @@ export function createPostgresAgentStore(
     async recordDraftFailure(input) {
       const failed = await db
         .update(agents)
-        .set({ draftFailure: input.failure, updatedAt: DB_NOW })
+        .set({ draftFailure: storedReason(input.failure), updatedAt: DB_NOW })
         .where(
           and(
             eq(agents.id, input.agentId),
@@ -1320,11 +1317,11 @@ export function createPostgresAgentStore(
         }
         if (!inserted) return { outcome: "exists", release: stored };
         const receiptId = await writeReceipt(tx, input.principal, {
-          operation: "create_agent_release",
+          operation: "save_agent_settings",
           workspaceId: input.workspaceId,
           agentId: release.agent_id,
           result: {
-            release_id: release.id,
+            settings_id: release.id,
             reason: input.reason ?? null,
             ...(await githubChange(
               tx,
@@ -1469,8 +1466,8 @@ export function createPostgresAgentStore(
           workspaceId: input.workspaceId,
           agentId: agent.id,
           result: {
-            release_id: input.releaseId,
-            previous_release_id: agent.activeReleaseId,
+            settings_id: input.releaseId,
+            previous_settings_id: agent.activeReleaseId,
             activation_revision: swapped.revision,
             reason: input.reason ?? null,
             ...(await githubChange(tx, input.releaseId, agent.activeReleaseId)),

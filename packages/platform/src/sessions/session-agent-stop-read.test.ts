@@ -17,21 +17,21 @@ const AGENT = "019a0000-0000-7000-8000-00000000d0a1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0d1";
 const KEY = "019a0000-0000-7000-8000-00000000f0d1";
 const PEOPLE = {
-  admin: ["admin", "019a0000-0000-7000-8000-0000000000e1"],
+  admin: ["owner", "019a0000-0000-7000-8000-0000000000e1"],
   team: ["member", "019a0000-0000-7000-8000-0000000000e2"],
   shared: ["member", "019a0000-0000-7000-8000-0000000000e3"],
 } as const satisfies Record<string, readonly [WorkspaceRole, string]>;
 
 const STOP = {
   stopped_at: "2026-12-22T01:00:00.000Z",
-  stopped_by: { user_id: PEOPLE.admin[1], name: "the admin" },
+  stopped_by: { user_id: PEOPLE.admin[1], name: "the owner" },
   reason: "a leak",
 };
 
 function service() {
   const authorization = createAuthorizationPolicy({
     identity: {
-      // The key is the admin's own: even so, no key reads an agent.
+      // The key is the owner's own: even so, no key reads an agent.
       reread: async (subject) => ({
         status: "ok",
         principal: subject.principal,
@@ -46,9 +46,8 @@ function service() {
         (resource.kind === "session" && resource.id === SESSION)
           ? AGENT
           : null,
-      isAdmin: async () => false,
-      // Only the managing team's member is inside the agent.
-      isInside: async (_workspace, _agent, userId) => userId === PEOPLE.team[1],
+      relationTo: async (_workspace, _agent, userId) =>
+        userId === PEOPLE.team[1] ? "team_member" : null,
     },
     // Every one of them reads the session: the shared member by a share.
     sessions: workspaceWideSessions,
@@ -68,7 +67,6 @@ function service() {
     agent: {
       id: AGENT,
       name: "Deployer",
-      settings_version_no: 1,
       settings_label: null,
       settings_is_active: true,
       settings_unapplied_reason: null,
@@ -155,7 +153,7 @@ const key = callerFor(
     id: KEY,
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "api" },
   "r",
@@ -163,7 +161,7 @@ const key = callerFor(
 );
 
 test.each([
-  ["a workspace admin", person("admin"), STOP],
+  ["a workspace owner", person("admin"), STOP],
   ["a member of the agent's managing team", person("team"), STOP],
   [
     "a member who reads the session by a share but not its agent",

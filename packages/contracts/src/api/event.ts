@@ -87,7 +87,7 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "emergency_stopped",
   // Its agent was deleted: what ran or waited in the session ended.
   "agent_deleted",
-  // An admin hid its conversation: the same, and a later message goes on.
+  // An owner hid its conversation: the same, and a later message goes on.
   "conversation_hidden",
   "recovery_decision",
   "transcript_limit_reached",
@@ -103,7 +103,10 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "repository_docker_no_recipient",
   "isolation_lowered",
   "worker_image_replaced",
+  // Stored as `agent_release_changed`, which a running server of an earlier
+  // release looks for; readers get `agent_settings_changed`.
   "agent_release_changed",
+  "agent_settings_changed",
   // No longer written; stored sessions still hold it.
   "model_migrated",
   "catalog_mcp_skipped",
@@ -389,7 +392,12 @@ export const sessionEventVariants = {
   }),
   assistant: z.object({
     event: z.literal("assistant"),
-    data: assistantMessagePayloadSchema,
+    data: assistantMessagePayloadSchema.extend({
+      continues: z.literal(true).optional().meta({
+        description:
+          "`text` goes straight on from the previous `assistant` event's: join the two with nothing between them. A very long answer is sent as several events.",
+      }),
+    }),
   }),
   tool_use: z.object({
     event: z.literal("tool_use"),

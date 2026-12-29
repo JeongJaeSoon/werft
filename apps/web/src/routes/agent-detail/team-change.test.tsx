@@ -5,6 +5,7 @@ import type {
   ManagingTeamReviewPart,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentMenu } from "../../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -71,12 +72,10 @@ const PREVIEW: ManagingTeamChangePreview = {
   connections: own,
   routines_on: 2,
   waiting_requests: 3,
-  admins: {
-    users: [],
-    teams: [
-      { team_id: crypto.randomUUID(), name: "고객지원 팀", member_count: 2 },
-    ],
-  },
+  managers: [],
+  additional_teams: [
+    { team_id: crypto.randomUUID(), name: "고객지원 팀", member_count: 2 },
+  ],
   api_keys: [
     {
       id: KEY_ID,
@@ -149,13 +148,13 @@ describe("담당 팀을 바꾸는 확인 창", () => {
     for (const line of [
       "연결 4개, 저장소 1개를 끊습니다",
       "켜진 루틴 2개를 멈춥니다",
-      "결제 팀 구성원이 확인하고 다시 켭니다.",
+      "결제 팀의 사람이 확인하고 다시 켭니다.",
       "기다리는 승인, 질문, 주소 허용 요청 3개를 취소합니다",
       FINAL,
-      "결제 팀 4명과 어드민이 관리합니다",
+      "결제 팀 4명과 오너가 관리합니다",
       "따로 지정한 팀 1개, API 키 1개를 뺍니다",
-      "재무 구성원은 더 쓸 수 없습니다",
-      "결제 팀 구성원이 새로 보는 것",
+      "재무의 사람은 더 쓸 수 없습니다",
+      "결제 팀의 사람이 새로 보는 것",
       "설정, 지침, 스킬, 변경 이력, 기억 5개",
       "재무만 보던 세션은 열리지 않습니다",
     ]) {
@@ -197,8 +196,8 @@ describe("담당 팀을 바꾸는 확인 창", () => {
           address_ids: [],
           mcp_server_ids: [SERVER.server_id],
           repository_ids: ["acme/payments"],
-          admin_user_ids: [],
-          admin_team_ids: [],
+          manager_user_ids: [],
+          additional_team_ids: [],
           api_key_ids: [KEY_ID],
         },
       }),
@@ -239,7 +238,7 @@ const REVIEW: ManagingTeamReview = {
   changed_at: AT,
   cut: own,
   paused_routine_count: 2,
-  removed_admins: ["이준우", "고객지원 팀"],
+  removed_managers: ["이준우", "고객지원 팀"],
   revoked_api_key_count: 2,
   cancelled_request_count: 1,
   earlier_api_key_count: 1,
@@ -263,7 +262,7 @@ describe("새 담당 팀이 확인할 것", () => {
       }),
     );
     const section = await screen.findByRole("region", {
-      name: "결제 팀 구성원이 확인할 것",
+      name: "결제 팀의 사람이 확인할 것",
     });
     for (const line of [
       "끊긴 연결 4개",
@@ -276,20 +275,22 @@ describe("새 담당 팀이 확인할 것", () => {
     ]) {
       expect(within(section).getByText(line)).toBeDefined();
     }
+    const menu = agentMenu(screen);
     const user = await setupUser();
     for (const [button, tab, part] of [
-      ["연결 보기", "연결", "connections"],
+      ["연결 보기", "비밀 값", "connections"],
       ["GitHub 보기", "GitHub", "repositories"],
       ["루틴 보기", "루틴", "routines"],
     ] as const) {
       await user.click(await screen.findByRole("button", { name: button }));
-      const opened = await screen.findByRole("tab", { name: tab });
-      expect(opened.getAttribute("aria-selected")).toBe("true");
-      await waitFor(() => expect(document.activeElement).toBe(opened));
+      await waitFor(() => expect(menu.open()).toBe(tab));
+      // The button went with its page; the keyboard is at the opened one's name.
+      expect(document.activeElement?.matches("h1 [data-page-name]")).toBe(true);
+      expect(document.activeElement?.textContent).toBe(tab);
       expect(
         api.calls.filter((call) => call.method === "POST").at(-1)?.body,
       ).toEqual({ part, changed_at: AT });
-      await user.click(screen.getByRole("tab", { name: "권한" }));
+      await user.click(menu.row("사람과 권한"));
       await waitFor(() =>
         expect(screen.queryByRole("button", { name: button })).toBeNull(),
       );
@@ -316,7 +317,7 @@ describe("새 담당 팀이 확인할 것", () => {
     await user.click(await screen.findByRole("button", { name: "계속 쓰기" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: "결제 팀 구성원이 확인할 것" }),
+        screen.queryByRole("region", { name: "결제 팀의 사람이 확인할 것" }),
       ).toBeNull(),
     );
     expect(posts()).toEqual([{ part: "api_keys", keep: true, changed_at: AT }]);
@@ -374,7 +375,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
     over: Record<string, () => Response>,
     who = me(),
   ) {
-    const { api } = renderAt(`${DETAIL}?tab=connect`, {
+    const { api } = renderAt(`${DETAIL}?tab=secrets`, {
       ...routes(over),
       "GET /v1/auth/me": () => json(200, who),
     });
@@ -392,7 +393,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
   }
 
   test("끊긴 주소와 비밀 값은 이름과 주소로 남는다", async () => {
-    renderAt(`${DETAIL}?tab=connect`, routes());
+    renderAt(`${DETAIL}?tab=secrets`, routes());
     const secrets = await screen.findByRole("region", {
       name: "끊긴 비밀 값",
     });
@@ -400,6 +401,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
     expect(within(secrets).getAllByText("hooks.example.com:443")).toHaveLength(
       2,
     );
+    await (await setupUser()).click(agentMenu(screen).row("외부 사이트 접속"));
     const row = (await screen.findByText("10.20.4.18:8443")).closest("tr");
     expect(row?.textContent).toContain("끊김");
   });
@@ -431,7 +433,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
 
   test("[비밀 값 추가]로 넣어도 끊긴 것을 다시 읽는다", async () => {
     const { api } = renderAt(
-      `${DETAIL}?tab=connect`,
+      `${DETAIL}?tab=secrets`,
       routes({
         [`GET ${CONNECTIONS}`]: () => json(200, { connections: [] }),
         [`POST ${CONNECTIONS}`]: () => json(201, { id: CONNECTION_ID }),
@@ -469,8 +471,8 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
     ).toEqual(["POST", "PUT", "DELETE"]);
   });
 
-  test("워크스페이스 어드민이 아니면 주소를 따로 허용받아야 한다고 알린다", async () => {
-    renderAt(`${DETAIL}?tab=connect`, {
+  test("워크스페이스 오너가 아니면 주소를 따로 허용받아야 한다고 알린다", async () => {
+    renderAt(`${DETAIL}?tab=secrets`, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
@@ -481,7 +483,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
       }),
     );
     expect(
-      await screen.findByText(/워크스페이스 어드민이 허용해야 열립니다/),
+      await screen.findByText(/워크스페이스 오너가 허용해야 열립니다/),
     ).toBeDefined();
   });
 });

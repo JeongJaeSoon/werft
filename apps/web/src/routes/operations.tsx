@@ -69,9 +69,10 @@ import {
   SheetContent,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { UsageClock, UsageClockProvider } from "../components/usage-clock.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
@@ -444,7 +445,7 @@ function useCurrentTab() {
   });
   const current =
     TABS.find((tab) => pathname.replace(/\/$/, "") === TAB_PATHS[tab]) ?? "now";
-  // Budgets are the admins' to read.
+  // Budgets are the owners' to read.
   const admin = useHasPermission(INSTALLATION_READ);
   return {
     tabs: admin ? TABS : TABS.filter((tab) => tab !== "limits"),
@@ -459,10 +460,11 @@ function periodFiltersFor(
   return tab === "limits" ? {} : operationsSearch(search);
 }
 
-function MenuHead() {
+function MenuHead({ aside }: { readonly aside: ReactNode }) {
   const { tabs, current } = useCurrentTab();
   return (
     <OperationsHead
+      aside={aside}
       tabs={tabs}
       current={current}
       tabLink={(tab, label) => (
@@ -479,11 +481,20 @@ function MenuHead() {
 }
 
 export function OperationsLayout() {
+  const [clock, setClock] = useState<HTMLElement | null>(null);
+  // A phone's title is in the header, and the time beside it there.
+  const phone = useMediaQuery(PHONE_QUERY, false);
   return (
-    <>
-      <MenuHead />
+    <UsageClockProvider value={clock}>
+      <MenuHead
+        aside={
+          phone ? undefined : (
+            <span ref={setClock} className="flex h-8 items-center" />
+          )
+        }
+      />
       <Outlet />
-    </>
+    </UsageClockProvider>
   );
 }
 
@@ -652,6 +663,8 @@ export function OperationsUsageScreen() {
   const empty =
     agentTotals !== undefined &&
     !talked &&
+    // A person's calls of unknown price leave every cost below at 0.
+    !shown?.series.data?.unknown_price?.call_count &&
     (shown?.series.data?.buckets.every(
       (bucket) =>
         bucket.session_count === 0 &&
@@ -706,30 +719,6 @@ export function OperationsUsageScreen() {
       days={shown?.days ?? filters.days}
       onDetails={shown?.cost.error ? undefined : () => details.show("cost")}
       onPick={pickBar}
-      names={
-        <UsageBreakdown
-          // A new split starts with an empty search box.
-          key={shown?.splits.by ?? split}
-          by={shown?.splits.by ?? split}
-          answer={shown?.splits.error ? undefined : shown?.splits.data}
-          error={
-            shown?.splits.error ? (
-              <LoadFailure
-                error={shown.splits.error}
-                onRetry={() => void splits.refetch()}
-              />
-            ) : undefined
-          }
-          find={shown?.splits.find}
-          // The old split's rows stay until the new ones are read; what
-          // was typed there is not the new split's search.
-          onFind={(q) => {
-            if ((shown?.splits.by ?? split) === split) setFind(q);
-          }}
-          all={shown?.splits.all ?? false}
-          onShowAll={() => setAll(true)}
-        />
-      }
       error={
         shown?.cost.error ? (
           <LoadFailure
@@ -759,15 +748,12 @@ export function OperationsUsageScreen() {
         onClear={picks.onClear}
         split={split}
         onSplitChange={setSplit}
-        basis={
-          shown?.series.error || empty ? undefined : (
-            <UsageReadAt
-              refreshedAt={shown?.series.data?.refreshed_at}
-              className="leading-4"
-            />
-          )
-        }
       />
+      {shown?.series.error || empty ? null : (
+        <UsageClock>
+          <UsageReadAt refreshedAt={shown?.series.data?.refreshed_at} />
+        </UsageClock>
+      )}
       {shown?.series.error ? (
         <div aria-busy={fetching || undefined}>
           {/* An API that refuses bucket=auto refused both. */}
@@ -797,9 +783,8 @@ export function OperationsUsageScreen() {
           aria-busy={fetching || undefined}
           className="flex min-w-0 flex-col gap-4"
         >
-          {/* On a phone the total and its chart come first. */}
-          {phone ? trend : figures}
-          {phone ? figures : trend}
+          {figures}
+          {trend}
           <UsageGrid>
             {/* The models' read is of the cache hits alone: without it they
                 are a dash above. */}
@@ -889,6 +874,30 @@ export function OperationsUsageScreen() {
               // An hour's key has a dot of its own.
               pick={bar.length > 0 ? bar.join(".") : undefined}
               onPick={pickBar}
+              names={
+                <UsageBreakdown
+                  // A new split starts with an empty search box.
+                  key={shown?.splits.by ?? split}
+                  by={shown?.splits.by ?? split}
+                  answer={shown?.splits.error ? undefined : shown?.splits.data}
+                  error={
+                    shown?.splits.error ? (
+                      <LoadFailure
+                        error={shown.splits.error}
+                        onRetry={() => void splits.refetch()}
+                      />
+                    ) : undefined
+                  }
+                  find={shown?.splits.find}
+                  // The old split's rows stay until the new ones are read; what
+                  // was typed there is not the new split's search.
+                  onFind={(q) => {
+                    if ((shown?.splits.by ?? split) === split) setFind(q);
+                  }}
+                  all={shown?.splits.all ?? false}
+                  onShowAll={() => setAll(true)}
+                />
+              }
               costliest={
                 <CostliestSessions
                   key={filters.scope}
@@ -933,7 +942,6 @@ export function OperationsToolsScreen() {
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
-  // The tab's one filter, over its table: no team and no split here.
   const agents = useQuery({
     ...usageBreakdownQuery(client, filters.scope, since, "agent", until),
     placeholderData: keepPreviousData,
@@ -989,17 +997,25 @@ export function OperationsToolsScreen() {
         days={filters.days}
         onDaysChange={filters.setDays}
         periods={USAGE_TAB_PERIODS}
-        basis={
-          // An API from before the time answers without it.
-          tools.isError ||
-          (tools.data && !tools.data.refreshed_at) ? undefined : (
-            <UsageReadAt
-              refreshedAt={tools.data?.refreshed_at}
-              className="leading-4"
-            />
-          )
-        }
+        agent={{
+          value: agentId,
+          options: agentOptions(agents.data),
+          onChange: (next) =>
+            void navigate({
+              to: ".",
+              search: (prev: OperationsToolsSearch) => ({
+                ...prev,
+                agent_id: next,
+              }),
+            }),
+        }}
       />
+      {/* An API from before the time answers without it. */}
+      {tools.isError || (tools.data && !tools.data.refreshed_at) ? null : (
+        <UsageClock>
+          <UsageReadAt refreshedAt={tools.data?.refreshed_at} />
+        </UsageClock>
+      )}
       <div
         aria-busy={loading || undefined}
         className="@container flex min-w-0 flex-col gap-4"
@@ -1040,18 +1056,6 @@ export function OperationsToolsScreen() {
               sort={sort}
               onSortChange={setSort}
               onQueryChange={setQuery}
-              agent={{
-                value: agentId,
-                options: agentOptions(agents.data),
-                onChange: (next) =>
-                  void navigate({
-                    to: ".",
-                    search: (prev: OperationsToolsSearch) => ({
-                      ...prev,
-                      agent_id: next,
-                    }),
-                  }),
-              }}
             />
           }
           error={

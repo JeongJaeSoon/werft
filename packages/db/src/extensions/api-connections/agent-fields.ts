@@ -26,7 +26,7 @@ import {
  * level's key. With an address, only the connections whose keys go there.
  *
  * `opensAddress` says the address needs no allow of its own: a workspace
- * admin registered it, on this connection or on a workspace one this
+ * owner registered it, on this connection or on a workspace one this
  * connection overrides. `openedBy` is then what each such connection opens,
  * this one's own included; empty when that is this one's own alone.
  */
@@ -92,6 +92,8 @@ export async function agentApiConnectionFieldsOfEach(
     .select({
       at: sql<number>`asked.at`,
       connectionId: found.connectionId,
+      // The agent whose own connection it is; null for a workspace's.
+      ownerAgentId: found.agentId,
       opensHosts: found.opensHosts,
       openedBy: found.openedBy,
       methods: found.methods,

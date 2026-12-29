@@ -33,9 +33,9 @@ const NAMES_NO_LIMIT = [
 
 // The Slack notice's word for whoever changes Session rules.
 const OWNER: Record<UserLocale, string> = {
-  ko: "어드민",
-  en: "admin",
-  ja: "管理者",
+  ko: "오너",
+  en: "owner",
+  ja: "オーナー",
 };
 
 for (const locale of ["ko", "en", "ja"] as const) {

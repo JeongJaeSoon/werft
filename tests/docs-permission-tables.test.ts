@@ -9,6 +9,8 @@ import {
   APPROVAL_PLACE_VALUES,
   type ApprovalPlace,
   AUTHORIZATION_ACTION_VALUES,
+  RELATION_VALUES,
+  relationHolds,
   type SessionShareScope,
 } from "../packages/contracts/src/index.ts";
 import { createPostgresSessionShareStore } from "../packages/db/src/access-control/session-shares.ts";
@@ -36,7 +38,10 @@ import {
   makeFixtureRelease,
   sessionPinColumns,
 } from "../packages/db/src/testing/spec-pins.ts";
-import { PRIMARY_OWNER_ACTIONS } from "../packages/platform/src/access-control/action-rules.ts";
+import {
+  needsOf,
+  RELATION_ACTIONS,
+} from "../packages/platform/src/access-control/action-rules.ts";
 import { decideUsage } from "../packages/platform/src/access-control/agent-usage-decision.ts";
 import { approves } from "../packages/platform/src/access-control/approvers.ts";
 import { permissionSources } from "../packages/platform/src/access-control/permission-policy.ts";
@@ -153,7 +158,7 @@ test("every action has one row, under the console's name, with the policy's answ
   );
   for (const locale of LOCALES) {
     const rows = rowsUnder(locale, "all-actions");
-    expect(rows.map((row) => row.slice(0, 5)).sort()).toEqual(
+    expect(rows.map((row) => row.slice(0, 6)).sort()).toEqual(
       expected
         .map(({ action, cells }) => [
           actionName(locale, action),
@@ -163,7 +168,7 @@ test("every action has one row, under the console's name, with the policy's answ
     );
     // A cell that depends on something says on what.
     const unexplained = rows.filter(
-      (row) => row.includes(CELL_WORDS[locale].if) && row[5] === "",
+      (row) => row.includes(CELL_WORDS[locale].if) && row[6] === "",
     );
     expect(unexplained).toEqual([]);
   }
@@ -176,7 +181,6 @@ test("the primary owner's own acts, and the denial that does not reach them", as
       version: 1 as const,
       workspace_id: WORKSPACE,
       roles: [],
-      groups: [],
       assignments: [
         {
           target: { kind: "user" as const, id: PEOPLE[person] },
@@ -184,7 +188,6 @@ test("the primary owner's own acts, and the denial that does not reach them", as
             { action: "audit_log.read" as const, effect: "deny" as const },
           ],
           roles: [],
-          groups: [],
         },
       ],
     };
@@ -195,7 +198,9 @@ test("the primary owner's own acts, and the denial that does not reach them", as
       person === "primary",
     );
   };
-  const actions = [...PRIMARY_OWNER_ACTIONS];
+  const actions = [...RELATION_ACTIONS].filter(
+    (action) => needsOf(action)?.workspace === "primary_owner",
+  );
   const expected = await Promise.all(
     actions.map((action) =>
       cellsOf(both, [{}], (person, world) =>
@@ -238,13 +243,14 @@ test("what each relation to an agent lets a person do", async () => {
           scope: "private",
           agentKey: false,
           personless: false,
-          workspaceManager: who.role === "admin",
-          directAdmin: who.userId === PEOPLE.agent_admin,
+          workspaceAdmin: who.role === "owner",
+          named: who.userId === PEOPLE.agent_admin,
           usageTeams:
             listed && who.userId === PEOPLE.outside ? [randomUUID()] : [],
-          adminTeams: [],
-          managingAdmin: null,
-          managingMember: null,
+          teams:
+            who.userId === PEOPLE.team_member
+              ? [{ teamId: randomUUID(), relation: "team_member" }]
+              : [],
         }),
     },
   });
@@ -269,7 +275,7 @@ test("what each relation to an agent lets a person do", async () => {
           reason(person, action, target, world);
         return [
           ...(await cellsOf(
-            ["admin", "agent_admin", "outside"],
+            ["admin", "agent_admin", "team_member", "outside"],
             [agentOpenTo(true)],
             ask,
           )),
@@ -322,7 +328,11 @@ test("what someone who sees a session may do on it", async () => {
           reason(person, action, onSession, world);
         return [
           await across("outside", made(PEOPLE.outside), ask),
-          ...(await cellsOf(["outside", "agent_admin", "admin"], others, ask)),
+          ...(await cellsOf(
+            ["outside", "agent_admin", "team_member", "admin"],
+            others,
+            ask,
+          )),
           await across("outside", viewOnly, ask),
         ];
       }),
@@ -356,8 +366,13 @@ test("who answers a request, by where it was asked", async () => {
           },
           {
             userId,
-            role: userId === PEOPLE.admin ? "admin" : "member",
-            isAgentAdmin: async () => userId === PEOPLE.agent_admin,
+            role: userId === PEOPLE.admin ? "owner" : "member",
+            relationToAgent: async () =>
+              userId === PEOPLE.agent_admin
+                ? "manager"
+                : userId === PEOPLE.team_member
+                  ? "team_member"
+                  : null,
           },
           { answerMembership: async () => membership },
         ),
@@ -370,9 +385,13 @@ test("who answers a request, by where it was asked", async () => {
     await Promise.all(
       places.map((place) =>
         Promise.all(
-          [requester, PEOPLE.agent_admin, PEOPLE.admin, PEOPLE.outside].map(
-            (userId) => answer(place, userId),
-          ),
+          [
+            requester,
+            PEOPLE.agent_admin,
+            PEOPLE.team_member,
+            PEOPLE.admin,
+            PEOPLE.outside,
+          ].map((userId) => answer(place, userId)),
         ),
       ),
     ),
@@ -400,6 +419,34 @@ test("what a change of managing team does is the same table everywhere", () => {
     expect({ locale, widths: rows[locale].map((row) => row.length) }).toEqual({
       locale,
       widths: rows.ko.map(() => 4),
+    });
+  }
+});
+
+test("the relations of the architecture page are the code's, in its order", () => {
+  const page = readFileSync(
+    join(import.meta.dir, "../docs/architecture/permissions.md"),
+    "utf8",
+  );
+  const written = tableRows(
+    sectionOf(page, "### 관계와 품는 것", /\n##+ /),
+  ).map(([kind = "", relations = ""]) => [
+    kind.replaceAll("`", ""),
+    relations.replaceAll("`", "").split(" ⊃ "),
+  ]);
+  expect(Object.fromEntries(written)).toEqual(RELATION_VALUES);
+  // The page writes them in one line, each holding every one to its right.
+  for (const [kind, relations] of Object.entries(RELATION_VALUES)) {
+    relations.forEach((held, at) => {
+      expect(
+        relations.map((needed) =>
+          relationHolds(
+            kind as keyof typeof RELATION_VALUES,
+            held,
+            needed as never,
+          ),
+        ),
+      ).toEqual(relations.map((_, below) => below >= at));
     });
   }
 });
@@ -538,7 +585,7 @@ describe("who sees a session", () => {
 
   test("by its share, for its maker, whom it names, and everyone else", async () => {
     const maker = PEOPLE.outside;
-    const named = PEOPLE.team;
+    const named = PEOPLE.team_member;
     const releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
     await joinFixtureTeam(db, WORKSPACE, PEOPLE.agent_admin);
     const bystander = randomUUID();
@@ -694,7 +741,7 @@ describe("who sees a session", () => {
 
   test("after its agent's managing team changed, went back, and was deleted", async () => {
     const maker = PEOPLE.outside;
-    const [first, second] = [PEOPLE.team, PEOPLE.agent_admin];
+    const [first, second] = [PEOPLE.team_member, PEOPLE.agent_admin];
     const releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
     const [release] = await db
       .select({ agentId: schema.agentReleases.agentId })

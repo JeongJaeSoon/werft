@@ -75,7 +75,7 @@ const METADATA_IPV6 = new Set([
 ]);
 
 // Public-range addresses that answer only inside one cloud. Public web read
-// does not dial them; an admin's allowed address or model connection does.
+// does not dial them; an owner's allowed address or model connection does.
 //   IBM VPC, 161.26.0.0/16 and 166.8.0.0/14
 //     https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc
 //   GCP private and restricted Google APIs, 199.36.153.4/30 and .8/30,

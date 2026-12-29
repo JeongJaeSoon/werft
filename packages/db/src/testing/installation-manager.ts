@@ -11,11 +11,11 @@ export async function insertInstallationManager(
     .values({
       id: userId,
       email: `${userId}@example.invalid`,
-      displayName: "Admin",
+      displayName: "Owner",
     })
     .onConflictDoNothing();
   await db
     .insert(memberships)
-    .values({ workspaceId, userId, role: "admin" })
+    .values({ workspaceId, userId, role: "owner" })
     .onConflictDoNothing();
 }

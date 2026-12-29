@@ -8,6 +8,7 @@ import type {
   UsageToolsResponse,
 } from "@werft-ai/contracts";
 import { contractValidators } from "@werft-ai/core/schemas";
+import { AGENT_TABS } from "../routes/agent-detail/navigation.ts";
 import { json } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { createDemoFetch, type DemoFixtures } from "./fetch.ts";
@@ -51,11 +52,12 @@ function demoRoutes() {
   );
 }
 
-/** Resolves once the app has made no new call for four turns of 25 ms. */
+/** Resolves once nothing loads and no new call was made for four turns of 25 ms. */
 async function untilQuiet(calls: readonly unknown[]) {
   for (let quiet = 0, seen = -1; quiet < 4; ) {
     await new Promise((settle) => setTimeout(settle, 25));
-    quiet = calls.length === seen ? quiet + 1 : 0;
+    const drawn = document.querySelector('[aria-busy="true"]') === null;
+    quiet = drawn && calls.length === seen ? quiet + 1 : 0;
     seen = calls.length;
   }
 }
@@ -63,7 +65,7 @@ async function untilQuiet(calls: readonly unknown[]) {
 describe("데모 픽스처", () => {
   test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
     const me = answer<{ permissions: string[] }>("/v1/auth/me");
-    expect(me.permissions).toContain("session.admin_list");
+    expect(me.permissions).toContain("session.workspace_list");
   });
 
   test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {
@@ -245,12 +247,47 @@ describe("데모 픽스처", () => {
     }
 
     expect(missing).toEqual([]);
-    fireEvent.click(await screen.findByRole("button", { name: "표" }));
-    const table = await screen.findByRole("table", {
-      name: "에이전트 나눠 보기",
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "자세히" }));
+    const details = within(await screen.findByRole("dialog"));
+    const table = within(await details.findByRole("table"));
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
-      expect(within(table).getByText(name)).toBeDefined();
+      expect(await table.findByText(name)).toBeDefined();
+  });
+
+  test("에이전트의 메뉴와 외부 사이트 접속은 쪽마다 녹화한 GET만 부른다", async () => {
+    const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
+    const routes = demoRoutes();
+    const missing: string[] = [];
+    const agent = "/agents/00000000-0000-4000-8000-000200000001";
+    for (const path of [
+      ...AGENT_TABS.map((tab) => `${agent}?tab=${tab}`),
+      `${agent}?tab=routines#watching`,
+      `${agent}?tab=secrets#con-secret-log`,
+      `${agent}?tab=network#con-log`,
+      `${agent}?tab=network#con-web`,
+      ...["", "?tab=requests", "?tab=blocked", "?tab=web"].map(
+        (tab) => `/settings/workspace/network-access${tab}`,
+      ),
+    ]) {
+      cleanup();
+      const { api } = renderAt(path, routes);
+      await screen.findByRole("heading", { level: 1 });
+      await untilQuiet(api.calls);
+      for (const call of api.calls)
+        if (call.method === "GET" && !recorded.has(call.path))
+          missing.push(`${path}: ${call.path}`);
+    }
+    expect(missing).toEqual([]);
+  }, 20_000);
+
+  test("접속 기록은 데모에서도 접속한 주소와 막힌 주소를 함께 보인다", async () => {
+    renderAt(
+      "/agents/00000000-0000-4000-8000-000200000001?tab=network#con-log",
+      demoRoutes(),
+    );
+    const table = await screen.findByRole("table", { name: "접속 기록" });
+    expect(within(table).getAllByText("접속함").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("막힘").length).toBeGreaterThan(0);
   });
 
   test("현황의 숫자는 눌러서 여는 목록의 수와 같다", async () => {
@@ -297,17 +334,17 @@ describe("데모 픽스처", () => {
       expect((await screen.findAllByText(wait)).length).toBeGreaterThan(0);
   });
 
-  // The demo signs in as an admin; the sidebar shows 구성원 only for
+  // The demo signs in as an owner; the sidebar shows 멤버 only for
   // member.manage, and its 팀 tab lists teams only for team.manage.
-  test("로그인 응답만으로 구성원 메뉴와 구성원·팀 탭이 보인다", async () => {
+  test("로그인 응답만으로 멤버 메뉴와 멤버·팀 탭이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
     renderAt("/members", { "GET /v1/auth/me": () => json(200, me) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
-      await within(nav).findByRole("link", { name: "구성원·팀" }),
+      await within(nav).findByRole("link", { name: "멤버·팀" }),
     ).toBeDefined();
-    const tabs = await screen.findByRole("navigation", { name: "구성원 보기" });
-    expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();
+    const tabs = await screen.findByRole("navigation", { name: "멤버 보기" });
+    expect(within(tabs).getByRole("link", { name: "멤버" })).toBeDefined();
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
   });
 
@@ -343,7 +380,7 @@ describe("데모 픽스처", () => {
     expect(
       screen.queryByText("불러오지 못했습니다", { exact: false }),
     ).toBeNull();
-    expect(screen.getAllByText("90일").length).toBe(2);
+    expect(screen.getAllByText("90일").length).toBe(1);
     expect(screen.getAllByText("365일").length).toBe(2);
     expect(
       api.calls
@@ -353,7 +390,7 @@ describe("데모 픽스처", () => {
     ).toContain("/v1/credential-lifetimes/existing-keys");
   });
 
-  test("에이전트 Slack 탭이 먼저 제안하기의 켜진 모습과, 첫 하루면 언제부터인지를 그린다", async () => {
+  test("에이전트의 Slack 쪽이 먼저 제안하기의 켜진 모습과, 첫 하루면 언제부터인지를 그린다", async () => {
     for (const [agent, listening] of [
       ["00000000-0000-4000-8000-000200000001", false],
       ["00000000-0000-4000-8000-000200000002", true],

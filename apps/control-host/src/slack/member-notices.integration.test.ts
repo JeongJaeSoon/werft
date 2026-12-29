@@ -53,7 +53,7 @@ describe.skipIf(testDatabaseUrl() === undefined)("member notices", () => {
     });
   }, 60_000);
 
-  test("several `slack` roles of a new version at once tell each admin of the apps to approve once", async () => {
+  test("several `slack` roles of a new version at once tell each owner of the apps to approve once", async () => {
     await withPools(4, async (dbs) => {
       const w = await world(dbs[0]);
       for (let i = 0; i < 3; i += 1) await staleAgentApp(dbs[0], w.workspaceId);

@@ -45,6 +45,7 @@ import { createPostgresJudgmentReviewStore } from "../surface/judgment-review.ts
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
 import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
 import { createPostgresShadowDayResultStore } from "../surface/shadow-day-results.ts";
+import { createPostgresSlackEmojiStore } from "../surface/slack-emoji-asks.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -350,6 +351,36 @@ describe("the unasked turn of a judgment that spoke", () => {
     expect(
       (await issue(at, reply, { sources: ["100.000001"] }).issued).outcome,
     ).toBe("issued");
+  });
+
+  test("a post an agent took up from a person's emoji makes none; one only handed to it, or another post of its batch taken up, does not matter", async () => {
+    const at = await place();
+    const judgmentId = await spoke(at);
+    const hand = async (postTs: string, taken: boolean) => {
+      const ask = { ts: `2${postTs}`, agentId: randomUUID() };
+      await createPostgresSlackEmojiStore(db).claim({
+        workspaceId: WORKSPACE,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        postTs,
+        ask: "take",
+        ...ask,
+      });
+      if (!taken) return;
+      await client.query(
+        `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+           channel_id, ts, kind, session_id)
+         VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
+        [WORKSPACE, ask.agentId, TEAM, CHANNEL, ask.ts, randomUUID()],
+      );
+    };
+    await hand("100.000001", true);
+    expect((await issue(at, judgmentId).issued).outcome).toBe("handed");
+    expect((await turnsOf()).rows).toEqual([]);
+    await client.exec("DELETE FROM slack_emoji_asks");
+    await hand("100.000001", false);
+    await hand("100.000002", true);
+    expect((await issue(at, judgmentId).issued).outcome).toBe("issued");
   });
 
   test("a deleted post of its text makes none", async () => {
@@ -1204,7 +1235,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     ).rows;
 
   const AGENT_LIMIT_LINE = toldNow(
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
   );
 
   test("a person's reply (m1_engaged) is told the agent's budget line once, in the post's thread", async () => {
@@ -1235,7 +1266,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
+        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
         thread_ts: "100.000001",
       },
     ]);
@@ -1292,7 +1323,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin`,
+        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner`,
         thread_ts: "100.000001",
       },
     ]);
@@ -1321,7 +1352,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await lines()).toEqual([
       {
         text: toldNow(
-          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
         ),
         thread_ts: "100.000001",
       },
@@ -1536,6 +1567,84 @@ describe("a reply that calls another agent alone", () => {
     expect(await look()).toBe("quiet");
     // Its held text gone, the record still answers for it.
     expect(await look()).toBe("quiet");
+  });
+
+  test("handed to an agent by an emoji, once that is work: the thread's own work does not get it, unless it was called", async () => {
+    const at = await place();
+    const fence = { id: randomUUID(), claimToken: randomUUID() };
+    await client.query(
+      `INSERT INTO slack_inbound_events (id, workspace_id, agent_id,
+        slack_app_id, team_id, app_id, event_id, event_type, status, payload,
+        claim_token, lease_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'message', 'received', '{}', $8,
+        now() + interval '5 minutes')`,
+      [
+        fence.id,
+        WORKSPACE,
+        AGENT,
+        randomUUID(),
+        TEAM,
+        APP,
+        randomUUID(),
+        fence.claimToken,
+      ],
+    );
+    const look = (ts: string, mentioned?: true) =>
+      createPostgresBoundReplyStore(db).taskReply({
+        kind: "channel",
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        fence,
+        topicId: at.topicId,
+        ts,
+        body: BODY,
+        slackUserId: "U0P",
+        rule: { decision: "skip", reason: "addressed_to_other_user" },
+        waitMs: 0,
+        sessionId: randomUUID(),
+        stopKeyPrefix: "slack-stop:",
+        ...(mentioned ? { mentioned } : {}),
+      });
+    const other = randomUUID();
+    for (const postTs of [REPLY, "100.000006", "100.000007"]) {
+      await createPostgresSlackEmojiStore(db).claim({
+        workspaceId: WORKSPACE,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        postTs,
+        ask: "take",
+        ts: `2${postTs}`,
+        agentId: other,
+      });
+    }
+    // Not with its agent yet: judged as any other, no longer than that takes.
+    expect(await look("100.000007")).toBe("waiting");
+    expect(await look("100.000007")).toBe("session");
+    const turnId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6)`,
+      [turnId, WORKSPACE, other, at.conversationId, at.topicId, randomUUID()],
+    );
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, conversation_turn_id)
+       SELECT workspace_id, agent_id, team_id, channel_id, ts, 'mention', $1
+       FROM slack_emoji_asks`,
+      [turnId],
+    );
+    expect(await look(REPLY)).toBe("waiting");
+    expect(await look(REPLY)).toBe("waiting");
+    await client.query(
+      `UPDATE conversation_turns SET state = 'decided', decision = 'reply',
+         ended_at = now() WHERE id = $1`,
+      [turnId],
+    );
+    expect(await look(REPLY)).toBe("quiet");
+    expect(await look("100.000006", true)).not.toBe("quiet");
   });
 });
 

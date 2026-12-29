@@ -90,8 +90,8 @@ const CANNOT: Record<Switch, readonly [cannot: string, instead: string]> = {
 
 /**
  * Where a switch is off, and who turns it on: the agent's GitHub settings
- * (an agent admin or a workspace admin), the workspace ceiling (a workspace
- * admin only), or both, the ceiling first. A session on a release's settings
+ * (an agent manager or a workspace owner), the workspace ceiling (a workspace
+ * owner only), or both, the ceiling first. A session on a release's settings
  * keeps the agent's side it started with.
  */
 export function switchOffDetails(
@@ -103,10 +103,10 @@ export function switchOffDetails(
   const [cannot, instead] = CANNOT[feature];
   const where =
     offIn === "agent"
-      ? "Werft's settings stop it, not GitHub: it is off in this agent's GitHub settings, where an agent admin or a workspace admin turns it on."
+      ? "Werft's settings stop it, not GitHub: it is off in this agent's GitHub settings, where an agent manager or a workspace owner turns it on."
       : offIn === "ceiling"
-        ? "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub, where only a workspace admin turns it on."
-        : "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub and in this agent's GitHub settings. A workspace admin turns it on for the workspace first, then an agent admin or a workspace admin for the agent.";
+        ? "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub, where only a workspace owner turns it on."
+        : "Werft's settings stop it, not GitHub: it is off for the whole workspace in App integrations > GitHub and in this agent's GitHub settings. A workspace owner turns it on for the workspace first, then an agent manager or a workspace owner for the agent.";
   const then =
     source === "release" && offIn !== "ceiling"
       ? "This session keeps the agent's settings it started with, so only a session started after the change can do it."

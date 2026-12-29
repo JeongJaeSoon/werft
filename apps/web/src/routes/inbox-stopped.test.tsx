@@ -98,7 +98,7 @@ test.each<[string, string, (number | null)?, string?]>([
 );
 
 const BUDGET = `GET /v1/agents/${AGENT_ID}/budget-limit`;
-const ASK = "워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
+const ASK = "워크스페이스 오너에게 월 예산을 올려 달라고 하세요.";
 
 const budgetStop = (who: ReturnType<typeof me>) =>
   renderAt("/inbox", {
@@ -142,7 +142,7 @@ test("whoever sets budgets sees what the stopped work's agent spent of its budge
     within(panel)
       .getByRole("link", { name: "예산 바꾸기" })
       .getAttribute("href"),
-  ).toBe(`/agents/${AGENT_ID}?tab=settings#set-budget`);
+  ).toBe(`/agents/${AGENT_ID}?tab=budget`);
 });
 
 test("anyone else is told whom to ask, and no amount is read for them", async () => {
@@ -262,7 +262,7 @@ test("a session whose work no push can keep asks for none", async () => {
   expect(text).not.toContain("GitHub");
 });
 
-test.each(["requester", "agent_admin", "workspace_admin"])(
+test.each(["requester", "agent_manager", "owner"])(
   "told as %s, one who cannot see a session that cannot be saved is asked nothing of it",
   async (asked_as) => {
     endingAt({
@@ -277,12 +277,12 @@ test.each(["requester", "agent_admin", "workspace_admin"])(
   },
 );
 
-test("an admin who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
+test("an owner who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
   endingAt({
     cause: "wait_expired",
     session_id: null,
     session: null,
-    asked_as: "agent_admin",
+    asked_as: "agent_manager",
     work_kinds: ["tool"],
   });
   const text = (await detail()).textContent ?? "";
@@ -298,7 +298,7 @@ test("someone who cannot see that session now reads its id and no title, and put
   const panel = await detail();
   expect(list().textContent).toContain("볼 수 없는 에이전트");
   expect(panel.textContent).toContain(
-    `어드민에게 세션 ID(${SESSION})를 알려 주세요.`,
+    `오너에게 세션 ID(${SESSION})를 알려 주세요.`,
   );
   expect(within(panel).queryAllByRole("link")).toHaveLength(0);
   await user.click(within(panel).getByRole("button", { name: "확인함" }));
@@ -308,7 +308,7 @@ test("someone who cannot see that session now reads its id and no title, and put
   );
 });
 
-test.each(["agent_admin", "workspace_admin"])(
+test.each(["agent_manager", "owner"])(
   "told as %s, one who cannot see that session reads the agent, the time and the kinds of work alone, and has no session to open",
   async (asked_as) => {
     const user = await setupUser();

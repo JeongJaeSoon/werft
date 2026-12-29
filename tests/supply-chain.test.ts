@@ -657,7 +657,7 @@ describe("images.yml supply-chain", () => {
     mkdirSync(join(dir, "vulnerabilities"));
     writeFileSync(
       join(dir, ".github/scripts/upsert-ci-issue.sh"),
-      'cat "$3"\n',
+      'cat "$4"\necho "$1 $5"\n',
       { mode: 0o755 },
     );
     writeFileSync(
@@ -666,13 +666,24 @@ describe("images.yml supply-chain", () => {
     );
     const run = Bun.spawnSync(
       ["bash", "-e", "-c", report.at(-1)?.run ?? "exit 1"],
-      { cwd: dir, env: { PATH: process.env.PATH ?? "" } },
+      {
+        cwd: dir,
+        env: {
+          PATH: process.env.PATH ?? "",
+          SUPPLY_CHAIN: "success",
+          DOCKER_SLOT_SCAN: "failure",
+        },
+      },
     );
     rmSync(dir, { force: true, recursive: true });
     expect(run.stdout.toString()).toContain("| docker-slot-arm64 | found 18 |");
     expect(run.stdout.toString()).toContain(
       "| docker-slot-amd64 | no result |",
     );
+    // Each scan is a check of its own, and the failure is told first.
+    expect(
+      run.stdout.toString().match(/^(success|failure) \S+$/gm) ?? [],
+    ).toEqual(["failure docker-slot-scan", "success supply-chain"]);
   });
 
   test("the build runs by the plan and the verdict reads plan and result", () => {

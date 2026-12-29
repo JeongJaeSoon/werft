@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { ApiError, type components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  asReader,
+} from "../../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -52,7 +57,6 @@ const TAB: Tab = {
       ref: "r1.werft-sandbox",
     },
   ],
-  start_repository_id: null,
   push_attached: "allow",
   legacy_defaults: null,
   options: {
@@ -229,7 +233,7 @@ async function addWorkflow(
   await user.click(within(dialog).getByRole("button", { name: "추가" }));
 }
 
-describe("에이전트 GitHub 탭", () => {
+describe("에이전트 GitHub 쪽", () => {
   test("받은 설정이 있는 중 다시 읽기가 실패하면 설정을 남기고 위에 알린다", async () => {
     const { server } = await activeAgent();
     const base: Record<
@@ -617,7 +621,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(describedBy(switchNamed("acme/billing-api 사용"))).toMatch(
       /워크스페이스가 허용한 저장소 범위 밖/,
     );
-    expectLocked(WORKFLOWS, /워크스페이스에서 꺼져 있어/);
+    expectLocked(WORKFLOWS, /워크스페이스에서 꺼 두었습니다/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("리뷰 승인", /리뷰용 App이 없습니다/);
     // No repository is pinned by the settings any more: those with no reason
@@ -640,7 +644,7 @@ describe("에이전트 GitHub 탭", () => {
     ).toBe(true);
   });
 
-  test("막힌 까닭 뒤에 어드민에게는 설정 화면 링크가, 어드민이 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
+  test("막힌 까닭 뒤에 오너에게는 설정 화면 링크가, 오너가 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
     const { server } = await activeAgent();
     const reason = <R,>(r: R) => ({ available: false, reason: r });
     const [sandbox] = TAB.options.repositories;
@@ -681,13 +685,18 @@ describe("에이전트 GitHub 탭", () => {
           },
           {
             "GET /v1/auth/me": () => json(200, who),
-            [`GET ${PATH}/admins`]: () =>
-              json(200, {
-                users: [
-                  { user_id: manager.user?.id, name: "Kim", email: null },
-                ],
-                teams: [],
-              }),
+            ...agentAdminReads(PATH, () => ({
+              users: [
+                {
+                  user_id: manager.user?.id ?? "",
+                  display_name: "Kim",
+                  email: "kim@example.com",
+                  created_by: null,
+                  created_at: "2026-10-01T00:00:00.000Z",
+                },
+              ],
+              teams: [],
+            })),
             [`GET ${PATH}/github/activity`]: () =>
               json(200, { items: [refused], receipt_repositories: [] }),
             [`GET ${PATH}/github/repositories`]: () =>
@@ -721,7 +730,7 @@ describe("에이전트 GitHub 탭", () => {
       ],
     ] as const) {
       show(manager, unavailable);
-      await screen.findByText(`${why} 어드민에게 요청하세요.`);
+      await screen.findByText(`${why} 오너에게 요청하세요.`);
       cleanup();
     }
 
@@ -734,15 +743,11 @@ describe("에이전트 GitHub 탭", () => {
     show(manager, "no_author_app");
     await screen.findByText(/^GitHub가 아직 연결되지 않았습니다\. /);
     expect(rowNamed(WORKFLOWS).textContent).toContain(
-      "App에 이 권한이 없습니다. 어드민에게 요청하세요.",
+      "App에 이 권한이 없습니다. 오너에게 요청하세요.",
     );
-    expect(rowNamed("리뷰 승인").textContent).toContain(
-      "어드민에게 요청하세요.",
-    );
+    expect(rowNamed("리뷰 승인").textContent).toContain("오너에게 요청하세요.");
     expect(links()).toBe(0);
-    expect(await activity()).toContain(
-      "App 선택 필요 · 어드민에게 요청하세요.",
-    );
+    expect(await activity()).toContain("App 선택 필요 · 오너에게 요청하세요.");
     cleanup();
 
     show(me(), "no_author_app");
@@ -750,7 +755,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(rowNamed(WORKFLOWS).textContent).toContain(
       "설치를 다시 승인하세요. 앱 연동 > GitHub",
     );
-    expect(document.body.textContent).not.toContain("어드민에게 요청하세요");
+    expect(document.body.textContent).not.toContain("오너에게 요청하세요");
     // The three locked features and the note under them.
     expect(links()).toBe(4);
     expect(await activity()).toContain("저장소 관리에서");
@@ -810,7 +815,7 @@ describe("에이전트 GitHub 탭", () => {
     // The workspace's App integrations > GitHub names and order, then what only
     // an agent has; the danger zone sits under "manage" with the receipts.
     const sections = [
-      ["GitHub", "github-overview"],
+      ["상태", "github-overview"],
       ["저장소", "github-repositories"],
       ["쓸 수 있는 기능", "github-features"],
       ["최근 기록", "github-activity"],
@@ -993,11 +998,8 @@ describe("에이전트 GitHub 탭", () => {
       return { ...rendered, ...settings, user };
     }
 
-    test("sends one change on the revision read, saves no settings, and passes an API from before too", async () => {
-      const { user, sent, api } = await open({
-        ...TAB,
-        start_repository_id: "werft-sandbox",
-      });
+    test("sends one change on the revision read, in a body the API takes, and saves no settings", async () => {
+      const { user, sent, api } = await open(TAB);
       await user.click(switchNamed(WORKFLOWS));
       await screen.findByText("GitHub 설정을 저장했습니다.");
       expect(sent).toEqual([
@@ -1006,9 +1008,7 @@ describe("에이전트 GitHub 탭", () => {
           settings: {
             ...SETTINGS,
             features: { ...SETTINGS.features, workflows: true, checks: true },
-          },
-          start_repository_id: null,
-          // No push_attached: the server keeps the saved policy.
+          }, // No push_attached: the server keeps the saved policy.
         },
       ]);
       expect(isOn(WORKFLOWS)).toBe(true);
@@ -1017,13 +1017,9 @@ describe("에이전트 GitHub 탭", () => {
           (c) => c.path === `${PATH}/settings` || c.path.endsWith("/activate"),
         ),
       ).toEqual([]);
-      // Strict, with the start repository required, as that API checks it.
-      const before = putAgentGitHubSettingsRequestSchema.required({
-        start_repository_id: true,
-      });
-      expect(before.safeParse(sent[0]).success).toBe(true);
-      const { start_repository_id: _left, ...without } = sent[0] ?? {};
-      expect(before.safeParse(without).success).toBe(false);
+      expect(
+        putAgentGitHubSettingsRequestSchema.safeParse(sent[0]).success,
+      ).toBe(true);
       // Only turning off running workflows empties their list.
       await user.click(switchNamed(WORKFLOWS));
       await waitFor(() => expect(sent).toHaveLength(2));
@@ -1151,9 +1147,7 @@ describe("에이전트 GitHub 탭", () => {
           settings: {
             ...SETTINGS,
             features: { ...SETTINGS.features, workflows: true, checks: true },
-          },
-          start_repository_id: null,
-          // No push_attached: the server reads the settings active as it saves.
+          }, // No push_attached: the server reads the settings active as it saves.
         },
       ]);
     });
@@ -1216,7 +1210,7 @@ describe("에이전트 GitHub 탭", () => {
         const locked = switchNamed(name);
         expect(locked.disabled).toBe(true);
         expect(describedBy(locked)).toContain(
-          "워크스페이스에서 꺼져 있어 이 에이전트는 쓸 수 없습니다. 어드민이 앱 연동 > GitHub에서 먼저 켜야 합니다.",
+          "워크스페이스에서 꺼 두었습니다.",
         );
         expect(
           within(rowNamed(name))
@@ -1847,7 +1841,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(rows.find((row) => row.key === "werft-sandbox")?.on).toBe(true);
   });
 
-  test("에이전트를 맡지 않은 구성원에게는 저장소 스위치, 허용 목록의 빼기 칸, 막음 풀기가 없다", async () => {
+  test("에이전트를 맡지 않은 멤버에게는 저장소 스위치, 허용 목록의 빼기 칸, 막음 풀기가 없다", async () => {
     const { server } = await activeAgent();
     renderAt(
       DETAIL,
@@ -1856,7 +1850,7 @@ describe("에이전트 GitHub 탭", () => {
         { ...TAB, push_attached: "deny" },
         {
           "GET /v1/auth/me": () => json(200, memberMe()),
-          "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+          ...asReader(server),
         },
       ),
     );
@@ -2026,7 +2020,7 @@ describe("에이전트 GitHub 탭", () => {
     );
   });
 
-  test("[보안] 머리의 GitHub App 이름은 어드민에게만 읽어 보이고, 에이전트 관리자는 App 목록을 부르지 않는다", async () => {
+  test("[보안] 머리의 GitHub App 이름은 오너에게만 읽어 보이고, 에이전트 관리자는 App 목록을 부르지 않는다", async () => {
     const { server } = await activeAgent();
     const AT = "2026-10-30T00:00:00.000Z";
     const app = (role: "author" | "reviewer", name: string) => ({
@@ -2067,7 +2061,7 @@ describe("에이전트 GitHub 탭", () => {
     }
   });
 
-  test("[보안] 화면을 보는 중에 어드민에서 빠지면 이미 읽은 App 이름도 사라진다", async () => {
+  test("[보안] 화면을 보는 중에 오너에서 빠지면 이미 읽은 App 이름도 사라진다", async () => {
     const { server } = await activeAgent();
     const AT = "2026-10-30T00:00:00.000Z";
     let who = me();

@@ -20,7 +20,8 @@ import { appHarness, type Routes } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const TAB = `/agents/${AGENT_ID}?tab=connect`;
+const TAB = `/agents/${AGENT_ID}?tab=secrets`;
+const ADDRESSES = `/agents/${AGENT_ID}?tab=network`;
 const ALLOWED = `/v1/agents/${AGENT_ID}/egress-destinations`;
 const REFUSED = `/v1/agents/${AGENT_ID}/egress-denials`;
 const ASKED = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
@@ -47,8 +48,8 @@ const refusal = {
   agent_id: AGENT_ID,
   host: "api.vendor.example",
   port: 443,
-  first_denied_at: AT,
-  last_denied_at: AT,
+  first_denied_on: AT.slice(0, 10),
+  last_denied_on: AT.slice(0, 10),
   denied_turns: 1,
 };
 const destination = (host: string) => ({
@@ -66,9 +67,10 @@ function open(
   over: Routes = {},
   signedIn = memberMe(),
   validate?: "warn",
+  page = TAB,
 ) {
   return renderAt(
-    TAB,
+    page,
     {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, signedIn),
@@ -95,10 +97,12 @@ const button = (row: HTMLElement | undefined, name: string) =>
 describe("[보안] an agent's secrets", () => {
   test("someone who does not manage the agent reads who may see them, and nothing is asked for", async () => {
     const { api } = open([HOOK], {
+      ...agentServer({ actions: [] }).routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     expect(
-      await screen.findByText("에이전트 관리자와 어드민만 볼 수 있습니다."),
+      await screen.findByText("에이전트 관리자와 오너만 볼 수 있습니다."),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("DEPLOY_HOOK_KEY");
     expect(document.body.textContent).not.toContain("hooks.example.com");
@@ -144,7 +148,7 @@ describe("[보안] an agent's secrets", () => {
     ).toBeNull();
   });
 
-  test("a workspace admin finds the way to the workspace's own list", async () => {
+  test("a workspace owner finds the way to the workspace's own list", async () => {
     open([REPORT], {}, me());
     const link = await screen.findByRole("link", {
       name: "워크스페이스 비밀 값",
@@ -166,7 +170,7 @@ describe("[보안] an agent's secrets", () => {
     await user.type(field("주소"), "other.example.com");
     expect(dialog.textContent).toContain("워크스페이스에도 있는 이름입니다.");
     expect(dialog.textContent).toContain(
-      "아직 막힌 주소입니다. 저장해도 어드민이 허용해야 값이 붙습니다.",
+      "아직 막힌 주소입니다. 저장해도 오너가 허용해야 값이 붙습니다.",
     );
     // The address the replaced one opens stays open under it.
     await user.clear(field("주소"));
@@ -217,12 +221,12 @@ describe("[보안] an agent's secrets", () => {
     }
     expect(own?.textContent).toContain("[변경]에서 값을 넣으세요.");
     expect(shared?.textContent).toContain(
-      "어드민이 워크스페이스 설정에서 값을 넣어야 합니다.",
+      "오너가 워크스페이스 설정에서 값을 넣어야 합니다.",
     );
     expect(screen.queryByRole("button", { name: /허용/ })).toBeNull();
   });
 
-  test("a workspace secret an admin's block holds back says who can lift it", async () => {
+  test("a workspace secret an owner's block holds back says who can lift it", async () => {
     open(
       [
         listed("REPORT_API_KEY", "report.example.com", {
@@ -246,11 +250,11 @@ describe("[보안] an agent's secrets", () => {
     const [row] = await rows();
     expect(row?.textContent).toContain("막힘");
     expect(row?.textContent).toContain(
-      "쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
+      "쓰려면 오너가 외부 사이트 접속에서 차단을 풀어야 합니다.",
     );
   });
 
-  test("a workspace secret held back with no block says the address is to be allowed, and an admin allows it there", async () => {
+  test("a workspace secret held back with no block says the address is to be allowed, and an owner allows it there", async () => {
     open(
       [
         listed("MODEL_KEY", "llm.example.com", {
@@ -296,8 +300,6 @@ describe("[보안] an agent's secrets", () => {
       for (const word of ["막힌", "막힘", "허용", "값 없음", "값을 넣으세요"])
         expect(row.textContent).not.toContain(word);
     }
-    const list = await screen.findByRole("table", { name: "허용 주소" });
-    expect(list.textContent).not.toContain("붙는 비밀 값:");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "SERVER_TOKEN 변경" }));
     const dialog = await screen.findByRole("dialog", { name: "SERVER_TOKEN" });
@@ -396,7 +398,7 @@ describe("[보안] an agent's secrets", () => {
       open([VENDOR], { [`GET ${ASKED}`]: requests });
       await waitFor(async () =>
         expect((await rows())[0]?.textContent).toContain(
-          "에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
+          "에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 오너에게 바로 부탁해도 됩니다.",
         ),
       );
       const [row] = await rows();
@@ -456,7 +458,7 @@ describe("[보안] an agent's secrets", () => {
     });
   });
 
-  test("a workspace admin allows a blocked address on the spot", async () => {
+  test("a workspace owner allows a blocked address on the spot", async () => {
     open([VENDOR], {}, me());
     await waitFor(async () =>
       expect(
@@ -465,20 +467,20 @@ describe("[보안] an agent's secrets", () => {
     );
   });
 
-  test("the allowed addresses name no secret that has no value", async () => {
+  test.each([
+    ["has no value", { has_key: false, open: false }],
+    ["is not used there", { unused: true }],
+  ])("the allowed addresses name no secret that %s", async (_, over) => {
     open(
-      [
-        listed("DEPLOY_HOOK_KEY", "hooks.example.com", {
-          has_key: false,
-          open: false,
-        }),
-      ],
+      [listed("DEPLOY_HOOK_KEY", "hooks.example.com", over)],
       {
         [`GET ${ALLOWED}`]: () =>
           json(200, { items: [destination("hooks.example.com")] }),
       },
+      memberMe(),
+      undefined,
+      ADDRESSES,
     );
-    await rows();
     const list = await screen.findByRole("table", { name: "허용 주소" });
     const allowed = within(list).getAllByRole("row").slice(1);
     expect(allowed).toHaveLength(1);
@@ -486,12 +488,21 @@ describe("[보안] an agent's secrets", () => {
   });
 
   test("the allowed addresses name the secrets that go there, and those a secret alone opened", async () => {
-    open([HOOK, OWN, REPLACED, REPORT, VENDOR], {
-      [`GET ${ALLOWED}`]: () =>
-        json(200, {
-          items: [destination("hooks.example.com"), destination("npm.example")],
-        }),
-    });
+    open(
+      [HOOK, OWN, REPLACED, REPORT, VENDOR],
+      {
+        [`GET ${ALLOWED}`]: () =>
+          json(200, {
+            items: [
+              destination("hooks.example.com"),
+              destination("npm.example"),
+            ],
+          }),
+      },
+      memberMe(),
+      undefined,
+      ADDRESSES,
+    );
     const list = await screen.findByRole("table", { name: "허용 주소" });
     await waitFor(() =>
       expect(within(list).getAllByRole("row")).toHaveLength(5),
@@ -508,15 +519,21 @@ describe("[보안] an agent's secrets", () => {
   });
 
   test("the requests are this agent's, without an agent column", async () => {
-    open([HOOK], {
-      [`GET ${AGENT_LOG}`]: () =>
-        json(200, {
-          items: [requestLine()],
-          next_cursor: null,
-          unseen: [],
-          requesters: [],
-        }),
-    });
+    open(
+      [HOOK],
+      {
+        [`GET ${AGENT_LOG}`]: () =>
+          json(200, {
+            items: [requestLine()],
+            next_cursor: null,
+            unseen: [],
+            requesters: [],
+          }),
+      },
+      memberMe(),
+      undefined,
+      `${TAB}#con-secret-log`,
+    );
     const table = await screen.findByRole("table", { name: "요청 기록" });
     expect(
       within(table)

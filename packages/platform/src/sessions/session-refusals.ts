@@ -331,7 +331,7 @@ export function sessionRefusals(
     // answer; then the next pass settles it.
     workspace_reclaiming: WORKSPACE_RECLAIMING,
     execution_revoked: EXECUTION_REVOKED,
-    admin_terminated: ADMIN_TERMINATED,
+    terminated: ADMIN_TERMINATED,
     not_restore_failed: (result: { admissionState: AdmissionState }) =>
       new SessionServiceError(
         "REQUEST_STALE",
@@ -345,7 +345,7 @@ export function sessionRefusals(
     budget_exceeded: () =>
       new SessionServiceError(
         "BUDGET_EXCEEDED",
-        "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
+        "The session reached its token limit, so it cannot carry on; it can once an owner raises the limit",
       ),
     pause_committing: () =>
       new SessionServiceError(

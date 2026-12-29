@@ -27,7 +27,6 @@ import * as schema from "../schema.ts";
 import { memoryDocuments, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
-import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import {
   answeringFiles,
   type OldRevision,
@@ -72,7 +71,7 @@ describe("the memory files that no folder could be chosen for", () => {
     const s = await oldMemoryScene(client, db);
     const whole = createPostgresMemoryFileStore(db, deletions);
     const store = answeringFiles(whole);
-    const admin = await person(db, s.workspaceId, "admin");
+    const admin = await person(db, s.workspaceId, "owner");
     /** `who` managing the agent, in those of its private channels now. */
     const as = (
       who: Caller,
@@ -176,7 +175,7 @@ describe("the memory files that no folder could be chosen for", () => {
     // Public now, with a session of when it was private.
     const opened = await s.channel("C0OPENED", { kind: "workspace" });
     await s.session({ under: opened, scope: "private_channel" });
-    const other = await person(db, s.workspaceId, "admin");
+    const other = await person(db, s.workspaceId, "owner");
     const dm = await s.conversation({ personUserId: idOf(s.admin) });
     const inOpen = await s.session({ under: open });
     const inDm = await s.session({ under: dm, by: idOf(s.admin) });
@@ -351,7 +350,7 @@ describe("the memory files that no folder could be chosen for", () => {
       kind: "channel",
       ...at("C0FIRST"),
     });
-    const inside = s.as(await person(db, s.workspaceId, "admin"), first);
+    const inside = s.as(await person(db, s.workspaceId, "owner"), first);
     const outside = s.as(s.admin);
     const by = await s.session({ under: first, scope: "private_channel" });
     await turnOf(by, 1, [said("C0FIRST")]);
@@ -464,7 +463,7 @@ describe("the memory files that no folder could be chosen for", () => {
       return change.preview.memory_file_count;
     };
     const rest = { files: ["open.md"], lines: ["open-line.md"] };
-    const other = await person(db, s.workspaceId, "admin");
+    const other = await person(db, s.workspaceId, "owner");
     expect(await seen(s.admin)).toEqual({
       files: ["mixed.md", "of-a-fork.md", "open.md", "own.md"],
       lines: ["(turn)", "fork-line.md", "open-line.md", "own-line.md"],
@@ -604,7 +603,7 @@ describe("the memory files that no folder could be chosen for", () => {
         }
       }
       const started = ["all.md", "own.md", "public.md"];
-      const other = await person(db, s.workspaceId, "admin");
+      const other = await person(db, s.workspaceId, "owner");
       expect(await s.paths(s.as(s.admin))).toEqual(started);
       expect(await s.paths(s.as(other))).toEqual([]);
       expect(await s.paths(s.as(other, first))).toEqual(["channel.md"]);
@@ -700,7 +699,7 @@ describe("the memory files that no folder could be chosen for", () => {
       folder: folder?.id as string,
     });
     const { named } = listsOf();
-    const other = await person(db, s.workspaceId, "admin");
+    const other = await person(db, s.workspaceId, "owner");
     expect((await named(s.as(s.admin))).refused).toEqual(["mine.md"]);
     expect((await named(s.as(other))).refused).toEqual([]);
   });
@@ -713,7 +712,7 @@ describe("the memory files that no folder could be chosen for", () => {
     const [moved] =
       (await s.store.move(mover, s.team, await s.shown(mover))) ?? [];
     const receiptId = moved?.receipt_id as string;
-    const other = s.as(await person(db, s.workspaceId, "admin"));
+    const other = s.as(await person(db, s.workspaceId, "owner"));
     expect(await s.store.moveBack(other, [receiptId])).toEqual([
       { receipt_id: receiptId, refused: "not_found" },
     ]);
@@ -903,7 +902,7 @@ describe("the memory files that no folder could be chosen for", () => {
     expect(await s.folders()).toEqual({ "a.md": `team:${s.team.team_id}` });
   });
 
-  test("the preview names who hears each folder and counts the running sessions that have a file; the team's folder is there only while a team manages the agent", async () => {
+  test("the preview names who hears each folder and counts the running sessions that have a file; no team but the one that manages the agent has a folder to take it", async () => {
     const s = await scene();
     const places = await anywhere(s);
     const a = await s.file("a.md", ...places);
@@ -922,7 +921,7 @@ describe("the memory files that no folder could be chosen for", () => {
       ["everyone", 3],
       ["team", 2],
     ]);
-    // The team's own and the workspace's admin, never the other member.
+    // The team's own and the workspace's owner, never the other member.
     expect(
       both.destinations
         .find(({ kind }) => kind === "team")
@@ -932,15 +931,6 @@ describe("the memory files that no folder could be chosen for", () => {
     expect((await s.preview(mover, [a])).running_sessions).toBe(1);
     expect(
       await s.store.move(mover, { kind: "team", team_id: randomUUID() }, [
-        { document_id: a as never, revision: 2 },
-      ]),
-    ).toBeNull();
-    await holdFixtureTeam(db, s.workspaceId);
-    expect(
-      (await s.preview(mover, [a])).destinations.map(({ kind }) => kind),
-    ).toEqual(["everyone"]);
-    expect(
-      await s.store.move(mover, s.team, [
         { document_id: a as never, revision: 2 },
       ]),
     ).toBeNull();
@@ -1187,16 +1177,15 @@ describe("the memory files that no folder could be chosen for", () => {
     expect((await counts()).slice(6).sort()).toEqual(["1/0", "1/0", null]);
   });
 
-  test("a mover with no name but their email is told of in the plain words alone, and a channel the agent left is told nothing", async () => {
+  test("a mover without a name is told of in the plain words alone, and a channel the agent left is told nothing", async () => {
     const s = await scene();
     const first = await s.channel("C0FIRST", {
       kind: "channel",
       ...at("C0FIRST"),
     });
-    await client.query(
-      "UPDATE users SET display_name = upper(email) WHERE id = $1",
-      [idOf(s.admin)],
-    );
+    await client.query("UPDATE users SET display_name = ' ' WHERE id = $1", [
+      idOf(s.admin),
+    ]);
     const from = { by: await s.session(), from: [said("C0FIRST")] };
     const a = await s.file("a.md", from);
     const b = await s.file("b.md", from);
@@ -1281,7 +1270,7 @@ describe("the memory files that no folder could be chosen for", () => {
       to: Parameters<typeof s.store.move>[1],
     ) => (await s.store.move(reader, to, one ? [one] : []))?.[0];
     expect(await moved(inside, everyone)).toMatchObject({ refused: null });
-    const outside = s.as(await person(db, s.workspaceId, "admin"));
+    const outside = s.as(await person(db, s.workspaceId, "owner"));
     expect(
       (await s.preview(outside, [learned])).destinations.map(
         ({ kind }) => kind,

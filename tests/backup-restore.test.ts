@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -10,6 +18,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { claudeCheckpointCodec } from "@werft-ai/runtime-claude-codec";
+import { digestParts } from "@werft-ai/runtime-codecs";
+import type { CheckpointManifest } from "@werft-ai/runtime-core";
+import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -25,6 +37,8 @@ import {
   migrationsWhere,
 } from "../packages/db/src/testing/migrations-through.ts";
 import { backupPath } from "../scripts/lib/checkpoint-pins.ts";
+import { ReadObjects } from "../scripts/lib/read-objects.ts";
+import { parseRows, verifyRows } from "../scripts/lib/verify-rows.ts";
 
 /**
  * The refusal paths of scripts/restore.sh, exercised without Docker: the
@@ -1034,6 +1048,166 @@ describe("backup.sh writers", () => {
   }, 30_000);
 });
 
+describe("backup.sh database dump", () => {
+  const END = "-- PostgreSQL database dump complete";
+  let dir: string;
+  let out: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "backup-dump-"));
+    out = join(dir, "backups");
+    await mkdir(join(dir, "bin"));
+    // Everything a backup asks answers, and pg_dump exits 0 whatever it wrote.
+    const stubs = {
+      docker: `#!/bin/bash
+case "$*" in
+  *" ps -q --status running postgres") echo pg1 ;;
+  *" exec -T postgres sh -c "*) echo postgres ;;
+  *" exec -T postgres pg_dump "*) cat "${dir}/dump" ;;
+  *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
+  *"SELECT count(*) FROM checkpoints"*) echo 0 ;;
+  *" exec -T postgres psql "*) echo "2026-01-01 00:00:00+00" ;;
+  *" exec -T postgres postgres --version") echo "postgres (PostgreSQL) 16" ;;
+esac
+`,
+      bun: "#!/bin/sh\nexit 0\n",
+    };
+    for (const [name, body] of Object.entries(stubs))
+      await writeFile(join(dir, "bin", name), body, { mode: 0o755 });
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  async function backupOf(dump: string) {
+    await writeFile(join(dir, "dump"), dump);
+    const result = await bash(
+      `PATH="${join(dir, "bin")}:$PATH" AWS_REGION=r AWS_ACCESS_KEY_ID=unused AWS_SECRET_ACCESS_KEY=unused \
+        scripts/backup.sh --project fixture --out "${out}" --object-store env`,
+      repoRoot,
+    );
+    return { ...result, names: await readdir(out) };
+  }
+
+  test.each([
+    ["ends at its completion line", `SELECT 1;\n--\n${END}\n--\n\n`],
+    [
+      "has psql's \\unrestrict after it",
+      `SELECT 1;\n--\n${END}\n--\n\n\\unrestrict k\n\n`,
+    ],
+  ])(
+    "a dump that %s is a backup",
+    async (_, dump) => {
+      const result = await backupOf(dump);
+      expect(result.stderr).toContain("backup: done");
+      expect(result.exitCode).toBe(0);
+      expect(result.names).toHaveLength(1);
+      expect(result.names[0]).toMatch(/^backup-\d{8}T\d{6}Z$/);
+    },
+    30_000,
+  );
+
+  test.each([
+    ["stops partway", "CREATE TABLE t (body text);\nCOPY t FROM stdin;\nhal"],
+    ["is empty", ""],
+    [
+      "only quotes the completion line in a row",
+      `COPY t (a, b) FROM stdin;\n1\t${END}\n`,
+    ],
+  ])(
+    "a dump that %s and exits 0 is not",
+    async (_, dump) => {
+      const result = await backupOf(dump);
+      expect(result.stderr).toContain("db.sql is incomplete");
+      expect(result.exitCode).toBe(1);
+      expect(result.names).toHaveLength(1);
+      expect(result.names[0]).toMatch(/\.failed$/);
+    },
+    30_000,
+  );
+});
+
+/**
+ * Ctrl-C at a terminal is SIGINT to the whole foreground process group. What
+ * the installed compose does with it is printed, so a run's log records it.
+ */
+(process.env.DOCKER_BACKEND_TEST === "1" ? describe : describe.skip)(
+  "backup.sh interrupted on a real compose project",
+  () => {
+    const project = `backup-int-${randomUUID().slice(0, 8)}`;
+    let dir: string;
+    let compose: string;
+
+    const sh = async (command: string) => {
+      const result = await bash(command, repoRoot);
+      if (result.exitCode !== 0) throw new Error(result.stderr);
+      return result.stdout;
+    };
+
+    beforeAll(async () => {
+      dir = await mkdtemp(join(tmpdir(), "backup-int-"));
+      const override = join(dir, "port.yml");
+      // Any free port: a CI job's own PostgreSQL holds 5432.
+      await writeFile(
+        override,
+        'services:\n  postgres:\n    ports: !override ["127.0.0.1::5432"]\n',
+      );
+      const mirror = process.env.CI ? "-f tests/e2e/compose.ci-mirror.yml" : "";
+      compose = `docker compose -p ${project} -f infra/compose.yml ${mirror} -f "${override}"`;
+      await sh(`${compose} up -d --wait postgres`);
+      await sh(
+        `${compose} exec -T postgres psql -q -v ON_ERROR_STOP=1 -U postgres -d sessions -c \
+          "CREATE TABLE ballast AS SELECT g, repeat(md5(g::text), 8) FROM generate_series(1, 1000000) g"`,
+      );
+    }, 180_000);
+
+    afterAll(async () => {
+      await bash(`${compose} down -v`, repoRoot);
+      await rm(dir, { force: true, recursive: true });
+    }, 60_000);
+
+    test("leaves no backup under the final name", async () => {
+      const out = join(dir, "backups");
+      const run = Bun.spawn(
+        [
+          "bash",
+          "scripts/backup.sh",
+          "--project",
+          project,
+          "--out",
+          out,
+          "--object-store",
+          "env",
+          // Other suites' workers on this daemon are no writers of this one.
+          "--allow-running-writers",
+        ],
+        { cwd: repoRoot, detached: true, stderr: "pipe", stdout: "ignore" },
+      );
+      const stderr = new Response(run.stderr).text();
+      const dumped = async () => {
+        const [name] = await readdir(out).catch(() => []);
+        if (name === undefined) return 0;
+        const dump = Bun.file(join(out, name, "db.sql"));
+        return (await dump.exists()) ? dump.size : 0;
+      };
+      while ((await dumped()) < 1_000_000 && run.exitCode === null)
+        await Bun.sleep(10);
+      expect(run.exitCode).toBeNull();
+      process.kill(-run.pid, "SIGINT");
+      const exitCode = await run.exited;
+      const names = await readdir(out);
+      const code = run.signalCode ?? exitCode;
+      console.log(
+        `backup.sh interrupted by Ctrl-C (compose ${(await sh("docker compose version --short")).trim()}): exit ${code}, left ${names.join(" ")}\n${await stderr}`,
+      );
+      expect(exitCode).not.toBe(0);
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/\.(failed|partial)$/);
+    }, 90_000);
+  },
+);
+
 describe("verify-restore bundle chain", () => {
   let dir: string;
   let root: string;
@@ -1643,39 +1817,101 @@ describe("verify-restore bundle chain", () => {
     expect(wholeResult.exitCode).toBe(0);
   }, 60_000);
 
-  // verify-restore.sh with docker and bun stood in for: docker answers the two
-  // queries and the object store's address, bun hands back the files in
-  // `stored` by key. The checks on the bundles themselves run for real.
-  async function verifyRestore(
-    workspace: Record<string, unknown>,
-    bundle: string,
+  /** The one row of a held checkpoint whose bundle is `file`, as judged. */
+  async function judged(
+    workspace: Pick<
+      CheckpointManifest["workspace"],
+      "gitCommit" | "remoteBase"
+    >,
+    file: string,
   ) {
-    const stubs = join(dir, "stubs");
-    const stored = join(dir, "stored");
-    await mkdir(stubs);
-    await mkdir(stored);
-    const bundleBytes = await readFile(bundle);
-    const manifest = JSON.stringify({
-      sessionId: "session-1",
+    const objects = createMemoryCheckpointObjectStore({ versioned: true });
+    const put = async (key: string, bytes: Uint8Array) => {
+      const made = await objects.putImmutable(key, bytes);
+      if (made.outcome !== "created" || made.version === undefined) {
+        throw new Error(`${key} was not created`);
+      }
+      await objects.hold?.(key, made.version);
+      return {
+        bytes: bytes.byteLength,
+        key,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        version: made.version,
+      };
+    };
+    const parts = [await put("part", new TextEncoder().encode("{}\n"))];
+    const sealed = claudeCheckpointCodec.encode({
+      createdAt: new Date(0).toISOString(),
+      cwd: "/workspace",
+      engine: "claude",
+      resume: "engine-session",
       revision: 1,
-      transcripts: { root: { parts: [] }, subagents: {} },
+      runtime: {
+        cliVersion: "1",
+        engine: "claude",
+        profileSha256: "0".repeat(64),
+        sdkVersion: "1",
+      },
+      sessionId: "session-1",
+      transcripts: {
+        root: { entryCount: 1, parts, sha256: digestParts(parts) },
+        subagents: {},
+      },
+      version: 3,
       workspace: {
-        untracked: [],
-        bundle: {
-          key: "bundle",
-          version: "v1",
-          sha256: createHash("sha256").update(bundleBytes).digest("hex"),
-          bytes: bundleBytes.length,
-        },
         ...workspace,
+        bundle: await put("bundle", new Uint8Array(await readFile(file))),
+        untracked: [],
       },
     });
-    await writeFile(join(stored, "bundle"), bundleBytes);
-    await writeFile(join(stored, "manifest"), manifest);
+    const manifest = await put("manifest", sealed.bytes);
+    const { lines } = await verifyRows({
+      objects,
+      read: ReadObjects.none(),
+      rows: parseRows(
+        `session-1|1|manifest|${manifest.sha256}|${manifest.version}|t|1\n`,
+      ),
+    });
+    return lines;
+  }
+
+  test("a stored manifest that names a remote base has its bundles judged as a light chain", async () => {
+    const scene = await lightScene();
+    const light = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    const remoteBase = { commits: [scene.base], needs: [scene.base] };
+
+    expect(
+      await judged({ gitCommit: scene.worktree, remoteBase }, light),
+    ).toEqual([expect.stringMatching(/^PASS session-1@1 pointer \(/)]);
+
+    const other = scene.refs["refs/checkpoint/head"];
+    expect(await judged({ gitCommit: other, remoteBase }, light)).toEqual([
+      `FAIL session-1@1 pointer bundle: the last bundle's refs/checkpoint/worktree is ${scene.worktree}, not ${other} (bundle)`,
+    ]);
+  }, 60_000);
+
+  // verify-restore.sh with docker and bun stood in for: docker answers the two
+  // queries and the object store's address, bun answers each step with the
+  // file and exit status named after it.
+  async function verifyRestore(
+    answers: { rows: [string, number]; plans: [string, number] },
+    args = "",
+  ) {
+    const stubs = join(dir, "stubs");
+    await mkdir(stubs, { recursive: true });
     await writeFile(
       join(dir, "row"),
-      `session-1|1|manifest|${createHash("sha256").update(manifest).digest("hex")}|v1|t|1\n`,
+      "session-1|1|manifest|0|v1|t|1\nsession-2|0|manifest|0|v1|t|1\n",
     );
+    for (const [step, [text, code]] of Object.entries(answers)) {
+      await writeFile(join(dir, step), text);
+      await writeFile(join(dir, `${step}-status`), String(code));
+    }
+    await writeFile(join(dir, "asked"), "");
     await writeFile(
       join(stubs, "docker"),
       `#!/bin/bash
@@ -1695,53 +1931,63 @@ esac
       join(stubs, "bun"),
       `#!/bin/bash
 case "$2:$3" in
-  */object-store-cli.ts:read) cp "${stored}/$4" "$6"; echo ON ;;
+  */verify-rows.ts:*) step=rows; read="$4"; cat "$3" >> "${dir}/asked" ;;
+  */checkpoint-pins-cli.ts:plans) step=plans; read="\${*: -1}" ;;
+  *) exit 0 ;;
 esac
+[ -w "$read" ] || { echo "no file to keep the reads in"; exit 9; }
+echo "$step $read" >> "${dir}/asked"
+cat "${dir}/$step"
+exit "$(cat "${dir}/$step-status")"
 `,
       { mode: 0o755 },
     );
-    return bash(
-      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --project verify-chain`,
+    const result = await bash(
+      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --project verify-chain ${args}`,
       repoRoot,
       { PATH: `${stubs}:${process.env.PATH ?? ""}` },
     );
+    return { ...result, asked: await readFile(join(dir, "asked"), "utf8") };
   }
 
-  test("verify-restore.sh judges the bundles of a manifest that names a remote base as a light chain", async () => {
-    const scene = await lightScene();
-    const light = await lightBundle({
-      objects: scene.everything,
-      prerequisites: [scene.base],
-      refs: scene.refs,
-    });
-    const remoteBase = { commits: [scene.base], needs: [scene.base] };
-
+  test("verify-restore.sh counts what both steps failed, and hands them one read file", async () => {
+    const pass = "PASS session-1@1 pointer (0)\nPASS session-2@0 pointer (0)\n";
+    const kept = join(dir, "kept");
+    await writeFile(kept, "");
     const passes = await verifyRestore(
-      { gitCommit: scene.worktree, remoteBase },
-      light,
+      { plans: ["PASS bucket\n", 0], rows: [pass, 0] },
+      `--read "${kept}"`,
     );
-    expect(passes.stdout).toContain("PASS session-1@1 pointer (");
-    expect(passes.stdout).toContain("checkpoints=1 passed=1 failed=0");
+    expect(passes.stdout).toContain("checkpoints=2 passed=2 failed=0");
     expect(passes.exitCode).toBe(0);
+    expect(passes.asked).toBe(
+      `session-1|1|manifest|0|v1|t|1\nsession-2|0|manifest|0|v1|t|1\nrows ${kept}\nplans ${kept}\n`,
+    );
 
-    const other = scene.refs["refs/checkpoint/head"];
-    await rm(join(dir, "stubs"), { recursive: true });
-    await rm(join(dir, "stored"), { recursive: true });
-    const refused = await verifyRestore(
-      { gitCommit: other, remoteBase },
-      light,
-    );
-    expect(refused.stdout).toContain(
-      `FAIL session-1@1 pointer bundle: the last bundle's refs/checkpoint/worktree is ${scene.worktree}, not ${other} (bundle)`,
-    );
+    const refused = await verifyRestore({
+      plans: ["FAIL session-1@1 plan: gone\n", 5],
+      rows: ["FAIL session-1@1 part: gone\nPASS session-2@0 (0)\n", 0],
+    });
+    expect(refused.stdout).toContain("checkpoints=2 passed=1 failed=2");
     expect(refused.exitCode).toBe(5);
-  }, 60_000);
+  });
 
   test.each([
-    [
-      "verify-restore.sh",
-      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
-    ],
+    ["checkpoint check", { plans: ["", 0], rows: ["", 1] }],
+    ["restore plan check", { plans: ["", 5], rows: ["", 0] }],
+    ["restore plan check", { plans: ["", 1], rows: ["", 0] }],
+  ] as [string, Parameters<typeof verifyRestore>[0]][])(
+    "verify-restore.sh fails when the %s stops partway",
+    async (what, answers) => {
+      const result = await verifyRestore(answers);
+      expect(result.stdout).toContain(`FAIL ${what} exited`);
+      expect(result.stdout).toContain("failed=1");
+      expect(result.exitCode).toBe(5);
+    },
+  );
+
+  test.each([
+    ["verify-restore.sh", "[--read <file>]\n"],
     ["restore.sh", "[--allow-missing-deletions]\n"],
   ])("%s prints its whole usage", async (script, end) => {
     const result = await bash(

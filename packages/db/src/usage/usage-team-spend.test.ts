@@ -100,7 +100,7 @@ beforeAll(async () => {
   const otherRelease = await makeFixtureRelease(db, { workspaceId: ws });
   agentId = await agentOf(release);
   for (const who of ["a", "b", "admin", "starter"] as const) {
-    people[who] = await person(db, ws, who === "admin" ? "admin" : "member");
+    people[who] = await person(db, ws, who === "admin" ? "owner" : "member");
   }
   for (const team of ["a", "b"] as const) {
     teams[team] = await newTeam(db, people.admin);
@@ -546,7 +546,7 @@ test("the new team reads amounts and counts, never a session it may not see", as
     limits: {} as never,
   });
   const query = { scope: "agent", agent_id: agentId, ...PERIOD } as never;
-  // The list is the workspace admins' alone, each session with what it cost in
+  // The list is the workspace owners' alone, each session with what it cost in
   // the team's time; `own` is no one else's to see.
   const listed = async (teamId?: string) => {
     const got = await reader().usageSessions(of(teamId), {

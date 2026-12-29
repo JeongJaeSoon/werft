@@ -33,7 +33,6 @@ const detail = {
   agent: {
     id: AGENT_ID,
     name: "결제 봇",
-    settings_version_no: 1,
     settings_label: null,
     settings_is_active: true,
   },
@@ -51,7 +50,7 @@ const detail = {
 
 // Asserted, not annotated: a field the contract adds later does not break the
 // typecheck of this fixture.
-const usage = (admin_zeroed: SessionUsageResponse["admin_zeroed"]) =>
+const usage = (unbilled: SessionUsageResponse["unbilled"]) =>
   ({
     session_id: SESSION_ID,
     period: "session_lifetime",
@@ -71,7 +70,7 @@ const usage = (admin_zeroed: SessionUsageResponse["admin_zeroed"]) =>
     token_count: 2_200_000,
     token_limit: null,
     unknown_price: { call_count: 0, token_count: 0 },
-    ...(admin_zeroed === undefined ? {} : { admin_zeroed }),
+    ...(unbilled === undefined ? {} : { unbilled }),
     budget_exceeded: false,
     queued_input_count: 0,
     opening_turn: null,
@@ -109,9 +108,9 @@ const ZEROED = {
   models: [{ model: "claude-sonnet-5", call_count: 1, token_count: 1_100_000 }],
 };
 const LINE =
-  "어드민이 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 1.1M개는 비용에 들어가지 않습니다";
+  "오너가 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 1.1M개는 비용에 들어가지 않습니다";
 
-describe("세션 상세: 어드민이 0원으로 바꾼 모델의 호출", () => {
+describe("세션 상세: 오너가 0원으로 바꾼 모델의 호출", () => {
   for (const [who, signedIn] of [
     ["admin", me()],
     ["member", memberMe()],
@@ -130,7 +129,7 @@ describe("세션 상세: 어드민이 0원으로 바꾼 모델의 호출", () =>
     );
     // The progress line and the details tab both show the cost.
     expect(await screen.findAllByText("$3.00")).toHaveLength(2);
-    expect(screen.queryByText(/어드민이 0원으로 바꿈/)).toBeNull();
+    expect(screen.queryByText(/오너가 0원으로 바꿈/)).toBeNull();
   });
 
   test("비용을 볼 수 없는 사람에게는 비용도 오류도 그리지 않는다", async () => {
@@ -150,6 +149,6 @@ describe("세션 상세: 어드민이 0원으로 바꾼 모델의 호출", () =>
   test("칸이 없는 옛 API의 답에도 적지 않는다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, routes(me(), usage(undefined)));
     expect(await screen.findAllByText("$3.00")).toHaveLength(2);
-    expect(screen.queryByText(/어드민이 0원으로 바꿈/)).toBeNull();
+    expect(screen.queryByText(/오너가 0원으로 바꿈/)).toBeNull();
   });
 });

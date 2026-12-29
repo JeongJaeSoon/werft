@@ -80,7 +80,7 @@ const readExport = `${path}/export?format=yaml`;
 function request(
   url: string,
   body?: unknown,
-  role: "admin" | "member" = "admin",
+  role: "owner" | "member" = "owner",
 ) {
   return app.request(url, {
     method: body === undefined ? "GET" : url === preview ? "POST" : "PUT",
@@ -104,7 +104,7 @@ test("a member cannot inspect the catalog or another member, export, preview or 
 });
 
 test("each export is a record of its own in the audit log, refused or not; the screen's read is an ordinary allow", async () => {
-  const recordsOf = async (url: string, role: "admin" | "member") => {
+  const recordsOf = async (url: string, role: "owner" | "member") => {
     recorded.length = 0;
     await request(url, undefined, role);
     return recorded.map((entry) => [
@@ -114,13 +114,13 @@ test("each export is a record of its own in the audit log, refused or not; the s
       countedRead(entry),
     ]);
   };
-  expect(await recordsOf(readExport, "admin")).toEqual([
+  expect(await recordsOf(readExport, "owner")).toEqual([
     ["member.manage", "allow", false, false],
   ]);
   expect(await recordsOf(readExport, "member")).toEqual([
     ["member.manage", "deny", false, false],
   ]);
-  expect(await recordsOf(path, "admin")).toEqual([
+  expect(await recordsOf(path, "owner")).toEqual([
     ["member.manage", "allow", true, true],
   ]);
 });
@@ -143,21 +143,54 @@ test("a manager can export and review a versioned change before applying it", as
       await request(preview, { revision: 3, document: exported.document })
     ).json(),
   ).toEqual({ ...snapshot, changes: [] });
-  const group = {
+  const role = {
     id: crypto.randomUUID(),
     name: "Auditors",
     permissions: [{ action: "audit_log.read", effect: "allow" }],
   };
-  const edited = { ...policy, groups: [group] };
+  const edited = { ...policy, roles: [role] };
   const diff = await request(preview, { revision: 3, document: edited });
   expect(await diff.json()).toEqual({
     revision: 3,
     policy: edited,
-    changes: [{ section: "groups", id: group.id, change: "add" }],
+    changes: [{ section: "roles", id: role.id, change: "add" }],
   });
   expect(
     await (await request(path, { revision: 3, policy: edited })).json(),
   ).toEqual({ revision: 4, policy: edited });
+});
+
+test("a file exported while there were groups is reviewed as roles, and only a file may have them", async () => {
+  const id = crypto.randomUUID();
+  const permissions = [{ action: "audit_log.read", effect: "allow" }];
+  const former = {
+    ...policy,
+    groups: [{ id, name: "Auditors", permissions }],
+    assignments: [
+      {
+        target: { kind: "user", id: userId },
+        roles: [],
+        groups: [id],
+        permissions: [],
+      },
+    ],
+  };
+  const reviewed = await request(preview, {
+    revision: 3,
+    document: JSON.stringify(former),
+  });
+  expect(await reviewed.json()).toMatchObject({
+    policy: {
+      roles: [{ id, name: "Auditors", permissions }],
+      assignments: [{ roles: [id], permissions: [] }],
+    },
+  });
+  expect((await request(path, { revision: 3, policy: former })).status).toBe(
+    400,
+  );
+  expect(
+    (await request(preview, { revision: 3, document: former })).status,
+  ).toBe(400);
 });
 
 test("what a member may do only inside an agent is conditional, not unset", async () => {

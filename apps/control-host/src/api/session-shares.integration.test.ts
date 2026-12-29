@@ -32,10 +32,7 @@ import {
   turns,
   users,
 } from "@werft-ai/db";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-} from "@werft-ai/db/testing/fixture-team";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink } from "@werft-ai/observability";
 import {
   type Caller,
@@ -88,7 +85,7 @@ const KEEPALIVE_MS = 30_000;
 const catalog: SessionCatalog = litellmCatalog();
 
 // On every session surface, a session outside the share does not
-// exist, owner and admin included.
+// exist, owner included.
 integration("session share scopes over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -213,7 +210,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     return (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
   }
 
-  async function addMember(who: Who, role: "admin" | "member") {
+  async function addMember(who: Who, role: "owner" | "member") {
     const email = `${who}@example.com`;
     const [user] = await db
       .insert(users)
@@ -286,6 +283,46 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         updatedAt: new Date(),
       })
       .where(eq(schema.sessionShares.sessionId, sessionId));
+  }
+
+  /** The session was asked for in a public channel: open to the workspace. */
+  async function askedInPublicChannel() {
+    const agentId = await agentOfRelease(db, releaseId);
+    const installationId = crypto.randomUUID();
+    const at = { teamId: "T0SHARES", channelId: "C0SHARES" };
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId: "A0SHARES",
+      teamId: at.teamId,
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: at.channelId,
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: ["session.read", "session.submit"],
+      ceilingDisclosure: "full",
+    });
+    await db
+      .insert(schema.channelContexts)
+      .values({ id: crypto.randomUUID(), workspaceId, ...at });
+    const parentConversationId = crypto.randomUUID();
+    await db.insert(schema.conversations).values({
+      id: parentConversationId,
+      workspaceId,
+      agentId,
+      kind: "channel",
+      ...at,
+    });
+    await db
+      .update(sessions)
+      .set({ parentConversationId })
+      .where(eq(sessions.id, sessionId));
   }
 
   const listed = async (who: Who, query = "") => {
@@ -419,7 +456,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     };
   }
 
-  test("setup: owner, admin, the creator, a teammate in a team, an outsider; the creator's session", async () => {
+  test("setup: two owners, the creator, a teammate in a team, an outsider; the creator's session", async () => {
     const boot = await send(
       "POST",
       "/v1/auth/bootstrap",
@@ -440,23 +477,17 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     cookies.owner = await login("owner@example.com");
     releaseId = await releaseIn(db, workspaceId);
     await allowRepositories(db, workspaceId, ["sample-app"]);
-    await addMember("admin", "admin");
+    await addMember("admin", "owner");
     await addMember("creator", "member");
     await addMember("teammate", "member");
     await addMember("outsider", "member");
-    // Every session runs an agent; with every member inside it (its managing
-    // team, holding so none administers it), the share alone decides who sees
-    // a session.
-    const managingTeamId = await fixtureTeam(db, workspaceId);
-    await holdFixtureTeam(db, workspaceId);
-    for (const who of ["creator", "teammate", "outsider"] as const) {
-      await db.insert(memberTeamMembers).values({
-        id: crypto.randomUUID(),
-        workspaceId,
-        teamId: managingTeamId,
-        userId: ids[who],
-      });
-    }
+    // The teammate and the outsider are outside the agent's team.
+    await db.insert(memberTeamMembers).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      teamId: await fixtureTeam(db, workspaceId),
+      userId: ids.creator,
+    });
     teamId = crypto.randomUUID();
     await db
       .insert(memberTeams)
@@ -464,6 +495,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     await db.insert(memberTeamMembers).values({
       id: crypto.randomUUID(),
       workspaceId,
+      role: "manager",
       teamId,
       userId: ids.teammate,
     });
@@ -482,6 +514,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     const body = createSessionResponseSchema.parse(await created.json());
     sessionId = body.session_id;
     receiptId = body.receipt_id;
+    await askedInPublicChannel();
   });
 
   test("a workspace-wide session is everyone's", async () => {
@@ -503,7 +536,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(await listed("creator", "?relation=started")).toEqual([sessionId]);
     expect(await counted("creator", "?relation=started")).toBe(1);
     // Seen by the whole workspace, so under `all` and nowhere else.
-    for (const relation of ["started", "shared", "administered"]) {
+    for (const relation of ["started", "shared", "assigned"]) {
       expect(await listed("teammate", `?relation=${relation}`)).toEqual([]);
       expect(await counted("teammate", `?relation=${relation}`)).toBe(0);
     }
@@ -533,7 +566,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     });
   });
 
-  test("everyone sees a workspace-wide session; only its creator, owner and admin are offered its answers (94S-798)", async () => {
+  test("everyone sees a workspace-wide session; only its creator, owner are offered its answers (94S-798)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -586,7 +619,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     return { who, status: response.status, code, details };
   }
 
-  test("everyone sees a workspace-wide session; only its creator, owner and admin rename it (94S-804)", async () => {
+  test("everyone sees a workspace-wide session; only its creator, owner rename it (94S-804)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -619,7 +652,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     );
   });
 
-  test("a private session is the creator's on every surface; everyone else, owner and admin included, gets not_found", async () => {
+  test("a private session is the creator's on every surface; everyone else, owner included, gets not_found", async () => {
     await share("private");
     expect(await listed("creator")).toContain(sessionId);
     expect(await listed("creator", "?status=queued")).toContain(sessionId);
@@ -660,7 +693,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     );
   });
 
-  test("reading a private session's share is the creator's alone; owner and admin included, everyone else gets not_found", async () => {
+  test("reading a private session's share is the creator's alone; owner included, everyone else gets not_found", async () => {
     const readShare = (who: Who) =>
       send("GET", `/v1/sessions/${sessionId}/share`, asCookie(cookies[who]));
     for (const who of ["outsider", "admin", "owner"] as const) {
@@ -687,7 +720,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       for (const query of [
         "",
         "?relation=shared",
-        "?relation=administered",
+        "?relation=assigned",
         `?q=${sessionId.slice(0, 8)}`,
       ]) {
         expect(await listed(who, query)).not.toContain(sessionId);
@@ -947,7 +980,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     expect(after).toEqual(before);
-    // The owner is the bootstrapped admin, so the primary owner: another admin
+    // The owner is the bootstrapped owner, so the primary owner: another owner
     // is refused, and the refusal is kept.
     const other = await send(
       "POST",
@@ -1051,10 +1084,10 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     }
   });
 
-  test("the admin list shows every session's metadata and no content", async () => {
+  test("the owner list shows every session's metadata and no content", async () => {
     const response = await send(
       "GET",
-      "/v1/admin/sessions",
+      "/v1/workspace/sessions",
       asCookie(cookies.admin),
     );
     expect(response.status).toBe(200);
@@ -1076,7 +1109,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(listAdminSessionsResponseSchema.parse(raw).items.length).toBe(1);
     const member = await send(
       "GET",
-      "/v1/admin/sessions",
+      "/v1/workspace/sessions",
       asCookie(cookies.creator),
     );
     expect(member.status).toBe(403);
@@ -1092,7 +1125,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       ...asCookie(cookies.owner),
       "Idempotency-Key": crypto.randomUUID(),
     });
-    // Recovery: admins only, past the share only with the decision's reason.
+    // Recovery: owners only, past the share only with the decision's reason.
     const decision = {
       decision: "close",
       expected_revision: revision,
@@ -1107,14 +1140,14 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(plain.status).toBe(404);
     const blank = await send(
       "POST",
-      `/v1/admin/sessions/${sessionId}/recovery-decisions`,
+      `/v1/workspace/sessions/${sessionId}/recovery-decisions`,
       headers(),
       { ...decision, reason: "  " },
     );
     expect(blank.status).toBe(404);
     const recovered = await send(
       "POST",
-      `/v1/admin/sessions/${sessionId}/recovery-decisions`,
+      `/v1/workspace/sessions/${sessionId}/recovery-decisions`,
       headers(),
       decision,
     );
@@ -1122,11 +1155,11 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(recovered.status).toBe(409);
     const byAdmin = await send(
       "POST",
-      `/v1/admin/sessions/${sessionId}/recovery-decisions`,
+      `/v1/workspace/sessions/${sessionId}/recovery-decisions`,
       { ...asCookie(cookies.admin), "Idempotency-Key": crypto.randomUUID() },
       decision,
     );
-    // Every admin recovers, as the first one does.
+    // Every owner recovers, as the first one does.
     expect(byAdmin.status).toBe(409);
     expect(
       (await decisionsOf("session.recover", "owner")).map((d) => [
@@ -1143,12 +1176,12 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       { expected_revision: revision, reason: "no audit" },
     );
     expect(ordinary.status).toBe(404);
-    const path = `/v1/admin/sessions/${sessionId}/terminate`;
+    const path = `/v1/workspace/sessions/${sessionId}/terminate`;
     const unreasoned = await send("POST", path, headers(), {
       expected_revision: revision,
     });
     expect(unreasoned.status).toBe(400);
-    // The admin path is a manager's, even for a member who sees the session.
+    // The owner path is a manager's, even for a member who sees the session.
     const byCreator = await send(
       "POST",
       path,

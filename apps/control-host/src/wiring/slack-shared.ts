@@ -7,7 +7,7 @@ export function slackAgentsUrl(consoleOrigin: string | null): string {
     : new URL("/agents", consoleOrigin).toString();
 }
 
-/** The console's Slack tab of one agent; null with no console. */
+/** The console's Slack page of one agent; null with no console. */
 export function slackAgentSettingsUrl(
   consoleOrigin: string | null,
   agentId: string,
@@ -20,7 +20,7 @@ export function slackAgentSettingsUrl(
 
 /**
  * Where a refused start's missing GitHub piece is set up: the workspace's
- * GitHub page for an App, the agent's GitHub tab for its repositories; empty
+ * GitHub page for an App, the agent's GitHub page for its repositories; empty
  * with no console.
  */
 export function slackGitHubSetupUrls(consoleOrigin: string | null) {

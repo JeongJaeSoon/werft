@@ -46,7 +46,7 @@ integration("asking for one address at once on PostgreSQL", () => {
     await db
       .insert(users)
       .values({ id: userId, email: "admin@example.com", displayName: "admin" });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     for (let n = 0; n < 2; n += 1) {
       const releaseId = await makeFixtureRelease(asDb(), { workspaceId });
       const { rows } = await pool.query<{ agent_id: string }>(
@@ -92,13 +92,14 @@ integration("asking for one address at once on PostgreSQL", () => {
           kind: "user",
           id: userId,
           workspace_id: workspaceId,
-          role: "admin",
-          scopes: [...scopesForRole("admin")],
+          role: "owner",
+          scopes: [...scopesForRole("owner")],
         },
         { kind: "web" },
         crypto.randomUUID(),
       ),
       actorUserId: userId,
+      viewer: { userId, apiKeyId: null, agentIds: [] },
       workspaceId,
       agentId,
       host,
@@ -164,7 +165,7 @@ integration("an ask racing a decision on PostgreSQL", () => {
     await db
       .insert(users)
       .values({ id: userId, email: "vl@example.com", displayName: "vl" });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     for (let n = 0; n < 2; n += 1) {
       const releaseId = await makeFixtureRelease(asDb(), { workspaceId });
       const { rows } = await pool.query<{ agent_id: string }>(
@@ -207,13 +208,14 @@ integration("an ask racing a decision on PostgreSQL", () => {
           kind: "user",
           id: userId,
           workspace_id: workspaceId,
-          role: "admin",
-          scopes: [...scopesForRole("admin")],
+          role: "owner",
+          scopes: [...scopesForRole("owner")],
         },
         { kind: "web" },
         crypto.randomUUID(),
       ),
       actorUserId: userId,
+      viewer: { userId, apiKeyId: null, agentIds: [] },
       workspaceId,
       agentId,
       host: HOST,

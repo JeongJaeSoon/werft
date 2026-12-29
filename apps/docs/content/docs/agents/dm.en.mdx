@@ -11,7 +11,7 @@ On a narrow screen such as a phone, go in through **Agents** in the tab line at 
 
 ## Visibility and access
 
-Topics and messages are visible only to you. Workspace admins cannot open another person's one-to-one conversations either. Only the primary owner can read one for an audit, in [Audit view](/run-server/self-hosting/users-and-keys#audit-view), by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`). Each read is recorded in the audit log.
+Topics and messages are visible only to you. Workspace owners cannot open another person's one-to-one conversations either. Only the primary owner can read one for an audit, in [Audit view](/run-server/self-hosting/users-and-keys#audit-view), by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`). Each read is recorded in the audit log.
 
 The agents list shows the switched-on agents that you manage or that your team is in charge of. An agent marked "Chat off" does not take one-to-one conversations. You cannot send messages to an agent you do not have permission to use.
 
@@ -19,7 +19,7 @@ The agents list shows the switched-on agents that you manage or that your team i
 
 Pick a row in the table on the **Agents** screen to open its details: the current state, model, managing team, connected channels and repositories, routines, 30-day session cost and recent sessions. **Open conversation** goes to the conversation. If you can read the agent's settings, **View details** also leads to the agent's detail page.
 
-The tabs at the top narrow the list to one state: **Waiting for an answer**, **In progress**, **Idle** or **Emergency stop**. A state with no agents has no tab. A workspace member who is an agent admin also gets a **Managed by me** tab with just those agents. **Unfinished sessions** counts the sessions waiting for an answer plus the ones at work.
+The tabs at the top narrow the list to one state: **Waiting for an answer**, **In progress**, **Idle** or **Emergency stop**. A state with no agents has no tab. A workspace member who is an agent manager also gets a **Managed by me** tab with just those agents. **Unfinished sessions** counts the sessions waiting for an answer plus the ones at work.
 
 ## Start a conversation and send messages
 
@@ -51,9 +51,9 @@ Words that depend on the date, such as "sort out what I have to do today", are r
 
 ### When messages are refused or unhandled
 
-When an agent is emergency-stopped, the conversation says so and the message box is blocked. You can write again once an agent admin or an admin turns the agent on.
+When an agent is emergency-stopped, the conversation says so and the message box is blocked. You can write again once an agent manager or an owner turns the agent on.
 
-When one-to-one conversations are off, the message box is replaced with "This agent is not taking one-to-one conversations right now. You can still read past conversations." Workspace admins and the agent's admins turn them on and off on the agent's **Settings** tab.
+When one-to-one conversations are off, the message box is replaced with "This agent is not taking one-to-one conversations right now. You can still read past conversations." Workspace owners and the agent's managers turn them on and off on the agent's **General** page.
 
 On an installation with no response server, an agent may not take conversations yet. A message you send then stays, marked "Not handled: the agent is not taking conversations yet."
 

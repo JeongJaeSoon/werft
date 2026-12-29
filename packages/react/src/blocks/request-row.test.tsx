@@ -14,7 +14,9 @@ import type { PermissionAllow } from "./request-row.tsx";
 const { act, fireEvent, render } = await setupDom();
 const { WerftProvider } = await import("../provider.tsx");
 const { InboxRowAnswer } = await import("./inbox-request.tsx");
-const { PermissionRow, QuestionRow } = await import("./request-row.tsx");
+const { PermissionRow, QuestionRow, RequestCall } = await import(
+  "./request-row.tsx"
+);
 
 type Permission = Extract<PendingRequest, { kind: "permission" }>;
 type Question = Extract<PendingRequest, { kind: "question" }>;
@@ -44,7 +46,7 @@ const asked = (
 const MERGE = "gh pr merge 214 --squash\ngit push origin --delete fix/retry";
 const FETCH = asked("WebFetch", { url: "https://example.com" });
 
-const show = (body: ReactNode) => {
+const show = (body: ReactNode, locale: "en" | "ko" | "ja" = "en") => {
   const client = withQueryScope(
     createApiClient({
       baseUrl: "https://console.test",
@@ -54,7 +56,7 @@ const show = (body: ReactNode) => {
   );
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <WerftProvider client={client} locale="en" renderLink={() => null}>
+      <WerftProvider client={client} locale={locale} renderLink={() => null}>
         {body}
       </WerftProvider>
     </QueryClientProvider>,
@@ -262,8 +264,8 @@ describe("a call its MCP server asks about", () => {
   });
 
   test.each([
-    ["workspace", "Only a workspace admin can always allow."],
-    ["agent", "Only an agent admin or a workspace admin can always allow."],
+    ["workspace", "Only a workspace owner can always allow."],
+    ["agent", "Only an agent manager or a workspace owner can always allow."],
     ["user", "Only the person this account belongs to can always allow."],
   ] as const)(
     "on the %s's account keeps the lasting option dim for who may not give it, and says who may",
@@ -392,13 +394,13 @@ test("who may not answer reads who may, and gets no answers", () => {
     <PermissionRow
       {...SHARED}
       readOnly={true}
-      reason="An admin can answer"
+      reason="An owner can answer"
       request={asked("Bash", { command: "ls" })}
       onAllow={() => {}}
       onDeny={() => {}}
     />,
   );
-  expect(view.getByText("An admin can answer")).toBeTruthy();
+  expect(view.getByText("An owner can answer")).toBeTruthy();
   expect(
     view.queryAllByRole("button").map((button) => button.textContent),
   ).toHaveLength(1);
@@ -505,5 +507,53 @@ describe("the end of a request's row in a list", () => {
 
   test("has nothing for who may not answer", () => {
     expect(answers({ ...FETCH, answerable: false })).toEqual([]);
+  });
+});
+
+describe("why auto mode refused a call", () => {
+  const ENGINE = "The engine's notice.\n\nLatest: Deletes files";
+  const note = (
+    locale: "en" | "ko" | "ja",
+    more: Partial<Permission>,
+    over = false,
+  ) =>
+    show(
+      <RequestCall
+        over={over}
+        request={asked(
+          "Bash",
+          { command: "ls" },
+          { classifier: { verdict: "blocked", reason: ENGINE }, ...more },
+        )}
+      />,
+      locale,
+    ).container.querySelector('[data-slot="classifier-note"]')?.textContent;
+
+  test.each([
+    ["ko", "in_a_row", 3, "3번 이어서 막혔습니다."],
+    ["ko", "in_all", 20, "모두 20번 막혔습니다."],
+    ["en", "in_a_row", 4, "4 calls were blocked in a row."],
+    ["en", "in_all", 20, "20 calls were blocked in all."],
+    ["ja", "in_a_row", 3, "3回続けてブロックされました。"],
+    ["ja", "in_all", 20, "合計20回ブロックされました。"],
+  ] as const)(
+    "%s: how many were blocked (%s, %d) is said in the reader's language; without a count the engine's words are whole",
+    (locale, kind, count, said) => {
+      const known = note(locale, {
+        classifier_limit: { kind, count, reason: "Deletes files" },
+      });
+      expect(known).toContain(said);
+      expect(known).toContain("Deletes files");
+      expect(known).not.toContain("The engine's notice");
+      expect(note(locale, {})).toContain(ENGINE);
+      expect(note(locale, {})).not.toContain(said);
+    },
+  );
+
+  test("what an allow does is said only while one can be given", () => {
+    const once =
+      "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있습니다.";
+    expect(note("ko", {})).toContain(once);
+    expect(note("ko", {}, true)).not.toContain(once);
   });
 });

@@ -6,14 +6,14 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 const PATH = `/v1/agents/${AGENT_ID}`;
-const PAGE = `/agents/${AGENT_ID}?tab=connect`;
+const PAGE = `/agents/${AGENT_ID}?tab=mcp`;
 const LABEL = "모든 공개 채널에서 에이전트 계정 사용";
 
 function routes(
   start: boolean | undefined,
   { member = false, refuse = false } = {},
 ) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let on = start;
   return {
@@ -69,7 +69,9 @@ test("a refused save leaves the switch as it was and says why", async () => {
   const toggle = await screen.findByRole("switch", { name: LABEL });
   await user.click(toggle);
   const section = within(toggle.closest("section") as HTMLElement);
-  expect((await section.findByRole("alert")).textContent).toMatch(/권한/);
+  expect((await section.findByRole("alert")).textContent).toMatch(
+    /^에이전트 관리자와 오너만 할 수 있습니다/,
+  );
   expect(
     screen.getByRole("switch", { name: LABEL }).getAttribute("aria-checked"),
   ).toBe("false");
@@ -84,6 +86,6 @@ test("someone who does not manage the agent reads the setting without a switch",
 
 test("a server without the setting shows nothing of it", async () => {
   renderAt(PAGE, routes(undefined).api);
-  await screen.findByRole("heading", { name: "MCP 서버" });
+  await screen.findByRole("heading", { level: 2, name: "MCP 서버" });
   expect(screen.queryByText(LABEL)).toBeNull();
 });

@@ -1,19 +1,11 @@
-import {
-  queryOptions,
-  useInfiniteQuery,
-  useQuery,
-} from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   Link as RouterLink,
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
 import { type ApiClient, unwrap } from "@werft-ai/client";
-import type {
-  EgressDestination,
-  EgressEntryMethod,
-  ListEgressDenialSummariesResponse,
-} from "@werft-ai/contracts";
+import type { EgressDestination, EgressEntryMethod } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
@@ -60,12 +52,12 @@ import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
-import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { AccessLog } from "./access-log.tsx";
 import { useOpenEgressRequestCount } from "./egress-allow-requests-data.ts";
 import { InspectedHttps } from "./network-access-ca.tsx";
 import {
@@ -77,8 +69,6 @@ import { AddressRequests } from "./network-access-requests.tsx";
 import {
   allowedText,
   blockedOver,
-  DenialHints,
-  denialText,
   IpNarrowedWarning,
   NEW_ENTRY_RULES,
   narrowedRow,
@@ -172,7 +162,7 @@ export const networkAccessSearch = ({
     tab === "requests" || tab === "blocked" || tab === "web" ? tab : undefined,
 });
 
-/** Settings > System > Website access: the workspace managers'. */
+/** Settings > System > Website access: the workspace owners'. */
 export function NetworkAccessScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
@@ -268,13 +258,11 @@ function NetworkAccess() {
           >
             {t("networkAccess.tab.requests")}
           </TabsTrigger>
-          <TabsTrigger value="blocked">
-            {t("networkAccess.tab.denied")}
-          </TabsTrigger>
+          <TabsTrigger value="blocked">{t("accessLog.title")}</TabsTrigger>
           <TabsTrigger value="web">{t("networkAccess.tab.web")}</TabsTrigger>
         </TabsList>
         <TabsContent value="blocked">
-          <RefusedAddresses names={names} />
+          <AccessLog />
         </TabsContent>
         <TabsContent value="web" className="flex flex-col gap-[inherit]">
           <WebSearchSetting onOutcome={setOutcome} />
@@ -598,107 +586,6 @@ function DestinationRow({
         />
       </TableCell>
     </TableRow>
-  );
-}
-
-/**
- * What the egress proxy refused the workspace's sessions, one line per agent,
- * host and port, the latest refused first. Read only.
- */
-function RefusedAddresses({
-  names,
-}: {
-  readonly names: ReadonlyMap<string, string>;
-}) {
-  const { t, locale } = useI18n();
-  const { client } = useWerft();
-  const lines = useInfiniteQuery({
-    queryKey: scopedKey(client, "egress-denials"),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/workspace/egress-denials", {
-          params: { query: pageParam ? { cursor: pageParam } : {} },
-        }),
-      ) as Promise<ListEgressDenialSummariesResponse>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    retry: false,
-  });
-  if (lines.isPending)
-    return <Skeleton width="60%" label={t("status.loading.title")} />;
-  if (lines.isError && lines.data === undefined)
-    return (
-      <LoadFailure error={lines.error} onRetry={() => void lines.refetch()} />
-    );
-  const items = lines.data.pages.flatMap((page) => page.items);
-  const title = t("networkAccess.tab.denied");
-  return (
-    <SettingsSection
-      title={title}
-      description={t("networkAccess.denied.description")}
-    >
-      {items.length === 0 ? (
-        <EmptyState framed title={t("networkAccess.denied.empty")} />
-      ) : (
-        <TableContainer label={title} framed>
-          <Table aria-label={title} stackOnPhone>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col" ratio={3}>
-                  {t("networkAccess.form.host")}
-                </TableHead>
-                <TableHead scope="col" ratio={1}>
-                  {t("networkAccess.table.agent")}
-                </TableHead>
-                <TableHead scope="col" ratio={2}>
-                  {t("networkAccess.table.why")}
-                </TableHead>
-                <TableHead scope="col" ratio={2}>
-                  {t("networkAccess.table.span")}
-                </TableHead>
-                <TableHead scope="col" ratio={0} variant="numeric">
-                  {t("networkAccess.table.turns")}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((line) => {
-                const agent =
-                  line.agent_id === null
-                    ? t("networkAccess.denied.noAgent")
-                    : (names.get(line.agent_id) ?? line.agent_id);
-                const why = denialText(t, line);
-                const span = `${formatTableDateTime(line.first_denied_at, locale)} – ${formatTableDateTime(line.last_denied_at, locale)}`;
-                return (
-                  <TableRow key={`${line.agent_id}:${line.host}:${line.port}`}>
-                    <TableCell
-                      className="whitespace-normal"
-                      summary={
-                        <span className="whitespace-normal">
-                          <TableFacts facts={[agent, why, span]} />
-                        </span>
-                      }
-                    >
-                      <Code className="wrap-anywhere">{addressOf(line)}</Code>
-                      <span className="flex flex-col">
-                        <DenialHints line={line} />
-                      </span>
-                    </TableCell>
-                    <TableCell>{agent}</TableCell>
-                    <TableCell className="whitespace-normal">{why}</TableCell>
-                    <TableCell>{span}</TableCell>
-                    <TableCell variant="numeric" keepOnPhone>
-                      {line.denied_turns}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
-      <PagedListFooter list={lines} />
-    </SettingsSection>
   );
 }
 

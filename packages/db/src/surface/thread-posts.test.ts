@@ -8,11 +8,7 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  deriveRuntimeSpec,
-  type SessionId,
-  type SpecSource,
-} from "@werft-ai/contracts";
+import { deriveRuntimeSpec, type SpecSource } from "@werft-ai/contracts";
 import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -23,7 +19,6 @@ import * as schema from "../schema.ts";
 import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
-import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
 import {
   threadPostsLine,
   threadPostsParticipation,
@@ -88,12 +83,6 @@ beforeAll(async () => {
   );
 }, 60_000);
 
-/** What Slack last said the one person in C0ROOM is. */
-const guestInRoom = (guest: boolean) =>
-  client.query("UPDATE slack_people_kinds SET kind = $1", [
-    guest ? "guest" : "member",
-  ]);
-
 afterAll(async () => {
   await client.close();
 });
@@ -104,14 +93,6 @@ beforeEach(async () => {
   );
   await heard("internal");
 });
-
-/** The workspace's switch that has every personal result reviewed. */
-async function reviewAll(on: boolean): Promise<void> {
-  await client.query(
-    "UPDATE workspaces SET settings = jsonb_set(settings, '{personal_mcp_review_all}', to_jsonb($2::boolean)) WHERE id = $1",
-    [WORKSPACE, on],
-  );
-}
 
 /** What Slack last said of C0ROOM, as its binding holds it. */
 async function heard(
@@ -203,6 +184,22 @@ const approve = (
     ],
   );
 
+/** `text` posted as its requester chose to: approved, then called. */
+async function posted(
+  of: { sessionId: string; attemptId: string },
+  text: string,
+): Promise<void> {
+  await approve(of, text);
+  expect(await post(of, text)).toBe("posted");
+}
+
+/** As a release that let posts go unread kept an attempt it told so. */
+const listedUnmarked = (of: { sessionId: string; attemptId: string }) =>
+  client.query(
+    "UPDATE thread_personal_sessions SET unmarked_attempt_id = $2 WHERE session_id = $1",
+    [of.sessionId, of.attemptId],
+  );
+
 const outboxRows = async () =>
   (
     await client.query<Record<string, unknown>>(
@@ -237,7 +234,7 @@ describe("a post of a session attached to a thread", () => {
   test("is one row for that thread, with no link, and one receipt that holds no text", async () => {
     const of = await session();
     const text = "Your next meeting is the **design review** at 3 pm.";
-    expect(await post(of, text)).toBe("posted");
+    await posted(of, text);
     expect(await outboxRows()).toEqual([
       {
         kind: "thread_post",
@@ -250,8 +247,7 @@ describe("a post of a session attached to a thread", () => {
         slack_user_id: null,
         session_id: of.sessionId,
         session_link_id: null,
-        // Nobody read it first, so it goes where no guest is as it is sent.
-        body: { text, locale: "ko", members_only: true },
+        body: { text, locale: "ko" },
         dedupe_key: `thread_post:C0ROOM:1700000000.000100:${of.sessionId}:${sha(text)}`,
         status: "pending",
       },
@@ -288,7 +284,7 @@ describe("a post of a session attached to a thread", () => {
 
   test("the same text again posts nothing more: one row, one receipt, and the call is told so", async () => {
     const of = await session();
-    expect(await post(of, "The summary.")).toBe("posted");
+    await posted(of, "The summary.");
     // Allowed twice, called twice or sent twice: the same text is one post.
     expect(await post(of, "The summary.")).toBe("duplicate");
     expect(await post(of, "The summary.", "req_other")).toBe("duplicate");
@@ -298,7 +294,7 @@ describe("a post of a session attached to a thread", () => {
 
   test("the same text again, after Slack finally refused its row, is told it was not posted, and nothing more goes", async () => {
     const of = await session();
-    expect(await post(of, "The summary.")).toBe("posted");
+    await posted(of, "The summary.");
     // Retries spent: the outbox's end for a send Slack would not take.
     await client.query(
       "UPDATE slack_outbox SET status = 'failed', attempts = 5, error_code = 'channel_not_found'",
@@ -323,7 +319,7 @@ describe("a post of a session attached to a thread", () => {
   ] as const) {
     test(`the same text again, while its row is ${status} after ${attempts} tries, is told it was taken before`, async () => {
       const of = await session();
-      expect(await post(of, "The summary.")).toBe("posted");
+      await posted(of, "The summary.");
       await client.query(
         `UPDATE slack_outbox SET status = $1, attempts = $2, error_code = $3, next_attempt_at = now() + $4::interval,
            claim_token = CASE WHEN $1 = 'sending' THEN gen_random_uuid() END,
@@ -343,7 +339,7 @@ describe("a post of a session attached to a thread", () => {
     "the same text again, of a send Slack %s, is told nothing is known of it, and is not sent twice, approved anew or not",
     async (_name, status, code) => {
       const of = await session();
-      expect(await post(of, "The summary.")).toBe("posted");
+      await posted(of, "The summary.");
       await client.query(
         "UPDATE slack_outbox SET status = $1, error_code = $2",
         [status, code],
@@ -367,7 +363,7 @@ describe("a post of a session attached to a thread", () => {
       of: { sessionId: string; attemptId: string },
       text = "The summary.",
     ) => {
-      expect(await post(of, text)).toBe("posted");
+      await posted(of, text);
       const [row, ...more] = await claimed();
       if (row === undefined) throw new Error("the post was not claimed");
       expect(more).toEqual([]);
@@ -437,12 +433,11 @@ describe("a post of a session attached to a thread", () => {
     test("is told of again when the second one does not go either, and takes another approval", async () => {
       const of = await session();
       await unsent("ratelimited", of);
-      await approve(of, "The summary.");
       await unsent("ratelimited", of);
       expect(await unpostedAttachedTurns(db, 10)).toHaveLength(1);
       expect(await post(of, "The summary.")).toBe("undelivered");
       await approve(of, "The summary.");
-      expect(await post(of, "The summary.")).toBe("posted");
+      await posted(of, "The summary.");
       expect(await ends()).toEqual([
         ["failed", "posted_again"],
         ["failed", "posted_again"],
@@ -450,7 +445,7 @@ describe("a post of a session attached to a thread", () => {
       ]);
     });
 
-    test("as an emergency stop ended it, goes anew from a later turn, once, and not from its own", async () => {
+    test("as an emergency stop ended it, is told to the later turns until it is approved and posted anew, once", async () => {
       const of = await session();
       await unsent("emergency_stopped", of);
       expect(await post(of, "The summary.")).toBe("undelivered");
@@ -464,7 +459,9 @@ describe("a post of a session attached to a thread", () => {
           { attemptId: of.attemptId, through: 2 },
         );
       expect(await told()).toContain("| The summary.");
-      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      expect(await ends()).toEqual([["failed", "emergency_stopped"]]);
+      await posted(of, "The summary.");
       expect(await post(of, "The summary.")).toBe("duplicate");
       expect(await ends()).toEqual([
         ["failed", "posted_again"],
@@ -472,25 +469,6 @@ describe("a post of a session attached to a thread", () => {
       ]);
       // It is on its way: the agent is told of it no more.
       expect(await told()).toBeNull();
-    });
-
-    test("as an emergency stop ended it, goes from a later turn only on an approval where posts are reviewed", async () => {
-      const of = await session();
-      await unsent("emergency_stopped", of);
-      await laterTurn(of);
-      await reviewAll(true);
-      expect(await post(of, "The summary.")).toBe("undelivered");
-      expect(await ends()).toEqual([["failed", "emergency_stopped"]]);
-      await approve(of, "The summary.");
-      expect(await post(of, "The summary.")).toBe("posted");
-    });
-
-    test("for another reason, does not go from a later turn by itself, though a stop ended another post", async () => {
-      const of = await session();
-      await unsent("ratelimited", of);
-      await unsent("emergency_stopped", of, "The figures.");
-      await laterTurn(of);
-      expect(await post(of, "The summary.")).toBe("undelivered");
     });
 
     test("goes once with an older image closing rows beside this one", async () => {
@@ -502,7 +480,7 @@ describe("a post of a session attached to a thread", () => {
         );
       await unsent("outsiders_present", of);
       await approve(of, "The summary.");
-      expect(await post(of, "The summary.")).toBe("posted");
+      await posted(of, "The summary.");
       let begun = 0;
       for (let pass = 0; pass < 3; pass += 1) {
         await olderPass();
@@ -526,19 +504,16 @@ describe("a post of a session attached to a thread", () => {
   test("[보안] a text its workspace's rules hide part of is not posted, approved or not", async () => {
     const of = await session();
     expect(await post(of, "The summary.", REQUEST, true)).toBe("masked");
-    await reviewAll(true);
     await approve(of, "The summary.");
     expect(await post(of, "The summary.", REQUEST, true)).toBe("masked");
     expect(await outboxRows()).toEqual([]);
-    await reviewAll(false);
   });
 
-  test("a text part of which is hidden from people is not posted, whichever way the session posts, and nothing of it is kept", async () => {
+  test("a text part of which is hidden from people is not posted, approved or not, and nothing of it is kept", async () => {
     const password = fakeSecret("strong-password");
     const text = `Wi-Fi password: ${password}\nTwo people join in April`;
     const of = await session();
     expect(await post(of, text)).toBe("masked");
-    await reviewAll(true);
     await approve(of, text);
     expect(await post(of, text)).toBe("masked");
     expect(await outboxRows()).toEqual([]);
@@ -552,8 +527,7 @@ describe("a post of a session attached to a thread", () => {
     const kept = JSON.stringify(receipts);
     expect(kept.includes(password)).toBe(false);
     expect(kept).not.toMatch(/password|April/);
-    await reviewAll(false);
-    expect(await post(of, "Two people join in April")).toBe("posted");
+    await posted(of, "Two people join in April");
   });
 
   test.each([
@@ -561,12 +535,11 @@ describe("a post of a session attached to a thread", () => {
     ["a direction override", [0x202e]],
     ["a zero-width space", [0x200b]],
   ] as const)(
-    "a text with %s is not posted, whichever way the session posts, and nothing of it is kept",
+    "a text with %s is not posted, approved or not, and nothing of it is kept",
     async (_name, points) => {
       const text = `Two people${String.fromCodePoint(...points)} join in April`;
       const of = await session();
       expect(await post(of, text)).toBe("unseen");
-      await reviewAll(true);
       await approve(of, text);
       expect(await post(of, text)).toBe("unseen");
       expect(await outboxRows()).toEqual([]);
@@ -583,7 +556,7 @@ describe("a post of a session attached to a thread", () => {
 
   test("an emoji made of joined ones is posted as it is", async () => {
     const joined = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
-    expect(await post(await session(), `Done ${joined}`)).toBe("posted");
+    await posted(await session(), `Done ${joined}`);
   });
 
   test("goes no more once the message that asked for it is deleted", async () => {
@@ -596,7 +569,7 @@ describe("a post of a session attached to a thread", () => {
         inherited: [],
       }),
     ]);
-    expect(await post(of, "The summary.")).toBe("posted");
+    await posted(of, "The summary.");
     await client.query(
       "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, 'T0ACME', 'C0ROOM', $2, now())",
       [WORKSPACE, ts],
@@ -614,8 +587,8 @@ describe("a post of a session attached to a thread", () => {
 
   test("another text is another post, and another session's same text is its own", async () => {
     const of = await session();
-    expect(await post(of, "The summary.")).toBe("posted");
-    expect(await post(of, "The summary, corrected.")).toBe("posted");
+    await posted(of, "The summary.");
+    await posted(of, "The summary, corrected.");
     expect(await outboxRows()).toHaveLength(2);
     expect(await receiptRows()).toHaveLength(2);
   });
@@ -687,7 +660,7 @@ describe("a turn that ended with nothing on its way to the thread", () => {
 
   test("is not one that posted, but is once Slack refused the post for good", async () => {
     const of = await session();
-    await post(of, "The summary.");
+    await posted(of, "The summary.");
     await ended(of);
     expect(await unposted()).toEqual([]);
     await client.query("UPDATE slack_outbox SET status = 'failed'");
@@ -697,13 +670,19 @@ describe("a turn that ended with nothing on its way to the thread", () => {
   test.each([
     ["Slack never confirmed", "uncertain", "lease_expired", "unconfirmed"],
     ["Slack refused", "failed", "channel_not_found", "failed"],
-    ["a guest's coming in stopped", "failed", "outsiders_present", "guest"],
+    [
+      "a guest's coming in stopped",
+      "failed",
+      "outsiders_present",
+      "unreviewed",
+    ],
+    ["nobody read first", "failed", "post_unreviewed", "unreviewed"],
   ])(
     "a post %s is told of once, however late it ended",
     async (_name, status, code, end) => {
       const of = await session();
-      await post(of, "One.");
-      await post(of, "Two.");
+      await posted(of, "One.");
+      await posted(of, "Two.");
       await ended(of, "status = 'completed'");
       await client.query(
         "UPDATE turns SET ended_at = now() - interval '2 hours'",
@@ -735,8 +714,7 @@ describe("a turn that ended with nothing on its way to the thread", () => {
 
   test("is not told of twice when its person was told the post was held back", async () => {
     const of = await session();
-    await posts().listed(of);
-    await reviewAll(true);
+    await listedUnmarked(of);
     expect(await post(of, "The summary.")).toBe("unreviewed");
     await ended(of);
     expect(await unposted()).toEqual([]);
@@ -832,7 +810,7 @@ describe("the next turn of the thread's own session", () => {
   async function sent(text: string, at = ago(10)) {
     // One session to a person and thread; each post here is a new one's.
     await client.exec("DELETE FROM thread_personal_sessions");
-    expect(await post(await session(), text)).toBe("posted");
+    await posted(await session(), text);
     await client.query(
       "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE body ->> 'text' = $1",
       [text, slackTs(at)],
@@ -928,15 +906,13 @@ describe("the next turn of the thread's own session", () => {
   test("is told nothing of a post held back, or of one deleted in Slack", async () => {
     const thread = await threads();
     const of = await session();
-    await posts().listed(of);
-    await reviewAll(true);
+    await listedUnmarked(of);
     expect(await post(of, "The salary table.")).toBe("unreviewed");
     await client.query(
       "UPDATE slack_outbox SET status = 'sent', slack_ts = $1",
       [slackTs(ago(10))],
     );
     expect(await told(thread)).toBeNull();
-    await reviewAll(false);
     const ts = await sent("The summary.");
     expect(await told(thread)).toContain("| The summary.");
     await client.query(
@@ -1040,7 +1016,7 @@ describe("the place of the thread's channel, read again as the post is made", ()
     await heard("never");
     expect(await post(of, "The summary.")).toBe("unconfirmed");
     await heard("internal");
-    expect(await post(of, "The summary.")).toBe("posted");
+    await posted(of, "The summary.");
     expect(await outboxRows()).toHaveLength(1);
   });
 });
@@ -1057,7 +1033,7 @@ describe("a post's row when it is claimed", () => {
 
   test("goes to the thread its session is attached to", async () => {
     const of = await session();
-    await post(of, "The summary.");
+    await posted(of, "The summary.");
     expect(await claimed()).toEqual([
       ["thread_post", "C0ROOM", "1700000000.000100", "The summary."],
     ]);
@@ -1065,7 +1041,7 @@ describe("a post's row when it is claimed", () => {
 
   test("never goes to another thread or channel than the attachment's", async () => {
     const of = await session();
-    await post(of, "The summary.");
+    await posted(of, "The summary.");
     for (const moved of [
       "channel_id = 'C0OTHER'",
       "thread_ts = '1700000000.000999'",
@@ -1081,7 +1057,7 @@ describe("a post's row when it is claimed", () => {
 
   test("does not go once its session is attached no more", async () => {
     const of = await session();
-    await post(of, "The summary.");
+    await posted(of, "The summary.");
     await client.query(
       "DELETE FROM thread_personal_sessions WHERE session_id = $1",
       [of.sessionId],
@@ -1091,7 +1067,7 @@ describe("a post's row when it is claimed", () => {
 
   test("does not go to a channel another organization shares by then, and its person is told once it is closed", async () => {
     const of = await session();
-    await post(of, "The summary.");
+    await posted(of, "The summary.");
     await heard("external");
     expect(await claimed()).toEqual([]);
     await outbox().closeUnaddressed();
@@ -1112,7 +1088,7 @@ describe("a post's row when it is claimed", () => {
       );
     const both = async () => {
       const of = await session();
-      await post(of, "The summary.");
+      await posted(of, "The summary.");
       await outbox().enqueue(toOwner(of, `line:${of.sessionId}`));
       return of;
     };
@@ -1131,7 +1107,7 @@ describe("a post's row when it is claimed", () => {
     test("each waits again when it is written once more", async () => {
       const of = await both();
       await closedByOlder();
-      expect(await post(of, "The summary.")).toBe("posted");
+      await posted(of, "The summary.");
       expect(await outbox().enqueue(toOwner(of, `line:${of.sessionId}`))).toBe(
         "enqueued",
       );
@@ -1175,19 +1151,9 @@ describe("a post's row when it is claimed", () => {
   });
 });
 
-// [Security] An engine reads the tool's entry once, when it starts. One that
-// listed it while the session posted as allowed asks no person, so once the
-// session posts after review its calls post nothing, each judged as it comes.
-describe("the way a session posts, worked out again at every call", () => {
-  const listed = (of: { sessionId: string; attemptId: string }) =>
-    posts().listed(of);
-  const unmarked = async (sessionId: string) =>
-    (
-      await client.query<{ unmarked_attempt_id: string | null }>(
-        "SELECT unmarked_attempt_id FROM thread_personal_sessions WHERE session_id = $1",
-        [sessionId],
-      )
-    ).rows[0]?.unmarked_attempt_id;
+// [Security] Every post is read by its session's person first. The rows here
+// were attached with an earlier release's `allow`, which lets nothing go.
+describe("a post nobody approved", () => {
   const askedToGoAt = async (attemptId: string) =>
     (
       await client.query<{ at: string | null }>(
@@ -1212,11 +1178,9 @@ describe("the way a session posts, worked out again at every call", () => {
     repository_mode: "none",
   };
 
-  test("after the review switch is turned on, a call of the engine that listed the tool as allowed posts nothing: no post row, one refusal receipt, one line to the requester alone that holds nothing of the text, and its attempt asked to go", async () => {
+  test("by an engine an earlier release listed the tool to unmarked goes nowhere: no post row, one refusal receipt, one line to the requester alone that holds nothing of the text, and its attempt asked to go", async () => {
     const of = await session();
-    expect(await listed(of)).toBe("allow");
-    expect(await unmarked(of.sessionId)).toBe(of.attemptId);
-    await reviewAll(true);
+    await listedUnmarked(of);
 
     expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
 
@@ -1273,43 +1237,9 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await askedToGoAt(of.attemptId)).not.toBeNull();
   });
 
-  test("its person chose review for another server meanwhile: the same call posts nothing", async () => {
+  test("every later call of that engine's turn is refused too; the line, the receipt and the first time the attempt was asked to go stay one", async () => {
     const of = await session();
-    expect(await listed(of)).toBe("allow");
-    expect(
-      await createPostgresThreadPersonalSessionStore(db).stricten(
-        of.sessionId as SessionId,
-      ),
-    ).toBe(true);
-
-    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
-
-    expect((await outboxRows()).map((row) => row.kind)).toEqual(["notice"]);
-    expect(await askedToGoAt(of.attemptId)).not.toBeNull();
-  });
-
-  test("a guest who came in meanwhile, or whom Slack no longer tells of, stops the same call", async () => {
-    const of = await session();
-    expect(await listed(of)).toBe("allow");
-    try {
-      await guestInRoom(true);
-      expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
-      await guestInRoom(false);
-      await client.exec("DELETE FROM slack_people_reads");
-      expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
-    } finally {
-      await guestInRoom(false);
-      await client.query(
-        "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now()) ON CONFLICT DO NOTHING",
-        [INSTALL],
-      );
-    }
-  });
-
-  test("every later call of the turn is refused by its own reading; the line, the receipt and the first time the attempt was asked to go stay one", async () => {
-    const of = await session();
-    await listed(of);
-    await reviewAll(true);
+    await listedUnmarked(of);
     expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
     const first = await askedToGoAt(of.attemptId);
     expect(first).not.toBeNull();
@@ -1322,64 +1252,41 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await askedToGoAt(of.attemptId)).toBe(first);
   });
 
-  test("an attempt once listed the tool as allowed stays so through a later listing under review, and its call is still refused", async () => {
-    const of = await session();
-    expect(await listed(of)).toBe("allow");
-    await reviewAll(true);
-    expect(await listed(of)).toBe("review");
-    expect(await unmarked(of.sessionId)).toBe(of.attemptId);
-    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
-  });
+  test.each(["allow", "review"])(
+    "goes nowhere where the session was attached with %s, for no approval of its text by its person; an approval posts once",
+    async (mode) => {
+      const of = await session();
+      await client.query(
+        "UPDATE thread_personal_sessions SET post_mode = $2 WHERE session_id = $1",
+        [of.sessionId, mode],
+      );
+      expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+      await approve(of, "Another text.");
+      expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+      await approve(of, SECRET_TEXT, crypto.randomUUID());
+      expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+      expect(await outboxRows()).toEqual([]);
+      const receipts = await receiptRows();
+      expect(
+        receipts.map(({ status, result }) => [
+          status,
+          (result as { reason: string }).reason,
+        ]),
+      ).toEqual([["failed", "post_unapproved"]]);
+      expect(JSON.stringify(receipts)).not.toContain("salary");
+      expect(await askedToGoAt(of.attemptId)).toBeNull();
 
-  test("an engine that listed the tool under review asked its person: its call posts, and nothing asks its attempt to go", async () => {
-    const of = await session();
-    await reviewAll(true);
-    expect(await listed(of)).toBe("review");
-    expect(await unmarked(of.sessionId)).toBeNull();
-
-    await approve(of, "The summary.");
-    expect(await post(of, "The summary.")).toBe("posted");
-
-    // Read by its person first, so a guest there does not hold it.
-    expect((await outboxRows()).map((row) => [row.kind, row.body])).toEqual([
-      ["thread_post", { text: "The summary.", locale: "ko" }],
-    ]);
-    expect(await askedToGoAt(of.attemptId)).toBeNull();
-  });
-
-  test("under review a call with no approval of its text by its person posts nothing, and an approval posts once", async () => {
-    const of = await session();
-    await reviewAll(true);
-    expect(await listed(of)).toBe("review");
-
-    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
-    await approve(of, "Another text.");
-    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
-    await approve(of, SECRET_TEXT, crypto.randomUUID());
-    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
-    expect(await outboxRows()).toEqual([]);
-    const receipts = await receiptRows();
-    expect(
-      receipts.map(({ status, result }) => [
-        status,
-        (result as { reason: string }).reason,
-      ]),
-    ).toEqual([["failed", "post_unapproved"]]);
-    expect(JSON.stringify(receipts)).not.toContain("salary");
-
-    await approve(of, SECRET_TEXT);
-    expect(await post(of, SECRET_TEXT)).toBe("posted");
-    // Used up: were the post gone, the same call would need another.
-    await client.query("DELETE FROM slack_outbox");
-    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
-    await client.query("DELETE FROM approval_spends");
-    await client.query("DELETE FROM pending_requests");
-  });
+      await posted(of, SECRET_TEXT);
+      // Used up: were the post gone, the same call would need another.
+      await client.query("DELETE FROM slack_outbox");
+      expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+      await client.query("DELETE FROM approval_spends");
+      await client.query("DELETE FROM pending_requests");
+    },
+  );
 
   test("an approval posts only the text its card showed", async () => {
     const of = await session();
-    await reviewAll(true);
-    await listed(of);
     await approve(of, "The summary.", OWNER, "Another text.");
     expect(await post(of, "The summary.")).toBe("unapproved");
     expect(await post(of, "Another text.")).toBe("unapproved");
@@ -1391,8 +1298,6 @@ describe("the way a session posts, worked out again at every call", () => {
 
   test("an approval kept for the session posts the text it was given on, once, and no other", async () => {
     const of = await session();
-    await reviewAll(true);
-    await listed(of);
     await approve(of, "The summary.");
     await client.query(
       `UPDATE pending_requests SET session_allow_subject = allow_subject,
@@ -1410,7 +1315,7 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await outboxRows()).toHaveLength(1);
   });
 
-  test("an engine in auto mode is held to an approval under review too", async () => {
+  test("by an engine in auto mode goes nowhere either", async () => {
     const of = await session();
     await client.query(
       "UPDATE sessions SET spec_source = $2, spec_source_digest = $4, runtime_spec = $3, spec_digest = $4 WHERE id = $1",
@@ -1421,51 +1326,13 @@ describe("the way a session posts, worked out again at every call", () => {
         sha("any"),
       ],
     );
-    await reviewAll(true);
-    await listed(of);
     expect(await post(of, "The summary.")).toBe("unapproved");
-    await approve(of, "The summary.");
-    expect(await post(of, "The summary.")).toBe("posted");
+    await posted(of, "The summary.");
   });
 
-  test("a way that turned looser changes nothing for the engine that asks: the switch off again, its call posts and its attempt stays", async () => {
+  test("leaves a line that is claimed for the requester alone, in the attachment's thread", async () => {
     const of = await session();
-    await reviewAll(true);
-    expect(await listed(of)).toBe("review");
-    await reviewAll(false);
-
-    expect(await post(of, "The summary.")).toBe("posted");
-
-    expect(await unmarked(of.sessionId)).toBeNull();
-    expect(await askedToGoAt(of.attemptId)).toBeNull();
-  });
-
-  test("a way that turned looser again lets the engine that listed it as allowed post as before", async () => {
-    const of = await session();
-    await listed(of);
-    await reviewAll(true);
-    expect(await post(of, "The summary.")).toBe("unreviewed");
-    await reviewAll(false);
-    expect(await post(of, "The summary.")).toBe("posted");
-  });
-
-  test("an attempt that lost the session is listed the strict way and is not kept", async () => {
-    const of = await session();
-    await client.query("UPDATE sessions SET lease_epoch = 1 WHERE id = $1", [
-      of.sessionId,
-    ]);
-    expect(await listed(of)).toBe("review");
-    expect(await unmarked(of.sessionId)).toBeNull();
-  });
-
-  test("a session attached to no thread is listed the strict way", async () => {
-    expect(await listed(await session(false))).toBe("review");
-  });
-
-  test("the line is claimed for the requester alone, in the attachment's thread", async () => {
-    const of = await session();
-    await listed(of);
-    await reviewAll(true);
+    await listedUnmarked(of);
     await post(of, SECRET_TEXT);
     const claim = async () =>
       (

@@ -282,10 +282,7 @@ export function LoginProvidersScreen() {
       </Page>
     );
   return (
-    <Page
-      title={t("loginProviders.title")}
-      description={t("loginProviders.description")}
-    >
+    <Page title={t("loginProviders.title")}>
       <SectionNavLayout
         label={t("loginProviders.sections")}
         groups={[
@@ -311,7 +308,7 @@ export function LoginProvidersScreen() {
           <LoadFailure error={list.error} onRetry={() => void list.refetch()} />
         ) : (
           <>
-            {/* The lifetimes further down are any admin's to change. */}
+            {/* The lifetimes further down are any owner's to change. */}
             <LockedNote
               id={withheldId}
               reason={withheld && t("loginProviders.primaryOwnerOnly")}
@@ -738,7 +735,7 @@ function ProviderSettings({
   }, [readAt, busy]);
   const locked = on ? t("loginProviders.lockedWhileOn") : undefined;
   // The server keeps the last provider on while passwords are closed: with
-  // it off, nobody but the emergency admin could sign in.
+  // it off, nobody but the primary owner could sign in.
   const lastWhileClosed =
     access.data?.settings.password_login === "emergency_only" &&
     access.data.settings.enabled_providers <= 1;

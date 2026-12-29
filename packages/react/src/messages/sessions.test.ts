@@ -64,13 +64,13 @@ describe("호출자 제한에 막힌 턴의 문구", () => {
 describe("보일 이름이 없는 경로 알림", () => {
   test("세 언어 모두 이름 목록 없이 파일 수만 말한다", () => {
     expect(sessionsKo["session.event.workspacePathsNotRestoredUnnamed"]).toBe(
-      "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+      "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
     );
     expect(sessionsEn["session.event.workspacePathsNotRestoredUnnamed"]).toBe(
-      "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
+      "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: {count} files with a name that cannot be shown",
     );
     expect(sessionsJa["session.event.workspacePathsNotRestoredUnnamed"]).toBe(
-      "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+      "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
     );
   });
 
@@ -94,10 +94,10 @@ describe("보일 이름이 없는 경로 알림", () => {
       );
     };
     expect(render(1)).toBe(
-      "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: 1 file with a name that cannot be shown",
+      "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: 1 file with a name that cannot be shown",
     );
     expect(render(2)).toBe(
-      "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: 2 files with a name that cannot be shown",
+      "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: 2 files with a name that cannot be shown",
     );
   });
 });
@@ -105,11 +105,11 @@ describe("보일 이름이 없는 경로 알림", () => {
 // The settings screen's badge and the usage screen's section use the same
 // words (apps/web/src/i18n/settings.ts), so a session's line reads as the
 // same mark.
-describe("어드민이 0원으로 바꾼 호출의 표시", () => {
+describe("오너가 0원으로 바꾼 호출의 표시", () => {
   const MARK = {
-    ko: "어드민이 0원으로 바꿈: ",
-    en: "Set to no cost by an admin: ",
-    ja: "管理者が0円に変更: ",
+    ko: "오너가 0원으로 바꿈: ",
+    en: "Set to no cost by an owner: ",
+    ja: "オーナーが0円に変更: ",
   } as const;
   for (const { name, catalog } of CATALOGS) {
     test(`${name}: 세션 사용량의 줄은 같은 표시로 시작하고 모델·호출·토큰을 모두 싣는다`, () => {

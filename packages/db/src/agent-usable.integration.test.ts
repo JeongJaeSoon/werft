@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type AgentUsageScope,
+  relationHolds,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -14,9 +15,9 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { agentUsable, insideAgent } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { agentUsable, insideAgent } from "./access-control/relations.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import {
   createPostgresSessionReader,
@@ -254,8 +255,8 @@ integration("agent_usable on PostgreSQL", () => {
     // The relation read is those two predicates as one answer.
     expect({
       who,
-      inside: decided.relation === "inside",
-      usable: decided.relation !== "outside",
+      inside: relationHolds("agent", decided.relation, "team_member"),
+      usable: decided.relation !== null,
     }).toEqual({
       who,
       inside: who.keyAgentId === agentId || insideRows.length === 1,
@@ -265,11 +266,11 @@ integration("agent_usable on PostgreSQL", () => {
   }
 
   // A private agent on `usageTeam`, with every other way in set up apart:
-  // a direct admin, a lent admin team, the managing team's members.
+  // a direct owner, a lent additional team, the managing team's members.
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const insider = await person(ws);
     const outsider = await person(ws);
     const directAdmin = await person(ws);
@@ -278,7 +279,7 @@ integration("agent_usable on PostgreSQL", () => {
     const former = await person(ws);
     const { agentId, releaseId } = await agent(ws);
     const other = await agent(ws);
-    const usageTeam = await team(owner, [insider, former]);
+    const usageTeam = await team(owner, [former, insider]);
     const lentTeam = await team(owner, [lentMember]);
     // Its own managing team, so its members are inside this agent alone.
     const managingTeamId = await team(owner, [managingMember]);
@@ -317,9 +318,9 @@ integration("agent_usable on PostgreSQL", () => {
       ["member of the usage team", person(w.insider), true],
       ["member outside the usage team", person(w.outsider), false],
       ["workspace owner", person(w.owner), true],
-      ["workspace admin", person(w.wsAdmin), true],
-      ["direct agent admin", person(w.directAdmin), true],
-      ["member of a lent admin team", person(w.lentMember), true],
+      ["workspace owner", person(w.wsAdmin), true],
+      ["direct agent manager", person(w.directAdmin), true],
+      ["member of a lent additional team", person(w.lentMember), true],
       ["member of the managing team", person(w.managingMember), true],
       ["unbound service key", { userId: null, keyAgentId: null }, false],
       [
@@ -485,9 +486,9 @@ integration("agent_usable on PostgreSQL", () => {
     // [who, sees the private agent, sees the other agent]
     const table: [string, Caller, boolean, boolean][] = [
       ["workspace owner", w.owner, true, true],
-      ["workspace admin", w.wsAdmin, true, true],
-      ["direct agent admin", w.directAdmin, true, false],
-      ["member of a lent admin team", w.lentMember, true, false],
+      ["workspace owner", w.wsAdmin, true, true],
+      ["direct agent manager", w.directAdmin, true, false],
+      ["member of a lent additional team", w.lentMember, true, false],
       ["member of the managing team", w.managingMember, true, false],
       ["member of the usage team", w.insider, false, false],
       ["member outside both teams", w.outsider, false, false],

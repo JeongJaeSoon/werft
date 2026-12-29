@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentMenu } from "../../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
+  asReader,
   TEAM,
   TEAM_ID,
 } from "../../test-support/fake-agents.ts";
@@ -124,7 +126,7 @@ function world(
 async function place() {
   const user = await setupUser();
   await screen.findByRole("button", { name: new RegExp(`^${PLACE}`) });
-  const own = within(screen.getByRole("tabpanel", { name: "기억" }));
+  const own = within(agentMenu(screen).page());
   const unfold = () =>
     user.click(own.getByRole("button", { name: new RegExp(`^${PLACE}`) }));
   return { user, own, unfold };
@@ -173,7 +175,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     const about = own.getByRole("complementary", { name: "이 파일에 대해" });
     expect(about.textContent).toContain("아무도 듣지 못함");
     expect(about.textContent).toContain(
-      "이 파일이 나온 곳을 지금 모두 볼 수 있는 에이전트 관리자와 어드민만 봅니다. 개인 대화에서 나온 파일은 그 대화를 한 사람만 봅니다.",
+      "이 파일이 나온 곳을 지금 모두 볼 수 있는 에이전트 관리자와 오너만 봅니다. 개인 대화에서 나온 파일은 그 대화를 한 사람만 봅니다.",
     );
   });
 
@@ -197,12 +199,11 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
   test("who does not manage the agent is not told of the place, and nothing of it is asked for", async () => {
     const { api } = renderAt(TAB, {
       ...world([TONE]),
+      ...asReader(agentServer()),
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });
-    await screen.findByText(
-      "이 탭은 워크스페이스 어드민과 이 에이전트의 관리자만 볼 수 있습니다.",
-    );
+    await screen.findByText("에이전트 관리자와 오너만 볼 수 있습니다.");
     expect(screen.queryByText(PLACE)).toBeNull();
     expect(api.calls.some((call) => call.path.startsWith(BASE))).toBe(false);
   });

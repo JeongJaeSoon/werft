@@ -44,7 +44,7 @@ export function visibleMcpTools(
   ].sort();
 }
 
-/** What a workspace server lets through of a tool no admin chose for. */
+/** What a workspace server lets through of a tool no owner chose for. */
 export type WorkspaceMcpToolDefault = "allow_all" | "read_only";
 export type WorkspaceMcpToolChoice = "allow" | "block";
 /**
@@ -66,13 +66,13 @@ export type WorkspaceMcpToolRules = {
    * read; empty when that list was read by a release that kept no marks.
    */
   readOnly: readonly string[];
-  /** An admin's word by tool; a value this release does not know blocks. */
+  /** An owner's word by tool; a value this release does not know blocks. */
   choices: Readonly<Record<string, string>>;
 };
 
 /**
  * Who blocks `tool` (a bare name) for an agent, or null when its sessions
- * may call it. An agent's block wins over everything, an admin's word over
+ * may call it. An agent's block wins over everything, an owner's word over
  * the server's default, and the default lets a tool through when it is
  * `allow_all` or the server marked the tool read-only.
  */

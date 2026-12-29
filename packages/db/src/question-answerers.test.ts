@@ -20,7 +20,6 @@ import {
   seenBy,
   toldPerson,
 } from "./testing/asking-session.ts";
-import { holdFixtureTeam } from "./testing/fixture-team.ts";
 import { idOf } from "./testing/people.ts";
 
 // What an answer keeps of who gave it, and how the attempt that asked counts
@@ -114,7 +113,7 @@ describe("a question whose answerer must have asked for all of the work", () => 
     );
   });
 
-  test("is not by one who did not ask, an admin too, judged before the write and in it, on record", async () => {
+  test("is not by one who did not ask, an owner too, judged before the write and in it, on record", async () => {
     const at = await askingSession(db, world, asker, QUESTION);
     await seenBy(db, at.sessionId, by);
     expect(await answer(at)).toBe("FORBIDDEN:role");
@@ -254,9 +253,13 @@ test("an approval keeps who gave it, and counts nobody", async () => {
 
 test("whoever could not answer a question still cannot", async () => {
   const at = await askingSession(db, world, asker, QUESTION);
-  await holdFixtureTeam(db, world.workspaceId);
   for (const kind of ["member", "guest"] as const) {
     const by = await toldPerson(db, world, kind, "member");
+    // Off the agent's team, seeing the session all the same.
+    await db
+      .delete(schema.memberTeamMembers)
+      .where(eq(schema.memberTeamMembers.userId, idOf(by)));
+    await seenBy(db, at.sessionId, by);
     expect(await answerAs(db, by, at.sessionId, chosen(at.requestId))).toBe(
       "FORBIDDEN:role",
     );

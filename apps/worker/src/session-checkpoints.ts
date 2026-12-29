@@ -62,6 +62,7 @@ import {
   type RefreshInstructions,
 } from "./branch-instructions.ts";
 import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
+import type { Refusal } from "./capture-refusal.ts";
 import { RemoteWaits, submoduleGrounds } from "./capture-submodule-remotes.ts";
 import {
   type CheckpointCaptureContext,
@@ -101,7 +102,14 @@ import {
   LONGEST_RETRY_WAIT_MS,
   retryAfterMs,
 } from "./object-store.ts";
-import { PublishFailure, untrackedPart } from "./publish-failure.ts";
+import {
+  causeOfFailure,
+  MirrorLost,
+  PublishFailure,
+  TranscriptLimitReached,
+  untrackedPart,
+  WorkspaceLimitReached,
+} from "./publish-failure.ts";
 import {
   fetchBesideTree,
   fetchRemoteBase,
@@ -133,7 +141,11 @@ import {
   versionsOf,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
-import { clearStaleVolume, workspaceToRestore } from "./stale-volume.ts";
+import {
+  besideTree,
+  clearStaleVolume,
+  workspaceToRestore,
+} from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
@@ -177,6 +189,8 @@ export type SessionCheckpointsOptions = {
   repairTool?: string;
   home?: string;
   logger: WorkerLogger;
+  /** Whether people may be shown a file's name: false for one with a secret. */
+  mayName?: (path: string) => boolean;
   /** Scoped to the session: every key it takes starts with `objectPrefix`. */
   objects: CheckpointObjectStore;
   /** `sessions/<id>/`; known once the claim is in. */
@@ -271,41 +285,7 @@ type PublishedCheckpoint = BundleChain & {
 
 export { RestoreRefused };
 
-/**
- * The transcript is missing entries nobody can name. Unlike the other
- * failures this outlives the publish and is blocking: the session must not
- * report a turn complete without a checkpoint, so the gateway is told before
- * the port answers.
- */
-class MirrorLost extends PublishFailure {
-  constructor(reason: string | Quoting) {
-    super("transcript", reason);
-  }
-}
-
-/**
- * The transcript is past `TRANSCRIPT_LIMITS`. It only grows, so this too
- * outlives the publish: it is reported under its own reason, which keeps the
- * session from taking new turns, rather than as `publish_failed`.
- */
-/**
- * The workspace is over what one checkpoint may pin. Reported under its own
- * reason, which the session's thread hears once, rather than as
- * `publish_failed`; the worker keeps the session until a capture fits.
- */
-class WorkspaceLimitReached extends PublishFailure {
-  constructor(reason: string | Quoting) {
-    super("workspace", reason);
-  }
-}
-
-class TranscriptLimitReached extends PublishFailure {
-  readonly reason: TranscriptSizeProblem["reason"];
-  constructor(problem: TranscriptSizeProblem) {
-    super("transcript", problem.detail);
-    this.reason = problem.reason;
-  }
-}
+const TOO_LARGE = { kind: "too_large" } as const;
 
 function isTranscriptLimit(reason: RejectedCheckpoint["reason"]): boolean {
   return (
@@ -339,6 +319,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly #codec: CheckpointCodec;
   #bound: Bound | undefined;
   #lastCaptureMs: number | undefined;
+  #takesCause = false;
+  /** What an upload to the store failed with. */
+  readonly #notStored = new WeakSet<Error>();
   readonly #remoteWaits: RemoteWaits;
   readonly inputSent = () => this.#bound?.instructions.inputSent();
 
@@ -504,9 +487,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    * workspace root, and the inherited transcript parts read and parsed.
    *
    * Then the old tree is cleared, to make room on the one disk the worker
-   * has, and every object the manifest names is downloaded there and held to
-   * its digest: the bundle fetched and its refs checked in a repository of
-   * the worker's own, the untracked files spooled.
+   * has (a stale one only once what follows is done), and every object the
+   * manifest names is downloaded there and held to its digest: the bundle
+   * fetched and its refs checked in a repository of the worker's own, the
+   * untracked files spooled.
    *
    * Only then is the checkout written, and the untracked files written
    * back without following a link the checkout brought. The signal is
@@ -600,10 +584,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     if (!workspaceOnly) await store.verifyInherited(signal);
 
     // On the workspace volume, the only disk a worker has, and so only once the
-    // tree it replaces is gone: the volume's quota must not have to hold both
-    // that tree and the checkpoint. The restore moves the spool into the new
-    // `.git`, where its staged repository outlives it: later captures take the
-    // instructions commit's objects from it.
+    // tree it replaces is gone (but a stale one, below): the volume's quota
+    // must not have to hold both that tree and the checkpoint. The restore
+    // moves the spool into the new `.git`, where its staged repository outlives
+    // it: later captures take the instructions commit's objects from it.
     signal.throwIfAborted();
     // What a light checkpoint takes from the remote comes before the tree goes:
     // one that refuses or does not answer leaves the workspace as it is.
@@ -656,10 +640,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       access === undefined || light === undefined || replaced
         ? undefined
         : await fetchBesideTree(access, inRoot(""), light.commits, signal);
-    if (replaced) await remote?.clone(claim.workspace, signal).catch(notCloned);
-    else await clearWorkspace(workspaceRoot, signal, fetched);
-    signal.throwIfAborted();
-    let spool = fetched ?? (await mkdtemp(inRoot(replaced ? ".git" : "")));
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -674,9 +654,41 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         return { name, ref: pinned(ref) };
       }),
     ];
+    const download = (into: string | null) =>
+      downloadAll(objects, artifacts, into, signal, damaged);
+    // What a stale volume holds goes only for a checkpoint found whole: once
+    // it is staged beside the tree, or, with no room for both, read through.
+    const stale = workspaceOnly && claim.workspace_stale === true;
+    const beside = <T>(
+      step: () => Promise<T>,
+      makeRoom: () => Promise<void>,
+    ): Promise<T> => (stale && !replaced ? besideTree(step, makeRoom) : step());
+    if (replaced) {
+      if (stale) await download(null);
+      await remote?.clone(claim.workspace, signal).catch(notCloned);
+    } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
+    signal.throwIfAborted();
+    let spool =
+      fetched ??
+      (await beside(
+        () => mkdtemp(inRoot(replaced ? ".git" : "")),
+        async () => {
+          await download(null);
+          await clearWorkspace(workspaceRoot, signal);
+        },
+      ));
     let restored = false;
     try {
-      await downloadAll(objects, artifacts, spool, signal, damaged);
+      await beside(
+        () => download(spool),
+        async () => {
+          for (const { name } of artifacts) {
+            await rm(join(spool, name), { force: true });
+          }
+          await download(null);
+          await clearWorkspace(workspaceRoot, signal, spool);
+        },
+      );
       signal.throwIfAborted();
       const { repository } = claim.workspace;
       const baseFiles = bases.map((_, index) =>
@@ -701,18 +713,22 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           signal,
         });
       } else {
-        const staged = await stageCheckpointBundle({
-          bases: baseFiles,
-          bundle: join(spool, "workspace.bundle"),
-          gitCommit: manifest.workspace.gitCommit,
-          repository: join(spool, "checkpoint.git"),
-          signal,
-          ...(access &&
-            fetched === undefined && {
-              prerequisites: (into: string) =>
-                fetchRemoteBase(access, into, light?.commits ?? [], signal),
+        const staged = await beside(
+          () =>
+            stageCheckpointBundle({
+              bases: baseFiles,
+              bundle: join(spool, "workspace.bundle"),
+              gitCommit: manifest.workspace.gitCommit,
+              repository: join(spool, "checkpoint.git"),
+              signal,
+              ...(access &&
+                fetched === undefined && {
+                  prerequisites: (into: string) =>
+                    fetchRemoteBase(access, into, light?.commits ?? [], signal),
+                }),
             }),
-        });
+          () => clearWorkspace(workspaceRoot, signal, spool),
+        );
         // Staged, so their disk is free before the workspace fetches a copy.
         await Promise.all(
           artifacts
@@ -1011,6 +1027,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     let limit: TranscriptLimitReached | undefined;
     let over: WorkspaceLimitReached | undefined;
     let failed: string | undefined;
+    let cause: Refusal["cause"];
     const timer = new StageTimer();
     let outcome = "failed";
     let reasonCode = "internal_error";
@@ -1055,6 +1072,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             reason: answer.reason,
           });
         } else {
+          this.#takesCause = answer.takes_cause === true;
           revision = answer.revision;
           manifestRef = answer.manifest_ref;
           stage = "publish";
@@ -1088,7 +1106,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         if (error instanceof MirrorLost) lost = error.message;
         else if (error instanceof TranscriptLimitReached) limit = error;
         else if (error instanceof WorkspaceLimitReached) over = error;
-        else failed = `${failedAt}: ${describe(error)}`;
+        else {
+          failed = `${failedAt}: ${describe(error)}`;
+          const { mayName } = this.#options;
+          cause = causeOfFailure(error, this.#notStored, mayName);
+        }
         context.refused?.(
           error instanceof MirrorLost
             ? { reason: "mirror_error", infrastructure: false }
@@ -1131,7 +1153,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // already says more, and outranks it.
       if (failed !== undefined && !mirrorLost && limit === undefined) {
         await this.#report(
-          { status: "rejected", reason: "publish_failed", detail: failed },
+          {
+            status: "rejected",
+            reason: "publish_failed",
+            detail: failed,
+            ...(this.#takesCause && cause && { cause }),
+          },
           context.scope,
           log,
         );
@@ -1299,7 +1326,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    * ahead of the heartbeat that would have recorded it.
    */
   async #report(
-    preparation: RejectedCheckpoint,
+    preparation: RejectedCheckpoint & Pick<Refusal, "cause">,
     scope: WorkerScope,
     log: WorkerLogger = this.#options.logger,
   ): Promise<void> {
@@ -1310,6 +1337,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           status: "rejected",
           reason: preparation.reason,
           detail: preparation.detail,
+          ...(preparation.cause && { cause: preparation.cause }),
         },
       });
     } catch (error) {
@@ -1392,7 +1420,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       try {
         return await objects.putImmutable(key, body, options);
       } catch (caught) {
-        if (!answeredBusy(caught) || given.aborted) throw caught;
+        if (!answeredBusy(caught) || given.aborted) {
+          // A read of the workspace that failed under the put says so itself.
+          if (caught instanceof Error && !(caught instanceof PublishFailure)) {
+            this.#notStored.add(caught);
+          }
+          throw caught;
+        }
         const retryInMs =
           retryAfterMs(caught, this.#options.random ?? Math.random) ??
           Math.min(STORE_RETRY_FIRST_MS * 2 ** retries, LONGEST_RETRY_WAIT_MS);
@@ -1402,7 +1436,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           retry_in_ms: retryInMs,
         });
         await (this.#options.sleep ?? sleepUnlessAborted)(retryInMs, given);
-        if (given.aborted) throw caught;
+        if (given.aborted) {
+          if (caught instanceof Error) this.#notStored.add(caught);
+          throw caught;
+        }
       }
     }
   }
@@ -1539,7 +1576,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         const { reason: text, logged = text } = captured;
         throw captured.overLimit === true
           ? new WorkspaceLimitReached({ text, logged })
-          : new PublishFailure("workspace", { text, logged });
+          : new PublishFailure("workspace", { text, logged }, captured.cause);
       }
       const { fingerprint } = captured.capture;
       stillReads = async () => {
@@ -1786,6 +1823,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       throw new PublishFailure(
         "manifest",
         `the manifest would name ${referenced} objects, over the ${DEFAULT_MAX_MANIFEST_OBJECTS} the control plane reads`,
+        TOO_LARGE,
       );
     }
     const createdAt = (this.#options.now?.() ?? new Date()).toISOString();
@@ -1849,6 +1887,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       throw new PublishFailure(
         "manifest",
         `the manifest is ${encoded.bytes.byteLength} bytes, over the ${DEFAULT_MAX_MANIFEST_BYTES} the control plane reads`,
+        TOO_LARGE,
       );
     }
     await storeLeftOut(capture, {

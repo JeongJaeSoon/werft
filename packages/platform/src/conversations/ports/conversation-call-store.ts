@@ -441,7 +441,9 @@ export type ConversationUnsolicitedTurnIssue =
   | { outcome: "source_deleted" }
   | { outcome: "rollout_off" }
   // The channel has no live binding of the agent's to answer through.
-  | { outcome: "no_binding" };
+  | { outcome: "no_binding" }
+  // A person handed the post to an agent since: that one answers it.
+  | { outcome: "handed" };
 
 export type ConversationMentionTurnIssue =
   | ConversationTurnPermitIssue
@@ -460,7 +462,7 @@ export type ConversationTurnPermitIssue =
   | { outcome: "unknown_agent" }
   // The conversation is not the agent's, or the topic not the conversation's.
   | { outcome: "unknown_conversation" }
-  // An admin stopped the agent in the conversation's channel, or the agent
+  // An owner stopped the agent in the conversation's channel, or the agent
   // as a whole.
   | { outcome: "channel_stopped" };
 

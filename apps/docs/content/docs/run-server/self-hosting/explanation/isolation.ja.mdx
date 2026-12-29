@@ -81,7 +81,7 @@ Linux worker イメージは起動用ライブラリで Claude エンジンを n
 <a id="에이전트의-실행-격리-수준" />
 ### エージェントの実行の分離レベル
 
-エージェントごとに、worker が動く囲いの強さを `reduced`、`standard`、`highest` から選びます。新しいエージェントも既存のエージェントも既定は `standard` です。`PATCH /v1/agents/{id}` の `security_level` で変更します（エージェント管理者とワークスペース管理者のみ。エージェントキーは拒否されます）。変更履歴に入る設定ではないため、`active_settings_id` と `activation_revision` は変わりません。エージェントを読むと常にこの値が載り、エージェントキーが自分のエージェントを読む場合も見えます。変更は `update_agent` receipt に `security_level` と `security_level_before` で残り、保存済みと同じ値を送っても receipt は残りません。scheduler はセッションの worker を起動する前にこの値を読むため、変更はそのセッションの次の worker から反映されます。すでに動いている worker は終了するまで変わりません。
+エージェントごとに、worker が動く囲いの強さを `reduced`、`standard`、`highest` から選びます。新しいエージェントも既存のエージェントも既定は `standard` です。`PATCH /v1/agents/{id}` の `security_level` で変更します（エージェント管理者とワークスペースオーナーのみ。エージェントキーは拒否されます）。変更履歴に入る設定ではないため、`active_settings_id` と `activation_revision` は変わりません。エージェントを読むと常にこの値が載り、エージェントキーが自分のエージェントを読む場合も見えます。変更は `update_agent` receipt に `security_level` と `security_level_before` で残り、保存済みと同じ値を送っても receipt は残りません。scheduler はセッションの worker を起動する前にこの値を読むため、変更はそのセッションの次の worker から反映されます。すでに動いている worker は終了するまで変わりません。
 
 拒否される要求は二つだけです。ランタイムが用意されていない `highest` への変更は `400` と `details.reason_code` `isolation_level_unavailable` で、インストールが決めた最低レベル（後述の「実行の分離レベルと worker の runtime」）より低いレベルへの変更は、先に `400` と `details.reason_code` `isolation_level_below_lowest` で拒否されます。最低レベルを決めていないインストールでは、`reduced` と `standard` はいつでも選べます。
 
@@ -96,12 +96,12 @@ Kubernetes のインストールでは、`highest` は `worker.vm.runtimeClassNa
 
 worker がセッションを引き受けるたびに、その worker がどのように起動したかが一件記録されます。記録するのは、起動した時刻、実際に動いた実行の分離レベル、レベルを決めた側、エージェントが求めるレベルと違う場合はその理由、worker イメージの digest、作業フォルダーの由来（保存した checkpoint から復元、新しい clone、リポジトリなし）、渡したスキルの名前と digest、渡した MCP サーバーの名前です。サーバーのアドレスと token は記録しません。記録は変更も削除もできず、セッションを整理した後も残ります。
 
-ワークスペース管理者とそのエージェントの管理者は、閲覧できるセッションの記録を `GET /v1/sessions/{id}/launch-records` か web のセッション画面の詳細タブで新しい順に確認できます。動いている worker のレベルは、セッションを閲覧できる人すべてに `GET /v1/sessions/{id}` の `isolation_level` とセッション画面の一行で表示されます。API と画面はレベル名だけを示します。実際の RuntimeClass 名は、運用者が監査記録のエクスポートの `launch_plans` の行の `runtime_class_name` で確認します。
+ワークスペースオーナーとそのエージェントの管理者は、閲覧できるセッションの記録を `GET /v1/sessions/{id}/launch-records` か web のセッション画面の詳細タブで新しい順に確認できます。動いている worker のレベルは、セッションを閲覧できる人すべてに `GET /v1/sessions/{id}` の `isolation_level` とセッション画面の一行で表示されます。API と画面はレベル名だけを示します。実際の RuntimeClass 名は、運用者が監査記録のエクスポートの `launch_plans` の行の `runtime_class_name` で確認します。
 
 <a id="에이전트의-docker-정책" />
 ### エージェントの Docker ポリシー
 
-エージェントごとに `docker_policy` があり、値は `repository` と `blocked` の 2 つです。既定は `repository` で、すでにあるエージェントもすべて `repository` です。`repository` は、エージェントに紐づくリポジトリのファイルが Docker を有効にしたときだけ有効になる、という意味です。`blocked` はエージェント管理者かワークスペース管理者が意図して止めた状態で、リポジトリのファイルより常に優先されます。この値だけで Docker が有効になることはありません。変更は `PATCH /v1/agents/{id}` の `docker_policy` で行います（エージェント管理者とワークスペース管理者のみ。API キーは拒否されます）。変更履歴に入る設定ではないため、`active_settings_id` と `activation_revision` は変わりません。変更は `update_agent` receipt に `docker_policy` と `docker_policy_before` として残り、すでにある値を再送しても receipt は残りません。この 2 つ以外の値は `400` です。worker の起動時にこの値を読む処理はまだないため、現時点ではどの値でも動作は変わりません。
+エージェントごとに `docker_policy` があり、値は `repository` と `blocked` の 2 つです。既定は `repository` で、すでにあるエージェントもすべて `repository` です。`repository` は、エージェントに紐づくリポジトリのファイルが Docker を有効にしたときだけ有効になる、という意味です。`blocked` はエージェント管理者かワークスペースオーナーが意図して止めた状態で、リポジトリのファイルより常に優先されます。この値だけで Docker が有効になることはありません。変更は `PATCH /v1/agents/{id}` の `docker_policy` で行います（エージェント管理者とワークスペースオーナーのみ。API キーは拒否されます）。変更履歴に入る設定ではないため、`active_settings_id` と `activation_revision` は変わりません。変更は `update_agent` receipt に `docker_policy` と `docker_policy_before` として残り、すでにある値を再送しても receipt は残りません。この 2 つ以外の値は `400` です。worker の起動時にこの値を読む処理はまだないため、現時点ではどの値でも動作は変わりません。
 <a id="단일-서버-설치의-한계" />
 ### 単一サーバー構成の限界
 
@@ -124,7 +124,7 @@ scheduler は `werft.egress-proxy=<installationId>` label が付いた稼働中�
 <a id="forward-proxy와-허용-목록" />
 ### forward proxy と許可リスト
 
-forward proxy（ポート `3128`）が API に問い合わせずに開く宛先は `WORKER_GATEWAY_URL` のホストとポート（値がないと proxy は起動を拒否します）と、値があるときの `TRACE_INGEST_URL` のホストとポートだけです。それ以外は下記のワークスペースの許可するアドレスでだけ開きます（既定値は[egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)）。
+forward proxy（ポート `3128`）が API に問い合わせずに開く宛先は `WORKER_GATEWAY_URL` のホストとポート（値がないと proxy は起動を拒否します）と、値があるときの `TRACE_INGEST_URL` のホストとポートだけです。それ以外は API に問い合わせて開きます。根拠は、下記のワークスペースの許可するアドレス、ワークスペースオーナーが登録した [API 接続のアドレス](/agents/network-access#api-connection-addresses)、GitHub をオンにしたエージェントの [GitHub API](/integrations/github#session-github)、[公開 Web の読み取り](/agents/network-access#public-web-read)です（既定値は[egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)）。
 
 provider・リポジトリ・object store は credential route でだけ届き、それぞれ接続・リポジトリ・object store 設定に対する API の grant で開きます。コンソールはこれらを許可するアドレスとして受け付けません。proxy は自分のリストを持たず、表示のない grant は拒否します。すべての宛先で link-local（`169.254.0.0/16`・`fe80::/10`）、multicast、reserved、不許可な IPv4-mapped/NAT64 IPv6（`::ffff:a.b.c.d`・`64:ff9b::/96`）、`2000::/3` 外の IPv6（`2002::/16`・`2001::/23`・`fec0::/10`）、先頭 `0` の IPv4（`010.0.0.1`）を拒否し、API が IdP やモデルプロバイダーへ直接送る要求でも同じ判定を使います。リスト外は `403`、`/healthz` 以外の非 absolute-form 要求は `400`、DNS 失敗は `502`、DNS タイムアウトは `504` です。
 
@@ -145,7 +145,7 @@ CONNECT トンネルは TLS のみ通します。proxy は `200 Connection Estab
 
 公開パッケージレジストリは forward リストではなく credential route の `GET`・`HEAD /packages/<registry>/<パス>` で開きます（`PUT`・`POST`・`DELETE` や `.`・`..` セグメントは `404`）。対応 `<registry>` は `npm`（`https://registry.npmjs.org`）・`rubygems`（`https://rubygems.org`）・`go`（`https://proxy.golang.org`）・`gosum`（`https://sum.golang.org`）・`pypi`（`https://pypi.org`）・`pypi-files`（`https://files.pythonhosted.org`）・`crates`（`https://index.crates.io`）・`crates-files`（`https://static.crates.io`）・`maven`（`https://repo.maven.apache.org/maven2`）の九つです。これらのホストと、同じレジストリの別の名前（`registry.yarnpkg.com`、`index.rubygems.org`、`repo1.maven.org` など）には、この経路でだけ到達できます。セッションが forward proxy から直接呼ぶと `443` も `80` も `403` になり、許可アドレスに入れても、公開ウェブの読み取りをオンにしても同じです。proxy は `pypi` 応答のファイルリンク（`https://files.pythonhosted.org/` で始まる HTML `href`・JSON `url` の値）を `/packages/pypi-files/…` のパスに書き換えるため、pip はファイルも index と同じアドレスから取得します。ほかのホストのアドレスは書き換えません。書き換えた応答は `ETag` を新しく作り、部分応答（`206`）や `64` MiB を超える応答は `502` で拒否します。
 
-セッションのツールは worker のローカル中継（`127.0.0.1`）に token なしで要求を送ります。中継は `GET`・`HEAD /packages/…` だけを受け付け（ほかは `404`）、worker メモリにある attempt 専用の `wek_` token を `Authorization: Bearer` として付けて proxy に送ります。レジストリの許可とセッションの確認は要求ごとに proxy と API が行います。proxy は以前の worker が使う URL userinfo（Basic）とパスセグメント `/packages/<registry>/_token/<token>/<パス>`（proxy が除去して転送しログ未記録）も受け付けます（ヘッダーとパスの同時指定は `401`）。API が grant でレジストリのアドレスを公開と表示するため、proxy はそのアドレス一つを公開の規則で判定します（プライベートアドレスに解決されると `403 egress denied`）。エージェント単位の切替はエージェントの **設定** タブの「パッケージの取得」（`PATCH /v1/agents/{id}` の `packages_enabled`）で行います。新しいエージェントの最初の値は[ワークスペースのスイッチ](/agents/network-access#package-registries)が決めます。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
+セッションのツールは worker のローカル中継（`127.0.0.1`）に token なしで要求を送ります。中継は `GET`・`HEAD /packages/…` だけを受け付け（ほかは `404`）、worker メモリにある attempt 専用の `wek_` token を `Authorization: Bearer` として付けて proxy に送ります。レジストリの許可とセッションの確認は要求ごとに proxy と API が行います。proxy は以前の worker が使う URL userinfo（Basic）とパスセグメント `/packages/<registry>/_token/<token>/<パス>`（proxy が除去して転送しログ未記録）も受け付けます（ヘッダーとパスの同時指定は `401`）。API が grant でレジストリのアドレスを公開と表示するため、proxy はそのアドレス一つを公開の規則で判定します（プライベートアドレスに解決されると `403 egress denied`）。エージェント単位の切替はエージェントの **外部サイトへのアクセス** › **許可アドレス**の「パッケージの取得」（`PATCH /v1/agents/{id}` の `packages_enabled`）で行います。新しいエージェントの最初の値は[ワークスペースのスイッチ](/agents/network-access#package-registries)が決めます。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
 
 redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、インストール設定[パッケージファイルの追加の取得先](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・プライベートアドレス・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却）。API がこの一覧を grant ごとに載せて送ります。proxy は自分の一覧を持たないため、一覧を載せない grant ではどこにも追跡しません。
 
@@ -235,7 +235,7 @@ credential route で枠を待つ要求は、エンジンが `60` 秒以内に再
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages（プライベート npm・gem）
 
-組織のプライベート npm・gem は `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）経由で取得します。authorizer がワークスペース管理者登録済みの bot classic PAT を `Authorization: Bearer` として付与するため、PAT は worker へ渡りません。設定手順は[プライベートパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
+組織のプライベート npm・gem は `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）経由で取得します。authorizer がワークスペースオーナー登録済みの bot classic PAT を `Authorization: Bearer` として付与するため、PAT は worker へ渡りません。設定手順は[プライベートパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
 
 authorizer はパスで GitHub 要求を判定し、未許可パッケージ・不明パス・token 不在または期限切れは `403` と失敗 `fetch_github_package` receipt（`reason_code`）を残します（許可要求も `succeeded` receipt を記録し、receipt 書き込み失敗時は要求失敗）。npm 11 が `replace-registry-host=always` で `npm` route へ送る `/download/@owner/<name>/<version>/<digest>` 要求も GitHub 要求として判定します。
 
@@ -333,7 +333,7 @@ worker と `egress-proxy` はサービスメッシュ（Istio）の外に置き�
 - 名前は `worker.namespace.name` で決めます。作成済みの namespace を使うときは `worker.namespace.create=false` にします。chart が作った namespace には `helm.sh/resource-policy: keep` が付き、`helm uninstall` 後も残ります。
 - 分けずに従来どおり release namespace 1 つに置くには、新規設置でも `worker.namespace.name` に release namespace の名前をそのまま指定します（`--namespace werft` なら `worker.namespace.name=werft`）。すると chart は namespace を作らず（`create` は使われません）、worker のリソース・scheduler Role・worker NetworkPolicy・ServiceAccount がすべて release namespace にでき、pull Secret を別に置く必要も PSA ラベルを移す必要もありません。代わりに、namespace を分けることで防いでいたものが再び開きます。
   - scheduler が Secret を作成・読み取り・削除する Role が release namespace にあるため、scheduler の権限でその namespace の DB・OIDC・credential Secret と master key に届きます。
-  - 同じ Role で scheduler は release namespace の Secret と Pod ログ（`pods/log`）を読み取り、Pod と PersistentVolumeClaim（PVC）を作成・削除できます。そのため、その namespace の別の ServiceAccount で Pod を起動でき（`serviceAccounts.api` に IRSA を付けた設置（`values-aws.example.yaml`）では api の cloud IAM ロールにまで届きます）、本体の Pod（api・egress-proxy など）を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりできます。Pod を変更する権限（`patch`、ウォームシートがセッションを受け取るときに使います）もあるため、本体 Pod のイメージを変えられます。運営者がその namespace に置いた PVC を削除したり、その PVC をマウントした Pod を起動してデータを読み取ったりできます。worker のネットワーク経路も release namespace の Pod に開きます（次の項目）。
+  - 同じ Role で scheduler は release namespace の Secret と Pod ログ（`pods/log`）を読み取り、Pod と PersistentVolumeClaim（PVC）を作成・削除できます。そのため、その namespace の別の ServiceAccount で Pod を起動でき（`serviceAccounts.api` に IRSA を付けた設置（`values-aws.example.yaml`）では api の cloud IAM ロールにまで届きます）、本体の Pod（api・egress-proxy など）を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりできます。Pod を変更する権限（`patch`、ウォームシートがセッションを受け取るときに使います）もあるため、本体 Pod のイメージを変えられます。運用者がその namespace に置いた PVC を削除したり、その PVC をマウントした Pod を起動してデータを読み取ったりできます。worker のネットワーク経路も release namespace の Pod に開きます（次の項目）。
   - worker NetworkPolicy が worker namespace と release namespace を区別できません。release namespace で worker label を付けた Pod も、そのポリシーが許す経路（`egress-proxy`・`api`）を得ます。
 - `imagePullSecrets` の Secret は worker namespace にも同じ名前で必要です。chart は Secret をコピーせず、クラスタに届く設置では、ないときに理由と作成コマンドを示して止まります。
 - chart が作る worker namespace には、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）を設置・アップグレード時に読んで移します。worker は release namespace で受けていた水準をそのまま受け、worker Pod がその水準を満たさなければ worker は起動しません。`worker.namespace.podSecurity`（例: `{enforce: restricted}`）で決めた値は、移した同じ名前の値より優先します。render がクラスタを読めない設置（`helm template`、GitOps）と `worker.namespace.create=false` で事前に作った namespace には移せないため、NOTES の案内どおり worker namespace に PSA ラベルを直接付けます。
@@ -392,6 +392,6 @@ GitHub をオンにしたエージェントのセッションは、共有セッ�
 
 操作ごとに見える名前と記録は [GitHub 連携](/integrations/github#session-github)にあります。
 
-GitHub をオフにしたエージェントのセッションには仮の値がなく、`api.github.com` は許可するアドレスの規則だけに従います。行がなければ `gh --version`・`gh help` のようなオフラインコマンドのみ動作し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。ワークスペース管理者が[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、これらのセッションは自身の token で GitHub API を直接呼べるようになり、この呼び出しはプラットフォームの push ポリシー、検査、記録を通りません。これらのセッションに GitHub へ書き込ませないためには、`api.github.com:443` を許可するアドレスに入れないでください。`gh` は worker Dockerfile がソースからビルドし、バージョンは `GH_VERSION` とソースの sha256 で固定され手動更新します。
+GitHub をオフにしたエージェントのセッションには仮の値がなく、`api.github.com` は許可するアドレスの規則だけに従います。行がなければ `gh --version`・`gh help` のようなオフラインコマンドのみ動作し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。ワークスペースオーナーが[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、これらのセッションは自身の token で GitHub API を直接呼べるようになり、この呼び出しはプラットフォームの push ポリシー、検査、記録を通りません。これらのセッションに GitHub へ書き込ませないためには、`api.github.com:443` を許可するアドレスに入れないでください。`gh` は worker Dockerfile がソースからビルドし、バージョンは `GH_VERSION` とソースの sha256 で固定され手動更新します。
 
 ツールが使うパッケージ runtime の追加は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)に従います。

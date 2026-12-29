@@ -1,4 +1,3 @@
-import { userIdSchema } from "../shared/index.ts";
 import {
   defineSettingLists,
   defineSettings,
@@ -60,13 +59,6 @@ export const WORKSPACE_SETTINGS = defineSettings({
     change: "workspace.manage",
     applies: "next_session",
     receipt: "set_web_fetch_preflight",
-    move: { file: true },
-  },
-  personal_mcp_review_all: {
-    ...kept("personal_mcp_review_all"),
-    change: "workspace.manage",
-    applies: "next_call",
-    receipt: "set_personal_mcp_review_all",
     move: { file: true },
   },
   channel_history_days: {
@@ -205,8 +197,6 @@ export const SIGN_IN_SETTINGS = defineSettings({
   web_session_max_days: lifetime("web_session_max_days"),
   personal_key_max_days: lifetime("personal_key_max_days"),
   agent_key_max_days: lifetime("agent_key_max_days"),
-  operator_key_max_days: lifetime("operator_key_max_days"),
-  org_admin_key_max_days: lifetime("org_admin_key_max_days"),
   password_login: {
     schema: passwordLoginSchema,
     default: "on",
@@ -217,16 +207,6 @@ export const SIGN_IN_SETTINGS = defineSettings({
     store: { table: "login_settings", columns: ["password_login"] },
     // Moved, it could leave nobody able to sign in there.
     move: { file: false, why: "this_installation" },
-  },
-  emergency_admin: {
-    schema: userIdSchema.nullable(),
-    default: null,
-    scope: "installation",
-    change: "login_method.manage",
-    applies: "now",
-    receipt: "set_emergency_admin",
-    store: { table: "login_settings", columns: ["emergency_admin_user_id"] },
-    move: { file: false, why: "people_agents" },
   },
 });
 

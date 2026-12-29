@@ -2,9 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { act, renderHook } = await appHarness();
-const { PLACE_TAB, agentSearch, movedTab, useAgentTabs } = await import(
-  "./navigation.ts"
-);
+const { AGENT_TABS, PLACE_TAB, agentSearch, movedTab, useAgentTabs } =
+  await import("./navigation.ts");
 type Tab = Parameters<ReturnType<typeof useAgentTabs>["open"]>[0];
 
 function setup(initial: Tab = "overview") {
@@ -18,8 +17,8 @@ function setup(initial: Tab = "overview") {
 
 describe("agentSearch", () => {
   test("keeps a known tab and the created notice, drops the overview and unknown values", () => {
-    expect(agentSearch({ tab: "settings", notice: "created" })).toEqual({
-      tab: "settings",
+    expect(agentSearch({ tab: "general", notice: "created" })).toEqual({
+      tab: "general",
       notice: "created",
     });
     expect(agentSearch({ tab: "overview" })).toEqual({});
@@ -44,62 +43,32 @@ describe("agentSearch", () => {
     expect(agentSearch({ judgment_reason: ["timed_out"] })).toEqual({});
   });
 
-  test("each tab but the overview is a tab value; the four old ones are not", () => {
+  test("each page but the overview is a tab value; the names from before are not", () => {
+    for (const tab of AGENT_TABS)
+      expect(agentSearch({ tab })).toEqual(tab === "overview" ? {} : { tab });
     for (const tab of [
       "settings",
-      "permissions",
-      "memory",
-      "routines",
       "connect",
-      "slack",
-      "github",
-      "conversations",
-    ] as const) {
-      expect(agentSearch({ tab })).toEqual({ tab });
-    }
-    for (const tab of ["card", "release", "access", "admins"]) {
+      "card",
+      "release",
+      "access",
+      "admins",
+    ])
       expect(agentSearch({ tab })).toEqual({});
-    }
   });
 });
 
 describe("movedTab", () => {
-  test("each old tab names the tab and section that took it in, and nothing else is moved", () => {
-    expect(
-      ["card", "instructions", "release", "access", "admins"].map((tab) =>
-        movedTab(tab, ""),
-      ),
-    ).toEqual([
-      { tab: "settings", section: "set-basic" },
-      { tab: "settings", section: "set-instr" },
-      { tab: "settings", section: "set-release" },
-      { tab: "connect", section: "con-mcp" },
-      { tab: "permissions", section: "acc-admins" },
-    ]);
-    for (const tab of ["settings", "slack", "toString", undefined])
+  test("a page's own name and an unknown one are not moved", () => {
+    for (const tab of [...AGENT_TABS, "nope", "toString", undefined])
       expect(movedTab(tab, "")).toBeUndefined();
   });
 
-  test("the settings section that moved out names its new tab, and the others stay", () => {
-    expect(movedTab("settings", "set-mcp")).toEqual({
-      tab: "connect",
-      section: "con-mcp",
-    });
-    expect(movedTab("settings", "set-skills")).toBeUndefined();
-  });
-
-  test("the permissions sections that moved out name the connections tab, and the people's sections stay", () => {
-    expect(
-      ["acc-addr", "acc-secret", "acc-web"].map((section) =>
-        movedTab("permissions", section),
-      ),
-    ).toEqual([
-      { tab: "connect", section: "con-addr" },
-      { tab: "connect", section: "con-secret" },
-      { tab: "connect", section: "con-web" },
-    ]);
-    for (const section of ["", "acc-people", "acc-admins"])
-      expect(movedTab("permissions", section)).toBeUndefined();
+  test("a section that did not move opens where its old tab does", () => {
+    expect(movedTab("settings", "set-basic")).toEqual({ tab: "general" });
+    expect(movedTab("connect", "con-mcp")).toEqual({ tab: "mcp" });
+    expect(movedTab("permissions", "acc-people")).toBeUndefined();
+    expect(movedTab("conversations", "recent")).toBeUndefined();
   });
 });
 
@@ -121,30 +90,9 @@ describe("useAgentTabs", () => {
       return [at, result.current.tab];
     });
     expect(opened.slice(1)).toEqual([
-      ["history", "settings"],
+      ["history", "history"],
       ["admins", "permissions"],
     ]);
-  });
-
-  test("focus goes to the target only once its tab is showing", () => {
-    const { result } = setup();
-    const target = document.createElement("button");
-    document.body.append(target);
-    act(() => result.current.open("permissions", { current: target }));
-    expect(document.activeElement).toBe(target);
-    target.remove();
-  });
-
-  test("a landing is spent by the open that asked for it", () => {
-    const { result } = setup();
-    const target = document.createElement("button");
-    document.body.append(target);
-    act(() => result.current.open("settings", { current: target }));
-    target.blur();
-    act(() => result.current.open("overview"));
-    act(() => result.current.open("settings"));
-    expect(document.activeElement).not.toBe(target);
-    target.remove();
   });
 
   test("a tab shown once stays mounted after leaving it", () => {

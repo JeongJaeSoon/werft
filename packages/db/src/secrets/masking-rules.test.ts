@@ -43,7 +43,7 @@ const member = crypto.randomUUID();
 
 const callerOf = (
   userId: string,
-  role: WorkspaceRole = "admin",
+  role: WorkspaceRole = "owner",
   surface: "web" | "api" = "web",
   workspaceId = ws,
 ): Caller =>
@@ -64,7 +64,7 @@ const authorization = {
   authorize: async (request: AuthorizationRequest) => ({
     outcome:
       request.action === "workspace.manage" &&
-      (request.subject.principal as { role?: string }).role === "admin"
+      (request.subject.principal as { role?: string }).role === "owner"
         ? "allow"
         : "deny",
     reason_code: "role",
@@ -152,8 +152,8 @@ beforeEach(async () => {
     { id: other, slug: "other", name: "other" },
   ]);
   for (const [id, role, workspaceId] of [
-    [admin, "admin", ws],
-    [second, "admin", ws],
+    [admin, "owner", ws],
+    [second, "owner", ws],
     [member, "member", ws],
   ] as const) {
     await db.insert(users).values({
@@ -218,7 +218,7 @@ describe("a masking rule on the settings screen", () => {
     expect(await receiptsOf("update_masking_rule")).toEqual([]);
   });
 
-  test("another admin's change in between refuses the save and the delete", async () => {
+  test("another owner's change in between refuses the save and the delete", async () => {
     const rules = service();
     const { rule } = await rules.add(callerOf(admin), CUSTOMER);
     await rules.update(
@@ -336,12 +336,12 @@ describe("a masking rule on the settings screen", () => {
 });
 
 describe("who reads and changes masking rules", () => {
-  test("nobody but an admin, and only from the console", async () => {
+  test("nobody but an owner, and only from the console", async () => {
     const rules = service();
     const { rule } = await rules.add(callerOf(admin), CUSTOMER);
     for (const caller of [
       callerOf(member, "member"),
-      callerOf(admin, "admin", "api"),
+      callerOf(admin, "owner", "api"),
     ]) {
       for (const work of [
         rules.list(caller),
@@ -354,7 +354,7 @@ describe("who reads and changes masking rules", () => {
     }
   });
 
-  test("an admin demoted since the decision writes nothing", async () => {
+  test("an owner demoted since the decision writes nothing", async () => {
     const rules = service();
     const { rule } = await rules.add(callerOf(admin), CUSTOMER);
     await pool.query(
@@ -381,8 +381,8 @@ describe("who reads and changes masking rules", () => {
     const { rule } = await rules.add(callerOf(admin), CUSTOMER);
     await db
       .insert(memberships)
-      .values({ workspaceId: other, userId: admin, role: "admin" });
-    const elsewhere = callerOf(admin, "admin", "web", other);
+      .values({ workspaceId: other, userId: admin, role: "owner" });
+    const elsewhere = callerOf(admin, "owner", "web", other);
     expect((await rules.list(elsewhere)).items).toEqual([]);
     expect(await codeOf(rules.update(elsewhere, rule.id, CUSTOMER, "1"))).toBe(
       "NOT_FOUND",
@@ -485,7 +485,7 @@ describe("deleting the rules of a repository that can't be seen", () => {
     expect(await inUse()).toEqual(KEPT);
   });
 
-  test("is an admin's, from the console, and GitHub is not asked for anyone else", async () => {
+  test("is an owner's, from the console, and GitHub is not asked for anyone else", async () => {
     const { revision } = await unseen();
     let asked = 0;
     const rules = service({}, async () => {
@@ -494,7 +494,7 @@ describe("deleting the rules of a repository that can't be seen", () => {
     });
     for (const caller of [
       callerOf(member, "member"),
-      callerOf(admin, "admin", "api"),
+      callerOf(admin, "owner", "api"),
     ]) {
       expect(await codeOf(rules.removeFile(caller, revision))).toStartWith(
         "FORBIDDEN",

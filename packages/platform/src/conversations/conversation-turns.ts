@@ -104,7 +104,7 @@ export type MentionTurnStart =
   | { outcome: "source_deleted" }
   | { outcome: "unknown_agent" }
   | { outcome: "unknown_conversation" }
-  // An admin emergency-stopped the agent in the channel.
+  // An owner emergency-stopped the agent in the channel.
   | { outcome: "channel_stopped" }
   // A try again whose agent's rollout went off since its first try.
   | { outcome: "rollout_off" }
@@ -149,9 +149,9 @@ export type UnsolicitedTurnStart =
   // The rollout is not `on`: `shadow` records the judgment and no more.
   | { outcome: "rollout_off" }
   | { outcome: "channel_stopped" }
-  | { outcome: "unknown_agent" }
-  | { outcome: "unknown_conversation" }
-  | { outcome: "no_active_release" }
+  // A person handed the post to an agent since: that one answers it.
+  | { outcome: "handed" }
+  | { outcome: "unknown_agent" | "unknown_conversation" | "no_active_release" }
   | { outcome: "connection_unavailable" }
   | { outcome: "too_long" };
 
@@ -659,7 +659,7 @@ export async function endMentionTurns(deps: {
       queuing: () => Promise<void>,
     ) => Promise<MentionTurnRetryStart | WebInputTurnRetryStart>,
   ): Promise<"retried" | "wait" | "told" | "none"> {
-    // Never queued, decided, voided by a delete, stopped by an admin, or
+    // Never queued, decided, voided by a delete, stopped by an owner, or
     // cancelled as the rollout left on or one-to-one conversations were turned
     // off: nothing is said (an unasked judgment's failure, M1, never comes
     // here).
@@ -982,7 +982,6 @@ export async function endMentionTurns(deps: {
       }
       // The next try holds the thread now; this one was marked set back.
       if (tried === "retried") continue;
-      await deps.retries.takeLinesDown(turn.turnId);
       // Never queued: its text was only ever in the queue's sealed copy, so
       // no try follows, and the thread is asked to send it again. Only when
       // this pass ended it still running: a stop or a delete that ended it

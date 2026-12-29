@@ -16,7 +16,10 @@ import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
-import { hidingIsAskedFor } from "./repository-instructions.ts";
+import {
+  hidingIsAskedFor,
+  MEMORY_SEEN_FROM_HERE,
+} from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
 import {
@@ -490,7 +493,7 @@ describe("Claude SDK adapter options", () => {
     expect(options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: `platform rules\n\n${hidingIsAskedFor()}`,
+      append: `platform rules\n\n${hidingIsAskedFor()}\n\n${MEMORY_SEEN_FROM_HERE}`,
       snapshot: true,
     });
     expect(options.plugins).toEqual([
@@ -878,6 +881,54 @@ describe("Claude SDK adapter options", () => {
       { ...failed("toolu_held", "rejected"), not_run: true },
       { ...failed("toolu_never_asked", "rejected"), not_run: true },
     ]);
+  });
+
+  test("a call a person refused is published not_run, and one they allowed that failed is not", async () => {
+    const ledger = new TurnLedger("s1");
+    const { canUseTool } = buildSdkOptions(
+      config,
+      {
+        onPermission: async ({ toolUseId }) =>
+          toolUseId === "toolu_denied"
+            ? { behavior: "deny", message: "No.", byPeople: true }
+            : { behavior: "allow" },
+      },
+      ledger,
+    );
+    if (canUseTool === undefined) throw new Error("canUseTool is required");
+    const failed = (tool_use_id: string) => ({
+      type: "tool_result",
+      tool_use_id,
+      content: "error",
+      is_error: true,
+    });
+    const results = [failed("toolu_denied"), failed("toolu_failed")] as const;
+    for (const { tool_use_id } of results) {
+      ledger.toolStarting(tool_use_id);
+      await canUseTool("Read", { file_path: "a" }, {
+        requestId: `request-${tool_use_id}`,
+        signal: new AbortController().signal,
+        toolUseID: tool_use_id,
+      } as Parameters<typeof canUseTool>[2]);
+    }
+    const sdkQuery = {
+      async *[Symbol.asyncIterator]() {
+        yield { type: "user", message: { content: [...results] } };
+      },
+    };
+    const run = new ClaudeSdkRun(
+      "refused",
+      new InputStream(),
+      sdkQuery as never,
+      new AbortController(),
+      ResumedHistory.empty(),
+      ledger,
+    );
+    const data = [];
+    for await (const frame of run.events()) {
+      data.push(...frame.events.map((item) => item.data));
+    }
+    expect(data).toEqual([{ ...results[0], not_run: true }, results[1]]);
   });
 
   describe("a trusted platform tool", () => {

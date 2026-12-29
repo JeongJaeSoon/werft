@@ -23,6 +23,7 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heardListen } from "./dm-rows.ts";
+import { handedPostTaken } from "./handed-posts.ts";
 import { cardLocale, noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -87,6 +88,7 @@ export function createPostgresConversationProposals(
           rollout: ConversationRollout | null;
           locale: UserLocale | null;
           muted: boolean;
+          handed: boolean;
         }>(
           // Locked: a pass beside this one finds the effect written, and a
           // `!mute` of the thread waits for the post or is seen here.
@@ -111,7 +113,14 @@ export function createPostgresConversationProposals(
                 sql`coalesce(t.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = t.agent_id))`,
                 sql`NULL`,
               )} AS locale,
-              tp.muted_at IS NOT NULL AS muted
+              tp.muted_at IS NOT NULL AS muted,
+              EXISTS (SELECT 1 FROM conversation_judgments j
+                WHERE j.turn_id = t.id AND ${handedPostTaken({
+                  workspaceId: sql`j.workspace_id`,
+                  teamId: sql`j.slack_team_id`,
+                  channelId: sql`j.slack_channel_id`,
+                  ts: sql`j.target_ts`,
+                })}) AS handed
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
             WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
@@ -140,8 +149,11 @@ export function createPostgresConversationProposals(
           return settle("no_thread");
         }
         if (turn.muted) return settle("muted");
+        // An agent a person gave the post to took it up: it is someone's
+        // already. Until then the proposal is written and its post waits.
+        if (turn.handed) return settle("open_work");
         // Proposed only where the channel hears every message now, held as
-        // an admin's change of it waits: one turned to mentions since the
+        // an owner's change of it waits: one turned to mentions since the
         // turn was taken, or with no live binding, gets nothing posted.
         const [binding] = rowsOf<{ listen: string }>(
           await tx.execute(sql`

@@ -28,6 +28,7 @@ import {
   sendInput,
 } from "../testing/sessions.ts";
 import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+import { countedBytes } from "../testing/storage-counter.ts";
 
 // Deleting an agent leaves its sessions to be read: what runs or waits in
 // them ends saying so, and nothing puts one of them back to work.
@@ -63,7 +64,7 @@ beforeEach(async () => {
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(agents.id, agentId));
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   member = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(member));
 });
@@ -211,8 +212,11 @@ test("deleting the agent ends what runs and waits in its sessions, each saying t
   await sendInput(db, member, sessionId, "after that");
   const bare = await running();
   const unstarted = await waiting();
+  const held = await countedBytes(db);
+  expect(held).toBeGreaterThan(0);
 
   expect((await remove(admin)).outcome).toBe("archived");
+  expect(await countedBytes(db)).toBe(held);
 
   expect(await turnsOf(sessionId)).toEqual([
     { status: "failed", reason: DELETED },

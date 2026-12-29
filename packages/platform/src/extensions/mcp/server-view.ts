@@ -29,7 +29,7 @@ export const accountView = ({
 
 /**
  * Whether someone can sign in now: a server that only signs in with OAuth
- * needs a client, set by an admin or registered on the first sign-in.
+ * needs a client, set by an owner or registered on the first sign-in.
  */
 export const signInReady = ({
   acceptedAuthKinds,

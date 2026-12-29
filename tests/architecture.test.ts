@@ -4016,7 +4016,7 @@ describe("architecture", () => {
       (await filesImporting(scripts, "@werft-ai/runtime-claude-codec"))
         .map((file) => relative(lib, file))
         .sort(),
-    ).toEqual(["checkpoint-pins-cli.ts", "decode-manifest.ts"]);
+    ).toEqual(["checkpoint-pins-cli.ts", "verify-rows.ts"]);
   });
 
   test("the worker and the control plane read the checkpoint limits from runtime-core", async () => {
@@ -5082,6 +5082,7 @@ describe("architecture", () => {
     // Whether the agent may carry on by itself: the same file's answer.
     expect(await callers("carryingOnNeedsPerson")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/waits/wait-arm.ts",
       "packages/db/src/waits/wait-wakes.ts",
     ]);
     expect(await callers("creditedRequesterKindOf")).toEqual([

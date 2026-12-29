@@ -7,7 +7,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 const path = `/v1/agents/${AGENT_ID}`;
-const page = `/agents/${AGENT_ID}?tab=settings`;
+const page = `/agents/${AGENT_ID}?tab=runtime`;
 
 function routes({
   start = "standard",
@@ -24,7 +24,7 @@ function routes({
   refuse?: string;
   member?: boolean;
 } = {}) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let level = start;
   const detail = () => {

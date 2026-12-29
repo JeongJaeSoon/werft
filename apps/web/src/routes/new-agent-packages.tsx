@@ -10,7 +10,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 
 /**
  * Whether an agent made from now on starts with the public registries open, a
- * row on the screen only the workspace's admins open.
+ * row on the screen only the workspace's owners open.
  */
 export function NewAgentPackages({
   onOutcome,

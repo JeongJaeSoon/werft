@@ -81,7 +81,7 @@ class MemoryIdentityStore implements IdentityStore {
   memberships: Array<{
     workspaceId: string;
     userId: string;
-    role: "admin" | "member";
+    role: "owner" | "member";
     disabledAt: Date | null;
   }> = [];
   sessions: Array<{
@@ -119,7 +119,7 @@ class MemoryIdentityStore implements IdentityStore {
   async countLiveAdmins() {
     return this.memberships.filter(
       (m) =>
-        m.role === "admin" &&
+        m.role === "owner" &&
         m.disabledAt === null &&
         this.users.some((u) => u.id === m.userId && u.disabledAt === null),
     ).length;
@@ -174,13 +174,13 @@ class MemoryIdentityStore implements IdentityStore {
       (m) => m.workspaceId === workspace.id && m.userId === userId,
     );
     if (membership) {
-      membership.role = "admin";
+      membership.role = "owner";
       membership.disabledAt = null;
     } else {
       this.memberships.push({
         workspaceId: workspace.id,
         userId,
-        role: "admin",
+        role: "owner",
         disabledAt: null,
       });
     }
@@ -193,7 +193,7 @@ class MemoryIdentityStore implements IdentityStore {
       }
       this.receipts.push({
         id: input.receiptId,
-        operation: "recover_admin",
+        operation: "recover_owner",
         targetRef: {
           resource: { kind: "workspace", id: workspace.id },
           workspace_id: workspace.id,
@@ -237,7 +237,7 @@ class MemoryIdentityStore implements IdentityStore {
     if (
       issuer?.passwordHash !== input.issuerPasswordHash ||
       !liveRoles(input.issuedBy).some(
-        (m) => m.workspaceId === input.workspaceId && m.role === "admin",
+        (m) => m.workspaceId === input.workspaceId && m.role === "owner",
       )
     ) {
       return { outcome: "issuer_changed" };
@@ -247,7 +247,7 @@ class MemoryIdentityStore implements IdentityStore {
     if (!target) return { outcome: "not_found" };
     if (
       roles.some(
-        (m) => m.workspaceId !== input.workspaceId && m.role === "admin",
+        (m) => m.workspaceId !== input.workspaceId && m.role === "owner",
       )
     ) {
       return { outcome: "admin_elsewhere" };
@@ -283,7 +283,7 @@ class MemoryIdentityStore implements IdentityStore {
         m.workspaceId === input.workspaceId &&
         m.userId === input.toUserId &&
         m.disabledAt === null &&
-        m.role === "admin",
+        m.role === "owner",
     );
     if (!to) return { outcome: "not_live_admin" };
     workspace.primaryOwnerUserId = input.toUserId;
@@ -293,6 +293,12 @@ class MemoryIdentityStore implements IdentityStore {
   async primaryOwnerNamedAt(_: string, __: string, since: Date) {
     if (this.namedAt instanceof Error) throw this.namedAt;
     return this.namedAt && this.namedAt > since ? this.namedAt : null;
+  }
+  managersMadeAt: Date | null = null;
+  async teamManagersMadeAt(_: string, since: Date) {
+    return this.managersMadeAt && this.managersMadeAt > since
+      ? this.managersMadeAt
+      : null;
   }
   revokedKeys: { name: string; revokedAt: Date }[] | Error = [];
   async keysRevokedByAdmin(_: string, __: string, since: Date) {
@@ -643,12 +649,12 @@ async function errorCode(response: Response): Promise<string> {
 }
 
 describe("bootstrap", () => {
-  test("a setup link creates the first admin once; using it again is refused", async () => {
+  test("a setup link creates the first owner once; using it again is refused", async () => {
     const h = harness();
     const first = await h.bootstrap();
     expect(first.status).toBe(201);
     const body = bootstrapResponseSchema.parse(await first.json());
-    expect(body.role).toBe("admin");
+    expect(body.role).toBe("owner");
     expect(body.workspace.slug).toBe("acme");
     expect(h.identity.users[0]?.email).toBe("owner@example.com");
     expect(h.identity.users[0]?.passwordHash).not.toContain(PASSWORD);
@@ -1138,26 +1144,26 @@ describe("account recovery", () => {
     expect(text).not.toContain("apr_");
   });
 
-  test("a link for another admin is recorded as such; one for an admin elsewhere is refused", async () => {
+  test("a link for another owner is recorded as such; one for an owner elsewhere is refused", async () => {
     const h = harness();
     const { member, issue, workspace } = await withMember(h);
     const membership = h.identity.memberships.find(
       (m) => m.userId === member.id,
     );
     if (!membership) throw new Error("member membership missing");
-    membership.role = "admin";
+    membership.role = "owner";
     expect((await issue()).status).toBe(201);
     expect(h.identity.receipts.at(-1)).toMatchObject({
       operation: "issue_password_reset",
       targetRef: { user_id: member.id, workspace_id: workspace.id },
-      result: { target_role: "admin" },
+      result: { target_role: "owner" },
     });
 
     membership.role = "member";
     h.identity.memberships.push({
       workspaceId: "00000000-0000-4000-8000-0000000000ee",
       userId: member.id,
-      role: "admin",
+      role: "owner",
       disabledAt: null,
     });
     const elsewhere = await issue();
@@ -1216,7 +1222,7 @@ describe("account recovery", () => {
     expect(h.identity.workspaces).toHaveLength(1);
     expect(ownerMembership.disabledAt).toBeNull();
     expect(h.identity.sessions.every((s) => s.revokedAt !== null)).toBe(true);
-    expect(h.identity.receipts[0]?.operation).toBe("recover_admin");
+    expect(h.identity.receipts[0]?.operation).toBe("recover_owner");
     expect(h.identity.receipts[0]?.requestId).toBe(
       restored.headers.get("X-Request-Id"),
     );
@@ -1236,7 +1242,7 @@ describe("primary owner transfer", () => {
     const owner = h.identity.users[0];
     const workspace = h.identity.workspaces[0];
     if (!owner || !workspace) throw new Error("bootstrap left no rows");
-    const join = async (role: "admin" | "member") => {
+    const join = async (role: "owner" | "member") => {
       const id = crypto.randomUUID();
       h.identity.users.push({
         id,
@@ -1271,7 +1277,7 @@ describe("primary owner transfer", () => {
   test("transfer needs the owner's own proof", async () => {
     const h = harness();
     const { owner, workspace, join, transfer } = await seated(h);
-    const next = await join("admin");
+    const next = await join("owner");
     expect((await transfer({ user_id: next.userId })).status).toBe(400);
     const wrong = await transfer({
       user_id: next.userId,
@@ -1287,12 +1293,12 @@ describe("primary owner transfer", () => {
     expect(workspace.primaryOwnerUserId).toBe(next.userId);
   });
 
-  test("only the primary owner transfers, and only to a live admin here", async () => {
+  test("only the primary owner transfers, and only to a live owner here", async () => {
     const h = harness();
     const { owner, workspace, join, transfer } = await seated(h);
-    const admin = await join("admin");
+    const admin = await join("owner");
     const member = await join("member");
-    const off = await join("admin");
+    const off = await join("owner");
     off.disabledAt = new Date();
     const emailOf = (userId: string) =>
       h.identity.users.find((u) => u.id === userId)?.email;
@@ -1324,7 +1330,7 @@ describe("primary owner transfer", () => {
   test("a transfer names its workspace, has a bounded body and counts wrong passwords", async () => {
     const h = harness();
     const { join, transfer } = await seated(h);
-    const next = await join("admin");
+    const next = await join("owner");
     const elsewhere = await h.app.request(
       `/v1/workspaces/${crypto.randomUUID()}/primary-owner`,
       {
@@ -1381,6 +1387,29 @@ describe("primary owner transfer", () => {
     expect(await since()).toBeUndefined();
   });
 
+  test("me tells whoever manages the teams when the upgrade made everyone a team manager, for 14 days", async () => {
+    const h = harness();
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const told = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).user
+        ?.team_managers_made_at;
+    };
+    expect(await told()).toBeUndefined();
+    const at = new Date(Date.now() - 13 * 24 * 60 * 60 * 1000);
+    h.identity.managersMadeAt = at;
+    expect(await told()).toBe(at.toISOString());
+    for (const membership of h.identity.memberships) membership.role = "member";
+    expect(await told()).toBeUndefined();
+    for (const membership of h.identity.memberships) membership.role = "owner";
+    h.identity.managersMadeAt = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+    expect(await told()).toBeUndefined();
+  });
+
   test("me tells a new primary owner of the deletions that are booked, and nobody once their naming is old", async () => {
     const firstAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     let read = async () => ({ count: 2, firstAt });
@@ -1434,7 +1463,7 @@ describe("primary owner transfer", () => {
     expect(since).toHaveLength(1);
   });
 
-  test("me names the keys an admin revoked for 14 days, and a failed read leaves them out", async () => {
+  test("me names the keys an owner revoked for 14 days, and a failed read leaves them out", async () => {
     const h = harness();
     await h.bootstrap();
     const cookie = cookieOf(await h.login());
@@ -1467,7 +1496,7 @@ describe("primary owner transfer", () => {
       loginSettings: {
         read: async () => ({
           passwordLogin,
-          emergencyAdmin: null,
+          emergencyLogin: { userId: null, email: null, ready: false },
           enabledProviders: 1,
         }),
       },
@@ -1543,7 +1572,7 @@ describe("login, logout, me", () => {
     const response = await h.login("OWNER@example.com");
     expect(response.status).toBe(200);
     const body = loginResponseSchema.parse(await response.json());
-    expect(body.role).toBe("admin");
+    expect(body.role).toBe("owner");
     expect(body.scopes).toContain("sessions:recover");
     const cookie = response.headers.get("Set-Cookie") ?? "";
     expect(cookie).toStartWith(`${WEB_SESSION_COOKIE_NAME}=aps_`);
@@ -1781,7 +1810,7 @@ describe("login, logout, me", () => {
     expect(body.workspace?.settings.kill_switch).toBe(false);
     expect(body.permissions).toContain("audit_retention.manage");
     expect(body.permissions).toContain("team.manage");
-    // The bootstrapped admin is the primary owner.
+    // The bootstrapped owner is the primary owner.
     expect(body.user?.primary_owner).toBe(true);
     expect(body.permissions).toContain("session.audit_read");
 
@@ -1805,7 +1834,7 @@ describe("login, logout, me", () => {
     expect(after.status).toBe(401);
   });
 
-  test("an admin who is not the primary owner is told so, and has no audit read", async () => {
+  test("an owner who is not the primary owner is told so, and has no audit read", async () => {
     const h = harness();
     await h.bootstrap();
     const cookie = cookieOf(await h.login());
@@ -1923,7 +1952,6 @@ describe("login, logout, me", () => {
               effect: "deny",
               target: { kind: "user", id: userId },
               role_id: null,
-              group_id: null,
             }),
           );
         },
@@ -1958,7 +1986,6 @@ describe("login, logout, me", () => {
               effect: "deny",
               target: { kind: "user", id: userId },
               role_id: null,
-              group_id: null,
             },
           ];
         },
@@ -1975,17 +2002,17 @@ describe("login, logout, me", () => {
     );
   });
 
-  test("permissions follow the policy's role table, an admin's beyond a member's", () => {
-    // Audit read is the primary owner's alone, not every admin's.
-    expect(permissionsOf("admin", true)).toContain("session.audit_read");
-    expect(permissionsOf("admin", false)).not.toContain("session.audit_read");
+  test("permissions follow the policy's role table, an owner's beyond a member's", () => {
+    // Audit read is the primary owner's alone, not every owner's.
+    expect(permissionsOf("owner", true)).toContain("session.audit_read");
+    expect(permissionsOf("owner", false)).not.toContain("session.audit_read");
     expect(permissionsOf("member", false).sort()).toEqual([
       "account.link",
       "agent.create",
       "api_key.manage_own",
       "conversation.hide_request",
     ]);
-    const admin = permissionsOf("admin", false);
+    const admin = permissionsOf("owner", false);
     expect(admin).toContain("team.manage");
     expect(admin).toContain("usage.installation_read");
     expect(admin).toContain("usage.people_read");
@@ -2000,7 +2027,7 @@ describe("login, logout, me", () => {
       "session_cleanup.manage",
       "primary_owner.transfer",
     ] as const) {
-      expect(permissionsOf("admin", true)).toContain(action);
+      expect(permissionsOf("owner", true)).toContain(action);
       expect(admin).not.toContain(action);
     }
   });
@@ -2112,15 +2139,14 @@ describe("login lockout", () => {
   });
 
   test("while passwords are closed to a person, a right password and a wrong one do the same work and end the same way", async () => {
-    let emergencyAdmin = "someone else";
+    let stillSignsIn = "someone else";
     const closed: Pick<LoginSettingsStore, "read"> = {
       read: async () => ({
         passwordLogin: "emergency_only",
-        emergencyAdmin: {
-          userId: emergencyAdmin,
-          email: "admin@example.com",
-          displayName: "Admin",
-          eligible: true,
+        emergencyLogin: {
+          userId: stillSignsIn,
+          email: "owner@example.com",
+          ready: true,
         },
         enabledProviders: 1,
       }),
@@ -2165,10 +2191,10 @@ describe("login lockout", () => {
     ]);
     expect(right).toEqual(await tries(WRONG));
 
-    // The emergency admin's password is looked at, and gets them in.
+    // The primary owner's password is looked at, and gets them in.
     const h = harness({ loginSettings: closed });
     await h.bootstrap();
-    emergencyAdmin = h.identity.users[0]?.id ?? "";
+    stillSignsIn = h.identity.users[0]?.id ?? "";
     expect((await h.login("owner@example.com", WRONG)).status).toBe(401);
     expect((await h.login()).status).toBe(200);
   });
@@ -2365,7 +2391,7 @@ describe("principal middleware", () => {
     });
     expect(await cookieOnly.json()).toMatchObject({
       owner_id: workspaceId,
-      principal: { kind: "user", workspace_id: workspaceId, role: "admin" },
+      principal: { kind: "user", workspace_id: workspaceId, role: "owner" },
     });
 
     const bearerOnly = await h.app.request("/v1/whoami", {
@@ -2508,7 +2534,7 @@ describe("principal middleware", () => {
       membership.role = "member";
     };
     expect(await reauth()).toBe(false);
-    membership.role = "admin";
+    membership.role = "owner";
     h.hooks.beforeReauth = () => {
       membership.disabledAt = new Date();
     };
@@ -2548,7 +2574,7 @@ describe("principal middleware", () => {
     // Control is still a member's; only the harness has no such route.
     expect((await request(terminate)).status).toBe(404);
 
-    membership.role = "admin";
+    membership.role = "owner";
     expect((await request(recover)).status).toBe(404);
   });
 

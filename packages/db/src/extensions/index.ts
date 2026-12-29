@@ -3,6 +3,7 @@
 
 export {
   agentApiConnectionFields,
+  agentApiConnectionFieldsOfEach,
   apiConnectionAddresses,
 } from "./api-connections/agent-fields.ts";
 export {
@@ -47,3 +48,4 @@ export {
   dropWorkspaceMcpConnectionsOf,
 } from "./mcp/workspace-mcp.ts";
 export { checkedServer } from "./mcp/workspace-mcp-records.ts";
+export { skillsStillOn } from "./skills/skill-admission.ts";

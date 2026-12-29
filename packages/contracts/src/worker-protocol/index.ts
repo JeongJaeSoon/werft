@@ -58,7 +58,10 @@ import { answerLanguageFields } from "./answer-language.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { approvalConfigFields } from "./approval-config.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
-import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
+import {
+  checkpointRequestResponseSchema,
+  checkpointRequestSchema,
+} from "./checkpoint-request.ts";
 import {
   claimPrincipalSchema,
   claimSessionShape,
@@ -106,6 +109,7 @@ export * from "./answered-calls.ts";
 export * from "./attached-environment.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
+export * from "./checkpoint-request.ts";
 export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
@@ -787,7 +791,7 @@ function sourced<V extends (typeof v)[keyof typeof v]>(variant: V) {
     source_sequence: z.number().int().positive().max(INT4_MAX),
     occurred_at: timestampSchema,
     // How many values shaped like a credential the worker masked out of what
-    // it sends here. Counted for the agent's admins and never part of the
+    // it sends here. Counted for the agent's managers and never part of the
     // event a client reads. A server older than the field drops it, and an
     // older worker leaves it out.
     masked_secrets: z.number().int().positive().max(INT4_MAX).optional(),
@@ -1083,41 +1087,6 @@ export const invalidateApprovalCheckpointRequestSchema = workerScopeSchema
 export const invalidateApprovalCheckpointResponseSchema = z.object({
   invalidated: z.boolean(),
 });
-
-// Asks the server where the next checkpoint goes. The runtime's own verdict
-// travels with it: the server decides which refusals outlive the turn and
-// records those as the session's pending reason. The answer is authoritative —
-// the revision and manifest key come from the committed pointer, never from
-// the worker's memory of its restore point.
-const checkpointRefusalShape = {
-  reason: checkpointBlockReasonSchema,
-  detail: z.string().min(1),
-};
-export const checkpointRequestSchema = workerScopeSchema
-  .extend({
-    preparation: z.discriminatedUnion("status", [
-      z.object({ status: z.literal("ready") }).strict(),
-      z
-        .object({ status: z.literal("rejected"), ...checkpointRefusalShape })
-        .strict(),
-    ]),
-  })
-  .strict();
-export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
-  z.object({
-    status: z.literal("ready"),
-    revision: revisionSchema,
-    manifest_ref: z.string().min(1),
-    // Read at each request; an older API leaves it out for the claim's.
-    checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-    // Write a manifest that leaves the remote's history out (version 3); a
-    // whole one where an older API does not say so. Older workers listen for
-    // `remote_base` or `light_checkpoint` and cannot save every workspace that
-    // way: never send those names, so that they go on writing whole ones.
-    leave_out_remote: z.literal(true).optional(),
-  }),
-  z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
-]);
 
 // Commits a checkpoint outside a turn: onto the turn this attempt finalized
 // last, which stays as it ended. Only that turn's id is accepted, and only
@@ -1591,10 +1560,6 @@ export type NextInputRequest = z.infer<typeof nextInputRequestSchema>;
 export type NextInputResponse = z.infer<typeof nextInputResponseSchema>;
 export type TranscriptReport = z.infer<typeof transcriptReportSchema>;
 export type HeartbeatRequest = z.infer<typeof heartbeatRequestSchema>;
-export type CheckpointRequest = z.infer<typeof checkpointRequestSchema>;
-export type CheckpointRequestResponse = z.infer<
-  typeof checkpointRequestResponseSchema
->;
 export type CheckpointCommitRequest = z.infer<
   typeof checkpointCommitRequestSchema
 >;

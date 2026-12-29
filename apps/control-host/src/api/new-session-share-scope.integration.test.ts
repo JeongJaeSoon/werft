@@ -31,18 +31,16 @@ import {
   DatabaseIdentityStore,
   memberships,
   memberTeamMembers,
-  memberTeams,
   routines,
+  sessionShares,
+  sessionShareTargets,
   sessions,
   slackInstallations,
   users,
   webSessions,
   workspaces,
 } from "@werft-ai/db";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-} from "@werft-ai/db/testing/fixture-team";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   createAuthorizationPolicy,
   createSessionService,
@@ -131,9 +129,6 @@ for (const engine of ENGINES) {
       ]);
       releaseId = await releaseIn(db, workspaceId);
       await allowRepositories(db, workspaceId, ["sample-app"]);
-      // Everyone below is inside the agent, so the share alone decides who
-      // sees a session.
-      await holdFixtureTeam(db, workspaceId);
       const identity = new DatabaseIdentityStore(db);
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
@@ -185,8 +180,8 @@ for (const engine of ENGINES) {
       key: () => Promise<Record<string, string>>;
     };
 
-    /** A member (or admin) of the workspace, inside the agent, signed in. */
-    async function person(role: "member" | "admin" = "member") {
+    /** A member (or owner) of the workspace, inside the agent, signed in. */
+    async function person(role: "member" | "owner" = "member") {
       const userId = randomUUID();
       await db.insert(users).values({
         id: userId,
@@ -197,6 +192,7 @@ for (const engine of ENGINES) {
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
+        role: "manager",
         teamId: await fixtureTeam(db, workspaceId),
         userId,
       });
@@ -324,7 +320,7 @@ for (const engine of ENGINES) {
     });
 
     test("pages and counts the ended union and withholds routine provenance outside its agent", async () => {
-      const opener = await person("admin");
+      const opener = await person("owner");
       const viewer = await person();
       await db
         .delete(memberTeamMembers)
@@ -346,6 +342,27 @@ for (const engine of ENGINES) {
           .update(sessions)
           .set({ status, admissionState })
           .where(eq(sessions.id, id));
+        if (scope === "workspace") {
+          // Shared by name: the viewer is outside the agent.
+          await db
+            .insert(sessionShares)
+            .values({
+              sessionId: id,
+              ownerId: workspaceId,
+              workspaceId,
+              scope: "people",
+            })
+            .onConflictDoUpdate({
+              target: sessionShares.sessionId,
+              set: { scope: "people" },
+            });
+          await db.insert(sessionShareTargets).values({
+            id: randomUUID(),
+            workspaceId,
+            sessionId: id,
+            userId: viewer.userId,
+          });
+        }
         if (visible) matching.push(id);
       }
       const [sessionId] = matching;
@@ -443,10 +460,10 @@ for (const engine of ENGINES) {
       }
     });
 
-    test("opened as private: only its creator sees it, another member and an admin get not_found; the creator's next /v1/auth/me says private", async () => {
+    test("opened as private: only its creator sees it, another member and an owner get not_found; the creator's next /v1/auth/me says private", async () => {
       const ada = await person();
       const bob = await person();
-      const admin = await person("admin");
+      const admin = await person("owner");
       const sessionId = await started(await start(ada.web, "private"));
       expect((await shareOf(ada, sessionId)).scope).toBe("private");
       expect(await sees(ada, sessionId)).toEqual({ detail: 200, listed: true });
@@ -531,7 +548,7 @@ for (const engine of ENGINES) {
       expect(await count()).toBe(before);
 
       const sessionId = await started(await start(key, "workspace"));
-      const admin = await person("admin");
+      const admin = await person("owner");
       expect(
         await reason(
           await send("POST", `/v1/sessions/${sessionId}/share`, admin.web, {
@@ -583,7 +600,7 @@ for (const engine of ENGINES) {
     });
 
     test("a preview stays private and changes no kept choice, whatever it sends", async () => {
-      const admin = await person("admin");
+      const admin = await person("owner");
       const [release] = await db
         .select({ agentId: agentReleases.agentId })
         .from(agentReleases)
@@ -685,40 +702,12 @@ for (const engine of ENGINES) {
       expect(await stored(ada)).toBeNull();
     });
 
-    test("an agent's audience_limited: false while its managing team is the holding team, true on a team of its own", async () => {
-      const [release] = await db
-        .select({ agentId: agentReleases.agentId })
-        .from(agentReleases)
-        .where(eq(agentReleases.id, releaseId));
-      const agentId = release?.agentId ?? "";
-      const store = createPostgresAgentStore(db);
-      const read = async () =>
-        (await store.get(workspaceId, agentId))?.agent.audience_limited;
-      expect(await read()).toBe(false);
-      const holding = await fixtureTeam(db, workspaceId);
-      const teamId = randomUUID();
-      await db
-        .insert(memberTeams)
-        .values({ id: teamId, workspaceId, name: "research" });
-      // An agent keeps someone to administer it.
-      await db.insert(memberTeamMembers).values({
-        id: randomUUID(),
+    test("an agent's audience_limited is true", async () => {
+      const agent = await createPostgresAgentStore(db).get(
         workspaceId,
-        teamId,
-        userId: (await person()).userId,
-      });
-      await db
-        .update(agents)
-        .set({ managingTeamId: teamId })
-        .where(eq(agents.id, agentId));
-      try {
-        expect(await read()).toBe(true);
-      } finally {
-        await db
-          .update(agents)
-          .set({ managingTeamId: holding })
-          .where(eq(agents.id, agentId));
-      }
+        await agentOfRelease(db, releaseId),
+      );
+      expect(agent?.agent.audience_limited).toBe(true);
     });
   });
 }

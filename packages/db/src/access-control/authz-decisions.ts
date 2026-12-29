@@ -19,18 +19,9 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole } from "./people-locks.ts";
 
 function decisionRow({ request, decision, ordinary }: DecisionEntry) {
-  const { subject, resource, access } = request;
-  const rule = decision.access?.rule;
-  const policyRule = rule?.mode === "policy" ? rule : undefined;
+  const { subject, resource } = request;
   return {
-    accessAxis: access?.axis ?? null,
-    sessionId: access?.session_id ?? null,
-    turnId: access?.turn_id ?? resource.turn_id ?? null,
-    granted: decision.access?.granted ?? null,
-    ruleMode: rule?.mode ?? null,
-    accessPolicyRevision: policyRule?.revision ?? null,
-    ruleId: policyRule?.rule_id ?? null,
-    rulePosition: policyRule?.position ?? null,
+    turnId: resource.turn_id ?? null,
     id: decision.decision_id,
     ownerId: resource.owner_scope,
     workspaceId: subject.principal?.workspace_id ?? null,
@@ -322,7 +313,7 @@ export function createPostgresAuditRetention(
     }) {
       // A value the settings schema refuses would break every later read.
       auditRetentionDaysSchema.parse(days);
-      // Same lock as offboarding takes, so an admin disabled mid-request
+      // Same lock as offboarding takes, so an owner disabled mid-request
       // cannot still write the setting.
       return db.transaction(async (tx) => {
         const role = await lockedRole(tx, workspaceId, adminUserId);

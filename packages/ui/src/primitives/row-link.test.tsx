@@ -12,7 +12,7 @@ function Teams({ inset = false }: { readonly inset?: boolean }) {
         <RowLink inset={inset}>
           <a href="/teams/platform">플랫폼</a>
         </RowLink>
-        <span>구성원 3명</span>
+        <span>멤버 3명</span>
         <button type="button" className="relative z-1">
           나가기
         </button>

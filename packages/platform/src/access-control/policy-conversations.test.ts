@@ -48,8 +48,8 @@ const USERS = {
 } as const;
 type Who = keyof typeof USERS;
 const ROLES: Record<Who, WorkspaceRole> = {
-  owner: "admin",
-  admin: "admin",
+  owner: "owner",
+  admin: "owner",
   member: "member",
   outsider: "member",
   unlinked: "member",
@@ -154,14 +154,10 @@ const agents: AgentAuthority = {
   async agentOf() {
     return null;
   },
-  async isAdmin() {
-    return false;
-  },
-  async isInside(_workspaceId, agentId, userId) {
-    return agentId === AGENT && userId !== USERS.user_only;
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT && userId !== USERS.user_only ? "team_member" : null,
   async usageOf(_workspaceId, agentId, who) {
-    const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
+    const allowed = agentId !== PRIVATE_AGENT || who.role === "owner";
     return allowed
       ? { allowed, basis: "public", teamId: null }
       : { allowed: false };
@@ -444,7 +440,7 @@ describe("the viewer of a read across conversations", () => {
       id: USERS.owner,
       owner_id: WORKSPACE,
       workspace_id: WORKSPACE,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     };
     expect(await seenBy({ principal: key, surface: { kind: "api" } })).toEqual(
       NOBODY,
@@ -539,7 +535,6 @@ describe("task.spawn", () => {
             effect: "deny",
             target: { kind: "user", id: userId },
             role_id: null,
-            group_id: null,
           },
         ];
       },
@@ -550,12 +545,12 @@ describe("task.spawn", () => {
     ).toMatchObject({ outcome: "allow" });
     expect(
       await decide(member, "task.spawn", PUBLIC, { permissions }),
-    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_admin" });
+    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_policy" });
     expect(
       await slackDecide(slackSubject("member", PUBLIC), "task.spawn", PUBLIC, {
         permissions,
       }),
-    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_admin" });
+    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_policy" });
   });
 });
 

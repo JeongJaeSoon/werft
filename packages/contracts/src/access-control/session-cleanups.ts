@@ -11,7 +11,7 @@ import {
 } from "../shared/index.ts";
 
 /**
- * The cleanup of sessions long unused, as an admin lists it: told and
+ * The cleanup of sessions long unused, as an owner lists it: told and
  * about to go, hidden and still restorable (or being purged), and put off
  * because something was still to be decided.
  */

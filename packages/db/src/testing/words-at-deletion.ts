@@ -75,7 +75,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_finish_tells: "team_id channel_id ts slack_user_id",
   // Names, until it is sent.
   slack_member_notices:
-    "source_key kind slack_user_id facts slack_ts error_code",
+    "source_key kind slack_user_id facts slack_ts standing_channel_id error_code",
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
   slack_post_authors: "team_id channel_id ts author_kind author_id -files",
@@ -86,7 +86,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
 
   // Its sessions. The branch is the one a session began on.
   sessions:
-    "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
+    "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason -checkpoint_pending_cause checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
     "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
@@ -231,7 +231,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   achievement_types: "key name",
   agent_activation_events: "release_id previous_release_id actor",
   agent_caller_limits:
-    "target_kind channel_id tools_deny repositories mcp_servers credentials_deny",
+    "target_kind channel_id tools_deny repositories mcp_servers",
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
@@ -247,8 +247,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
-  grants:
-    "actor_id service_principal_id actions resource_id audience_id scopes",
   skill_default_installs: "name",
   skill_git_sources:
     "name repository path ref last_check check_again auto_approve",
@@ -291,7 +289,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   login_methods: "issuer subject email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",
-  // An admin wrote the rules; what they matched is kept nowhere.
+  // An owner wrote the rules; what they matched is kept nowhere.
   masking_rule_sets: "repository_name branch issues file file_commit",
   masking_rules: "name regex",
   member_teams: "name managing_slack_channel_id",

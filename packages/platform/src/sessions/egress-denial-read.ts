@@ -14,6 +14,8 @@ import {
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
+import type { SessionViewer } from "./ports/session-share-store.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 export interface EgressDenialReadStore {
   /** The agent of the session's release; null for a session without one. */
@@ -26,16 +28,16 @@ export interface EgressDenialReadStore {
   }): Promise<{ items: SessionEgressDenial[]; nextCursor: string | null }>;
   /**
    * The workspace's sessions' refusals, one line per agent, host and port,
-   * the latest refused first. With `agentId`, that agent's alone, and null
+   * the latest day refused first. With `agentId`, that agent's alone, and null
    * when it is no live agent of the workspace; `presentTeamOnly` leaves out
-   * those of before its managing team came to it. With `address`, that
-   * host:port's line alone.
+   * those of before its managing team came to it. The turns of a line are of
+   * the sessions `viewer` may view, and left out where they may view none.
    */
   summaries(input: {
     workspaceId: string;
+    viewer: SessionViewer;
     agentId?: string;
     presentTeamOnly?: boolean;
-    address?: { host: string; port: number };
     cursor?: string;
     limit: number;
   }): Promise<{
@@ -47,7 +49,7 @@ export interface EgressDenialReadStore {
 /**
  * The destinations the egress proxy refused a session, for its record. Only
  * whoever may read the session at all, and of them only the readers of the
- * agent's judgment records: the workspace's admins and the agent's admins.
+ * agent's judgment records: the workspace's owners and the agent's managers.
  */
 export function createEgressDenialReadService(deps: {
   authorization: AuthorizationPolicy;
@@ -78,7 +80,7 @@ export function createEgressDenialReadService(deps: {
       return { items: page.items, next_cursor: page.nextCursor };
     },
 
-    /** Every agent's lines: the workspace's admins only. */
+    /** Every agent's lines: the workspace's owners only. */
     async listWorkspaceEgressDenials(
       caller: Caller,
       query: ListEgressDenialSummariesQuery,
@@ -90,13 +92,14 @@ export function createEgressDenialReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           ...pageOf(query),
         }),
       );
     },
 
     /**
-     * One agent's lines: the workspace's admins, and the agent's admins those
+     * One agent's lines: the workspace's owners, and the agent's managers those
      * of its present managing team's time.
      */
     async listAgentEgressDenials(
@@ -113,6 +116,7 @@ export function createEgressDenialReadService(deps: {
       return summaryPage(
         await store.summaries({
           workspaceId: caller.ownerId,
+          ...(await viewerFor(authorization, caller)),
           agentId,
           presentTeamOnly: await readsPresentTeamOnly(
             authorization,

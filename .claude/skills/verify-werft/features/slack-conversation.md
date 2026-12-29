@@ -18,7 +18,7 @@
 
 ## How to get to it (user POV)
 
-응답 서버가 있는 설치에서는 새 에이전트가 저절로 부르면 답한다(rollout `on`, receipt `by:"answers_when_called"`). 먼저 제안하기만 첫 초대 하루 뒤에 시작한다. owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글이 어떻게 되는지는 채널의 듣기와 스레드의 일에 달렸다(`inbound-handling.ts`의 표: 듣기 `off`면 버리고, 열린 작업이면 M1을 거쳐 작업으로, 그 밖에는 M1 또는 버림). 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
+응답 서버가 있는 설치에서는 새 에이전트가 저절로 부르면 답한다(rollout `on`, receipt `by:"answers_when_called"`). 먼저 제안하기만 첫 초대 하루 뒤에 시작한다. owner가 에이전트 상세의 Slack 화면에서 채널을 켜고(`mode:"on"`), 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글이 어떻게 되는지는 채널의 듣기와 스레드의 일에 달렸다(`inbound-handling.ts`의 표: 듣기 `off`면 버리고, 열린 작업이면 M1을 거쳐 작업으로, 그 밖에는 M1 또는 버림). 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
 
 ## Driving it with lib.sh
 
@@ -87,8 +87,8 @@ ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$MAIN\",\"mode\":
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$SPK\",\"mode\":\"on\",\"listen\":\"free\",\"m1_judgments_per_hour\":60}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$OFFC\",\"mode\":\"on\",\"listen\":\"off\"}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":null,"mode":"on"}' | tail -1     # DM binding
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}' | head -1
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"shadow"}' | head -1
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"on"}' | head -1
 ap_web PUT "/v1/agents/$AID/slack/proactive" '{"enabled":true}' | head -1
 a0_sql "select result->>'before' b, result->>'after' a, result->>'by' by from receipts where operation='set_conversation_rollout' order by created_at"
 for i in $(seq 1 30); do [ "$(a0_val "select count(*) from slack_outbox where kind in ('welcome','channel_notice') and status='sent'")" = 3 ] && break; sleep 1; done
@@ -290,7 +290,7 @@ a0_event "$AID" mention "$MAIN" $((S + 28)) "" 'GATE-SPEC {"id":"z1-10b","steps"
 a0_settle; sleep 5
 a0_sql "select p.slack_thread_ts, t.state, q.state as queue_state from conversation_turns t join conversation_topics p on p.id=t.topic_id left join conversation_turn_queue q on q.turn_id=t.id where p.slack_thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))')"
 ap_as owner
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"shadow"}' | head -1
 sleep 15
 a0_sql "select result->>'before' b, result->>'after' a, result->>'reason' reason, result->>'cancelled_turns' cancelled, result->>'buffered_dropped' dropped, result->>'untold_threads' untold from receipts where operation='set_conversation_rollout' and result->>'after'='shadow' order by created_at desc limit 1"
 a0_sql "select q.state, q.outcome from conversation_turn_queue q join conversation_turns t on t.id=q.turn_id join conversation_topics p on p.id=t.topic_id where p.slack_thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))')"

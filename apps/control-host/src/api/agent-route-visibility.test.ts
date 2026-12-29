@@ -28,13 +28,16 @@ import { JUDGED_BY_ITSELF, refuseUnseenAgents } from "./unseen-agents.ts";
 // its answer, or the first test is red.
 const ROUTES: Record<string, "404" | "itself"> = {
   "DELETE /v1/agents/{id}": "404",
-  "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}": "404",
+  "DELETE /v1/agents/{id}/additional-teams/{team_id}": "404",
+  "DELETE /v1/agents/{id}/managers/{user_id}": "404",
   "DELETE /v1/agents/{id}/api-connections/{connection_id}": "404",
   "DELETE /v1/agents/{id}/identities/{identity_id}": "404",
   "DELETE /v1/agents/{id}/skills/{name}": "404",
   "DELETE /v1/agents/{id}/slack-bindings/{binding_id}": "404",
   "GET /v1/agents/{id}": "404",
-  "GET /v1/agents/{id}/admins": "404",
+  "GET /v1/agents/{id}/additional-teams": "404",
+  "GET /v1/agents/{id}/manager-candidates": "404",
+  "GET /v1/agents/{id}/managers": "404",
   "GET /v1/agents/{id}/api-connections": "404",
   "GET /v1/agents/{id}/budget-limit": "404",
   "GET /v1/agents/{id}/caller-limits": "404",
@@ -49,13 +52,13 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/egress-allow-requests": "404",
   "GET /v1/agents/{id}/egress-denials": "404",
   "GET /v1/agents/{id}/egress-destinations": "404",
+  "GET /v1/agents/{id}/egress-log": "404",
   "GET /v1/agents/{id}/egress-requests": "404",
   "GET /v1/agents/{id}/egress-requests/file": "404",
   "GET /v1/agents/{id}/emergency-stop": "404",
   "GET /v1/agents/{id}/follow-ups": "404",
   "GET /v1/agents/{id}/github": "404",
   "GET /v1/agents/{id}/github/activity": "404",
-  "GET /v1/agents/{id}/github/pull-request": "404",
   "GET /v1/agents/{id}/github/repositories": "404",
   "GET /v1/agents/{id}/identities": "404",
   "GET /v1/agents/{id}/managing-team/change": "404",
@@ -82,6 +85,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/slack/app/manifest": "404",
   "GET /v1/agents/{id}/slack/app/settings": "404",
   "GET /v1/agents/{id}/slack/channels": "404",
+  "GET /v1/agents/{id}/slack/conversation": "404",
   "GET /v1/agents/{id}/slack/instructions-head": "404",
   "GET /v1/agents/{id}/slack/judgments": "404",
   "GET /v1/agents/{id}/slack/notice": "404",
@@ -91,7 +95,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "PATCH /v1/agents/{id}": "404",
   "PATCH /v1/agents/{id}/slack-bindings": "404",
   "POST /v1/agents/{id}/activate": "404",
-  "POST /v1/agents/{id}/admins": "404",
+  "POST /v1/agents/{id}/additional-teams": "404",
+  "POST /v1/agents/{id}/managers": "404",
   "POST /v1/agents/{id}/api-connections": "404",
   "POST /v1/agents/{id}/dm/messages": "itself",
   "POST /v1/agents/{id}/dm/messages/{message_id}/mirror": "itself",
@@ -124,6 +129,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/slack/app": "404",
   "POST /v1/agents/{id}/slack/app/approval/start": "404",
   "POST /v1/agents/{id}/slack/app/events/recheck": "404",
+  "POST /v1/agents/{id}/slack/conversation/rollout": "404",
   "POST /v1/agents/{id}/slack/install/start": "404",
   "POST /v1/agents/{id}/slack/notice/rollout": "404",
   "POST /v1/agents/{id}/task-proposals/{proposal_id}/start": "404",
@@ -133,7 +139,6 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "PUT /v1/agents/{id}/channel-search": "404",
   "PUT /v1/agents/{id}/dm/settings": "404",
   "PUT /v1/agents/{id}/github/enabled": "404",
-  "PUT /v1/agents/{id}/github/pull-request": "404",
   "PUT /v1/agents/{id}/github/repository-access": "404",
   "PUT /v1/agents/{id}/github/settings": "404",
   "PUT /v1/agents/{id}/managing-team": "404",
@@ -218,7 +223,7 @@ beforeAll(async () => {
       .insert(schema.memberships)
       .values({ workspaceId, userId: id, role: "member" });
   }
-  // A draft: only its admins see it.
+  // A draft: only its owners see it.
   await fixtureAgent(
     db,
     {

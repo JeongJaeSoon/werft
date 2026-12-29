@@ -8,6 +8,7 @@ import {
   type WorkerScope,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { installedRuntimes } from "@werft-ai/runtime-registry";
 
 import { EventPublisher } from "./event-publisher.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
@@ -42,6 +43,7 @@ function publisher(
     },
     scrubber,
     scope: () => ({ ...scope, turn_id: turnId }),
+    eventCodec: () => installedRuntimes[0]?.eventCodec,
     retryDelayMs: 1,
   });
   return { batches, publisher: instance };
@@ -501,6 +503,81 @@ describe("EventPublisher", () => {
       });
       expect(sent).toContain('"id":"toolu_1","name":"Write"');
       expect(sent).toMatch(/\[\d+ of \d+ characters truncated\]/);
+    });
+  });
+
+  describe("an answer larger than one request takes", () => {
+    const answer = (text: string): SessionEvent => ({
+      id: "a",
+      event: "assistant",
+      data: {
+        type: "assistant",
+        message: { id: "msg_1", content: [{ type: "text", text }] },
+      },
+    });
+    /** Each part's words, with every request's first try lost on its way back. */
+    const partsOf = async (text: string) => {
+      const stored = new Map<number, AppendEventsRequest["events"][number]>();
+      const order: number[] = [];
+      const { batches, publisher: events } = publisher(async (request) => {
+        const first = request.events.every(
+          ({ source_sequence: at }) => !stored.has(at),
+        );
+        for (const event of request.events) {
+          const at = event.source_sequence;
+          expect(stored.get(at) ?? event).toEqual(event);
+          if (!stored.has(at)) order.push(at);
+          stored.set(at, event);
+        }
+        if (first) {
+          throw new WorkerGatewayRequestError(503, "UNAVAILABLE", "lost", true);
+        }
+        return accepted(request);
+      });
+      events.publish([answer(text)], "1", 2);
+      await events.idle();
+      expect(batches.map(sizeOf).filter((bytes) => bytes > LIMIT)).toEqual([]);
+      expect(order).toEqual(order.map((_, at) => at + 1));
+      const sent = order.map((at) => stored.get(at));
+      expect(sent.map((event) => event?.masked_secrets)).toEqual(
+        sent.map((_, at) => (at === 0 ? 2 : undefined)),
+      );
+      return sent.map(
+        (event) =>
+          (event?.data as { message: { content: { text: string }[] } }).message
+            .content[0]?.text ?? "",
+      );
+    };
+
+    test("goes as parts that make it whole again, resent or not, and breaks no character", async () => {
+      for (const text of [
+        "가".repeat(60_000),
+        // Of several beats, so that a cut falls inside a pair of some of them.
+        "😀".repeat(40_000),
+        "😀a".repeat(40_000),
+        "가😀a".repeat(20_000),
+        "😀😀a".repeat(20_000),
+        "\u0001".repeat(30_000),
+      ]) {
+        const parts = await partsOf(text);
+        expect(parts.length).toBeGreaterThan(1);
+        expect(parts.join("")).toBe(text);
+        // Throws on half a pair.
+        for (const part of parts) expect(() => encodeURI(part)).not.toThrow();
+      }
+    });
+
+    test("is parted at a line's end where one is near", async () => {
+      const parts = await partsOf(`${"나".repeat(99)}\n`.repeat(600));
+      expect(parts.length).toBeGreaterThan(1);
+      for (const part of parts) expect(part).toEndWith("\n");
+    });
+
+    test("keeps no part of a masked value where it is parted", async () => {
+      const parts = await partsOf(`${HELD} `.repeat(20_000));
+      expect(parts.length).toBeGreaterThan(1);
+      const kept = parts.join("");
+      expect(kept).toBe(`${scrubber.forReader(HELD)} `.repeat(20_000));
     });
   });
 

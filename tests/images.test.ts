@@ -1201,21 +1201,11 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be named as ignored", () => {
+  test("the package age reaches migrate alone, to be named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const [role, key] of [
-      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],
-      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
-      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
-      ["api", "TRACE_CONTENT_MODE"],
-      ["api", "TRACE_CONTENT_MAX_BYTES"],
-      ["api", "TRACE_INGEST_MAX_REQUEST_BYTES"],
-      ["api", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
-      ["api", "TRACE_MAX_BYTES_PER_TRACE"],
-    ] as const) {
-      expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-      expect(services[role]?.environment).not.toHaveProperty(key);
-    }
+    const key = "PACKAGES_MIN_RELEASE_AGE_DAYS";
+    expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+    expect(services.api?.environment).not.toHaveProperty(key);
   });
 
   test("the packages redirect hosts reach migrate alone, to be named as ignored; the proxy is handed none", () => {
@@ -5627,18 +5617,17 @@ describe("compose layers", () => {
           name,
           key: false,
         });
-      // Both are the console's, saved as the owner by the script that
-      // started the stack: no service is handed them.
-      for (const [name, cost, turn] of [
-        ["migrate", "", ""],
-        ["api", undefined, undefined],
-        ["scheduler", undefined, undefined],
+      // The console's, saved as the owner by the script that started the
+      // stack: no service is handed it.
+      for (const [name, cost] of [
+        ["migrate", ""],
+        ["api", undefined],
+        ["scheduler", undefined],
       ] as const)
         expect({
           name,
           cost: services[name]?.environment?.SESSION_COST_LIMIT_USD,
-          turn: services[name]?.environment?.MAX_TURN_SECONDS,
-        }).toEqual({ name, cost, turn });
+        }).toEqual({ name, cost });
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

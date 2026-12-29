@@ -77,9 +77,9 @@ let agentId: string;
 let app: ReturnType<typeof createApiApp>;
 const sessions = fakeWebSessions(ws);
 const cookies = {
-  dmPerson: sessions.cookieFor("admin", { userId: dmPerson }),
-  member: sessions.cookieFor("admin", { userId: member }),
-  outsider: sessions.cookieFor("admin", { userId: outsider }),
+  dmPerson: sessions.cookieFor("owner", { userId: dmPerson }),
+  member: sessions.cookieFor("owner", { userId: member }),
+  outsider: sessions.cookieFor("owner", { userId: outsider }),
 };
 
 const membership = (userId: string) =>
@@ -210,7 +210,7 @@ beforeAll(async () => {
       [id, `${id}@example.invalid`],
     );
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [ws, id],
     );
   }

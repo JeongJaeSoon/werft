@@ -109,11 +109,11 @@ const outboxLines = async (stage: ProposalPressStage) =>
   ).rows[0]?.n;
 
 describe("the mention-only button through its changer", () => {
-  test("a linked workspace admin changes the channel once and the line is queued", async () => {
+  test("a linked workspace owner changes the channel once and the line is queued", async () => {
     const stage = await proposalPressStage(db);
     const { userId, slackUserId } = await stage.member();
     await client.query(
-      "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+      "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
       [userId],
     );
     const { change } = changerFor(stage);
@@ -173,7 +173,7 @@ describe("the mention-only button through its changer", () => {
     const stage = await proposalPressStage(db);
     const { userId, slackUserId } = await stage.member();
     await client.query(
-      "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+      "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
       [userId],
     );
     const { change } = changerFor(

@@ -30,7 +30,7 @@ integration("workspace renames on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  test("of admins renaming at once from the same name, one wins and the rest are told", async () => {
+  test("of owners renaming at once from the same name, one wins and the rest are told", async () => {
     const workspaceId = randomUUID();
     await db
       .insert(workspaces)
@@ -46,7 +46,7 @@ integration("workspace renames on PostgreSQL", () => {
     );
     await db
       .insert(memberships)
-      .values(admins.map((userId) => ({ workspaceId, userId, role: "admin" })));
+      .values(admins.map((userId) => ({ workspaceId, userId, role: "owner" })));
 
     const answers = await Promise.all(
       admins.map((userId, index) =>
