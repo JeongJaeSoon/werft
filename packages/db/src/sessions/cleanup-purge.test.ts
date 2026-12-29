@@ -781,7 +781,7 @@ describe("claiming a deleted session for its purge", () => {
     expect((await run()).claimed).toHaveLength(1);
   });
 
-  test("a deleted session something keeps is not purged, whatever keeps it", async () => {
+  test("a deleted session something keeps is not purged, whatever keeps it; a push request an earlier version left undecided keeps none", async () => {
     const undecided = await closedSession();
     const pushReceipt = await receipt(undecided.ownerId);
     await db.execute(sql`
@@ -809,10 +809,13 @@ describe("claiming a deleted session for its purge", () => {
     await hideSessions(db, randomUUID(), [
       { sessionId: hidden.sessionId, relation: "own" },
     ]);
-    const kept = [undecided, launched, unanswered, hidden];
-    for (const s of kept) await deleted(s.sessionId);
+    const kept = [launched, unanswered, hidden];
+    for (const s of [undecided, ...kept]) await deleted(s.sessionId);
 
-    expect(await run()).toEqual({ claimed: [], waiting: 4 });
+    expect(await run()).toEqual({
+      claimed: [{ sessionId: undecided.sessionId, takenOver: false }],
+      waiting: 3,
+    });
     for (const s of kept) {
       expect(await stateOf(s.sessionId)).toBe("deleted");
     }

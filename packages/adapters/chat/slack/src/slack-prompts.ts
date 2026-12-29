@@ -91,11 +91,7 @@ export type SlackDecisionPath = "slack" | "web";
 type PromptCopy = {
   permissionTitle: string;
   questionTitle: string;
-  pushTitle: string;
   tool: string;
-  repository: string;
-  branch: string;
-  commit: string;
   allow: string;
   /** Keeps the engine's proposed rules until the session ends. */
   allowSession: string;
@@ -114,8 +110,6 @@ type PromptCopy = {
   /** Under what an agent is sent: what may be in it, and how long an allow lasts. */
   toAgent: string;
   deny: string;
-  approve: string;
-  reject: string;
   answer: string;
   freeText: string;
   modalTitle: string;
@@ -150,11 +144,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
   ko: {
     permissionTitle: "도구 사용 허용이 필요해요",
     questionTitle: "답이 필요한 질문이 있어요",
-    pushTitle: "push 승인이 필요해요",
     tool: "도구",
-    repository: "저장소",
-    branch: "브랜치",
-    commit: "커밋",
     allow: "허용",
     allowSession: "이 세션 동안 허용",
     allowSessionConfirm:
@@ -175,8 +165,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     toAgent:
       "내 계정으로 본 내용이 들어 있을 수 있어요. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않아요.",
     deny: "거절",
-    approve: "승인",
-    reject: "거절",
     answer: "답하기",
     freeText: "직접 입력",
     modalTitle: "질문에 답하기",
@@ -197,24 +185,18 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       allowedSession: "이 세션 동안 허용됨",
       denied: "거절됨",
       answered: "답함",
-      approved: "push 승인됨",
-      rejected: "push 거절됨",
       expired: "만료됨",
       waitEnded: "함께 기다리던 요청이 만료되어 취소됨",
       besideDenied: "함께 기다리던 요청이 거절되어 취소됨",
       closed: "더 이상 답할 수 없어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
-      notPushed:
-        "업데이트하면서 이 요청은 올라가지 않았어요. 이어서 말하면 다시 올려요",
     },
     settledOnWeb: {
       allowed: "웹에서 허용됨",
       allowedSession: "웹에서 이 세션 동안 허용됨",
       denied: "웹에서 거절됨",
       answered: "웹에서 답함",
-      approved: "웹에서 push 승인됨",
-      rejected: "웹에서 push 거절됨",
     },
     done: "처리됐어요",
     answerOnWeb: "이 요청은 웹에서 답해 주세요",
@@ -224,25 +206,18 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       allowedSession: "이미 이 세션 동안 허용된 요청이에요",
       denied: "이미 거절된 요청이에요",
       answered: "이미 답한 요청이에요",
-      approved: "이미 승인된 push 요청이에요",
-      rejected: "이미 거절된 push 요청이에요",
       expired: "만료된 요청이에요",
       waitEnded: "함께 기다리던 요청이 만료되어 취소된 요청이에요",
       besideDenied: "함께 기다리던 요청이 거절되어 취소된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
-      notPushed: "업데이트하면서 올라가지 않은 요청이에요",
     },
   },
   ja: {
     permissionTitle: "ツールの使用許可が必要です",
     questionTitle: "回答が必要な質問があります",
-    pushTitle: "pushの承認が必要です",
     tool: "ツール",
-    repository: "リポジトリ",
-    branch: "ブランチ",
-    commit: "コミット",
     allow: "許可",
     allowSession: "このセッション中は許可",
     allowSessionConfirm:
@@ -263,8 +238,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     toAgent:
       "自分のアカウントで見た内容が含まれている可能性があります。許可すると、このセッションではこのエージェントについて再び確認しません。",
     deny: "拒否",
-    approve: "承認",
-    reject: "却下",
     answer: "回答する",
     freeText: "直接入力",
     modalTitle: "質問に回答",
@@ -285,24 +258,18 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       allowedSession: "セッション中は許可",
       denied: "拒否済み",
       answered: "回答済み",
-      approved: "push承認済み",
-      rejected: "push却下済み",
       expired: "期限切れ",
       waitEnded: "同時に待っていたリクエストが期限切れになったため取り消し",
       besideDenied: "同時に待っていたリクエストが拒否されたため取り消し",
       closed: "もう回答できません",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
-      notPushed:
-        "アップデートにより、このリクエストはpushされませんでした。続けて伝えると、もう一度pushします",
     },
     settledOnWeb: {
       allowed: "Webで許可済み",
       allowedSession: "Webでセッション中は許可",
       denied: "Webで拒否済み",
       answered: "Webで回答済み",
-      approved: "Webでpush承認済み",
-      rejected: "Webでpush却下済み",
     },
     done: "対応済みです",
     answerOnWeb: "このリクエストはWebで回答してください",
@@ -312,8 +279,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       allowedSession: "すでにセッション中は許可されたリクエストです",
       denied: "すでに拒否されたリクエストです",
       answered: "すでに回答したリクエストです",
-      approved: "すでに承認されたpushリクエストです",
-      rejected: "すでに却下されたpushリクエストです",
       expired: "期限切れのリクエストです",
       waitEnded:
         "同時に待っていたリクエストが期限切れになったため取り消されたリクエストです",
@@ -323,17 +288,12 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
         "ワークスペースが緊急停止されたため取り消されたリクエストです",
-      notPushed: "アップデートによりpushされなかったリクエストです",
     },
   },
   en: {
     permissionTitle: "A tool needs your permission",
     questionTitle: "A question needs your answer",
-    pushTitle: "A push needs your approval",
     tool: "Tool",
-    repository: "Repository",
-    branch: "Branch",
-    commit: "Commit",
     allow: "Allow",
     allowSession: "Allow for session",
     allowSessionConfirm:
@@ -353,8 +313,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     toAgent:
       "This may include what the agent read with your account. If you allow it, you won't be asked again about this agent in this session.",
     deny: "Deny",
-    approve: "Approve",
-    reject: "Reject",
     answer: "Answer",
     freeText: "Type an answer",
     modalTitle: "Answer the question",
@@ -375,23 +333,18 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       allowedSession: "Allowed for session",
       denied: "Denied",
       answered: "Answered",
-      approved: "Push approved",
-      rejected: "Push rejected",
       expired: "Expired",
       waitEnded: "Cancelled: another request waiting with it expired",
       besideDenied: "Cancelled: another request waiting with it was denied",
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
-      notPushed: "Not pushed because of an update. Ask again to push it",
     },
     settledOnWeb: {
       allowed: "Allowed on the web",
       allowedSession: "Allowed for session on the web",
       denied: "Denied on the web",
       answered: "Answered on the web",
-      approved: "Push approved on the web",
-      rejected: "Push rejected on the web",
     },
     done: "Handled",
     answerOnWeb: "Please answer this request on the web",
@@ -401,8 +354,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       allowedSession: "This request was already allowed for the session",
       denied: "This request was already denied",
       answered: "This request was already answered",
-      approved: "This push request was already approved",
-      rejected: "This push request was already rejected",
       expired: "This request has expired",
       waitEnded:
         "This request was cancelled because another one waiting with it expired",
@@ -412,7 +363,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
         "This request was cancelled by the workspace's emergency stop",
-      notPushed: "This request was not pushed because of an update",
     },
   },
 };
@@ -424,8 +374,6 @@ export const CARD_ACTIONS: ReadonlySet<string> = new Set([
   SLACK_INTERACTION_ACTIONS.permissionAllowChoice,
   SLACK_INTERACTION_ACTIONS.permissionDeny,
   SLACK_INTERACTION_ACTIONS.questionOption,
-  SLACK_INTERACTION_ACTIONS.pushApprove,
-  SLACK_INTERACTION_ACTIONS.pushReject,
 ]);
 
 // Slack's limits on the fields used here.
@@ -437,7 +385,6 @@ const MODAL_TITLE_MAX = 24;
 const OPTIONS_MAX = 100;
 const QUESTIONS_MAX = 10;
 const CONTEXT_TEXT_MAX = 3000;
-const BRANCH_MAX = 40;
 // The confirm dialog's 300 characters, less the longest sentence around the rule.
 const RULE_SENTENCE_MAX = 200;
 
@@ -651,11 +598,7 @@ export function slackGuardedCardText(
   return slackCardText({
     locale: card.locale,
     title:
-      card.kind === "permission"
-        ? copy.permissionTitle
-        : card.kind === "question"
-          ? copy.questionTitle
-          : copy.pushTitle,
+      card.kind === "permission" ? copy.permissionTitle : copy.questionTitle,
     linkUrl: card.linkUrl,
   });
 }
@@ -750,27 +693,17 @@ function guardedPrompt(
 
 /** A stored request's display with its model-written fields guarded. */
 function guardedDisplay(
-  display: DecisionDisplay,
+  display: PermissionDisplay,
   guard?: SlackTextGuard,
-): DecisionDisplay {
+): PermissionDisplay {
   if (guard === undefined) return display;
   const kept = keptBy(guard);
-  switch (display.kind) {
-    case "permission":
-      return {
-        ...display,
-        tool: kept(display.tool),
-        input: guardedStrings(display.input, kept),
-        context: guardedStrings(display.context, kept) as ToolSummaryContext,
-      };
-    case "push":
-      return {
-        ...display,
-        repositoryName:
-          display.repositoryName === null ? null : kept(display.repositoryName),
-        targetBranch: kept(display.targetBranch),
-      };
-  }
+  return {
+    ...display,
+    tool: kept(display.tool),
+    input: guardedStrings(display.input, kept),
+    context: guardedStrings(display.context, kept) as ToolSummaryContext,
+  };
 }
 
 const summaryLine = ({
@@ -780,17 +713,6 @@ const summaryLine = ({
   verb: string;
   target: string | null;
 }) => (target === null ? verb : `${verb}: ${target}`);
-
-const shortCommit = (commit: string) => commit.slice(0, 7);
-
-/** Long branch names lose their middle, where agent branches differ least. */
-function shortBranch(branch: string): string {
-  const chars = [...branch];
-  if (chars.length <= BRANCH_MAX) return branch;
-  const head = Math.floor((BRANCH_MAX - 1) / 2);
-  const tail = BRANCH_MAX - 1 - head;
-  return `${chars.slice(0, head).join("")}…${chars.slice(-tail).join("")}`;
-}
 
 /**
  * The card for a request: a fixed title, the request in plain words, what
@@ -1043,16 +965,16 @@ export const slackPromptMeta = (
   };
 };
 
-type DecisionDisplay = Exclude<
+type PermissionDisplay = Extract<
   SurfacePromptCard["display"],
-  { kind: "question" }
+  { kind: "permission" }
 >;
 
-/** A permission or push in one line, as a settled card keeps it. */
-function settledSummary(display: DecisionDisplay, locale: UserLocale): string {
-  if (display.kind === "push") {
-    return `${display.repositoryName ?? display.repositoryId} ← ${shortCommit(display.gitCommit)} · ${shortBranch(display.targetBranch)}`;
-  }
+/** A permission in one line, as a settled card keeps it. */
+function settledSummary(
+  display: PermissionDisplay,
+  locale: UserLocale,
+): string {
   const summary = summarizeToolRequest(
     display.tool,
     display.input,
@@ -1108,7 +1030,7 @@ export function slackSettledCard(
 }
 
 function settledCard(
-  card: SurfacePromptCard & { display: DecisionDisplay },
+  card: SurfacePromptCard & { display: PermissionDisplay },
   guard: SlackTextGuard | undefined,
 ): SlackCard | null {
   const result = slackSettledResult(card.display);

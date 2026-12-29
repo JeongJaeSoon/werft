@@ -5,14 +5,6 @@ import { revisionSchema, turnIdSchema } from "../shared/index.ts";
 import { receiptAcceptedResponseSchema } from "./receipt.ts";
 import { admissionStateSchema, terminalTurnStatusSchema } from "./session.ts";
 
-export const RECOVERY_DECISION_VALUES = [
-  "abandon",
-  "confirm_completed",
-  "close",
-  "start_fresh",
-  "retry_restore",
-] as const;
-
 export const interruptSessionRequestSchema = z
   .object({ target_turn_id: turnIdSchema })
   .strict();

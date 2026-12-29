@@ -7,7 +7,6 @@ import type {
   ConversationKind,
   ConversationTurnId,
   ProgressNoteText,
-  PushRequestState,
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
@@ -55,7 +54,7 @@ export type SurfacePromptCard = {
   deciderName?: string | null;
   /** Whom the card may call, whoever asked for the work first. */
   mentionUserIds?: string[];
-  display: PendingRequestDisplay | ({ kind: "push" } & SurfacePushDisplay);
+  display: PendingRequestDisplay;
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /** More than its person sees the session. */
@@ -989,12 +988,10 @@ export type UnmirroredWebInput = {
 
 /**
  * Which card a pressed message is said to be: a permission or question
- * card by its request, a push card by its push request, a turn's notice by
- * the turn's public id.
+ * card by its request, a turn's notice by the turn's public id.
  */
 export type SurfacePostedCardKey =
   | { kind: "prompt"; requestId: string }
-  | { kind: "push"; pushRequestId: string }
   | { kind: "turn"; turnId: number };
 
 /** Where a session's progress message is: its link, the agent and the thread. */
@@ -1005,18 +1002,6 @@ export type SurfaceProgressLink = {
   threadId: string;
 };
 
-/** A push request of an earlier version as its card shows it. */
-export type SurfacePushDisplay = {
-  repositoryId: string;
-  repositoryName: string | null;
-  targetBranch: string;
-  gitCommit: string;
-  state: PushRequestState;
-  /** It waited for a decision until an update ended it, and was not sent. */
-  endedUnsent: boolean;
-  decidedByUserId: string | null;
-};
-
 export type SurfaceOutboxSettle =
   | { status: "sent"; slackTs: string }
   /** `retryInMs`: the wait Slack asked for, kept for a progress message's next update. */
@@ -1025,10 +1010,9 @@ export type SurfaceOutboxSettle =
   | { status: "pending"; retryInMs: number; errorCode: string };
 
 /**
- * What a posted card shows: its buttons (`open`), only Reject for a push
- * that can no longer be approved (`reject_only`), either one with a private
- * channel push's requester gone from it (`*_requester_left`), or how it ended
- * (`done` for a turn's notice from before the cards).
+ * What a posted card shows: its buttons (`open`, and the three words an
+ * earlier version wrote for a push's), or how it ended (`done` for a turn's
+ * notice from before the cards, and for a push's).
  */
 export type SurfaceCardRendered =
   | CardChoice
@@ -1038,15 +1022,12 @@ export type SurfaceCardRendered =
   | "allowedSession"
   | "denied"
   | "answered"
-  | "approved"
-  | "rejected"
   | "expired"
   | "waitEnded"
   | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"
-  | "notPushed"
   | "done"
   | "started"
   // A routine draft's card whose routine ended with its deleted agent.
