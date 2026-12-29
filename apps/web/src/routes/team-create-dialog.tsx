@@ -7,8 +7,6 @@ import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { TeamChangeResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   Button,
   buttonVariants,
   Dialog,
@@ -19,10 +17,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldError,
   FieldLabel,
   Input,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -165,7 +165,7 @@ function TeamCreateForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSubmit(name.trim());
+    if (name.trim()) onSubmit(name.trim());
   };
 
   return (
@@ -174,11 +174,7 @@ function TeamCreateForm({
         <DialogTitle>{t("teams.create")}</DialogTitle>
         <DialogDescription>{t("teams.createDescription")}</DialogDescription>
       </DialogHeader>
-      {error === null ? null : (
-        <Alert variant="red" role="alert">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <RefusalNote>{error}</RefusalNote>
       <Field>
         <FieldLabel>{t("teams.name")}</FieldLabel>
         <Input
@@ -205,9 +201,18 @@ function TeamCreateForm({
           </Button>
         </DialogClose>
         {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-        <Button type="submit" aria-disabled={pending || undefined}>
-          {pending ? t("teams.creating") : t("teams.create")}
-        </Button>
+        <DisabledReason
+          mode="control"
+          reason={name.trim() ? undefined : t("common.fillFirst")}
+        >
+          <Button
+            type="submit"
+            aria-disabled={pending || undefined}
+            busy={pending && t("teams.creating")}
+          >
+            {t("teams.create")}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </form>
   );

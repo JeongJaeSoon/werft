@@ -8,6 +8,7 @@ import {
   isRestoreRefusedReason,
   isUnsupportedFeaturesReason,
   type RestoreRefusalCode,
+  readRemoteBaseRefusal,
 } from "@werft-ai/runtime-core";
 import { INPUT_RECEIPT_OPERATIONS } from "../control-shared.ts";
 import type { sessions, workerLaunches } from "../schema.ts";
@@ -140,6 +141,8 @@ const STARTUP_REASONS: readonly string[] = [
 export function startupReasonShown(reason: string): string {
   if (STARTUP_REASONS.includes(reason)) return reason;
   if (isUnsupportedFeaturesReason(reason)) return "unsupported_features";
+  if (readRemoteBaseRefusal(reason))
+    return REFUSED_RESTORES.REMOTE_BASE_REFUSED;
   for (const [code, word] of Object.entries(REFUSED_RESTORES)) {
     if (isRestoreRefusedReason(code as RestoreRefusalCode, reason)) return word;
   }

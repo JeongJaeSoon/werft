@@ -551,7 +551,7 @@ describe("스킬 저장소 추가", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "저장소는 owner/name 또는 https://github.com/owner/name 꼴로 적습니다.",
       ),
     ).toBeDefined();
@@ -662,7 +662,7 @@ describe("스킬 저장소 추가", () => {
         "acme/private-skills",
       );
       await user.click(within(dialog).getByRole("button", { name: "추가" }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
       expect(screen.queryByRole("dialog") === null).toBe(false);
     },
   );
@@ -680,7 +680,7 @@ describe("스킬 저장소 추가", () => {
       "anthropics/skills",
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    const alert = await within(dialog).findByRole("alert");
+    const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("GitHub");
     expect(alert.textContent).not.toContain("GitHub did not answer");
   });
@@ -708,7 +708,7 @@ describe("스킬 저장소 추가", () => {
       "acme/private-skills",
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "이 주소의 저장소를 읽지 못했습니다. 비공개 저장소라면 Werft GitHub App이 그 저장소에 설치되어 있어야 합니다. GitHub에서 App 설치에 이 저장소를 더한 뒤 다시 추가합니다. 공개 저장소라면 owner와 이름을 확인합니다.",
     );
     const install = await within(dialog).findByRole("link", {
@@ -741,7 +741,7 @@ describe("스킬 저장소 추가", () => {
       "anthropics/skills",
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     expect(within(dialog).queryByRole("link") === null).toBe(true);
   });
 });
@@ -2357,7 +2357,7 @@ describe("저장소 확인과 ref", () => {
     await user.clear(input);
     await user.type(input, "gone");
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "저장소에서 그 ref를 찾지 못했습니다.",
     );
     await user.clear(input);
@@ -3097,7 +3097,7 @@ describe("스킬을 켠 결과", () => {
       await user.clear(input);
       await user.type(input, "v2");
       await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
     },
   );
 });
@@ -4126,7 +4126,7 @@ describe("GitHub 한도로 기다리는 저장소", () => {
     await user.type(address, "anthropics/skills");
     await user.type(ref, "v2");
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤에 다시 시도합니다. 넣은 값은 그대로 있습니다.",
     );
     expect([address.value, ref.value]).toEqual(["anthropics/skills", "v2"]);
@@ -4145,7 +4145,7 @@ describe("GitHub 한도로 기다리는 저장소", () => {
     await user.clear(input);
     await user.type(input, "v2");
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤에 다시 시도합니다. 넣은 값은 그대로 있습니다.",
     );
     expect(input.value).toBe("v2");
@@ -6511,7 +6511,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         heldBy(screen.getByRole("switch", { name: "pdf", hidden: true })),
       ).toBe(false),
     );
-    expect(confirm().disabled).toBe(true);
+    expect(heldBy(confirm())).toBe(true);
     await user.click(confirm());
     await landed();
     expect(held.length).toBe(1);

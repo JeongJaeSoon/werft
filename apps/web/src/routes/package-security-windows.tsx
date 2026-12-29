@@ -15,9 +15,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  FieldError,
   focusBack,
   formatTableDateTime,
+  RefusalNote,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -398,10 +398,11 @@ export function BlockWindow({
   });
   const malware = row.reason === "known_malware";
   const refusal = change.error ? (
-    <FieldError>
+    <RefusalNote>
       {refusalText(t, change.error, "workspace.manage", role)}
-    </FieldError>
+    </RefusalNote>
   ) : null;
+  const working = change.isPending && t("common.working");
   const allowWords = t(
     malware ? "packageSecurity.allowWeek" : "packageSecurity.allow",
   );
@@ -443,7 +444,7 @@ export function BlockWindow({
             </Button>
             <Button
               type="button"
-              disabled={change.isPending}
+              busy={working}
               onClick={() => change.mutate("allow")}
             >
               {allowWords}
@@ -498,7 +499,8 @@ export function BlockWindow({
             <Button
               type="button"
               variant="outline"
-              disabled={change.isPending || detail.data === undefined}
+              disabled={detail.data === undefined}
+              busy={working}
               onClick={() => {
                 change.reset();
                 if (allowance === null) setAsking(true);

@@ -1408,8 +1408,7 @@ export const pendingRequests = pgTable(
 // A checkpoint captured while a turn waited on a person, committed with the
 // request it covers. It reaches the session pointer only when the execution
 // goes with that wait intact (confirmExecutionGoneAtomic); otherwise the turn's
-// own checkpoint takes its revision and garbage collection removes its objects
-// like any other attempt directory.
+// own checkpoint takes its revision and garbage collection removes its objects.
 export const approvalCheckpoints = pgTable("approval_checkpoints", {
   manifestRef: text("manifest_ref").primaryKey(),
   sessionId: uuid("session_id")
@@ -1421,6 +1420,7 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
   versionsHeld: boolean("versions_held").notNull(),
   transcriptBytes: bigint("transcript_bytes", { mode: "number" }),
   remoteBaseCommit: text("remote_base_commit"),
+  remoteBaseAttached: text("remote_base_attached").array(),
   runtimeEngine: text("runtime_engine"),
   runtimeSdkVersion: text("runtime_sdk_version"),
   runtimeCliVersion: text("runtime_cli_version"),

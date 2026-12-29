@@ -10,10 +10,10 @@ import {
   Button,
   DialogFooter,
   Field,
-  FieldError,
   FieldLabel,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -301,14 +301,14 @@ function HandOver({
         </Field>
         <Text variant="sub">{t("packageSecurity.what")}</Text>
         {start.error ? (
-          <FieldError>{agentRefusal(t, start.error, role)}</FieldError>
+          <RefusalNote>{agentRefusal(t, start.error, role)}</RefusalNote>
         ) : null}
       </div>
       <DialogFooter>
         <CloseButton />
         <Button
           type="button"
-          disabled={start.isPending}
+          busy={start.isPending && t("common.working")}
           onClick={() => start.mutate()}
         >
           {t(
@@ -578,11 +578,11 @@ function AutomaticUpdates({
         </div>
       )}
       {error ? (
-        <FieldError>
+        <RefusalNote>
           {reasonCode(error) === "repository_not_on"
             ? t("packageSecurity.auto.repositoryNotOn")
             : routineRefusal(t, error, role)}
-        </FieldError>
+        </RefusalNote>
       ) : null}
       <DialogFooter>
         {on ? (
@@ -591,7 +591,11 @@ function AutomaticUpdates({
             variant="outline"
             className="sm:mr-auto max-md:order-1 max-md:basis-full!"
             disabled={busy}
-            onClick={() => turnOff.mutate()}
+            busy={turnOff.isPending && t("common.working")}
+            onClick={() => {
+              save.reset();
+              turnOff.mutate();
+            }}
           >
             {t("packageSecurity.auto.turnOff")}
           </Button>
@@ -607,7 +611,11 @@ function AutomaticUpdates({
         <Button
           type="button"
           disabled={busy || channel === undefined}
-          onClick={() => save.mutate()}
+          busy={save.isPending && t("common.working")}
+          onClick={() => {
+            turnOff.reset();
+            save.mutate();
+          }}
         >
           {t(on ? "packageSecurity.auto.save" : "packageSecurity.turnOn")}
         </Button>

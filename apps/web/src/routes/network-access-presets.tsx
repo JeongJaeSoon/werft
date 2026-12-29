@@ -32,6 +32,7 @@ import {
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import type { Outcome } from "../components/outcome.tsx";
+import { useSentPress } from "../components/sent-press.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
   ENTRY_METHODS,
@@ -253,11 +254,13 @@ export function PendingRows({
   const [editing, setEditing] = useState<PendingRow | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const heading = useId();
+  const sent = useSentPress();
   if (rows.length === 0) return null;
   const names = new Map(agents.map((agent) => [agent.id, agent.name]));
   const toSave = rows.filter((row) => savedTwin(row, saved) === undefined);
 
   const save = async () => {
+    const refused = sent();
     setSaving(true);
     onOutcome(null);
     const left: PendingRow[] = [];
@@ -274,16 +277,16 @@ export function PendingRows({
     await cache.invalidateQueries({ queryKey });
     setSaving(false);
     onRows(left);
-    onOutcome({
-      kind: left.length === 0 ? "notice" : "error",
-      text:
-        left.length === 0
-          ? t("networkAccess.pending.saved", { count: String(count) })
-          : t("networkAccess.pending.partly", {
-              count: String(count),
-              left: String(left.length),
-            }),
+    if (left.length === 0)
+      return onOutcome({
+        kind: "notice",
+        text: t("networkAccess.pending.saved", { count: String(count) }),
+      });
+    const text = t("networkAccess.pending.partly", {
+      count: String(count),
+      left: String(left.length),
     });
+    if (refused(text)) onOutcome({ kind: "error", text });
   };
 
   return (
@@ -373,13 +376,10 @@ export function PendingRows({
           type="button"
           disabled={saving || toSave.length === 0}
           once={true}
+          busy={saving && t("networkAccess.pending.saving")}
           onClick={() => void save()}
         >
-          {saving
-            ? t("networkAccess.pending.saving")
-            : t("networkAccess.pending.save", {
-                count: String(toSave.length),
-              })}
+          {t("networkAccess.pending.save", { count: String(toSave.length) })}
         </Button>
         <Button
           type="button"

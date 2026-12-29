@@ -4,7 +4,7 @@ import type {
   EgressLogDenied,
   EgressLogReached,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentMenu } from "../test-support/agent-menu.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
@@ -284,7 +284,7 @@ describe("에이전트의 접속 기록", () => {
     ).toBe("알 수 없음");
     expect(
       within(none as HTMLElement).getAllByRole("cell")[2]?.textContent,
-    ).toBe("0byte");
+    ).toBe("0B");
     expect(facts(await opened("registry.npmjs.org"))).toMatchObject({
       요청: "알 수 없음 (턴 2개)",
       "보낸 양": "알 수 없음",
@@ -667,28 +667,33 @@ describe("막힌 주소의 허용을 요청하기", () => {
     ).toEqual([{ host: "api.example.com", port: 8443, note: "release notes" }]);
   });
 
-  test("이미 요청한 주소는 그렇다고 하고, 이미 열렸거나 막힌 적이 없는 주소는 창에서 까닭을 말한다", async () => {
+  test("이미 요청했거나 그새 열린 주소는 창을 닫고 그렇다고 하며, 열린 줄은 허용됨으로 바뀐다. 막힌 적이 없는 주소는 창을 두고 까닭을 말한다", async () => {
+    let second = denied("b.example.com", { action: "request" });
     const answers = [
       () =>
         json(200, {
           outcome: "already_requested",
           request: request("open"),
         }),
-      () =>
-        apiError(409, "REVISION_CONFLICT", "allowed", false, {
+      () => {
+        second = { ...second, action: null, allowed: true };
+        return apiError(409, "REVISION_CONFLICT", "allowed", false, {
           reason_code: "already_allowed",
-        }),
+        });
+      },
       () =>
         apiError(400, "BAD_REQUEST", "no", false, {
           reason_code: "not_denied",
         }),
     ];
     renderAt(PAGE, {
-      ...agentLog([
-        denied("a.example.com", { action: "request" }),
-        denied("b.example.com", { action: "request" }),
-        denied("c.example.com", { action: "request" }),
-      ]),
+      ...agentLog([]),
+      [`GET ${LOG}`]: () =>
+        listed([
+          denied("a.example.com", { action: "request" }),
+          second,
+          denied("c.example.com", { action: "request" }),
+        ]),
       [`POST ${ASKS}`]: () => (answers.shift() as () => Response)(),
     });
     await askFor("a.example.com:443");
@@ -699,17 +704,22 @@ describe("막힌 주소의 허용을 요청하기", () => {
     ).toBeDefined();
     const open = await askFor("b.example.com:443");
     expect(
-      await within(open).findByText(
-        "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
+      await screen.findByText(
+        "이미 허용됨: 워크스페이스 전체나 이 에이전트에 b.example.com:443 주소가 이미 허용되어 있습니다.",
       ),
     ).toBeDefined();
-    await (await setupUser()).keyboard("{Escape}");
-    const never = await askFor("c.example.com:443");
+    expect(open.isConnected).toBe(false);
+    await waitFor(async () =>
+      expect((await rows())[1]?.textContent).toContain("허용됨"),
+    );
     expect(
-      await within(never).findByText(
-        "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
-      ),
-    ).toBeDefined();
+      screen.queryByRole("button", { name: "b.example.com:443 허용 요청" }),
+    ).toBeNull();
+    const never = await askFor("c.example.com:443");
+    expect((await refusalNote()).textContent).toBe(
+      "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
+    );
+    expect(never.isConnected).toBe(true);
   });
 });
 
@@ -840,11 +850,12 @@ describe("[보안] 막힌 주소를 그 자리에서 허용하기", () => {
           reason_code: answers.shift() as string,
         }),
     });
-    const dialog = await allow("docs.example.com:443");
+    await allow("docs.example.com:443");
     await (await setupUser()).click(
       await screen.findByRole("button", { name: "사설 주소 허용" }),
     );
-    expect((await within(dialog).findByRole("alert")).textContent).toBeTruthy();
+    const refused = await screen.findByRole("alert");
+    await waitFor(() => expect(refused.textContent).toBeTruthy());
     expect(
       posts(api).map(
         ([, body]) =>

@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldContent,
   FieldDescription,
@@ -25,10 +26,11 @@ import {
   FieldSet,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { type FormEvent, Fragment, useId, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
+import { SESSION_SHARE_TARGET_LIMIT } from "../auth/limits.ts";
 import { reasonCode } from "../components/refusal.ts";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -185,7 +187,6 @@ function ShareChange({
   const [teamIds, setTeamIds] = useState<readonly string[]>(share.team_ids);
   const [userIds, setUserIds] = useState<readonly string[]>(share.user_ids);
   const [added, setAdded] = useState<readonly Person[]>([]);
-  const [missing, setMissing] = useState(false);
   const { access, failed } = useShareAccess(
     sessionId,
     {
@@ -251,16 +252,20 @@ function ShareChange({
             ? t("session.shareChange.peopleInvalid")
             : t(errorKey(save.error.code))
     : null;
+  const missing =
+    choice === "team" && teamIds.length === 0
+      ? t("session.shareChange.teamsRequired")
+      : choice === "people" && userIds.length === 0
+        ? t("session.shareChange.peopleRequired")
+        : (choice === "team" ? teamIds : choice === "people" ? userIds : [])
+              .length > SESSION_SHARE_TARGET_LIMIT
+          ? t("session.shareChange.tooMany", {
+              max: SESSION_SHARE_TARGET_LIMIT,
+            })
+          : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (save.isPending) return;
-    if (
-      (choice === "team" && teamIds.length === 0) ||
-      (choice === "people" && userIds.length === 0)
-    ) {
-      setMissing(true);
-      return;
-    }
+    if (save.isPending || missing !== undefined) return;
     save.mutate({
       scope: choice,
       ...(choice === "team" ? { team_ids: [...teamIds] } : {}),
@@ -279,7 +284,6 @@ function ShareChange({
           setChoice(scope);
           setTeamIds(share.team_ids);
           setUserIds(share.user_ids);
-          setMissing(false);
           save.reset();
         }
       }}
@@ -300,10 +304,7 @@ function ShareChange({
             </FieldLegend>
             <RadioGroup
               value={choice}
-              onValueChange={(next) => {
-                setChoice(next as Choice);
-                setMissing(false);
-              }}
+              onValueChange={(next) => setChoice(next as Choice)}
               disabled={save.isPending}
               aria-labelledby={legendId}
               aria-describedby={
@@ -328,12 +329,8 @@ function ShareChange({
                     <TeamPicks
                       managing={managing}
                       chosen={teamIds}
-                      onChange={(next) => {
-                        setTeamIds(next);
-                        setMissing(false);
-                      }}
+                      onChange={setTeamIds}
                       access={access}
-                      missing={missing}
                       disabled={save.isPending}
                     />
                   ) : null}
@@ -344,12 +341,8 @@ function ShareChange({
                       added={added}
                       onAdd={(person) => setAdded((now) => [...now, person])}
                       chosen={userIds}
-                      onChange={(next) => {
-                        setUserIds(next);
-                        setMissing(false);
-                      }}
+                      onChange={setUserIds}
                       access={access}
-                      missing={missing}
                       disabled={save.isPending}
                     />
                   ) : null}
@@ -379,20 +372,24 @@ function ShareChange({
             access={access}
             failed={failed}
           />
-          {failure ? <FormError>{failure}</FormError> : null}
+          <RefusalNote>{failure}</RefusalNote>
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline" disabled={save.isPending}>
                 {t("session.shareChange.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending
-                ? t("session.shareChange.submitting")
-                : choice === "private"
+            <DisabledReason mode="control" reason={missing}>
+              <Button
+                type="submit"
+                disabled={save.isPending}
+                busy={save.isPending && t("session.shareChange.submitting")}
+              >
+                {choice === "private"
                   ? t("session.shareChange.narrow")
                   : t("session.shareChange.submit")}
-            </Button>
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

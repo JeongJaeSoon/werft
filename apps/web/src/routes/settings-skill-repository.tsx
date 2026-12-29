@@ -62,7 +62,11 @@ import {
 } from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import {
+  type Outcome,
+  OutcomeLine,
+  ResultLine,
+} from "../components/outcome.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -77,7 +81,6 @@ import {
   checkOfOtherVersion,
   discoveryText,
   issueReasons,
-  noticeFindingText,
   REPOSITORY_WAIT,
   refusedAsRemoved,
   repositoryRefusalText,
@@ -96,6 +99,7 @@ import {
   unanswered,
   updateHeld,
 } from "./skill-repositories-data.ts";
+import { ApprovalFindings } from "./skill-repository-findings.tsx";
 import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
 import { RemovalConsequence } from "./skill-repository-removal.tsx";
 import { RepositorySkillsTable } from "./skill-repository-skills-table.tsx";
@@ -1247,63 +1251,72 @@ function RepositoryInfo({
                   // keyboard press gave it, and nothing hands it back.
                   aria-disabled={busy || undefined}
                   once={true}
+                  busy={checking && t("skills.repos.info.checking")}
                   onClick={() => {
                     if (!busy) check.mutate(current());
                   }}
                 >
-                  {checking
-                    ? t("skills.repos.info.checking")
-                    : t("skills.repos.info.checkNow")}
+                  {t("skills.repos.info.checkNow")}
                 </Button>
               )
             }
           />
         </>
       }
+      result={
+        <>
+          <ResultLine
+            outcome={outcome}
+            pending={checking && t("skills.repos.info.checking")}
+          />
+          <ResultLine outcome={also} />
+          <ResultLine outcome={moved} />
+          {removed ? (
+            <Alert variant="amber" role="status">
+              <AlertDescription>
+                {t("skills.repos.removedNotice")}
+              </AlertDescription>
+            </Alert>
+          ) : sync !== null && sync.result !== "listed" ? (
+            <Alert variant={syncAlertOf(t, sync, locale).tone} role="status">
+              <AlertDescription>
+                {syncAlertOf(t, sync, locale).text}
+                {sync.result === "access_lost" ? (
+                  <RepositoryInstallHelp />
+                ) : null}
+                {sync.result === "access_changed" ? (
+                  <div className="mt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-disabled={busy || undefined}
+                      once={true}
+                      busy={changingAccess && t("skills.repos.access.pending")}
+                      onClick={() => {
+                        if (!busy) setAccess.mutate(current());
+                      }}
+                    >
+                      {t("skills.repos.access.read")}
+                    </Button>
+                  </div>
+                ) : null}
+                {issueReasons(t, sync.issues).map((reason) => (
+                  <Text
+                    key={[reason.text, ...reason.details].join("|")}
+                    as="span"
+                    variant="meta"
+                    className="wrap-anywhere block"
+                  >
+                    {[reason.text, ...reason.details].join(" ")}
+                  </Text>
+                ))}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </>
+      }
     >
-      <OutcomeLine outcome={outcome} live />
-      <OutcomeLine outcome={also} />
-      <OutcomeLine outcome={moved} live />
-      {removed ? (
-        <Alert variant="amber" role="status">
-          <AlertDescription>{t("skills.repos.removedNotice")}</AlertDescription>
-        </Alert>
-      ) : sync !== null && sync.result !== "listed" ? (
-        <Alert variant={syncAlertOf(t, sync, locale).tone} role="status">
-          <AlertDescription>
-            {syncAlertOf(t, sync, locale).text}
-            {sync.result === "access_lost" ? <RepositoryInstallHelp /> : null}
-            {sync.result === "access_changed" ? (
-              <div className="mt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-disabled={busy || undefined}
-                  once={true}
-                  onClick={() => {
-                    if (!busy) setAccess.mutate(current());
-                  }}
-                >
-                  {changingAccess
-                    ? t("skills.repos.access.pending")
-                    : t("skills.repos.access.read")}
-                </Button>
-              </div>
-            ) : null}
-            {issueReasons(t, sync.issues).map((reason) => (
-              <Text
-                key={[reason.text, ...reason.details].join("|")}
-                as="span"
-                variant="meta"
-                className="wrap-anywhere block"
-              >
-                {[reason.text, ...reason.details].join(" ")}
-              </Text>
-            ))}
-          </AlertDescription>
-        </Alert>
-      ) : null}
       <FormDialog
         // A repository removed meanwhile has no ref to change.
         open={changing && !removed}
@@ -2226,33 +2239,6 @@ function ApprovalBaseline({
   );
 }
 
-/** What the automatic check found in what changed, as the manager reads it. */
-function ApprovalFindings({
-  pending,
-}: {
-  readonly pending: SkillRepositoryPendingVersionView;
-}) {
-  const { t } = useI18n();
-  const findings = [...pending.notices, ...pending.warnings];
-  if (findings.length === 0)
-    return (
-      <Text as="span" variant="meta">
-        {t("skills.repos.approval.noFindings")}
-      </Text>
-    );
-  return (
-    <ul className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0">
-      {findings.map((finding, index) => (
-        <li key={`${finding.rule}-${index}`}>
-          <Text as="span" variant="meta" className="wrap-anywhere">
-            {noticeFindingText(t, finding)}
-          </Text>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * Versions the automatic check passed that wait for a manager's approval;
  * held-back updates and failures stay in the skills table.
@@ -2399,11 +2385,8 @@ function RepositoryApprovals({
             : ""
         }
         consequence={t("skills.repos.approval.dialogConsequence")}
-        confirmLabel={
-          approve.isPending
-            ? t("skills.repos.approval.approving")
-            : t("skills.repos.approval.confirm")
-        }
+        confirmLabel={t("skills.repos.approval.confirm")}
+        busyLabel={t("skills.repos.approval.approving")}
         cancelLabel={t("common.cancel")}
         busy={approve.isPending}
         // Approved, the row and its button go; the section takes the focus.

@@ -127,7 +127,7 @@ export function CallDetail({
           >
             {m.detail}
           </DialogTitle>
-          <div className="-mr-1.5 flex items-center gap-1">
+          <div className="-mr-1.5 flex items-center gap-1 max-md:gap-4">
             <span className="mr-1 whitespace-nowrap text-caption text-subtle-foreground">
               {place === null
                 ? m.offList

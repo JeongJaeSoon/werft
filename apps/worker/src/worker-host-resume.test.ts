@@ -502,7 +502,7 @@ describe("WorkerHost ready report", () => {
       staged: ["edited.txt"],
       commits: ["fix the thing"],
       branches: [],
-      stashes: 0,
+      stashes: [],
       lost: { branches: ["side"], count: 1 },
     };
     class OldGateway extends FakeWorkerGateway {

@@ -322,7 +322,6 @@ export function AddSkillRepository({
       pending={add.isPending}
       title={t("skills.repos.addDialog.title")}
       description={t("skills.repos.addDialog.description")}
-      gated
       error={error}
       submitLabel={t("skills.repos.addDialog.submit")}
       pendingLabel={t("skills.repos.addDialog.pending")}

@@ -17,6 +17,7 @@ import {
   cn,
   EmptyState,
   Page,
+  RefusalNote,
   SearchInput,
   Table,
   TableBody,
@@ -44,7 +45,7 @@ import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
   type BlocksFilter,
@@ -162,7 +163,6 @@ function AlertBanner({ alert }: { readonly alert: PackageAlert }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const notify = useNotify();
   const role = useRole();
   const [open, setOpen] = useState<"sessions" | "resolve" | null>(null);
   const resolve = useMutation<unknown, ApiError>({
@@ -175,13 +175,6 @@ function AlertBanner({ alert }: { readonly alert: PackageAlert }) {
     // Another owner may have dealt with it meanwhile: read again either way.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: packageSecurityKey(client) }),
-    onError: (error) => {
-      if (error.code === "NOT_FOUND") return;
-      setOpen(null);
-      notify(refusalText(t, error, "workspace.manage", role), {
-        tone: "error",
-      });
-    },
   });
   const count = alert.session_count + alert.hidden_session_count;
   return (
@@ -238,7 +231,9 @@ function AlertBanner({ alert }: { readonly alert: PackageAlert }) {
       <ConfirmDialog
         open={open === "resolve"}
         onOpenChange={(next) => {
-          if (!next && !resolve.isPending) setOpen(null);
+          if (next || resolve.isPending) return;
+          setOpen(null);
+          resolve.reset();
         }}
         title={t("packageSecurity.alert.doneTitle")}
         consequence={t("packageSecurity.alert.doneText")}
@@ -247,10 +242,17 @@ function AlertBanner({ alert }: { readonly alert: PackageAlert }) {
         cancelLabel={t("common.cancel")}
         cancelVariant="outline"
         busy={resolve.isPending}
+        busyLabel={t("common.working")}
         onConfirm={() => resolve.mutate()}
         // The banner goes away with its buttons.
         fallbackFocus={() => document.querySelector("main")}
-      />
+      >
+        {resolve.error && resolve.error.code !== "NOT_FOUND" ? (
+          <RefusalNote>
+            {refusalText(t, resolve.error, "workspace.manage", role)}
+          </RefusalNote>
+        ) : null}
+      </ConfirmDialog>
     </>
   );
 }

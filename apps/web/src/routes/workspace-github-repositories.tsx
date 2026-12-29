@@ -29,6 +29,7 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   RowLines,
   RowMenu,
   RowMenuItem,
@@ -54,7 +55,6 @@ import {
   REPOSITORY_BRANCH_MAX,
   REPOSITORY_BRANCH_PATTERN,
 } from "../auth/limits.ts";
-import { FormError } from "../components/auth-page.tsx";
 import { useLocalFrom, usePerPage } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
@@ -546,7 +546,6 @@ function BranchDialog({
       !REPOSITORY_BRANCH_PATTERN.test(branch)
     ) {
       setInvalid(true);
-      if (input instanceof HTMLInputElement) input.focus();
       return;
     }
     setInvalid(false);
@@ -564,7 +563,7 @@ function BranchDialog({
         <DialogHeader>
           <DialogTitle>{t("github.sheet.branchTitle", { name })}</DialogTitle>
         </DialogHeader>
-        {error === null ? null : <FormError>{error}</FormError>}
+        <RefusalNote>{error}</RefusalNote>
         <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
           <Field>
             <FieldLabel htmlFor={inputId}>{t("github.repo.branch")}</FieldLabel>
@@ -704,7 +703,7 @@ function PinsDialog({
           <DialogTitle>{t("github.sheet.pinsTitle", { name })}</DialogTitle>
           <DialogDescription>{t("github.sheet.pinsHint")}</DialogDescription>
         </DialogHeader>
-        {error === null ? null : <FormError>{error}</FormError>}
+        <RefusalNote>{error}</RefusalNote>
         {candidates.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : candidates.isError ? (

@@ -593,7 +593,123 @@ describe("Package security", () => {
       await user.click(on);
       await dialog.findByRole("combobox", { name: "알림 채널" });
       await user.click(dialog.getByRole("button", { name: "켜기" }));
-      expect(await dialog.findByText(words)).toBeDefined();
+      expect((await screen.findByRole("alert")).textContent).toMatch(words);
+      expect(dialog.getByRole("button", { name: "켜기" })).toBeDefined();
+    });
+  });
+
+  describe("a write refused is said in a note beside its button, which stays as it was", () => {
+    type Opened = Awaited<ReturnType<typeof open>>;
+    const found = alert();
+    const allowed = {
+      id: crypto.randomUUID(),
+      created_by: USER_ID as never,
+      created_at: AT,
+      expires_at: "2026-12-21T03:00:00.000Z",
+    };
+    const automatic = {
+      routine_id: crypto.randomUUID(),
+      agent_id: AGENT_ID,
+      schedule: { kind: "weekly", days: [1], time: "09:00" },
+      time_zone: browserZone(),
+      channel_id: BINDING.external_surface_id,
+      on: true,
+      left_out: 0,
+    } as unknown as NonNullable<RepositoryUpdate["automatic"]>;
+    const scenes: Record<
+      string,
+      {
+        path: string;
+        has: Parameters<typeof server>[0];
+        write: string;
+        label: string;
+        reach: () => Promise<Opened>;
+      }
+    > = {
+      "handing an update over": {
+        path: PAGE,
+        has: { updates: [repository()] },
+        write: `POST ${API}/update-sessions`,
+        label: "업데이트 맡기기",
+        reach: () => open(/hanbit\/payments/),
+      },
+      "turning automatic updates off": {
+        path: PAGE,
+        has: { updates: [repository({ automatic })] },
+        write: `DELETE ${routinePath(automatic.routine_id)}`,
+        label: "자동 업데이트 끄기",
+        reach: async () => {
+          const at = await open(/hanbit\/payments/);
+          const change = at.dialog.getByRole("button", {
+            name: "자동 업데이트: 변경",
+          });
+          await waitFor(() => expect(change).toHaveProperty("disabled", false));
+          await at.user.click(change);
+          return at;
+        },
+      },
+      "allowing a version": {
+        path: `${PAGE}/blocked`,
+        has: { blocks: [block()] },
+        write: `POST ${API}/allowances`,
+        label: "7일간 허용",
+        reach: async () => {
+          const at = await open(/foo-utils/);
+          await at.dialog.findByText("세션 1개");
+          await at.user.click(
+            at.dialog.getByRole("button", { name: "7일간 허용" }),
+          );
+          await at.dialog.findByText("7일간 허용할까요?");
+          return at;
+        },
+      },
+      "ending an allowance": {
+        path: `${PAGE}/blocked`,
+        has: { blocks: [block({ allowance: allowed })] },
+        write: `DELETE ${API}/allowances/${allowed.id}`,
+        label: "허용 취소",
+        reach: async () => {
+          const at = await open(/foo-utils/);
+          await at.dialog.findByText("세션 1개");
+          return at;
+        },
+      },
+      "saying an alert is dealt with": {
+        path: PAGE,
+        has: { alerts: [found] },
+        write: `POST ${API}/alerts/${found.id}/resolution`,
+        label: "조치 완료",
+        reach: async () => {
+          const user = await setupUser();
+          await user.click(
+            await screen.findByRole("button", { name: "조치 완료" }),
+          );
+          return { user, dialog: within(await screen.findByRole("dialog")) };
+        },
+      },
+    };
+    test.each(Object.entries(scenes))("%s", async (_, scene) => {
+      const answer = Promise.withResolvers<Response>();
+      renderAt(scene.path, {
+        ...server(scene.has).routes,
+        [scene.write]: () => answer.promise,
+      });
+      const { user, dialog } = await scene.reach();
+      const button = await dialog.findByRole("button", { name: scene.label });
+      await user.click(button);
+      // At work it keeps its label's room and the keyboard.
+      await waitFor(() =>
+        expect(button.getAttribute("aria-disabled")).toBe("true"),
+      );
+      expect(button.textContent).toBe(`${scene.label}처리하는 중…`);
+      expect(button).toHaveProperty("disabled", false);
+      answer.resolve(apiError(503, "UNAVAILABLE", "down"));
+      const note = await screen.findByRole("alert");
+      expect(note.matches("[data-refusal-note]")).toBe(true);
+      expect(note.textContent).not.toBe("");
+      expect(button.isConnected).toBe(true);
+      expect(button.textContent).toBe(scene.label);
+      expect(dialog.queryAllByRole("alert")).toEqual([]);
     });
   });
 

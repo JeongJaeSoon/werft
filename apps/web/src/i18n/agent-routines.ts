@@ -68,6 +68,12 @@ export const agentRoutinesKo = {
   "agent.routines.edit": "고치기",
   "agent.routines.edited": "저장했습니다.",
   "agent.routines.runNow": "지금 실행",
+  "agent.routines.runNow.off.open":
+    "앞 회차가 아직 열려 있습니다. 끝나면 실행할 수 있습니다.",
+  "agent.routines.runNow.off.stopped":
+    "에이전트가 멈춰 있습니다. 에이전트를 다시 켜면 실행할 수 있습니다.",
+  "agent.routines.runNow.off.budget":
+    "에이전트의 월 예산이 0입니다. 예산을 정하면 실행할 수 있습니다.",
   "agent.routines.runNow.opened": "회차를 하나 열었습니다.",
   "agent.routines.runNow.running":
     "이미 도는 회차가 있어 새로 열지 않았습니다.",
@@ -195,7 +201,7 @@ export const agentRoutinesKo = {
   "agent.routines.proposals.title": "열린 제안",
   "agent.routines.proposals.expires": "만료",
   "agent.routines.proposals.doneWhen": "끝났다고 볼 때:",
-  "agent.routines.proposals.skip": "넘기기",
+  "agent.routines.proposals.inInbox": "수신함에서 보기",
   "agent.routines.proposals.lookedAt": "본 곳: {channels} (지난 하루)",
   "agent.routines.run.proposals.noneUp": "제안 {count}건 · 올리지 못함",
   "agent.routines.run.channelSkipped": "{channel} 건너뜀:",
@@ -379,6 +385,12 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.edit": "Edit",
   "agent.routines.edited": "Saved.",
   "agent.routines.runNow": "Run now",
+  "agent.routines.runNow.off.open":
+    "The previous run is still open. You can run it once that ends.",
+  "agent.routines.runNow.off.stopped":
+    "The agent is stopped. You can run it once the agent is on again.",
+  "agent.routines.runNow.off.budget":
+    "The agent's monthly budget is 0. You can run it once a budget is set.",
   "agent.routines.runNow.opened": "Opened a run.",
   "agent.routines.runNow.running":
     "No new run was opened: one is running already.",
@@ -508,7 +520,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.title": "Open proposals",
   "agent.routines.proposals.expires": "Expires",
   "agent.routines.proposals.doneWhen": "Done when:",
-  "agent.routines.proposals.skip": "Skip",
+  "agent.routines.proposals.inInbox": "View in inbox",
   "agent.routines.proposals.lookedAt": "Looked at: {channels} (last day)",
   "agent.routines.run.proposals.noneUp": "Proposals: {count} · not posted",
   "agent.routines.run.channelSkipped": "Skipped {channel}:",
@@ -694,6 +706,12 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.edit": "編集",
   "agent.routines.edited": "保存しました。",
   "agent.routines.runNow": "今すぐ実行",
+  "agent.routines.runNow.off.open":
+    "前の回がまだ開いています。終わると実行できます。",
+  "agent.routines.runNow.off.stopped":
+    "エージェントが停止しています。エージェントを再びオンにすると実行できます。",
+  "agent.routines.runNow.off.budget":
+    "エージェントの月間予算が 0 です。予算を設定すると実行できます。",
   "agent.routines.runNow.opened": "実行を1回開きました。",
   "agent.routines.runNow.running":
     "すでに実行中の回があるため、新しく開きませんでした。",
@@ -820,7 +838,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.title": "未対応の提案",
   "agent.routines.proposals.expires": "期限",
   "agent.routines.proposals.doneWhen": "完了とみなす条件:",
-  "agent.routines.proposals.skip": "スキップ",
+  "agent.routines.proposals.inInbox": "受信トレイで見る",
   "agent.routines.proposals.lookedAt": "確認した場所: {channels} (過去1日)",
   "agent.routines.run.proposals.noneUp": "提案{count}件・投稿できず",
   "agent.routines.run.channelSkipped": "{channel} をスキップ:",

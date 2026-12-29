@@ -23,17 +23,17 @@ import type {
 } from "@werft-ai/contracts";
 import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import { DoneNotice, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
   AlertDescription,
   Button,
   ConfirmDialog,
+  cn,
   DangerZone,
   DangerZoneRow,
   EmptyState,
-  FieldError,
   formatTimestamp,
   ItemCount,
   KeyValueList,
@@ -41,6 +41,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowLines,
   RowList,
   RowListItem,
@@ -65,19 +66,18 @@ import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { channelText } from "../../components/channel-text.ts";
 import { useFoundChannels } from "../../components/found-channels.ts";
+import {
+  goalPastTitle,
+  proposalsKey,
+} from "../../components/inbox-proposals.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
+import { ProposalAnswers } from "../../components/proposal-answers.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
-import {
-  errorKey,
-  type MessageKey,
-  type Translate,
-  useI18n,
-} from "../../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
-import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
 import { PickChannels, watchedChannels } from "./routine-channels.tsx";
 import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
@@ -426,6 +426,17 @@ function RoutineView({
       ? ({ "aria-disabled": true, "aria-describedby": outsideId } as const)
       : undefined;
   const editOff = offFor("edit");
+  // What the page already shows keeps a run from opening; the server knows
+  // more, and says so once asked.
+  const runOff: MessageKey | undefined = runs.some(
+    (run) => run.state === "open",
+  )
+    ? "agent.routines.runNow.off.open"
+    : agent.emergency_stop || agent.status !== "active"
+      ? "agent.routines.runNow.off.stopped"
+      : agent.awaiting_budget
+        ? "agent.routines.runNow.off.budget"
+        : undefined;
   const pickOff = offFor("set_channels");
   const resumeOff = offFor("resume");
   const toggle =
@@ -558,7 +569,9 @@ function RoutineView({
                 {(close) => (
                   <RowMenuItem
                     reason={
-                      editOff ? t("agent.routines.outsideChannel") : undefined
+                      editOff
+                        ? t("agent.routines.outsideChannel")
+                        : runOff && t(runOff)
                     }
                     onSelect={() => {
                       close();
@@ -604,27 +617,22 @@ function RoutineView({
         />
       ) : null}
       {act.error ? (
-        <FieldError>
+        <RefusalNote>
           {(act.variables === "run" &&
             runBlocked(t, routine.kind, act.error)) ||
             routineRefusal(t, act.error, role)}
-        </FieldError>
+        </RefusalNote>
       ) : null}
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {routine.state === "ended" ? (
         <Text variant="sub">{t("agent.routines.detail.ended")}</Text>
       ) : null}
       <RoutineHeld routine={routine} />
       <section>
-        {/* The label column is as wide as its longest label, as in the prototype, also on a phone. */}
+        {/* The label column is as wide as its longest label, or on a phone its longest word, so that the values keep their room. */}
         <KeyValueList
           variant="grid"
-          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:grid-cols-[min-content_minmax(0,1fr)] max-md:gap-x-4 max-md:[&>dt]:break-keep"
           items={[
             {
               label: t("agent.routines.detail.instructions"),
@@ -908,15 +916,26 @@ function OpenProposals({
 }
 
 /** What a proposal says, when it was made and where its run looked. */
+// A column that may wrap is as wide as its longest line, not as the row.
+const PROPOSAL_ROW =
+  "flex-col flex-nowrap items-stretch px-0 text-control" as const;
+
 function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   const { t, locale } = useI18n();
-  // Its first line is the title.
-  const more = proposal.goal?.split("\n").slice(1).join("\n").trim();
+  const goal = goalPastTitle(proposal);
   const lookedAt = proposal.looked_at ?? [];
   return (
     <>
       <RowLines>
-        <span className="min-w-0 font-medium wrap-anywhere">
+        <span
+          className={cn(
+            "min-w-0 max-w-full font-medium",
+            // With no task under it, this line is all there is to read.
+            goal === proposal.title
+              ? "whitespace-pre-wrap wrap-anywhere"
+              : "truncate",
+          )}
+        >
           {proposal.title}
         </span>
         <Text variant="meta" className="whitespace-normal wrap-anywhere">
@@ -941,9 +960,9 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
           ) : null}
         </Text>
       </RowLines>
-      {more ? (
-        <p className="m-0 whitespace-pre-wrap wrap-anywhere">{more}</p>
-      ) : null}
+      {goal === proposal.title ? null : (
+        <p className="m-0 whitespace-pre-wrap wrap-anywhere">{goal}</p>
+      )}
       {proposal.done_when ? (
         <p className="m-0 whitespace-pre-wrap wrap-anywhere">
           {t("agent.routines.proposals.doneWhen")} {proposal.done_when}
@@ -1032,10 +1051,7 @@ function UnpostedProposals({
               const reason = item.unposted_reason ?? null;
               const why = labelOf(UNPOSTED_REASON, reason);
               return (
-                <RowListItem
-                  key={item.id}
-                  className="flex-col items-stretch px-0 text-control"
-                >
+                <RowListItem key={item.id} className={PROPOSAL_ROW}>
                   <ProposalWords proposal={item} />
                   <Alert>
                     <AlertDescription>
@@ -1080,48 +1096,29 @@ function ProposalRow({
   readonly onPressed: () => void;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const skip = useMutation<unknown, ApiError>({
-    mutationFn: () =>
-      unwrap(
-        client.POST("/v1/task-proposals/{proposal_id}/skip", {
-          params: { path: { proposal_id: proposal.id } },
-        }),
-      ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: proposalsKey(client, agentId),
-      }),
-  });
   return (
-    <RowListItem className="flex-col items-stretch px-0 text-control">
+    <RowListItem className={PROPOSAL_ROW}>
       <ProposalWords proposal={proposal} />
-      <div className="flex flex-wrap items-start gap-2">
-        <ProposalStart
-          agentId={agentId}
-          proposalId={proposal.id}
-          open={open}
-          onPressed={onPressed}
-        />
-        {open ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-disabled={skip.isPending || undefined}
-            once={true}
-            onClick={() => {
-              if (!skip.isPending) skip.mutate();
-            }}
-          >
-            {t("agent.routines.proposals.skip")}
-          </Button>
-        ) : null}
-      </div>
-      {skip.error ? (
-        <FieldError>{t(errorKey(skip.error.code))}</FieldError>
-      ) : null}
+      <ProposalAnswers
+        agentId={agentId}
+        proposalId={proposal.id}
+        teamId={proposal.slack_thread?.team_id}
+        open={open}
+        skippable
+        beside={
+          open ? (
+            <Link asChild className="text-caption">
+              <RouterLink
+                to="/inbox"
+                search={{ request: `proposal:${proposal.id}` } as never}
+              >
+                {t("agent.routines.proposals.inInbox")}
+              </RouterLink>
+            </Link>
+          ) : null
+        }
+        onPressed={onPressed}
+      />
     </RowListItem>
   );
 }
