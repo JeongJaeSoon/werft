@@ -70,6 +70,7 @@ always_with:
       - packages/db/src/sessions/launch-gate.integration.test.ts
       - packages/db/src/sessions/message-files.integration.test.ts
       - packages/db/src/sessions/seat-handover.integration.test.ts
+      - packages/db/src/sessions/session-lock-overlap.integration.test.ts
       - packages/db/src/sessions/turn-end-return.integration.test.ts
       - packages/db/src/sessions/worker-unit-of-work.integration.test.ts
       - packages/db/src/surface/channel-introduction-wake-locks.integration.test.ts
