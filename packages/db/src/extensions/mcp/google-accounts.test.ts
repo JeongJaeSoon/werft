@@ -108,12 +108,16 @@ describe("Google Drive's accounts", () => {
       now: () => clock,
     });
     let down = false;
+    let beforeNext: (() => Promise<void>) | null = null;
     const http = async ({
       url,
       method,
       headers,
       body,
     }: OutboundRequest): Promise<OutboundResponse> => {
+      const first = beforeNext;
+      beforeNext = null;
+      await first?.();
       const answer = down
         ? new Response("", { status: 429 })
         : await google.fetch(
@@ -177,6 +181,10 @@ describe("Google Drive's accounts", () => {
       },
       goDown: (is: boolean) => {
         down = is;
+      },
+      /** Runs `step` once, ahead of the next request to Google. */
+      beforeNextRequest: (step: () => Promise<void>) => {
+        beforeNext = step;
       },
       workspaceView: async () => {
         const [row] = (await service.list(admin)).items;
@@ -840,6 +848,32 @@ describe("Google Drive's accounts", () => {
         );
       }
     }
+    // The same when they leave and come back while the sign-in is finishing.
+    for (const [start, finish] of [
+      [
+        () => service.startOAuth(leaver, id),
+        (answer: ReturnType<typeof google.consent>) =>
+          service.completeOAuth(leaver, id, answer),
+      ],
+      [
+        () => service.startAgentOAuth(leaver, agentId, id),
+        (answer: ReturnType<typeof google.consent>) =>
+          service.completeAgentOAuth(leaver, agentId, id, answer),
+      ],
+    ] as const) {
+      const { authorization_url } = await start();
+      let left = 0;
+      w.beforeNextRequest(async () => {
+        await leave(w, leaver);
+        await leave(w, leaver, "membership", false);
+        left += 1;
+      });
+      expect(
+        await refusalOf(finish(google.consent(authorization_url, PERSON))),
+      ).toMatch(/oauth_state_invalid/);
+      expect(left).toBe(1);
+    }
+    expect(await heldFor(id)).not.toContain("mcp_refresh_token");
     expect(await heldFor(id)).not.toContain("mcp_pkce_verifier");
     w.advance(2 * HOUR);
     await service.refreshTools(admin, id);
