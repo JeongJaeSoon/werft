@@ -14,9 +14,12 @@ CREATE TABLE IF NOT EXISTS "mcp_connection_waits" (
 	"requester_user_id" uuid NOT NULL,
 	"account" text,
 	"state" text DEFAULT 'waiting' NOT NULL,
+	"needs_person" text,
+	"judged_at" timestamp with time zone NOT NULL,
 	"since" timestamp with time zone NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "mcp_connection_waits_account_check" CHECK ("mcp_connection_waits"."account" IS NULL OR "mcp_connection_waits"."account" IN ('own', 'agent', 'workspace')),
+	CONSTRAINT "mcp_connection_waits_needs_person_check" CHECK ("mcp_connection_waits"."needs_person" IS NULL OR "mcp_connection_waits"."needs_person" IN ('stopped', 'outside')),
 	CONSTRAINT "mcp_connection_waits_state_check" CHECK ("mcp_connection_waits"."state" IN ('waiting', 'going_on', 'went_on', 'ended'))
 );
 --> statement-breakpoint
