@@ -97,4 +97,4 @@ echo
 echo "Failed jobs:"
 echo "${jobs:-- none listed; the run failed before or outside its jobs}"
 echo
-echo "Nothing is reverted. A rerun that passes does not close this issue: close it once the failure is understood, and the next failure opens a new one."
+echo "Nothing is reverted."

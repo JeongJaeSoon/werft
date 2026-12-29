@@ -36,6 +36,7 @@ import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 import { recordSessionPurge } from "./purge-again.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
+import { failForksOf } from "./session-forks.ts";
 
 /** The receipt of a deleted session purged. */
 export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
@@ -47,6 +48,8 @@ export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
  * deleted or emptied.
  */
 export type SessionPurgeParticipation = {
+  /** Before any of the session's content goes, on every try. */
+  begin(tx: Database, sessionId: string): Promise<void>;
   clear(
     tx: Database,
     session: { sessionId: string; turnIds: readonly number[] },
@@ -55,6 +58,7 @@ export type SessionPurgeParticipation = {
 
 /** For an installation no surface takes part in: nothing of its to delete. */
 export const purgeWithoutSurface: SessionPurgeParticipation = {
+  async begin() {},
   async clear() {
     return 0;
   },
@@ -97,6 +101,7 @@ export const PURGED_BY = {
   session_opened_files: "session_id",
   session_package_versions: "session_id",
   session_sent_files: "session_id",
+  session_file_origins: "session_id",
   message_files: "session_id",
   unassigned_sessions: "session_id",
   no_approver_notices: "session_id",
@@ -259,6 +264,11 @@ export function createPostgresSessionPurge(
           WHERE session_id = ${sessionId}::uuid AND state = 'purging'`),
       );
       if (!purging) throw new Error("the session is not being purged");
+      await db.transaction(async (tx) => {
+        // No copy of it is opened from here on, past what is kept for one.
+        await failForksOf(tx, [sessionId]);
+        await surface.begin(tx, sessionId);
+      });
       const of = sql`session_id = ${sessionId}::uuid`;
       const turnsOf = sql`(SELECT t.id FROM turns t WHERE t.session_id = ${sessionId}::uuid)`;
       const attemptsOf = sql`(SELECT a.id FROM attempts a WHERE a.session_id = ${sessionId}::uuid)`;

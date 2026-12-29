@@ -9,6 +9,7 @@ import * as schema from "../schema.ts";
 import { sessionShares, sessions, workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { countedBytes } from "../testing/storage-counter.ts";
 import {
   lockSessionsOf,
   moveSessionShare,
@@ -138,6 +139,7 @@ test("a move a changed share wins makes no receipt", async () => {
     return {};
   };
 
+  const held = await countedBytes(db);
   const written = await db.transaction((tx) =>
     moveSessionShare(
       tx,
@@ -174,6 +176,7 @@ test("a move a changed share wins makes no receipt", async () => {
   ).toBe(true);
   expect(made).toBe(1);
   expect(await receipts()).toBe(1);
+  expect(await countedBytes(db)).toBe(held);
 });
 
 test("two or more sessions a guard holds of are locked in id order", async () => {

@@ -19,7 +19,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
-import { pickBrowserPath } from "./browser-path.mjs";
+import { egoServerName, pickBrowserPath } from "./browser-path.mjs";
 import {
   combos,
   count,
@@ -179,6 +179,7 @@ const unpng = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
 
 const browser = await chromium.launch({
   executablePath: pickBrowserPath(opt["browser-path"]),
+  args: [egoServerName()],
 });
 const shots = [];
 try {

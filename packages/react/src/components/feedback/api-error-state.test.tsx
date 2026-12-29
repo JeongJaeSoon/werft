@@ -142,6 +142,18 @@ describe("오류 문구", () => {
     expect(ERROR_GUIDANCE_BY_LOCALE.ko).toBe(ERROR_GUIDANCE);
   });
 
+  test("저장 한도는 오너에게 설정 이름을 대며 부탁하라고 한다", () => {
+    expect(guidanceFor("STORAGE_LIMIT_EXCEEDED", "ko")).toContain(
+      "오너에게 ‘받은 메시지 보관 용량’을 늘려",
+    );
+    expect(guidanceFor("STORAGE_LIMIT_EXCEEDED", "en")).toContain(
+      "ask an owner to raise “Space for received messages”",
+    );
+    expect(guidanceFor("STORAGE_LIMIT_EXCEEDED", "ja")).toContain(
+      "オーナーに「受け取ったメッセージの保存容量」を増やすよう",
+    );
+  });
+
   test("모르는 locale은 오류 화면을 깨지 않고 한국어로 말한다", () => {
     expect(guidanceFor("NOT_FOUND", "zh" as never)).toBe(
       ERROR_GUIDANCE.NOT_FOUND,

@@ -93,7 +93,8 @@ const dashed = (hex: string) =>
 const uuid = (label: string) => dashed(fakeBytes(label, 16).toString("hex"));
 /** One of two digits alone, as made by hand or by a counter. */
 const plainUuid = (label: string) => {
-  const [one = "0", other = "1"] = fakeBytes(label, 1).toString("hex");
+  const [one = "0"] = fakeBytes(label, 1).toString("hex");
+  const other = (Number.parseInt(one, 16) ^ 1).toString(16);
   return dashed(`${one.repeat(31)}${other}`);
 };
 /** With exactly `count` different digits, at least one of them a letter. */

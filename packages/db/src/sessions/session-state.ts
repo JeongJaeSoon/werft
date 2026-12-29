@@ -451,6 +451,7 @@ export const SESSION_TABLE_ITEM = {
   session_ending_notices: "lifecycle",
   session_endings: "lifecycle",
   session_event_archives: ["conversation", "context"],
+  session_file_origins: "outputs",
   session_forks: "origin",
   session_links: "places",
   session_model_usage: "usage",
