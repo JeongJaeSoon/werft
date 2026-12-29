@@ -1,4 +1,7 @@
-import type { AgentGitHubResponse } from "@werft-ai/contracts";
+import type {
+  AgentGitHubPushBlock,
+  AgentGitHubResponse,
+} from "@werft-ai/contracts";
 import {
   Alert,
   AlertActions,
@@ -9,7 +12,13 @@ import {
 import type { ReactNode } from "react";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
-import { useI18n } from "../../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+
+const REASON = {
+  approval_retired: "agentGitHub.push.reason.approval_retired",
+  set_to_deny: "agentGitHub.push.reason.set_to_deny",
+  unknown: "agentGitHub.push.reason.unknown",
+} as const satisfies Record<AgentGitHubPushBlock | "unknown", MessageKey>;
 
 /** Why the agent's pushes are blocked, and the way out: the button, or whom to ask. */
 export function PushBlockNotice({
@@ -40,9 +49,7 @@ export function PushBlockNotice({
     <Alert variant="amber">
       <AlertTitle>{t("agentGitHub.push.blocked")}</AlertTitle>
       {reason === undefined ? null : (
-        <AlertDescription>
-          {t(`agentGitHub.push.reason.${reason ?? "unknown"}`)}
-        </AlertDescription>
+        <AlertDescription>{t(REASON[reason ?? "unknown"])}</AlertDescription>
       )}
       <AlertDescription>
         {wayOut()}
