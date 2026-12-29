@@ -332,7 +332,7 @@ export const controlledByWriter = (
       sql`${shareScope} = 'private_channel'`,
       sql`(${shareScope} = 'workspace' AND ${anyOf([
         sql`${sessions}.workspace_id IS NULL`,
-        openToWorkspace(),
+        openToWorkspace,
         personInsideTeamAt(db, userId, openedToTeamAt),
       ])})`,
       sql`${sessions}.created_by_user_id = ${userId}`,
