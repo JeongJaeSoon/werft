@@ -68,7 +68,7 @@ import {
   moveEmergencyLogin,
   passwordOpenTo,
 } from "./login-settings.ts";
-import { MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
+import { landingOf, MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
   recordPrimaryOwnerReset,
@@ -803,28 +803,6 @@ export async function findUserForLogin(
   return row ?? null;
 }
 
-// One workspace per installation for now; with several the oldest membership
-// wins so the choice is stable across logins.
-export async function findLiveMembership(
-  db: Database,
-  userId: string,
-): Promise<LiveMembership | null> {
-  const [row] = await db
-    .select({ workspaceId: memberships.workspaceId, role: memberships.role })
-    .from(memberships)
-    .where(and(eq(memberships.userId, userId), isNull(memberships.disabledAt)))
-    .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
-    .limit(1);
-  return row ? { ...row, role: row.role as MembershipRole } : null;
-}
-
-/** The membership a provider's sign-in lands on; none while they are blocked. */
-export const externalLanding = async (
-  db: Database,
-  userId: string,
-): Promise<LiveMembership | null> =>
-  (await signInBlocked(db, userId)) ? null : findLiveMembership(db, userId);
-
 /**
  * Inserts the session and keeps the user's rows bounded in the same
  * transaction: expired and revoked rows are deleted, and only the newest
@@ -973,7 +951,7 @@ export async function verifiedEmailJoinOf(
   userId: string,
   issuer: string,
 ): Promise<LiveMembership | "rejected" | "link_required"> {
-  const membership = await externalLanding(db, userId);
+  const membership = await landingOf(db, userId);
   if (!membership) return "rejected";
   // The primary owner is joined too: the link adds a way in and leaves
   // the password, so the break-glass sign-in stays as it was.
@@ -1195,7 +1173,7 @@ export async function signInWithExternalIdentity(
         .from(users)
         .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)))
         .for("update");
-      const membership = user ? await externalLanding(tx, user.id) : null;
+      const membership = user ? await landingOf(tx, user.id) : null;
       if (!membership) {
         return { outcome: "rejected" };
       }

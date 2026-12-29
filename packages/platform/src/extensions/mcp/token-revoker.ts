@@ -43,9 +43,18 @@ export function createTokenRevoker(
      */
     revokeBooked: async (id: string | null) =>
       id === null ? null : tryOne(id),
-    /** Those due now, one after another. */
+    /** Those due now, one after another. A failure is logged. */
     async revokeDue(): Promise<void> {
-      while ((await tryOne()) !== null);
+      try {
+        while ((await tryOne()) !== null);
+      } catch (error) {
+        deps.logger?.warn(
+          "MCP tokens waiting to be revoked were not all tried",
+          {
+            error: error instanceof Error ? error.name : "error",
+          },
+        );
+      }
     },
   };
 }

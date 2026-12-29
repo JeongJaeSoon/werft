@@ -1,4 +1,5 @@
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import type { LiveMembership, MembershipRole } from "@werft-ai/platform";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { memberships } from "../schema.ts";
 
@@ -32,3 +33,25 @@ export async function signInBlocked(
     .limit(1);
   return row !== undefined;
 }
+
+// One workspace per installation for now; with several the oldest membership
+// wins so the choice is stable across logins.
+export async function findLiveMembership(
+  db: Database,
+  userId: string,
+): Promise<LiveMembership | null> {
+  const [row] = await db
+    .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+    .from(memberships)
+    .where(and(eq(memberships.userId, userId), isNull(memberships.disabledAt)))
+    .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
+    .limit(1);
+  return row ? { ...row, role: row.role as MembershipRole } : null;
+}
+
+/** The membership a provider's sign-in lands on; none while they are blocked. */
+export const landingOf = async (
+  db: Database,
+  userId: string,
+): Promise<LiveMembership | null> =>
+  (await signInBlocked(db, userId)) ? null : findLiveMembership(db, userId);

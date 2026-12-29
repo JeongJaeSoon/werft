@@ -33,17 +33,14 @@ import {
 } from "../secrets/index.ts";
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
-import {
-  externalLanding,
-  findLiveMembership,
-  verifiedEmailJoinOf,
-} from "./identity.ts";
+import { verifiedEmailJoinOf } from "./identity.ts";
 import {
   lockLoginSettings,
   openPasswordsAsOperator,
   writeOperatorReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { findLiveMembership, landingOf } from "./member-blocks.ts";
 import { holdPrimaryOwner, lockPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
@@ -905,9 +902,7 @@ export function createPostgresLoginProviderAdminStore(
           .select({ id: users.id })
           .from(users)
           .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)));
-        return user && (await externalLanding(db, user.id))
-          ? "linked"
-          : "refused";
+        return user && (await landingOf(db, user.id)) ? "linked" : "refused";
       }
       if (input.email === null) return "none";
       const [account] = await db
