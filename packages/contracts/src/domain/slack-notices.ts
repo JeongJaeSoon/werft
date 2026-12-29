@@ -122,7 +122,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
-    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 화면에서 이 채널을 연결해 달라고 요청하세요",
+    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 에이전트 관리자나 워크스페이스 오너에게 에이전트의 Slack 화면에서 이 채널을 연결해 달라고 요청하세요",
   pendingApproval:
     "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 화면에서 승인하면 답해요.",
   callerLimitedRepository:
@@ -637,7 +637,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "ワークスペースオーナーがこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
     channelUnbound:
-      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
+      "このチャンネルはまだこのエージェントに接続されていません。エージェントの管理者かワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
     pendingApproval:
       "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlack画面で承認すると応答します。",
     callerLimitedRepository:
@@ -1026,7 +1026,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "A workspace owner emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace owner",
     channelUnbound:
-      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it on the agent's Slack page",
+      "This channel isn't connected to this agent yet. Ask an agent manager or a workspace owner to connect it on the agent's Slack page",
     pendingApproval:
       "This channel is waiting for approval. The agent replies once one of its managers approves the channel on the agent's Slack page in the web console.",
     callerLimitedRepository:

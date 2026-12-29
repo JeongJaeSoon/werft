@@ -10,7 +10,7 @@ const { agentRefusal } = await import("./agent-refusal.ts");
 const { newSessionRefusal } = await import(
   "../routes/agent-detail/new-session.tsx"
 );
-const { changeRefusal } = await import("../routes/achievement-rules.tsx");
+const { changeRefusal } = await import("../routes/achievement-rule-checks.ts");
 const { failureText } = await import("../routes/workspace-github-new-app.tsx");
 const { keyRefusal } = await import(
   "../routes/workspace-github-app-dialogs.tsx"

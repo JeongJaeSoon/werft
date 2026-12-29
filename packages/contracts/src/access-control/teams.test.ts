@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   getTeamResponseSchema,
   listTeamsResponseSchema,
+  setTeamManagingChannelRequestSchema,
   teamMemberPublicViewSchema,
   teamMemberViewSchema,
+  teamViewSchema,
 } from "./teams.ts";
 import { memberViewSchema } from "./workspaces.ts";
 
@@ -40,6 +42,20 @@ describe("teamMemberViewSchema disabled_at", () => {
       memberViewSchema.shape.disabled_at.toJSONSchema(),
     );
   });
+});
+
+test("a managing channel is named by a whole channel id, and one saved before is still read", () => {
+  const takes = (channel_id: string | null) =>
+    setTeamManagingChannelRequestSchema.safeParse({ channel_id }).success;
+  expect([takes("C0123ABCD"), takes("G0123ABCD"), takes(null)]).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  expect([takes("C1"), takes("D0123ABCD")]).toEqual([false, false]);
+  expect(
+    teamViewSchema.shape.managing_slack_channel_id.safeParse("C1").success,
+  ).toBe(true);
 });
 
 describe("what every member reads of a team carries no email", () => {

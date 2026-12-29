@@ -291,7 +291,7 @@ describe("sign-in methods", () => {
         name: text["loginMethods.confirm.passwordAction"],
       }),
     );
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       text["loginMethods.confirm.wrong"],
     );
     expect(field.value).toBe("");
@@ -382,7 +382,7 @@ describe("sign-in methods", () => {
         name: text["loginMethods.confirm.passwordAction"],
       }),
     );
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       text["loginMethods.error.providerOff"],
     );
     expect(left).toEqual([]);
@@ -533,7 +533,9 @@ describe("sign-in methods", () => {
       await user.click(
         within(dialog).getByRole("button", { name: "연결 해제" }),
       );
-      expect((await screen.findByRole("alert")).textContent).toContain(said);
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toContain(said),
+      );
       await waitFor(() => expect(reads()).toBeGreaterThan(before));
     },
   );

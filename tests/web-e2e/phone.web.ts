@@ -8,6 +8,12 @@ import {
   openPage,
   startConsole,
 } from "./harness.ts";
+import {
+  BOOKED,
+  HIDDEN,
+  hiddenConversations,
+  UNSEEN,
+} from "./hidden-fixture.ts";
 import { type PhoneFault, phoneFaults } from "./phone-measure.ts";
 
 /*
@@ -64,10 +70,10 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
     responses: {
       ...DEMO_FIXTURES.responses,
       ...Object.fromEntries(
-        Object.entries(connections(AGENT)).map(([path, json]) => [
-          path,
-          answer(json),
-        ]),
+        Object.entries({
+          ...connections(AGENT),
+          ...hiddenConversations(),
+        }).map(([path, json]) => [path, answer(json)]),
       ),
       [agentAt]: answer({
         ...detail,
@@ -230,6 +236,9 @@ const SCREENS = [
   "/sessions/cleanups",
   "/sessions/hidden",
   "/sessions/hidden/new",
+  ...[BOOKED, HIDDEN, `${HIDDEN}/delete`, UNSEEN, `${UNSEEN}/delete`].map(
+    (one) => `/sessions/hidden/${one}`,
+  ),
   "/operations",
   "/operations/usage",
   "/operations/model-calls",
@@ -690,12 +699,16 @@ test("opening the usage filters moves neither their button nor the periods besid
 }, 60_000);
 
 test("on a phone a server's row is two lines, and names no more than one agent", async () => {
-  for (const width of [390, 360]) {
-    const page = await phonePage("ko-KR", width);
+  for (const [locale, width] of ["ko-KR", "en-US", "ja-JP"].flatMap((locale) =>
+    [390, 360].map((width) => [locale, width] as const),
+  )) {
+    const page = await phonePage(locale, width);
     await withLongName(page);
     await go(page, settings("mcp-servers"));
     const rows = await page
-      .getByRole("table", { name: "워크스페이스 서버" })
+      .getByRole("table", {
+        name: /워크스페이스 서버|Workspace servers|ワークスペースのサーバー/,
+      })
       .locator("tbody tr")
       .evaluateAll((items) =>
         items.map((item) => ({
@@ -703,9 +716,13 @@ test("on a phone a server's row is two lines, and names no more than one agent",
           text: item.textContent,
         })),
       );
-    expect(rows).toHaveLength(3);
-    expect(new Set(rows.map(({ height }) => height)).size).toBe(1);
-    expect(rows[0]?.text).toContain("문서 지기 외 3개");
+    const heights = rows.map(({ height }) => height);
+    expect({ locale, width, heights }).toEqual({
+      locale,
+      width,
+      heights: Array(5).fill(heights[0]),
+    });
+    if (locale === "ko-KR") expect(rows[0]?.text).toContain("문서 지기 외 3개");
     await page.context().close();
   }
 }, 60_000);

@@ -15,9 +15,9 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
-  FieldError,
   FieldLabel,
   Input,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
@@ -251,9 +251,9 @@ export function PickChannels({
           </Alert>
         ) : null}
         {save.error ? (
-          <FieldError>
+          <RefusalNote>
             {routineRefusal(t, save.error as ApiError, role)}
-          </FieldError>
+          </RefusalNote>
         ) : null}
         <DialogFooter>
           <DialogClose asChild>

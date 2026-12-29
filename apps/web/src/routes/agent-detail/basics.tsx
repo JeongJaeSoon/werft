@@ -23,12 +23,14 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldError,
   FieldLabel,
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   SettingRow,
   SettingsSection,
   Text,
@@ -161,15 +163,11 @@ function useSaveSetting(agentId: string) {
   return { save, outcome, clear: () => setOutcome(null) };
 }
 
-/** Said under the setting it is of. */
+/** Said beside the setting it is of. */
 const saidOf =
   (outcome: ReturnType<typeof useSaveSetting>["outcome"]) =>
-  (setting: Setting) => (
-    // Mounted before it has words, so they are announced without moving focus.
-    <div aria-live="polite" className="empty:hidden">
-      {outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null}
-    </div>
-  );
+  (setting: Setting) =>
+    outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null;
 
 interface SettingsProps {
   readonly detail: AgentDetail;
@@ -234,7 +232,7 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
             description={t("agent.basic.slugHint")}
             meta={
               copyFailed ? (
-                <FieldError>{t("agent.card.copyFailed")}</FieldError>
+                <RefusalNote>{t("agent.card.copyFailed")}</RefusalNote>
               ) : null
             }
             actions={
@@ -248,7 +246,9 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
                   size="sm"
                   label={t("agent.basic.copySlug")}
                   description={t("agents.slug")}
-                  copiedLabel={t("agent.card.copied")}
+                  // Room kept for the longer words would cost the hint a line
+                  // on a phone.
+                  copiedMessage={t("agent.card.copied")}
                   iconClassName="size-3.5"
                   onResult={(ok) => setCopyFailed(!ok)}
                 />
@@ -583,9 +583,22 @@ function ChangeText({
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" aria-disabled={save.isPending || undefined}>
-              {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
-            </Button>
+            <DisabledReason
+              mode="control"
+              reason={
+                setting === "name" && !text.trim()
+                  ? t("common.fillFirst")
+                  : undefined
+              }
+            >
+              <Button
+                type="submit"
+                aria-disabled={save.isPending || undefined}
+                busy={save.isPending && t("agent.card.saving")}
+              >
+                {t("agent.card.save")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -8,6 +8,7 @@ export function Action({
   name,
   reason,
   busy,
+  working,
   alike,
   buttonRef,
   variant,
@@ -19,6 +20,8 @@ export function Action({
   readonly name?: string | undefined;
   readonly reason?: string | undefined;
   readonly busy: boolean;
+  /** What this button's own press is doing, as `Button`'s `busy`. */
+  readonly working?: string | false | undefined;
   /** The labels of the buttons in the rows around, to be as wide as. */
   readonly alike?: readonly string[] | undefined;
   readonly buttonRef?: Ref<HTMLButtonElement> | undefined;
@@ -34,6 +37,7 @@ export function Action({
       aria-label={name}
       disabled={reason !== undefined}
       aria-disabled={busy || undefined}
+      busy={working}
       onClick={(event) => {
         if (!busy) onClick(event.currentTarget);
       }}
