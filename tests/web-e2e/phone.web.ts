@@ -8,6 +8,12 @@ import {
   openPage,
   startConsole,
 } from "./harness.ts";
+import {
+  BOOKED,
+  HIDDEN,
+  hiddenConversations,
+  UNSEEN,
+} from "./hidden-fixture.ts";
 import { type PhoneFault, phoneFaults } from "./phone-measure.ts";
 
 /*
@@ -64,10 +70,10 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
     responses: {
       ...DEMO_FIXTURES.responses,
       ...Object.fromEntries(
-        Object.entries(connections(AGENT)).map(([path, json]) => [
-          path,
-          answer(json),
-        ]),
+        Object.entries({
+          ...connections(AGENT),
+          ...hiddenConversations(),
+        }).map(([path, json]) => [path, answer(json)]),
       ),
       [agentAt]: answer({
         ...detail,
@@ -230,6 +236,9 @@ const SCREENS = [
   "/sessions/cleanups",
   "/sessions/hidden",
   "/sessions/hidden/new",
+  ...[BOOKED, HIDDEN, `${HIDDEN}/delete`, UNSEEN, `${UNSEEN}/delete`].map(
+    (one) => `/sessions/hidden/${one}`,
+  ),
   "/operations",
   "/operations/usage",
   "/operations/model-calls",

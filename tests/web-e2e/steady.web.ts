@@ -7,6 +7,7 @@ import {
   openPage,
   startConsole,
 } from "./harness.ts";
+import { BOOKED, HIDDEN, hiddenConversations } from "./hidden-fixture.ts";
 import { AGENT, PROPOSAL, ROUTINE, withProposals } from "./proposals.ts";
 
 /*
@@ -20,8 +21,19 @@ const NOW = Date.parse(DEMO_FIXTURES.recorded_at);
 let linked: Console;
 let unlinked: Console;
 beforeAll(async () => {
-  const start = (is: boolean) =>
-    startConsole({ fixtures: withProposals(is), now: () => NOW });
+  const start = (is: boolean) => {
+    const fixtures = withProposals(is);
+    const hidden = Object.entries(hiddenConversations()).map(
+      ([path, json]) => [path, { status: 200, json }] as const,
+    );
+    return startConsole({
+      fixtures: {
+        ...fixtures,
+        responses: { ...fixtures.responses, ...Object.fromEntries(hidden) },
+      },
+      now: () => NOW,
+    });
+  };
   [linked, unlinked] = await Promise.all([start(true), start(false)]);
 });
 afterAll(async () => {
@@ -173,6 +185,10 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       path: `/agents/${AGENT}?tab=network#con-web`,
       button: (page) => page.getByRole("switch", { name: /웹 검색/ }),
     },
+    "a booked deletion called off": {
+      path: `/sessions/hidden/${BOOKED}`,
+      button: (page) => page.getByRole("button", { name: "삭제 취소" }),
+    },
     "a form in a window": {
       path: "/members/teams",
       button: async (page) => {
@@ -269,6 +285,39 @@ describe("what is wrong with one field is said over that field, and moves nothin
         expect(gap).toBeLessThan(box.height);
         expect(said.x).toBeLessThan(box.x + box.width);
         expect(said.x + said.width).toBeGreaterThan(box.x);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+  for (const width of [1440, 390])
+    test(`a wrong password for a deletion, at ${width}`, async () => {
+      const page = await open(
+        linked,
+        `/sessions/hidden/${HIDDEN}/delete`,
+        width,
+      );
+      try {
+        await page.getByRole("radio").first().click();
+        const field = page.getByLabel("지금 비밀번호");
+        await field.fill("x".repeat(12));
+        await page.evaluate(() => document.fonts.ready);
+        // The button sticks to the bottom, and Playwright scrolls a page to its
+        // end before pressing one that does. A hand does not.
+        await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+        await page.waitForTimeout(300);
+        const moved = await watch(page);
+        const write = holdWrite(page);
+        await page.getByRole("button", { name: "7일 뒤 삭제" }).click();
+        const route = await await write;
+        await page.waitForTimeout(AT_WORK);
+        expect(await moved()).toEqual([]);
+        await apiError(route, 403, "FORBIDDEN");
+        await note(page).waitFor();
+        expect(await moved()).toEqual([]);
+        expect(
+          await field.evaluate((it) => it === document.activeElement),
+        ).toBe(true);
       } finally {
         await page.context().close();
       }
