@@ -19,15 +19,20 @@ Read this only if your object store is LocalStack and you have ever set "What th
 - **A backup taken with `backup --stop` right before the restart** brings everything back. Run `scripts/test-ops.sh reseed <backup-dir>` from the checkout at the `source_commit` of the release that is running.
 - **Any other backup taken after the files were moved** brings back the moved session records and model calls. The saved state is given up, so its sessions wait in `recovery_required`. `reseed` refuses such a backup and leaves the installation stopped, so run these in order instead.
 
+First, in the checkout at the `source_commit` of the running release, give the checkpoints up.
+
 ```bash
-# In the checkout at the source_commit of the running release
 scripts/test-ops.sh stop
 scripts/test-ops.sh start
-# In the checkout of the release you are upgrading to
+```
+
+Then, in the checkout of the release you are upgrading to, put the moved files back.
+
+```bash
 scripts/test-ops.sh repin-moved-calls <backup-dir>
 ```
 
-Then run the same `upgrade` again.
+In every case, finish by running the same `upgrade` again.
 
 **Only when no backup holds the lost files can they not be brought back.** If LocalStack is not running, run just the `stop` and `start` above, then `upgrade` again to get the list. Open the list file named in the error, check it, and run again with that file. Each line has the file name, the day, the count and the kind (`events` for session records, `calls` for model calls). A line that starts with `checkpoints-of` is a session that lost its saved state.
 

@@ -19,15 +19,20 @@
 - **再起動の直前に `backup --stop` で取ったバックアップ**なら、すべて戻せます。いま動いているリリースの `source_commit` の checkout で `scripts/test-ops.sh reseed <backup-dir>` を実行します。
 - **ファイルを移した後に取ったほかのバックアップ**なら、移したセッション記録とモデル呼び出しを戻せます。保存した状態は放棄するため、そのセッションは `recovery_required` で待ちます。このようなバックアップで `reseed` を実行すると拒否され、環境が停止したままになるため、代わりに次を順に実行します。
 
+まず、いま動いているリリースの `source_commit` の checkout で checkpoint を放棄します。
+
 ```bash
-# いま動いているリリースの source_commit の checkout で
 scripts/test-ops.sh stop
 scripts/test-ops.sh start
-# アップグレード先のリリースの checkout で
+```
+
+次に、アップグレード先のリリースの checkout で、移したファイルを戻します。
+
+```bash
 scripts/test-ops.sh repin-moved-calls <backup-dir>
 ```
 
-その後、同じ `upgrade` をもう一度実行します。
+どの場合も、最後に同じ `upgrade` をもう一度実行します。
 
 **失ったファイルが入ったバックアップが 1 つもない場合だけ、元に戻せません。** LocalStack が動いていない場合は、上の `stop` と `start` だけを実行してから `upgrade` をもう一度実行し、一覧を受け取ります。エラーに書かれた一覧ファイルを開いて確認し、そのファイルを渡してもう一度実行します。1 行は、ファイル名、日付、件数、種類（`events` はセッション記録、`calls` はモデル呼び出し）です。`checkpoints-of` で始まる行は、保存した状態を失ったセッションです。
 
