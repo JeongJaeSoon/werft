@@ -52,6 +52,9 @@ export type CallPart = ArchivedObject & {
 /** Reads the calls of a part, or refuses: what is missing is never told as 0. */
 export type PartLines = (part: CallPart) => Promise<readonly string[]>;
 
+/** Whether the file storage lost the part's file for good. */
+export const isLost = (part: CallPart) => part.versionId === LOST_VERSION;
+
 const lost = ({ first }: CallPart) => {
   const day = first.slice(0, 10);
   return new SessionServiceError(
@@ -85,7 +88,7 @@ export function createPartLines(
     return { kept: lines, bytes };
   });
   return async (part) => {
-    if (part.versionId === LOST_VERSION) throw lost(part);
+    if (isLost(part)) throw lost(part);
     return read(part).catch((cause) => {
       throw unreadable(cause);
     });
@@ -138,35 +141,57 @@ export const partsInPeriod = (
       : sql`${overlaps(period)} AND ${naming(sql`${named}::uuid`)}`,
   );
 
+/** `rows` beside each part `a` with calls of its turn that ended before it. */
+const besideTurns = (rows: SQL) => ({
+  where: sql`a.first_ended_at <= r.at
+      AND a.last_ended_at >= COALESCE(t.created_at, r.at - interval '1 day')`,
+  from: sql`(${rows}) r
+      LEFT JOIN ${turns} t ON t.session_id = r.session AND t.sequence = r.turn
+      JOIN ${modelCallArchives} a ON ${naming(sql`r.session`)}`,
+});
+
 /** The parts with calls of `rows`' turns that ended before each of them. */
 export const partsOfTurns = (
   db: Database,
   { workspaceId }: ModelCallReader,
   rows: SQL,
-) =>
-  partsOf(
-    db,
-    workspaceId,
-    sql`a.first_ended_at <= r.at
-      AND a.last_ended_at >= COALESCE(t.created_at, r.at - interval '1 day')`,
-    sql`(${rows}) r
-      LEFT JOIN ${turns} t ON t.session_id = r.session AND t.sequence = r.turn
-      JOIN ${modelCallArchives} a ON ${naming(sql`r.session`)}`,
+) => {
+  const { where, from } = besideTurns(rows);
+  return partsOf(db, workspaceId, where, from);
+};
+
+/** `rows` beside each part `a` with calls of its session within an hour of it. */
+const besideHour = (rows: SQL) => ({
+  where: sql`a.first_ended_at <= r.at + interval '1 hour'
+      AND a.last_ended_at >= r.at - interval '1 hour'`,
+  from: sql`(${rows}) r JOIN ${modelCallArchives} a ON ${naming(sql`r.session`)}`,
+});
+
+/** The ids of `rows` that a lost part is beside: theirs may have been in it. */
+export async function besideLost(
+  db: Database,
+  { workspaceId }: Pick<ModelCallReader, "workspaceId">,
+  rows: SQL,
+  by: "turn" | "hour",
+): Promise<Set<string>> {
+  const { where, from } = by === "turn" ? besideTurns(rows) : besideHour(rows);
+  const told = rowsOf<{ id: string }>(
+    await db.execute(sql`SELECT DISTINCT r.id::text AS id FROM ${from}
+      WHERE a.workspace_id = ${workspaceId}::uuid
+        AND a.version_id = ${LOST_VERSION} AND ${where}`),
   );
+  return new Set(told.map(({ id }) => id));
+}
 
 /** The parts with calls of `rows`' `session` within an hour of `at`. */
 export const partsNear = (
   db: Database,
   { workspaceId }: Pick<ModelCallReader, "workspaceId">,
   rows: SQL,
-) =>
-  partsOf(
-    db,
-    workspaceId,
-    sql`a.first_ended_at <= r.at + interval '1 hour'
-      AND a.last_ended_at >= r.at - interval '1 hour'`,
-    sql`(${rows}) r JOIN ${modelCallArchives} a ON ${naming(sql`r.session`)}`,
-  );
+) => {
+  const { where, from } = besideHour(rows);
+  return partsOf(db, workspaceId, where, from);
+};
 
 /** Of `ids`, the sessions and conversations the viewer may see. */
 const seenPlaces = (

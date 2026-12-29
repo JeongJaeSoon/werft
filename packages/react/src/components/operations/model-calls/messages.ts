@@ -147,6 +147,8 @@ export interface ModelCallsMessages {
   readonly open: (what: string) => string;
   readonly openSession: string;
   readonly turnCall: (turn: number, call: number) => string;
+  /** When the storage lost calls of the turn, so which one it was is not known. */
+  readonly turnCallLost: (turn: number) => string;
   readonly copy: (what: string) => string;
   readonly copied: string;
   readonly notCopied: string;
@@ -177,6 +179,8 @@ export interface ModelCallsMessages {
   readonly nearInConversation: string;
   readonly nth: (all: string, nth: string) => string;
   readonly nthOn: (day: string, all: string, nth: string) => string;
+  readonly nearLostInSession: string;
+  readonly nearLostInConversation: string;
   readonly onlySession: string;
   readonly onlyConversation: string;
   readonly tokensAndCost: string;
@@ -382,6 +386,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     open: (what) => `${what} 호출 열기`,
     openSession: "세션 열기",
     turnCall: (turn, call) => `턴 ${turn}의 ${call}번째 호출`,
+    turnCallLost: (turn) => `턴 ${turn}, 몇 번째 호출인지 알 수 없음`,
     copy: (what) => `${what} 복사`,
     copied: "복사했습니다",
     notCopied: "복사하지 못했습니다",
@@ -417,6 +422,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInConversation: "같은 대화의 앞뒤 호출",
     nth: (all, nth) => `${all}개 가운데 ${nth}번째`,
     nthOn: (day, all, nth) => `${day} ${all}개 가운데 ${nth}번째`,
+    nearLostInSession:
+      "서버의 파일 저장소가 이 세션의 호출 일부가 든 파일을 잃어, 모두 몇 개인지 알 수 없습니다. 남아 있는 호출만 보입니다.",
+    nearLostInConversation:
+      "서버의 파일 저장소가 이 대화의 호출 일부가 든 파일을 잃어, 모두 몇 개인지 알 수 없습니다. 남아 있는 호출만 보입니다.",
     onlySession: "이 세션의 호출만 보기",
     onlyConversation: "이 대화의 호출만 보기",
     tokensAndCost: "토큰과 비용",
@@ -623,6 +632,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     open: (what) => `Open call ${what}`,
     openSession: "Open session",
     turnCall: (turn, call) => `Turn ${turn}, call ${call}`,
+    turnCallLost: (turn) => `Turn ${turn}, call number not known`,
     copy: (what) => `Copy ${what}`,
     copied: "Copied",
     notCopied: "Couldn't copy",
@@ -660,6 +670,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInConversation: "Calls before and after in this conversation",
     nth: (all, nth) => `${nth} of ${all}`,
     nthOn: (day, all, nth) => `${nth} of ${all} on ${day}`,
+    nearLostInSession:
+      "The server's file storage lost a file with some calls of this session, so how many there are is not known. Only the calls that remain are shown.",
+    nearLostInConversation:
+      "The server's file storage lost a file with some calls of this conversation, so how many there are is not known. Only the calls that remain are shown.",
     onlySession: "Only this session's calls",
     onlyConversation: "Only this conversation's calls",
     tokensAndCost: "Tokens and cost",
@@ -867,6 +881,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     open: (what) => `${what} の呼び出しを開く`,
     openSession: "セッションを開く",
     turnCall: (turn, call) => `ターン${turn}の${call}番目の呼び出し`,
+    turnCallLost: (turn) => `ターン${turn}、何番目の呼び出しかは不明`,
     copy: (what) => `${what}をコピー`,
     copied: "コピーしました",
     notCopied: "コピーできませんでした",
@@ -904,6 +919,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInConversation: "同じ会話の前後の呼び出し",
     nth: (all, nth) => `${all}件中${nth}番目`,
     nthOn: (day, all, nth) => `${day}の${all}件中${nth}番目`,
+    nearLostInSession:
+      "サーバーのファイルストレージが、このセッションの一部の呼び出しが入ったファイルを失ったため、全部で何件かは分かりません。残っている呼び出しだけを表示します。",
+    nearLostInConversation:
+      "サーバーのファイルストレージが、この会話の一部の呼び出しが入ったファイルを失ったため、全部で何件かは分かりません。残っている呼び出しだけを表示します。",
     onlySession: "このセッションの呼び出しだけを見る",
     onlyConversation: "この会話の呼び出しだけを見る",
     tokensAndCost: "トークンと費用",

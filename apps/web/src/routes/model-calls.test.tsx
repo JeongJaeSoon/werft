@@ -1140,6 +1140,32 @@ describe("모델 호출 탭", () => {
     expect([address.has("call"), address.has("on")]).toEqual([false, false]);
   });
 
+  test("잃은 파일 때문에 셀 수 없으면 몇 번째인지도, 모두 몇 개인지도 알 수 없다고 한다", async () => {
+    const one = oldCall({ turn_sequence: 3, turn_call: null });
+    at(`?period=30d&from=${OLD_RANGE.from}&to=${OLD_RANGE.to}`, {
+      ...oldRoutes([one]),
+      [`${BASE}/${one.id}`]: () =>
+        json(200, {
+          ...detail(one),
+          near: { call_count: null, position: null, items: [one] },
+        }),
+    });
+    const user = await setupUser();
+    const [row] = within(await list()).getAllByRole("button", {
+      name: /호출 열기$/,
+    });
+    if (row === undefined) throw new Error("no row");
+    expect(document.body.textContent).toContain(
+      "턴 3, 몇 번째 호출인지 알 수 없음",
+    );
+    await user.click(row);
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(
+      await within(dialog).findByText(/모두 몇 개인지 알 수 없습니다/),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/\d개 가운데/);
+  });
+
   test("휴대폰에서 연 호출도 날짜와 함께 주소에 남고, 닫으면 둘 다 없어진다", async () => {
     setViewport({ width: 390, height: 844 });
     onTestFinished(() => setViewport({ width: 1024, height: 768 }));
