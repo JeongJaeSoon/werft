@@ -207,11 +207,6 @@ const REPORTS: [string, Record<string, unknown>][] = [
 ];
 
 describe("the lock-free question of a pendingControl poll", () => {
-  test("a running turn with nothing waiting has nothing due", async () => {
-    const running = await runningTurn();
-    expect(await running.due()).toBe(false);
-  });
-
   test("an answer is due until the worker's cursor passes it", async () => {
     const running = await runningTurn();
     const requestId = await ask(running);

@@ -205,9 +205,12 @@ describe("preview sessions in the achievement and outcome reads", () => {
     expect(outcomes.sessionCount).toBe(2);
     expect(outcomes.sessionsWithPr).toBe(1);
     expect(outcomes.sessionsWithMergedPr).toBe(1);
-    // The totals above the ratios keep the previews' three pull requests.
+    // The totals above the ratios keep the previews' three pull requests, and
+    // their cost: 1 + 2 + 4 + 8 + 16, the previews' 28 in, not set aside.
     expect(outcomes.mergedPrCount).toBe(3);
     expect(Number(outcomes.costUsd)).toBe(31);
+    // A preview's unreported turn stays visible.
+    expect(outcomes.incompleteTurnCount).toBe(1);
     expect(outcomes.groups.map((g) => g.sessionCount)).toEqual([2]);
   });
 
@@ -227,33 +230,12 @@ describe("preview sessions in the achievement and outcome reads", () => {
     expect(Number(read.costUsd)).toBe(31);
     expect(read.incompleteTurnCount).toBe(1);
     expect(read.byAgent.map((a) => a.sessionCount)).toEqual([2]);
-  });
-
-  test("the achievement read counts the judge's estimated calls among its calls, and their cost once", async () => {
-    const read = await reader().usageAchievements(
-      { kind: "installation" },
-      {
-        period,
-        recentLimit: 20,
-        ownerId: workspace,
-        viewer: { userId: user, apiKeyId: null, agentIds: [] },
-      },
-    );
+    // The judge's estimated calls are among its calls, their cost counted once.
     expect([
       read.judgmentCount,
       read.judgeCalls,
       read.judgeEstimatedCalls,
       read.judgeCostUsd,
     ]).toEqual([2, 3, 1, "0.000150"]);
-  });
-
-  test("the cost of a preview session stays in the totals and keeps an unreported turn visible", async () => {
-    const outcomes = await reader().usageOutcomes(
-      { kind: "installation" },
-      period,
-    );
-    // 1 + 2 + 4 + 8 + 16: the previews' 28 is in, not set aside.
-    expect(Number(outcomes.costUsd)).toBe(31);
-    expect(outcomes.incompleteTurnCount).toBe(1);
   });
 });
