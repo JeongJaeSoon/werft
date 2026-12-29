@@ -332,9 +332,11 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
       m1_judgments_per_hour: 60,
     });
     for (const rollout of ["shadow", "on"])
-      await ownerSend("POST", `/v1/agents/${agentId}/slack/notice/rollout`, {
-        rollout,
-      });
+      await ownerSend(
+        "POST",
+        `/v1/agents/${agentId}/slack/conversation/rollout`,
+        { rollout },
+      );
     channels.push({ agentId, appId: app.app_id, id });
   }
   for (const [index, user] of people.entries()) {

@@ -208,12 +208,12 @@ import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-appro
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
+import { registerSlackConversationRoutes } from "./routes/surface/slack-conversation.ts";
 import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
 import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
-import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import {
   type OverdueSlackUninstalls,
   registerSlackOverduePurgeRoutes,
@@ -400,7 +400,7 @@ function apiApp() {
         router,
         {} as GitHubWebhookSettingsAdmin,
       );
-      registerSlackNoticeRoutes(router, {} as ConversationRolloutAdmin);
+      registerSlackConversationRoutes(router, {} as ConversationRolloutAdmin);
       registerInstallationConfigRoutes(router, {} as InstallationConfigAdmin);
       registerLostCheckpointNoticeRoutes(
         router,

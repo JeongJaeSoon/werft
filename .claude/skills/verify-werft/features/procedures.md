@@ -914,7 +914,7 @@ ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[
 # 5) 턴이 서지 않은 글: 스위치 shadow에서 쓰고 개인 대화를 끈다. 런타임이 있는 동안 내린 스위치는
 # 몇 초 안에 다시 on이 되므로, 4에서 런타임을 멈춘 지 3분 20초가 지난 뒤에 한다.
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":true}'
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}'
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"shadow"}'
 ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-shadow","body":"written in shadow"}'
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
 ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns}]'
