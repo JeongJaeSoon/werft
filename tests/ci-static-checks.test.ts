@@ -1714,7 +1714,34 @@ test("main-push-run.yml can read the annotation that tells a job timeout", () =>
   expect(permissions.checks).toBe("read");
 });
 
-test("a failed push run of CI or Images on main is reported in an issue", () => {
+test("every workflow that keeps an issue tells it a pass as well as a failure", () => {
+  const directory = join(import.meta.dir, "../.github/workflows");
+  const calls = readdirSync(directory).flatMap((file) => {
+    const text = readFileSync(join(directory, file), "utf8");
+    return [...text.matchAll(/^(?!\s*#).*upsert-ci-issue\.sh (\S+)/gm)].map(
+      ([, result]) => `${file} ${result}`,
+    );
+  });
+  expect(calls.sort()).toEqual([
+    'ci.yml "$HARNESS"',
+    'd2-gate.yml "$RESULT"',
+    'daily-suites.yml "$RESULT"',
+    'images.yml "$result"',
+    'install-rehearsal.yml "$result"',
+    'k8s-istio.yml "$RESULT"',
+    'k8s-replicas.yml "$result"',
+    'k8s-upgrade.yml "$RESULT"',
+    'keycloak-login.yml "$RESULT"',
+    'litellm-price-drift.yml "$RESULT"',
+    // Failures its own check found; ci.yml's job tells the passes.
+    "main-push-run.yml failed",
+    "main-push-run.yml failed",
+    "main-push-run.yml passed",
+    'package-advisories.yml "$RESULT"',
+  ]);
+});
+
+test("a push run of CI or Images on main brings its issue up to date", () => {
   const { on, permissions, jobs } = Bun.YAML.parse(
     readFileSync(
       join(import.meta.dir, "../.github/workflows/main-failure.yml"),
@@ -1749,10 +1776,10 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(permissions).toEqual({ contents: "read" });
   expect(Object.keys(jobs)).toEqual(["report", "daily-suites"]);
   const report = jobs.report;
-  // A cancelled push run too: a job may have failed before a newer push
-  // cancelled it. main-failure-body.sh exits 3 when none did.
+  // A green run clears what failed before. A cancelled push run counts too: a
+  // job may have failed before it was cancelled.
   expect(report?.if).toBe(
-    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))\n&& contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))\n&& contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
   // checks: a job timeout ends `cancelled`, and only its check run's
   // annotation tells; without the scope every lookup fails and counts as one.
@@ -1770,45 +1797,9 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(step?.env?.RUN_ATTEMPT).toBe(
     "${{ github.event.workflow_run.run_attempt }}",
   );
-  expect(step?.run).not.toContain("${{");
-  expect(step?.run).toContain(
-    'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md',
+  expect(step?.run).toBe(
+    '.github/scripts/main-run-issue.sh "$RUN_ID" "$RUN_ATTEMPT"',
   );
-  expect(step?.run).toContain("upsert-ci-issue.sh ci-main-failure");
-  expect(step?.run).toContain("upsert-ci-issue.sh ci-k8s-netpol-failure");
-  // Exit 3 alone means nothing to report; any other failure fails the step.
-  const report3 = (body: number, event = "push") => {
-    const dir = mkdtempSync(join(tmpdir(), "main-failure-"));
-    try {
-      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
-      for (const [name, script] of [
-        ["main-failure-body.sh", `echo body; exit ${body}`],
-        ["upsert-ci-issue.sh", 'echo "$1"'],
-      ] as const) {
-        writeFileSync(join(dir, ".github/scripts", name), script, {
-          mode: 0o755,
-        });
-      }
-      const out = Bun.spawnSync(["bash", "-e", "-c", step?.run ?? ""], {
-        cwd: dir,
-        env: { ...Bun.env, EVENT: event },
-      });
-      return { code: out.exitCode, stdout: out.stdout.toString() };
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-  expect(report3(0)).toEqual({ code: 0, stdout: "ci-main-failure\n" });
-  expect(report3(0, "schedule")).toEqual({
-    code: 0,
-    stdout: "ci-k8s-netpol-failure\n",
-  });
-  expect(report3(3)).toEqual({
-    code: 0,
-    stdout: "Cancelled with no failed job: nothing to report.\n",
-  });
-  expect(report3(1).code).toBe(1);
-  expect(report3(2).code).toBe(2);
 
   // The end of a run GITHUB_TOKEN started fires no workflow_run, so the daily
   // suite runs are read on the clock.
@@ -1841,19 +1832,19 @@ describe("the daily suite runs", () => {
       group: "daily-suites",
       "cancel-in-progress": false,
     });
-    expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report-failure"]);
+    expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report"]);
     expect(dispatch?.permissions).toEqual({
       actions: "write",
       contents: "read",
     });
     // A dispatch that failed leaves no CI run to report, so this job does.
-    const report = daily.jobs["report-failure"];
+    const report = daily.jobs.report;
     expect(report?.needs).toBe("dispatch");
-    expect(report?.if).toBe("always() && needs.dispatch.result != 'success'");
+    expect(report?.if).toBe("always() && github.ref == 'refs/heads/main'");
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).not.toContain("${{");
     expect(report?.steps.at(-1)?.run).toContain(
-      'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md',
+      'upsert-ci-issue.sh "$RESULT" ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md "daily suites: dispatch"',
     );
     expect(readFileSync(file, "utf8")).not.toMatch(
       /packages:|id-token:|docker login|ghcr\.io/,
@@ -2425,7 +2416,7 @@ test("a heavy job that passed ran every step it carries", () => {
 });
 
 test.each(["k8s-replicas", "k8s-upgrade"])(
-  "%s runs every night and opens an issue when it fails on main",
+  "%s runs every night and keeps an issue of how it goes on main",
   (name) => {
     const nightly = Bun.YAML.parse(
       readFileSync(
@@ -2449,27 +2440,27 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
       expect.stringMatching(/^\d+ \d+ \* \* \*$/),
     ]);
-    const checked = Object.keys(nightly.jobs).filter(
-      (job) => job !== "report-failure",
-    );
-    const report = nightly.jobs["report-failure"];
+    const checked = Object.keys(nightly.jobs).filter((job) => job !== "report");
+    const report = nightly.jobs.report;
     if (name === "k8s-upgrade") {
       // A plan job picks the releases to start from; a push that is no
-      // release plans none, and that skip is no failure.
+      // release plans none, and that skip is no failure. Only the nightly run
+      // takes both paths, so only it can tell a pass.
       expect(report?.needs).toEqual(["plan", "upgrade"]);
       expect(report?.if).toBe(
-        "always() && github.ref == 'refs/heads/main' && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
+        "always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
       );
     } else {
       expect(report?.needs).toEqual(checked);
-      expect(report?.if).toBe(
-        `always() && github.ref == 'refs/heads/main' && (${checked.map((job) => `needs.${job}.result != 'success'`).join(" || ")})`,
-      );
+      expect(report?.if).toBe("always() && github.ref == 'refs/heads/main'");
     }
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
-    expect(report?.steps.at(-1)?.run).toContain(
-      `.github/scripts/upsert-ci-issue.sh ci-${name}-failure`,
+    expect(report?.steps.at(-1)?.run).toMatch(
+      new RegExp(
+        `\\.github/scripts/upsert-ci-issue\\.sh "\\$result" ci-${name}-failure`,
+        "i",
+      ),
     );
   },
 );
@@ -2478,7 +2469,7 @@ test.each([
   ["d2-gate", "d2-gate"],
   ["keycloak-login", "keycloak-login"],
 ])(
-  "%s opens its failure issue only for a failed run of main, or a cancelled nightly",
+  "%s tells its issue only of a finished run of main, or a cancelled nightly",
   (name, checked) => {
     const jobs = (
       Bun.YAML.parse(
@@ -2488,16 +2479,16 @@ test.each([
         ),
       ) as { jobs: Record<string, { needs?: string; if?: string }> }
     ).jobs;
-    expect(jobs["report-failure"]?.needs).toBe(checked);
+    expect(jobs.report?.needs).toBe(checked);
     // A pull request and a branch run never match the ref; a cancelled run
     // matches only on the nightly.
-    expect(jobs["report-failure"]?.if?.replace(/\s+/g, " ")).toBe(
-      `always() && github.ref == 'refs/heads/main' && (needs.${checked}.result == 'failure' || (needs.${checked}.result == 'cancelled' && github.event_name == 'schedule'))`,
+    expect(jobs.report?.if?.replace(/\s+/g, " ")).toBe(
+      `always() && github.ref == 'refs/heads/main' && (needs.${checked}.result != 'cancelled' || github.event_name == 'schedule')`,
     );
   },
 );
 
-test("litellm-price-drift opens its issue only for a failed run of main, or a cancelled weekly run, and gives the compare step a read-only token", () => {
+test("litellm-price-drift tells its issue only of a finished run of main, or a cancelled weekly run, and gives the compare step a read-only token", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(
       join(import.meta.dir, "../.github/workflows/litellm-price-drift.yml"),
@@ -2516,7 +2507,7 @@ test("litellm-price-drift opens its issue only for a failed run of main, or a ca
   };
   expect(workflow.jobs.report?.needs).toBe("compare");
   expect(workflow.jobs.report?.if?.replace(/\s+/g, " ")).toBe(
-    "always() && github.ref == 'refs/heads/main' && (needs.compare.result == 'failure' || (needs.compare.result == 'cancelled' && github.event_name == 'schedule'))",
+    "always() && github.ref == 'refs/heads/main' && (needs.compare.result != 'cancelled' || github.event_name == 'schedule')",
   );
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(

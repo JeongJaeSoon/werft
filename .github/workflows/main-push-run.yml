@@ -11,7 +11,7 @@ name: main push run
 # conclusion.
 # The issue step inside that job misses exactly the failures that stop it: a
 # timeout or a cancellation, and a failed `gh` call hidden behind
-# continue-on-error.
+# continue-on-error. A failure it did report is old news to upsert-ci-issue.sh.
 on:
   schedule:
     # Twice a day, judging a 36-hour window each time (see the script), so a
@@ -24,12 +24,12 @@ on:
         required: false
         default: ''
       run_id:
-        description: 'Judge only the agent-sdk-compat job of this ci.yml run (any event), skipping the commit check.'
+        description: 'Judge only the agent-sdk-compat job of this ci.yml run (any event), skipping the commit check. Writes no issue.'
         required: false
         default: ''
 
-# A scheduled and a manual check running at once would both find the same
-# unreported run and both report it.
+# A scheduled and a manual check running at once would both find the same run
+# and both report it.
 concurrency:
   group: main-push-run
   cancel-in-progress: false
@@ -75,15 +75,19 @@ jobs:
               echo "<!-- ci-missing-push-run -->"
               echo "ci.yml has no \`event=push\` run for \`${short}\` on main (found by [run ${GITHUB_RUN_ID}](${RUN_URL}))."
               echo
-              echo "Without that run the commit never ran \`agent-sdk-compat\`, and \`check\`/\`integration\` only ran on the PR head, not on the merge commit. Re-run by hand with \`gh workflow run CI --ref main\` and close this issue. A closed issue for this commit is not reopened; another commit gets its own."
+              echo "Without that run the commit never ran \`agent-sdk-compat\`, and \`check\`/\`integration\` only ran on the PR head, not on the merge commit. The next push run of main that passes covers it; run one by hand with \`gh workflow run CI --ref main\`. A closed issue for this commit is not reopened; another commit gets its own."
             } >body.md
             # One issue per commit (--by-title, the title carries the SHA): the
-            # commit cannot grow a push run after the fact, so closing its issue
-            # acknowledges that gap only, and the next scheduled check neither
-            # reopens it nor appends another commit's gap to it.
-            .github/scripts/upsert-ci-issue.sh --by-title ci-missing-push-run \
+            # commit cannot grow a push run after the fact, so a closed issue
+            # stands for that gap only, and the next scheduled check neither
+            # reopens it nor adds another commit's gap to it.
+            .github/scripts/upsert-ci-issue.sh failed --by-title ci-missing-push-run \
               "CI: main commit ${short} has no push run" body.md
           done <<<"$verdicts"
+          # A push run that passed since then tested what the commits left.
+          newest=$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0] | "\(.id)/attempts/\(.run_attempt)"')
+          SIGNAL_RUN=$newest .github/scripts/upsert-ci-issue.sh passed ci-missing-push-run
       - name: agent-sdk-compat job of each push run
         # Also after the commit check failed: the verdicts it did reach still
         # name push runs to judge.
@@ -94,32 +98,27 @@ jobs:
         # One run that could not be judged does not stop the others from being
         # reported; the step still fails at the end so the gap is seen.
         run: |
-          if [ -n "$ONLY_RUN" ]; then
-            run_ids=$ONLY_RUN
-          else
-            # Oldest first: if the job is cut short, what is lost is the newest
-            # runs, which the next check sees again; the oldest are about to
-            # leave the window for good.
-            run_ids=$(awk '$1 == "present" { print $3 }' verdicts.txt 2>/dev/null | tac || true)
-          fi
           failed=0
-          for run_id in $run_ids; do
+          # Newest first, down to the last run that passed: a failure before it
+          # is over.
+          for run_id in ${ONLY_RUN:-$(awk '$1 == "present" { print $3 }' verdicts.txt 2>/dev/null)}; do
             verdict=$(.github/scripts/check-agent-sdk-compat-job.sh "$run_id") || {
               failed=1
               continue
             }
             echo "run ${run_id}: ${verdict}"
-            read -r state conclusion compat_run_url head_sha <<<"$verdict"
-            [ "$state" = unreported ] || continue
-            # The run URL in this body is what marks the run as reported for
-            # the next check, closed issue or not.
+            [ "$verdict" != "ok success" ] || break
+            # A run a person named may be one of a branch: it is only judged.
+            [ -n "$ONLY_RUN" ] || echo "${run_id} ${verdict}" >>newest-first.txt
+          done
+          # Told oldest first, so that each is counted.
+          while read -r run_id state conclusion attempt compat_run_url head_sha; do
+            [ "$state" = failed ] || continue
             {
               echo "<!-- ci-agent-sdk-compat-failure -->"
-              echo "\`agent-sdk-compat\` concluded \`${conclusion}\` @ \`${head_sha}\` ([run ${run_id}](${compat_run_url})), and no issue named that run: the job's own issue step never ran (a timeout or a cancellation) or failed. Found by [run ${GITHUB_RUN_ID}](${RUN_URL})."
-              echo
-              echo "Close this issue once the failure is understood; the next failure reopens a new one."
+              echo "\`agent-sdk-compat\` concluded \`${conclusion}\` @ \`${head_sha}\` ([run ${run_id}](${compat_run_url})). Found by [run ${GITHUB_RUN_ID}](${RUN_URL})."
             } >body.md
-            .github/scripts/upsert-ci-issue.sh ci-agent-sdk-compat-failure \
-              "CI: agent-sdk-compat failed (non-blocking job)" body.md || failed=1
-          done
+            SIGNAL_RUN="${run_id}/attempts/${attempt}" .github/scripts/upsert-ci-issue.sh failed \
+              ci-agent-sdk-compat-failure "CI: agent-sdk-compat failed (non-blocking job)" body.md || failed=1
+          done < <(tac newest-first.txt 2>/dev/null)
           exit "$failed"
