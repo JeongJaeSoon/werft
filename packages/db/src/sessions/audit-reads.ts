@@ -118,7 +118,7 @@ async function auditStoredTexts(
       sequence: turns.sequence,
       answer: sql<
         string | null
-      >`string_agg(nullif(${events.neutral} ->> 'text', ''), E'\n\n' ORDER BY ${events.id})`,
+      >`string_agg(nullif(${events.neutral} ->> 'text', ''), CASE WHEN ${events.payload} ->> 'continues' = 'true' THEN '' ELSE E'\n\n' END ORDER BY ${events.id})`,
     })
     .from(events)
     .innerJoin(turns, eq(turns.id, events.turnId))

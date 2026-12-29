@@ -302,15 +302,15 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
   const zero = {
     budgetRefusal: { owner: "agent", first: true, zero: true },
   } as const;
-  const named = { admins: ["Ada", "<!here>"], more_admins: 2 };
+  const named = { owners: ["Ada", "<!here>"], more_owners: 2 };
   const rows = await rowsFor([
-    turn(1, { ...zero, budgetZeroReader: { ...named, role: "admin" } }),
-    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_admin" } }),
+    turn(1, { ...zero, budgetZeroReader: { ...named, role: "owner" } }),
+    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_manager" } }),
     turn(3, { ...zero, budgetZeroReader: { ...named, role: "member" } }),
     turn(4, {
       ...zero,
       locale: "ja",
-      budgetZeroReader: { admins: [], more_admins: 0, role: "member" },
+      budgetZeroReader: { owners: [], more_owners: 0, role: "member" },
     }),
     turn(5, { ...zero, budgetZeroReader: null }),
     turn(6, {
@@ -442,10 +442,10 @@ test("a failed turn no budget account refused keeps its notice", async () => {
 
 test("the budget page's link is given to a workspace owner alone, on a line no one else reads", async () => {
   const page = "https://console.example/agents/agent-1?tab=settings";
-  const reader = (role: "admin" | "agent_admin" | "member") => ({
+  const reader = (role: "owner" | "agent_manager" | "member") => ({
     role,
-    admins: ["Owner"],
-    more_admins: 0,
+    owners: ["Owner"],
+    more_owners: 0,
   });
   const linkOf = async (
     over: Partial<SurfaceUnansweredTurn>,
@@ -467,11 +467,11 @@ test("the budget page's link is given to a workspace owner alone, on a line no o
   };
   const zero = {
     budgetRefusal: { owner: "agent", first: false, zero: true },
-    budgetZeroReader: reader("admin"),
+    budgetZeroReader: reader("owner"),
   } as const;
   const spent = {
     budgetRefusal: { owner: "agent", first: true },
-    budgetZeroReader: reader("admin"),
+    budgetZeroReader: reader("owner"),
   } as const;
 
   expect(await linkOf(zero)).toBe(true);
@@ -491,7 +491,7 @@ test("the budget page's link is given to a workspace owner alone, on a line no o
   }
   // An agent's own limit is told to the thread, which others read.
   expect(await linkOf(spent)).toBe(false);
-  for (const role of ["agent_admin", "member"] as const) {
+  for (const role of ["agent_manager", "member"] as const) {
     expect(await linkOf({ ...zero, budgetZeroReader: reader(role) })).toBe(
       false,
     );

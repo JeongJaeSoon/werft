@@ -16,7 +16,7 @@ export const sessionListKo = {
   "sessionList.relation.all": "볼 수 있는 모든 것",
   "sessionList.relation.started": "내가 시작한 것",
   "sessionList.relation.shared": "공유받음",
-  "sessionList.relation.administered": "관리하는 에이전트",
+  "sessionList.relation.assigned": "맡은 에이전트",
   "sessionList.open": "세션 열기: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "에이전트 없음",
@@ -91,6 +91,8 @@ export const sessionListKo = {
   "session.shareChange.workspaceHint": "워크스페이스 모두가 봅니다.",
   "session.shareChange.workspaceLimitedHint":
     "이 에이전트의 담당 팀과 관리자가 봅니다.",
+  "session.shareChange.workspaceTeamsHint":
+    "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다.",
   "session.shareChange.teamHint": "지금 고른 팀에 있는 사람이 봅니다.",
   "session.shareChange.peopleHint": "고른 사람만 봅니다.",
   "session.shareChange.privateWarning":
@@ -162,7 +164,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.relation.all": "Everything I can see",
   "sessionList.relation.started": "Started by me",
   "sessionList.relation.shared": "Shared with me",
-  "sessionList.relation.administered": "Agents I manage",
+  "sessionList.relation.assigned": "Agents I look after",
   "sessionList.open": "Open session: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "No agent",
@@ -239,6 +241,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.workspaceHint": "Everyone in the workspace can see it.",
   "session.shareChange.workspaceLimitedHint":
     "This agent's responsible team and managers can see it.",
+  "session.shareChange.workspaceTeamsHint":
+    "The people of these teams can see it: {teams}. So can the agent's managers and the owners.",
   "session.shareChange.teamHint": "People now in the chosen teams can see it.",
   "session.shareChange.peopleHint": "Only the chosen people can see it.",
   "session.shareChange.privateWarning":
@@ -312,7 +316,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.relation.all": "見られるものすべて",
   "sessionList.relation.started": "自分が開始したもの",
   "sessionList.relation.shared": "共有されたもの",
-  "sessionList.relation.administered": "管理するエージェント",
+  "sessionList.relation.assigned": "担当エージェント",
   "sessionList.open": "セッションを開く: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "エージェントなし",
@@ -390,6 +394,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.workspaceHint": "ワークスペースの全員が見られます。",
   "session.shareChange.workspaceLimitedHint":
     "このエージェントの担当チームと管理者が見られます。",
+  "session.shareChange.workspaceTeamsHint":
+    "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。",
   "session.shareChange.teamHint": "選んだチームに今いる人が見られます。",
   "session.shareChange.peopleHint": "選んだ人だけが見られます。",
   "session.shareChange.privateWarning":

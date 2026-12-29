@@ -150,7 +150,7 @@ const byKey = async (told: ToldOfPerson) => ({
 /** An owner whose linked account is another organization's. */
 const outsideAdmin = async () => {
   const { workspaceId, agentId } = world;
-  const userId = idOf(await person(db, workspaceId, "admin"));
+  const userId = idOf(await person(db, workspaceId, "owner"));
   await linkSlackAccount(db, {
     workspaceId,
     agentId,

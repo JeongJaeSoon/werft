@@ -70,7 +70,7 @@ async function installation(
   }) as unknown as Database;
   const admin = await newWorkspaceAdmin(db);
   const workspaceId = admin.ownerId;
-  const owner = await person(db, workspaceId, "admin");
+  const owner = await person(db, workspaceId, "owner");
   await db.execute(
     sql`UPDATE workspaces SET primary_owner_user_id = ${idOf(owner)} WHERE id = ${workspaceId}`,
   );

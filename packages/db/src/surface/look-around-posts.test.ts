@@ -400,7 +400,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     const hiddenId = randomUUID();
     const reader = await person();
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [world.workspaceId, reader],
     );
     const known = async (id: string) => [
@@ -644,7 +644,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   test("once its card is in Slack those inside the agent list it, under its routine and the channel's conversation, and may skip it", async () => {
     const conversationId = await channelConversation();
     const proposals = createPostgresTaskProposalStore(db);
-    const joined = async (role: "admin" | "member") => {
+    const joined = async (role: "owner" | "member") => {
       const userId = await person();
       await client.query(
         "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
@@ -652,7 +652,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       );
       return userId;
     };
-    const admin = await joined("admin");
+    const admin = await joined("owner");
     const present = (userId: string) => ({
       userId,
       agentIds: [world.agentId],
@@ -943,7 +943,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     const conversationId = await channelConversation();
     const admin = await person();
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [world.workspaceId, admin],
     );
     const member = {
@@ -1020,7 +1020,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     const proposals = createPostgresTaskProposalStore(db);
     const admin = await person();
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [world.workspaceId, admin],
     );
     const member = {

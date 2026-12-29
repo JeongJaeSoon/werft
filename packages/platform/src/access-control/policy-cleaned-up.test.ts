@@ -34,7 +34,7 @@ function person(role: WorkspaceRole): Caller {
 
 const creator = person("member");
 const stranger = person("member");
-const admin = person("admin");
+const admin = person("owner");
 
 function policy(cleanedUp: Date | null) {
   return createAuthorizationPolicy({
@@ -48,7 +48,7 @@ function policy(cleanedUp: Date | null) {
           : {}),
       }),
     },
-    agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+    agents: { agentOf: async () => AGENT, relationTo: async () => null },
     sessions: {
       // A private session of its creator: the owner reads it only with a reason.
       visibleTo: async (_owner, _id, viewer) =>

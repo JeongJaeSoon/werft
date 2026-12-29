@@ -238,8 +238,8 @@ describe("a private channel request, judged by the approver table", () => {
             turnPlace: async () => asked,
             approverCandidatePages: async function* () {
               yield [
-                { userId: REQUESTER, role: "member", agentAdmin: false },
-                { userId: ADMIN, role: "admin", agentAdmin: false },
+                { userId: REQUESTER, role: "member", agentRelation: null },
+                { userId: ADMIN, role: "owner", agentRelation: null },
               ];
             },
           },

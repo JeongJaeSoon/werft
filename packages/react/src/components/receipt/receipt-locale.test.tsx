@@ -81,7 +81,7 @@ describe("operation 이름은 세 언어 모두 contracts의 목록과 같다", 
   }
 });
 
-describe("owner 시절 접수 이름도 화면에는 owner로 나온다", () => {
+describe("전에 쓰던 접수 이름도 화면에는 오너로 나온다", () => {
   test("ko/en/ja 문구", () => {
     expect(RECEIPT_OPERATION_LABEL.recover_owner).toBe("admin 복구");
     expect(RECEIPT_OPERATION_LABEL.bootstrap_owner).toBe("첫 오너 생성");

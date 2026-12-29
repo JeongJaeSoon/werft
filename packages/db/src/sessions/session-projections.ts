@@ -41,6 +41,26 @@ export const sessionsJoined = () => ({
 export const sessionExecutionRevoked = () =>
   sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`;
 
+/** The emergency stop of one session as the API tells it; the row says `admin` for an owner. */
+export const executionRevocationOf = (
+  row: Pick<
+    typeof sessions.$inferSelect,
+    | "executionRevokedAt"
+    | "executionRevokedBy"
+    | "executionRevokedReason"
+    | "executionId"
+  >,
+) =>
+  row.executionRevokedAt && {
+    at: row.executionRevokedAt.toISOString(),
+    by:
+      row.executionRevokedBy === "admin"
+        ? ("owner" as const)
+        : (row.executionRevokedBy as "operator" | null),
+    reason: row.executionRevokedReason ?? "",
+    execution_gone: row.executionId === null,
+  };
+
 /** A sessions row as the outer statement names it: an alias, or the table's name. */
 export type SessionRowName = "s" | "ss" | "sessions";
 

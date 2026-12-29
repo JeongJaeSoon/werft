@@ -559,9 +559,12 @@ describe("a session passes the door of where it was asked for, then its share", 
       .insert(memberships)
       .values({ workspaceId: ws, userId, role: "member" });
     for (const teamId of [teams.managing, teams.usage]) {
-      await db
-        .insert(memberTeamMembers)
-        .values({ id: randomUUID(), workspaceId: ws, teamId, userId });
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        teamId,
+        userId,
+      });
     }
     for (const [origin] of MADE) {
       await db.insert(sessionShareTargets).values({
@@ -974,7 +977,7 @@ describe("[보안] the words of a session may leave Werft", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: ws, userId: admin, role: "admin" });
+      .values({ workspaceId: ws, userId: admin, role: "owner" });
   });
 
   /**

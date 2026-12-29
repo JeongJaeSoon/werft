@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
@@ -149,7 +150,7 @@ describe("the phone's header line", () => {
   const readOnly = {
     "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
   };
-  const MISSING_SCOPE = "sessions:write 권한이 있어야 할 수 있습니다.";
+  const MISSING_SCOPE = "워크스페이스의 멤버만 할 수 있습니다.";
   for (const [path, title] of [
     ["/dm", "에이전트"],
     ["/dm/agent-1", "대화"],
@@ -584,9 +585,9 @@ describe("the phone's tab line", () => {
     (agents: readonly ReturnType<typeof workAgent>[]) => () => {
       // The answer holds whole agents, without the list's card fields.
       const base = agentServer().detail().agent;
-      return json(200, {
-        items: agents.map(({ id, name }) => ({ ...base, id, name })),
-      });
+      return assignedAgents(
+        agents.map(({ id, name }) => ({ ...base, id, name })),
+      );
     };
 
   test("a member counts the setup of the agents they administer alone", async () => {
@@ -598,7 +599,7 @@ describe("the phone's tab line", () => {
     renderAt("/dm", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(0)),
-      "GET /v1/administered-agents": administered([mine, quiet]),
+      "GET /v1/assigned-agents": administered([mine, quiet]),
       "GET /v1/agents": () =>
         json(200, { items: [mine, quiet, other], next_cursor: null }),
     });
@@ -611,7 +612,7 @@ describe("the phone's tab line", () => {
     const { api } = renderAt("/dm", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(0)),
-      "GET /v1/administered-agents": administered([workAgent("내 것")]),
+      "GET /v1/assigned-agents": administered([workAgent("내 것")]),
       "GET /v1/agents": () =>
         json(500, { error: { code: "INTERNAL", message: "no" } }),
     });
@@ -628,7 +629,7 @@ describe("the phone's tab line", () => {
     renderAt("/dm", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(0)),
-      "GET /v1/administered-agents": administered([]),
+      "GET /v1/assigned-agents": administered([]),
     });
     await within(await tabBar()).findByRole("link", {
       name: "수신함 할 일 0개",

@@ -94,7 +94,7 @@ async function world() {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const owner = await person(workspaceId, "admin");
+  const owner = await person(workspaceId, "owner");
   const agentId = randomUUID();
   await fixtureAgent(db, {
     id: agentId,

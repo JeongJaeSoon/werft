@@ -118,9 +118,8 @@ const agents: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" || ORIGIN[resource.id] ? AGENT_A : null;
   },
-  async isAdmin(_workspaceId, agentId, userId) {
-    return agentId === AGENT_A && userId === USERS.agent_admin;
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT_A && userId === USERS.agent_admin ? "manager" : null,
 };
 
 type Who =
@@ -134,8 +133,8 @@ type Who =
   | "creators_key";
 
 const ROLES: Record<keyof typeof USERS, WorkspaceRole> = {
-  other_admin: "admin",
-  admin: "admin",
+  other_admin: "owner",
+  admin: "owner",
   creator: "member",
   member: "member",
   agent_admin: "member",
@@ -801,7 +800,7 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
   });
 });
 
-describe("session.admin_list", () => {
+describe("session.workspace_list", () => {
   test("is an owner's alone", async () => {
     const onWorkspace = { kind: "workspace", id: WORKSPACE } as const;
     const got = await Promise.all(
@@ -815,7 +814,7 @@ describe("session.admin_list", () => {
           "creators_key",
         ] as const
       ).map(async (who) =>
-        (await decide(who, "session.admin_list", onWorkspace)).outcome ===
+        (await decide(who, "session.workspace_list", onWorkspace)).outcome ===
         "allow"
           ? "o"
           : "x",

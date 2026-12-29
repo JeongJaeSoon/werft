@@ -331,7 +331,7 @@ export function sessionRefusals(
     // answer; then the next pass settles it.
     workspace_reclaiming: WORKSPACE_RECLAIMING,
     execution_revoked: EXECUTION_REVOKED,
-    admin_terminated: ADMIN_TERMINATED,
+    terminated: ADMIN_TERMINATED,
     not_restore_failed: (result: { admissionState: AdmissionState }) =>
       new SessionServiceError(
         "REQUEST_STALE",

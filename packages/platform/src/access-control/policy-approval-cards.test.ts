@@ -31,7 +31,7 @@ const KEY = "019a0000-0000-7000-8000-0000000000f1";
 const PEOPLE = {
   // Started the session.
   starter: "019a0000-0000-7000-8000-0000000000c1",
-  // Asked for the turn that waits.
+  // Asked for the turn that waits, a plain member of the agent's team.
   asker: "019a0000-0000-7000-8000-0000000000c2",
   agentAdmin: "019a0000-0000-7000-8000-0000000000c3",
   owner: "019a0000-0000-7000-8000-0000000000c4",
@@ -42,7 +42,7 @@ const ROLES: Record<Who, WorkspaceRole> = {
   starter: "member",
   asker: "member",
   agentAdmin: "member",
-  owner: "admin",
+  owner: "owner",
   member: "member",
 };
 
@@ -82,9 +82,12 @@ function policy(options: {
     async agentOf() {
       return AGENT;
     },
-    async isAdmin(_ws, _agent, userId) {
-      return userId === PEOPLE.agentAdmin;
-    },
+    relationTo: async (_ws, _agent, userId) =>
+      userId === PEOPLE.agentAdmin
+        ? "manager"
+        : userId === PEOPLE.asker
+          ? "team_member"
+          : null,
     async usageOf() {
       return { allowed: true, basis: "public", teamId: null };
     },
@@ -268,7 +271,7 @@ describe("a tool permission or question card", () => {
       },
     ],
     [
-      "the agent's account is its owners' and a workspace owner's",
+      "the agent's account is its managers' and a workspace owner's",
       { owner: "agent" },
       {
         starter: "role",

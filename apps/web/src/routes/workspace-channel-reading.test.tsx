@@ -59,7 +59,7 @@ describe("how agents read Slack channels", () => {
     const { api } = renderAt(SLACK, {
       ...reads,
       "GET /v1/auth/me": () => {
-        const admin = me(undefined, "admin");
+        const admin = me(undefined, "owner");
         return json(200, {
           ...admin,
           workspace: admin.workspace && {
@@ -104,7 +104,7 @@ describe("how agents read Slack channels", () => {
   test("a number out of bounds is said at its field and not sent", async () => {
     const { api } = renderAt(SLACK, {
       ...reads,
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
     });
     const user = await setupUser();
     const within_ = await section();
@@ -137,7 +137,7 @@ describe("how agents read Slack channels", () => {
     const { api } = renderAt(SLACK, {
       ...reads,
       "GET /v1/auth/me": () => {
-        const admin = me(undefined, "admin");
+        const admin = me(undefined, "owner");
         return json(200, {
           ...admin,
           workspace: admin.workspace && {
@@ -200,7 +200,7 @@ describe("how agents read Slack channels", () => {
   test("with no app to approve for the search, no row and no link to the approvals", async () => {
     const { api } = renderAt(SLACK, {
       ...reads,
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${SLACK_APPROVALS}`]: approvals(["리뷰 도우미", "reactions"]),
     });
     const box = await screen.findByRole("region", { name: "공개 채널 검색" });

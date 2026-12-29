@@ -39,8 +39,8 @@ function mostUsed(zones: readonly string[]): string | undefined {
 
 /**
  * Whether the agent posts one digest of its overnight runs in each channel,
- * and the hours it covers, saved as they are picked. For those who manage the
- * agent: the server tells nobody else.
+ * and the hours it covers, saved as they are picked. For the agent's
+ * managers and the workspace's owners: the server takes it from nobody else.
  */
 export function RoutineDigestSetting({
   agentId,

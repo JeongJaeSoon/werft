@@ -223,7 +223,7 @@ const idByName = async (name: string) => {
 
 /** Of Kim, whom Park invited: to the other owners, and to Park. */
 const INVITE: NewAdminFacts = {
-  admin_name: "Kim",
+  owner_name: "Kim",
   by_name: "Park",
   via: "invite",
 };
@@ -236,13 +236,13 @@ const INVITED = [
 describe("each way to become an owner is told to the owners", () => {
   test("a role changed by an owner, but not to that owner or to a member", async () => {
     await ownApp();
-    const park = await someone("Park", "admin");
-    const lee = await someone("Lee", "admin");
+    const park = await someone("Park", "owner");
+    const lee = await someone("Lee", "owner");
     const kim = await someone("Kim", "member");
     const member = await someone("Choi", "member");
-    expect(await changeRole(park, kim, "admin")).toBe("changed");
+    expect(await changeRole(park, kim, "owner")).toBe("changed");
     const facts: NewAdminFacts = {
-      admin_name: "Kim",
+      owner_name: "Kim",
       by_name: "Park",
       via: "role_change",
     };
@@ -259,14 +259,14 @@ describe("each way to become an owner is told to the owners", () => {
 
   test("an invite, once it is accepted and not when it is sent", async () => {
     await ownApp();
-    const park = await someone("Park", "admin");
-    const lee = await someone("Lee", "admin");
-    const { tokenHash } = await invite(park, "kim@example.invalid", "admin");
+    const park = await someone("Park", "owner");
+    const lee = await someone("Lee", "owner");
+    const { tokenHash } = await invite(park, "kim@example.invalid", "owner");
     expect(await inSlack()).toEqual([]);
     expect(await inConsole(lee)).toEqual([]);
     expect(await accept(tokenHash, { name: "Kim" })).toMatchObject({
       outcome: "accepted",
-      role: "admin",
+      role: "owner",
     });
     // Linked before the notices go out: it is not for want of a way to reach
     // them that the person who joined gets none.
@@ -280,13 +280,13 @@ describe("each way to become an owner is told to the owners", () => {
 
   test("an invite of somebody who is no owner any more, or has left, is told to the rest by their name", async () => {
     await ownApp();
-    const lee = await someone("Lee", "admin");
+    const lee = await someone("Lee", "owner");
     for (const leaves of [false, true]) {
-      const park = await someone("Park", "admin");
+      const park = await someone("Park", "owner");
       const { tokenHash } = await invite(
         park,
         `${randomUUID()}@example.invalid`,
-        "admin",
+        "owner",
       );
       await db
         .update(memberships)
@@ -294,7 +294,7 @@ describe("each way to become an owner is told to the owners", () => {
         .where(eq(memberships.userId, park.id));
       expect(await accept(tokenHash, { name: "Kim" })).toMatchObject({
         outcome: "accepted",
-        role: "admin",
+        role: "owner",
       });
       expect(await inSlack()).toEqual([["Lee", "admin_added", INVITE]]);
       if (!leaves) expect(await inConsole(park)).toEqual([]);
@@ -304,13 +304,13 @@ describe("each way to become an owner is told to the owners", () => {
 
   test("an invite taken by signing in with the invited address", async () => {
     await ownApp();
-    const park = await someone("Park", "admin");
-    await someone("Lee", "admin");
-    const { email } = await invite(park, "kim@example.invalid", "admin");
+    const park = await someone("Park", "owner");
+    await someone("Lee", "owner");
+    const { email } = await invite(park, "kim@example.invalid", "owner");
     expect(await signIn(email, "Kim", null)).toMatchObject({
       outcome: "signed_in",
       via: "invite",
-      role: "admin",
+      role: "owner",
     });
     expect(await inSlack()).toEqual(INVITED);
     expect(await inConsole(await idByName("Kim"))).toEqual([]);
@@ -318,9 +318,9 @@ describe("each way to become an owner is told to the owners", () => {
 
   test("an invite taken by its link through a sign-in service", async () => {
     await ownApp();
-    const park = await someone("Park", "admin");
-    await someone("Lee", "admin");
-    const { id } = await invite(park, "kim@example.invalid", "admin");
+    const park = await someone("Park", "owner");
+    await someone("Lee", "owner");
+    const { id } = await invite(park, "kim@example.invalid", "owner");
     expect(
       await signUpWithInvite(db, {
         ...(await atProvider()),
@@ -328,13 +328,13 @@ describe("each way to become an owner is told to the owners", () => {
         name: "Kim",
         vouchedEmail: null,
       }),
-    ).toMatchObject({ outcome: "signed_in", via: "invite", role: "admin" });
+    ).toMatchObject({ outcome: "signed_in", via: "invite", role: "owner" });
     expect(await inSlack()).toEqual(INVITED);
     expect(await inConsole(await idByName("Kim"))).toEqual([]);
   });
 
   test("a suspended person an invite brings back as an owner", async () => {
-    const park = await someone("Park", "admin");
+    const park = await someone("Park", "owner");
     const kim = await someone("Kim", "member");
     await db
       .update(memberships)
@@ -343,11 +343,11 @@ describe("each way to become an owner is told to the owners", () => {
     const { tokenHash } = await invite(
       park,
       `${kim.id}@example.invalid`,
-      "admin",
+      "owner",
     );
     expect(await accept(tokenHash, { existing: kim.id })).toMatchObject({
       outcome: "accepted",
-      role: "admin",
+      role: "owner",
     });
     expect(await inConsole(park)).toEqual([OWN_INVITE]);
     expect(await inConsole(kim)).toEqual([]);
@@ -355,7 +355,7 @@ describe("each way to become an owner is told to the owners", () => {
 
   test("the owner the server's operator recovers", async () => {
     await ownApp();
-    const park = await someone("Park", "admin");
+    const park = await someone("Park", "owner");
     const recover = async () =>
       bootstrapAdmin(db, {
         requestId: null,
@@ -382,7 +382,7 @@ describe("each way to become an owner is told to the owners", () => {
     expect(recovered).toBe(true);
     await link(user.id);
     const facts: NewAdminFacts = {
-      admin_name: "Kim",
+      owner_name: "Kim",
       by_name: null,
       via: "you_by_operator",
     };
@@ -401,8 +401,8 @@ describe("each way to become an owner is told to the owners", () => {
 describe("what makes nobody an owner is told to nobody", () => {
   test("a member joining by themselves, or by an invite", async () => {
     await ownApp();
-    const park = await someone("Park", "admin");
-    const lee = await someone("Lee", "admin");
+    const park = await someone("Park", "owner");
+    const lee = await someone("Lee", "owner");
     expect(
       await signIn("choi@example.invalid", "Choi", "member"),
     ).toMatchObject({ via: "jit", role: "member" });
@@ -420,7 +420,7 @@ describe("what makes nobody an owner is told to nobody", () => {
     const refused = await seedLoginProvider(db, {
       issuer: "https://keycloak.example.invalid",
       allowedDomains: ["example.invalid"],
-      jitRole: "admin" as "member",
+      jitRole: "owner" as "member",
     }).then(
       () => null,
       (error: unknown) => findPgError(error, "23514")?.constraint,
@@ -430,10 +430,10 @@ describe("what makes nobody an owner is told to nobody", () => {
 
   test("the same change again, an owner made a member, an owner's own invite", async () => {
     await ownApp();
-    const park = await someone("Park", "admin");
-    const lee = await someone("Lee", "admin");
-    const kim = await someone("Kim", "admin");
-    expect(await changeRole(park, kim, "admin")).toBe("unchanged");
+    const park = await someone("Park", "owner");
+    const lee = await someone("Lee", "owner");
+    const kim = await someone("Kim", "owner");
+    expect(await changeRole(park, kim, "owner")).toBe("unchanged");
     expect(await changeRole(park, kim, "member")).toBe("changed");
     // An invite from before they joined some other way.
     const tokenHash = randomBytes(32);
@@ -441,14 +441,14 @@ describe("what makes nobody an owner is told to nobody", () => {
       id: randomUUID(),
       workspaceId,
       email: `${lee.id}@example.invalid`,
-      role: "admin",
+      role: "owner",
       tokenHash,
       invitedBy: park.id,
       expiresAt: new Date(Date.now() + 60_000),
     });
     expect(await accept(tokenHash, { existing: lee.id })).toMatchObject({
       outcome: "accepted",
-      role: "admin",
+      role: "owner",
     });
     expect(await inSlack()).toEqual([]);
     expect(await inConsole(lee)).toEqual([]);
@@ -457,17 +457,17 @@ describe("what makes nobody an owner is told to nobody", () => {
 
 test("a person is told once, and of no owner made before they were one", async () => {
   await ownApp();
-  const park = await someone("Park", "admin");
-  const lee = await someone("Lee", "admin");
+  const park = await someone("Park", "owner");
+  const lee = await someone("Lee", "owner");
   const kim = await someone("Kim", "member");
   const choi = await someone("Choi", "member");
-  await changeRole(park, kim, "admin");
+  await changeRole(park, kim, "owner");
   expect(await inSlack()).toHaveLength(2);
   expect(await inSlack()).toEqual([]);
 
-  await changeRole(park, choi, "admin");
+  await changeRole(park, choi, "owner");
   const facts: NewAdminFacts = {
-    admin_name: "Choi",
+    owner_name: "Choi",
     by_name: "Park",
     via: "role_change",
   };
@@ -483,7 +483,7 @@ test("a person is told once, and of no owner made before they were one", async (
     "role_change",
     "you_by_role_change",
   ]);
-  expect((await inConsole(lee)).map((one) => one.admin_name)).toEqual([
+  expect((await inConsole(lee)).map((one) => one.owner_name)).toEqual([
     "Choi",
     "Kim",
   ]);
@@ -497,8 +497,8 @@ describe("a new owner's notice goes only to people who are owners when it is sen
     ["suspended by then", { disabledAt: new Date() }, "not_a_member"],
   ])("%s", async (_label, change, errorCode) => {
     await ownApp();
-    const park = await someone("Park", "admin");
-    const lee = await someone("Lee", "admin");
+    const park = await someone("Park", "owner");
+    const lee = await someone("Lee", "owner");
     const kim = await someone("Kim", "member");
     // An owner elsewhere, which counts for nothing here.
     const elsewhere = randomUUID();
@@ -507,8 +507,8 @@ describe("a new owner's notice goes only to people who are owners when it is sen
       .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "Globex" });
     await db
       .insert(memberships)
-      .values({ workspaceId: elsewhere, userId: lee.id, role: "admin" });
-    expect(await changeRole(park, kim, "admin")).toBe("changed");
+      .values({ workspaceId: elsewhere, userId: lee.id, role: "owner" });
+    expect(await changeRole(park, kim, "owner")).toBe("changed");
     await createPostgresMemberNoticeStore(db).collect(50);
     if (errorCode !== null) {
       await db
@@ -541,18 +541,18 @@ describe("a new owner's notice goes only to people who are owners when it is sen
 });
 
 test("another workspace's owners are told nothing", async () => {
-  const park = await someone("Park", "admin");
+  const park = await someone("Park", "owner");
   const kim = await someone("Kim", "member");
   const elsewhere = randomUUID();
   await db
     .insert(workspaces)
     .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "Globex" });
-  const other = idOf(await person(db, elsewhere, "admin"));
-  const both = await someone("Lee", "admin");
+  const other = idOf(await person(db, elsewhere, "owner"));
+  const both = await someone("Lee", "owner");
   await db
     .insert(memberships)
-    .values({ workspaceId: elsewhere, userId: both.id, role: "admin" });
-  await changeRole(park, kim, "admin");
+    .values({ workspaceId: elsewhere, userId: both.id, role: "owner" });
+  await changeRole(park, kim, "owner");
   const since = new Date(0);
   expect(await inConsole(both)).toHaveLength(1);
   expect(await newAdminsToldTo(db, elsewhere, both.id, since)).toEqual([]);
@@ -561,17 +561,17 @@ test("another workspace's owners are told nothing", async () => {
 });
 
 test("with no linked account, or no app, it is in the console alone", async () => {
-  const park = await someone("Park", "admin");
-  const lee = await someone("Lee", "admin", false);
+  const park = await someone("Park", "owner");
+  const lee = await someone("Lee", "owner", false);
   const kim = await someone("Kim", "member", false);
-  await changeRole(park, kim, "admin");
+  await changeRole(park, kim, "owner");
   expect(await inSlack()).toEqual([]);
   expect(await db.$count(slackMemberNotices)).toBe(0);
   expect(await inConsole(lee)).toHaveLength(1);
 
   await ownApp();
   await changeRole(park, kim, "member");
-  await changeRole(park, kim, "admin");
+  await changeRole(park, kim, "owner");
   expect(await inSlack()).toEqual([]);
   const skipped = await db
     .select({ code: slackMemberNotices.errorCode })
@@ -583,19 +583,19 @@ test("with no linked account, or no app, it is in the console alone", async () =
 
 test("a role changes even while no notice can be kept", async () => {
   await ownApp();
-  const park = await someone("Park", "admin");
-  await someone("Lee", "admin");
+  const park = await someone("Park", "owner");
+  await someone("Lee", "owner");
   const kim = await someone("Kim", "member");
   await client.exec(
     "ALTER TABLE slack_member_notices RENAME TO slack_member_notices_away",
   );
-  expect(await changeRole(park, kim, "admin")).toBe("changed");
+  expect(await changeRole(park, kim, "owner")).toBe("changed");
   await expect(inSlack()).rejects.toThrow();
   const [now] = await db
     .select({ role: memberships.role })
     .from(memberships)
     .where(eq(memberships.userId, kim.id));
-  expect(now?.role).toBe("admin");
+  expect(now?.role).toBe("owner");
   await client.exec(
     "ALTER TABLE slack_member_notices_away RENAME TO slack_member_notices",
   );
@@ -604,16 +604,16 @@ test("a role changes even while no notice can be kept", async () => {
 
 test("a receipt from before the notice says nothing of a new owner", async () => {
   await ownApp();
-  const park = await someone("Park", "admin");
-  const lee = await someone("Lee", "admin");
-  const kim = await someone("Kim", "admin");
+  const park = await someone("Park", "owner");
+  const lee = await someone("Lee", "owner");
+  const kim = await someone("Kim", "owner");
   await db.insert(receipts).values({
     id: randomUUID(),
     ownerId: workspaceId,
     operation: "change_member_role",
     targetRef: { user_id: kim.id, workspace_id: workspaceId },
     status: "succeeded",
-    result: { from: "member", to: "admin" },
+    result: { from: "member", to: "owner" },
     actor: { actor_user_id: park.id, agent_id: null },
   });
   expect(await inSlack()).toEqual([]);

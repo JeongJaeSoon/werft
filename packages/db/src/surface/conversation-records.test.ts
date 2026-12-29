@@ -545,7 +545,7 @@ describe("a delete of a conversation's records", () => {
         [ADMIN],
       );
       await client.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
         [WORKSPACE, ADMIN],
       );
     });

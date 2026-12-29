@@ -91,7 +91,7 @@ beforeAll(async () => {
     .where(eq(agentReleases.id, releaseId));
   agentId = release?.id ?? "";
   for (const who of ["a", "b", "both", "none", "admin"] as const) {
-    people[who] = await person(db, ws, who === "admin" ? "admin" : "member");
+    people[who] = await person(db, ws, who === "admin" ? "owner" : "member");
   }
   teams.a = await newTeam(db, people.admin);
   teams.b = await newTeam(db, people.admin);

@@ -173,7 +173,7 @@ description: 에이전트 월 예산과 설치 세션 규칙을 관리하고 사
 
 병합된 PR당 비용은 [성과 화면](/achievements)에 있다.
 
-- **0원으로 바꾼 모델**: `GET /v1/usage/summary`와 `GET /v1/sessions/{id}/usage`의 `admin_zeroed`에서 모델별 호출 수와 토큰 수를 읽는다. 세션 호출만 세며 Slack 멘션과 DM의 대화 호출은 넣지 않고, 연결별로 나누지 않는다.
+- **0원으로 바꾼 모델**: `GET /v1/usage/summary`와 `GET /v1/sessions/{id}/usage`의 `unbilled`에서 모델별 호출 수와 토큰 수를 읽는다. 세션 호출만 세며 Slack 멘션과 DM의 대화 호출은 넣지 않고, 연결별로 나누지 않는다.
 - **비용이 큰 세션**: `GET /v1/usage/sessions`로도 읽는다. 웹 로그인으로만 부를 수 있다.
 - **자리 시간**: `GET /v1/usage/seat-time`은 오너만 부를 수 있다. 예산은 자리 시간을 세지 않는다. 정리된 세션이 쓴 자리는 함께 지워지므로, 세션 정리 기간보다 긴 기간에는 실제보다 적게 나온다.
 - **미리보기 세션 제외**: [미리보기 세션](/agents/create)은 `GET /v1/usage/outcomes`와 `GET /v1/usage/achievements`의 `session_count`에서 빠지지만 `cost_usd`에는 포함되므로 `GET /v1/usage/summary`의 세션 수와 다를 수 있다.

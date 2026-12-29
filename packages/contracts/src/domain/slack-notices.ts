@@ -559,7 +559,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
-    lastingChoice: "常に許可できるのは、このアカウントのオーナーだけです",
+    lastingChoice: "常に許可できるのは、このアカウントを管理する人だけです",
     restrictedByAdmin:
       "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください",
     guestDisabled:
@@ -1347,7 +1347,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
-  restricted_by_admin: "restrictedByAdmin",
+  restricted_by_policy: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   shared_channel_off: "sharedChannelOff",
@@ -1376,8 +1376,10 @@ const NOTICE_FOR: Record<
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",
+  last_owner: "noRight",
   last_admin: "noRight",
   emergency_admin: "noRight",
+  emergency_login: "noRight",
   scope_not_grantable: "noRight",
   // Conversation posts: judged on the web only until Slack opens them.
   conversation_archived: "noRight",
@@ -1421,8 +1423,7 @@ export type SlackNoticePart = Omit<SlackNotice, "message"> & {
   message: SlackNoticeWord;
 };
 
-// A name is written by its owner: as Slack text it must not read as a mention
-// or a link.
+// A name is its owner's own words: it must not read as a mention or a link.
 export const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 

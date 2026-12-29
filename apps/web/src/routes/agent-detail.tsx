@@ -27,10 +27,9 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
-  AdministersAgentProvider,
+  AgentActionsProvider,
   ManagesAgentProvider,
   useAgentAccess,
-  useAgentAdmin,
 } from "../components/agent-access.tsx";
 import { useAgentManagerNames } from "../components/agent-manager-names.ts";
 import {
@@ -57,10 +56,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
 import { ConnectTab } from "./agent-detail/connect-tab.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
-import {
-  EmergencyStopBanner,
-  useCanEmergencyStop,
-} from "./agent-detail/emergency-stop.tsx";
+import { EmergencyStopBanner } from "./agent-detail/emergency-stop.tsx";
 import { saveFailureText } from "./agent-detail/held-settings.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
@@ -173,9 +169,9 @@ function AgentView({
   };
   const { agent } = detail;
   const access = useAgentAccess(agent);
-  const administers = useAgentAdmin(agent) === "admin";
+  const actions = detail.actions ?? [];
   const manages = access === "manage";
-  const canStop = useCanEmergencyStop(administers);
+  const canResume = actions.includes("agent.emergency_resume");
   const agentName = useRef<HTMLSpanElement>(null);
   const historySection = useRef<HTMLDivElement>(null);
   const activation = useSettingsActivation({
@@ -368,7 +364,7 @@ function AgentView({
       actions={
         <NewSessionAction
           start={newSession}
-          audienceLimited={agent.audience_limited}
+          audience={agent}
           toHistory={historyLink}
         />
       }
@@ -376,7 +372,7 @@ function AgentView({
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
       <EmergencyStopBanner
         agent={agent}
-        canAct={canStop}
+        canAct={canResume}
         landing={agentName}
         onDone={(text) =>
           onPlaced({ at: "page", outcome: { kind: "notice", text } })
@@ -402,9 +398,7 @@ function AgentView({
         </Alert>
       ) : null}
       <ManagesAgentProvider value={manages}>
-        <AdministersAgentProvider value={administers}>
-          {body}
-        </AdministersAgentProvider>
+        <AgentActionsProvider value={actions}>{body}</AgentActionsProvider>
       </ManagesAgentProvider>
     </Page>
   );

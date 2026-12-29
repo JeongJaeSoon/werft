@@ -130,7 +130,7 @@ function InboxSkeleton({
 const REASONS = [
   "started",
   "shared",
-  "administered",
+  "assigned",
 ] as const satisfies readonly SessionRelation[];
 type Reason = (typeof REASONS)[number];
 

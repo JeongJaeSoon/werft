@@ -51,7 +51,7 @@ const zoneButtons = async (container: HTMLElement) => {
 /** A member whose team manages the agent: one of its owners. */
 const agentAdminRoutes = {
   "GET /v1/auth/me": () => json(200, memberMe()),
-  "GET /v1/administered-agents": () => json(200, { items: [] }),
+  "GET /v1/assigned-agents": () => json(200, { items: [] }),
   "GET /v1/my-teams": () =>
     json(200, {
       items: [{ id: TEAM_ID, name: TEAM.name, role: "member" }],
@@ -80,18 +80,15 @@ describe("긴급 정지 단추가 보이는 사람", () => {
   });
 
   test("관리하지 않는 멤버: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[풀기]는 0개다", async () => {
-    const { container, api } = renderAt(SETTINGS, {
-      ...agentServer({ emergencyStop: STOPPED }).routes,
+    const { container } = renderAt(SETTINGS, {
+      ...agentServer({ emergencyStop: STOPPED, actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const page = within(container);
     expect((await stopBand(container)).textContent).toMatch(
       /정서윤님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
-    );
-    await waitFor(() =>
-      expect(api.calls.some((call) => call.path === "/v1/my-teams")).toBe(true),
     );
     expect(
       page.queryAllByRole("button", { name: /긴급 정지|풀기/ }).length,

@@ -30,7 +30,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 const USER = "019a0000-0000-7000-8000-0000000000d1";
 
-const caller = (surface: "web" | "api", role: "admin" | "member" = "admin") =>
+const caller = (surface: "web" | "api", role: "owner" | "member" = "owner") =>
   callerFor(
     {
       kind: "user",

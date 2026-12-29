@@ -92,7 +92,7 @@ describe("routines, with the real stores and policy", () => {
       .insert(workspaces)
       .values({ id: workspaceId, slug: "routines", name: "Routines" });
     for (const [who, id, role] of [
-      ["admin", adminId, "admin"],
+      ["admin", adminId, "owner"],
       ["agentadmin", agentAdminId, "member"],
       ["member", memberId, "member"],
     ] as const) {
@@ -201,14 +201,14 @@ describe("routines, with the real stores and policy", () => {
     });
   }
 
-  const signedIn = (role: "admin" | "member", userId: string) => ({
+  const signedIn = (role: "owner" | "member", userId: string) => ({
     Cookie: web.cookieFor(role, { userId }),
     [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
   });
 
   test("an owner's cookie creates the routine", async () => {
     const before = await routineCount();
-    const response = await create(signedIn("admin", adminId));
+    const response = await create(signedIn("owner", adminId));
     expect(response.status).toBe(201);
     expect(await routineCount()).toBe(before + 1);
   });
@@ -262,7 +262,7 @@ describe("routines, with the real stores and policy", () => {
       const tried: Record<string, unknown[]> = {};
       for (const [name, who, routine] of [
         ["maker", signedIn("member", agentAdminId), open],
-        ["admin", signedIn("admin", adminId), open],
+        ["admin", signedIn("owner", adminId), open],
         [
           "maker in the private channel",
           signedIn("member", agentAdminId),
@@ -270,7 +270,7 @@ describe("routines, with the real stores and policy", () => {
         ],
         [
           "owner out of the private channel",
-          signedIn("admin", adminId),
+          signedIn("owner", adminId),
           closed,
         ],
         ["another member", signedIn("member", memberId), open],
@@ -363,15 +363,15 @@ describe("routines, with the real stores and policy", () => {
       const routine = await madeIn();
       const left = await madeIn();
       const paused = `/v1/routines/${left.id}`;
-      await send("POST", `${paused}/pause`, signedIn("admin", adminId));
+      await send("POST", `${paused}/pause`, signedIn("owner", adminId));
       const removed = await createPostgresAgentStore(db).archive({
         principal: callerFor(
           {
             kind: "user",
             id: adminId,
             workspace_id: workspaceId,
-            role: "admin",
-            scopes: [...scopesForRole("admin")],
+            role: "owner",
+            scopes: [...scopesForRole("owner")],
           },
           { kind: "web" },
           crypto.randomUUID(),
@@ -388,7 +388,7 @@ describe("routines, with the real stores and policy", () => {
       );
       const tried: Record<string, unknown[]> = {};
       for (const [name, who] of [
-        ["admin", signedIn("admin", adminId)],
+        ["owner", signedIn("owner", adminId)],
         ["another member", signedIn("member", memberId)],
       ] as const) {
         for (const [state, one] of [

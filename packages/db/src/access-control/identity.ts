@@ -61,9 +61,10 @@ import { TxSignal } from "../tx-abort.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
+  type LockedLoginSettings,
   lockLoginSettings,
+  moveEmergencyLogin,
   passwordOpenTo,
-  revokePasswordSessions,
 } from "./login-settings.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
@@ -95,7 +96,7 @@ export async function countLiveAdmins(db: Database): Promise<number> {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       and(
-        eq(memberships.role, "admin"),
+        eq(memberships.role, "owner"),
         isNull(memberships.disabledAt),
         isNull(users.disabledAt),
       ),
@@ -224,12 +225,12 @@ export async function bootstrapAdmin(
       // A workspace is born with its repository ceiling written, so a null
       // ceiling (which rejects everything) never reaches a new workspace.
       await ensureInstalledRepositoryCeiling(tx, workspace.id);
-      // Recovery writes recover_admin under the same id below instead.
+      // Recovery writes recover_owner under the same id below instead.
       if (!recovered) {
         await receiptWrites.insertPrincipalReceipt(tx, input, {
           id: input.receiptId,
           ownerId: workspace.id,
-          operation: "bootstrap_admin",
+          operation: "bootstrap_owner",
           targetRef: {
             resource: { kind: "workspace", id: workspace.id },
             workspace_id: workspace.id,
@@ -251,16 +252,16 @@ export async function bootstrapAdmin(
       .onConflictDoNothing();
     await tx
       .insert(memberships)
-      .values({ workspaceId: workspace.id, userId: user.id, role: "admin" })
+      .values({ workspaceId: workspace.id, userId: user.id, role: "owner" })
       .onConflictDoUpdate({
         target: [memberships.workspaceId, memberships.userId],
-        set: { role: "admin", disabledAt: null },
+        set: { role: "owner", disabledAt: null },
       });
-    // The only live owner, and one with a password: the primary owner and
-    // the primary owner, of a new installation and of a recovered one.
+    // The only live owner, and one with a password: the primary owner, who
+    // signs in with it also while passwords are closed.
     await tx
       .update(loginSettings)
-      .set({ emergencyAdminUserId: user.id, updatedAt: DB_NOW });
+      .set({ emergencyLoginUserId: user.id, updatedAt: DB_NOW });
     await namePrimaryOwner(tx, workspace.id, user.id);
     if (recovered) {
       const members = tx
@@ -305,7 +306,7 @@ export async function bootstrapAdmin(
       await receiptWrites.insertPrincipalReceipt(tx, input, {
         id: input.receiptId,
         ownerId: workspace.id,
-        operation: "recover_admin",
+        operation: "recover_owner",
         targetRef: {
           resource: { kind: "workspace", id: workspace.id },
           workspace_id: workspace.id,
@@ -315,7 +316,7 @@ export async function bootstrapAdmin(
           user_id: user.id,
           existing_user: restored !== undefined,
           sessions_revoked: revoked.length,
-          ...newAdminResult("admin", user.id, null),
+          ...newAdminResult("owner", user.id, null),
         },
       });
     }
@@ -503,79 +504,96 @@ export async function issuePasswordReset(
 /**
  * The operator CLI's link for an owner. The owner need have no password, and
  * nobody's password vouches for the issue: whoever runs the CLI holds the
- * database. Issuing changes nothing else. The emergency admin is named when the
- * link is used, never here.
+ * database. Issuing changes nothing else.
  */
 export async function issueOperatorPasswordReset(
   db: Database,
-  input: {
-    id: string;
-    email: string;
-    tokenHash: Uint8Array;
-    ttlMs: number;
-    receiptId: string;
-  },
+  input: OperatorPasswordLink & { email: string },
 ): Promise<
   | { outcome: "issued"; userId: string; workspaceId: string; expiresAt: Date }
   /** No live owner has this address. */
   | { outcome: "not_found" }
+  /** Passwords are closed, and only the primary owner signs in with one. */
+  | { outcome: "not_primary_owner" }
 > {
   return db.transaction(async (tx) => {
+    const settings = await lockLoginSettings(tx, "share");
     const [user] = await tx
       .select({ id: users.id })
       .from(users)
       .where(and(eq(users.email, input.email), isNull(users.disabledAt)))
       .for("update");
     if (!user) return { outcome: "not_found" };
-    // An owner where their sign-in lands: the link is to let them back in
-    // as one.
+    // An owner where their sign-in lands: it is to let them back in as one.
     const owned = await adminBySignIn(tx, user.id);
     if (!owned) return { outcome: "not_found" };
-    await tx
-      .update(passwordResets)
-      .set({ revokedAt: DB_NOW })
-      .where(
-        and(
-          eq(passwordResets.userId, user.id),
-          isNull(passwordResets.usedAt),
-          isNull(passwordResets.revokedAt),
-        ),
-      );
-    const [row] = await tx
-      .insert(passwordResets)
-      .values({
-        id: input.id,
-        workspaceId: owned.workspaceId,
-        userId: user.id,
-        tokenHash: input.tokenHash,
-        issuedBy: null,
-        expiresAt: fromDbNow(input.ttlMs),
-      })
-      .returning({ expiresAt: passwordResets.expiresAt });
-    if (!row) {
-      throw new Error("password reset insert returned no row");
-    }
-    await receiptWrites.insertSystemReceipt(tx, {
-      id: input.receiptId,
-      ownerId: owned.workspaceId,
-      requestId: null,
-      operation: "issue_password_reset",
-      targetRef: { user_id: user.id, workspace_id: owned.workspaceId },
-      status: "succeeded",
-      // No actor: a receipt's actor is a principal, and the CLI is none.
-      result: {
-        issued_by: "operator_cli",
-        target_role: "admin",
-        expires_at: row.expiresAt.toISOString(),
-      },
-    });
-    return {
-      outcome: "issued",
-      userId: user.id,
-      workspaceId: owned.workspaceId,
-      expiresAt: row.expiresAt,
-    };
+    const person = { userId: user.id, workspaceId: owned.workspaceId };
+    if (!(await passwordUsableBy(tx, settings, person)))
+      return { outcome: "not_primary_owner" };
+    const expiresAt = await writeOperatorPasswordLink(tx, person, input);
+    return { outcome: "issued", ...person, expiresAt };
   });
+}
+
+/** Whether a password set now lets this owner in: any owner while passwords are open, else the primary owner. */
+const passwordUsableBy = async (
+  tx: Database,
+  settings: LockedLoginSettings,
+  person: { userId: string; workspaceId: string },
+): Promise<boolean> =>
+  settings.passwordLogin === "on" ||
+  (await isPrimaryOwner(tx, person.userId, person.workspaceId));
+
+export type OperatorPasswordLink = {
+  id: string;
+  tokenHash: Uint8Array;
+  ttlMs: number;
+  receiptId: string;
+};
+
+/** For a caller that holds the person's user row for update. */
+export async function writeOperatorPasswordLink(
+  tx: Database,
+  { userId, workspaceId }: { userId: string; workspaceId: string },
+  link: OperatorPasswordLink,
+): Promise<Date> {
+  await tx
+    .update(passwordResets)
+    .set({ revokedAt: DB_NOW })
+    .where(
+      and(
+        eq(passwordResets.userId, userId),
+        isNull(passwordResets.usedAt),
+        isNull(passwordResets.revokedAt),
+      ),
+    );
+  const [row] = await tx
+    .insert(passwordResets)
+    .values({
+      id: link.id,
+      workspaceId,
+      userId,
+      tokenHash: link.tokenHash,
+      issuedBy: null,
+      expiresAt: fromDbNow(link.ttlMs),
+    })
+    .returning({ expiresAt: passwordResets.expiresAt });
+  if (!row) throw new Error("password reset insert returned no row");
+  await receiptWrites.insertSystemReceipt(tx, {
+    id: link.receiptId,
+    ownerId: workspaceId,
+    requestId: null,
+    operation: "issue_password_reset",
+    targetRef: { user_id: userId, workspace_id: workspaceId },
+    status: "succeeded",
+    // No actor: a receipt's actor is a principal, and the CLI is none.
+    result: {
+      issued_by: "operator_cli",
+      target_role: "owner",
+      expires_at: row.expiresAt.toISOString(),
+    },
+  });
+  return row.expiresAt;
 }
 
 /**
@@ -602,9 +620,8 @@ export async function consumePasswordReset(
     if (!candidate) {
       return null;
     }
-    // The operator CLI's link names its owner the primary owner as it sets
-    // their password, so it takes the settings for update; an owner's link only
-    // depends on them.
+    // The operator's link may move the sign-in closed passwords leave open, so
+    // it takes the settings for update; an owner's only depends on them.
     const byOperator = candidate.issuedBy === null;
     const settings = await lockLoginSettings(
       tx,
@@ -700,11 +717,13 @@ export async function consumePasswordReset(
         .where(eq(passwordResets.id, reset.id));
       return { outcome: "withdrawn" };
     }
-    // The operator's link is for an owner, and still for one when used: it
-    // names them the primary owner, who must sign in as an owner.
+    // The operator's link is for an owner, and still for one when used; while
+    // passwords are closed, for the primary owner alone, who signs in with one.
     if (
       byOperator &&
-      (await adminBySignIn(tx, reset.userId))?.workspaceId !== reset.workspaceId
+      ((await adminBySignIn(tx, reset.userId))?.workspaceId !==
+        reset.workspaceId ||
+        !(await passwordUsableBy(tx, settings, reset)))
     ) {
       return null;
     }
@@ -717,7 +736,6 @@ export async function consumePasswordReset(
       .set({ usedAt: DB_NOW })
       .where(eq(passwordResets.id, reset.id));
     const revoked = await revokeUserWebSessions(tx, reset.userId);
-    const named = byOperator && settings.emergencyAdminUserId !== reset.userId;
     if (byOperator) {
       // An owner who only ever signed in through a provider has no
       // password method yet.
@@ -727,23 +745,7 @@ export async function consumePasswordReset(
             ON CONFLICT DO NOTHING`,
       );
     }
-    if (named) {
-      // In the transaction that gives them a password, so whoever is named
-      // can sign in with one. An unused link names nobody.
-      await tx
-        .update(loginSettings)
-        .set({ emergencyAdminUserId: reset.userId, updatedAt: DB_NOW });
-      // While passwords are closed, whoever was named before is now like
-      // everyone else (as when an owner names another).
-      if (
-        settings.passwordLogin === "emergency_only" &&
-        settings.emergencyAdminUserId !== null
-      ) {
-        await revokePasswordSessions(tx, {
-          only: settings.emergencyAdminUserId,
-        });
-      }
-    }
+    const moved = await moveEmergencyLogin(tx, settings, reset.userId);
     await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: reset.workspaceId,
@@ -754,9 +756,7 @@ export async function consumePasswordReset(
       result: {
         issued_by: reset.issuedBy ?? "operator_cli",
         sessions_revoked: revoked,
-        ...(named
-          ? { emergency_admin_before: settings.emergencyAdminUserId }
-          : {}),
+        ...(moved && { emergency_login_before: moved.from }),
       },
     });
     return {
@@ -952,7 +952,7 @@ export async function verifiedEmailJoinOf(
 ): Promise<LiveMembership | "rejected" | "link_required"> {
   const membership = await findLiveMembership(db, userId);
   if (!membership) return "rejected";
-  // The emergency admin is joined too: the link adds a way in and leaves
+  // The primary owner is joined too: the link adds a way in and leaves
   // the password, so the break-glass sign-in stays as it was.
   const [sameIssuer] = await db
     .select({ id: loginMethods.id })

@@ -120,13 +120,13 @@ function StopDialog({
       return (
         act === "stop"
           ? unwrap(
-              client.POST("/v1/admin/sessions/{id}/execution-revocation", {
+              client.POST("/v1/workspace/sessions/{id}/execution-revocation", {
                 params,
                 body: { reason: picked as SessionStopReason },
               }),
             )
           : unwrap(
-              client.POST("/v1/admin/sessions/{id}/execution-restore", {
+              client.POST("/v1/workspace/sessions/{id}/execution-restore", {
                 params,
                 body: { reason: picked as SessionStopLiftReason },
               }),
@@ -222,7 +222,7 @@ function noticeText(t: Translate, stop: Revocation): string {
     ? t(REASON_TEXT[stop.reason])
     : stop.reason;
   return t(
-    stop.by === "admin" ? "session.estop.notice" : "session.estop.noticeOther",
+    stop.by === "owner" ? "session.estop.notice" : "session.estop.noticeOther",
     { reason },
   );
 }
@@ -333,7 +333,7 @@ export function useSessionEmergencyStop(session: SessionDetail | undefined): {
           sessionId={id}
           name={session.title ?? shortSessionId(id)}
           note={
-            open.act === "stop" || stop === null || stop.by === "admin"
+            open.act === "stop" || stop === null || stop.by === "owner"
               ? undefined
               : t(
                   stop.by === "operator"

@@ -782,7 +782,7 @@ describe("the fleet reads the sessions the list shows", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId: ws, userId: admin, role: "admin" });
+      .values({ workspaceId: ws, userId: admin, role: "owner" });
     const [release] = await db
       .select({ id: agentReleases.id })
       .from(agentReleases)

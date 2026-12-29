@@ -226,7 +226,7 @@ function Overview({ admin }: { readonly admin: boolean }) {
   // Nothing has worked yet: the first steps are all there is to look at.
   if (checklistShown && shown?.agents.length === 0)
     return <Checklist steps={steps} failure={githubSkip.failure} />;
-  const scope = admin ? {} : { relation: "administered" as const };
+  const scope = admin ? {} : { relation: "assigned" as const };
   return (
     <>
       {checklistShown ? (

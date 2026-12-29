@@ -41,7 +41,7 @@ export function followUpPlaces(deps: {
     const stopped: FollowUpBlock | null =
       detail === null || detail.agent.status !== "active" || release === null
         ? "agent_stopped"
-        : detail.agent.ownerless
+        : detail.agent.without_manager
           ? "no_admin"
           : null;
     if (release === null || stopped !== null) {

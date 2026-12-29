@@ -144,7 +144,7 @@ describe("Slack notice routes", () => {
       const response = await request(
         {
           [service]: refusing("FORBIDDEN", {
-            reason_code: "workspace_admin_required",
+            reason_code: "owner_required",
           }),
         },
         method,
@@ -154,7 +154,7 @@ describe("Slack notice routes", () => {
       expect(response.status).toBe(403);
       const { error } = apiErrorResponseSchema.parse(await response.json());
       expect(error.details).toMatchObject({
-        reason_code: "workspace_admin_required",
+        reason_code: "owner_required",
       });
     });
 

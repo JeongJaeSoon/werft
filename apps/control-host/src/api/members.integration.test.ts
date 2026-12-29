@@ -274,7 +274,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       scopes: ALL,
       userId: ownerId,
     });
-    const frozenList = "/v1/admin/frozen-sessions";
+    const frozenList = "/v1/workspace/frozen-sessions";
     expect((await get(frozenList, bearer(personal.plaintext))).status).toBe(
       403,
     );
@@ -329,7 +329,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     if (!adminUser) throw new Error("no user");
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: adminUser.id, role: "admin" });
+      .values({ workspaceId, userId: adminUser.id, role: "owner" });
     const adminLogin = await post(
       "/v1/auth/login",
       { email: adminEmail, password: adminPassword },
@@ -406,7 +406,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         name: "member to owner",
         method: "PATCH",
         path: `/v1/members/${roleVictim}`,
-        body: { role: "admin" },
+        body: { role: "owner" },
       },
       {
         name: "disable member",
@@ -484,7 +484,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
           .from(memberships)
           .where(eq(memberships.userId, userId))
       )[0]?.role;
-    expect(await roleOf(roleVictim)).toBe("admin");
+    expect(await roleOf(roleVictim)).toBe("owner");
     const disabledOf = async (userId: string) =>
       (
         await db
@@ -514,12 +514,12 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   test("a personal key stops when its creator is disabled; another member's does not", async () => {
     const creatorId = await addMember("creator@example.com");
     // Issued while an owner, so the key holds more than a member does.
-    const roleIs = (role: "admin" | "member") =>
+    const roleIs = (role: "owner" | "member") =>
       db
         .update(memberships)
         .set({ role })
         .where(eq(memberships.userId, creatorId));
-    await roleIs("admin");
+    await roleIs("owner");
     const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
@@ -706,7 +706,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
 
     const listed = listFrozenSessionsResponseSchema.parse(
       await (
-        await get("/v1/admin/frozen-sessions", { Cookie: ownerCookie })
+        await get("/v1/workspace/frozen-sessions", { Cookie: ownerCookie })
       ).json(),
     );
     expect(listed.items.map((item) => item.session_id).sort()).toEqual(
@@ -721,7 +721,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const list = async () =>
       listFrozenSessionsResponseSchema.parse(
         await (
-          await get("/v1/admin/frozen-sessions", { Cookie: ownerCookie })
+          await get("/v1/workspace/frozen-sessions", { Cookie: ownerCookie })
         ).json(),
       ).items;
     const before = await list();
@@ -729,7 +729,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     if (!sessionId) throw new Error("no frozen session");
 
     const stopped = await post(
-      `/v1/admin/sessions/${sessionId}/terminate`,
+      `/v1/workspace/sessions/${sessionId}/terminate`,
       {
         expected_revision: (await sessionRow(sessionId)).revision,
         justification: "their work ends here",
@@ -868,7 +868,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const adminId = await addMember("admin@example.com");
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${adminId}`);
     const adminCookie = await login("admin@example.com");
 
@@ -889,7 +889,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const userId = await addMember(email);
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${userId}`);
     return userId;
   }
@@ -901,7 +901,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const refused = await access("disable", ownerId, otherCookie);
     expect(refused.status).toBe(409);
     expect(await decisionsOf(refused)).toEqual([
-      { outcome: "deny", reason: "emergency_admin" },
+      { outcome: "deny", reason: "primary_owner" },
     ]);
   });
 
@@ -997,7 +997,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .select({ role: memberships.role })
       .from(memberships)
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${ownerId}`);
-    expect(kept?.role).toBe("admin");
+    expect(kept?.role).toBe("owner");
   });
 
   const managing = (
@@ -1016,7 +1016,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const adminId = await addMember("role-admin@example.com");
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${adminId}`);
     const adminCookie = await login("role-admin@example.com");
     await anotherAdmin("role-other-admin@example.com");
@@ -1046,7 +1046,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
           role: "member",
         }),
         409,
-        { outcome: "deny", reason: "emergency_admin" },
+        { outcome: "deny", reason: "primary_owner" },
       ],
       [
         await managing("POST", "/v1/invites", ownerCookie, {

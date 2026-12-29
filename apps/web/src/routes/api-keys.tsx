@@ -59,7 +59,6 @@ import {
 import { CircleAlert, Clock, InfinityIcon, Plus } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
-  administeredAgentsQuery,
   agentPagesQuery,
   agentSummariesQuery,
   apiKeysQuery,
@@ -75,6 +74,7 @@ import {
 } from "../auth/guard.tsx";
 import { API_KEY_NAME_MAX } from "../auth/limits.ts";
 import { ReasonButton } from "../auth/reason-button.tsx";
+import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
@@ -270,12 +270,8 @@ export function expiryState(
  * agent and search for it instead, so they read none.
  */
 function useAdministeredAgents() {
-  const { client } = useWerft();
-  const everywhere = useHasPermission("api_key.manage");
-  return useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: !everywhere,
-  });
+  const { read, agents } = useAgentsAllowing("api_key.manage");
+  return { ...read, agents };
 }
 
 /**
@@ -290,7 +286,7 @@ function useIssuesAgentKeys(): boolean {
   // Counted, not `error`: a retry clears that, and the section it shows reads
   // the agents again as it mounts, so it would come and go without end.
   if (!mine.data) return mine.errorUpdateCount > 0;
-  return mine.data.items.length > 0;
+  return (mine.agents?.length ?? 0) > 0;
 }
 
 /** The names of the agents the listed keys work for, asked for by id. */
@@ -306,7 +302,7 @@ function useAgentNames(
   });
   const mine = useAdministeredAgents();
   const agents: readonly Agent[] =
-    (everywhere ? named.data?.items : mine.data?.items) ?? [];
+    (everywhere ? named.data?.items : mine.agents) ?? [];
   return (id) =>
     id === null ? null : (agents.find((agent) => agent.id === id)?.name ?? id);
 }
@@ -645,14 +641,14 @@ function KeyList({
                           </Badge>
                         ) : null}
                       </span>
-                      {key.admin_revocation ? (
+                      {key.revoked_by_other ? (
                         <Text
                           as="span"
                           variant="meta"
                           className="whitespace-pre-wrap wrap-anywhere"
                         >
                           {t("apiKeys.revokedByAdmin", {
-                            reason: key.admin_revocation.reason,
+                            reason: key.revoked_by_other.reason,
                           })}
                         </Text>
                       ) : null}
@@ -1099,7 +1095,7 @@ function AgentKeyForm({ busy, send }: FormProps) {
   const agents: readonly Agent[] =
     (everywhere
       ? searched.data?.pages.flatMap((page) => page.items)
-      : mine.data?.items) ?? [];
+      : mine.agents) ?? [];
   const pending = everywhere ? searched.isPending : mine.isPending;
   const agentsError = ((everywhere ? searched.error : mine.error) ??
     null) as ApiError | null;

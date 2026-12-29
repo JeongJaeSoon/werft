@@ -80,7 +80,7 @@ afterAll(async () => {
 beforeEach(async () => {
   workspaceId = randomUUID();
   releaseId = await fixtureRelease(db, workspaceId);
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   starter = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(starter));
   member = await person(db, workspaceId, "member");
@@ -213,7 +213,6 @@ function deny(who: Caller, action: AuthorizationAction) {
         {
           target: { kind: "user", id: idOf(who) },
           roles: [],
-          groups: [],
           permissions: [{ action, effect: "deny" }],
         },
       ],
@@ -227,7 +226,7 @@ const unshare = (scope = "private") =>
     .where(eq(sessionShares.sessionId, sessionId));
 async function demote(who: Caller) {
   // A workspace keeps one owner.
-  await person(db, workspaceId, "admin");
+  await person(db, workspaceId, "owner");
   await db
     .update(memberships)
     .set({ role: "member" })

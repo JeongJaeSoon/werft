@@ -15,7 +15,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
-import { fixtureTeam } from "../testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresAgentRoutineDigestStore } from "./routine-digest-settings.ts";
 
 const OFF = {
@@ -36,7 +36,7 @@ describe("an agent's overnight digest setting", () => {
   let db: Database;
   let workspaceId: string;
   let otherWorkspaceId: string;
-  let adminId: string;
+  let ownerId: string;
   let agentId: string;
 
   beforeEach(async () => {
@@ -44,7 +44,7 @@ describe("an agent's overnight digest setting", () => {
     db = drizzle(pool, { schema }) as unknown as Database;
     workspaceId = crypto.randomUUID();
     otherWorkspaceId = crypto.randomUUID();
-    adminId = crypto.randomUUID();
+    ownerId = crypto.randomUUID();
     agentId = crypto.randomUUID();
     await db.insert(workspaces).values(
       [workspaceId, otherWorkspaceId].map((id) => ({
@@ -56,13 +56,13 @@ describe("an agent's overnight digest setting", () => {
     );
     // A second owner, so the first can be demoted: a workspace keeps one.
     const keeperId = crypto.randomUUID();
-    for (const id of [adminId, keeperId]) {
+    for (const id of [ownerId, keeperId]) {
       await db
         .insert(users)
-        .values({ id, email: `${id}@example.com`, displayName: "admin" });
+        .values({ id, email: `${id}@example.com`, displayName: "owner" });
       await db
         .insert(memberships)
-        .values({ workspaceId, userId: id, role: "admin" });
+        .values({ workspaceId, userId: id, role: "owner" });
     }
     await fixtureAgent(db, {
       id: agentId,
@@ -85,10 +85,10 @@ describe("an agent's overnight digest setting", () => {
     principal: callerFor(
       {
         kind: "user",
-        id: adminId,
+        id: ownerId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       crypto.randomUUID(),
@@ -141,8 +141,8 @@ describe("an agent's overnight digest setting", () => {
     expect(await store().read(otherWorkspaceId, agentId)).toBeNull();
     await db.insert(memberships).values({
       workspaceId: otherWorkspaceId,
-      userId: adminId,
-      role: "admin",
+      userId: ownerId,
+      role: "owner",
     });
     expect(
       await store().set({ ...change(ON), workspaceId: otherWorkspaceId }),
@@ -150,18 +150,32 @@ describe("an agent's overnight digest setting", () => {
     expect(await store().read(workspaceId, agentId)).toEqual(OFF);
   });
 
-  test("[보안] an owner who is one no more changes nothing", async () => {
-    await db
+  const noLongerOwner = () =>
+    db
       .update(memberships)
       .set({ role: "member" })
       .where(
         and(
           eq(memberships.workspaceId, workspaceId),
-          eq(memberships.userId, adminId),
+          eq(memberships.userId, ownerId),
         ),
       );
-    expect(await store().set(change(ON))).toEqual({ outcome: "outranked" });
-    expect(await store().read(workspaceId, agentId)).toEqual(OFF);
-    expect(await receiptResults()).toEqual([]);
+
+  for (const who of ["no one to its team", "a team member of it"] as const) {
+    test(`[보안] an owner who is one no more, and is ${who}, changes nothing`, async () => {
+      await noLongerOwner();
+      if (who === "a team member of it") {
+        await joinFixtureTeam(db, workspaceId, ownerId, "member");
+      }
+      expect(await store().set(change(ON))).toEqual({ outcome: "outranked" });
+      expect(await store().read(workspaceId, agentId)).toEqual(OFF);
+      expect(await receiptResults()).toEqual([]);
+    });
+  }
+
+  test("a team manager of the agent's team saves it", async () => {
+    await noLongerOwner();
+    await joinFixtureTeam(db, workspaceId, ownerId, "manager");
+    expect(await store().set(change(ON))).toEqual({ outcome: "saved" });
   });
 });

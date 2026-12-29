@@ -108,7 +108,7 @@ async function workspaceSession(channelId?: string) {
     .insert(agentUsage)
     .values({ agentId: release.agentId, workspaceId })
     .onConflictDoNothing();
-  const by: Caller = await person(db, workspaceId, "admin");
+  const by: Caller = await person(db, workspaceId, "owner");
   await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
     limits: { storageLimitBytes: 1e15 },
@@ -188,7 +188,7 @@ async function allowedRequest(
     workspace === null
       ? owner
       : anotherAdminAnswers
-        ? await person(db, workspace.workspaceId, "admin")
+        ? await person(db, workspace.workspaceId, "owner")
         : managingMemberAnswers
           ? await managingMember(workspace.workspaceId)
           : workspace.by;
@@ -456,7 +456,7 @@ describe("a grant judged again on /allow-check", () => {
     const promote = (caller: Caller) =>
       db
         .update(memberships)
-        .set({ role: "admin" })
+        .set({ role: "owner" })
         .where(eq(memberships.userId, caller.actor?.userId ?? ""));
     const withdrawn = [{ input_hash: HASH, outcome: "withdrawn" as const }];
     const byAnotherAdmin = { anotherAdminAnswers: true, refusedCall: true };

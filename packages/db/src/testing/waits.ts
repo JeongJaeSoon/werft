@@ -47,8 +47,8 @@ export async function waitWorld(db: Database): Promise<WaitWorld> {
   const releaseId = await makeFixtureRelease(db, { workspaceId });
   const agentId = (await releaseAgent(db, releaseId)).agentId as AgentId;
   // Another owner stays when a test has the asker leave.
-  await person(db, workspaceId, "admin");
-  const caller = await person(db, workspaceId, "admin");
+  await person(db, workspaceId, "owner");
+  const caller = await person(db, workspaceId, "owner");
   if (caller.actor === undefined) throw new Error("the asker has no actor");
   // Signed in on the web, so an input of theirs is a person's own.
   const webSessionId = randomUUID() as WebSessionId;

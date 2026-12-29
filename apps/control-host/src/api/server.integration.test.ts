@@ -368,7 +368,7 @@ integration("API server on PostgreSQL", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: ownerId, userId: keyUserId, role: "admin" });
+      .values({ workspaceId: ownerId, userId: keyUserId, role: "owner" });
   }, 60_000);
 
   afterAll(async () => {

@@ -432,7 +432,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(
       document.getElementById(resume.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toBe("sessions:control 권한이 있어야 할 수 있습니다.");
+    ).toBe("워크스페이스의 멤버만 할 수 있습니다.");
   });
 
   test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 종료]는 켜져 있다", async () => {

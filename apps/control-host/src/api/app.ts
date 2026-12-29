@@ -89,6 +89,7 @@ import {
   withPersonPhotos,
 } from "./person-photos.ts";
 import type { ReadinessProbe } from "./readiness.ts";
+import { RENAMED, renamedIn, renamedPath } from "./renamed.ts";
 import {
   type ApiErrorNote,
   RequestTracing,
@@ -287,8 +288,8 @@ export class ApiHttpError extends CodedError<ApiErrorCode> {
 
 // A lost connection or a pool line that stopped moving (isConnectionFailure;
 // a line that moves is waited out, never answered), insufficient resources (53xxx:
-// too many connections, disk full), operator intervention (57xxx: owner
-// shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
+// too many connections, disk full), operator intervention (57xxx: a
+// shutdown on command, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,
 // 55P03 a lock_timeout: nothing it wrote landed, so the same request can
 // simply be sent again), or the request's own deadline. Walks the cause
@@ -446,6 +447,13 @@ function maskWrittenReasons(body: unknown): boolean {
   return masked;
 }
 
+/** Before the schema, which may drop an unknown field without a word. */
+export function refuseRenamed(input: unknown): void {
+  const said = renamedIn(input);
+  if (said === null) return;
+  throw new SessionServiceError("BAD_REQUEST", said, undefined, RENAMED);
+}
+
 export async function parseJsonBody<T extends z.ZodType>(
   context: Context<ApiEnvironment>,
   schema: T,
@@ -464,6 +472,7 @@ export async function parseJsonBody<T extends z.ZodType>(
   } catch {
     throw new ApiHttpError(400, "BAD_REQUEST", "Invalid JSON body");
   }
+  refuseRenamed(body);
   const masked = maskWrittenReasons(body);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
@@ -706,9 +715,12 @@ function useErrorHandlers(
   logger: StructuredLogger,
   pressure: StoragePressure | undefined,
 ): void {
-  app.notFound((context) =>
-    errorResponse(context, 404, "NOT_FOUND", "Resource not found"),
-  );
+  app.notFound((context) => {
+    const moved = renamedPath(context.req.path);
+    const [said, details] =
+      moved === null ? ["Resource not found", null] : [moved, RENAMED];
+    return errorResponse(context, 404, "NOT_FOUND", said, details);
+  });
   const logStorageFailure = (
     context: Context<ApiEnvironment>,
     storage: Record<string, string | number | null>,

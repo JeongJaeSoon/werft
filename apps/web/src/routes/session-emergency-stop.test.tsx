@@ -10,12 +10,12 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const AT = "2026-12-24T03:00:00.000Z";
 const base = workSessionDetail(workSession("웹훅 고치기", "idle"));
-const STOP = `/v1/admin/sessions/${base.id}/execution-revocation`;
-const LIFT = `/v1/admin/sessions/${base.id}/execution-restore`;
+const STOP = `/v1/workspace/sessions/${base.id}/execution-revocation`;
+const LIFT = `/v1/workspace/sessions/${base.id}/execution-restore`;
 type Stop = NonNullable<SessionDetail["execution_revocation"]>;
 const stopOf = (over: Partial<Stop> = {}): Stop => ({
   at: AT,
-  by: "admin",
+  by: "owner",
   reason: "secret_exposed",
   execution_gone: true,
   ...over,

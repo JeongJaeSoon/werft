@@ -246,7 +246,7 @@ const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 function person(
   by: "web" | "key" | "agent key",
   who: { kind: "member" | "guest"; external: boolean; alone: boolean },
-  role: "member" | "admin" = "member",
+  role: "member" | "owner" = "member",
   access: "view" | "continue" = "continue",
 ) {
   const scopes = [...scopesForRole(role)];
@@ -279,7 +279,7 @@ function person(
     },
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async () => false,
+      relationTo: async () => null,
     },
     slackGuests: { enabled: async () => true },
     linkedSlack: { kindOf: async () => who },
@@ -363,7 +363,7 @@ describe("what a caller writes to GitHub", () => {
     const { actor, services: made } = person(
       "web",
       { kind: "member", external: false, alone: false },
-      "admin",
+      "owner",
       "view",
     );
     const told: string[] = [];
@@ -450,7 +450,7 @@ describe("what a caller writes to GitHub", () => {
       [{ ...outside, kind: "member", external: true }, "member_approval_only"],
       [{ ...outside, kind: "guest", alone: true }, "went on"],
     ] as const) {
-      const { actor, services: made } = person("web", who, "admin");
+      const { actor, services: made } = person("web", who, "owner");
       for (const [name, method] of methods) {
         if (!("admin" in method)) continue;
         expect([who, name, await outcomeOf(method.admin(made, actor))]).toEqual(

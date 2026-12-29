@@ -183,11 +183,11 @@ const USERS = {
 } as const;
 type Who = keyof typeof USERS;
 const ROLES: Record<Who, WorkspaceRole> = {
-  admin: "admin",
+  admin: "owner",
   agentAdmin: "member",
   team: "member",
   channelMember: "member",
-  self: "admin",
+  self: "owner",
   other: "member",
 };
 
@@ -344,10 +344,12 @@ function world(named = namedByKind) {
     },
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async (_workspaceId, _agentId, userId) =>
-        userId === USERS.agentAdmin || userId === USERS.channelMember,
-      isInside: async (_workspaceId, _agentId, userId) =>
-        userId !== USERS.other,
+      relationTo: async (_workspaceId, _agentId, userId) =>
+        userId === USERS.agentAdmin || userId === USERS.channelMember
+          ? "manager"
+          : userId !== USERS.other
+            ? "team_viewer"
+            : null,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
     },
     channelMembers: {

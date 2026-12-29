@@ -241,7 +241,7 @@ export const sessionUsageResponseSchema = z
     token_count: countSchema,
     token_limit: countSchema.nullable(),
     unknown_price: unknownPriceFiguresSchema,
-    admin_zeroed: adminZeroedFiguresSchema.optional(),
+    unbilled: adminZeroedFiguresSchema.optional(),
     // The cost limit or the token limit reached.
     budget_exceeded: z.boolean(),
     queued_input_count: countSchema,
@@ -565,7 +565,7 @@ export const usageSummaryResponseSchema = z
     session_by_requester: sessionByRequesterSchema.optional(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
-    admin_zeroed: adminZeroedFiguresSchema.optional(),
+    unbilled: adminZeroedFiguresSchema.optional(),
     // Wall-clock time turns ran: an open turn counts up to `refreshed_at`.
     run_seconds: countSchema,
     basis: z

@@ -180,7 +180,7 @@ integration("auth API on PostgreSQL", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: keeperId, role: "admin" });
+      .values({ workspaceId, userId: keeperId, role: "owner" });
     // The primary owner cannot be demoted or disabled, so it is the keeper.
     await db
       .update(workspaces)
@@ -239,7 +239,7 @@ integration("auth API on PostgreSQL", () => {
     expect(membership).toMatchObject({
       userId: body.user_id,
       workspaceId,
-      role: "admin",
+      role: "owner",
     });
 
     expect(await db.$count(setupLinks)).toBe(0);
@@ -259,7 +259,7 @@ integration("auth API on PostgreSQL", () => {
       .select()
       .from(receipts)
       .where(eq(receipts.ownerId, workspaceId));
-    expect(written.map((r) => r.operation)).toEqual(["bootstrap_admin"]);
+    expect(written.map((r) => r.operation)).toEqual(["bootstrap_owner"]);
     const [user] = await db.select().from(users);
     expect(written[0]?.result).toMatchObject({
       user_id: user?.id,
@@ -300,7 +300,7 @@ integration("auth API on PostgreSQL", () => {
       kind: "user",
       id: body.user_id,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
     });
     expect(view.workspace?.slug).toBe("acme");
     expect(view.user?.email).toBe("owner@example.com");
@@ -524,7 +524,7 @@ integration("auth API on PostgreSQL", () => {
 
   test("a cookie stream ends within one keepalive of a role change or a logout elsewhere", async () => {
     const id = await keepAnotherAdmin();
-    const setRole = (role: "admin" | "member") =>
+    const setRole = (role: "owner" | "member") =>
       db.update(memberships).set({ role }).where(eq(memberships.userId, id));
     const value = cookieOf(await login());
     const demoted = await cookieStream(value);
@@ -532,7 +532,7 @@ integration("auth API on PostgreSQL", () => {
     const demotedAt = Date.now();
     // The re-check runs every half interval, so one interval is the bound.
     expect(await endOf(demoted, demotedAt)).toBeLessThan(KEEPALIVE_MS + 50);
-    await setRole("admin");
+    await setRole("owner");
 
     const loggedOut = await cookieStream(value);
     const logout = await app.request("/v1/auth/logout", {

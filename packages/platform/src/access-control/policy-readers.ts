@@ -78,13 +78,13 @@ export const authenticatedIdentity: IdentityReader = {
 };
 
 // Without a store an agent is only ever named directly, and nobody
-// administers one.
+// is anyone to one.
 export const noAgentAuthority: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" ? resource.id : null;
   },
-  async isAdmin() {
-    return false;
+  async relationTo() {
+    return null;
   },
 };
 

@@ -51,7 +51,7 @@ interface Case {
 const id = () => crypto.randomUUID();
 const revision = { expected_revision: 1 };
 const RECOVERY = [
-  "POST /v1/admin/sessions/{id}/recovery-decisions",
+  "POST /v1/workspace/sessions/{id}/recovery-decisions",
   "POST /v1/sessions/{id}/recovery-decisions",
 ];
 const AUDIT_READ = [
@@ -105,7 +105,7 @@ const CASES: readonly Case[] = [
     body: { channel_id: "C0OPS", mode: "on" },
   },
   {
-    routes: ["POST /v1/admin/sessions/{id}/terminate"],
+    routes: ["POST /v1/workspace/sessions/{id}/terminate"],
     field: "justification",
     schema: adminTerminateSessionRequestSchema,
     body: revision,
@@ -152,7 +152,7 @@ const CASES: readonly Case[] = [
     body: { request_id: id(), kind: "permission", action: "deny" },
   },
   {
-    routes: ["POST /v1/admin/sessions/{id}/pull-requests/close"],
+    routes: ["POST /v1/workspace/sessions/{id}/pull-requests/close"],
     field: "justification",
     schema: adminClosePullRequestsRequestSchema,
     body: {},
@@ -260,7 +260,7 @@ function documentedFields(): string[] {
 
 const sink = new MemoryLogSink();
 const web = fakeWebSessions(id());
-const cookie = web.cookieFor("admin");
+const cookie = web.cookieFor("owner");
 const conversationReads: unknown[] = [];
 const app = createApiApp({
   identity: web.identity,

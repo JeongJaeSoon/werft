@@ -40,7 +40,7 @@ beforeEach(async () => {
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: admin, role: "admin" });
+    .values({ workspaceId, userId: admin, role: "owner" });
 });
 
 afterEach(async () => {

@@ -80,13 +80,13 @@ export const apiKeyViewSchema = z
       description:
         "When an owner applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key.",
     }),
-    admin_revocation: z
+    revoked_by_other: z
       .object({ reason: z.string() })
       .strict()
       .optional()
       .meta({
         description:
-          "Only on a key a workspace owner revoked for its owner, with the reason the owner gave. `revoked_at` is when.",
+          "Only on a key a workspace owner revoked for its owner, with the reason the workspace owner gave. `revoked_at` is when.",
       }),
   })
   .strict();

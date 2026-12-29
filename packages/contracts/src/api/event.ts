@@ -402,7 +402,12 @@ export const sessionEventVariants = {
   }),
   assistant: z.object({
     event: z.literal("assistant"),
-    data: assistantMessagePayloadSchema,
+    data: assistantMessagePayloadSchema.extend({
+      continues: z.literal(true).optional().meta({
+        description:
+          "`text` goes straight on from the previous `assistant` event's: join the two with nothing between them. A very long answer is sent as several events.",
+      }),
+    }),
   }),
   tool_use: z.object({
     event: z.literal("tool_use"),

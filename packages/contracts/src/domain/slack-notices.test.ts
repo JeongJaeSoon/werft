@@ -35,7 +35,7 @@ describe("slackNoticeFor", () => {
     ["unlinked", "session.submit", "connect", true],
     ["stale_link", "session.submit", "connect", true],
     ["role", "session.submit", "noRequestRight", false],
-    ["restricted_by_admin", "session.submit", "restrictedByAdmin", false],
+    ["restricted_by_policy", "session.submit", "restrictedByAdmin", false],
     ["share_view_only", "session.submit", "workViewOnly", false],
     ["surface_ceiling", "session.submit", "noRequestRight", false],
     ["role", "session.approve", "noApproveRight", false],
@@ -919,15 +919,15 @@ describe("the listen change lines", () => {
 
 test("the budget page's link is in a workspace owner's line alone", () => {
   const url = agentBudgetUrl("https://console.example", "agent-1");
-  const linkOf = (role: "admin" | "agent_admin" | "member" | null) =>
+  const linkOf = (role: "owner" | "agent_manager" | "member" | null) =>
     budgetZeroNotice(
-      role === null ? null : { role, admins: ["Owner"], more_admins: 0 },
+      role === null ? null : { role, owners: ["Owner"], more_owners: 0 },
       url,
     ).link_url;
-  expect(linkOf("admin")).toBe(
+  expect(linkOf("owner")).toBe(
     "https://console.example/agents/agent-1?tab=settings",
   );
-  expect([linkOf("agent_admin"), linkOf("member"), linkOf(null)]).toEqual([
+  expect([linkOf("agent_manager"), linkOf("member"), linkOf(null)]).toEqual([
     undefined,
     undefined,
     undefined,

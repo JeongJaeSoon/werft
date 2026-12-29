@@ -175,7 +175,7 @@ export const agents = pgTable(
      * harvested. On the row like `name`, so a change mints no version.
      */
     memoryAccess: text("memory_access").notNull().default("off"),
-    /** Its leads administer the agent. An agent is never without one. */
+    /** Its managers administer the agent. An agent is never without one. */
     managingTeamId: uuid("managing_team_id").notNull(),
     /**
      * When a pass first saw the agent with no one live to administer it;

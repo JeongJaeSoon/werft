@@ -80,7 +80,7 @@ beforeEach(async () => {
   db = drizzle(client, { schema }) as unknown as Database;
   world = await askingWorld(db);
   member = await toldPerson(db, world, "member", "member");
-  admin = await toldPerson(db, world, "member", "admin");
+  admin = await toldPerson(db, world, "member", "owner");
   connected = {};
   gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
     work: {
@@ -464,7 +464,7 @@ describe("the choice", () => {
     const run = await started();
     expect(await answer(run, await ask(run), "ALLOW_ONCE", admin)).toBe("ok");
     // A workspace keeps one.
-    await toldPerson(db, world, "member", "admin");
+    await toldPerson(db, world, "member", "owner");
     await db
       .update(memberships)
       .set({ role: "member" })
@@ -485,7 +485,7 @@ describe("the choice", () => {
     const lasting = "ALLOW_RESOURCE_ALWAYS";
     expect(await answer(run, await ask(run), lasting, admin)).toBe("ok");
     // A workspace keeps one.
-    await toldPerson(db, world, "member", "admin");
+    await toldPerson(db, world, "member", "owner");
     await db
       .update(memberships)
       .set({ role: "member" })

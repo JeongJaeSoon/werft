@@ -84,7 +84,7 @@ beforeEach(async () => {
 });
 
 async function deleteAgent() {
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const deleted = await createPostgresAgentStore(db).archive({
     principal: admin,
     workspaceId,
@@ -122,11 +122,11 @@ test("the app of a deleted agent is listed as one, and an owner deletes it with 
   await deleteAgent();
   expect(await listed()).toEqual([[slackAppId, true]]);
 
-  const admin = await person(db, workspaceId, "admin");
+  const owner = await person(db, workspaceId, "owner");
   const deleted = await store().deleteApp({
     workspaceId,
     slackAppId,
-    actor: { principal: admin, action: "binding.manage" },
+    actor: { principal: owner, action: "binding.manage" },
   });
   expect(deleted.outcome).toBe("deleted");
   expect(await listed()).toEqual([]);
@@ -142,7 +142,7 @@ test("the app of a deleted agent is listed as one, and an owner deletes it with 
         ),
       ),
   ).toEqual([
-    { actor: expect.objectContaining({ actor_user_id: idOf(admin) }) },
+    { actor: expect.objectContaining({ actor_user_id: idOf(owner) }) },
   ]);
 });
 

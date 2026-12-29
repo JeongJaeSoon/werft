@@ -191,7 +191,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.apis.open": "Turn on APIs",
   "drive.key.make": "Make a service account and download its JSON key",
   "drive.key.makeBody":
-    "If your company's policy blocks keys, ask your Google Cloud manager or use “Sign in with Google”.",
+    "If your company's policy blocks keys, ask whoever manages your Google Cloud or use “Sign in with Google”.",
   "drive.key.open": "Open service accounts",
   "drive.key.upload": "Upload the key file",
   "drive.key.uploadBody": "It is never shown again once saved.",

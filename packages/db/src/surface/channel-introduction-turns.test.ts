@@ -416,7 +416,7 @@ describe("an introduction's turn and post", () => {
       const w = await world();
       const { placed, turn } = await woken(w);
       await decided(turn.turnId, placed.topicId, "introduce");
-      const principal = await person(db, w.workspaceId, "admin");
+      const principal = await person(db, w.workspaceId, "owner");
       const by = { principal, workspaceId: w.workspaceId, reason: "a leak" };
       if (kind === "agent") {
         const stops = createPostgresAgentEmergencyStopStore(db);
@@ -471,7 +471,7 @@ describe("an introduction's turn and post", () => {
 
   test("a deleted agent's introduction is due no more, so no pass asks Slack who is in its channel", async () => {
     const w = await world();
-    const admin = await person(db, w.workspaceId, "admin");
+    const admin = await person(db, w.workspaceId, "owner");
     const isDue = async () =>
       (await store().due(1_000)).some(
         (intro) => intro.installationId === w.installationId,

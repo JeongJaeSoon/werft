@@ -827,7 +827,7 @@ export function useAdminTerminateSession(id: string) {
     onMutate: newCommand,
     mutationFn: ({ revision, justification }, context) =>
       unwrap(
-        client.POST("/v1/admin/sessions/{id}/terminate", {
+        client.POST("/v1/workspace/sessions/{id}/terminate", {
           params: commandParams(id, context),
           body: { expected_revision: revision, justification },
         }),

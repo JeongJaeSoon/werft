@@ -77,7 +77,7 @@ beforeAll(async () => {
   for (const [id, role] of [
     [requester, "member"],
     [other, "member"],
-    [admin, "admin"],
+    [admin, "owner"],
   ] as const) {
     await db.insert(users).values({
       id,
@@ -88,6 +88,7 @@ beforeAll(async () => {
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId,
+      role: "manager",
       teamId: release?.team as string,
       userId: id,
     });
@@ -98,7 +99,7 @@ afterAll(async () => {
   await client?.close();
 });
 
-const onWeb = (id: string, role: "member" | "admin" = "member") =>
+const onWeb = (id: string, role: "member" | "owner" = "member") =>
   callerFor(
     {
       kind: "user",
@@ -166,7 +167,7 @@ test("its requester reads it and goes on with it on the web, and nobody else, an
   const detail = await service.getSession(onWeb(requester), id);
   expect(detail.available_actions).toContain("message");
   await say(onWeb(requester), "Leave the interview out.");
-  for (const caller of [onWeb(other), onWeb(admin, "admin")]) {
+  for (const caller of [onWeb(other), onWeb(admin, "owner")]) {
     await expect(service.getSession(caller, id)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });

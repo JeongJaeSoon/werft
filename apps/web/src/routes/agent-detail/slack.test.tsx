@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
+import type { AgentDetail } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  agentAdminReads,
+  MANAGER_ACTIONS,
+} from "../../test-support/agent-admins.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -172,6 +177,11 @@ function routes(app: typeof APP | null = null, installed = false) {
       json(200, { state: "unread", reason: "no_commit" }),
   };
 }
+
+/** The agent as someone reads it who may do only `actions` on it. */
+const holding = (actions: AgentDetail["actions"]) => ({
+  [`GET ${PATH}`]: () => json(200, agentServer({ actions }).detail()),
+});
 
 /** The row of the conversation section under this title. */
 const settingRow = (title: string) =>
@@ -884,7 +894,7 @@ describe("Slack management", () => {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
       // Not the managing team's manager: no binding.manage on this agent.
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, listen: "off" }] }),
     });
@@ -1086,7 +1096,7 @@ describe("Slack management", () => {
       renderAt(DETAIL, {
         ...routes(APP, true),
         "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/my-teams": () => json(200, { items: [] }),
+        ...holding([]),
         [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [PAUSED] }),
       });
       const list = await screen.findByRole("list", { name: "연결된 채널" });
@@ -2496,19 +2506,18 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [
-            {
-              user_id: USER_ID,
-              email: "owner@example.com",
-              display_name: "Owner",
-              created_by: USER_ID,
-              created_at: "2026-10-11T00:00:00.000Z",
-            },
-          ],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: USER_ID,
+            email: "owner@example.com",
+            display_name: "Owner",
+            created_by: USER_ID,
+            created_at: "2026-10-11T00:00:00.000Z",
+          },
+        ],
+        teams: [],
+      })),
       [`GET ${PATH}/slack/app`]: () =>
         json(200, appResponse(null, [], "needs_reentry")),
     });
@@ -2531,19 +2540,18 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [
-            {
-              user_id: USER_ID,
-              email: "owner@example.com",
-              display_name: "Owner",
-              created_by: USER_ID,
-              created_at: "2026-10-11T00:00:00.000Z",
-            },
-          ],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: USER_ID,
+            email: "owner@example.com",
+            display_name: "Owner",
+            created_by: USER_ID,
+            created_at: "2026-10-11T00:00:00.000Z",
+          },
+        ],
+        teams: [],
+      })),
       [`GET ${PATH}/slack/app`]: () =>
         down
           ? apiError(500, "INTERNAL_ERROR", "down")
@@ -2916,7 +2924,7 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
       [`GET ${PATH}/slack/app`]: () =>
         json(200, {
           ...appResponse(APP),
@@ -3207,8 +3215,7 @@ describe("Slack management", () => {
       ...subscribed({ state: "pending", checked_at: AT, url: SENT }),
       "GET /v1/auth/me": () => json(200, memberMe()),
       // Outside the managing team: its members manage the agent.
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
+      ...holding([]),
     });
     const channels = await screen.findByRole("region", {
       name: "채널",
@@ -3700,19 +3707,18 @@ describe("Slack management", () => {
     ).toEqual([]);
   });
 
-  test("the overview names the managing team's size and where the agent is connected, and says what it could not read", async () => {
+  test("the overview says where the agent is connected, and says what it could not read", async () => {
     renderAt(`/agents/${AGENT_ID}`, {
       ...routes(APP, true),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [],
-          teams: [],
-          managing_team: {
-            team_id: ID,
-            name: "플랫폼 팀",
-            member_names: ["Ada", "Grace"],
-          },
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [],
+        teams: [],
+        managing_team: {
+          team_id: ID,
+          name: "플랫폼 팀",
+          manager_names: ["Ada", "Grace"],
+        },
+      })),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, {
           items: [
@@ -3728,7 +3734,6 @@ describe("Slack management", () => {
         }),
       [`GET ${PATH}/github`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
     });
-    await screen.findByText(/\(2명\)$/);
     const list = await screen.findByRole("list", { name: "연결" });
     const lines = () =>
       within(list)
@@ -4350,10 +4355,10 @@ describe("Slack private channel states", () => {
   };
   // The default viewer administers the agent as its managing team's manager;
   // this one is a workspace owner in no team and on no manager row.
-  const notAdmin = {
-    "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
-  };
+  // What an owner may do on an agent they do not manage.
+  const notAdmin = holding(
+    MANAGER_ACTIONS.filter((action) => action !== "binding.approve"),
+  );
 
   test("shows a channel waiting for approval and approves it with the revision it read", async () => {
     let approved = false;
@@ -4459,18 +4464,18 @@ describe("Slack private channel states", () => {
           items: [{ id: LENT, name: "approvers", role: "member" }],
           next_cursor: null,
         }),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [],
-          teams: [
-            {
-              team_id: LENT,
-              name: "approvers",
-              created_by: USER_ID,
-              created_at: "2026-10-11T00:00:00.000Z",
-            },
-          ],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [],
+        teams: [
+          {
+            team_id: LENT,
+            name: "approvers",
+            manager_names: [],
+            created_by: USER_ID,
+            created_at: "2026-10-11T00:00:00.000Z",
+          },
+        ],
+      })),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, pending] }),
     });
@@ -5453,7 +5458,7 @@ describe("M1 judgment records behind the Slack tab", () => {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
       // Not the managing team's manager: not this agent's manager.
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
     });
     expect(
       await screen.findByText(
@@ -5700,7 +5705,7 @@ describe("Slack emergency stop", () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () => json(200, { items: [] }),
+      ...holding([]),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, home: false }] }),
     });

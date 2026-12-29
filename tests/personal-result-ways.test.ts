@@ -360,7 +360,7 @@ beforeAll(async () => {
   );
   for (const [id, email, slack, role] of [
     [PERSON, "minji@example.com", "U0MINJI", "member"],
-    [ADMIN, "jun@example.com", "U0JUN", "admin"],
+    [ADMIN, "jun@example.com", "U0JUN", "owner"],
   ]) {
     await run(
       "INSERT INTO users (id, email, display_name) VALUES ($1, $2, $2)",
@@ -505,7 +505,7 @@ test.each(["notice", "approval_dm"] as const)(
   async (kind) => {
     if (kind === "approval_dm") {
       await client.query(
-        "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+        "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
         [PERSON],
       );
     }

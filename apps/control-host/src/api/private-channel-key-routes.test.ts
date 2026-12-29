@@ -141,7 +141,7 @@ const identity: IdentityReader = {
       : {
           status: "ok",
           principal,
-          keyCreator: { userId: MEMBER, role: "admin" },
+          keyCreator: { userId: MEMBER, role: "owner" },
         };
   },
 };
@@ -163,7 +163,7 @@ function app(reached: Record<string, unknown> = {}) {
     identity,
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async () => false,
+      relationTo: async () => null,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
     },
     sessions,
@@ -206,7 +206,7 @@ function app(reached: Record<string, unknown> = {}) {
           kind,
           agentId: kind === "agent" ? AGENT : null,
           createdByUserId: kind === "personal" ? MEMBER : null,
-          creatorRole: kind === "personal" ? ("admin" as const) : null,
+          creatorRole: kind === "personal" ? ("owner" as const) : null,
           scopes: [...SESSION_SCOPE_VALUES],
         };
       },
@@ -526,7 +526,7 @@ test("a person who only views a session, an owner too, is refused every write bu
         method: route.method.toUpperCase(),
         headers: {
           // An owner holds every scope, so nothing else refuses them first.
-          Cookie: signedIn.cookieFor("admin", { userId: MEMBER }),
+          Cookie: signedIn.cookieFor("owner", { userId: MEMBER }),
           [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
           "Idempotency-Key": crypto.randomUUID(),
           "Content-Type": "application/json",

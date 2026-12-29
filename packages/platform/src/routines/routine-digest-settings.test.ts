@@ -16,9 +16,10 @@ import { createAgentRoutineDigestService } from "./routine-digest-settings.ts";
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
-const ADMIN = crypto.randomUUID();
-const AGENT_ADMIN = crypto.randomUUID();
-const READER = crypto.randomUUID();
+const OWNER = crypto.randomUUID();
+const MANAGER = crypto.randomUUID();
+const TEAM_MEMBER = crypto.randomUUID();
+const OUTSIDER = crypto.randomUUID();
 
 const user = (id: string, role: WorkspaceRole) =>
   callerFor(
@@ -26,21 +27,22 @@ const user = (id: string, role: WorkspaceRole) =>
     { kind: "web" },
     crypto.randomUUID(),
   );
-const admin = user(ADMIN, "admin");
-const agentAdmin = user(AGENT_ADMIN, "member");
-const member = user(READER, "member");
+const owner = user(OWNER, "owner");
+const manager = user(MANAGER, "member");
+const teamMember = user(TEAM_MEMBER, "member");
+const outsider = user(OUTSIDER, "member");
 // A key an owner made, holding every scope an owner has.
-const adminKey = callerFor(
+const ownerKey = callerFor(
   {
     kind: "api_key",
     id: crypto.randomUUID(),
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "api" },
   crypto.randomUUID(),
-  { creatorId: ADMIN },
+  { creatorId: OWNER },
 );
 
 const agents: AgentAuthority = {
@@ -51,8 +53,10 @@ const agents: AgentAuthority = {
       ? AGENT
       : null;
   },
-  async isAdmin(_workspaceId, agentId, userId) {
-    return agentId === AGENT && userId === AGENT_ADMIN;
+  async relationTo(_workspaceId, agentId, userId) {
+    if (agentId !== AGENT) return null;
+    if (userId === MANAGER) return "manager";
+    return userId === TEAM_MEMBER ? "team_member" : null;
   },
 };
 
@@ -73,7 +77,7 @@ function setup(outcome: SetAgentRoutineDigestResult["outcome"] = "saved") {
           status: "ok",
           principal: subject.principal,
           ...(subject.principal.kind === "api_key"
-            ? { keyCreator: { userId: ADMIN, role: "admin" } }
+            ? { keyCreator: { userId: OWNER, role: "owner" } }
             : {}),
         }),
       },
@@ -105,7 +109,7 @@ const codeOf = async (promise: Promise<unknown>) => {
 
 describe("an agent's overnight digest setting", () => {
   test("[보안] whoever may change the agent's routines saves it, its time zone by its own name", async () => {
-    for (const caller of [admin, agentAdmin]) {
+    for (const caller of [owner, manager]) {
       const { saved, service } = setup();
       const digest = { ...ON, time_zone: "Asia/Seoul" };
       expect(
@@ -115,14 +119,24 @@ describe("an agent's overnight digest setting", () => {
     }
   });
 
-  test("[보안] a member, and an admin's key, save nothing and are refused before the body is read", async () => {
+  test("[보안] a team member of the agent reads it, someone outside does not", async () => {
+    const { service } = setup();
+    expect(await service.getAgentRoutineDigest(teamMember, AGENT)).toEqual(
+      AGENT_ROUTINE_DIGEST_DEFAULT,
+    );
+    expect(
+      await codeOf(service.getAgentRoutineDigest(outsider, AGENT)),
+    ).not.toBe("ok");
+  });
+
+  test("[보안] a team member, someone outside and an owner's key save nothing and are refused before the body is read", async () => {
     const { saved, service } = setup();
     let reads = 0;
     const read = async () => {
       reads += 1;
       return ON;
     };
-    for (const caller of [member, adminKey]) {
+    for (const caller of [teamMember, outsider, ownerKey]) {
       expect(
         await codeOf(service.putAgentRoutineDigest(caller, AGENT, read)),
       ).toStartWith("FORBIDDEN");
@@ -134,7 +148,7 @@ describe("an agent's overnight digest setting", () => {
     const { saved, service } = setup();
     expect(
       await codeOf(
-        service.putAgentRoutineDigest(admin, AGENT, async () => ({
+        service.putAgentRoutineDigest(owner, AGENT, async () => ({
           ...ON,
           time_zone: "Mars/Base",
         })),
@@ -149,7 +163,7 @@ describe("an agent's overnight digest setting", () => {
       expect(
         await codeOf(
           setup(outcome).service.putAgentRoutineDigest(
-            admin,
+            owner,
             AGENT,
             async () => ON,
           ),
@@ -160,14 +174,14 @@ describe("an agent's overnight digest setting", () => {
 
   test("off until someone turns it on", async () => {
     const { service } = setup();
-    expect(await service.getAgentRoutineDigest(admin, AGENT)).toEqual({
+    expect(await service.getAgentRoutineDigest(owner, AGENT)).toEqual({
       enabled: false,
       starts_at: "20:00",
       ends_at: "09:00",
       time_zone: null,
     });
     expect(
-      await codeOf(service.getAgentRoutineDigest(admin, crypto.randomUUID())),
+      await codeOf(service.getAgentRoutineDigest(owner, crypto.randomUUID())),
     ).toBe("NOT_FOUND");
   });
 });

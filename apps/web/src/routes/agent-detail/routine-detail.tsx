@@ -128,7 +128,7 @@ const RUN_REASON = {
   server_down: "agent.routines.run.serverDown",
   failed: "agent.routines.run.reason.failed",
   agent_stopped: "agent.routines.run.reason.agent_stopped",
-  no_agent_admin: "agent.routines.run.reason.no_agent_admin",
+  no_agent_manager: "agent.routines.run.reason.no_agent_manager",
   place_unreachable: "agent.routines.run.reason.place_unreachable",
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",

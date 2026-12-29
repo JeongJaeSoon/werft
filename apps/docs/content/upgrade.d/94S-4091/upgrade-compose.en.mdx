@@ -4,9 +4,9 @@
 
 - **To see first how much would move**, switch to "Count only" before you upgrade. After the upgrade, the job's log line `Model call archive would move a day` has the day and the number of calls.
 - **To move nothing**, keep "Count only" or set the days to `0`. Session history stops moving too. There is no setting for model calls alone.
-- **Moving starts once every server runs this release.** If a server of an earlier release is still up, or this cannot be checked, nothing moves and the next run looks again. The same goes when a monitoring tool or `psql` connects as the same database user as Werft. See [how to find the reason](/run-server/self-hosting/reference/storage#모델-호출-보관).
+- **Moving starts once every server runs this release.** If a server of an earlier release is still up, or this cannot be checked, nothing moves and the next run looks again. The same goes when a monitoring tool or `psql` connects as the same database user as Werft. The job cannot recognize a server of an earlier release that connects as another database user under an `application_name` you set yourself, so take such a server down before upgrading. See [how to find the reason](/run-server/self-hosting/reference/storage#모델-호출-보관).
 - **The names of database connections change.** `application_name` now ends in `+moved-calls`. If an alert or a dashboard matches a whole name such as `werft:api`, change it to match the beginning only.
-- **Back up and restore with this release's checkout.** `scripts/backup.sh` and `scripts/restore.sh` of an earlier release do not copy the moved files.
+- **Back up and restore with this release's checkout.** `scripts/restore.sh` of an earlier release puts the moved files back but neither writes their new versions into the database nor holds them, so the restored installation cannot read the moved days.
 
 You can roll back as far as `v0.7.0`. The list and the details of moved days still show.
 

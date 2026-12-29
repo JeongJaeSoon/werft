@@ -23,7 +23,7 @@ const owner = (surface: "web" | "api") =>
       kind: "user",
       id: USER,
       workspace_id: WORKSPACE,
-      role: "admin",
+      role: "owner",
       scopes: ["sessions:read", "sessions:write"],
     },
     { kind: surface },

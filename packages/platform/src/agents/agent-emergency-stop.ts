@@ -15,10 +15,6 @@ import {
 } from "../access-control/index.ts";
 import type { AgentEmergencyStopStore } from "./ports/agent-emergency-stop-store.ts";
 
-// The one place who may stop the agent is decided: the policy's rule for
-// this action, and the same roles read again under the store's locks.
-const ACTION = "agent.emergency_stop";
-
 /**
  * Stopping all of an agent's work at once, and turning it on again, by a
  * signed-in person who may: never an API key.
@@ -30,8 +26,12 @@ export function createAgentEmergencyStopService(deps: {
   const { authorization, store } = deps;
 
   // The policy's rule lets in a signed-in person only: a key is refused here.
-  const permitted = (caller: Caller, agentId: string) =>
-    requirePermitted(authorization, caller, ACTION, {
+  const permitted = (
+    caller: Caller,
+    agentId: string,
+    action: "agent.emergency_stop" | "agent.emergency_resume",
+  ) =>
+    requirePermitted(authorization, caller, action, {
       kind: "agent",
       id: agentId,
     });
@@ -48,7 +48,7 @@ export function createAgentEmergencyStopService(deps: {
       caller: Caller,
       agentId: string,
     ): Promise<AgentEmergencyStopPreview> {
-      await permitted(caller, agentId);
+      await permitted(caller, agentId, "agent.emergency_stop");
       const counts = await store.preview({
         workspaceId: caller.ownerId,
         agentId,
@@ -66,7 +66,7 @@ export function createAgentEmergencyStopService(deps: {
       agentId: string,
       request: AgentEmergencyStopRequest,
     ): Promise<AgentEmergencyStopResponse> {
-      await permitted(caller, agentId);
+      await permitted(caller, agentId, "agent.emergency_stop");
       const result = await store.stop({
         workspaceId: caller.ownerId,
         agentId,
@@ -92,7 +92,7 @@ export function createAgentEmergencyStopService(deps: {
       agentId: string,
       request: AgentEmergencyStopRequest,
     ): Promise<ReenableAgentResponse> {
-      await permitted(caller, agentId);
+      await permitted(caller, agentId, "agent.emergency_resume");
       const result = await store.reenable({
         workspaceId: caller.ownerId,
         agentId,

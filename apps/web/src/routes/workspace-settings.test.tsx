@@ -109,7 +109,7 @@ const LINK_APP = {
   },
   agent: null,
 };
-const adminMe = () => me(undefined, "admin");
+const adminMe = () => me(undefined, "owner");
 const withPreflight = (enabled: boolean) => {
   const body = adminMe();
   return {
@@ -612,7 +612,7 @@ describe("워크스페이스 설정", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("switch", PREFLIGHT_SWITCH));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "오너만 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 
@@ -1000,7 +1000,7 @@ describe("워크스페이스 설정", () => {
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "오너만 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 

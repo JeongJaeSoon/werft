@@ -241,7 +241,7 @@ for (const engine of ENGINES) {
       const at = revoked.revokedAt.toISOString();
       expect(await read()).toEqual({
         at,
-        by: "admin",
+        by: "owner",
         reason: "secret_exposed",
         execution_gone: true,
       });

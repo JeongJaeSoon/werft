@@ -20,7 +20,16 @@ import {
 import type { Database } from "../queries.ts";
 import { receipts, users, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
-import { adminBySignIn } from "./login-settings.ts";
+import {
+  type OperatorPasswordLink,
+  writeOperatorPasswordLink,
+} from "./identity.ts";
+import {
+  adminBySignIn,
+  adminWithPassword,
+  lockLoginSettings,
+  moveEmergencyLogin,
+} from "./login-settings.ts";
 import { lockPeople, namePrimaryOwner } from "./people-locks.ts";
 import { onceProven } from "./reauth.ts";
 
@@ -30,6 +39,11 @@ export type OperatorPrimaryOwnerResult =
       userId: string;
       workspaceId: string;
       previousUserId: string | null;
+      /**
+       * When the link ends that gives them the password they lack while only
+       * the primary owner signs in with one; null where none was made.
+       */
+      passwordLinkExpiresAt: Date | null;
     }
   /** No live owner has this address. */
   | { outcome: "not_found" };
@@ -53,6 +67,9 @@ export async function transferPrimaryOwner(
 ): Promise<TransferPrimaryOwnerResult> {
   const { workspaceId, fromUserId, toUserId } = input;
   return db.transaction(async (tx) => {
+    // Ahead of the people, as everything that reads it: while passwords are
+    // closed, signing in with one goes with the role.
+    const settings = await lockLoginSettings(tx, "update");
     const people = await lockPeople(tx, workspaceId, [fromUserId, toUserId]);
     // A second transfer waits here and then finds the name has moved.
     if ((await lockOwnerName(tx, workspaceId)) !== fromUserId) {
@@ -65,13 +82,20 @@ export async function transferPrimaryOwner(
     };
     return onceProven(tx, person, writes, async () => {
       const to = people.find((person) => person.userId === toUserId);
-      if (!to?.live || to.role !== "admin") {
+      if (!to?.live || to.role !== "owner") {
         return { outcome: "not_live_admin", receipt: null };
       }
       if (toUserId === fromUserId) {
         return { outcome: "transferred", receipt: null };
       }
+      if (
+        settings.passwordLogin === "emergency_only" &&
+        !(await adminWithPassword(tx, toUserId, workspaceId))
+      ) {
+        return { outcome: "no_password", receipt: null };
+      }
       await namePrimaryOwner(tx, workspaceId, toUserId);
+      const moved = await moveEmergencyLogin(tx, settings, toUserId);
       return {
         outcome: "transferred",
         receipt: {
@@ -83,7 +107,11 @@ export async function transferPrimaryOwner(
             workspace_id: workspaceId,
           },
           status: "succeeded" as const,
-          result: { user_id: toUserId, previous_user_id: fromUserId },
+          result: {
+            user_id: toUserId,
+            previous_user_id: fromUserId,
+            ...(moved && { sessions_revoked: moved.sessionsRevoked }),
+          },
           actor: {
             principal: { kind: "user", id: fromUserId },
             actor_user_id: fromUserId,
@@ -93,6 +121,25 @@ export async function transferPrimaryOwner(
       };
     });
   });
+}
+
+/** Written by the migration that made everyone in a team its manager. */
+export async function teamManagersMadeAt(
+  db: Database,
+  workspaceId: string,
+  since: Date,
+): Promise<Date | null> {
+  const at = sql<string>`(${workspaces.settings} ->> 'team_managers_made_at')::timestamptz`;
+  const [row] = await db
+    .select({ at: sql<string>`to_json(${at})` })
+    .from(workspaces)
+    .where(
+      and(
+        eq(workspaces.id, workspaceId),
+        sql`${at} > ${since.toISOString()}::timestamptz`,
+      ),
+    );
+  return row ? new Date(row.at) : null;
 }
 
 /** Read from the receipts, so the upgrade's own naming is told apart. */
@@ -228,18 +275,21 @@ export async function loginMethodChanges(
 
 /**
  * `admin set-primary-owner`: names the live owner of this address, for when
- * the primary owner is gone or cannot sign in.
+ * the primary owner is gone or cannot sign in. While passwords are closed they
+ * become the one who signs in with one, at once if they have a password and
+ * else as they use `link`, which is made only then.
  */
 export async function setPrimaryOwnerAsOperator(
   db: Database,
-  input: { email: string; receiptId: string },
+  input: { email: string; receiptId: string; link: OperatorPasswordLink },
 ): Promise<OperatorPrimaryOwnerResult> {
   return db.transaction(async (tx) => {
+    const settings = await lockLoginSettings(tx, "update");
     const [user] = await tx
       .select({ id: users.id })
       .from(users)
       .where(and(eq(users.email, input.email), isNull(users.disabledAt)))
-      .for("share");
+      .for("update");
     if (!user) return { outcome: "not_found" };
     const landing = await adminBySignIn(tx, user.id);
     if (!landing) return { outcome: "not_found" };
@@ -248,7 +298,17 @@ export async function setPrimaryOwnerAsOperator(
     // database refuses the name if they stopped being a live owner meanwhile.
     await lockPeople(tx, workspaceId, [user.id]);
     const previousUserId = await lockOwnerName(tx, workspaceId);
-    const named = { userId: user.id, workspaceId, previousUserId };
+    const person = { userId: user.id, workspaceId };
+    let passwordLinkExpiresAt: Date | null = null;
+    if (landing.hasPassword) await moveEmergencyLogin(tx, settings, user.id);
+    else if (settings.passwordLogin === "emergency_only") {
+      passwordLinkExpiresAt = await writeOperatorPasswordLink(
+        tx,
+        person,
+        input.link,
+      );
+    }
+    const named = { ...person, previousUserId, passwordLinkExpiresAt };
     if (previousUserId === user.id) return { outcome: "unchanged", ...named };
     await namePrimaryOwner(tx, workspaceId, user.id);
     await receiptWrites.insertSystemReceipt(tx, {

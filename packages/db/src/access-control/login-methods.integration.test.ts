@@ -91,7 +91,7 @@ integration("a person's ways to sign in", () => {
   const invite = async (email: string, ttlMs = 60_000) => {
     const inviter =
       (await userByEmail("inviter@example.com"))?.id ??
-      (await person("inviter@example.com", "admin")).id;
+      (await person("inviter@example.com", "owner")).id;
     const id = randomUUID();
     await db.insert(invites).values({
       id,

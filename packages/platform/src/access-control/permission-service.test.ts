@@ -15,7 +15,7 @@ const admin = {
   kind: "user",
   id: crypto.randomUUID(),
   workspace_id: workspace,
-  role: "admin",
+  role: "owner",
   scopes: [],
 } as const;
 const member = { ...admin, id: crypto.randomUUID(), role: "member" } as const;
@@ -29,7 +29,6 @@ const policy: PermissionPolicy = {
         { action: "audit_log.read", effect: "allow" },
         { action: "session.submit", effect: "deny" },
       ],
-      groups: [],
       roles: [],
     },
   ],
@@ -151,5 +150,4 @@ test("the explanation distinguishes team rules, inherited rights, missing rights
   expect(byAction["usage.agent_read"]?.result).toBe("conditional");
   expect(byAction["usage.people_read"]?.result).toBe("unset");
   expect(byAction["session.read"]?.result).toBe("conditional");
-  expect(byAction["memory.read"]?.result).toBe("unavailable");
 });

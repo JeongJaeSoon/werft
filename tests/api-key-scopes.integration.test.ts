@@ -38,7 +38,7 @@ integration("a member's key on the API", () => {
     });
     await flow.db
       .insert(memberships)
-      .values({ workspaceId: flow.owner, userId, role: "admin" });
+      .values({ workspaceId: flow.owner, userId, role: "owner" });
   });
 
   const key = (scopes: SessionScope[]) =>

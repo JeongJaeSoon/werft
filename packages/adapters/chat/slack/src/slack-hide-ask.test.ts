@@ -39,7 +39,7 @@ const HIDDEN: HidingTold = {
   hidden: {
     hiddenAt: new Date(0),
     requestedAt: null,
-    restoredBy: "admin",
+    restoredBy: "owner",
     deletion: null,
     inSlack: true,
   },

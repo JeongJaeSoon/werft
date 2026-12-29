@@ -121,10 +121,10 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
   }
 
   let workspaceId = "";
-  const cookies: Record<"owner" | "member" | "admin" | "other", string> = {
+  const cookies: Record<"owner" | "coOwner" | "member" | "other", string> = {
     owner: "",
+    coOwner: "",
     member: "",
-    admin: "",
     other: "",
   };
   let memberId = "";
@@ -143,7 +143,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     return (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
   }
 
-  async function addUser(email: string, role: "member" | "admin") {
+  async function addUser(email: string, role: "member" | "owner") {
     const [user] = await db
       .insert(users)
       .values({
@@ -160,7 +160,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     return user.id;
   }
 
-  /** A team holding `members`, as rows: this app has no team routes. */
+  /** A team `members` manage, as rows: this app has no team routes. */
   async function team(name: string, ...members: string[]) {
     const teamId = crypto.randomUUID();
     await db
@@ -172,6 +172,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         workspaceId,
         teamId,
         userId,
+        role: "manager",
       });
     }
     return teamId;
@@ -282,7 +283,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         ),
       );
 
-  test("setup: an owner, a member who makes an agent, an owner", async () => {
+  test("setup: the primary owner, a member who makes an agent, another owner", async () => {
     const boot = await send(
       "POST",
       "/v1/auth/bootstrap",
@@ -300,10 +301,10 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     workspaceId = bootstrapResponseSchema.parse(await boot.json()).workspace.id;
     cookies.owner = await login("owner@example.com");
     memberId = await addUser("member@example.com", "member");
-    await addUser("admin@example.com", "admin");
+    await addUser("admin@example.com", "owner");
     await addUser("other@example.com", "member");
     cookies.member = await login("member@example.com");
-    cookies.admin = await login("admin@example.com");
+    cookies.coOwner = await login("admin@example.com");
     cookies.other = await login("other@example.com");
 
     const mine = await agentWithRelease(
@@ -349,7 +350,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       name: "ci-deploy",
       agent_id: agentIds.mine,
       created_by: memberId,
-      created_by_user: { id: memberId, display_name: "member@example.com" },
+      created_by_user: { id: memberId, display_name: "member" },
       last_used_at: null,
     });
     agentKey = created.secret;
@@ -465,21 +466,23 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
   });
 
   test("an owner's personal key reads no receipt on an agent's settings; the owner's cookie does", async () => {
-    const issued = await issue(asCookie(cookies.admin), {
+    const issued = await issue(asCookie(cookies.coOwner), {
       kind: "personal",
       scopes: ["sessions:read"],
     });
-    const adminsKey = createApiKeyResponseSchema.parse(
+    const ownersKey = createApiKeyResponseSchema.parse(
       await issued.json(),
     ).secret;
     const path = `/v1/receipts/${settingsReceiptId}`;
-    const refused = await send("GET", path, bearer(adminsKey));
+    const refused = await send("GET", path, bearer(ownersKey));
     expect(refused.status).toBe(404);
     expect(await errorOf(refused)).toMatchObject({
       code: "NOT_FOUND",
       details: null,
     });
-    expect((await send("GET", path, asCookie(cookies.admin))).status).toBe(200);
+    expect((await send("GET", path, asCookie(cookies.coOwner))).status).toBe(
+      200,
+    );
   });
 
   test("no key renames a session, even the one its person made; the person's cookie does", async () => {
@@ -627,7 +630,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     ]);
     expect(
       (
-        await issue(asCookie(cookies.admin), {
+        await issue(asCookie(cookies.coOwner), {
           kind: "agent",
           agent_id: agentIds.owners,
           scopes: ["sessions:read"],
@@ -740,7 +743,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       .parse(raw)
       .items.find((key) => key.id === agentKeyId);
     expect(row).toMatchObject({
-      created_by_user: { id: memberId, display_name: "member@example.com" },
+      created_by_user: { id: memberId, display_name: "member" },
       last_used_at: usedAt?.toISOString(),
     });
     for (const item of raw.items) {

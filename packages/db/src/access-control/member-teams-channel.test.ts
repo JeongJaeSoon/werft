@@ -34,7 +34,7 @@ describe("a team's Slack channel for its agents' announcements", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const inTeam = await person(db, ws, "member");
     const outside = await person(db, ws, "member");
     const team = await newTeam(db, admin);
@@ -161,8 +161,8 @@ describe("a team's Slack channel for its agents' announcements", () => {
 
   test("a manager or a member whose membership or account is switched off may not name it", async () => {
     const w = await world();
-    const off = await person(db, w.ws, "admin");
-    const offAccount = await person(db, w.ws, "admin");
+    const off = await person(db, w.ws, "owner");
+    const offAccount = await person(db, w.ws, "owner");
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })
@@ -188,7 +188,7 @@ describe("a team's Slack channel for its agents' announcements", () => {
       slug: `ws-${elsewhere.slice(0, 8)}`,
       name: "elsewhere",
     });
-    const stranger = await person(db, elsewhere, "admin");
+    const stranger = await person(db, elsewhere, "owner");
     const receiptId = randomUUID();
     expect(
       await teams().setManagingChannel({

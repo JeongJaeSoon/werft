@@ -59,7 +59,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await waitWorld(db);
-  const joined = await person(db, world.workspaceId, "admin");
+  const joined = await person(db, world.workspaceId, "owner");
   if (joined.actor === undefined) throw new Error("they have no actor");
   // Signed in on the web, as the asker is.
   const webSessionId = randomUUID() as WebSessionId;

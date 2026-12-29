@@ -81,7 +81,7 @@ const TITLES = { routine: "Nightly ledger sweep", person: "October books" };
 let client: PGlite;
 let db: Database;
 const ws = randomUUID() as WorkspaceId;
-/** Of the agents' managing team. */
+/** A team member of the agents' managing team, who manages neither. */
 const insider = randomUUID() as UserId;
 /** Whose sessions they are, no longer of the team. */
 const outsider = randomUUID() as UserId;
@@ -468,7 +468,7 @@ describe("a routine's name as its session's title", () => {
         .insert(memberships)
         .values({ workspaceId: ws, userId: id, role: "member" });
     }
-    await joinFixtureTeam(db, ws, insider);
+    await joinFixtureTeam(db, ws, insider, "member");
     // What a row hangs on is not under test: no foreign keys, no triggers.
     await client.exec("SET session_replication_role = replica");
     named = await opened(TITLES.routine, "1700000001");

@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { toolNameSchema } from "../agents/agents.ts";
 import {
   surfaceCeilingSchema,
   surfaceChannelKindSchema,
@@ -9,14 +8,11 @@ import {
 import {
   agentIdSchema,
   agentReleaseIdSchema,
-  attemptIdSchema,
-  grantIdSchema,
   INT4_MAX,
   opaqueIdSchema,
   ownerScopeSchema,
   requestIdSchema,
   revisionSchema,
-  sessionIdSchema,
   surfaceBindingIdSchema,
   timestampSchema,
   userIdSchema,
@@ -31,7 +27,6 @@ import {
   principalSchema,
   type ResourceKind,
   resourceKindSchema,
-  resourceRefSchema,
   scopesExceeding,
   sessionScopeSchema,
   slackUserKindSchema,
@@ -41,19 +36,10 @@ import {
 // carries these. Apart from authorization.ts so a browser that only reads
 // answers does not download them.
 
-export const ACTOR_KIND_VALUES = ["user", "service"] as const;
-export const actorKindSchema = z.enum(ACTOR_KIND_VALUES);
-export const actorRefSchema = z
-  .object({ kind: actorKindSchema, id: opaqueIdSchema })
+/** The installation or app acting for someone. */
+export const serviceActorSchema = z
+  .object({ kind: z.literal("service"), id: opaqueIdSchema })
   .strict();
-// Where a field means one or the other and swapping them would move
-// authority, name which one it is rather than accept either.
-export const humanActorSchema = actorRefSchema.extend({
-  kind: z.literal("user"),
-});
-export const serviceActorSchema = actorRefSchema.extend({
-  kind: z.literal("service"),
-});
 
 /**
  * What every route hands to a domain service.
@@ -155,17 +141,6 @@ export const authorizationContextSchema = z
 
 export type AuthorizationContext = z.infer<typeof authorizationContextSchema>;
 
-export const AUDIENCE_KIND_VALUES = [
-  "workspace",
-  "surface_binding",
-  "session_link",
-  "session",
-] as const;
-export const audienceKindSchema = z.enum(AUDIENCE_KIND_VALUES);
-export const audienceRefSchema = z
-  .object({ kind: audienceKindSchema, id: z.string().min(1).max(512) })
-  .strict();
-
 // Ported from Kollegium v1 `core/src/schema.ts`: an action can only ever be
 // granted on a resource type it makes sense for, so a `session.read` grant
 // cannot be widened into workspace-wide reads by swapping the resource.
@@ -180,6 +155,8 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_log.read": new Set(["workspace"]),
   "member.manage": new Set(["workspace", "session"]),
   "team.manage": new Set(["workspace"]),
+  "team.members.manage": new Set(["team"]),
+  "team.channel.manage": new Set(["team"]),
   "api_key.manage": new Set(["workspace", "agent"]),
   "api_key.manage_own": new Set(["workspace"]),
   "account.link": new Set(["workspace"]),
@@ -188,8 +165,9 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.settings_read": new Set(["agent"]),
   "agent.manage": new Set(["workspace", "agent"]),
   "agent.emergency_stop": new Set(["agent"]),
-  "agent.admin.manage": new Set(["agent"]),
-  "agent.ownerless.manage": new Set(["workspace"]),
+  "agent.emergency_resume": new Set(["agent"]),
+  "agent.managers.manage": new Set(["agent"]),
+  "agent.without_manager.assign": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
   "agent.budget_read": new Set(["agent", "workspace"]),
   // On the workspace: a budget given with a new agent.
@@ -199,6 +177,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
   "binding.reenable": new Set(["surface_binding"]),
   "routine.manage": new Set(["workspace", "agent", "routine"]),
+  "routine.pause": new Set(["agent"]),
   "routine.resume": new Set(["agent"]),
   "session.read": new Set(["session", "session_link"]),
   "session.submit": new Set(["session", "session_link", "surface_binding"]),
@@ -208,7 +187,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.share": new Set(["session"]),
   "session.rename": new Set(["session"]),
   "session.audit_read": new Set(["session", "conversation"]),
-  "session.admin_list": new Set(["workspace"]),
+  "session.workspace_list": new Set(["workspace"]),
   "audit_target.list": new Set(["user"]),
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
@@ -216,7 +195,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "conversation.hide_request": new Set(["workspace"]),
   "conversation.delete": new Set(["workspace"]),
   "session.execution_revoke": new Set(["session"]),
-  "session.admin_close_pull_requests": new Set(["session"]),
+  "session.close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
@@ -236,11 +215,6 @@ const ACTION_RESOURCE_KINDS: Record<
   "primary_owner.transfer": new Set(["workspace"]),
   "achievement_rule.manage": new Set(["workspace"]),
   "achievement.review": new Set(["agent"]),
-  "memory.read": new Set(["workspace", "agent", "memory"]),
-  "memory.write": new Set(["workspace", "agent", "memory"]),
-  "artifact.read": new Set(["artifact", "session"]),
-  "delivery.send": new Set(["session", "session_link", "surface_binding"]),
-  "mcp.use": new Set(["mcp_server"]),
 };
 
 export function actionAppliesTo(
@@ -249,55 +223,6 @@ export function actionAppliesTo(
 ): boolean {
   return ACTION_RESOURCE_KINDS[action]?.has(kind) ?? false;
 }
-
-// ---------------------------------------------------------------------------
-// Grant
-// ---------------------------------------------------------------------------
-
-export const grantSchema = z
-  .object({
-    grant_id: grantIdSchema,
-    workspace_id: workspaceIdSchema,
-    actor: actorRefSchema,
-    /** The installation or app acting for the actor; null for direct use. */
-    service_principal: serviceActorSchema.nullable(),
-    actions: z.array(authorizationActionSchema).min(1),
-    resource: resourceRefSchema,
-    audience: audienceRefSchema,
-    /** Never widens the key scope; it can only narrow it. */
-    scopes: z.array(sessionScopeSchema),
-    revision: revisionSchema,
-    revoked_at: timestampSchema.nullable(),
-    expires_at: timestampSchema.nullable(),
-  })
-  .strict()
-  .superRefine((grant, ctx) => {
-    for (const action of grant.actions) {
-      if (!ACTION_RESOURCE_KINDS[action].has(grant.resource.kind)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["actions"],
-          message: `${action} cannot grant access to ${grant.resource.kind}`,
-        });
-      }
-    }
-    // A grant stored under workspace A must not name workspace B as what it
-    // covers: a grant match compares the request's workspace against
-    // `workspace_id`, so an inconsistent row plus a request carrying those
-    // same B references would otherwise match across the boundary.
-    for (const field of ["resource", "audience"] as const) {
-      const ref = grant[field];
-      if (ref.kind === "workspace" && ref.id !== grant.workspace_id) {
-        ctx.addIssue({
-          code: "custom",
-          path: [field],
-          message: "a grant cannot name another workspace",
-        });
-      }
-    }
-  });
-
-export type Grant = z.infer<typeof grantSchema>;
 
 // ---------------------------------------------------------------------------
 // The authorize() decision
@@ -311,7 +236,7 @@ export const AUTHORIZATION_OUTCOME_VALUES = [
 ] as const;
 export const authorizationOutcomeSchema = z.enum(AUTHORIZATION_OUTCOME_VALUES);
 
-export const RESTRICTED_BY_ADMIN_REASON = "restricted_by_admin";
+export const RESTRICTED_BY_ADMIN_REASON = "restricted_by_policy";
 export const AUTHORIZATION_REASON_VALUES = [
   "ok",
   "not_found",
@@ -376,11 +301,15 @@ export const AUTHORIZATION_REASON_VALUES = [
   "conversation_hidden",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
-  // owner stays; the primary owner stays an enabled owner; the primary
-  // owner stays one too; a key holds no scope its issuer lacks.
+  // owner stays; so do the primary owner, and whoever alone signs in with a
+  // password while that is closed; a key holds no scope its issuer lacks.
+  // `last_admin` and `emergency_admin` are what the rows of earlier releases
+  // call `last_owner` and `emergency_login`.
   "self_protected",
+  "last_owner",
   "last_admin",
   "emergency_admin",
+  "emergency_login",
   "primary_owner",
   "scope_not_grantable",
   // Access decisions.
@@ -643,182 +572,12 @@ export const authorizationResourceSchema = z
     }
   });
 
-// ---------------------------------------------------------------------------
-// Access decisions: memory, MCP connection and answer delivery
-// ---------------------------------------------------------------------------
-
-export const ACCESS_AXIS_VALUES = ["memory", "mcp", "delivery"] as const;
-export const accessAxisSchema = z.enum(ACCESS_AXIS_VALUES);
-export type AccessAxis = z.infer<typeof accessAxisSchema>;
-
-const ACCESS_AXIS_OF_ACTION = {
-  "memory.read": "memory",
-  "memory.write": "memory",
-  "mcp.use": "mcp",
-  "delivery.send": "delivery",
-} as const satisfies Partial<Record<AuthorizationAction, AccessAxis>>;
-
-/** The access axis an action decides, or null for every other action. */
-export function accessAxisOf(action: AuthorizationAction): AccessAxis | null {
-  return action in ACCESS_AXIS_OF_ACTION
-    ? ACCESS_AXIS_OF_ACTION[action as keyof typeof ACCESS_AXIS_OF_ACTION]
-    : null;
-}
-
-/**
- * Whose data or connection: a memory scope, and an MCP connection kind
- * (`agent` is the workspace's connection, `personal` the requester's own).
- * Who may see something is the other list, SESSION_SHARE_SCOPE_VALUES.
- */
-export const TARGET_SCOPE_VALUES = [
-  "session",
-  "personal",
-  "agent",
-  "workspace",
-] as const;
-export const targetScopeSchema = z.enum(TARGET_SCOPE_VALUES);
-
-const distinctScopes = z
-  .array(targetScopeSchema)
-  .min(1)
-  .refine((scopes) => new Set(scopes).size === scopes.length, {
-    message: "names each scope once",
-  });
-
-// The turn's public 1-based position in its session.
-const accessTurnIdSchema = z.number().int().positive().max(INT4_MAX);
-
-/**
- * What a decision on an access axis asks for. Server code fills the ids from
- * the authenticated run (relay token, lease, running turn), never from what
- * a caller sent. A delivery names no audience: the decision reads it from
- * the session's binding and delegation.
- */
-export const accessAskSchema = z.discriminatedUnion("axis", [
-  z
-    .object({
-      axis: z.literal("memory"),
-      scopes: distinctScopes,
-      session_id: sessionIdSchema,
-      turn_id: accessTurnIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      axis: z.literal("mcp"),
-      server_id: z.uuid(),
-      /** The server's own tool name; null for a request that is no call. */
-      tool: toolNameSchema.nullable(),
-      session_id: sessionIdSchema,
-      turn_id: accessTurnIdSchema,
-      attempt_id: attemptIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      axis: z.literal("delivery"),
-      session_id: sessionIdSchema,
-      turn_id: accessTurnIdSchema,
-    })
-    .strict(),
-]);
-
 export const authorizationRequestSchema = z
   .object({
     subject: authorizationSubjectSchema,
     action: authorizationActionSchema,
     resource: authorizationResourceSchema,
     request_id: z.string().min(1).max(512),
-    access: accessAskSchema.optional(),
-  })
-  .strict()
-  .superRefine((request, ctx) => {
-    const { access, resource } = request;
-    if (access === undefined) return;
-    if (access.axis !== accessAxisOf(request.action)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["access", "axis"],
-        message: `${request.action} does not decide ${access.axis} access`,
-      });
-      return;
-    }
-    // The resource and the ask name one thing; a mismatch would record a
-    // decision about something other than what was used.
-    const named =
-      access.axis === "mcp"
-        ? resource.kind === "mcp_server"
-          ? access.server_id
-          : undefined
-        : resource.kind === "session"
-          ? access.session_id
-          : undefined;
-    if (named !== undefined && resource.id !== null && resource.id !== named) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["resource", "id"],
-        message: "must be what the access ask names",
-      });
-    }
-  });
-
-/**
- * Which rule decided an access axis: the transition mode that keeps today's
- * behaviour, the fixed table of the minimal decider, or a workspace rule.
- */
-export const accessRuleSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("transition") }).strict(),
-  z.object({ mode: z.literal("fixed") }).strict(),
-  z
-    .object({
-      mode: z.literal("policy"),
-      revision: revisionSchema,
-      rule_id: z.uuid(),
-      position: z.number().int().nonnegative().max(INT4_MAX),
-    })
-    .strict(),
-]);
-
-export const mcpCredentialSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("agent") }).strict(),
-  z
-    .object({
-      kind: z.literal("personal"),
-      user_id: userIdSchema,
-      /** The connection's generation, so a later disconnect is seen. */
-      generation: z.number().int().nonnegative().max(INT4_MAX),
-    })
-    .strict(),
-]);
-
-/** What an allow (or a delivery's summary) hands out on its axis. */
-export const accessGrantedSchema = z.discriminatedUnion("axis", [
-  z
-    .object({
-      axis: z.literal("memory"),
-      /** The asked scopes this decision lets through. */
-      memory_scopes: distinctScopes,
-    })
-    .strict(),
-  z
-    .object({
-      axis: z.literal("mcp"),
-      credential: mcpCredentialSchema,
-      /** True when a personal rule fell back to the agent connection. */
-      fallback: z.boolean(),
-    })
-    .strict(),
-  // How much is delivered is the decision's outcome: allow or redact.
-  z
-    .object({ axis: z.literal("delivery") })
-    .strict(),
-]);
-
-export const accessResultSchema = z
-  .object({
-    rule: accessRuleSchema,
-    /** Null when nothing is handed out: every deny. */
-    granted: accessGrantedSchema.nullable(),
   })
   .strict();
 
@@ -837,7 +596,6 @@ export const authorizationDecisionSchema = z
       .optional(),
     policy_version: z.string().min(1),
     decision_id: z.uuid(),
-    access: accessResultSchema.optional(),
     /**
      * An allowed `session.approve` on a private channel's request whose
      * requester left the channel: a current member's role refusal was lifted
@@ -864,18 +622,6 @@ export const authorizationDecisionSchema = z
         message: `${decision.outcome} cannot carry ${decision.reason_code}`,
       });
     }
-    const granted = decision.access?.granted;
-    if (granted === undefined) return;
-    const handsOut =
-      decision.outcome === "allow" ||
-      (decision.outcome === "redact" && granted?.axis === "delivery");
-    if (handsOut !== (granted !== null)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["access", "granted"],
-        message: `${decision.outcome} cannot hand out ${granted?.axis ?? "nothing"}`,
-      });
-    }
   });
 
 export type AuthorizationReason = z.infer<typeof authorizationReasonSchema>;
@@ -884,5 +630,3 @@ export type AuthorizationSubject = z.infer<typeof authorizationSubjectSchema>;
 export type AuthorizationResource = z.infer<typeof authorizationResourceSchema>;
 export type AuthorizationRequest = z.infer<typeof authorizationRequestSchema>;
 export type AuthorizationDecision = z.infer<typeof authorizationDecisionSchema>;
-export type AccessRule = z.infer<typeof accessRuleSchema>;
-export type AccessGranted = z.infer<typeof accessGrantedSchema>;

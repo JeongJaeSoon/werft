@@ -20,21 +20,23 @@ import {
   type Target,
   type World,
 } from "../testing/decision-world.ts";
+import { actionsHeld, needsOf } from "./action-rules.ts";
 import { permissionMatrix } from "./permission-policy.ts";
 
 const id = () => crypto.randomUUID();
 
-const PRIMARY_OWNER = "o......";
-const MANAGERS = "oo.....";
-const AGENT_ADMINS = "ooo....";
-const INSIDE = "oooo...";
-const PEOPLE_ONLY = "ooooo..";
-const EVERYONE = "ooooooo";
-const NOBODY = ".......";
+const PRIMARY_OWNER = "o.......";
+const MANAGERS = "oo......";
+const AGENT_ADMINS = "ooo.....";
+const STAFF = "oooo....";
+const INSIDE = "ooooo...";
+const PEOPLE_ONLY = "oooooo..";
+const EVERYONE = "oooooooo";
+const NOBODY = "........";
 
 // o allowed, . refused, in the order of COLUMNS: primary owner, owner, the
-// agent's manager, its team, a member outside it, its key, the primary owner's
-// personal key. One row per action, so a change of who may do what is a
+// agent's manager, a member of its team, one of the team that only holds it, a
+// member outside it, its key, the primary owner's personal key. One row per action, so a change of who may do what is a
 // change of its row here.
 const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "workspace.read": [onWorkspace, PEOPLE_ONLY],
@@ -44,6 +46,8 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "audit_log.read": [onWorkspace, MANAGERS],
   "member.manage": [onWorkspace, MANAGERS],
   "team.manage": [onWorkspace, MANAGERS],
+  "team.members.manage": [on("team"), AGENT_ADMINS],
+  "team.channel.manage": [on("team"), STAFF],
   "api_key.manage": [onAgent, AGENT_ADMINS],
   "api_key.manage_own": [onWorkspace, PEOPLE_ONLY],
   "account.link": [onWorkspace, PEOPLE_ONLY],
@@ -51,46 +55,48 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "agent.read": [onAgent, INSIDE],
   "agent.settings_read": [onAgent, INSIDE],
   "agent.manage": [onAgent, AGENT_ADMINS],
-  "agent.emergency_stop": [onAgent, AGENT_ADMINS],
-  "agent.admin.manage": [onAgent, AGENT_ADMINS],
-  "agent.ownerless.manage": [onWorkspace, MANAGERS],
+  "agent.emergency_stop": [onAgent, STAFF],
+  "agent.emergency_resume": [onAgent, AGENT_ADMINS],
+  "agent.managers.manage": [onAgent, AGENT_ADMINS],
+  "agent.without_manager.assign": [onWorkspace, MANAGERS],
   "agent.usage.manage": [onAgent, AGENT_ADMINS],
-  "agent.budget_read": [onAgent, AGENT_ADMINS],
+  "agent.budget_read": [onAgent, STAFF],
   "agent.budget.manage": [onAgent, MANAGERS],
   "api_connection.manage": [onWorkspace, MANAGERS],
   "binding.manage": [onAgent, AGENT_ADMINS],
-  "binding.approve": [onAgent, "..o...."],
+  "binding.approve": [onAgent, "..o....."],
   // By being in the channel alone, as everyone here is.
   "binding.reenable": [on("surface_binding"), PEOPLE_ONLY],
   "routine.manage": [onAgent, AGENT_ADMINS],
+  "routine.pause": [onAgent, STAFF],
   "routine.resume": [onAgent, AGENT_ADMINS],
   "session.read": [onSession, EVERYONE],
   "session.submit": [onSession, EVERYONE],
-  "session.approve": [onSession, "ooo..oo"],
+  "session.approve": [onSession, "oooo..oo"],
   "session.control": [onSession, EVERYONE],
-  "session.recover": [onSession, "oo...oo"],
-  "session.share": [onSession, AGENT_ADMINS],
-  "session.rename": [onSession, AGENT_ADMINS],
-  "session.audit_read": [onSession, "o......"],
-  "session.admin_list": [onWorkspace, MANAGERS],
+  "session.recover": [onSession, "oo....oo"],
+  "session.share": [onSession, STAFF],
+  "session.rename": [onSession, STAFF],
+  "session.audit_read": [onSession, "o......."],
+  "session.workspace_list": [onWorkspace, MANAGERS],
   "session.cleanup_restore": [onWorkspace, MANAGERS],
   "conversation.hide": [onWorkspace, MANAGERS],
   "conversation.hide_request": [onWorkspace, PEOPLE_ONLY],
   "conversation.delete": [onWorkspace, PRIMARY_OWNER],
   "session.execution_revoke": [onSession, MANAGERS],
-  "session.admin_close_pull_requests": [onSession, MANAGERS],
+  "session.close_pull_requests": [onSession, MANAGERS],
   "conversation.view": [on("conversation"), PEOPLE_ONLY],
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
   "task.spawn": [on("conversation"), PEOPLE_ONLY],
   "usage.installation_read": [onWorkspace, MANAGERS],
   "usage.agent_read": [onAgent, INSIDE],
   "usage.people_read": [onAgent, MANAGERS],
-  "judgment.read": [onAgent, AGENT_ADMINS],
+  "judgment.read": [onAgent, STAFF],
   "conversation_turn.read": [onAgent, INSIDE],
-  "egress_denial.read": [onAgent, AGENT_ADMINS],
-  "egress_access.read": [onAgent, AGENT_ADMINS],
-  "launch_record.read": [onAgent, AGENT_ADMINS],
-  "egress_destination.read": [onAgent, AGENT_ADMINS],
+  "egress_denial.read": [onAgent, STAFF],
+  "egress_access.read": [onAgent, STAFF],
+  "launch_record.read": [onAgent, STAFF],
+  "egress_destination.read": [onAgent, STAFF],
   "egress_request.create": [onAgent, AGENT_ADMINS],
   "installation.settings.manage": [onWorkspace, MANAGERS],
   "login_method.manage": [onWorkspace, PRIMARY_OWNER],
@@ -99,12 +105,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "audit_slack_text.manage": [onWorkspace, PRIMARY_OWNER],
   "primary_owner.transfer": [onWorkspace, PRIMARY_OWNER],
   "achievement_rule.manage": [onWorkspace, MANAGERS],
-  "achievement.review": [onAgent, AGENT_ADMINS],
-  "memory.read": [on("memory"), NOBODY],
-  "memory.write": [on("memory"), NOBODY],
-  "artifact.read": [on("artifact"), NOBODY],
-  "delivery.send": [onSession, NOBODY],
-  "mcp.use": [on("mcp_server"), NOBODY],
+  "achievement.review": [onAgent, STAFF],
 };
 
 async function cells(
@@ -132,7 +133,6 @@ const rule = (
   effect,
   target: { kind: "team", id: id() },
   role_id: null,
-  group_id: null,
 });
 
 describe("the permission matrix", () => {
@@ -162,22 +162,23 @@ describe("the permission matrix", () => {
     for (const row of permissionMatrix) {
       const [, got] = MATRIX[row.action];
       const holds = (column: Column) => got[COLUMNS.indexOf(column)] === "o";
-      if (row.check === "unavailable") expect(got).toBe(NOBODY);
+      const needs = needsOf(row.action);
       if (row.check === "role") {
         expect({
           action: row.action,
           admin: holds("admin"),
           primary: holds("primary"),
           agent_admin: holds("agent_admin"),
+          team_member: holds("team_member"),
           team: holds("team"),
           outside: holds("outside"),
         }).toEqual({
           action: row.action,
-          admin: row.roles.includes("admin") && !row.primary_owner,
-          primary: row.roles.includes("admin"),
-          agent_admin:
-            row.agent_admin || row.agent_inside || row.roles.includes("member"),
-          team: row.agent_inside || row.roles.includes("member"),
+          admin: row.roles.includes("owner") && !row.primary_owner,
+          primary: row.roles.includes("owner"),
+          agent_admin: row.team_manager || row.roles.includes("member"),
+          team_member: row.team_member || row.roles.includes("member"),
+          team: needs?.agent === "team_viewer" || row.roles.includes("member"),
           outside: row.roles.includes("member"),
         });
       }
@@ -192,6 +193,45 @@ describe("the permission matrix", () => {
     expect(compared).toEqual([...AUTHORIZATION_ACTION_VALUES]);
   });
 
+  test("the actions an answer lists are those the policy allows each person on it", async () => {
+    const RELATIONS = {
+      agent: {
+        agent_admin: "manager",
+        team_member: "team_member",
+        team: "team_viewer",
+      },
+      team: { agent_admin: "manager", team_member: "member" },
+    } as Record<"agent" | "team", Partial<Record<Person, string>>>;
+    for (const kind of ["agent", "team"] as const) {
+      for (const person of Object.keys(PEOPLE) as Person[]) {
+        const listed = actionsHeld(
+          kind,
+          roleOf(person),
+          RELATIONS[kind][person] ?? null,
+        );
+        const judged: AuthorizationAction[] = [];
+        for (const action of AUTHORIZATION_ACTION_VALUES) {
+          if (!actionAppliesTo(action, kind) || !needsOf(action)) continue;
+          const target = kind === "agent" ? onAgent : on("team");
+          if ((await reason(person, action, target)) === "ok")
+            judged.push(action);
+        }
+        expect([kind, person, listed]).toEqual([kind, person, judged]);
+      }
+    }
+    expect(actionsHeld("agent", "member", "team_member")).toContain(
+      "agent.emergency_stop",
+    );
+  });
+
+  test("a role or a relation that is not known holds no action", () => {
+    for (const kind of ["agent", "team"] as const) {
+      for (const unknown of ["", "admin", "lead", "constructor"]) {
+        expect(actionsHeld(kind, unknown, unknown)).toEqual([]);
+      }
+    }
+  });
+
   test("a grant and a denial change only the assignable actions, for people and their keys", async () => {
     for (const { action, assignable } of permissionMatrix) {
       const before = MATRIX[action][1];
@@ -203,17 +243,16 @@ describe("the permission matrix", () => {
       }
       // Only the agent's own key has no person to assign anything to.
       const key = before[COLUMNS.indexOf("agent_key")];
-      expect([action, denied]).toEqual([action, `.....${key}.`]);
-      expect([action, granted.slice(0, 5)]).toEqual([action, "ooooo"]);
-      expect(granted.slice(5)).toBe(before.slice(5));
+      expect([action, denied]).toEqual([action, `......${key}.`]);
+      expect([action, granted.slice(0, 6)]).toEqual([action, "oooooo"]);
+      expect(granted.slice(6)).toBe(before.slice(6));
     }
   });
 
   test("an agent's manager or team holds nothing on what no agent owns", async () => {
     const agents = {
       agentOf: async () => null,
-      isAdmin: async () => true,
-      isInside: async () => true,
+      relationTo: async () => "manager" as const,
     };
     for (const action of ["agent.manage", "usage.agent_read"] as const) {
       expect(await reason("team", action, onAgent, { agents })).toBe("role");

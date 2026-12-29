@@ -1171,7 +1171,7 @@ describe("the end", () => {
         "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'code', 'code')",
         [WORKSPACE],
       );
-      const admin = await person(db, WORKSPACE, "admin");
+      const admin = await person(db, WORKSPACE, "owner");
       const by = {
         principal: admin,
         workspaceId: WORKSPACE,

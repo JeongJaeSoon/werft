@@ -262,8 +262,8 @@ function useWatchCard(
 
 /**
  * Whether the reader manages the session's agent. The agent is the read the
- * session's head makes for its link; its owners are asked for only where a
- * line is another person's.
+ * session's head makes for its link; it is read here only where a line is
+ * another person's.
  */
 function useManagesSessionAgent(id: string, asked: boolean): boolean {
   const { client } = useWerft();
@@ -274,7 +274,7 @@ function useManagesSessionAgent(id: string, asked: boolean): boolean {
     enabled: false,
   }).data?.agent;
   const own = useAgentAdmin(
-    agent ?? { id: agentId ?? "", managing_team_id: "" },
+    { id: agentId ?? "" },
     asked && !everywhere && agent !== undefined,
   );
   return everywhere || own === "admin";

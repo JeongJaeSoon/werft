@@ -159,14 +159,14 @@ integration(
       });
       await db
         .insert(memberships)
-        .values({ workspaceId, userId, role: "admin" });
+        .values({ workspaceId, userId, role: "owner" });
       const caller = callerFor(
         {
           kind: "user",
           id: userId,
           workspace_id: workspaceId,
-          role: "admin",
-          scopes: [...scopesForRole("admin")],
+          role: "owner",
+          scopes: [...scopesForRole("owner")],
         },
         { kind: "web" },
         randomUUID(),

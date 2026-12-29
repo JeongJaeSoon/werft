@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { AgentDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json } from "../../test-support/fake-api.ts";
@@ -108,9 +109,14 @@ describe("밤사이 루틴 모음 설정", () => {
     expect((await toggle()).getAttribute("aria-checked")).toBe("false");
   });
 
-  test("not there for a reader who does not manage the agent, nor before the server has it", async () => {
+  test("not there for someone outside the agent or a team member of it, nor before the server has it", async () => {
+    const asMember = (actions: AgentDetail["actions"]) => ({
+      ...agentServer({ actions }).routes,
+      ...memberRoutes,
+    });
     for (const over of [
-      memberRoutes,
+      asMember([]),
+      asMember(["agent.settings_read", "routine.pause"]),
       { [`GET ${PATH}`]: () => apiError(404, "NOT_FOUND", "no route") },
     ]) {
       stage(OFF, over);

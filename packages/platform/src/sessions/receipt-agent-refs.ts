@@ -79,7 +79,8 @@ export function onAnothersKey(
     unknown
   >;
   if (typeof agentId === "string") return false;
-  // An owner's revoke names the owner; every other act on one is its owner's.
+  // A workspace owner's revoke names whose key it was; any other act on a key
+  // is by the one whose it is.
   return userId === null || (owner ?? actor?.actor_user_id) !== userId;
 }
 
@@ -139,6 +140,11 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     keep_agent_api_keys: ON_AGENT,
     set_agent_usage: ON_AGENT,
     set_agent_caller_limits: ON_AGENT,
+    add_agent_manager: ON_AGENT,
+    remove_agent_manager: ON_AGENT,
+    add_additional_team: ON_AGENT,
+    remove_additional_team: ON_AGENT,
+    assign_agent_manager: ON_AGENT,
     add_agent_admin: ON_AGENT,
     remove_agent_admin: ON_AGENT,
     assign_ownerless_agent_admin: ON_AGENT,

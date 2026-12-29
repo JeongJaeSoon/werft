@@ -24,8 +24,8 @@ export const managingTeamKeepSchema = z
     address_ids: kept(z.uuid()),
     mcp_server_ids: kept(z.uuid()),
     repository_ids: kept(z.string().min(1)),
-    admin_user_ids: kept(userIdSchema),
-    admin_team_ids: kept(teamIdSchema),
+    manager_user_ids: kept(userIdSchema),
+    additional_team_ids: kept(teamIdSchema),
     api_key_ids: kept(z.uuid()),
   })
   .strict();

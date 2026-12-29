@@ -13,7 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { administers } from "../access-control/index.ts";
+import { hasAgentRelation } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, memberships, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -80,11 +80,12 @@ export async function routinePauseMentions(
           routine.createdByUserId === null
             ? undefined
             : eq(pauseMember.userId, routine.createdByUserId),
-          administers(
+          hasAgentRelation(
             db,
             routine.workspaceId,
             pauseMember.userId,
             routine.agentId,
+            "manager",
           ),
         ),
       ),

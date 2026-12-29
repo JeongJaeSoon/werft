@@ -186,7 +186,7 @@ export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
 /**
  * Turns a wait off as `caller`: a signed-in person, or the one linked to the
  * Slack account that pressed [Turn off]. For the person who asked, and for
- * those with `routine.manage` on the agent, which no one has in Slack.
+ * those with `routine.pause` on the agent, which no one has in Slack.
  * `inThread`: they pressed it in the wait's own thread and may write there.
  * No one views a conversation as Slack's caller, so that says they see it.
  */
@@ -238,7 +238,7 @@ export function createWaitCancel({
       ) {
         throw NOT_FOUND();
       }
-      await requirePermitted(authorization, caller, "routine.manage", agent);
+      await requirePermitted(authorization, caller, "routine.pause", agent);
     }
     const result = await waits.cancelAudited(
       { workspaceId, id },
@@ -260,7 +260,7 @@ export function createWaitCancel({
  * session's are read by whoever reads the session, also without the agent
  * being theirs to see. A line of a DM is its person's alone, and one of a
  * private channel its members': to anyone else, owners included, no row, count
- * or page tells of it. Turning one off is for those with `routine.manage` on
+ * or page tells of it. Turning one off is for those with `routine.pause` on
  * the agent and for the person who asked.
  */
 export function createWatchService(deps: {

@@ -108,7 +108,7 @@ describe("a workspace owner's execution revocation", () => {
   test("is a signed-in owner's, on a session of the owner's own workspace", async () => {
     const { revocations, asked } = service(REVOKED);
     const revoked = await revocations.revoke(
-      person("admin"),
+      person("owner"),
       SESSION.toUpperCase(),
       STOP,
     );
@@ -156,7 +156,7 @@ describe("a workspace owner's execution revocation", () => {
       },
       now: () => NOW,
     });
-    const admin = person("admin");
+    const admin = person("owner");
     const member = person("member");
     await watched.revoke(admin, SESSION.toUpperCase(), STOP);
     await watched.restore(admin, SESSION, LIFT);
@@ -200,7 +200,7 @@ describe("a workspace owner's execution revocation", () => {
       outcome: "already_revoked",
       revokedAt: NOW,
     });
-    expect(await revocations.revoke(person("admin"), SESSION, STOP)).toEqual({
+    expect(await revocations.revoke(person("owner"), SESSION, STOP)).toEqual({
       session_id: SESSION,
       state: "revoked",
       revoked_at: NOW.toISOString(),
@@ -210,7 +210,7 @@ describe("a workspace owner's execution revocation", () => {
   });
 
   test("maps what the store could not do to the API's refusals", async () => {
-    const admin = person("admin");
+    const admin = person("owner");
     const cases: [ExecutionRevocation, unknown][] = [
       [{ outcome: "not_found" }, { code: "NOT_FOUND" }],
       [{ outcome: "closed" }, { code: "SESSION_CLOSED", details: null }],
@@ -236,7 +236,7 @@ describe("a workspace owner's restore of a revoked execution", () => {
     for (const outcome of ["restored", "not_revoked"] as const) {
       const { revocations } = service(REVOKED, { outcome });
       const restored = await revocations.restore(
-        person("admin"),
+        person("owner"),
         SESSION,
         LIFT,
       );
@@ -252,7 +252,7 @@ describe("a workspace owner's restore of a revoked execution", () => {
       executionId: EXECUTION,
     });
     expect(
-      await failure(revocations.restore(person("admin"), SESSION, LIFT)),
+      await failure(revocations.restore(person("owner"), SESSION, LIFT)),
     ).toEqual({
       code: "REQUEST_STALE",
       details: {
@@ -263,7 +263,7 @@ describe("a workspace owner's restore of a revoked execution", () => {
     const missing = service(REVOKED, { outcome: "not_found" });
     expect(
       await failure(
-        missing.revocations.restore(person("admin"), SESSION, LIFT),
+        missing.revocations.restore(person("owner"), SESSION, LIFT),
       ),
     ).toMatchObject({ code: "NOT_FOUND" });
   });
