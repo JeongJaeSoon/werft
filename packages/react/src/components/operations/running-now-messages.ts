@@ -6,13 +6,11 @@ import type { Locale } from "../../messages/index.ts";
 export interface RunningNowMessages {
   readonly line: {
     readonly title: string;
-    readonly longest: string;
     readonly wait: string;
     readonly ended: string;
     readonly basis: string;
     readonly count: (count: string) => string;
     readonly none: string;
-    readonly longestAt: (count: string, at: string) => string;
     /** 95% of the turns started within `wait` of joining the line. */
     readonly startedWithin: (wait: string) => string;
     /** No turn left the line in the last hour. */
@@ -21,7 +19,6 @@ export interface RunningNowMessages {
     readonly basisOf: Readonly<Record<ExecutionSeatsBasis, string>>;
     /** The wait and the work ended are of the last hour, whatever the chart's span. */
     readonly hour: string;
-    readonly note: string;
     readonly rules: string;
   };
   readonly seats: {
@@ -61,7 +58,6 @@ export interface RunningNowMessages {
     readonly empty: string;
     /** `empty` of an older server, which lists the waiting agents alone. */
     readonly emptyLine: string;
-    readonly note: string;
   };
 }
 
@@ -71,13 +67,11 @@ export const RUNNING_NOW_MESSAGES: Readonly<
   ko: {
     line: {
       title: "줄",
-      longest: "가장 길었던 줄",
       wait: "줄에서 기다린 시간",
       ended: "끝난 일",
       basis: "자리 수의 바탕",
       count: (count) => `${count}개`,
       none: "없음",
-      longestAt: (count, at) => `${count}개 · ${at}`,
       startedWithin: (wait) => `95%가 ${wait} 안에 시작`,
       noneStarted: "시작한 일 없음",
       unrecorded: "기록 없음",
@@ -86,8 +80,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
         configured: "운영자가 정한 값",
         default: "기본값",
       },
-      hour: "기다린 시간과 끝난 일은 지난 1시간의 값입니다.",
-      note: "사람이 답을 기다리는 일이 먼저 자리를 받습니다.",
+      hour: "지난 1시간의 값입니다.",
       rules: "먼저 내주는 기준 보기",
     },
     seats: {
@@ -122,19 +115,16 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       unknown: "모름",
       empty: "지금 일하거나 기다리는 에이전트가 없습니다.",
       emptyLine: "지금 줄 선 에이전트가 없습니다.",
-      note: "지금 이 순간의 수입니다. 모두 더하면 맨 위의 숫자와 같습니다.",
     },
   },
   en: {
     line: {
       title: "The line",
-      longest: "Longest line",
       wait: "Wait in line",
       ended: "Work ended",
       basis: "Seat count from",
       count: (count) => count,
       none: "None",
-      longestAt: (count, at) => `${count} · ${at}`,
       startedWithin: (wait) => `95% start within ${wait}`,
       noneStarted: "Nothing started",
       unrecorded: "Not recorded",
@@ -143,8 +133,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
         configured: "The operator's setting",
         default: "The default",
       },
-      hour: "The wait and the work ended are of the last hour.",
-      note: "Work a person is waiting on gets a seat first.",
+      hour: "Over the last hour.",
       rules: "See what gets a seat first",
     },
     seats: {
@@ -179,19 +168,16 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       unknown: "Unknown",
       empty: "No agent is working or waiting now.",
       emptyLine: "No agent is in line now.",
-      note: "Counts at this moment. They add up to the figures at the top.",
     },
   },
   ja: {
     line: {
       title: "待機列",
-      longest: "最長の待機列",
       wait: "待機時間",
       ended: "終了した作業",
       basis: "枠数の根拠",
       count: (count) => `${count}件`,
       none: "なし",
-      longestAt: (count, at) => `${count}件 · ${at}`,
       startedWithin: (wait) => `95%が${wait}以内に開始`,
       noneStarted: "開始した作業なし",
       unrecorded: "記録なし",
@@ -200,8 +186,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
         configured: "運用者が決めた値",
         default: "既定値",
       },
-      hour: "待機時間と終了した作業は直近1時間の値です。",
-      note: "人が回答を待っている作業が先に枠を受け取ります。",
+      hour: "直近1時間の値です。",
       rules: "優先基準を見る",
     },
     seats: {
@@ -236,7 +221,6 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       unknown: "不明",
       empty: "現在動いている、または待機中のエージェントはありません。",
       emptyLine: "現在列に並んでいるエージェントはありません。",
-      note: "現時点の数です。合計は一番上の数字と同じです。",
     },
   },
 };

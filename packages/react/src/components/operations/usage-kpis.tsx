@@ -40,15 +40,20 @@ interface Notes {
   readonly unknownPrice: UsageSeriesResponse["unknown_price"] | undefined;
 }
 
-/** The calls the cost leaves out for want of a price, or null when none. */
+/**
+ * The calls the cost leaves out for want of a price, or null when none. Beside
+ * a `known` amount they come on top of it; alone there is nothing to add to.
+ */
 export function unknownPriceNote({
   messages,
   format,
   unknownPrice,
-}: Notes): ReactNode {
+  known,
+}: Notes & { readonly known: boolean }): ReactNode {
   if (unknownPrice === undefined || unknownPrice.call_count === 0) return null;
   return (
     <span className="block">
+      {known ? "+ " : null}
       {messages.costUnknown(
         format.count(unknownPrice.call_count),
         format.tokens(unknownPrice.token_count),

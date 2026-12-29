@@ -39,6 +39,8 @@ export interface UsageCostTableRest {
   /** The conversation part included. */
   readonly costUsd: number;
   readonly conversationUsd: number;
+  /** The calls of unknown price `costUsd` leaves out. */
+  readonly unknownCalls: number;
   /** The whole period's cost the rest's share is of. */
   readonly totalUsd: number;
 }
@@ -136,18 +138,46 @@ export function UsageCostTable({
       {messages.tokens} {format.tokens(tokens)}
     </>
   );
-  const parts = (sessions: string, talk: number) =>
-    conversation ? [costSplit(sessions, format.usd(talk))] : [];
-  const restCost = rest ? (
-    <Cost
-      parts={parts(
-        format.usd(rest.costUsd - rest.conversationUsd),
+  // A sessions' cost of null, or of 0 with calls of unknown price, is no
+  // amount; what the conversations cost still is one.
+  const costOf = (
+    sessions: number | null,
+    talk: number,
+    unknownCalls: number,
+  ) => {
+    const unknown = sessions === null || (sessions === 0 && unknownCalls > 0);
+    const usd = format.usd((sessions ?? 0) + talk);
+    return (
+      <Cost
+        parts={[
+          ...(conversation
+            ? [
+                costSplit(
+                  unknown ? unknownPrice.noAmount : format.usd(sessions),
+                  format.usd(talk),
+                ),
+              ]
+            : []),
+          ...(unknownCalls > 0
+            ? [unknownPrice.calls(format.count(unknownCalls))]
+            : []),
+        ]}
+      >
+        {unknown && talk === 0
+          ? unknownPrice.noAmount
+          : unknownCalls > 0
+            ? atLeast(usd)
+            : usd}
+      </Cost>
+    );
+  };
+  const restCost = rest
+    ? costOf(
+        rest.costUsd - rest.conversationUsd,
         rest.conversationUsd,
-      )}
-    >
-      {format.usd(rest.costUsd)}
-    </Cost>
-  ) : null;
+        rest.unknownCalls,
+      )
+    : null;
   const restShare = rest
     ? split.ofAll(format.percent(rest.costUsd, rest.totalUsd))
     : "";
@@ -191,31 +221,10 @@ export function UsageCostTable({
               const name = row.agent_hidden
                 ? messages.hiddenAgent
                 : (row.label ?? unnamed);
-              const unknownCalls = row.unknown_price?.call_count ?? 0;
-              // Sessions of unknown price alone have no amount, unless the
-              // row's conversations do.
-              const known = row.cost_usd !== null || spent(row) > 0;
-              const usd = format.usd(spent(row));
-              const cost = (
-                <Cost
-                  parts={[
-                    ...parts(
-                      row.cost_usd === null
-                        ? unknownPrice.noAmount
-                        : format.usd(row.cost_usd),
-                      talkOf(row),
-                    ),
-                    ...(unknownCalls > 0
-                      ? [unknownPrice.calls(format.count(unknownCalls))]
-                      : []),
-                  ]}
-                >
-                  {!known
-                    ? unknownPrice.noAmount
-                    : unknownCalls > 0
-                      ? atLeast(usd)
-                      : usd}
-                </Cost>
+              const cost = costOf(
+                row.cost_usd === null ? null : Number(row.cost_usd),
+                talkOf(row),
+                row.unknown_price?.call_count ?? 0,
               );
               return (
                 <TableRow key={row.key ?? (row.agent_hidden ? "hidden" : "")}>

@@ -3,7 +3,7 @@ import type { ApiClient } from "@werft-ai/client";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { ComponentProps, ReactNode } from "react";
 
-const { render } = await setupDom();
+const { fireEvent, render } = await setupDom();
 const { WerftProvider } = await import("../../provider.tsx");
 const { QueueHistoryChart, historyRows, lastMinutes } = await import(
   "./queue-history.tsx"
@@ -105,7 +105,7 @@ describe("QueueHistoryChart", () => {
     // Before the tail nothing was recorded: one dot, then a gap, then one.
     expect(lines(view.container)).toEqual([2, 2]);
     expect(
-      view.getByRole("img", {
+      view.getByRole("slider", {
         name: "지난 24시간의 실행 자리. 지금 쓰는 자리 3, 줄 선 세션 6, 가장 길었던 줄 6.",
       }),
     ).toBeTruthy();
@@ -142,15 +142,66 @@ describe("QueueHistoryChart", () => {
     expect(asked).toEqual(["day"]);
   });
 
+  const clock = (iso: string) => {
+    const at = new Date(iso);
+    return [at.getHours(), at.getMinutes()]
+      .map((part) => String(part).padStart(2, "0"))
+      .join(":");
+  };
+
+  test("the keys read each minute of the hour, each ten of the day, and a gap as not recorded", () => {
+    const history = day([null, 6], 1);
+    const view = chart({ history });
+    const press = (key: string) => {
+      const seats = view.getByRole("slider");
+      fireEvent.keyDown(seats, { key });
+      return seats.getAttribute("aria-valuetext");
+    };
+    expect(press("End")).toBe(
+      `${clock("2026-12-06T23:59:00.000Z")}, 쓰는 자리 3, 줄 선 세션 6, 전체 자리 4`,
+    );
+    expect(press("ArrowLeft")).toBe(
+      `${clock("2026-12-06T23:58:00.000Z")}, 쓰는 자리 기록 없음, 줄 선 세션 기록 없음, 전체 자리 기록 없음`,
+    );
+    expect(press("Home")).toStartWith(clock("2026-12-06T23:00:00.000Z"));
+    view.unmount();
+    const whole = chart({ history, span: "day" });
+    const seats = whole.getByRole("slider");
+    fireEvent.keyDown(seats, { key: "Home" });
+    fireEvent.keyDown(seats, { key: "ArrowRight" });
+    expect(seats.getAttribute("aria-valuetext")).toStartWith(
+      clock("2026-12-06T00:10:00.000Z"),
+    );
+  });
+
+  test("names the span's longest line and when it was, or that there was none", () => {
+    const early = day([3, 2], 0);
+    early.sessions_in_line[120] = 7;
+    const longest = (props: Parameters<typeof chart>[0]) => {
+      const view = chart(props);
+      const said = [...view.container.querySelectorAll("li")].at(-1);
+      const text = said?.textContent;
+      view.unmount();
+      return text;
+    };
+    expect(longest({ history: early })).toBe(
+      `가장 길었던 줄 3개 · ${clock("2026-12-06T23:58:00.000Z")}`,
+    );
+    expect(longest({ history: early, span: "day" })).toBe(
+      `가장 길었던 줄 7개 · ${clock("2026-12-06T02:00:00.000Z")}`,
+    );
+    expect(longest({ history: day([0], 0) })).toBe("가장 길었던 줄 0개");
+  });
+
   test("says nothing is recorded yet rather than drawing an empty plot", () => {
     const { container, getByText } = chart({ history: day([], null) });
     expect(getByText(QUEUE_HISTORY_MESSAGES.ko.empty)).toBeTruthy();
-    expect(container.querySelector("[role=img]")).toBeNull();
+    expect(container.querySelector("[role=slider]") === null).toBe(true);
   });
 
   test("while it is read there is neither a plot nor words that nothing was recorded", () => {
     const { container, queryByText } = chart({});
-    expect(container.querySelector("[role=img]")).toBeNull();
+    expect(container.querySelector("[role=slider]") === null).toBe(true);
     expect(queryByText(QUEUE_HISTORY_MESSAGES.ko.empty)).toBeNull();
   });
 
