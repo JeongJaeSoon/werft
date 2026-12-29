@@ -489,7 +489,7 @@ export function tellTurnWaitsForSave(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
-    tells: "save.failing",
+    tells: "save.turn_waits",
     text: (locale) => turnWaitsForSaveText(locale, input.block, input.files),
     dedupeKey: (workspaceId, linkId) =>
       turnWaitsForSaveDedupeKey(

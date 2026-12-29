@@ -4,6 +4,7 @@ import {
   type PendingRequest,
   type SessionDetail,
   TURN_CONVERSATION_HIDDEN_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
   TURN_RAN_LONG_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -27,6 +28,15 @@ export function cutOffReasonWords(reason: string | null | undefined) {
   }
   return undefined;
 }
+
+/** All of why a turn was cut off, where nothing over it says so. */
+export const cutTurnWords = (turn: TurnSummary, t: BlockText): string =>
+  t(
+    turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON
+      ? "session.event.emergencyStopped"
+      : (cutOffReasonWords(turn.terminal_reason) ??
+          "session.event.workerOwnershipLost"),
+  );
 
 /**
  * What to know of a cut-off turn, under it; empty for nothing. `goesOn`: its

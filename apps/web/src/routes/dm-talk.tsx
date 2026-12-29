@@ -451,7 +451,7 @@ export function TalkFeed({
           ) : (
             <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
           ),
-          true,
+          outcome.kind === "answering" || outcome.kind === "draft",
         ),
       );
     return drawn;

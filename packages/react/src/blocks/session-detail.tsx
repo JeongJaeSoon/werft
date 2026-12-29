@@ -31,8 +31,9 @@ import {
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { ArrowDown, Ban, Lock, PanelRight } from "lucide-react";
+import { ArrowDown, Lock, PanelRight } from "lucide-react";
 import {
+  type ComponentProps,
   Fragment,
   type ReactNode,
   useCallback,
@@ -120,6 +121,12 @@ import {
   SessionInfo,
 } from "./session-info.tsx";
 import { BudgetExceeded } from "./session-limits.tsx";
+import {
+  accountsAsked,
+  ClosedRequests,
+  cutTurnAsks,
+  StandingNotices,
+} from "./session-notices.tsx";
 import {
   blockedReason,
   SessionBlocked,
@@ -518,6 +525,8 @@ export function SessionDetail({
     ownState === "idle" && goesOn(given.filter((one) => one.state !== "held"))
       ? "running"
       : ownState;
+  const accounts = accountsAsked(turns.data?.items);
+  const connects = state === "idle" && accounts.length > 0;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -586,7 +595,20 @@ export function SessionDetail({
       detail.pause_reason === "awaiting_input")
       ? only
       : undefined;
-  const joined = foot === "composer" && !saveNoted && requests.length > 0;
+  // Whoever goes on from it asks for its words as their own: whose they were
+  // is to be seen first.
+  const goesOnFrom =
+    cutOff &&
+    lostTurnId !== null &&
+    last?.created_by?.display_name &&
+    detail.admission_state === "active" &&
+    unavailable?.send === undefined &&
+    cutTurnAsks(last)
+      ? last
+      : undefined;
+  const asksReader = goesOnFrom !== undefined || accounts.length > 0;
+  const atBox = foot === "composer" && !saveNoted;
+  const joined = atBox && (requests.length > 0 || asksReader);
   const waiting = pending.data ? (
     <PendingAnswers
       layout="composer"
@@ -615,13 +637,15 @@ export function SessionDetail({
   const standing = (
     <>
       <SessionStatusLabel
-        status={state}
+        status={connects ? "needs_input" : state}
         label={
-          reopening
-            ? t("session.status.reopening")
-            : ending
-              ? t("sessions.admission.stopping")
-              : t(`sessions.status.${state}`)
+          connects
+            ? t("session.notice.accountState")
+            : reopening
+              ? t("session.status.reopening")
+              : ending
+                ? t("sessions.admission.stopping")
+                : t(`sessions.status.${state}`)
         }
         wait={detail}
         waitLabel={(reason) => {
@@ -659,21 +683,18 @@ export function SessionDetail({
       )}
     </>
   );
-  const continueTurn = (turnId: string, label?: string) =>
-    cutOff &&
-    turnId === lostTurnId &&
-    // Whoever presses asks for these words as their own: whose they were is
-    // to be seen first.
-    last?.created_by?.display_name &&
-    detail.admission_state === "active" ? (
+  const continueTurn = (
+    shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
+  ) =>
+    goesOnFrom === undefined ? null : (
       <ContinueTurn
+        {...shown}
         sessionId={id}
-        turnId={turnId}
-        {...(label ? { label } : {})}
+        turnId={goesOnFrom.turn_id}
         unavailable={unavailable}
         refusal={refusal}
       />
-    ) : null;
+    );
 
   // A fork count in the head opens the details tab, as a sheet where the
   // panel is not a column; the column drops that ask by itself.
@@ -819,7 +840,6 @@ export function SessionDetail({
             onReconnect={events.reconnect}
             rest={events.rest}
             onWake={events.wake}
-            lostTurnAction={(turnId) => continueTurn(turnId)}
             {...(noApproverAction === undefined
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
@@ -862,7 +882,7 @@ export function SessionDetail({
                         isCutOffTurnReason(turn.terminal_reason),
                     )
                     .at(-1)?.turn_id
-                : undefined
+                : goesOnFrom?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
             finishedAt={
@@ -900,7 +920,7 @@ export function SessionDetail({
                 ) : null}
                 <TalkState
                   agent={detail.agent}
-                  state={state}
+                  state={connects ? "needs_input" : state}
                   onSeen={setStateSeen}
                 >
                   {standing}
@@ -956,7 +976,7 @@ export function SessionDetail({
       ) : null}
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
-      {foot === null && waiting === null ? null : (
+      {foot === null && waiting === null && !asksReader ? null : (
         // biome-ignore lint/a11y/noStaticElementInteractions: the keys only move between the controls in it
         <div
           data-slot="chat-foot"
@@ -966,6 +986,13 @@ export function SessionDetail({
           )}
           onKeyDown={requestKeys}
         >
+          <StandingNotices
+            cut={goesOnFrom}
+            goOn={continueTurn({ answers: true })}
+            accounts={accounts}
+            alone={share.data?.scope === "private"}
+            joined={atBox && requests.length === 0}
+          />
           {waiting}
           {saveNoted && foot !== null ? (
             <FromSaveNote
@@ -1132,7 +1159,9 @@ export function SessionDetail({
             steps={steps}
             continued={watched.continued}
             cutOffAction={(step) =>
-              continueTurn(step.turn.turn_id, t("session.steps.continue"))
+              step.turn.turn_id === goesOnFrom?.turn_id
+                ? continueTurn({ label: t("session.steps.continue") })
+                : null
             }
             leftBehind={(turnId) =>
               fromSave !== null ||
@@ -1297,73 +1326,6 @@ function useLapseClock(
 
 /** Names the chat's waiting requests, where focus lands once all are answered. */
 const WAITING_ID = "session-waiting";
-
-const CLOSED_BY = {
-  agent_emergency_stopped: "session.pending.closedEmergencyStop",
-  workspace_emergency_stopped: "session.pending.closedWorkspaceEmergencyStop",
-  agent_deleted: "session.pending.closedAgentDeleted",
-  conversation_hidden: "session.pending.closedConversationHidden",
-  managing_team_changed: "session.pending.closedTeamChanged",
-} as const satisfies Record<
-  NonNullable<PendingRequest["closed_reason"]>,
-  string
->;
-
-/**
- * The session's requests closed unanswered and kept on it, under the open
- * ones; none takes an answer. Each says why by its `closed_reason` alone:
- * its `state` still reads as it was before it closed.
- */
-function ClosedRequests({
-  items,
-}: {
-  readonly items: readonly PendingRequest[] | undefined;
-}) {
-  const { t } = useBlockText();
-  if (items === undefined || items.length === 0) return null;
-  return (
-    <ul
-      data-slot="closed-requests"
-      className="m-0 ml-11 flex list-none flex-col gap-2 p-0"
-    >
-      {items.map((request) => (
-        <li
-          key={request.request_id}
-          data-request={request.request_id}
-          className="flex min-w-0 flex-col gap-1 rounded-card border px-4 py-3 text-control"
-        >
-          <span className="flex items-center gap-2 font-medium text-muted-foreground">
-            <Ban
-              className="size-4 shrink-0"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-            {request.kind === "permission"
-              ? t("session.pending.permission", { tool: request.tool })
-              : t("session.pending.question")}
-          </span>
-          {request.kind === "question"
-            ? request.questions.map((question) => (
-                <p
-                  key={question.question_id}
-                  className="m-0 [overflow-wrap:anywhere]"
-                >
-                  {question.prompt}
-                </p>
-              ))
-            : null}
-          <Text variant="meta">
-            {t(
-              request.closed_reason === undefined
-                ? "session.pending.closed"
-                : CLOSED_BY[request.closed_reason],
-            )}
-          </Text>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /** Whether the amount says anything: spent, or not known to be nothing. */
 const hasCost = ({ cost, unknown_price }: SessionUsageResponse): boolean =>

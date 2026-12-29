@@ -172,6 +172,22 @@ const mcpRefusalSchema = z.union([
   }),
 ]);
 
+const turnNoticeSchema = z.object({
+  name: z.enum(["cut_off", "reconnect_account", "connect_account"]).meta({
+    description:
+      "`cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.",
+  }),
+  standing: z.enum(["up", "went_on", "over"]).meta({
+    description:
+      "`up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.",
+  }),
+  server: z.string().optional(),
+  only_you: z.literal(true).optional().meta({
+    description:
+      "Present on a notice for the person who asked for the turn alone: nobody else's read has it.",
+  }),
+});
+
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
   session_id: sessionIdSchema,
@@ -334,6 +350,10 @@ export const turnSummarySchema = z.object({
     description:
       "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in.",
   }),
+  notices: z.array(turnNoticeSchema).optional().meta({
+    description:
+      "What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field.",
+  }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -349,6 +369,7 @@ export type PostSessionMessageResponse = z.infer<
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
 export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
+export type TurnNotice = z.infer<typeof turnNoticeSchema>;
 /**
  * One server a turn used another account than the person's own on, or none,
  * as that person is told of it.

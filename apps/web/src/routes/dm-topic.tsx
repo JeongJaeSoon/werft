@@ -21,6 +21,7 @@ import {
   ChatDay,
   ChatList,
   ChatMessage,
+  ChatNotice,
   chatLooks,
   EmptyState,
   formatClockTime,
@@ -342,7 +343,7 @@ function TopicMessages({
               ) : (
                 <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
               ),
-              true,
+              outcome.kind === "answering" || outcome.kind === "draft",
             ),
           ];
         replies += 1;
@@ -502,34 +503,29 @@ export function OutcomeNote({
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (
     // The words say it failed; the dot only repeats it.
-    <Text
-      as="p"
-      variant="meta"
+    <ChatNotice
       data-outcome={outcome.kind}
       data-failed={failed || undefined}
-      className="flex items-baseline gap-2"
+      mark={failed ? <StatusDot status="failed" /> : null}
     >
-      {failed ? <StatusDot status="failed" className="shrink-0" /> : null}
-      <span>
-        {short === undefined
-          ? t(key)
-          : short.cost !== null && short.left !== null
-            ? t(
-                setsBudget
-                  ? "dm.ended.budgetReserve"
-                  : "dm.ended.budgetReserveAsk",
-                { cost: usd(short.cost), left: usd(short.left) },
-              )
-            : t("dm.ended.budgetShort")}
-        {/* Only who may read the budget is told the cost. */}
-        {short !== undefined && short.cost !== null ? (
-          <>
-            {" "}
-            <AgentBudgetLink agentId={agentId} />
-          </>
-        ) : null}
-      </span>
-    </Text>
+      {short === undefined
+        ? t(key)
+        : short.cost !== null && short.left !== null
+          ? t(
+              setsBudget
+                ? "dm.ended.budgetReserve"
+                : "dm.ended.budgetReserveAsk",
+              { cost: usd(short.cost), left: usd(short.left) },
+            )
+          : t("dm.ended.budgetShort")}
+      {/* Only who may read the budget is told the cost. */}
+      {short !== undefined && short.cost !== null ? (
+        <>
+          {" "}
+          <AgentBudgetLink agentId={agentId} />
+        </>
+      ) : null}
+    </ChatNotice>
   );
 }
 

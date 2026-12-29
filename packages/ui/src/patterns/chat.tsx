@@ -311,6 +311,54 @@ export function ChatToolItem({
   );
 }
 
+export interface ChatNoticeProps
+  extends Omit<ComponentProps<"div">, "children"> {
+  /** Before the words, 16px: how it stands. The words say it too. */
+  readonly mark?: ReactNode;
+  readonly time?: ReactNode;
+  /** A line under the words. */
+  readonly detail?: ReactNode;
+  readonly children: ReactNode;
+}
+
+/**
+ * What the platform itself says in a chat, which nobody in it said: centred,
+ * with no face or name, small and grey. With a link to press after its words
+ * it is in the size and colour of what is said.
+ */
+export function ChatNotice({
+  mark,
+  time,
+  detail,
+  className,
+  children,
+  ...props
+}: ChatNoticeProps): JSX.Element {
+  return (
+    <div
+      data-slot="chat-notice"
+      className={cn(
+        "text-center text-caption text-muted-foreground wrap-anywhere",
+        className,
+      )}
+      {...props}
+    >
+      <p className="m-0 has-[a]:text-control has-[a]:text-foreground">
+        {mark ? (
+          <span className="me-1.5 inline-flex align-middle">{mark}</span>
+        ) : null}
+        <span className="whitespace-pre-wrap">{children}</span>
+        {time ? (
+          <span className="whitespace-nowrap tabular-nums"> · {time}</span>
+        ) : null}
+      </p>
+      {detail ? (
+        <div className="text-caption text-muted-foreground">{detail}</div>
+      ) : null}
+    </div>
+  );
+}
+
 /** The day what follows was said, in the middle of a rule. */
 export function ChatDay({
   className,

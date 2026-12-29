@@ -206,11 +206,6 @@ export interface MentionTurnRetryStore {
    */
   latePast(waitMs: number, limit: number): Promise<ConversationTurnId[]>;
   /**
-   * Takes down the line saying the turn's input waits, whichever it is by
-   * now, once no try of it is to come: its answer or its last line is there.
-   */
-  takeLinesDown(turnId: ConversationTurnId): Promise<void>;
-  /**
    * Closes the ended try's calls still out, so its topic's next call can go.
    * What each reserved stays held until its report, which is cost alone.
    */

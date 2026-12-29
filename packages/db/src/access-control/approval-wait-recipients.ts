@@ -121,6 +121,16 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
     ),
   });
 
+const agentAdminDmTo = (db: Database, row: SQL) => ({
+  workspaceId: sql`${row}.workspace_id`,
+  userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
+  slackUserId: sql`${row}.channel_id`,
+  standing: sql`(${row}.dedupe_key LIKE 'address-requests-cancelled:%'
+    OR (${row}.dedupe_key LIKE 'repository-docker:%'
+    AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})
+    OR ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`, "manager")})`,
+});
+
 /**
  * SQL: the outbox row `row`, a line to an agent's manager (`agent_admin_dm`),
  * may still go. Only a repository notice can fall back to workspace owners,
@@ -129,9 +139,7 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
  */
 export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds({
-    workspaceId: sql`${row}.workspace_id`,
-    userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
-    slackUserId: sql`${row}.channel_id`,
+    ...agentAdminDmTo(db, row),
     additionalCheck: sql`AND (
       ${row}.dedupe_key NOT LIKE 'repository-docker:%' OR EXISTS (
         SELECT 1 FROM slack_installations i
@@ -145,10 +153,18 @@ export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
             concat('repository-docker:', a.id, ':', m.user_id, ':',
               (extract(epoch from n.notified_at) * 1000)::bigint, ':', n.repository_id)
       ))`,
-    standing: sql`(${row}.dedupe_key LIKE 'address-requests-cancelled:%'
-      OR (${row}.dedupe_key LIKE 'repository-docker:%'
-      AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})
-      OR ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`, "manager")})`,
+  });
+
+/**
+ * SQL: whoever the sent `agent_admin_dm` row `row` went to is still one it
+ * would go to, by the Slack account it went to: nobody else is told more in it.
+ */
+export const agentAdminDmReaderHolds = (db: Database, row: SQL): SQL =>
+  approvalWaitRecipientHolds({
+    ...agentAdminDmTo(db, row),
+    additionalCheck: sql`AND EXISTS (
+      SELECT 1 FROM slack_installations i
+      WHERE i.id = ${row}.installation_id AND i.team_id = la.external_tenant)`,
   });
 
 /** The language a person reads in, or null when they chose none. */

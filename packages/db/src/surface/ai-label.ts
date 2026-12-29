@@ -1,10 +1,7 @@
-import type { SurfaceAiLabel } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { pushIntentActorOf, pushRequesterOf } from "../action/index.ts";
 import { servedTitle } from "../conversations/index.ts";
-import type { Database } from "../queries.ts";
 import { actorOfTurn, fromSessions } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
 
 /**
  * The AI line of an outbox row: null unless its agent's conversation rollout
@@ -85,27 +82,3 @@ export const postedAsOf = (row: {
     )
   )
 )`;
-
-/** The AI line of a turn's message that has no outbox row. */
-export async function aiLabelFor(
-  db: Database,
-  {
-    agentId,
-    sessionId,
-    turnId,
-  }: { agentId: string; sessionId: string; turnId: number },
-): Promise<SurfaceAiLabel | null> {
-  const [row] = rowsOf<{ ai_label: SurfaceAiLabel | null }>(
-    await db.execute(sql`
-          WITH o AS (SELECT ${agentId}::uuid AS agent_id,
-            ${sessionId}::uuid AS session_id, ${turnId}::int AS sources_turn,
-            'message' AS kind, 'failure:' AS dedupe_key,
-            l.channel_id, l.thread_id AS thread_ts
-          FROM (SELECT) one LEFT JOIN LATERAL (
-            SELECT channel_id, thread_id FROM session_links
-            WHERE session_id = ${sessionId}::uuid AND role = 'primary'
-            ORDER BY created_at DESC LIMIT 1) l ON true)
-          SELECT ${aiLabelOf("o")} AS ai_label FROM o`),
-  );
-  return row?.ai_label ?? null;
-}

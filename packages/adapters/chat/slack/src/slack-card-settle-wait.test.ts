@@ -24,6 +24,8 @@ const claimOf = (): SurfaceCardClaim => ({
     locale: "ko",
     wait_id: crypto.randomUUID() as WaitId,
   },
+  kind: "failure_notice",
+  surfaceUserId: null,
   rendered: null,
   uncertainRev: 0,
   uncertain: false,

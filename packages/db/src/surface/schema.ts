@@ -1327,7 +1327,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL OR ${table.body} ->> 'called' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL OR ${table.body} ->> 'called' IS NOT NULL OR (${table.body} ? 'tells' AND ${table.progressKey} IS NULL AND ${table.kind} <> 'reply' AND (${table.kind} <> 'notice' OR ${table.body} ? 'by_dm'))) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",
@@ -1395,12 +1395,6 @@ export const slackOutbox = pgTable(
     index("slack_outbox_progress_idx")
       .on(table.installationId, table.progressKey, table.seq)
       .where(sql`${table.progressKey} IS NOT NULL`),
-    // The lines saying a request starts late, to take down (late-starts.ts).
-    index("slack_outbox_start_late_idx")
-      .on(table.seq)
-      .where(
-        sql`${table.kind} = 'progress' AND starts_with(${table.progressKey}, 'start_late:')`,
-      ),
     check(
       "slack_outbox_status_check",
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
