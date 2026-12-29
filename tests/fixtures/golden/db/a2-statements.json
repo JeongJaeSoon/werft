@@ -37115,7 +37115,7 @@
       "\"dormant_since\"",
       "from \"sessions\"",
       "where \"sessions\".\"id\" = $1",
-      "limit $2 for update"
+      "limit $2 for no key update"
     ],
     [
       "SELECT EXISTS (SELECT 1",
