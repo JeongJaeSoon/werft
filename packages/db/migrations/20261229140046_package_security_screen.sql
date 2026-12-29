@@ -41,8 +41,11 @@ CREATE TABLE "repository_lockfiles" (
 	"repository_id" text NOT NULL,
 	"commit_sha" text,
 	"versions" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"whole" boolean DEFAULT true NOT NULL,
 	"read_at" timestamp with time zone,
 	"tried_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"checked_sha256" text,
+	"update_claimed_at" timestamp with time zone,
 	CONSTRAINT "repository_lockfiles_pk" PRIMARY KEY("workspace_id","repository_id")
 );
 --> statement-breakpoint
@@ -74,6 +77,7 @@ CREATE TABLE "session_package_notices" (
 	CONSTRAINT "session_package_notices_severity_check" CHECK ("session_package_notices"."severity" IN ('critical','high'))
 );
 --> statement-breakpoint
+ALTER TABLE "package_advisory_list" ADD COLUMN "checked_sha256" text;--> statement-breakpoint
 ALTER TABLE "routines" ADD COLUMN "updates_repository_id" text;--> statement-breakpoint
 ALTER TABLE "package_alerts" ADD CONSTRAINT "package_alerts_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "package_alerts" ADD CONSTRAINT "package_alerts_resolved_by_user_id_users_id_fk" FOREIGN KEY ("resolved_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
