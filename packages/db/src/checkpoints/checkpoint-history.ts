@@ -1,6 +1,8 @@
-import type {
-  ListSessionCheckpointsQuery,
-  ListSessionCheckpointsResponse,
+import {
+  type FilesWithheld,
+  type ListSessionCheckpointsQuery,
+  type ListSessionCheckpointsResponse,
+  saidOfWithheld,
 } from "@werft-ai/contracts";
 import {
   CHECKPOINT_ROOT_PARENT,
@@ -19,10 +21,15 @@ import {
 /**
  * A session's checkpoints, newest first, each with what it changed against
  * the revision it was built on. One read-only snapshot, so the pointer, the
- * retired threshold and the rows agree.
+ * retired threshold and the rows agree. A changed file that `withheldChanges`
+ * tells of is counted and not named.
  */
 export function createCheckpointHistorySource(
   db: Database,
+  withheldChanges: (
+    tx: Database,
+    sessionId: string,
+  ) => Promise<(path: string) => FilesWithheld | null>,
 ): CheckpointHistorySource {
   return {
     async listCheckpoints(sessionId, query: ListSessionCheckpointsQuery) {
@@ -84,13 +91,25 @@ export function createCheckpointHistorySource(
                     asc(checkpointFileChanges.revision),
                     asc(checkpointFileChanges.position),
                   );
+          const withheld =
+            files.length === 0
+              ? () => null
+              : await withheldChanges(tx, sessionId);
           const last = page[page.length - 1];
           return {
             session_id: sessionId,
             current_revision: session.current,
             items: page.map((row) => {
+              const why: FilesWithheld[] = [];
               const listed = files
-                .filter((file) => file.revision === row.revision)
+                .filter((file) => {
+                  if (file.revision !== row.revision) return false;
+                  const [reason] = [file.path, file.previousPath].flatMap(
+                    (path) => (path === null ? null : withheld(path)) ?? [],
+                  );
+                  if (reason !== undefined) why.push(reason);
+                  return reason === undefined;
+                })
                 .map((file) => ({
                   path: file.path,
                   previous_path: file.previousPath,
@@ -99,6 +118,7 @@ export function createCheckpointHistorySource(
                   binary: file.binary,
                   untracked: file.untracked,
                 }));
+              const reason = saidOfWithheld(why);
               return {
                 revision: row.revision,
                 parent_revision:
@@ -127,6 +147,10 @@ export function createCheckpointHistorySource(
                           0,
                           row.changedFiles - listed.length,
                         ),
+                        withheld:
+                          reason === null
+                            ? null
+                            : { reason, files: why.length },
                       },
               };
             }),

@@ -22,6 +22,7 @@ import {
   createPostgresCatalogRepositoryStore,
   createPostgresCheckpointStore,
   createPostgresInstallationSettingsStore,
+  createWithheldFilesReader,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
@@ -341,6 +342,7 @@ async function plans(
     objectProtection: config.protection,
     objects,
     store: createPostgresCheckpointStore(drizzle(pool, { schema })),
+    withheld: createWithheldFilesReader(drizzle(pool, { schema })),
   });
   const { rows: pointers } = await pool.query<
     SessionRow & {

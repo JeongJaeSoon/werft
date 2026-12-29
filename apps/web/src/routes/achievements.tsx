@@ -559,7 +559,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
           {row.title}
         </Link>
       ) : (
-        row.title
+        (row.title ?? t("session.outputs.withheld.name"))
       )}
       <FileChanges changes={row.file_changes} />
     </>
