@@ -1,0 +1,33 @@
+#### Release that upgrades once you have seen what LocalStack lost [#localstack이-잃은-파일을-확인하고-올리는-릴리스]
+
+Read this only if your object store is LocalStack and you have ever set "What the move job does" to "Move" in the console, under Settings > System > Session rules. Installations on AWS S3 have nothing to do.
+
+- LocalStack keeps files in memory only, so a restart loses the files of moved session records and model calls. Earlier releases had no way to upgrade such an installation. `upgrade` in this release shows what was lost and, once you confirm, runs to the end.
+- `upgrade` reads every moved file. An installation that lost only some of them now also stops and is told. If nothing was lost, it runs as before.
+- You can roll back to `vPREVIOUS`. The exception is an installation that confirmed lost files: do not roll it back. `vPREVIOUS` does not know the mark for a lost file, so its backup stops, and so does its `upgrade` when it has to recreate LocalStack.
+
+##### When `upgrade` stops because LocalStack lost files [#lost-moved-files]
+
+`upgrade: LocalStack's bucket … lost what the database names` means that LocalStack does not have files the database names. It gives the number of lost files, session records and model calls, and the days (UTC). The day of session records is that of the last record in the file. It stops before any server goes down, so the running release keeps running.
+
+**If you have a backup, put the files back first.** The error names the command to use.
+
+- **If LocalStack is empty**, use a backup taken with `backup --stop` before the restart. Run `scripts/test-ops.sh reseed <backup-dir>` from the checkout at the `source_commit` of the release that is running.
+- **If other files are still there**, run `scripts/test-ops.sh repin-moved-calls <backup-dir>` from the checkout of the release you are upgrading to. It puts back only the missing files and checks that their content has the sha256 in the database. Any backup taken after the files were moved will do. No server goes down.
+
+Then run the same `upgrade` again.
+
+**Without a backup the lost files cannot be brought back.** Open the list file named in the error, check it, and run again with that file. Each line has the file name, the day, the count and the kind (`events` for session records, `calls` for model calls). A line that starts with `checkpoints-of` is a session that lost its saved state.
+
+```bash
+scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/test-ops/upgrade-<timestamp>.lost
+```
+
+You cannot take this back. The list is kept in `approvals` in the state directory. If more was lost in the meantime, it writes a new list and stops again.
+
+After the upgrade you see the following.
+
+- **Model calls**: a lost day says that its file was lost. The API answers `503` with `details.reason_code: "archived_calls_lost"`. Other days open as before.
+- **Sessions**: one line in the place of the lost records says how many were lost. The records around it are still shown.
+- **Sessions that lost their saved state** wait in `recovery_required`.
+- Later `backup` and `upgrade` runs do not look for the lost files again.
