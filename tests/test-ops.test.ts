@@ -176,6 +176,7 @@ describe("scripts/test-ops.sh", () => {
     [["stop", "-v"]],
     [["backup", "--now"]],
     [["backup", "--stop", "--now"]],
+    [["backup", "--before-rollback"]],
     [["setup-link"]],
     [["setup-link", "--email", "owner@example.com"]],
     [["setup-link", "--out", "owner-link.json"]],
@@ -1304,6 +1305,7 @@ exit 0
         versions: "2 300",
         "workers-up": "",
         running: "",
+        "moved-files": "0",
         ...answers,
       };
       for (const [name, value] of Object.entries(all))
@@ -1339,6 +1341,7 @@ case "$*" in
   *" ps --services --status running --status restarting") tr ' ' '\\n' < "${world}/running" ;;
   *" exec -T postgres pg_dump "*) echo "-- PostgreSQL database dump complete" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
+  *"SELECT count(*) FROM model_call_archives"*) cat "${world}/moved-files" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
   *" ps -q localstack") cat "${world}/localstack" ;;
@@ -1458,6 +1461,35 @@ exec "${process.execPath}" "$@"
         expect(
           (await steps()).filter((step) => step.startsWith("up ")),
         ).toEqual(started);
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["localstack", "2", false],
+      ["localstack", "0", true],
+      ["s3", "2", true],
+    ])(
+      "a backup before a rollback on %s with %s file(s) of moved model calls goes ahead: %s",
+      async (store, moved, goes) => {
+        const { dir, env, steps } = await installation({
+          "moved-files": moved,
+        });
+        const identity = join(dir, "state", "installation");
+        await writeFile(
+          identity,
+          (await readFile(identity, "utf8")).replace("localstack", store),
+        );
+        const result = await run(
+          ["backup", "--stop", "--before-rollback"],
+          env,
+        );
+        expect(result.stderr.includes("model calls were moved")).toBe(!goes);
+        expect((await steps()).includes("stop writers")).toBe(goes);
+        if (!goes) {
+          expect(result.stderr).toContain("nothing was stopped");
+          expect(result.exitCode).toBe(1);
+        }
       },
       SHARED_MS,
     );
@@ -3420,6 +3452,7 @@ case "$*" in
       previous="$arg"
     done
     echo "plans image=$image restorable=$restorable" >> "${world}/plans"
+    [ ! -e "${world}/plans-fail" ] || { cat "${world}/plans-fail"; exit 5; }
     exit 0 ;;
   *object-store-cli.ts*) exit 0 ;;
 esac
@@ -3511,6 +3544,19 @@ exec "${process.execPath}" "\${args[@]}"
       },
       30_000,
     );
+
+    test("an upgrade that finds a file of moved model calls unreadable stops nothing and offers no approval", async () => {
+      await deployedOnOld("localstack");
+      await writeFile(
+        join(world, "plans-fail"),
+        "FAIL archive model-call-archive/w/d/1.jsonl.gz: does not read back\n",
+      );
+      const result = await upgrade();
+      expect(result.stderr).toContain("1 file(s) of moved model calls");
+      expect(result.stderr).not.toContain("--approve-sessions");
+      expect(result.exitCode).toBe(3);
+      expect(await dockerCalls()).not.toContain(" stop ");
+    }, 30_000);
 
     test("a deploy from a bundle caches the builds its own release-manifest.json names", async () => {
       const manifest = await testOpsManifest("6");

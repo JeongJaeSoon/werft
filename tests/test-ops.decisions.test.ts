@@ -88,17 +88,83 @@ describe("release manifest", () => {
 describe("upgrade gate", () => {
   const from = `ghcr.io/x/worker@sha256:${"a".repeat(64)}`;
   const to = `ghcr.io/x/worker@sha256:${"b".repeat(64)}`;
+  const verifyOutput = "";
 
   test("the same worker image affects nothing", () => {
     expect(
-      decideUpgrade({ affected: ["s1"], fromWorker: from, toWorker: from }),
+      decideUpgrade({
+        affected: ["s1"],
+        fromWorker: from,
+        toWorker: from,
+        verifyOutput,
+      }),
     ).toEqual({ approved: [], proceed: true });
   });
 
   test("a new worker image with no uncollected checkpoint goes ahead", () => {
     expect(
-      decideUpgrade({ affected: [], fromWorker: from, toWorker: to }),
+      decideUpgrade({
+        affected: [],
+        fromWorker: from,
+        toWorker: to,
+        verifyOutput,
+      }),
     ).toEqual({ approved: [], proceed: true });
+  });
+
+  describe("on what verify-restore found", () => {
+    const file =
+      "FAIL archive model-call-archive/w/2026-06-01/1.jsonl.gz: model-call-archive/w/2026-06-01/1.jsonl.gz version v1 does not read back";
+    const checkpoint =
+      "FAIL s2@2 plan: incompatible with the target image (checkpoint → image): cliVersion 2.1.270 → 2.1.271";
+    const decide = (failures: string[], approved?: string[]) => {
+      const verifyOutput = [
+        ...failures,
+        `checkpoints=2 passed=2 failed=${failures.length}`,
+      ].join("\n");
+      const { affected } = upgradeImpact({
+        exitCode: 5,
+        output: verifyOutput,
+        uncollected: ["s1", "s2"],
+      });
+      return decideUpgrade({
+        affected,
+        ...(approved && { approved }),
+        fromWorker: from,
+        toWorker: to,
+        verifyOutput,
+      });
+    };
+    const reasonOf = (verdict: ReturnType<typeof decide>) =>
+      verdict.proceed ? "" : verdict.reason;
+
+    test("a file of moved model calls alone names no session and no approval passes it", () => {
+      const reason = reasonOf(decide([file]));
+      expect(reason).toContain("1 file(s) of moved model calls");
+      expect(reason).toContain(file);
+      expect(reason).toContain("#moved-calls-unreadable");
+      expect(reason).not.toContain("checkpoints it cannot restore");
+      expect(decide([file], []).proceed).toBe(false);
+      expect(decide([file], ["s1", "s2"]).proceed).toBe(false);
+    });
+
+    test("a checkpoint alone is for approval and says nothing of model calls", () => {
+      const reason = reasonOf(decide([checkpoint]));
+      expect(reason).toContain("1 session(s) have checkpoints");
+      expect(reason).toContain("approve exactly this list");
+      expect(reason).not.toContain("moved model calls");
+      expect(decide([checkpoint], ["s2"]).proceed).toBe(true);
+    });
+
+    test("both name both, and approving the session does not pass the file", () => {
+      const verdict = decide([checkpoint, file], ["s2"]);
+      expect(verdict.proceed).toBe(false);
+      const reason = reasonOf(verdict);
+      expect(reason).toContain("1 file(s) of moved model calls");
+      expect(reason).toContain("1 session(s) have checkpoints");
+      expect(reason).toEndWith("\ns2");
+      expect(reason).not.toContain("approve exactly this list");
+    });
   });
 
   test("refuses without approval, listing every affected session", () => {
@@ -106,6 +172,7 @@ describe("upgrade gate", () => {
       affected: ["s2", "s1"],
       fromWorker: from,
       toWorker: to,
+      verifyOutput,
     });
     expect(verdict.proceed).toBe(false);
     if (verdict.proceed) return;
@@ -120,6 +187,7 @@ describe("upgrade gate", () => {
         approved: ["s1", "s2", "s1"],
         fromWorker: from,
         toWorker: to,
+        verifyOutput,
       }),
     ).toEqual({ approved: ["s1", "s2"], proceed: true });
   });
@@ -133,14 +201,16 @@ describe("upgrade gate", () => {
       approved,
       fromWorker: from,
       toWorker: to,
+      verifyOutput,
     });
     expect(verdict.proceed).toBe(false);
     if (!verdict.proceed) expect(verdict.reason).toContain(message);
   });
 
-  test("the CLI exits 3 on a refusal", async () => {
+  test("the CLI exits 3 on a refusal and says how to approve", async () => {
     const dir = await mkdtemp(join(tmpdir(), "test-ops-gate-"));
     try {
+      await writeFile(join(dir, "verified"), "");
       await writeFile(join(dir, "affected"), "s1\n");
       const result = Bun.spawnSync([
         "bun",
@@ -149,10 +219,12 @@ describe("upgrade gate", () => {
         "upgrade-gate",
         from,
         to,
+        join(dir, "verified"),
         join(dir, "affected"),
       ]);
       expect(result.exitCode).toBe(3);
       expect(result.stderr.toString()).toContain("upgrade refused");
+      expect(result.stderr.toString()).toContain("--approve-sessions");
     } finally {
       await rm(dir, { force: true, recursive: true });
     }

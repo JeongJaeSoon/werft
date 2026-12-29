@@ -30,9 +30,13 @@
 #                                              write a one-time link that creates the first owner (that
 #                                              address only) to <file>, new and 0600; only while no owner
 #                                              exists; prints the file and the expiry; again replaces it
-#   scripts/test-ops.sh backup [--stop]         stop admissions and writers, scripts/backup.sh, start
+#   scripts/test-ops.sh backup [--stop [--before-rollback]]
+#                                              stop admissions and writers, scripts/backup.sh, start
 #                                              again those of them that ran
-#                                              (--stop: leave them stopped, before a planned restart)
+#                                              (--stop: leave them stopped, before a planned restart;
+#                                              --before-rollback: first refuse, with nothing stopped, on
+#                                              a LocalStack installation with moved model calls, which an
+#                                              earlier release would make unreadable)
 #   scripts/test-ops.sh restore-drill <backup-dir> [--bucket <new-empty-bucket>] [--port-base 25432] [--keep]
 #       [--allow-missing-deletions]            restore into a new project (and on s3 the new bucket), verify,
 #                                              tear the project down; the flag is restore.sh's
@@ -137,7 +141,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,65p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,69p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -153,6 +157,7 @@ PORT_BASE=25432
 KEEP=0
 ALLOW_MISSING_DELETIONS=""
 STOP=0
+BEFORE_ROLLBACK=0
 SETUP_EMAIL=""
 SETUP_OUT=""
 CONVERSATION_RUNTIME=""
@@ -224,7 +229,12 @@ case "$VERB" in
     fi
     ;;
   backup)
-    case "$*" in "") ;; --stop) STOP=1 ;; *) usage ;; esac
+    case "$*" in
+      "") ;;
+      --stop) STOP=1 ;;
+      "--stop --before-rollback") STOP=1; BEFORE_ROLLBACK=1 ;;
+      *) usage ;;
+    esac
     ;;
   reseed)
     [ $# -eq 1 ] || usage
@@ -976,21 +986,21 @@ upgrade_verify() {
   return "$status"
 }
 
-# Sessions whose current checkpoint the target worker image cannot restore.
+# Sessions whose current checkpoint the target worker image cannot restore, into
+# <affected>, and what verify-restore said of that image into <output>.
 # verify-restore's complete summary distinguishes an expected incompatible
 # verdict from a broken/incomplete check; the helper falls back to every
 # uncollected session for the latter.
 upgrade_affected_sessions() {
-  local previous_worker="$1" affected="$2" all output bucket status=0
+  local previous_worker="$1" output="$2" affected="$3" all bucket status=0
   all="$(mktemp)"
-  output="$(mktemp)"
   if ! uncollected_sessions > "$all"; then
-    rm -f "$all" "$output"
+    rm -f "$all"
     return 1
   fi
   if [ "$WORKER_IMAGE" = "$previous_worker" ]; then
     cp "$all" "$affected"
-    rm -f "$all" "$output"
+    rm -f "$all"
     return 0
   fi
   bucket="$(rendered api S3_BUCKET)"
@@ -1009,7 +1019,7 @@ upgrade_affected_sessions() {
     && [ -n "$(worker_runtime "$WORKER_IMAGE")" ] && [ -n "$(worker_runtime "$previous_worker")" ]; then
     upgrade_previous_filter "$previous_worker" "$affected" "$all" "$bucket" "$status" "$output"
   fi
-  rm -f "$all" "$output"
+  rm -f "$all"
 }
 
 # Narrows $affected to the sessions the previous image cannot restore either.
@@ -1236,18 +1246,16 @@ upgrade() {
   fi
   affected="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).sessions"
   gate() {
-    bun_script "$HELPER" upgrade-gate "$from_worker" "$WORKER_IMAGE" "$affected" ${APPROVED:+"$APPROVED"}
+    bun_script "$HELPER" upgrade-gate "$from_worker" "$WORKER_IMAGE" "$VERIFY_OUTPUT" "$affected" ${APPROVED:+"$APPROVED"}
   }
   READ_OBJECTS="$(mktemp)"
-  CLEANUPS+=('rm -f "$READ_OBJECTS"')
+  VERIFY_OUTPUT="$(mktemp)"
+  CLEANUPS+=('rm -f "$READ_OBJECTS" "$VERIFY_OUTPUT"')
   # First with the writers up, so neither a refusal nor reading every object
   # costs downtime.
-  upgrade_affected_sessions "$from_worker" "$affected" || die "could not list the sessions with uncollected checkpoints"
+  upgrade_affected_sessions "$from_worker" "$VERIFY_OUTPUT" "$affected" || die "could not list the sessions with uncollected checkpoints"
   gate >/dev/null || status=$?
-  if [ "$status" = "$EXIT_REFUSED" ]; then
-    log "upgrade: affected sessions are in $affected; after review, rerun with --approve-sessions <a file of exactly those ids>"
-    exit "$EXIT_REFUSED"
-  fi
+  [ "$status" != "$EXIT_REFUSED" ] || exit "$EXIT_REFUSED"
   [ "$status" = 0 ] || die "upgrade gate failed"
   # From here until the new release is up and recorded, every command but
   # status and this same upgrade refuses: what runs may be neither release.
@@ -1258,11 +1266,11 @@ upgrade() {
     # worker of the old image still running, is either on the approved list
     # or stops the upgrade.
     stop_writers
-    upgrade_affected_sessions "$from_worker" "$affected" || { reopen_current; die "could not list the sessions with uncollected checkpoints"; }
+    upgrade_affected_sessions "$from_worker" "$VERIFY_OUTPUT" "$affected" || { reopen_current; die "could not list the sessions with uncollected checkpoints"; }
     status=0
     approved_list="$(gate)" || status=$?
     if [ "$status" != 0 ]; then
-      log "upgrade: the affected sessions changed while writers stopped; reopening the current release"
+      log "upgrade: what the check found changed while the writers stopped; reopening the current release"
       reopen_current
       exit "$EXIT_REFUSED"
     fi
@@ -1403,12 +1411,27 @@ setup_link() {
   log "setup-link: expires_at: $expires"
 }
 
+# The upgrade to an earlier release may recreate LocalStack, and gives the moved
+# files new versions there without writing them into model_call_archives. An S3
+# bucket keeps its versions.
+refuse_rollback_of_moved_calls() {
+  local moved
+  [ "$STORE" = localstack ] || return 0
+  moved="$(ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At \
+    -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
+    -c "SELECT count(*) FROM model_call_archives" </dev/null)" \
+    || die "backup: could not tell whether model calls were moved to LocalStack; nothing was stopped"
+  [ "$moved" = 0 ] \
+    || die "backup: model calls were moved to LocalStack ($moved file(s)). After a rollback the days they are of may be unreadable and the next upgrade refused, so stay on this release; nothing was stopped (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-no-rollback)"
+}
+
 backup() {
   local bucket port running service was_running=()
   take_lock
   load_current
   render
   check_identity
+  [ "$BEFORE_ROLLBACK" = 0 ] || refuse_rollback_of_moved_calls
   bucket="$(rendered api S3_BUCKET)"
   # Where the database does not take the settings' password, the one the
   # container was made with is what is left to try.
