@@ -25,8 +25,7 @@ function ca(over: Partial<EgressCa>): EgressCa {
   };
 }
 
-const EXPIRY =
-  "자동으로 교체되지 않습니다. 끝난 인증서로는 검사하는 주소에 접속할 수 없으니, 끝나는 날보다 넉넉히 앞서 교체하세요.";
+const EXPIRY = "자동으로 교체되지 않습니다. 끝나는 날 전에 교체하세요.";
 
 const CURRENT = ca({});
 const NEXT = ca({ state: "next", created_at: "2026-12-14T09:00:00.000Z" });
@@ -169,7 +168,7 @@ describe("암호화된 연결 검사 인증서 절", () => {
       screen.getByRole("button", { name: "revoked 인증서 내려받기" }),
     ).toBeDefined();
     expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
-    for (const tab of ["요청", "막힌 주소", "허용 주소"]) {
+    for (const tab of ["요청", "접속 기록", "허용 주소"]) {
       expect(screen.getByRole("tab", { name: tab })).toBeDefined();
     }
   });

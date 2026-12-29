@@ -32,10 +32,7 @@ import {
   turns,
   users,
 } from "@werft-ai/db";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-} from "@werft-ai/db/testing/fixture-team";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink } from "@werft-ai/observability";
 import {
   type Caller,
@@ -288,6 +285,46 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .where(eq(schema.sessionShares.sessionId, sessionId));
   }
 
+  /** The session was asked for in a public channel: open to the workspace. */
+  async function askedInPublicChannel() {
+    const agentId = await agentOfRelease(db, releaseId);
+    const installationId = crypto.randomUUID();
+    const at = { teamId: "T0SHARES", channelId: "C0SHARES" };
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId: "A0SHARES",
+      teamId: at.teamId,
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: at.channelId,
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: ["session.read", "session.submit"],
+      ceilingDisclosure: "full",
+    });
+    await db
+      .insert(schema.channelContexts)
+      .values({ id: crypto.randomUUID(), workspaceId, ...at });
+    const parentConversationId = crypto.randomUUID();
+    await db.insert(schema.conversations).values({
+      id: parentConversationId,
+      workspaceId,
+      agentId,
+      kind: "channel",
+      ...at,
+    });
+    await db
+      .update(sessions)
+      .set({ parentConversationId })
+      .where(eq(sessions.id, sessionId));
+  }
+
   const listed = async (who: Who, query = "") => {
     const response = await send(
       "GET",
@@ -444,19 +481,13 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     await addMember("creator", "member");
     await addMember("teammate", "member");
     await addMember("outsider", "member");
-    // Every session runs an agent; with every member inside it (its managing
-    // team, holding so none administers it), the share alone decides who sees
-    // a session.
-    const managingTeamId = await fixtureTeam(db, workspaceId);
-    await holdFixtureTeam(db, workspaceId);
-    for (const who of ["creator", "teammate", "outsider"] as const) {
-      await db.insert(memberTeamMembers).values({
-        id: crypto.randomUUID(),
-        workspaceId,
-        teamId: managingTeamId,
-        userId: ids[who],
-      });
-    }
+    // The teammate and the outsider are outside the agent's team.
+    await db.insert(memberTeamMembers).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      teamId: await fixtureTeam(db, workspaceId),
+      userId: ids.creator,
+    });
     teamId = crypto.randomUUID();
     await db
       .insert(memberTeams)
@@ -483,6 +514,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     const body = createSessionResponseSchema.parse(await created.json());
     sessionId = body.session_id;
     receiptId = body.receipt_id;
+    await askedInPublicChannel();
   });
 
   test("a workspace-wide session is everyone's", async () => {

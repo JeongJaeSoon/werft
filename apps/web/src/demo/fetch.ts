@@ -79,6 +79,31 @@ function ofOutcome(json: unknown, outcome: string | null): unknown {
       };
 }
 
+/** An access log is recorded whole; what the screen asks for picks from it. */
+function ofLog(json: unknown, url: URL): unknown {
+  if (!url.pathname.endsWith("/egress-log")) return json;
+  const { items } = json as {
+    items: readonly {
+      result: string;
+      agent_id: string | null;
+      host: string;
+      port: number;
+    }[];
+  };
+  const result = url.searchParams.get("result");
+  const agent = url.searchParams.get("agent_id");
+  const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+  return {
+    ...(json as object),
+    items: items.filter(
+      (line) =>
+        (result === null || line.result === result) &&
+        (agent === null || line.agent_id === agent) &&
+        `${line.host}:${line.port}`.includes(q),
+    ),
+  };
+}
+
 /**
  * Moves each timestamp by `deltaMs` and each date by `days`. The caller counts
  * the days between UTC dates: rounding the delta would move a day's figures
@@ -190,7 +215,10 @@ export function createDemoFetch(
         request.signal,
       );
     if (found.status === 204) return new Response(null, { status: 204 });
-    const json = ofOutcome(found.json, url.searchParams.get("outcome"));
+    const json = ofLog(
+      ofOutcome(found.json, url.searchParams.get("outcome")),
+      url,
+    );
     return new Response(shiftTimes(JSON.stringify(json), delta, days), {
       status: found.status,
       headers: { "content-type": "application/json" },

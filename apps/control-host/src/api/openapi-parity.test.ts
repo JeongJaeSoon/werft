@@ -21,7 +21,6 @@ import type {
   AgentIdentityService,
   AgentProactiveService,
   AgentPublicWebReadService,
-  AgentPullRequestService,
   AgentService,
   AgentUsageService,
   AgentWebSearchService,
@@ -42,6 +41,7 @@ import type {
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
+  EgressLogReadService,
   EndingNoticeService,
   ExecutionRevocationAdminService,
   GitHubAppService,
@@ -132,7 +132,6 @@ import {
   registerWorkspaceRoutes,
   type WorkspaceRouteDeps,
 } from "./routes/access-control/workspaces.ts";
-import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
@@ -179,6 +178,7 @@ import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
+import { registerEgressLogRoutes } from "./routes/sessions/egress-log.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
 import { registerMessageFileRoutes } from "./routes/sessions/files.ts";
@@ -210,12 +210,12 @@ import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-appro
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
+import { registerSlackConversationRoutes } from "./routes/surface/slack-conversation.ts";
 import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
 import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
-import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import {
   type OverdueSlackUninstalls,
   registerSlackOverduePurgeRoutes,
@@ -310,6 +310,7 @@ function apiApp() {
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerEgressAccessRoutes(router, {} as EgressAccessReadService);
+      registerEgressLogRoutes(router, {} as EgressLogReadService);
       registerLaunchRecordRoutes(router, {} as LaunchRecordReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
@@ -402,7 +403,7 @@ function apiApp() {
         router,
         {} as GitHubWebhookSettingsAdmin,
       );
-      registerSlackNoticeRoutes(router, {} as ConversationRolloutAdmin);
+      registerSlackConversationRoutes(router, {} as ConversationRolloutAdmin);
       registerInstallationConfigRoutes(router, {} as InstallationConfigAdmin);
       registerLostCheckpointNoticeRoutes(
         router,
@@ -437,7 +438,6 @@ function apiApp() {
         {} as AgentWorkspaceMcpService,
         {} as WorkspaceMcpService,
       );
-      registerAgentPullRequestRoutes(router, {} as AgentPullRequestService);
       registerGitHubWorkRoutes(router, {} as GitHubWorkService);
       registerSessionAttributionRoutes(router, {} as SessionAttributionService);
       registerSessionOutcomeRoutes(router, {} as SessionOutcomeService);

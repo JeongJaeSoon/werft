@@ -29,6 +29,7 @@ import {
   required,
   trackedSizes,
   unrepresentable,
+  withLinks,
 } from "./capture-checks.ts";
 import {
   describeNeeds,
@@ -100,10 +101,10 @@ export type WorkspaceCapture = {
    */
   fingerprint: string;
   /**
-   * Paths .gitignore keeps out of the capture, a directory as one entry
-   * ending in `/`: `count` in all, `paths` the first of them in name
-   * order that may be shown. Werft's own instruction files are not among
-   * them, since every restore writes those again.
+   * Paths left out: untracked links, then what .gitignore keeps out (a
+   * directory once, ending in `/`), each in name order. `paths` are the first
+   * that may be shown; Werft's instruction files, rewritten by every restore,
+   * are not among them.
    */
   ignored: { count: number; paths: string[] };
   submodules?: LeftSubmodules;
@@ -352,10 +353,10 @@ const SNAPSHOT_IDENTITY = {
  * approximated: an unborn HEAD, a shallow or partial clone, sparse checkout,
  * a split index, unmerged paths, entries marked assume-unchanged or
  * skip-worktree (their disk content is not what `add -u` stages), a tracked
- * submodule the session added or changed something in, untracked symlinks, a
- * tracked path that is now a special file, and untracked nested repositories. An untracked special file (a FIFO,
- * say) is neither refused nor captured: git does not list it as untracked,
- * so it is left out, and a resumed session starts without it. Ignored
+ * submodule the session added or changed something in, a tracked path that
+ * is now a special file, and untracked nested repositories. An untracked
+ * link is left out unfollowed, wherever it points, and named in `ignored`;
+ * a special file (a FIFO, say), which git does not list, unnamed. Ignored
  * files are not captured at all — build output and dependencies, but also an
  * ignored `.env`; a resumed session starts without them.
  *
@@ -387,7 +388,7 @@ type WorkspaceCaptureInput = {
    * For a session without a repository: first marks every new file in the
    * workspace's own index intent-to-add, the one change a capture makes, so
    * the files ride the bundle — symlinks included, which the untracked
-   * path refuses — rather than travel as untracked files. A regular file of
+   * path leaves out — rather than travel as untracked files. A regular file of
    * `LARGE_NEW_FILE_BYTES` or more is left unmarked and travels untracked.
    */
   markNewFiles?: boolean;
@@ -1023,6 +1024,7 @@ async function captureWorkspaceOnce(
     }
 
     const untracked: UntrackedCapture[] = [];
+    const links: string[] = [];
     const counted = new Set<string>();
     const sizes = new Set<number>();
     let total = 0;
@@ -1034,7 +1036,15 @@ async function captureWorkspaceOnce(
           ? {}
           : { fdDirectory: input.fdDirectory }),
       });
-      if (opened.status === "refused") return refused(unreadable(path, opened));
+      if (opened.status === "refused") {
+        // The open takes no link; one is left out rather than refusing all.
+        const found = await lstat(join(root, path)).catch(() => null);
+        if (opened.found === "no_regular_file" && found?.isSymbolicLink()) {
+          links.push(path);
+          continue;
+        }
+        return refused(unreadable(path, opened));
+      }
       const over = () => ({
         status: "refused" as const,
         reason: `the untracked files are over the ${limits.maxUntrackedBytes} bytes this checkpoint has left`,
@@ -1115,7 +1125,7 @@ async function captureWorkspaceOnce(
         gitCommit,
         headCommit,
         fingerprint,
-        ignored,
+        ignored: withLinks(links, ignored),
         ...(submodules && { submodules }),
         ...(light === undefined
           ? {}

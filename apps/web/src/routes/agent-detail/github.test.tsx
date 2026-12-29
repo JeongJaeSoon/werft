@@ -57,7 +57,6 @@ const TAB: Tab = {
       ref: "r1.werft-sandbox",
     },
   ],
-  start_repository_id: null,
   push_attached: "allow",
   legacy_defaults: null,
   options: {
@@ -234,7 +233,7 @@ async function addWorkflow(
   await user.click(within(dialog).getByRole("button", { name: "추가" }));
 }
 
-describe("에이전트 GitHub 탭", () => {
+describe("에이전트 GitHub 쪽", () => {
   test("받은 설정이 있는 중 다시 읽기가 실패하면 설정을 남기고 위에 알린다", async () => {
     const { server } = await activeAgent();
     const base: Record<
@@ -622,7 +621,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(describedBy(switchNamed("acme/billing-api 사용"))).toMatch(
       /워크스페이스가 허용한 저장소 범위 밖/,
     );
-    expectLocked(WORKFLOWS, /워크스페이스에서 꺼져 있어/);
+    expectLocked(WORKFLOWS, /워크스페이스에서 꺼 두었습니다/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("리뷰 승인", /리뷰용 App이 없습니다/);
     // No repository is pinned by the settings any more: those with no reason
@@ -816,7 +815,7 @@ describe("에이전트 GitHub 탭", () => {
     // The workspace's App integrations > GitHub names and order, then what only
     // an agent has; the danger zone sits under "manage" with the receipts.
     const sections = [
-      ["GitHub", "github-overview"],
+      ["상태", "github-overview"],
       ["저장소", "github-repositories"],
       ["쓸 수 있는 기능", "github-features"],
       ["최근 기록", "github-activity"],
@@ -999,11 +998,8 @@ describe("에이전트 GitHub 탭", () => {
       return { ...rendered, ...settings, user };
     }
 
-    test("sends one change on the revision read, saves no settings, and passes an API from before too", async () => {
-      const { user, sent, api } = await open({
-        ...TAB,
-        start_repository_id: "werft-sandbox",
-      });
+    test("sends one change on the revision read, in a body the API takes, and saves no settings", async () => {
+      const { user, sent, api } = await open(TAB);
       await user.click(switchNamed(WORKFLOWS));
       await screen.findByText("GitHub 설정을 저장했습니다.");
       expect(sent).toEqual([
@@ -1012,9 +1008,7 @@ describe("에이전트 GitHub 탭", () => {
           settings: {
             ...SETTINGS,
             features: { ...SETTINGS.features, workflows: true, checks: true },
-          },
-          start_repository_id: null,
-          // No push_attached: the server keeps the saved policy.
+          }, // No push_attached: the server keeps the saved policy.
         },
       ]);
       expect(isOn(WORKFLOWS)).toBe(true);
@@ -1023,13 +1017,9 @@ describe("에이전트 GitHub 탭", () => {
           (c) => c.path === `${PATH}/settings` || c.path.endsWith("/activate"),
         ),
       ).toEqual([]);
-      // Strict, with the start repository required, as that API checks it.
-      const before = putAgentGitHubSettingsRequestSchema.required({
-        start_repository_id: true,
-      });
-      expect(before.safeParse(sent[0]).success).toBe(true);
-      const { start_repository_id: _left, ...without } = sent[0] ?? {};
-      expect(before.safeParse(without).success).toBe(false);
+      expect(
+        putAgentGitHubSettingsRequestSchema.safeParse(sent[0]).success,
+      ).toBe(true);
       // Only turning off running workflows empties their list.
       await user.click(switchNamed(WORKFLOWS));
       await waitFor(() => expect(sent).toHaveLength(2));
@@ -1157,9 +1147,7 @@ describe("에이전트 GitHub 탭", () => {
           settings: {
             ...SETTINGS,
             features: { ...SETTINGS.features, workflows: true, checks: true },
-          },
-          start_repository_id: null,
-          // No push_attached: the server reads the settings active as it saves.
+          }, // No push_attached: the server reads the settings active as it saves.
         },
       ]);
     });
@@ -1222,7 +1210,7 @@ describe("에이전트 GitHub 탭", () => {
         const locked = switchNamed(name);
         expect(locked.disabled).toBe(true);
         expect(describedBy(locked)).toContain(
-          "워크스페이스에서 꺼져 있어 이 에이전트는 쓸 수 없습니다. 오너가 앱 연동 > GitHub에서 먼저 켜야 합니다.",
+          "워크스페이스에서 꺼 두었습니다.",
         );
         expect(
           within(rowNamed(name))

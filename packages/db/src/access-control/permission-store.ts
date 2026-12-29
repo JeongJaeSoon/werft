@@ -136,7 +136,6 @@ function liveTeams(workspaceId: string) {
   return and(
     eq(memberTeams.workspaceId, workspaceId),
     isNull(memberTeams.archivedAt),
-    eq(memberTeams.holdsUnassigned, false),
   );
 }
 

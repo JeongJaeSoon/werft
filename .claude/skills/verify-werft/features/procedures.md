@@ -219,9 +219,9 @@ node "$B" "$RUN" open /agents/new
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세 탭은 개요·설정·권한·기억·정해진 시간 실행·Slack·GitHub·대화. 각 탭의 `aria-selected`가 true인지 출력으로 확인한다. Radix 탭은 `el.click()`만으로 활성화되지 않으므로 `press … Enter`를 쓴다. 탭 주소 `?tab=settings|permissions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
+기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세의 옆 메뉴는 개요·대화 기록·일반·모델과 지침·기억·스킬·루틴·Slack·GitHub·MCP 서버·비밀 값·외부 사이트 접속·격리와 Docker·사람과 권한·예산·변경 이력. 연 화면의 메뉴 줄만 `aria-current="page"`인지 출력으로 확인한다. 화면 주소는 `?tab=general|instructions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
 
-기대: 새 상세에 Member Helper가 있다("나중에 게시"라 게시 전). 설정 탭에서 카드 저장 후 버전 증가를 API로 재조회한다. API PATCH 카드·관리자 삭제·활성화 충돌은 같은 파일의 상세 절차를 쓴다.
+기대: 새 상세에 Member Helper가 있다("나중에 게시"라 게시 전). 일반 화면에서 카드 저장 후 버전 증가를 API로 재조회한다. API PATCH 카드·관리자 삭제·활성화 충돌은 같은 파일의 상세 절차를 쓴다.
 
 ## P-API-KEYS — 개인 key·에이전트 key
 
@@ -268,7 +268,7 @@ ap_get "/v1/receipts/$RCPT"
 ap_get "/v1/sessions/$SID"
 ```
 
-기대: create 201 `status:"queued"`, `turn_id:"1"`. turn 200 `status:"completed"`, `result.subtype:"success"`. turns `items`. receipt 200. detail `model:"claude-sonnet-5"`, `runtime.model`도 동일, `agent.id==AID`, `agent.settings_version_no:1`, `created_by.display_name:"Verify Owner"`, `channel:"api"`, `repository.id:"sample-app"`, `repository.full_name:"agent/sample-app"`, `repository.branch:"main"`이다.
+기대: create 201 `status:"queued"`, `turn_id:"1"`. turn 200 `status:"completed"`, `result.subtype:"success"`. turns `items`. receipt 200. detail `model:"claude-sonnet-5"`, `runtime.model`도 동일, `agent.id==AID`, `created_by.display_name:"Verify Owner"`, `channel:"api"`, `repository.id:"sample-app"`, `repository.full_name:"agent/sample-app"`, `repository.branch:"main"`이다.
 
 `model`을 빼면 에이전트 카드 모델이다. 선택은 POST body의 `model`, 가능한 값은 지금 설정의 연결이 가진 모델 목록(`/v1/connections`, `tests/fixtures/settings/fake-model.json`의 `connections.fake-messages.models`)이다. `agent_id`는 언제나 필요하다. `repository.branch`는 clone 기준이며 push 작업 브랜치는 `agent/$SID`다. 상세 정보 탭의 브랜치는 현재 “아직 볼 수 없습니다”이다. 소스: `packages/contracts/src/api/session.ts`, `packages/platform/src/sessions/session-service.ts`, `packages/react/src/blocks/session-detail.tsx`.
 
@@ -754,7 +754,7 @@ ap_web GET "/v1/agents/$AID/slack-channels?ids=C0A"
 ap_compose exec -T postgres psql -U postgres -d sessions -c "$Q"
 ```
 
-기대: 첫 이벤트 뒤 install `revoked`, identity `revoked`·revision 2·`revoked_at` 채움, 재전송은 변화 없음. 콘솔 Slack 탭 상단은 "재설치 필요". 재설치하면 새 active 행이 하나 더 생기고 상단이 "연결됨". 늦은 이벤트는 `processed`로 받되 새 행은 active 그대로. 이벤트 없는 제거는 channels가 409 `SLACK_NOT_INSTALLED`이고 같은 호출로 identity가 `revoked`가 된다. `invalid_auth`는 이 경로를 타지 않는다(상태 불변).
+기대: 첫 이벤트 뒤 install `revoked`, identity `revoked`·revision 2·`revoked_at` 채움, 재전송은 변화 없음. 콘솔 Slack 화면 상단은 "재설치 필요". 재설치하면 새 active 행이 하나 더 생기고 상단이 "연결됨". 늦은 이벤트는 `processed`로 받되 새 행은 active 그대로. 이벤트 없는 제거는 channels가 409 `SLACK_NOT_INSTALLED`이고 같은 호출로 identity가 `revoked`가 된다. `invalid_auth`는 이 경로를 타지 않는다(상태 불변).
 
 Slack 연결 콜백 화면·연결 해제는 [access-control.md](access-control.md) c의 4와 [web-settings.md](web-settings.md) 4를 이어서 실행한다. 에이전트 신원 수동 연결/회수·Slack 채널 binding·처리 시점 권한 판정은 c·g의 진단 블록이다. 함수 직접 호출 결과와 HTTP inbound 증거를 구분한다.
 
@@ -914,7 +914,7 @@ ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[
 # 5) 턴이 서지 않은 글: 스위치 shadow에서 쓰고 개인 대화를 끈다. 런타임이 있는 동안 내린 스위치는
 # 몇 초 안에 다시 on이 되므로, 4에서 런타임을 멈춘 지 3분 20초가 지난 뒤에 한다.
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":true}'
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}'
+ap_web POST "/v1/agents/$AID/slack/conversation/rollout" '{"rollout":"shadow"}'
 ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-shadow","body":"written in shadow"}'
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
 ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns}]'

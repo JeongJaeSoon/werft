@@ -164,9 +164,7 @@ function MembersPage() {
   return (
     <Page
       title={t("nav.members")}
-      description={t(
-        onTeams || manages ? "members.description" : "members.withheld",
-      )}
+      description={onTeams || manages ? undefined : t("members.withheld")}
       actions={
         path === "/members" || onInvites ? (
           <InviteButton />
@@ -526,6 +524,9 @@ function MemberTable({
       setLeft(!enable && agents.length > 0 ? { name, agents } : null);
       if (enable || agents.length === 0)
         notify(t(enable ? "members.enabled" : "members.disabled", { name }));
+      void queryClient.invalidateQueries({
+        queryKey: queryKeysOf(client).invites,
+      });
       await reload();
     },
     onError: (error, { enable }) => {
@@ -539,6 +540,13 @@ function MemberTable({
     setAsking(true);
   };
   const busy = changeRole.isPending || setAccess.isPending;
+  const invites = useQuery(invitesQuery(client));
+  const invitesSent =
+    invites.data?.items.filter(
+      (invite) =>
+        invite.status === "pending" &&
+        invite.invited_by === asked?.member.user_id,
+    ).length ?? 0;
 
   return (
     <>
@@ -587,17 +595,9 @@ function MemberTable({
                   summary={
                     <>
                       <span className="block truncate">{member.email}</span>
-                      <TableFacts
-                        facts={[
-                          state,
-                          teams,
-                          lastSeen ? (
-                            <span key="seen" className="whitespace-normal">
-                              {t("members.column.lastSeen")} {lastSeen}
-                            </span>
-                          ) : null,
-                        ]}
-                      />
+                      {disabled || teams ? (
+                        <TableFacts facts={[disabled ? state : null, teams]} />
+                      ) : null}
                     </>
                   }
                 >
@@ -755,11 +755,14 @@ function MemberTable({
                 "members.disableStops",
                 "members.disableFreezes",
                 "members.disableShared",
+                ...(invitesSent > 0
+                  ? (["members.disableInvites"] as const)
+                  : []),
                 "members.disableUndo",
               ] as const)
         ).map((key) => (
           <span key={key} className="block">
-            {t(key)}
+            {t(key, { count: invitesSent })}
           </span>
         ))}
         confirmLabel={t(

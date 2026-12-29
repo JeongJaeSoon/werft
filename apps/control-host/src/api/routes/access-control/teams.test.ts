@@ -62,12 +62,10 @@ const OWNED_AGENT = {
   status: "active" as const,
   active_settings_id: null,
   activation_revision: -1,
-  auto_model_migration: false,
   packages_enabled: false,
   security_level: "standard" as const,
   docker_policy: "repository" as const,
   dm_enabled: true,
-  model_migration_failure: null,
   without_manager: false,
   without_manager_since: "2026-11-30T09:00:00.000Z",
   created_by: USER,
@@ -634,12 +632,10 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       status: "active" as const,
       active_settings_id: null,
       activation_revision: -1,
-      auto_model_migration: false as const,
       packages_enabled: false,
       security_level: "standard" as const,
       docker_policy: "repository" as const,
       dm_enabled: true,
-      model_migration_failure: null,
       without_manager: false,
       without_manager_since: null,
       created_by: USER,
@@ -1017,7 +1013,7 @@ describe("an agent's managers and its additional teams, each at its own path", (
     ["removeAgentManager", `${managers}/${USER}`, USER, MANAGERS],
     ["removeAgentAdditionalTeam", `${teams}/${TEAM}`, TEAM, AGENT_TEAMS],
   ] as const)(
-    "DELETE %s takes one off; the last is 409",
+    "DELETE %s takes one off, the last too",
     async (op, path, id, view) => {
       let asked: unknown;
       const service = {
@@ -1033,12 +1029,6 @@ describe("an agent's managers and its additional teams, each at its own path", (
         const refused = await call(app({}, { [op]: fail }), "DELETE", path);
         expect(refused.status).toBe(status);
       }
-      const lastOne = async () => {
-        throw new SessionServiceError("LAST_AGENT_MANAGER", "last manager");
-      };
-      const last = await call(app({}, { [op]: lastOne }), "DELETE", path);
-      expect(last.status).toBe(409);
-      expect((await errorOf(last)).code).toBe("LAST_AGENT_MANAGER");
     },
   );
 });

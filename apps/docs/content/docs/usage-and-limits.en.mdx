@@ -9,7 +9,7 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
-| Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Owners set it; owners and the agent's managers can view it |
+| Agent monthly budget | **Manage agents** › agent name › **Budget** (`/agents/<agent id>?tab=budget`) | Owners set it; owners and the agent's managers can view it |
 | Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Owners only |
 | Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; owners see the whole workspace too |
 | Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's managers also see the agents they manage; owners see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
@@ -43,7 +43,7 @@ When the agent cannot answer because its budget is short, used up or held by oth
 
 ### Set the budget
 
-1. As an owner, open **Agents**, select the agent, and go to **Monthly budget** on the **Settings** tab.
+1. As an owner, open **Agents**, select the agent, and go to its **Budget** page.
 2. Enter an amount in **Monthly budget (USD)**.
 3. Click **Save** in that section.
 
@@ -120,12 +120,12 @@ When no response server has been there for over two minutes (a server that died 
 
 ### Running now
 
-**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Owners see the whole workspace. Other members see the sessions they can view. Select a number to open **Sessions** filtered to that status. Only owners with whole-workspace usage access see all the cards below. Other members see one of them, **Now, by agent**. Theirs counts only the sessions they can view and leaves out the work in line. Sessions of agents they can't view are one row, **Agent you can't view**, without a name.
+**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Owners see the whole workspace. Other members see the sessions they can view. Select a number to open **Sessions** filtered to that status. Owners also see the seats in use out of all seats, and the sessions in line. When every seat is taken, new work is not refused: it waits in line and gets its turn by priority. Only owners with whole-workspace usage access see all the cards below. Other members see one of them, **Now, by agent**. Theirs counts only the sessions they can view and leaves out the work in line. Sessions of agents they can't view are one row, **Agent you can't view**, without a name.
 
 | Card | What it shows |
 | --- | --- |
-| Execution seats | Seats in use out of all seats, and a chart of the seats in use and the sessions in line, recorded every minute. Pick 1 hour or 24 hours, or read the values with **Show as a table**. Minutes when the scheduler did not run are blank |
-| The line | Sessions in line now, the longest line, work that ended in the last hour, how long 95% of the work waited, and what the seat count comes from |
+| Execution seats | A chart of the seats in use and the sessions in line, recorded every minute, with the longest line and when it was. Pick 1 hour or 24 hours. Hover over the chart or tap it to read the seats in use, the sessions in line and all seats at that time; move with the arrow keys and close with Esc. Minutes when the scheduler did not run are blank |
+| The line | Over the last hour, how long 95% of the work waited and how much work ended, and what the seat count comes from |
 | Sessions holding a seat now | Each session with its agent, who requested it, how long it has held the seat, and its status. Sessions you cannot view are not listed. They still count in **Execution seats** and **Now, by agent**, so there can be fewer rows than those figures |
 | Storage | The size of the stored input and outputs |
 | Now, by agent | For each agent, the sessions in progress, waiting for an answer and idle, and the work in line. The line for a seat and the line for model calls are counted apart, each with its longest wait. Work started without an agent is one **No agent** row |
@@ -134,7 +134,7 @@ To add seats, see [Capacity](/run-server/self-hosting/capacity).
 
 ### Cost
 
-On **Usage > Cost**, pick a date range (last 24 hours, or 7, 30 or 90 days); owners can switch **Scope** between **My usage** and **Whole workspace**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not owners see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
+On **Usage > Cost**, pick a date range (last 24 hours, or 7, 30 or 90 days); owners can switch **Scope** between **My usage** and **Whole workspace**. The title row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not owners see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
 One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for owners, that agent's managers and the people in its responsible team as it is now. After the agent moves to another team, the old team keeps seeing the usage up to then and the new team sees what came after ([When the responsible team changes](/agents/permissions#change-team)). How much each person used is for owners alone; an agent's managers do not see it either.
 
@@ -153,19 +153,19 @@ Press **Tokens** or **Cache use** to open the [Model calls](#model-calls) tab fo
 
 Press **Sessions** or **Run time** to open a panel with the total, the average, the busiest day and how it moved over the period. From two weeks on, it also shows the average of each weekday.
 
-**Cost over time** shows the period's cost as one figure and as bars. The cost is a price-table estimate for sessions and conversations; calls to models of unknown price are noted separately with their count. The cost per session is the session cost ÷ sessions, with conversation cost left out. 24 hours show one bar an hour, 7 and 30 days one a day, and 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days. A hatched bar is a stretch that is not full yet, or whose cost has not all been reported. On a phone the bars are put together into a few, each with its amount.
+**Cost over time** shows the period's cost as one figure and as bars. The cost is a price-table estimate for sessions and conversations; session and conversation calls to models of unknown price are noted separately with their count. Hover over a bar for that day's cost by name. A day whose calls all have no price says **Cost unknown**, not $0; a day where only some do says how many beside the known amount. The cost per session is the session cost ÷ sessions, with conversation cost left out. 24 hours show one bar an hour, 7 and 30 days one a day, and 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days. A hatched bar is a stretch that is not full yet, or whose cost has not all been reported. On a phone the bars are put together into a few, each with its amount.
 
-The cost is split by agent, model, person or team, whichever you pick. The bars stack the five largest names and the rest; press a name to bring out its part. **Details** shows each name's own bars on one scale and ends with the four costliest sessions. Press a bar to open that day's cost split by name; press the same bar again in the panel to go back to the whole period. A bar of several days narrows to those days first, then to one of them. The picked day stays in the address, so you can share it as a link. Switch to **Table** for every name's sessions, tokens and cost. A cost in the table adds sessions and conversations. Hover over it, move to it with the keyboard or tap it to see the two apart. Split by model, the table holds session costs only. **Who started it** shows conversation costs by kind. The other cards are:
+The cost is split by agent, model, person or team, whichever you pick. The bars stack the five largest names and the rest; press a name to bring out its part. **Details** shows each name's own bars on one scale, then a table of every name's sessions, tokens and cost, and ends with the four costliest sessions. Press a bar to open that day's cost split by name; press the same bar again in the panel to go back to the whole period. A bar of several days narrows to those days first, then to one of them. The picked day stays in the address, so you can share it as a link. A cost in the table adds sessions and conversations. Hover over it, move to it with the keyboard or tap it to see the two apart. The table notes only the sessions' calls of unknown price, so a name whose conversation calls alone have no price shows $0.00 there. Split by model, the table holds session costs only. **Who started it** shows conversation costs by kind. The other cards are:
 
 | Card | What it shows |
 | --- | --- |
-| Costliest sessions | The sessions started in the period, highest cost first. It lists only the sessions you may open and whose cost you may see. The cost runs from the start of the session to now. **At least** marks a session with unreported cost or with calls to a model without a price |
-| Who started it | Cost of the work people started, and of the work agents started on their own |
-| Worth a look | Calls to models without a price, and calls to models an owner set to $0, with the names of the models (**Whole workspace** only) |
+| Costliest sessions | The sessions started in the period, highest cost first. It lists only the sessions you may open and whose cost you may see. The cost runs from the start of the session to now. **At least** marks a session with unreported cost or with calls to a model without a price; **Cost unknown** says none of it is counted |
+| Who started it | Cost of the work people started, and of the work agents started on their own. A person whose conversation calls all have no price says **Cost unknown**, not $0. The agents' own part and the kinds of conversation cost do not note conversation calls without a price |
+| Worth a look | Calls to models without a price, and calls to models an owner set to $0, with the names of the models. Only session calls count. Once you set a price, calls from then on are in the cost (**Whole workspace** only) |
 | Seat hours | How long sessions held execution seats, for each team and execution isolation level. One seat used for an hour is one hour (**Whole workspace** only) |
 | Most one session may use | The cost and tokens one session may use (**My usage** only) |
 
-Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
+Under the cards, one line gives the scope and the period (UTC). A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
 
 The cost per merged pull request is on the [Achievements](/achievements) screen.
 
@@ -179,6 +179,8 @@ For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).
 ### Model calls [#model-calls]
 
 **Usage > Model calls** shows each time an agent called a model, one call a row. Use it to find when failures piled up, which connection is slow, and why one call failed. Pick a period of 1, 6 or 24 hours, or 7 or 30 days; every time is in UTC. For calls older than 30 days, pick a day in the date field next to the period. Calls from before recording began are not shown, and when the period reaches back that far the screen says when recording began. This record does not hold the text of questions and answers; read that in the session or conversation.
+
+The four tiles at the top are the share of calls that succeeded, the median first response, the tokens and the cache use. When calls failed, a link on the first tile shows only those. The graph below them shows **Calls**, **Tokens** or **First response**.
 
 #### How calls are counted
 
@@ -212,13 +214,13 @@ While a model was busy, the graph has a label above it with the name of the conn
 
 You can also drag over the graph, or use the arrow keys, to pick any time. The period, the time and the filters stay in the address, so sending the address opens the same screen. The person you send it to sees only the calls they can see.
 
-#### Finding by number
+#### Finding by ID
 
-Paste a model call number, a session ID, the number of a turn or an attempt, or the provider's request number into the search box to find its calls whatever the period and filters. The number of a call you cannot see gets the same answer as a number that does not exist. An agent whose name the session list hides from you appears here only as **Agent you can't view**, and its calls still count. A trace ID cannot be searched for.
+Paste a model call ID, a session ID, a conversation turn ID, a turn attempt ID, or a model company request ID into the search box to find its calls whatever the period and filters. The ID of a call you cannot see gets the same answer as an ID that does not exist. An agent whose name the session list hides from you appears here only as **Agent you can't view**, and its calls still count. A trace ID cannot be searched for. Open **Show IDs** in the details of a call to see all of its IDs.
 
 #### Tools a call used [#model-call-tools]
 
-The details of a call list the tools it asked for, in order, each with its result and time taken. Click a tool's name to open that tool under **Tool activity**; **View model call** there leads back to the call that asked for it. The two are joined only by the number the provider gave its answer, never by times that are close. The tools and links are not shown when that number is missing, when the session's conversation record has been archived, or when you cannot see the call. Tools of a conversation answered without a session are not shown either.
+The details of a call list the tools it asked for, in order, each with its result and time taken. Click a tool's name to open that tool under **Tool activity**; **View model call** there leads back to the call that asked for it. The two are joined only by the ID the provider gave its answer, never by times that are close. The tools and links are not shown when that ID is missing, when the session's conversation record has been archived, or when you cannot see the call. Tools of a conversation answered without a session are not shown either.
 
 #### Downloading CSV
 
@@ -226,7 +228,19 @@ The file has one row for each call of the period, the filters and the time picke
 
 ### Tool activity
 
-**Usage > Tool activity** shows the calls, failures and time of each tool agents used. Pick the last 24 hours, or 7, 30 or 90 days. The graph has one bar an hour over 24 hours, and one a day or week over longer periods. Of the three cards at the top, the failure rate is chosen among tools called at least 5 times, and the two of time leave out the tool that waits for a person's answer. The table below lists every tool. The filter row ends with the time the figures were read, in UTC. Click a tool's name to see its calls, each with its session, and with **View model call** where the model call that asked for the tool is known. The open tool stays in the address.
+**Usage > Tool activity** shows the calls, failures and time of each tool agents used. Pick the last 24 hours, or 7, 30 or 90 days. The graph has one bar an hour over 24 hours, and one a day or week over longer periods. Of the three cards at the top, the failure rate is chosen among tools called at least 5 times, and the two of time leave out the tool that waits for a person's answer. Hover over a bar or tap it for its calls and failures. The table below lists every tool. A call with no result yet counts in the calls only. The title row ends with the time the figures were read, in UTC. Click a tool's name to see its calls, each with its session, and with **View model call** where the model call that asked for the tool is known. The open tool stays in the address.
+
+### Agent budgets
+
+Only owners see **Usage > Agent budgets**. The three tiles at the top count the statuses and dates of the table below.
+
+| Tile | Meaning |
+| --- | --- |
+| Own work stopped | Agents past 80% of their budget, whose self-started work has stopped |
+| Stopped | Agents that do not run because their budget is used up or 0 |
+| Will run out this month | Agents that will use up their budget before the month ends at the pace so far, with the first one and its date |
+
+The graph shows what each agent has spent this month up to each day. Hover over it or tap it to read a day's values and their total; move with the arrow keys and close with Esc. Days follow the time zone that divides the budget month. A cost corrected later can lower a line.
 
 ## When a budget stops a call (`403 budget_exceeded`)
 

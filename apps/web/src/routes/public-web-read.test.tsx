@@ -12,7 +12,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const AGENT_TAB = `/agents/${AGENT_ID}?tab=connect`;
+const AGENT_TAB = `/agents/${AGENT_ID}?tab=network#con-web`;
 const AGENT_API = `/v1/agents/${AGENT_ID}/public-web-read`;
 const WORKSPACE_PAGE = "/settings/workspace/network-access?tab=web";
 const WORKSPACE_API = `/v1/workspaces/${WORKSPACE_ID}/public-web-read`;
@@ -33,19 +33,6 @@ function agentRoutes(
     "GET /v1/auth/me": () => json(200, who),
     [`GET /v1/agents/${AGENT_ID}/egress-destinations`]: () =>
       json(200, { items: [] }),
-    [`GET /v1/agents/${AGENT_ID}/egress-denials`]: () =>
-      json(200, {
-        items: ["93.184.216.34", "name.example.com"].map((host) => ({
-          agent_id: AGENT_ID,
-          host,
-          port: 443,
-          first_denied_at: "2026-12-08T09:00:00.000Z",
-          last_denied_at: "2026-12-08T09:00:00.000Z",
-          denied_turns: 1,
-          reasons: ["not_listed"],
-        })),
-        next_cursor: null,
-      }),
     [`GET ${AGENT_API}`]: () => json(200, held),
     [`PUT ${AGENT_API}`]: async (request: Request) => {
       const { public_web_read } = (await request.json()) as {
@@ -79,7 +66,7 @@ describe("[보안] public web reading in the console", () => {
     const toggle = await within(await section()).findByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(described(toggle)).toContain(
-      "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
+      "허용 주소는 이 스위치와 상관없이 열립니다.",
     );
     expect(described(toggle)).toContain("IP로 적은 주소는 열리지 않습니다.");
 
@@ -134,20 +121,6 @@ describe("[보안] public web reading in the console", () => {
     expect(described(toggle)).toContain(
       "워크스페이스에서 켜져 있어 이 에이전트도 켜져 있습니다.",
     );
-  });
-
-  test("a refused address written as an IP says it does not open", async () => {
-    renderAt(
-      AGENT_TAB,
-      agentRoutes({ public_web_read: true, workspace_public_web_read: false }),
-    );
-    const lines = await screen.findByRole("table", { name: "막힌 주소" });
-    // Once, for the address written as an IP, not for the name beside it.
-    expect(
-      lines.textContent?.split(
-        "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
-      ),
-    ).toHaveLength(2);
   });
 
   test.each(["agent", "workspace"])(

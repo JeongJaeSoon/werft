@@ -128,7 +128,7 @@ export function ChannelReading({
   const field = (
     name: HistoryField,
     label: Parameters<typeof t>[0],
-    hint: Parameters<typeof t>[0],
+    hint?: Parameters<typeof t>[0],
   ) => {
     const { max } = CHANNEL_HISTORY[name];
     const bad = refused.includes(name);
@@ -149,7 +149,7 @@ export function ChannelReading({
             setDraft((typed) => ({ ...typed, [name]: target.value }))
           }
         />
-        <FieldDescription>{t(hint)}</FieldDescription>
+        {hint ? <FieldDescription>{t(hint)}</FieldDescription> : null}
         <FieldError>
           {bad ? t("workspace.channelReadingRange", { max }) : undefined}
         </FieldError>
@@ -181,11 +181,7 @@ export function ChannelReading({
         "workspace.channelReadingDays",
         "workspace.channelReadingDaysHint",
       )}
-      {field(
-        "channel_history_posts",
-        "workspace.channelReadingPosts",
-        "workspace.channelReadingPostsHint",
-      )}
+      {field("channel_history_posts", "workspace.channelReadingPosts")}
     </SettingsSection>
   );
 }

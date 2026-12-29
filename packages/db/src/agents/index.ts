@@ -1,6 +1,5 @@
 export {
   agentOf,
-  audienceLimited,
   audienceTeams,
   emergencyStopperName,
   insideTeamNames,
@@ -19,6 +18,7 @@ export {
 } from "./conversation-gate.ts";
 export { writeDmEnabled } from "./dm-enabled.ts";
 export { dmModeOf } from "./dm-mode.ts";
+export { agentColumns } from "./live-columns.ts";
 export {
   agentNamesOf,
   agentsManagedBy,

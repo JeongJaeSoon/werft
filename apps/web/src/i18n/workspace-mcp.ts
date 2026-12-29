@@ -1,9 +1,7 @@
 export const workspaceMcpKo = {
-  "settings.mcp.pageDescription":
-    "에이전트가 쓸 외부 도구를 연결합니다. 여기에 등록한 서버는 모든 에이전트가 기본으로 씁니다.",
+  "settings.mcp.pageDescription": "모든 에이전트가 기본으로 씁니다.",
   "workspaceMcp.title": "워크스페이스 서버",
-  "workspaceMcp.description":
-    "오너가 등록하고 인증합니다. token은 에이전트에게 보이지 않습니다.",
+  "workspaceMcp.description": "인증 정보는 에이전트에게 보이지 않습니다.",
   "workspaceMcp.add": "서버 등록",
   "workspaceMcp.empty": "등록한 서버가 없습니다.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -331,7 +329,7 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.title": "MCP 서버",
   "agentWorkspaceMcp.column.on": "사용",
   "agentWorkspaceMcp.description":
-    "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다. 이 에이전트가 쓰지 않을 것은 끕니다.",
+    "워크스페이스에 등록한 서버입니다. 쓰지 않을 것은 끕니다.",
   "agentWorkspaceMcp.empty":
     "워크스페이스에 등록한 서버가 없습니다. 오너가 설정 > MCP 서버에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
@@ -365,7 +363,7 @@ export const workspaceMcpKo = {
   "agentAccountChannels.title": "에이전트 계정을 쓰는 채널",
   "agentAccountChannels.label": "모든 공개 채널에서 에이전트 계정 사용",
   "agentAccountChannels.hint":
-    "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트나 다른 조직 사람이 있거나 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 탭에서 따로 켜고 끕니다.",
+    "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트나 다른 조직 사람이 있거나 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 화면에서 따로 켜고 끕니다.",
   "agentAccountChannels.on": "켜짐",
   "agentAccountChannels.off": "꺼짐",
   "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
@@ -406,11 +404,9 @@ export const workspaceMcpKo = {
 } as const;
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
-  "settings.mcp.pageDescription":
-    "Connect outside tools for agents. Every agent uses the servers registered here by default.",
+  "settings.mcp.pageDescription": "Every agent uses these by default.",
   "workspaceMcp.title": "Workspace servers",
-  "workspaceMcp.description":
-    "Owners register them and sign in. Agents never see the token.",
+  "workspaceMcp.description": "Agents never see the credentials.",
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -739,7 +735,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.title": "MCP servers",
   "agentWorkspaceMcp.column.on": "Use",
   "agentWorkspaceMcp.description":
-    "This agent uses every MCP server of the workspace. Turn off the ones it should not use.",
+    "The servers registered in the workspace. Turn off the ones it should not use.",
   "agentWorkspaceMcp.empty":
     "The workspace has no servers. An owner registers them under Settings > MCP servers.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
@@ -775,7 +771,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentAccountChannels.label":
     "Use the agent's account in all public channels",
   "agentAccountChannels.hint":
-    "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest or someone from another organization is present or Slack can't say whether one is. Turn single channels on or off in the Slack tab.",
+    "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest or someone from another organization is present or Slack can't say whether one is. Turn single channels on or off on the Slack page.",
   "agentAccountChannels.on": "On",
   "agentAccountChannels.off": "Off",
   "agentAccountChannels.saved":
@@ -820,11 +816,9 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
 };
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
-  "settings.mcp.pageDescription":
-    "エージェントが使う外部ツールを接続します。ここに登録したサーバーは、すべてのエージェントが既定で使います。",
+  "settings.mcp.pageDescription": "すべてのエージェントが既定で使います。",
   "workspaceMcp.title": "ワークスペースのサーバー",
-  "workspaceMcp.description":
-    "オーナーが登録して認証します。token はエージェントに見えません。",
+  "workspaceMcp.description": "認証情報はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -1158,7 +1152,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.title": "MCP サーバー",
   "agentWorkspaceMcp.column.on": "使用",
   "agentWorkspaceMcp.description":
-    "ワークスペースに登録した MCP サーバーは既定で使います。このエージェントが使わないものはオフにします。",
+    "ワークスペースに登録したサーバーです。使わないものはオフにします。",
   "agentWorkspaceMcp.empty":
     "ワークスペースに登録したサーバーはありません。オーナーが設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",
@@ -1193,7 +1187,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentAccountChannels.label":
     "すべての公開チャンネルでエージェントのアカウントを使用",
   "agentAccountChannels.hint":
-    "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストか他の組織の人がいるチャンネル、その有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack タブで切り替えます。",
+    "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストか他の組織の人がいるチャンネル、その有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack 画面で切り替えます。",
   "agentAccountChannels.on": "オン",
   "agentAccountChannels.off": "オフ",
   "agentAccountChannels.saved":

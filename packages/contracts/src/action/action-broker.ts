@@ -99,7 +99,7 @@ export const ACTION_REFUSAL_CODES = {
   pull_request_closed: byServer,
   no_repository: byPolicy,
   repository_not_allowed: byPolicy,
-  allowed_in_newer_release: byPolicy,
+  allowed_in_newer_settings: byPolicy,
   // `attach_repository`: not the repository the call says the person named.
   not_the_requested_repository: byServer,
   github_disabled: byPolicy,

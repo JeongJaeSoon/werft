@@ -25,6 +25,7 @@ import {
   blockedNote,
   CARRIED,
   ClassifierGrants,
+  classifierLimitOf,
   classifierOf,
   ELSEWHERE,
   heldAsk,
@@ -642,7 +643,7 @@ export function buildSdkOptions(
       return await askOfRefusal(input, toolUseId, options);
     } finally {
       ledger.permissionSettled(input.tool_use_id);
-      ledger.toolSettled(input.tool_use_id);
+      ledger.toolRefused(input.tool_use_id);
     }
   };
   // The engine's retry note leaves the retry to whether the user asked for
@@ -687,7 +688,7 @@ export function buildSdkOptions(
       // settles it here rather than waiting on a tool_result.
       const deny = (message: string, basis: "not_permitted" | "hook_deny") => {
         notByRule.add(options.toolUseID);
-        ledger.toolSettled(options.toolUseID);
+        ledger.toolRefused(options.toolUseID);
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -748,6 +749,7 @@ export function buildSdkOptions(
             : config.classifierApproval === true
               ? refusedAtLimit(options)
               : undefined;
+        const limit = classifier && classifierLimitOf(classifier.reason);
         const folder = folders.get(options.toolUseID);
         const decision = await hooks.onPermission({
           ...(folder === undefined ? {} : { folder }),
@@ -758,6 +760,7 @@ export function buildSdkOptions(
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
           ...(classifier === undefined ? {} : { classifier }),
+          ...(limit === undefined ? {} : { classifierLimit: limit }),
           ...(granted === ELSEWHERE || heldAsk(options)
             ? { held: true as const }
             : {}),
@@ -792,7 +795,7 @@ export function buildSdkOptions(
         ledger.permissionSettled(options.toolUseID);
         if (!allowed) {
           notByRule.add(options.toolUseID);
-          ledger.toolSettled(options.toolUseID);
+          ledger.toolRefused(options.toolUseID);
         }
       }
     },

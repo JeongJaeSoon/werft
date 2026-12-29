@@ -37,9 +37,9 @@ export const SECTION = {
   /** The new-agent flow's one section. */
   advanced: "slack-advanced",
 } as const;
-/** The tab's sections, in the side list's words. */
+/** The page's sections, in the side list's words. */
 export const SECTION_LABEL = {
-  slack: "agent.tabs.slack",
+  slack: "agent.section.status",
   mode: "agentSlack.conversation",
   channels: "slack.channels",
   search: "agentChannelSearch.title",
@@ -58,11 +58,11 @@ export const SLACK_WARNING_KEY = {
     title: "slack.repositoryRequired.title",
     body: "slack.repositoryRequired.body",
   },
-  release_unavailable: {
+  settings_unavailable: {
     title: "slack.settingsUnavailable.title",
     body: "slack.settingsUnavailable.body",
   },
-  no_active_release: {
+  no_active_settings: {
     title: "slack.noActiveSettings.title",
     body: "slack.noActiveSettings.body",
   },

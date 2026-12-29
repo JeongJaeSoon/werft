@@ -661,7 +661,7 @@ describe("에이전트 상세의 대화 목록", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TURNS}`]: () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("tab", { name: "대화 기록" });
+    await screen.findByRole("link", { name: "대화 기록" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(reads(api)).toEqual([]);
   });
@@ -1435,7 +1435,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
   });
 });
 
-describe("설정 탭의 개인 대화 설정", () => {
+describe("일반 쪽의 개인 대화 설정", () => {
   const TAB = `/agents/${AGENT_ID}?tab=settings`;
   const DM = `/v1/agents/${AGENT_ID}/dm/settings`;
   const empty = () => json(200, { items: [], next_cursor: null });
@@ -1464,9 +1464,7 @@ describe("설정 탭의 개인 대화 설정", () => {
     expect(toggle.getAttribute("aria-disabled") === null).toBe(true);
     // The switch says it: no word beside it.
     expect(within(row).queryByText("켜짐")).toBeNull();
-    expect(row.textContent).toContain(
-      "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
-    );
+    expect(row.textContent).toContain("웹과 Slack DM에 함께 적용됩니다.");
     const user = await setupUser();
     await user.click(toggle);
     await waitFor(() =>

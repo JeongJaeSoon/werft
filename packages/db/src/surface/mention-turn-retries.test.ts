@@ -656,13 +656,13 @@ test("the budget page's link is in the line of a workspace owner who reads it al
     const turn = await refused(by, undefined, spent);
     expect(await retries.tell(turn, "budget")).toBe("enqueued");
     const { rows } = await client.query<{ link: string | null }>(
-      "SELECT body->>'link_url' AS link FROM slack_outbox ORDER BY created_at DESC LIMIT 1",
+      "SELECT body->>'link_url' AS link FROM slack_outbox ORDER BY seq DESC LIMIT 1",
     );
     return rows[0]?.link;
   };
 
   expect(await linkOf(false, "owner")).toBe(
-    `https://console.example/agents/${AGENT}?tab=settings`,
+    `https://console.example/agents/${AGENT}?tab=budget`,
   );
   expect(await linkOf(false, "member")).toBeNull();
   // The used-up line of a channel thread is read by others too.
@@ -670,7 +670,7 @@ test("the budget page's link is in the line of a workspace owner who reads it al
   // In a DM the owner reads it alone.
   await client.query("UPDATE conversation_topics SET slack_channel_id = 'D1'");
   expect(await linkOf(true, "owner")).toBe(
-    `https://console.example/agents/${AGENT}?tab=settings`,
+    `https://console.example/agents/${AGENT}?tab=budget`,
   );
   expect(await linkOf(true, "member")).toBeNull();
 });

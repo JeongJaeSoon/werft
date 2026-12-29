@@ -1,4 +1,5 @@
 import { flowEn, formsEn, sessionsEn } from "@werft-ai/react";
+import { accessLogEn } from "./access-log.ts";
 import { achievementRulesEn } from "./achievement-rules.ts";
 import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
@@ -14,6 +15,7 @@ import { agentInstructionsEn } from "./agent-instructions.ts";
 import { agentIsolationEn } from "./agent-isolation.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
+import { agentMenuEn } from "./agent-menu.ts";
 import { agentNewEn } from "./agent-new.ts";
 import { agentOverviewEn } from "./agent-overview.ts";
 import { agentPackagesEn } from "./agent-packages.ts";
@@ -91,7 +93,7 @@ export const slackEn = {
   "slack.error.refused":
     "Slack refused the request (code: {code}). Give the code to an owner.",
   "slack.error.noAnswer":
-    "Slack did not answer, so the install could not finish. Start the install again from the Slack tab.",
+    "Slack did not answer, so the install could not finish. Start the install again from the Slack page.",
   "slack.error.unknown":
     "The request could not be processed, and trying again may not help (code: {code}). Give the code to an owner.",
   "slack.error.consoleOrigin":
@@ -103,13 +105,13 @@ export const slackEn = {
   "slack.error.notInstalled":
     "Install the Slack app before connecting channels.",
   "slack.error.denied":
-    "Slack installation was declined. You can install again from the Slack tab.",
+    "Slack installation was declined. You can install again from the Slack page.",
   "slack.error.expired":
-    "The installation link expired or was already used. Install again from the Slack tab.",
+    "The installation link expired or was already used. Install again from the Slack page.",
   "slack.error.gone":
     "Slack no longer has this app. Delete it under Danger zone, then install again to create a new one.",
   "slack.error.rejected":
-    "The Slack app or workspace did not match. Start again from the Slack tab.",
+    "The Slack app or workspace did not match. Start again from the Slack page.",
   "slack.error.cursor":
     "The channel list changed. Refresh to search again from the beginning.",
   "slack.error.botUnknown":
@@ -123,13 +125,13 @@ export const slackEn = {
   "agents.flow.channels": "Connect channels",
   "slack.app": "Slack app",
   "slack.installLeft.eventsUrl":
-    "The app is installed, but with no https address to receive events, Slack events were not registered. Save an events address in the workspace Slack settings, then press Recheck on the Slack tab.",
+    "The app is installed, but with no https address to receive events, Slack events were not registered. Save an events address in the workspace Slack settings, then press Recheck on the Slack page.",
   "slack.installLeft.finalize":
-    "The app is installed, but event registration and channel joins did not finish. Recheck the events address on the Slack tab and look at the channel states.",
+    "The app is installed, but event registration and channel joins did not finish. Recheck the events address on the Slack page and look at the channel states.",
   "slack.installLeft.configError":
-    "The app is installed, but Slack refused the app's token or permissions, so the channels could not be checked. See why in the Slack tab's channel list.",
+    "The app is installed, but Slack refused the app's token or permissions, so the channels could not be checked. See why on the Slack page's channel list.",
   "slack.installLeft.joinFailed":
-    "The app is installed, but the bot could not join a channel. See why in the Slack tab's channel list.",
+    "The app is installed, but the bot could not join a channel. See why on the Slack page's channel list.",
   "slack.joinHintAuto":
     "The bot automatically joins public channels when responses are enabled. Invite the bot to private channels with /invite.",
   "slack.appId": "App ID",
@@ -168,16 +170,16 @@ export const slackEn = {
     "Slack did not answer the update of this app's settings. It may not receive newly added events. Press Recheck; otherwise the server tries again when it next starts.",
   "slack.repositoryRequired.title": "Sessions can't start from Slack",
   "slack.repositoryRequired.body":
-    "Slack sessions can't start on the current settings ({settings}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again in Settings, and new settings are made.",
+    "Slack sessions can't start on the current settings ({settings}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again under Model and instructions, and new settings are made.",
   "slack.issuerChanged.title": "Made by another Slack user",
   "slack.issuerChanged.body":
     "Slack user {previous} made this app, but the App Configuration Token now belongs to {user}. That token may not be able to install or change the app. If installing fails, register {previous}'s token again or add {user} as a collaborator on the app. If the app was already deleted in Slack, delete it under Danger zone and install again.",
   "slack.settingsUnavailable.title": "Sessions can't start from Slack",
   "slack.settingsUnavailable.body":
-    "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and new settings are made.",
+    "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. Under Model and instructions, choose a connection and model you can use and save, and new settings are made.",
   "slack.noActiveSettings.title": "No current settings",
   "slack.noActiveSettings.body":
-    "Until the first settings are in use, Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model and save, and the first settings are made.",
+    "Until the first settings are in use, Slack mentions and DMs are refused and only a notice is left in the thread. Under Model and instructions, choose a connection and model and save, and the first settings are made.",
   "slack.state.error": "Error",
   "slack.createInstall": "Create and install Slack app",
   "slack.configToken.unset":
@@ -194,7 +196,7 @@ export const slackEn = {
   "slack.delete": "Delete app",
   "slack.deleteTitle": "Delete the Slack app",
   "slack.deleteWarning":
-    "Deletes the app in Slack along with its stored credentials. This can't be undone; connecting again makes a new app.",
+    "Deletes the Slack app and its stored credentials. This can't be undone.",
   "slack.deleted": "Slack app deleted.",
   "slack.deletedStillCleaning":
     "Slack app deleted. Slack hasn't answered yet, so Werft keeps trying to clean up there.",
@@ -205,7 +207,7 @@ export const slackEn = {
   "slack.revoke": "Disconnect",
   "slack.revokeTitle": "Disconnect Slack",
   "slack.revokeWarning":
-    "Revoke this agent's Slack identity and channel bindings. Subsequent events will not be received; the Slack app stays and can be installed again.",
+    "All its channel connections are revoked too, and it takes no more messages from Slack. The app stays, but once it is installed again the channels have to be connected anew.",
   "slack.revoked": "Slack disconnected.",
   "slack.activateFirst": "Turn on the agent before creating its Slack app.",
   "slack.channels": "Channels",
@@ -222,14 +224,12 @@ export const slackEn = {
   "slack.channelHome": "Set home: {channel}",
   "slack.channelConnect": "Connect {channel}",
   "slack.channelsAudience":
-    "Everyone in a connected channel reads the replies, including people outside the responsible team.",
+    "People outside the responsible team read the replies in these channels too.",
   "slack.connectedChannels": "Connected channels",
   "slack.noConnectedChannels": "No connected channels",
   "slack.addChannelHint":
     "Choose Add channel to select where this agent responds.",
   "slack.addChannel": "Add channel",
-  "slack.tokenHint":
-    "The workspace's {token} this agent's Slack app is made with. Register or replace it in App integrations > Slack.",
   "slack.tokenManage": "Manage in App integrations > Slack",
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
@@ -284,8 +284,7 @@ export const slackEn = {
   "slack.agentAccount.resumeOf":
     "Turn the agent's account back on in {channel}",
   "slack.judgments": "Judgments",
-  "slack.judgments.hint":
-    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
+  "slack.judgments.hint": "What it decided about answering channel messages.",
   "slack.judgments.visibleOnly":
     "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
   "slack.judgments.hintQuiet":
@@ -299,7 +298,7 @@ export const slackEn = {
   "slack.judgments.loading": "Loading judgments",
   "slack.judgments.empty": "No judgments to show",
   "slack.judgments.emptyHint":
-    "Turn on Propose first; judgments appear once messages arrive in channels that listen to every message.",
+    "They appear once Propose first is on and a channel listens to every message.",
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
   "slack.judgments.deferred": "Deferred",
@@ -365,7 +364,7 @@ export const slackEn = {
   "slack.judgments.reason.rate_limited":
     "Over the hourly cap of an earlier version",
   "slack.judgments.reason.input_too_large": "Input too large",
-  "slack.judgments.reason.no_active_release": "No current settings",
+  "slack.judgments.reason.no_active_settings": "No current settings",
   "slack.judgments.reason.model_unavailable": "Model unavailable",
   "slack.judgments.reason.timed_out": "Timed out",
   "slack.judgments.reason.unreachable": "Model unreachable",
@@ -461,8 +460,7 @@ export const slackEn = {
     "Some channels may be missing or results may be out of date.",
   "slack.more": "Load more",
   "slack.reinstallTitle": "Reinstall the Slack app",
-  "slack.reinstallHint":
-    "Reinstall when permissions or event settings change. Opens Slack's consent screen.",
+  "slack.reinstallHint": "Reinstall when permissions change.",
   "slack.installHint":
     "Opens Slack's consent screen to install the app in this workspace.",
   "slack.installed": "Installed the app in Slack.",
@@ -471,8 +469,7 @@ export const slackEn = {
   "slack.copied": "Copied",
   "slack.copy": "Copy",
   "slack.inviteTitle": "Invite to a channel",
-  "slack.inviteHint":
-    "Paste this into a Slack channel's message box and send it to invite the bot to that channel.",
+  "slack.inviteHint": "Paste this into a channel to invite the bot.",
   "slack.openInSlack": "Open in Slack",
   "slack.newTab": "(opens in a new tab)",
   "slack.copyFailed":
@@ -555,7 +552,9 @@ export const en: Record<MessageKey, string> = {
   ...googleDriveEn,
   ...agentGitHubEn,
   ...agentInstructionsEn,
+  ...accessLogEn,
   ...agentAccessEn,
+  ...agentMenuEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,
   ...watchedWaitsEn,

@@ -149,12 +149,12 @@ jobs:
         run: .github/scripts/assert-no-docker-hub-images.sh docker
 
   # A job of its own, not a last step: a job timeout cancels every step left
-  # in that job, so only another job still sees a run that hung. One open
-  # issue per signal: repeats append to it.
-  report-failure:
+  # in that job, so only another job still sees a run that hung. A green
+  # night closes the issue; another green run may have taken one path of the two.
+  report:
     needs: [plan, upgrade]
     # A main push that is no release skips upgrade, and that is no failure.
-    if: always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -163,7 +163,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Open or update the failure issue
+      - name: Bring the issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -176,5 +176,5 @@ jobs:
             echo
             echo "Reproduce with \`deploy/kind/upgrade.sh\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-k8s-upgrade-failure \
+          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-k8s-upgrade-failure \
             "CI: K8s upgrade failed (nightly)" body.md

@@ -54,11 +54,11 @@ export function unrestoredPathsList(
 
 const COPY: Record<UserLocale, (list: string) => string> = {
   ko: (list) =>
-    `작업 공간을 저장 지점에서 되살리면서 .gitignore로 빠진 경로는 되살리지 않았어요. 필요하면 다시 만들어야 해요: ${list}. 에이전트에게도 같은 내용을 알렸어요.`,
+    `작업 공간을 저장 지점에서 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았어요. 필요하면 다시 만들어야 해요: ${list}. 에이전트에게도 같은 내용을 알렸어요.`,
   ja: (list) =>
-    `チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: ${list}。エージェントにも同じ内容を伝えました。`,
+    `チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: ${list}。エージェントにも同じ内容を伝えました。`,
   en: (list) =>
-    `The workspace was brought back from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: ${list}. The agent was told the same.`,
+    `The workspace was brought back from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: ${list}. The agent was told the same.`,
 };
 
 /** One post per attempt that stopped background work to hand its slot on. */

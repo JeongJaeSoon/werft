@@ -2,7 +2,7 @@ export const networkAccessKo = {
   "networkAccess.nav": "외부 사이트 접속",
   "networkAccess.title": "외부 사이트 접속",
   "networkAccess.description":
-    "에이전트가 로그인 정보 없이 접속해도 되는 바깥 사이트를 정합니다. 오너만 바꿀 수 있습니다.",
+    "에이전트가 로그인 정보 없이 접속해도 되는 사이트입니다.",
   "networkAccess.add": "주소 추가",
   "networkAccess.empty": "허용한 주소가 없습니다.",
   "networkAccess.filter": "주소로 찾기",
@@ -12,7 +12,7 @@ export const networkAccessKo = {
   "networkAccess.notice.credentialRoute":
     "'이미 열려 있음' 주소(GitHub, 모델 주소)는 Werft가 키를 붙여 따로 처리합니다. 추가해도 막지 않지만 그 줄이 하는 일은 없습니다.",
   "networkAccess.notice.packagesRoute":
-    "공개 패키지 레지스트리의 주소라서 이 줄이 여는 것은 없습니다. 패키지는 에이전트 설정의 '공개 레지스트리에서 받기'를 켜야 받습니다.",
+    "공개 패키지 레지스트리의 주소라서 이 줄이 여는 것은 없습니다. 패키지는 에이전트의 외부 사이트 접속에서 '공개 레지스트리에서 받기'를 켜야 받습니다.",
   "networkAccess.saved": "{address} 주소를 저장했습니다.",
   "networkAccess.alreadyOpen": "이미 열려 있음",
   "networkAccess.notice.directCalls":
@@ -47,7 +47,7 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "에이전트가 직접 여는 주소입니다. 여기서 받는 패키지에는 새 버전을 기다리는 기간이 적용되지 않을 수 있습니다. 검색은 따로 정합니다:",
+    "여기서 받는 패키지에는 새 버전을 기다리는 기간이 적용되지 않을 수 있습니다. 검색은 따로 정합니다:",
   "networkAccess.table.for": "누구에게",
   "networkAccess.table.allows": "허용하는 요청",
   "networkAccess.table.addedBy": "추가한 사람·날짜",
@@ -55,12 +55,11 @@ export const networkAccessKo = {
   "networkAccess.table.all": "모두",
   "networkAccess.table.readOnly": "읽기만",
   "networkAccess.table.readOnlyNote":
-    "읽기만은 가져오기(GET, HEAD, OPTIONS)만 되고, 보내거나 바꾸는 요청(POST 등)은 막습니다.",
+    "‘읽기만’은 가져오기만 되고, 보내거나 바꾸는 요청은 막습니다.",
   "networkAccess.table.inspected":
-    "허용하는 요청이나 경로를 좁힌 주소는 Werft가 HTTPS를 풀어 확인합니다. Java와 JVM 도구(Maven, Gradle), 인증서를 고정한 도구는 그 주소에서 실패하니, 그런 도구가 쓰는 주소는 좁히지 않고 추가하세요.",
+    "요청이나 경로를 좁힌 주소에서는 Java와 JVM 도구, 인증서를 고정한 도구가 실패합니다.",
   "networkAccess.table.agent": "에이전트",
   "networkAccess.table.why": "까닭",
-  "networkAccess.table.span": "처음 – 마지막",
   "networkAccess.table.turns": "막힌 턴",
   "networkAccess.private": "사설 주소",
   "networkAccess.block.scope":
@@ -70,7 +69,7 @@ export const networkAccessKo = {
   "networkAccess.block.credentialRoute":
     "이 차단은 모델, Git, MCP 요청에는 듣지 않습니다. 막으려면 그 연결을 지우세요.",
   "networkAccess.block.packagesRoute":
-    "이 차단은 패키지 받기에는 듣지 않습니다. 막으려면 에이전트 설정에서 '공개 레지스트리에서 받기'를 끄세요.",
+    "이 차단은 패키지 받기에는 듣지 않습니다. 막으려면 에이전트의 외부 사이트 접속에서 '공개 레지스트리에서 받기'를 끄세요.",
   "networkAccess.block.added":
     "{address} 주소를 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
   "networkAccess.block.removed":
@@ -89,10 +88,8 @@ export const networkAccessKo = {
   "networkAccess.error.address_blocked":
     "차단 줄이 있는 주소입니다. 차단을 먼저 지우세요.",
   "publicWebRead.title": "공개 웹 읽기",
-  "publicWebRead.note":
-    "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
-  "publicWebRead.ipNote":
-    "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
+  "publicWebRead.note": "허용 주소는 이 스위치와 상관없이 열립니다.",
+  "publicWebRead.ipNote": "IP로 적은 주소는 열리지 않습니다.",
   "publicWebRead.workspace.label": "워크스페이스 전체의 공개 웹 읽기",
   "publicWebRead.workspace.savedOn":
     "워크스페이스의 모든 세션에서 공개 웹 읽기를 켰습니다.",
@@ -112,11 +109,10 @@ export const networkAccessKo = {
   "publicWebRead.confirm.shell":
     "WebFetch뿐 아니라 세션 안의 curl 같은 프로그램에도 같이 열립니다.",
   "publicWebRead.confirm.submit": "켜기",
-  "newAgentPackages.description":
-    "공개 npm·RubyGems·Go·PyPI·crates.io·Maven Central 레지스트리는 허용 주소 표와 따로, 에이전트마다 켜고 끕니다.",
+  "newAgentPackages.description": "허용 주소와 따로, 에이전트마다 켜고 끕니다.",
   "newAgentPackages.label": "새 에이전트가 공개 레지스트리에서 받기",
   "newAgentPackages.note":
-    "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 설정에서 바꿉니다.",
+    "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 외부 사이트 접속에서 바꿉니다.",
   "newAgentPackages.savedOn":
     "앞으로 만드는 에이전트는 공개 레지스트리에서 패키지를 받습니다. 있던 에이전트는 그대로입니다.",
   "newAgentPackages.savedOff":
@@ -157,7 +153,7 @@ export const networkAccessKo = {
   "networkAccess.rules.pathsHint":
     "요청 경로(? 앞)에 맞출 정규식을 한 줄에 하나씩 적습니다. 경로 어디에서든 맞으므로 ^로 시작하기를 권합니다. 비우면 모든 경로입니다. 모두 합쳐 2,000바이트(한글 글자당 3바이트, 패턴마다 4바이트 더함)까지 받습니다.",
   "networkAccess.rules.inspected":
-    "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구(Maven, Gradle), 인증서를 고정한 도구는 이 주소에서 실패합니다. 그런 도구가 쓰는 주소는 메서드와 경로를 걸지 않은 항목으로 두세요.",
+    "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구, 인증서를 고정한 도구는 이 주소에서 실패합니다.",
   "networkAccess.rules.ipNarrowed":
     'IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. "모든 요청"에 경로 없이 열어야 통과합니다.',
   "networkAccess.rules.line.read_only": "읽기만(GET, HEAD, OPTIONS)",
@@ -215,16 +211,11 @@ export const networkAccessKo = {
   "networkAccess.error.web_session_required":
     "허용 주소는 콘솔에 로그인한 세션에서만 바꿀 수 있습니다.",
   "networkAccess.tab.allowed": "허용 주소",
-  "networkAccess.tab.denied": "막힌 주소",
   "networkAccess.tab.web": "웹 검색·웹 읽기",
   "networkAccess.web.read": "웹 읽기",
   "networkAccess.web.readDescription":
     "에이전트가 웹 페이지를 읽는 방법입니다. (WebFetch)",
-  "networkAccess.denied.description":
-    "세션이 열려다 막힌 주소입니다. 최근 것이 위에 옵니다. 주소의 경로는 남기지 않습니다.",
-  "networkAccess.denied.empty": "막힌 주소가 없습니다.",
   "networkAccess.denied.noAgent": "에이전트 없는 세션",
-  "networkAccess.denied.reasons": "까닭: {reasons}",
   "networkAccess.denied.reason.not_listed": "허용한 주소가 아님",
   "networkAccess.denied.reason.blocked": "오너가 차단한 주소",
   "networkAccess.denied.reason.method": "허용한 메서드가 아님",
@@ -295,7 +286,6 @@ export const networkAccessKo = {
     "이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 이 에이전트의 비밀 값을 삭제하고 다시 추가하세요.",
   "networkAccess.denied.fix.key_rules.unknown":
     "이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 비밀 값 화면에서 이 값이 붙는 요청을 확인하세요.",
-  "networkAccess.denied.methods": "막힌 메서드: {methods}",
   "networkAccess.denied.gitFetch":
     'git 받기가 막혔습니다. "모든 요청"으로 바꾸거나 문서의 받기만 예를 쓰세요.',
   "networkAccess.denied.gitFetchDoc": "받기만 예 보기",
@@ -317,6 +307,7 @@ export const networkAccessKo = {
   "networkAccess.requests.ask": "{name} · 요청한 사람 {by} · {at}",
   "networkAccess.requests.denied":
     "막힌 턴 {count}개 · 처음 {first} · 마지막 {last}",
+  "networkAccess.requests.deniedDays": "막힘 · 처음 {first} · 마지막 {last}",
   "networkAccess.requests.note": "메모: {note}",
   "networkAccess.requests.decidedBy": "처리한 사람 {name} · {at}",
   "networkAccess.requests.reason.line": "이유: {reason}",
@@ -349,7 +340,7 @@ export const networkAccessKo = {
   "networkAccess.requests.returnedAll": "열린 요청 {count}개를 거절했습니다.",
   "networkAccess.ca.title": "암호화된 연결 검사 인증서",
   "networkAccess.ca.description":
-    "읽기만이나 경로를 건 주소는 Werft가 HTTPS를 풀어 확인합니다. 그때 쓰는 서버 전체의 인증 기관(CA)입니다. 여기에는 공개 인증서만 보입니다.",
+    "요청이나 경로를 좁힌 주소를 확인할 때 씁니다.",
   "networkAccess.ca.empty":
     "아직 만들지 않았습니다. 처음 필요할 때 만들어집니다.",
   "networkAccess.ca.create": "지금 만들기",
@@ -366,7 +357,7 @@ export const networkAccessKo = {
   "networkAccess.ca.waiting":
     "이전 인증서로 시작한 작업이 남아 있어, 끝나면 새 인증서로 넘어갑니다.",
   "networkAccess.ca.expiry":
-    "자동으로 교체되지 않습니다. 끝난 인증서로는 검사하는 주소에 접속할 수 없으니, 끝나는 날보다 넉넉히 앞서 교체하세요.",
+    "자동으로 교체되지 않습니다. 끝나는 날 전에 교체하세요.",
   "networkAccess.ca.rotate": "교체하기",
   "networkAccess.ca.rotateTitle": "인증서를 교체할까요?",
   "networkAccess.ca.rotateBody":
@@ -387,8 +378,7 @@ export const networkAccessKo = {
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.nav": "Website access",
   "networkAccess.title": "Website access",
-  "networkAccess.description":
-    "Sets the outside sites agents may open without signing in. Only owners can change it.",
+  "networkAccess.description": "Sites agents may open without signing in.",
   "networkAccess.add": "Add address",
   "networkAccess.empty": "No addresses are allowed.",
   "networkAccess.filter": "Find an address",
@@ -398,7 +388,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     'Werft handles addresses marked "Already open" (GitHub, model addresses) itself, with its own key. Adding one is not refused, but the row does nothing.',
   "networkAccess.notice.packagesRoute":
-    "This is a public package registry's address, so the row opens nothing. Packages are fetched only while \"Fetch from public registries\" is on in the agent's settings.",
+    "This is a public package registry's address, so the row opens nothing. Packages are fetched only while \"Fetch from public registries\" is on under the agent's Website access.",
   "networkAccess.saved": "Saved {address}.",
   "networkAccess.alreadyOpen": "Already open",
   "networkAccess.notice.directCalls":
@@ -434,7 +424,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "Addresses agents open themselves. The wait for new versions may not apply to packages downloaded from them. Search is set separately:",
+    "The wait for new versions may not apply to packages downloaded from these. Search is set separately:",
   "networkAccess.table.for": "For",
   "networkAccess.table.allows": "Allowed requests",
   "networkAccess.table.addedBy": "Added by, on",
@@ -442,12 +432,11 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.table.all": "All",
   "networkAccess.table.readOnly": "Read only",
   "networkAccess.table.readOnlyNote":
-    "Read only allows GET, HEAD and OPTIONS. Requests that send or change something (POST and the like) are blocked.",
+    "“Read only” allows fetching, and blocks requests that send or change something.",
   "networkAccess.table.inspected":
-    "Werft opens HTTPS to check an address narrowed by request or path. Java and JVM tools (Maven, Gradle) and tools that pin certificates fail there, so add an address such tools use without narrowing it.",
+    "Java and JVM tools, and tools that pin certificates, fail at an address narrowed by request or path.",
   "networkAccess.table.agent": "Agent",
   "networkAccess.table.why": "Why",
-  "networkAccess.table.span": "First – last",
   "networkAccess.table.turns": "Blocked turns",
   "networkAccess.private": "Private address",
   "networkAccess.block.scope":
@@ -457,7 +446,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "This block does not apply to model, Git or MCP requests. To stop them, remove that connection.",
   "networkAccess.block.packagesRoute":
-    'This block does not apply to fetching packages. To stop that, turn off "Fetch from public registries" in the agent\'s settings.',
+    'This block does not apply to fetching packages. To stop that, turn off "Fetch from public registries" under the agent\'s Website access.',
   "networkAccess.block.added":
     "Blocked {address}. New connections are refused at once, and open connections usually close within 30 seconds.",
   "networkAccess.block.removed":
@@ -476,10 +465,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.address_blocked":
     "A block row covers this address. Remove the block first.",
   "publicWebRead.title": "Public web reading",
-  "publicWebRead.note":
-    "This is separate from the allowed address table. Listed addresses open whatever this switch says. Web search is turned on and off on its own.",
-  "publicWebRead.ipNote":
-    "An address written as an IP does not open. Add it to the allowed addresses if you need it.",
+  "publicWebRead.note": "Allowed addresses open whatever this switch says.",
+  "publicWebRead.ipNote": "An address written as an IP does not open.",
   "publicWebRead.workspace.label": "Public web reading for the whole workspace",
   "publicWebRead.workspace.savedOn":
     "Public web reading is on for every session in the workspace.",
@@ -501,10 +488,10 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "It opens for programs such as curl inside a session, not only for WebFetch.",
   "publicWebRead.confirm.submit": "Turn on",
   "newAgentPackages.description":
-    "The public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries are turned on and off per agent, apart from the table of allowed addresses.",
+    "Turned on and off per agent, apart from the allowed addresses.",
   "newAgentPackages.label": "New agents fetch from public registries",
   "newAgentPackages.note":
-    "The default for agents made from now on. Existing agents stay as they are; change them in each agent's settings.",
+    "The default for agents made from now on. Existing agents stay as they are; change them under each agent's Website access.",
   "newAgentPackages.savedOn":
     "Agents made from now on fetch packages from the public registries. Existing agents stay as they are.",
   "newAgentPackages.savedOff":
@@ -545,7 +532,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.pathsHint":
     "Regular expressions for the request path (before ?), one per line. A pattern matches anywhere in the path, so start it with ^. Left empty, every path. Up to 2,000 bytes together (3 bytes per Korean character, 4 more per pattern).",
   "networkAccess.rules.inspected":
-    "Werft reads the content sent to this address. Java and JVM tools (Maven, Gradle) and tools that pin certificates fail here. Keep an address such tools use as an entry with no methods or paths.",
+    "Werft reads the content sent to this address. Java and JVM tools, and tools that pin certificates, fail here.",
   "networkAccess.rules.ipNarrowed":
     'An IP address cannot be narrowed by method or path, so its HTTPS is refused. To read HTTPS, Werft must make a certificate for the address\'s name, and none can be made for an IP address. Open it to "All requests" with no paths and it passes.',
   "networkAccess.rules.line.read_only": "Read only (GET, HEAD, OPTIONS)",
@@ -602,15 +589,10 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.web_session_required":
     "Allowed addresses can be changed only from a signed-in console session.",
   "networkAccess.tab.allowed": "Allowed addresses",
-  "networkAccess.tab.denied": "Blocked addresses",
   "networkAccess.tab.web": "Web search & reading",
   "networkAccess.web.read": "Web reading",
   "networkAccess.web.readDescription": "How agents read web pages. (WebFetch)",
-  "networkAccess.denied.description":
-    "Addresses sessions tried to open and could not, the latest first. Paths are not kept.",
-  "networkAccess.denied.empty": "No blocked addresses.",
   "networkAccess.denied.noAgent": "Session without an agent",
-  "networkAccess.denied.reasons": "Why: {reasons}",
   "networkAccess.denied.reason.not_listed": "not an allowed address",
   "networkAccess.denied.reason.blocked": "blocked by an owner",
   "networkAccess.denied.reason.method": "method not allowed",
@@ -684,7 +666,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "The secret is not attached to this request, so allowing the address does not help. Delete this agent's secret and add it again.",
   "networkAccess.denied.fix.key_rules.unknown":
     "The secret is not attached to this request, so allowing the address does not help. Check which requests it is attached to on the Secrets screen.",
-  "networkAccess.denied.methods": "Refused methods: {methods}",
   "networkAccess.denied.gitFetch":
     'A git fetch was refused. Switch to "All requests", or use the fetch-only example in the docs.',
   "networkAccess.denied.gitFetchDoc": "See the fetch-only example",
@@ -706,6 +687,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.ask": "{name} · asked by {by} · {at}",
   "networkAccess.requests.denied":
     "{count} blocked turns · first {first} · last {last}",
+  "networkAccess.requests.deniedDays": "blocked · first {first} · last {last}",
   "networkAccess.requests.note": "Note: {note}",
   "networkAccess.requests.decidedBy": "Decided by {name} · {at}",
   "networkAccess.requests.reason.line": "Reason: {reason}",
@@ -738,7 +720,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.returnedAll": "Declined {count} open requests.",
   "networkAccess.ca.title": "Certificate for inspecting HTTPS",
   "networkAccess.ca.description":
-    "Werft opens HTTPS to check addresses limited to reading or to a path, using this server-wide certificate authority (CA). Only public certificates are shown here.",
+    "Used to check addresses narrowed by request or path.",
   "networkAccess.ca.empty":
     "None has been made yet. One is made when it is first needed.",
   "networkAccess.ca.create": "Create now",
@@ -755,7 +737,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.ca.waiting":
     "Work started on the old certificate is still running. The new one takes over when it ends.",
   "networkAccess.ca.expiry":
-    "It is not replaced automatically. Once it expires, connections to inspected addresses fail, so replace it well before then.",
+    "It is not replaced automatically. Replace it before it expires.",
   "networkAccess.ca.rotate": "Replace",
   "networkAccess.ca.rotateTitle": "Replace the certificate?",
   "networkAccess.ca.rotateBody":
@@ -777,7 +759,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.nav": "外部サイトへのアクセス",
   "networkAccess.title": "外部サイトへのアクセス",
   "networkAccess.description":
-    "エージェントがログイン情報なしで接続できる外部サイトを決めます。変更できるのはオーナーだけです。",
+    "エージェントがログイン情報なしで接続できるサイトです。",
   "networkAccess.add": "アドレスを追加",
   "networkAccess.empty": "許可したアドレスはありません。",
   "networkAccess.filter": "アドレスで探す",
@@ -787,7 +769,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     "「接続済み」のアドレス（GitHub、モデル）は Werft がキーを付けて別に処理します。追加は拒否されませんが、その行は何もしません。",
   "networkAccess.notice.packagesRoute":
-    "公開パッケージレジストリのアドレスのため、この行で開くものはありません。パッケージは、エージェントの設定で「公開レジストリから取得」をオンにしたときだけ取得できます。",
+    "公開パッケージレジストリのアドレスのため、この行で開くものはありません。パッケージは、エージェントの「外部サイトへのアクセス」で「公開レジストリから取得」をオンにしたときだけ取得できます。",
   "networkAccess.saved": "{address} を保存しました。",
   "networkAccess.alreadyOpen": "接続済み",
   "networkAccess.notice.directCalls":
@@ -823,7 +805,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "エージェントが直接開くアドレスです。ここから取得するパッケージには、新しい版を待つ期間が適用されないことがあります。検索は別に設定します:",
+    "ここから取得するパッケージには、新しい版を待つ期間が適用されないことがあります。検索は別に設定します:",
   "networkAccess.table.for": "対象",
   "networkAccess.table.allows": "許可するリクエスト",
   "networkAccess.table.addedBy": "追加者・日付",
@@ -831,12 +813,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.table.all": "すべて",
   "networkAccess.table.readOnly": "読み取りのみ",
   "networkAccess.table.readOnlyNote":
-    "読み取りのみは GET・HEAD・OPTIONS だけを通し、送信や変更（POST など）はブロックします。",
+    "「読み取りのみ」は取得だけを通し、送信や変更のリクエストはブロックします。",
   "networkAccess.table.inspected":
-    "操作やパスを絞ったアドレスでは Werft が HTTPS を開いて確認します。Java と JVM ツール（Maven、Gradle）、証明書を固定するツールはそのアドレスで失敗するため、そうしたツールが使うアドレスは絞らずに追加してください。",
+    "操作やパスを絞ったアドレスでは、Java と JVM ツール、証明書を固定するツールが失敗します。",
   "networkAccess.table.agent": "エージェント",
   "networkAccess.table.why": "理由",
-  "networkAccess.table.span": "最初〜最後",
   "networkAccess.table.turns": "ブロックされたターン",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.block.scope":
@@ -846,7 +827,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "この遮断はモデル・Git・MCP のリクエストには適用されません。止めるにはその接続を削除してください。",
   "networkAccess.block.packagesRoute":
-    "この遮断はパッケージの取得には適用されません。止めるにはエージェントの設定で「公開レジストリから取得」をオフにしてください。",
+    "この遮断はパッケージの取得には適用されません。止めるにはエージェントの「外部サイトへのアクセス」で「公開レジストリから取得」をオフにしてください。",
   "networkAccess.block.added":
     "{address} を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
   "networkAccess.block.removed":
@@ -865,10 +846,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.address_blocked":
     "遮断の行があるアドレスです。先に遮断を削除してください。",
   "publicWebRead.title": "公開 Web の読み取り",
-  "publicWebRead.note":
-    "許可アドレスの表とは別の設定です。表にあるアドレスはこのスイッチに関係なく開きます。Web 検索は別にオン・オフします。",
-  "publicWebRead.ipNote":
-    "IP で指定したアドレスは開きません。必要な場合は許可アドレスに追加してください。",
+  "publicWebRead.note": "許可アドレスはこのスイッチに関係なく開きます。",
+  "publicWebRead.ipNote": "IP で指定したアドレスは開きません。",
   "publicWebRead.workspace.label": "ワークスペース全体の公開 Web の読み取り",
   "publicWebRead.workspace.savedOn":
     "ワークスペースのすべてのセッションで公開 Web の読み取りをオンにしました。",
@@ -892,10 +871,10 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "WebFetch だけでなく、セッション内の curl などのプログラムにも開きます。",
   "publicWebRead.confirm.submit": "オンにする",
   "newAgentPackages.description":
-    "公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリは、許可アドレスの表とは別に、エージェントごとにオン・オフします。",
+    "許可アドレスとは別に、エージェントごとにオン・オフします。",
   "newAgentPackages.label": "新しいエージェントが公開レジストリから取得",
   "newAgentPackages.note":
-    "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの設定で変更します。",
+    "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの「外部サイトへのアクセス」で変更します。",
   "newAgentPackages.savedOn":
     "これから作るエージェントは公開レジストリからパッケージを取得します。既存のエージェントは変わりません。",
   "newAgentPackages.savedOff":
@@ -936,7 +915,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.pathsHint":
     "リクエストのパス（? より前）に合わせる正規表現を 1 行に 1 つずつ書きます。パスのどこにでも一致するため、^ で始めることをおすすめします。空ならすべてのパスです。合計 2,000 バイト（韓国語は 1 文字 3 バイト、パターンごとに 4 バイト加算）まで受け付けます。",
   "networkAccess.rules.inspected":
-    "このアドレスでは Werft が内容を開いて検査します。Java と JVM ツール（Maven、Gradle）、証明書を固定するツールはこのアドレスで失敗します。そうしたツールが使うアドレスは、メソッドとパスを絞らない項目にしてください。",
+    "このアドレスでは Werft が内容を開いて検査します。Java と JVM ツール、証明書を固定するツールはこのアドレスで失敗します。",
   "networkAccess.rules.ipNarrowed":
     "IP アドレスはメソッドやパスで絞って見られないため、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。「すべてのリクエスト」でパスなしにすると通ります。",
   "networkAccess.rules.line.read_only": "読み取りのみ（GET、HEAD、OPTIONS）",
@@ -993,16 +972,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.web_session_required":
     "許可アドレスは、コンソールにログインしたセッションからだけ変更できます。",
   "networkAccess.tab.allowed": "許可アドレス",
-  "networkAccess.tab.denied": "ブロックされたアドレス",
   "networkAccess.tab.web": "Web 検索・Web 閲覧",
   "networkAccess.web.read": "Web 閲覧",
   "networkAccess.web.readDescription":
     "エージェントが Web ページを読む方法です。(WebFetch)",
-  "networkAccess.denied.description":
-    "セッションが開こうとしてブロックされたアドレスです。新しい順で、パスは残しません。",
-  "networkAccess.denied.empty": "ブロックされたアドレスはありません。",
   "networkAccess.denied.noAgent": "エージェントのないセッション",
-  "networkAccess.denied.reasons": "理由: {reasons}",
   "networkAccess.denied.reason.not_listed": "許可したアドレスではない",
   "networkAccess.denied.reason.blocked": "オーナーが遮断したアドレス",
   "networkAccess.denied.reason.method": "許可したメソッドではない",
@@ -1074,7 +1048,6 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。このエージェントのシークレットを削除して、追加し直してください。",
   "networkAccess.denied.fix.key_rules.unknown":
     "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。シークレットの画面で、どのリクエストに付くかを確認してください。",
-  "networkAccess.denied.methods": "拒否されたメソッド: {methods}",
   "networkAccess.denied.gitFetch":
     "git の取得が拒否されました。「すべてのリクエスト」に切り替えるか、ドキュメントの取得専用の例を使ってください。",
   "networkAccess.denied.gitFetchDoc": "取得専用の例を見る",
@@ -1096,6 +1069,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.ask": "{name} · 申請した人 {by} · {at}",
   "networkAccess.requests.denied":
     "ブロックされたターン {count} 回 · 最初 {first} · 最後 {last}",
+  "networkAccess.requests.deniedDays": "ブロック · 最初 {first} · 最後 {last}",
   "networkAccess.requests.note": "メモ: {note}",
   "networkAccess.requests.decidedBy": "処理した人 {name} · {at}",
   "networkAccess.requests.reason.line": "理由: {reason}",
@@ -1131,7 +1105,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "未処理の申請 {count} 件を却下しました。",
   "networkAccess.ca.title": "HTTPS 検査用の証明書",
   "networkAccess.ca.description":
-    "読み取りのみやパス指定のアドレスでは Werft が HTTPS を開いて確認します。そのためのサーバー共通の認証局（CA）です。ここには公開証明書だけが表示されます。",
+    "操作やパスを絞ったアドレスを確認するときに使います。",
   "networkAccess.ca.empty":
     "まだ作成されていません。最初に必要になったときに作成されます。",
   "networkAccess.ca.create": "今すぐ作成",
@@ -1148,7 +1122,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.ca.waiting":
     "古い証明書で始めた作業が残っています。終わると新しい証明書に移ります。",
   "networkAccess.ca.expiry":
-    "自動では入れ替わりません。期限が切れると検査対象のアドレスへの接続が失敗するため、期限より十分前に入れ替えてください。",
+    "自動では入れ替わりません。期限の前に入れ替えてください。",
   "networkAccess.ca.rotate": "入れ替える",
   "networkAccess.ca.rotateTitle": "証明書を入れ替えますか？",
   "networkAccess.ca.rotateBody":

@@ -9,6 +9,7 @@ import type {
 import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  costWithUnknownPrice,
   OPERATIONS_MESSAGES,
   shortSessionId,
 } from "@werft-ai/react/components";
@@ -110,7 +111,8 @@ export function AchievementTabs({
 export function AchievementsScreen() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const format = OPERATIONS_MESSAGES[locale].format;
+  const messages = OPERATIONS_MESSAGES[locale];
+  const { format } = messages;
   // Validated again: the root route passes the raw query through.
   const address = achievementsSearch(useSearch({ strict: false }));
   const [period, setPeriod] = useState<AchievementPeriod>(
@@ -154,28 +156,37 @@ export function AchievementsScreen() {
     ) : (
       <Skeleton inline decorative width="4rem" height="1lh" />
     );
-  const usdOrDash = (amount: string | null) =>
-    amount === null ? "—" : format.usd(amount);
   // Nothing waits: no figure to act on.
   const countOrDash = (count: number) =>
     count === 0 ? "—" : format.count(count);
   // With no counted session the figure is all preview spend over preview
   // achievements: nothing the session count beside it could stand for.
-  const perAchievement = (sessions: number, amount: string | null) =>
-    usdOrDash(sessions === 0 ? null : amount);
+  const perAchievement = (
+    sessions: number,
+    amount: string | null,
+    text: (amount: string) => string,
+  ) => (sessions === 0 || amount === null ? "—" : text(amount));
+  const unpriced = data?.unknown_price?.call_count ?? 0;
+  // A card has no room beside its amount: its note tells of the calls.
+  const cardCost = (amount: string | number) =>
+    unpriced > 0 && Number(amount) === 0
+      ? messages.unknownPrice.noAmount
+      : format.usd(amount);
   // The usage screen's cost card warns the same way: a partial sum must not
   // pass for the whole spend.
-  const costNote = (note: ReactNode) =>
-    data && !data.cost_complete ? (
-      <>
-        {note}
+  const costNote = (note: ReactNode) => (
+    <>
+      {note}
+      {unpriced > 0 ? (
         <span className="block">
-          {OPERATIONS_MESSAGES[locale].usageKpis.costIncomplete}
+          {messages.unknownPrice.calls(format.count(unpriced))}
         </span>
-      </>
-    ) : (
-      note
-    );
+      ) : null}
+      {data?.cost_complete === false ? (
+        <span className="block">{messages.usageKpis.costIncomplete}</span>
+      ) : null}
+    </>
+  );
 
   return (
     <Page
@@ -248,7 +259,7 @@ export function AchievementsScreen() {
               />
               <StatCard
                 label={t("achievements.sessionCost")}
-                value={value((d) => format.usd(d.cost_usd))}
+                value={value((d) => cardCost(d.cost_usd))}
                 description={
                   data &&
                   costNote(
@@ -278,13 +289,17 @@ export function AchievementsScreen() {
               <StatCard
                 label={t("achievements.perAchievement")}
                 value={value((d) =>
-                  perAchievement(d.session_count, d.cost_per_achievement_usd),
+                  perAchievement(
+                    d.session_count,
+                    d.cost_per_achievement_usd,
+                    cardCost,
+                  ),
                 )}
                 description={
                   data && data.session_count > 0 && data.achievement_count > 0
                     ? costNote(
                         t("achievements.perAchievementNote", {
-                          usd: format.usd(
+                          usd: cardCost(
                             (Number(data.cost_usd) +
                               Number(data.judge_cost_usd)) /
                               data.achievement_count,
@@ -395,53 +410,60 @@ export function AchievementsScreen() {
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {data.by_agent.map((agent) => (
-                              <TableRow
-                                key={
-                                  agent.id ??
-                                  (agent.agent_hidden ? "hidden" : "")
-                                }
-                              >
-                                <TableCell
-                                  summary={phoneLine([
-                                    [
-                                      t("achievements.column.achievements"),
-                                      format.count(agent.achievement_count),
-                                    ],
-                                    [
-                                      t("achievements.column.perAchievement"),
-                                      perAchievement(
-                                        agent.session_count,
-                                        agent.cost_per_achievement_usd,
-                                      ),
-                                    ],
-                                  ])}
+                            {data.by_agent.map((agent) => {
+                              const cost = (amount: string) =>
+                                costWithUnknownPrice(
+                                  messages,
+                                  amount,
+                                  agent.unknown_price?.call_count ?? 0,
+                                );
+                              const each = perAchievement(
+                                agent.session_count,
+                                agent.cost_per_achievement_usd,
+                                cost,
+                              );
+                              return (
+                                <TableRow
+                                  key={
+                                    agent.id ??
+                                    (agent.agent_hidden ? "hidden" : "")
+                                  }
                                 >
-                                  {agent.name ??
-                                    OPERATIONS_MESSAGES[locale].usageCostTable[
-                                      agent.agent_hidden
-                                        ? "hiddenAgent"
-                                        : "noAgent"
-                                    ]}
-                                </TableCell>
-                                <TableCell variant="numeric">
-                                  {format.count(agent.achievement_count)}
-                                </TableCell>
-                                <TableCell variant="numeric">
-                                  {format.count(agent.session_count)}
-                                </TableCell>
-                                <TableCell variant="numeric">
-                                  {format.usd(agent.cost_usd)}
-                                </TableCell>
-                                <TableCell variant="numeric">
-                                  {perAchievement(
-                                    agent.session_count,
-                                    agent.cost_per_achievement_usd,
-                                  )}
-                                </TableCell>
-                                <TableCell aria-hidden="true" />
-                              </TableRow>
-                            ))}
+                                  <TableCell
+                                    summary={phoneLine([
+                                      [
+                                        t("achievements.column.achievements"),
+                                        format.count(agent.achievement_count),
+                                      ],
+                                      [
+                                        t("achievements.column.perAchievement"),
+                                        each,
+                                      ],
+                                    ])}
+                                  >
+                                    {agent.name ??
+                                      messages.usageCostTable[
+                                        agent.agent_hidden
+                                          ? "hiddenAgent"
+                                          : "noAgent"
+                                      ]}
+                                  </TableCell>
+                                  <TableCell variant="numeric">
+                                    {format.count(agent.achievement_count)}
+                                  </TableCell>
+                                  <TableCell variant="numeric">
+                                    {format.count(agent.session_count)}
+                                  </TableCell>
+                                  <TableCell variant="numeric">
+                                    {cost(agent.cost_usd)}
+                                  </TableCell>
+                                  <TableCell variant="numeric">
+                                    {each}
+                                  </TableCell>
+                                  <TableCell aria-hidden="true" />
+                                </TableRow>
+                              );
+                            })}
                           </TableBody>
                         </Table>
                       </TableContainer>

@@ -2,11 +2,13 @@ import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type InstalledIsolation,
+  repositoryDockerBlockedText,
   repositoryDockerText,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import {
+  agentAdminDmReaderHolds,
   hasAgentRelation,
   repositoryNoticeFallback,
 } from "../access-control/index.ts";
@@ -51,13 +53,58 @@ function recipient(db: Database) {
   );
 }
 
-/** The name a card gives the person who pressed one of its buttons. */
-export async function userDisplayName(db: Database, userId: string) {
-  const [user] = await db
-    .select({ name: users.displayName })
-    .from(users)
-    .where(eq(users.id, userId));
-  return user?.name ?? "";
+/**
+ * Has the notice of each who manages the agent now, on the Docker the block is
+ * of, say who made it. One already redrawn for the change itself is drawn again.
+ */
+export async function tellDockerBlocked(
+  db: Database,
+  agentId: string,
+  userId: string,
+) {
+  await db.transaction(async (tx) => {
+    const [user] = await tx
+      .select({ name: users.displayName })
+      .from(users)
+      .where(eq(users.id, userId));
+    const lines = await tx
+      .select({ id: slackOutbox.id, body: slackOutbox.body })
+      .from(slackOutbox)
+      .where(
+        and(
+          eq(slackOutbox.agentId, agentId),
+          eq(slackOutbox.kind, "agent_admin_dm"),
+          sql`${slackOutbox.body} ->> 'tells' = 'repository.docker_on'`,
+          sql`${slackOutbox.body} ->> 'over' IS NULL`,
+          sql`EXISTS (SELECT 1 FROM ${notices}
+            WHERE ${notices.agentId} = ${agentId}::uuid
+              AND ${notices.clearedAt} IS NULL
+              AND starts_with(${slackOutbox.dedupeKey},
+                'repository-docker:' || ${notices.agentId} || ':')
+              AND ${slackOutbox.dedupeKey} LIKE '%:'
+                || (extract(epoch FROM ${notices.notifiedAt}) * 1000)::bigint
+                || ':' || ${notices.repositoryId})`,
+          agentAdminDmReaderHolds(db, sql`${slackOutbox}`),
+        ),
+      )
+      .orderBy(slackOutbox.id)
+      .for("update");
+    for (const { id, body } of lines) {
+      const over = repositoryDockerBlockedText(
+        body.locale ?? DEFAULT_USER_LOCALE,
+        user?.name ?? "",
+      );
+      await tx
+        .update(slackOutbox)
+        .set({
+          body: { ...body, over },
+          settleState: sql`nullif(${slackOutbox.settleState}, 'settled')`,
+          settleRendered: null,
+        })
+        .where(eq(slackOutbox.id, id));
+    }
+    await wakeSlack(tx, "outbox");
+  });
 }
 
 /** The console checks the current audience, including people without Slack. */

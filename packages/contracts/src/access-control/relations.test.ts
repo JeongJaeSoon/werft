@@ -35,9 +35,8 @@ describe("relationHolds", () => {
       member: ["member"],
     });
     expect(heldBy("agent")).toEqual({
-      manager: ["manager", "team_member", "team_viewer", "member"],
-      team_member: ["team_member", "team_viewer", "member"],
-      team_viewer: ["team_viewer", "member"],
+      manager: ["manager", "team_member", "member"],
+      team_member: ["team_member", "member"],
       member: ["member"],
     });
   });

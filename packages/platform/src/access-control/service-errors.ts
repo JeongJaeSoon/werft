@@ -128,13 +128,6 @@ export const TEAM_NOT_ALLOWED = () =>
     { reason_code: "team_not_allowed" },
   );
 
-/** An agent of the holding team keeps at least one manager row, a person or a team. */
-export const LAST_AGENT_MANAGER = () =>
-  new SessionServiceError(
-    "LAST_AGENT_MANAGER",
-    "This is the agent's last manager; add another person or team first",
-  );
-
 /**
  * The change would leave these agents' managing team with no active member,
  * and so the agents with no manager through it.
@@ -180,14 +173,6 @@ export const AGENT_HAS_MANAGER = () =>
   new SessionServiceError(
     "AGENT_HAS_MANAGER",
     "The agent is archived or someone administers it now",
-  );
-
-export const TEAM_HOLDING = () =>
-  new SessionServiceError(
-    "FORBIDDEN",
-    "That team only holds agents that had no managing team; pick another team",
-    undefined,
-    { reason_code: "team_holding" },
   );
 
 export const OUTRANKED = () =>

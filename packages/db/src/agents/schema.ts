@@ -150,6 +150,7 @@ export const agents = pgTable(
     agentAccountPublicChannels: boolean("agent_account_public_channels")
       .notNull()
       .default(false),
+    /** Retired with `model_migration_*` below: no agent changes its model by itself. */
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
@@ -191,12 +192,6 @@ export const agents = pgTable(
     draftVersionId: uuid("draft_version_id"),
     draftConnectionId: text("draft_connection_id"),
     draftFailure: text("draft_failure"),
-    /**
-     * The last automatic model move that failed, written together: the
-     * activation revision it tried to move from, why, and when. It counts
-     * only while `activation_revision` is still that one, whichever image
-     * activated since; this one also clears them on activation.
-     */
     modelMigrationFailedRevision: integer("model_migration_failed_revision"),
     modelMigrationFailure: text("model_migration_failure"),
     modelMigrationFailedAt: timestamp("model_migration_failed_at", {
@@ -291,6 +286,14 @@ export const agents = pgTable(
       sql`${table.description} IS NULL OR length(${table.description}) <= ${sql.raw(String(AGENT_DESCRIPTION_MAX_LENGTH))}`,
     ),
   ],
+);
+
+retireColumns(
+  agents,
+  "autoModelMigration",
+  "modelMigrationFailedRevision",
+  "modelMigrationFailure",
+  "modelMigrationFailedAt",
 );
 
 export const agentVersions = pgTable(

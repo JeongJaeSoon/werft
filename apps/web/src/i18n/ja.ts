@@ -1,4 +1,5 @@
 import { flowJa, formsJa, sessionsJa } from "@werft-ai/react";
+import { accessLogJa } from "./access-log.ts";
 import { achievementRulesJa } from "./achievement-rules.ts";
 import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
@@ -14,6 +15,7 @@ import { agentInstructionsJa } from "./agent-instructions.ts";
 import { agentIsolationJa } from "./agent-isolation.ts";
 import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
+import { agentMenuJa } from "./agent-menu.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
 import { agentPackagesJa } from "./agent-packages.ts";
@@ -91,7 +93,7 @@ export const slackJa = {
   "slack.error.refused":
     "Slack がリクエストを拒否しました(コード: {code})。コードをオーナーに伝えてください。",
   "slack.error.noAnswer":
-    "Slack から応答がなく、インストールを完了できませんでした。Slack タブからインストールをやり直してください。",
+    "Slack から応答がなく、インストールを完了できませんでした。Slack 画面からインストールをやり直してください。",
   "slack.error.unknown":
     "リクエストを処理できませんでした。再試行しても変わらない可能性があります(コード: {code})。コードをオーナーに伝えてください。",
   "slack.error.consoleOrigin":
@@ -103,13 +105,13 @@ export const slackJa = {
   "slack.error.notInstalled":
     "チャンネルの接続前に Slack アプリをインストールしてください。",
   "slack.error.denied":
-    "Slack のインストールが拒否されました。Slack タブから再インストールできます。",
+    "Slack のインストールが拒否されました。Slack 画面から再インストールできます。",
   "slack.error.expired":
-    "インストールリンクは期限切れか使用済みです。Slack タブから再インストールしてください。",
+    "インストールリンクは期限切れか使用済みです。Slack 画面から再インストールしてください。",
   "slack.error.gone":
     "Slack にこのアプリはもうありません。危険な操作でアプリを削除してからもう一度インストールすると、新しいアプリが作成されます。",
   "slack.error.rejected":
-    "Slack アプリまたはワークスペースが一致しません。Slack タブからやり直してください。",
+    "Slack アプリまたはワークスペースが一致しません。Slack 画面からやり直してください。",
   "slack.error.cursor":
     "チャンネル一覧が更新されました。更新して最初から検索してください。",
   "slack.error.botUnknown":
@@ -123,13 +125,13 @@ export const slackJa = {
   "agents.flow.channels": "チャンネル接続",
   "slack.app": "Slack アプリ",
   "slack.installLeft.eventsUrl":
-    "アプリはインストール済みですが、イベントを受け取る https アドレスがないため Slack イベントを登録できませんでした。ワークスペースの Slack 設定にイベントアドレスを保存してから、Slack タブで再確認を押してください。",
+    "アプリはインストール済みですが、イベントを受け取る https アドレスがないため Slack イベントを登録できませんでした。ワークスペースの Slack 設定にイベントアドレスを保存してから、Slack 画面で再確認を押してください。",
   "slack.installLeft.finalize":
-    "アプリはインストール済みですが、イベント登録とチャンネル参加を終えられませんでした。Slack タブでイベントアドレスを再確認し、チャンネルの状態を確認してください。",
+    "アプリはインストール済みですが、イベント登録とチャンネル参加を終えられませんでした。Slack 画面でイベントアドレスを再確認し、チャンネルの状態を確認してください。",
   "slack.installLeft.configError":
-    "アプリはインストール済みですが、Slack がアプリのトークンまたは権限を拒否したため、チャンネルを確認できませんでした。Slack タブのチャンネル一覧で理由を確認してください。",
+    "アプリはインストール済みですが、Slack がアプリのトークンまたは権限を拒否したため、チャンネルを確認できませんでした。Slack 画面のチャンネル一覧で理由を確認してください。",
   "slack.installLeft.joinFailed":
-    "アプリはインストール済みですが、ボットがチャンネルに参加できませんでした。Slack タブのチャンネル一覧で理由を確認してください。",
+    "アプリはインストール済みですが、ボットがチャンネルに参加できませんでした。Slack 画面のチャンネル一覧で理由を確認してください。",
   "slack.joinHintAuto":
     "公開チャンネルは応答をオンにするとボットが自動で参加します。非公開チャンネルには /invite でボットを招待してください。",
   "slack.appId": "アプリ ID",
@@ -167,16 +169,16 @@ export const slackJa = {
     "Slack がこのアプリの設定の更新に応答しませんでした。新しく加わったイベントを受け取れないことがあります。「再確認」を押してください。押さない場合は、サーバーの次の起動時にもう一度試します。",
   "slack.repositoryRequired.title": "Slack からはセッションを開始できません",
   "slack.repositoryRequired.body":
-    "現在の設定（{settings}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「詳細設定」で保存し直すと、新しい設定が作成されます。",
+    "現在の設定（{settings}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「モデルと指示」で保存し直すと、新しい設定が作成されます。",
   "slack.issuerChanged.title": "別の Slack ユーザーが作成したアプリです",
   "slack.issuerChanged.body":
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
   "slack.settingsUnavailable.title": "Slack からはセッションを開始できません",
   "slack.settingsUnavailable.body":
-    "現在の設定（{settings}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
+    "現在の設定（{settings}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「モデルと指示」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
   "slack.noActiveSettings.title": "現在の設定がありません",
   "slack.noActiveSettings.body":
-    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初の設定が作成されます。",
+    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「モデルと指示」で接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "slack.state.error": "エラー",
   "slack.createInstall": "Slack アプリを作成してインストール",
   "slack.configToken.unset":
@@ -192,7 +194,7 @@ export const slackJa = {
   "slack.delete": "アプリを削除",
   "slack.deleteTitle": "Slack アプリを削除",
   "slack.deleteWarning":
-    "Slack からアプリを削除し、保存した認証情報も削除します。元に戻せません。もう一度接続すると新しいアプリが作られます。",
+    "Slack アプリと保存した認証情報を削除します。元に戻せません。",
   "slack.deleted": "Slack アプリを削除しました。",
   "slack.deletedStillCleaning":
     "Slack アプリを削除しました。Slack がまだ応答しないため、Slack 側の後片付けは Werft が続けて再試行します。",
@@ -203,7 +205,7 @@ export const slackJa = {
   "slack.revoke": "接続を解除",
   "slack.revokeTitle": "Slack の接続を解除",
   "slack.revokeWarning":
-    "このエージェントの Slack ID とチャンネル接続を解除します。以後のイベントは受信しません。Slack アプリは残り、再インストールできます。",
+    "チャンネルの接続もすべて解除され、Slack の投稿を受け取らなくなります。アプリは残りますが、再インストールしたらチャンネルを接続し直す必要があります。",
   "slack.revoked": "Slack の接続を解除しました。",
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",
@@ -221,14 +223,12 @@ export const slackJa = {
   "slack.channelHome": "{channel} をホームに設定",
   "slack.channelConnect": "{channel} に接続",
   "slack.channelsAudience":
-    "このチャンネルの全員が返信を読めます。担当チーム外の人も含まれます。",
+    "担当チーム外の人も、このチャンネルの返信を読めます。",
   "slack.connectedChannels": "接続済みチャンネル",
   "slack.noConnectedChannels": "接続済みチャンネルはありません",
   "slack.addChannelHint":
     "「チャンネルを追加」から、このエージェントが応答するチャンネルを選んでください。",
   "slack.addChannel": "チャンネルを追加",
-  "slack.tokenHint":
-    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えはアプリ連携 > Slack で行います。",
   "slack.tokenManage": "アプリ連携 > Slack で管理",
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
@@ -283,7 +283,7 @@ export const slackJa = {
     "{channel} でエージェントのアカウントを再びオンにする",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
-    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。",
+    "チャンネルの投稿に答えるかどうかを判断した記録です。",
   "slack.judgments.visibleOnly":
     "非公開チャンネルの記録はそのチャンネルにいる人だけに表示され、数は自分が見られるチャンネルだけを数えたものです。",
   "slack.judgments.hintQuiet":
@@ -297,7 +297,7 @@ export const slackJa = {
   "slack.judgments.loading": "判断の記録を読み込んでいます",
   "slack.judgments.empty": "表示できる判断の記録はありません",
   "slack.judgments.emptyHint":
-    "「先に提案する」をオンにし、聞く範囲が「すべての投稿」のチャンネルにメッセージが届くと記録ができます。",
+    "「先に提案する」をオンにし、聞く範囲を「すべての投稿」にすると記録ができます。",
   "slack.judgments.byChannel": "チャンネル別の判断",
   "slack.judgments.count": "判断数",
   "slack.judgments.deferred": "見送り",
@@ -361,7 +361,7 @@ export const slackJa = {
   "slack.judgments.reason.concurrency_limited": "順番待ちのため見送り",
   "slack.judgments.reason.rate_limited": "以前の版の1時間の上限超え",
   "slack.judgments.reason.input_too_large": "入力が大きすぎる",
-  "slack.judgments.reason.no_active_release": "現在の設定なし",
+  "slack.judgments.reason.no_active_settings": "現在の設定なし",
   "slack.judgments.reason.model_unavailable": "モデルを使えない",
   "slack.judgments.reason.timed_out": "時間切れ",
   "slack.judgments.reason.unreachable": "モデルに届かない",
@@ -459,8 +459,7 @@ export const slackJa = {
     "一部のチャンネルが表示されないか、古い結果の可能性があります。",
   "slack.more": "もっと見る",
   "slack.reinstallTitle": "Slack アプリを再インストール",
-  "slack.reinstallHint":
-    "権限やイベント設定が変わったときに再インストールします。Slack の同意画面に移動します。",
+  "slack.reinstallHint": "権限が変わったときに再インストールします。",
   "slack.installHint":
     "Slack の同意画面に移動して、このワークスペースにアプリをインストールします。",
   "slack.installed": "Slack にアプリをインストールしました。",
@@ -469,8 +468,7 @@ export const slackJa = {
   "slack.copied": "コピーしました",
   "slack.copy": "コピー",
   "slack.inviteTitle": "チャンネルに招待",
-  "slack.inviteHint":
-    "Slack のチャンネルのメッセージ欄に貼り付けて送信すると、ボットがそのチャンネルに招待されます。",
+  "slack.inviteHint": "チャンネルに貼り付けると招待されます。",
   "slack.openInSlack": "Slack で開く",
   "slack.newTab": "(新しいタブで開きます)",
   "slack.copyFailed":
@@ -553,7 +551,9 @@ export const ja: Record<MessageKey, string> = {
   ...googleDriveJa,
   ...agentGitHubJa,
   ...agentInstructionsJa,
+  ...accessLogJa,
   ...agentAccessJa,
+  ...agentMenuJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
   ...watchedWaitsJa,

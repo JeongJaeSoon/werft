@@ -3843,7 +3843,7 @@ describe("runScheduler", () => {
 
     describe("read from the console each pass", () => {
       const unreadable = async (): Promise<WorkerLimits> => {
-        throw new InstallationConfigUnavailableError("max_turn_seconds");
+        throw new InstallationConfigUnavailableError("provider_max_retries");
       };
 
       test("each pass reads them once, and pins a launch it reserves to that pass's value", async () => {
@@ -3898,7 +3898,7 @@ describe("runScheduler", () => {
           {
             level: "warn",
             message: "Launches skipped: the worker limits cannot be read",
-            fields: { setting: "max_turn_seconds" },
+            fields: { setting: "provider_max_retries" },
           },
         ]);
       });

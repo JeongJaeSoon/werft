@@ -1166,8 +1166,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     const editsDue = async () => {
       await db
         .update(slackOutbox)
-        .set({ nextAttemptAt: sql`now()` })
-        .where(eq(slackOutbox.kind, "progress"));
+        .set({ nextAttemptAt: sql`now()`, settleNextAt: null });
       await db.execute(
         sql`UPDATE slack_outbox_rate_blocks SET blocked_until = now() - interval '1 second'`,
       );
@@ -9452,9 +9451,16 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       if (archived) {
         await db.delete(events).where(eq(events.sessionId, sessionId));
       }
+      // The line that asked for the decision says there is none to make.
+      const asked = SLACK_NOTICE_MESSAGES.ko.needsPersonRecovery;
       expect(await lastWords()).toEqual([
         expect.stringContaining(werftWord("closed")),
+        expect.stringContaining(asked),
       ]);
+      const redrawn = slack.updates.filter(({ text }) => text.includes(asked));
+      expect(redrawn).toHaveLength(1);
+      expect(redrawn[0]?.text).toContain(slackWerftWord("ko", "over"));
+      expect(JSON.stringify(redrawn)).not.toContain('"button"');
       expect(posted()).toHaveLength(before);
       const [link] = await db
         .select({ closedReason: sessionLinks.closedReason })

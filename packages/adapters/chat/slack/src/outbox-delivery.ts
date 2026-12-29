@@ -303,29 +303,33 @@ export function slackReplyInstead({ tells, text }: SlackSaid): {
   return { text, blocks: slackWerftSaid(tells, text) ?? [] };
 }
 
-/** A sent reply as it is drawn again, with the line it should carry now. */
-export async function slackReplyAgain(
-  row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
+/** A sent post as it is drawn again, with the line it should carry now. */
+export async function slackPostAgain(
+  row: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
   foot: SurfaceOutboxBody["foot"] | null,
   aiLabel: SurfaceAiLabel | undefined,
-): Promise<{ text: string; blocks: unknown[] }> {
-  const guarded = await guardedRow({ ...row, kind: "reply" });
+): Promise<{ text: string; blocks: unknown[]; guard: SlackTextGuard }> {
+  const guarded = await guardedRow(row);
   const { foot: _, link_url, ...said } = guarded.body;
   const linked =
     foot?.link || link_url === undefined ? said : { ...said, link_url };
   const { shown, label, text } = guarded.words(
-    "reply",
+    row.kind,
     foot == null ? linked : { ...linked, foot },
     aiLabel,
   );
   const drawn = slackOutboxPresentation(
-    { kind: "reply", body: shown },
+    { kind: row.kind, body: shown },
     guarded.guard,
     label,
   );
-  return { text, blocks: drawn.kind === "blocks" ? drawn.blocks : [] };
+  return {
+    text,
+    blocks: drawn.kind === "blocks" ? drawn.blocks : [],
+    guard: guarded.guard,
+  };
 }
 
 export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
@@ -505,23 +509,6 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     reposting();
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
-  };
-
-  // A post already gone is what was asked. With no post to name, or no way
-  // to delete, nothing goes.
-  const removePost = async (
-    botToken: string,
-    claim: SurfaceOutboxClaim,
-    ts: string | null | undefined,
-  ): Promise<SlackSendResponse | "stopped"> => {
-    if (ts == null || deps.slack.deleteMessage === undefined) return "stopped";
-    const response = await deps.slack.deleteMessage(botToken, {
-      channelId: claim.channelId,
-      ts,
-    });
-    return editRefusal(response) === "gone"
-      ? { ...response, body: { ok: true, ts } }
-      : response;
   };
 
   // A row only its reader sees.
@@ -732,7 +719,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const link =
       settingsAgent !== undefined && deps.consoleOrigin !== null
         ? new URL(
-            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "settings"}`,
+            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "runtime"}`,
             deps.consoleOrigin,
           ).toString()
         : modelLink;
@@ -763,9 +750,6 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     let edited = false;
     const send = async () => {
       const progress = postedAs?.progress;
-      if (claim.body.remove_post) {
-        return removePost(botToken, claim, progress?.ts);
-      }
       if (claim.kind === "notice" && claim.surfaceUserId !== null && !byDm) {
         const alone = await postEphemeral(
           botToken,

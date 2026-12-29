@@ -80,7 +80,10 @@ export type ApprovalWaitNotices = {
   expiryLost(of: { sessionId: SQL; turnRowId: SQL }): SQL;
   line(
     tx: Database,
-    notice: ApprovalWaitNotice & { recipient: ApprovalReminderRecipient },
+    notice: ApprovalWaitNotice & {
+      /** None where nobody may be told of it. */
+      recipient: ApprovalReminderRecipient | undefined;
+    },
   ): Promise<"enqueued" | "duplicate" | "no_thread">;
   call(
     tx: Database,
@@ -241,7 +244,8 @@ async function recipientsOf(
 /**
  * Tells each stage once, where the request was asked: in the session's
  * thread, or, with none to take it or its line there lost, each person with a
- * linked Slack account in a direct message (`approvalThreadSays`). True when a
+ * linked Slack account in a direct message (`approvalThreadSays`). With nobody
+ * it can reach in Slack, the thread says once that the work waits. True when a
  * row went in, which says nothing of who can read it.
  */
 async function tell(
@@ -269,7 +273,7 @@ async function tell(
     const recipients = people.map(({ recipient }) => recipient);
     const [first] = recipients;
     const standing = await notices.take(tx, at);
-    if (first === undefined || standing === "told") continue;
+    if (standing === "told") continue;
     const said = (locale: UserLocale) => input.said(stage, locale, false);
     const inThread = {
       ...at,
@@ -287,12 +291,14 @@ async function tell(
             },
           ],
     );
-    // No one to call by name: the requester still reads the thread.
-    if (callees.length === 0 && first.as !== "requester") continue;
+    // No one to call by name, and no requester who reads the thread: that the
+    // work waits is said there once, as it parks.
+    const unheard = callees.length === 0 && first?.as !== "requester";
+    if (unheard && stage !== "parked") continue;
     const line =
       standing === "lost"
         ? "no_thread"
-        : approvalThreadSays(place, stage, recipients) === "line"
+        : unheard || approvalThreadSays(place, stage, recipients) === "line"
           ? await notices.line(tx, { ...inThread, recipient: first })
           : await notices.call(tx, { ...inThread, people: callees, keptTo });
     if (line === "enqueued") wrote = true;

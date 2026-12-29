@@ -1,11 +1,8 @@
 export const agentRoutinesKo = {
   "agent.tabs.routines": "루틴",
   "agent.routines.title": "루틴",
-  "agent.routines.intro":
-    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다.",
+  "agent.routines.intro": "정해진 시각마다 새 세션을 열어 하는 일입니다.",
   "agent.routines.openProposals": "열린 제안 {count}",
-  "agent.routines.hint":
-    "만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 담당 팀과 추가한 팀의 팀 멤버가, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
   "agent.routines.counts": "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번",
   "agent.routines.create": "새 루틴",
   "agent.routines.loading": "루틴을 불러오는 중",
@@ -282,7 +279,7 @@ export const agentRoutinesKo = {
   "agent.routines.form.channel": "채널",
   "agent.routines.form.channelPick": "채널을 고르세요",
   "agent.routines.form.noChannels":
-    "이 에이전트에 연결된 Slack 채널이 없습니다. Slack 탭에서 채널을 연결하세요.",
+    "이 에이전트에 연결된 Slack 채널이 없습니다. Slack 화면에서 채널을 연결하세요.",
   "agent.routines.form.tokenMax": "한 회차 최대 토큰",
   "agent.routines.form.tokenMaxHint":
     "비워 두면 정하지 않습니다. 넣으면 회차가 이 수를 넘겼을 때 하던 턴을 마치고 멈추고, 스레드에 한 줄 남기면 이어 갑니다.",
@@ -305,10 +302,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "Routines",
   "agent.routines.title": "Routines",
   "agent.routines.intro":
-    "At each scheduled time the agent is given its task in a Slack channel and opens a new session.",
+    "Work it does by opening a new session at each scheduled time.",
   "agent.routines.openProposals": "Open proposals {count}",
-  "agent.routines.hint":
-    "The agent's managers create them. Managers, the person who created one and people in the managing team or an additional team pause it; managers and the person who created it turn it on again and delete it.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "New routine",
@@ -592,7 +587,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.channel": "Channel",
   "agent.routines.form.channelPick": "Choose a channel",
   "agent.routines.form.noChannels":
-    "This agent has no Slack channel connected. Connect one in the Slack tab.",
+    "This agent has no Slack channel connected. Connect one on the Slack page.",
   "agent.routines.form.tokenMax": "Max tokens per run",
   "agent.routines.form.tokenMaxHint":
     "Leave it empty to set none. When a run goes past it, the run finishes its turn and pauses; a line in the thread carries it on.",
@@ -617,10 +612,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "ルーティン",
   "agent.routines.title": "ルーティン",
   "agent.routines.intro":
-    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。",
+    "決めた時刻ごとに新しいセッションを開いて行う作業です。",
   "agent.routines.openProposals": "未対応の提案 {count}",
-  "agent.routines.hint":
-    "作成はこのエージェントの管理者が行います。停止は管理者、作成した人、担当チームと追加したチームの人が、再開と削除は管理者と作成した人が行います。",
   "agent.routines.counts":
     "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回",
   "agent.routines.create": "新しいルーティン",
@@ -899,7 +892,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.channel": "チャンネル",
   "agent.routines.form.channelPick": "チャンネルを選択",
   "agent.routines.form.noChannels":
-    "このエージェントに接続された Slack チャンネルがありません。Slack タブでチャンネルを接続してください。",
+    "このエージェントに接続された Slack チャンネルがありません。Slack 画面でチャンネルを接続してください。",
   "agent.routines.form.tokenMax": "1回あたりの最大トークン",
   "agent.routines.form.tokenMaxHint":
     "空欄なら設定しません。入れると、回がこの数を超えたとき実行中のターンを終えて止まり、スレッドに一言書くと続きます。",

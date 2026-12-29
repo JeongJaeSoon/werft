@@ -193,7 +193,9 @@ export function NewSessionAction({
   return (
     <div
       data-slot="new-session"
-      className="flex min-w-0 flex-col items-start gap-1.5 lg:max-w-80 lg:items-end lg:text-end"
+      // Pressed often, so what stands beside it is set apart. The room is on
+      // this side: a button that wraps under it then starts where it does.
+      className="flex min-w-0 flex-col items-start gap-1.5 not-last:mr-1 md:not-last:mr-2 lg:max-w-80 lg:items-end lg:text-end"
     >
       <NewSessionButton start={start} audience={audience} />
       {start.line === undefined ? null : (
@@ -302,11 +304,11 @@ function skillRefusalOf(
 
 /** The settings id a start was refused for as one this build cannot read. */
 function unreadableSettingsOf(error: ApiError): string | null {
-  if (error.code !== "RELEASE_SPEC_UNAVAILABLE") return null;
-  const details = error.details as { release_id?: unknown } | null;
-  return reasonCode(error) === "release_unreadable" &&
-    typeof details?.release_id === "string"
-    ? details.release_id
+  if (error.code !== "AGENT_SETTINGS_UNAVAILABLE") return null;
+  const details = error.details as { settings_id?: unknown } | null;
+  return reasonCode(error) === "settings_unreadable" &&
+    typeof details?.settings_id === "string"
+    ? details.settings_id
     : null;
 }
 

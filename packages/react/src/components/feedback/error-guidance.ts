@@ -86,7 +86,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "비활성화된 멤버의 역할은 바꿀 수 없습니다 — 먼저 다시 활성화하세요.",
   ACCOUNT_DISABLED:
     "계정이 정지된 사람입니다 — 계정 정지를 먼저 풀어야 역할을 바꾸거나 다시 활성화할 수 있습니다.",
-  RELEASE_SPEC_UNAVAILABLE:
+  AGENT_SETTINGS_UNAVAILABLE:
     "지금 설정의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장한 뒤 그 설정을 쓰세요.",
   ALREADY_EXISTS: "같은 이름이 이미 있습니다 — 다른 slug를 고르세요.",
   CATALOG_MISMATCH:
@@ -136,7 +136,6 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "이 팀이 담당 팀인 에이전트가 있습니다 — 그 에이전트들의 담당 팀을 먼저 옮기세요.",
   MCP_SERVER_QUOTA_EXCEEDED:
     "MCP 설정이 세션 하나가 실어 갈 수 있는 크기를 넘습니다 — 쓰지 않는 서버를 지운 뒤 다시 시도하세요.",
-  ENDPOINT_RETIRED: "더는 쓰지 않는 기능입니다 — 화면을 새로 고치세요.",
   DECISION_MODEL_REQUIRED:
     "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 오너가 성과 규칙 화면에서 판정 모델을 설정하세요.",
   VARIABLE_UNRESOLVED:
@@ -149,7 +148,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "Slack App Configuration Token을 쓸 수 없습니다 — 오너가 새 token을 붙여 넣으세요.",
   SLACK_APP_CREATING: "Slack 앱을 만드는 중입니다 — 잠시 뒤 다시 시도하세요.",
   SLACK_APP_GONE:
-    "Slack에 이 앱이 없습니다 — Slack 탭에서 앱을 삭제하고 다시 설치하세요.",
+    "Slack에 이 앱이 없습니다 — Slack 화면에서 앱을 삭제하고 다시 설치하세요.",
   SLACK_LINK_NOT_CONFIGURED:
     "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > Slack 설정을 요청하세요.",
   GITHUB_LINK_NOT_CONFIGURED:
@@ -247,7 +246,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "A deactivated member's role can't be changed — reactivate them first.",
   ACCOUNT_DISABLED:
     "This person's account is suspended — lift the suspension before changing their role or reactivating them.",
-  RELEASE_SPEC_UNAVAILABLE:
+  AGENT_SETTINGS_UNAVAILABLE:
     "The current settings' model connection was disabled or its model left the connection. Save a usable connection and model in Settings, then use those settings.",
   ALREADY_EXISTS: "That name is already taken — pick another slug.",
   CATALOG_MISMATCH:
@@ -297,7 +296,6 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This team is still the managing team of some agents — move them to another team first.",
   MCP_SERVER_QUOTA_EXCEEDED:
     "The MCP settings would be larger than one session can carry — delete a server you don't use, then try again.",
-  ENDPOINT_RETIRED: "This feature is no longer available — reload the page.",
   DECISION_MODEL_REQUIRED:
     "Achievement rules can't change without a decision model — a workspace owner sets one up on the achievement rules screen.",
   VARIABLE_UNRESOLVED:
@@ -310,7 +308,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The Slack App Configuration Token can't be used — an owner should paste a new token.",
   SLACK_APP_CREATING: "The Slack app is being created — try again shortly.",
   SLACK_APP_GONE:
-    "Slack no longer has this app — delete it on the Slack tab and install again.",
+    "Slack no longer has this app — delete it on the Slack page and install again.",
   SLACK_LINK_NOT_CONFIGURED:
     "Slack account linking isn't available yet — ask a workspace owner to set up Slack in App integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
@@ -425,7 +423,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "無効化されたメンバーのロールは変更できません — 先に有効化し直してください。",
   ACCOUNT_DISABLED:
     "アカウントが停止されている人です — 先にアカウント停止を解除しないと、ロールの変更や再有効化はできません。",
-  RELEASE_SPEC_UNAVAILABLE:
+  AGENT_SETTINGS_UNAVAILABLE:
     "現在の設定のモデル接続が無効になったか、そのモデルが接続から外れました。「詳細設定」で使える接続とモデルを選んで保存し、その設定を使ってください。",
   ALREADY_EXISTS: "同じ名前がすでにあります — 別の slug を選んでください。",
   CATALOG_MISMATCH:
@@ -477,7 +475,6 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "このチームが担当チームのエージェントがあります — 先にそのエージェントの担当チームを移してください。",
   MCP_SERVER_QUOTA_EXCEEDED:
     "MCP の設定が 1 つのセッションが持てる大きさを超えます — 使っていないサーバーを削除してからやり直してください。",
-  ENDPOINT_RETIRED: "この機能はもう使えません — 画面を再読み込みしてください。",
   DECISION_MODEL_REQUIRED:
     "判定モデルがないため成果ルールを変更できません — ワークスペースオーナーが成果ルール画面で判定モデルを設定してください。",
   VARIABLE_UNRESOLVED:
@@ -491,7 +488,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   SLACK_APP_CREATING:
     "Slack アプリを作成中です。しばらくしてから、もう一度お試しください。",
   SLACK_APP_GONE:
-    "Slack にこのアプリがありません — Slack タブでアプリを削除し、もう一度インストールしてください。",
+    "Slack にこのアプリがありません — Slack 画面でアプリを削除し、もう一度インストールしてください。",
   SLACK_LINK_NOT_CONFIGURED:
     "Slack アカウントの連携はまだ使えません — ワークスペースオーナーに アプリ連携 > Slack の設定を依頼してください。",
   GITHUB_LINK_NOT_CONFIGURED:

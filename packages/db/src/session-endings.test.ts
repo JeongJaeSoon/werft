@@ -27,6 +27,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type Caller,
+  callerFor,
   createAuthorizationPolicy,
   type EgressPurpose,
   THREAD_POST_TOOL,
@@ -73,7 +74,6 @@ import {
   linkedAccounts,
   memberships,
   memberTeamMembers,
-  memberTeams,
   pendingRequests,
   receipts,
   sessionCleanups,
@@ -118,11 +118,7 @@ import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "./testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {
   checkpointOf,
   deliverTurn,
@@ -174,7 +170,10 @@ type World = {
   team: string;
 };
 
-/** An agent in Slack with a manager of its own, and the person who asks it. */
+/**
+ * An agent in Slack with a manager of its own, and the person who asks it, who
+ * is on none of its teams.
+ */
 async function world(): Promise<World> {
   const workspaceId = randomUUID();
   await db.execute(
@@ -184,8 +183,6 @@ async function world(): Promise<World> {
     await person(db, workspaceId, "member"),
     await person(db, workspaceId, "member"),
   ];
-  await joinFixtureTeam(db, workspaceId, idOf(requester));
-  await holdFixtureTeam(db, workspaceId);
   const agentId = await fixtureAgent(
     db,
     {
@@ -267,6 +264,22 @@ const leaves = (w: World, caller: Caller) =>
         eq(memberships.userId, idOf(caller)),
       ),
     );
+
+/** A key of the agent's that `creator` made; its id. */
+async function agentKey(w: World, creator: Caller): Promise<string> {
+  const id = randomUUID();
+  await db.insert(apiKeys).values({
+    id,
+    keyHash: Buffer.from(randomUUID()),
+    ownerId: w.workspaceId,
+    workspaceId: w.workspaceId,
+    kind: "agent",
+    scopes: ["sessions:write"],
+    agentId: w.agentId,
+    createdByUserId: idOf(creator),
+  });
+  return id;
+}
 
 type Working = World & {
   sessionId: SessionId;
@@ -1480,10 +1493,6 @@ describe("who is told", () => {
     });
     await joinFixtureTeam(db, w.workspaceId, idOf(w.admin));
     await db
-      .update(memberTeams)
-      .set({ holdsUnassigned: false })
-      .where(eq(memberTeams.workspaceId, w.workspaceId));
-    await db
       .delete(memberTeamMembers)
       .where(eq(memberTeamMembers.userId, idOf(w.requester)));
     expect(await inbox(w, w.requester)).toMatchObject([
@@ -1815,17 +1824,7 @@ describe("a turn its worker ended on a request that expired", () => {
 
   /** The turn was asked with a key that `creator` made. */
   async function askedWithKey(s: Working, creator: Caller) {
-    const id = randomUUID();
-    await db.insert(apiKeys).values({
-      id,
-      keyHash: Buffer.from(randomUUID()),
-      ownerId: s.workspaceId,
-      workspaceId: s.workspaceId,
-      kind: "agent",
-      scopes: ["sessions:write"],
-      agentId: s.agentId,
-      createdByUserId: idOf(creator),
-    });
+    const id = await agentKey(s, creator);
     await db
       .update(turns)
       .set({ requesterKind: "api_key", requesterId: id })
@@ -2727,10 +2726,22 @@ describe("a session cut off after its last save", () => {
       expect(await pass()).toBe(1);
       expect(await pass()).toBe(0);
       // A caller's key is no person, nor is what a wait or a routine sends.
+      const key = callerFor(
+        {
+          kind: "api_key",
+          id: await agentKey(w, w.requester),
+          owner_id: w.workspaceId,
+          workspace_id: w.workspaceId,
+          scopes: ["sessions:write"],
+        },
+        { kind: "api" },
+        randomUUID(),
+        { creatorId: null, agentId: w.agentId, kind: "agent" },
+      );
       const refused = await createSessionUnitOfWorkWithoutSurface(
         db,
       ).appendInputAtomic({
-        principal: { ownerId: s.workspaceId },
+        principal: key,
         sessionId: s.sessionId,
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),

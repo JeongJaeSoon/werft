@@ -564,6 +564,66 @@ describe("성과", () => {
   });
 
   test.each([
+    ["ko", "금액 미상", "단가 미상 3건", "금액 미상 (단가 미상 3건)"],
+    [
+      "en",
+      "Cost unknown",
+      "3 at unknown price",
+      "Cost unknown (calls of unknown price: 3)",
+    ],
+    ["ja", "金額不明", "単価不明 3件", "金額不明（単価不明 3件）"],
+  ] as const)(
+    "%s: 단가를 모르는 호출뿐이면 $0.00이 아니라 금액을 모른다고 하고, 아는 몫이 있으면 금액 옆에 그 건수를 둔다",
+    async (locale, noAmount, calls, unknown) => {
+      setSystemTime(NOW);
+      const agents = {
+        ko: "에이전트별",
+        en: "By agent",
+        ja: "エージェント別",
+      }[locale];
+      const show = async (cost: string) => {
+        renderAt(
+          "/achievements",
+          {
+            "GET /v1/auth/me": () => json(200, me()),
+            ...routes,
+            "GET /v1/usage/achievements": () => {
+              const figures = previewOnly(1);
+              const unknown_price = { call_count: 3, token_count: 900 };
+              const costs = { cost_usd: cost, cost_per_achievement_usd: cost };
+              return json(200, {
+                ...figures,
+                ...costs,
+                unknown_price,
+                by_agent: figures.by_agent.map((agent) => ({
+                  ...agent,
+                  ...costs,
+                  unknown_price,
+                })),
+              });
+            },
+          },
+          locale,
+        );
+        await waitFor(() => expect(tilesOf()[1]).toContain(calls));
+        const [, session, , each] = tilesOf();
+        const [row] = rowsOf(agents);
+        cleanup();
+        return { session, each, row };
+      };
+      const none = await show("0.000000");
+      expect([none.session, none.each].join()).not.toContain("$0.00");
+      expect(none.session).toContain(noAmount);
+      expect(none.each).toContain(noAmount);
+      expect(none.row?.slice(3, 5)).toEqual([unknown, unknown]);
+      const some = await show("12.000000");
+      expect(some.session).toContain("$12.00");
+      expect(some.each).toContain(calls);
+      expect(some.row?.[3]).toStartWith("$12.00 + ");
+    },
+  );
+
+  test.each([
     [
       "ko",
       1,
@@ -936,9 +996,7 @@ describe("성과", () => {
 
   test("최근 성과 설명 글은 제목에서 4px 내려 앉고 줄 높이가 20px이다", async () => {
     await renderRecent(FIGURES.recent);
-    const note = screen
-      .getAllByText(/^확인 대기 성과는 /)
-      .at(-1) as HTMLElement;
+    const note = screen.getAllByText(/^확인 대기는 /).at(-1) as HTMLElement;
     const classes = note.className.split(/\s+/);
     expect(classes).toContain("mt-1");
     expect(classes).toContain("leading-5");
@@ -1011,12 +1069,12 @@ describe("성과", () => {
     ]);
     expect(
       screen.getByText(
-        "Owners and the agent's managers review what needs review. The totals also include the cost of sessions you can't see.",
+        "Owners and agent managers review what needs review. The totals also include the cost of sessions you can't see.",
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "What sessions achieved under the achievement rules, and what it cost. The period cuts by when a session started.",
+        "Results counted by the achievement rules, and their cost. Counted by the day a session started.",
       ),
     ).toBeTruthy();
     const heads = (name: string) =>
@@ -1056,12 +1114,12 @@ describe("성과", () => {
     ]);
     expect(
       screen.getByText(
-        "成果ルールで集計したセッションの成果と費用です。期間はセッションの開始日時で区切ります。",
+        "成果ルールで集計した結果とその費用です。セッションの開始日で数えます。",
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "確認待ちの成果は、オーナーとそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+        "確認待ちはオーナーとエージェント管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
       ),
     ).toBeTruthy();
     expect(

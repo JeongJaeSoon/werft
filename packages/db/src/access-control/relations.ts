@@ -44,30 +44,20 @@ export type AgentTeamNeed = Exclude<RelationTo<"agent">, "member">;
 
 /**
  * What a role in a team makes its holder to the agents the team is on, as
- * their managing team or as one added. The holding team of migration 0243 has
- * its own row: whoever is in it keeps seeing the agents no team was named
- * for, and does nothing on them.
+ * their managing team or as one added.
  */
 const THROUGH_TEAM = {
-  staffing: { manager: "manager", member: "team_member" },
-  holding: { manager: "manager", member: "team_viewer" },
-} as const satisfies Record<string, Record<TeamMemberRole, AgentTeamNeed>>;
-export type TeamKind = keyof typeof THROUGH_TEAM;
+  manager: "manager",
+  member: "team_member",
+} as const satisfies Record<TeamMemberRole, AgentTeamNeed>;
 
 /**
  * The one judgement of a live member row. A role this does not know makes
- * nobody anything, and before an agent is published those who only see it
- * do not.
+ * nobody anything.
  */
-export function agentRelationThrough(
-  role: string,
-  team: TeamKind,
-  published: boolean,
-): AgentTeamNeed | null {
+export function agentRelationThrough(role: string): AgentTeamNeed | null {
   const known = TEAM_MEMBER_ROLE_VALUES.find((value) => value === role);
-  if (known === undefined) return null;
-  const relation = THROUGH_TEAM[team][known];
-  return relation === "team_viewer" && !published ? null : relation;
+  return known === undefined ? null : THROUGH_TEAM[known];
 }
 
 /**
@@ -84,17 +74,12 @@ export function hasAgentRelation(
   agentId: string | SQLWrapper,
   needed: AgentTeamNeed,
 ): SQL {
-  const madeBy = (team: TeamKind, published: boolean) =>
-    inArray(
-      memberTeamMembers.role,
-      TEAM_MEMBER_ROLE_VALUES.filter((role) =>
-        relationHolds(
-          "agent",
-          agentRelationThrough(role, team, published),
-          needed,
-        ),
-      ),
-    );
+  const madeByRole = inArray(
+    memberTeamMembers.role,
+    TEAM_MEMBER_ROLE_VALUES.filter((role) =>
+      relationHolds("agent", agentRelationThrough(role), needed),
+    ),
+  );
   const liveTeam = (teamId: SQLWrapper) =>
     and(eq(memberTeams.id, teamId), isNull(memberTeams.archivedAt));
   const memberOf = (teamId: SQLWrapper) =>
@@ -122,7 +107,7 @@ export function hasAgentRelation(
       and(
         eq(agentAdminTeams.workspaceId, workspaceId),
         eq(agentAdminTeams.agentId, agentId),
-        madeBy("staffing", true),
+        madeByRole,
       ),
     );
   const viaManaging = db
@@ -134,16 +119,7 @@ export function hasAgentRelation(
       and(
         eq(managed.workspaceId, workspaceId),
         eq(managed.id, agentId),
-        or(
-          and(eq(memberTeams.holdsUnassigned, false), madeBy("staffing", true)),
-          and(
-            eq(memberTeams.holdsUnassigned, true),
-            or(
-              madeBy("holding", false),
-              and(isNotNull(managed.activeReleaseId), madeBy("holding", true)),
-            ),
-          ),
-        ),
+        madeByRole,
       ),
     );
   return or(exists(named), exists(viaAdded), exists(viaManaging)) as SQL;
@@ -177,8 +153,7 @@ export function agentRelationOf(
   return sql<AgentTeamNeed | null>`(CASE
     WHEN NOT ${liveMember(db, workspaceId, userId)} THEN NULL
     WHEN ${holds("manager")} THEN 'manager'
-    WHEN ${holds("team_member")} THEN 'team_member'
-    WHEN ${holds("team_viewer")} THEN 'team_viewer' END)`;
+    WHEN ${holds("team_member")} THEN 'team_member' END)`;
 }
 
 /**
@@ -314,8 +289,8 @@ function agentPublished(db: Database, agentId: string | SQLWrapper): SQL {
 
 /**
  * True where `userId`, a live member of `workspaceId`, is inside `agentId`:
- * an owner of the workspace, or someone it is seen by through a team or its
- * own list (`hasAgentRelation`).
+ * an owner of the workspace, or someone its teams or its own list make one of
+ * its people (`hasAgentRelation`).
  */
 export function insideAgent(
   db: Database,
@@ -327,7 +302,7 @@ export function insideAgent(
     liveMember(db, workspaceId, userId),
     or(
       workspaceAdmin(db, workspaceId, userId),
-      hasAgentRelation(db, workspaceId, userId, agentId, "team_viewer"),
+      hasAgentRelation(db, workspaceId, userId, agentId, "team_member"),
     ),
   ) as SQL;
 }
@@ -412,8 +387,7 @@ export function agentUsable(
   return or(...branches) as SQL;
 }
 
-const heldAgent = alias(agents, "held_agent");
-const heldTeam = alias(memberTeams, "held_team");
+const earlierTeam = alias(memberTeams, "earlier_team");
 
 /** Who a name is for: a session's viewer is one. */
 export type NameReader = {
@@ -427,10 +401,9 @@ export type NameReader = {
  * The one answer to "is this agent named to `who`", its id included: every
  * read that lists sessions, usage or requests by agent asks it. A person is
  * told of the agents they may use (`agentUsable`; a guest, of those they are
- * inside), and of two whose sessions reach them (session-team.ts) though its
- * own page stays closed: one the holding team of migration 0243 still holds,
- * and one a team they are in managed before. A key no person stands behind is
- * told of its own agent alone.
+ * inside), and of one a team they are in managed before, whose sessions reach
+ * them (session-team.ts) though its own page stays closed. A key no person
+ * stands behind is told of its own agent alone.
  */
 export function agentNamedInSession(
   db: Database,
@@ -445,30 +418,21 @@ export function agentNamedInSession(
       : sql`false`;
   if (who.userId === null || !UUID.test(who.userId)) return own;
   const userId = who.userId.toLowerCase();
-  const held = exists(
-    db
-      .select({ one: sql`1` })
-      .from(heldAgent)
-      .innerJoin(heldTeam, eq(heldTeam.id, heldAgent.managingTeamId))
-      .where(
-        and(eq(heldAgent.id, agentId), eq(heldTeam.holdsUnassigned, true)),
-      ),
-  );
   const managedBefore = exists(
     db
       .select({ one: sql`1` })
       .from(agentTeamPeriods)
       .innerJoin(
-        heldTeam,
+        earlierTeam,
         and(
-          eq(heldTeam.id, agentTeamPeriods.teamId),
-          isNull(heldTeam.archivedAt),
+          eq(earlierTeam.id, agentTeamPeriods.teamId),
+          isNull(earlierTeam.archivedAt),
         ),
       )
       .innerJoin(
         memberTeamMembers,
         and(
-          eq(memberTeamMembers.teamId, heldTeam.id),
+          eq(memberTeamMembers.teamId, earlierTeam.id),
           isNull(memberTeamMembers.removedAt),
         ),
       )
@@ -488,7 +452,6 @@ export function agentNamedInSession(
         who.guest === undefined
           ? agentUsable(db, workspaceId, { userId, keyAgentId }, agentId)
           : insideAgent(db, workspaceId, userId, agentId),
-        held,
         managedBefore,
       ),
     ),

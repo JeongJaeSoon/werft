@@ -1,5 +1,4 @@
 import {
-  AGENT_PULL_REQUEST_FORMATTING_VALUES,
   OPEN_PUSH_REQUEST_STATES,
   PULL_REQUEST_STAGE_VALUES,
   PUSH_APPROVAL_BASIS_VALUES,
@@ -356,7 +355,7 @@ export const agentPullRequestSettings = pgTable(
     }),
     check(
       "agent_pull_request_settings_formatting_check",
-      sql`${table.formatting} IN (${sqlLiterals(AGENT_PULL_REQUEST_FORMATTING_VALUES)})`,
+      sql`${table.formatting} IN (${sqlLiterals(["inherit", "on", "off"])})`,
     ),
   ],
 );

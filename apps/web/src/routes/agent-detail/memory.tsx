@@ -187,31 +187,28 @@ export function MemoryTab({
   agentId,
   teamId,
   manages,
-  mounted,
 }: {
   readonly agentId: string;
   /** The team that manages the agent now. */
   readonly teamId: string | null;
   /** Owner or the agent's manager: who the server answers. */
   readonly manages: boolean;
-  /** Read once the tab has been opened. */
-  readonly mounted: boolean;
 }) {
   const { t } = useI18n();
   if (!manages) {
-    return <Text variant="sub">{t("agent.memory.forbidden")}</Text>;
+    return <EmptyState framed size="sm" title={t("agent.onlyManagers")} />;
   }
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <MemorySettings agentId={agentId} enabled={mounted}>
-        <MemoryCount agentId={agentId} enabled={mounted} />
+      <MemorySettings agentId={agentId} enabled>
+        <MemoryCount agentId={agentId} enabled />
       </MemorySettings>
-      <IndexNotice agentId={agentId} enabled={mounted} />
+      <IndexNotice agentId={agentId} enabled />
       <MemoryFiles
         agentId={agentId}
         teamId={teamId}
-        enabled={mounted}
-        unwritten={<NotWritten agentId={agentId} enabled={mounted} />}
+        enabled
+        unwritten={<NotWritten agentId={agentId} enabled />}
       />
     </div>
   );
@@ -335,12 +332,7 @@ function NotWritten({
           {rows.length > 0 ? (
             <NotWrittenTable agentId={agentId} rows={rows} />
           ) : failed ? null : (
-            <EmptyState
-              framed
-              size="sm"
-              title={t("agent.memory.empty")}
-              description={t("agent.memory.emptyHint")}
-            />
+            <EmptyState framed size="sm" title={t("agent.memory.empty")} />
           )}
           {failed?.error ? (
             <LoadFailure

@@ -13,7 +13,6 @@ export * from "./extensions/api-connections/service.ts";
 export * from "./extensions/api-connections/session-note.ts";
 export * from "./extensions/api-connections/stand-in.ts";
 export * from "./agents/agent-name.ts";
-export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-budget-alerts.ts";
@@ -106,6 +105,8 @@ export * from "./sessions/turn-text-authors.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/inbound-handling.ts";
+export * from "./standing-notices.ts";
+export * from "./turn-notices.ts";
 export * from "./surface/stop-request.ts";
 export * from "./surface/thread-command.ts";
 export * from "./surface/model-cut-notice.ts";
@@ -473,7 +474,6 @@ export {
   MEMORY_FILE_FIELDS,
   MEMORY_FILE_OPERATIONS,
 } from "./sessions/receipt-memory-files.ts";
-export * from "./action/change-request/pull-request-settings-retired.ts";
 export * from "./action/change-request/pull-request-tail.ts";
 export * from "./github/service/github-connection-resolver.ts";
 export * from "./github/service/github-gate.ts";
@@ -490,6 +490,7 @@ export * from "./sessions/session-purge.ts";
 export * from "./sessions/session-stop.ts";
 export * from "./sessions/egress-access-read.ts";
 export * from "./sessions/egress-denial-read.ts";
+export * from "./sessions/egress-log-read.ts";
 export * from "./sessions/launch-record-read.ts";
 export * from "./sessions/overview-service.ts";
 export * from "./sessions/timeline-service.ts";

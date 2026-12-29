@@ -52,7 +52,7 @@ The name and description belong to the agent, not the card. Send `name` (1–120
 
 The **reply language** is the one chosen on the card, then the one named in the instructions, then the language of the user's last message. Tool results or repository files in another language do not change it. When someone asks for a result in some language ("write this in English"), the result is in that language.
 
-You do not pick **tools**. Saved settings include every built-in tool ([Permissions](/agents/permissions)). Set MCP servers and tool permissions under [workspace MCP servers](/agents/permissions#workspace-mcp-servers), and turn them off for an agent on its **Connections** tab.
+You do not pick **tools**. Saved settings include every built-in tool ([Permissions](/agents/permissions)). Set MCP servers and tool permissions under [workspace MCP servers](/agents/permissions#workspace-mcp-servers), and turn them off for an agent on its **MCP servers** page.
 
 The **agent instructions** say who the agent is, its role and tone, the work it takes on and what it must not do. Over 256 KiB of UTF-8 is refused with `400`. The request body may be up to 320 KiB for a workspace owner and 64 KiB for a member; past that it is `413`. Only a signed-in console session can save them: an API key is refused with `403 web_session_required`.
 
@@ -90,7 +90,7 @@ You edit cards only in the console, in the agent's settings. API keys and script
 
 ## Edit the agent's instructions in the console
 
-Edit them in the **Agent instructions** section of the agent's **Settings** tab. Add `?tab=instructions` to the address to open it directly. Only people who manage the agent can edit; everyone else can read.
+Edit them in the **Agent instructions** section of the agent's **Model and instructions** page. Add `?tab=instructions` to the address to open it directly. Only people who manage the agent can edit; everyone else can read.
 
 1. Click **Edit**. It starts from instructions that were saved but are not in use yet, or from the current ones if there are none.
 2. Change the text. Below the field you see its size and how much you can save, in bytes. A workspace owner can save 262,144 bytes. For an agent manager who is a member, the whole request has to fit in 65,536 bytes, so the card's other fields take up part of it. Past the limit you cannot save, and you see how many bytes to remove.

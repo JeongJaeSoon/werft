@@ -116,6 +116,7 @@ export type ManagedPermission = Extract<
   | "team.channel.manage"
   | "agent.create"
   | "agent.manage"
+  | "agent.emergency_stop"
   | "agent.budget.manage"
   | "agent.managers.manage"
   | "agent.without_manager.assign"
@@ -158,7 +159,13 @@ export function usePermissionReason(
  */
 export const WHO_MAY: Record<
   ManagedPermission,
-  "primaryOwner" | "owner" | "agentManager" | "teamManager" | "team" | "member"
+  | "primaryOwner"
+  | "owner"
+  | "agentManager"
+  | "agentTeam"
+  | "teamManager"
+  | "team"
+  | "member"
 > = {
   "member.manage": "owner",
   "team.manage": "owner",
@@ -166,6 +173,7 @@ export const WHO_MAY: Record<
   "team.channel.manage": "team",
   "agent.create": "member",
   "agent.manage": "agentManager",
+  "agent.emergency_stop": "agentTeam",
   "agent.budget.manage": "owner",
   "agent.managers.manage": "agentManager",
   "agent.without_manager.assign": "owner",
@@ -183,6 +191,7 @@ export const WHO_MAY: Record<
 const ONLY = {
   primaryOwner: "guard.only.primaryOwner",
   owner: "guard.only.owner",
+  agentTeam: "guard.only.agentTeam",
   agentManager: "guard.only.agentManager",
   teamManager: "guard.only.teamManager",
   team: "guard.only.team",

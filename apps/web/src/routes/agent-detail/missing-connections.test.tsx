@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentAdminReads } from "../../test-support/agent-admins.ts";
+import { agentMenu } from "../../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -37,7 +38,6 @@ function githubTab(
     github: null,
     settings_revision: null,
     selected_repositories: [],
-    start_repository_id: null,
     push_attached: "deny",
     legacy_defaults: null,
     options: {
@@ -167,7 +167,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     );
   });
 
-  test("Slack의 연결하기는 그 에이전트의 Slack 탭을 연다", async () => {
+  test("Slack의 연결하기는 그 에이전트의 Slack 쪽을 연다", async () => {
     const user = await setupUser();
     const { history } = renderAt(DETAIL, routes());
     await user.click(
@@ -255,7 +255,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
       DETAIL,
       routes({ bot: true, settings: APP_INSTALLED }),
     );
-    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
     );
@@ -268,7 +268,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
       [`GET ${PATH}/identities`]: () => apiError(500, "INTERNAL", "boom"),
       [`GET ${GITHUB_SETTINGS}`]: () => apiError(500, "INTERNAL", "boom"),
     });
-    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
     );
@@ -277,7 +277,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
 
   test.each([
     ["Slack 연결 목록", `${PATH}/identities`, [`${PATH}/github`]],
-    ["에이전트의 GitHub 탭", `${PATH}/github`, [`${PATH}/identities`]],
+    ["에이전트의 GitHub 쪽", `${PATH}/github`, [`${PATH}/identities`]],
     [
       "워크스페이스의 GitHub 설정",
       GITHUB_SETTINGS,
@@ -290,7 +290,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
         ...routes(),
         [`GET ${slow}`]: () => new Promise<Response>(() => {}),
       });
-      await screen.findByRole("tablist", { name: "에이전트 상세" });
+      await agentMenu(screen).ready();
       await waitFor(() => {
         for (const path of [slow, ...others]) {
           expect(api.calls.some((c) => c.path === path)).toBe(true);

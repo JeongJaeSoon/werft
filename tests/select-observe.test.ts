@@ -139,6 +139,7 @@ describe("newList", () => {
       "apps/worker/src/conversation/wording.test.ts",
       "apps/worker/src/main.test.ts",
       "packages/adapters/chat/slack/src/slack-agent-sender.test.ts",
+      "packages/adapters/chat/slack/src/slack-notice-over.test.ts",
       "packages/adapters/forge/github/src/github-writes.test.ts",
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
@@ -152,12 +153,15 @@ describe("newList", () => {
       "packages/ui/src/package.test.ts",
       "tests/agent-cleanup.test.ts",
       "tests/ci-images.test.ts",
+      "tests/ci-plan.declaration.test.ts",
+      "tests/ci-plan.test.ts",
       "tests/ci-static-checks.test.ts",
       "tests/docker-slot.test.ts",
       "tests/e2e/real-model.test.ts",
       "tests/e2e/shared-network.test.ts",
       "tests/eks-probe.test.ts",
       "tests/images.test.ts",
+      "tests/integration-jobs.test.ts",
       "tests/kata-docker-check.test.ts",
       "tests/local-sh.test.ts",
       "tests/seat-load.test.ts",
@@ -165,6 +169,8 @@ describe("newList", () => {
       "tests/shell-early-close.test.ts",
       "tests/stack-cleanup.test.ts",
       "tests/supply-chain.test.ts",
+      "tests/test-files.test.ts",
+      "tests/unit-part.test.ts",
     ]);
   });
 
@@ -175,9 +181,7 @@ describe("newList", () => {
       changedList({
         cwd: repo,
         declaration,
-        domains: new Map([
-          ["worker", ["tests/integration-jobs.test.ts", reader]],
-        ]),
+        domains: new Map([["worker", ["tests/release-auto.test.ts", reader]]]),
         changed: ["scripts/test-ops.sh"],
       }),
     ).toEqual({
@@ -810,7 +814,8 @@ describe("select", () => {
 /**
  * The calls by which a test file lists a directory tree rather than import
  * what it reads: git ls-files, readdir with `recursive` or a walk of its own
- * (a readdir and an isDirectory test), and a glob scan.
+ * (a readdir and an isDirectory test), a glob scan, and suiteFiles, which
+ * lists the checkout's test files.
  */
 function listsTree(text: string): string[] {
   const code = text.replace(/^\s*\/\/.*$/gm, "");
@@ -826,6 +831,7 @@ function listsTree(text: string): string[] {
       /\.scan(?:Sync)?\(/.test(code) &&
       "glob scan",
     /(?<![\w"'`])globSync\(|\bfs\.glob\(/.test(code) && "globSync",
+    /\bsuiteFiles\(/.test(code) && "suiteFiles",
   ].filter((kind): kind is string => typeof kind === "string");
 }
 
@@ -1007,6 +1013,7 @@ describe("reads_tree", () => {
     "for (const e of readdirSync(dir)) if (e.isDirectory()) walk(e);",
     'for (const f of new Bun.Glob("**/*.ts").scanSync(root)) read(f);',
     'globSync("**/*.ts", { cwd: root });',
+    "for (const file of suiteFiles(root)) read(file);",
   ];
   const offenders = (
     body: string,

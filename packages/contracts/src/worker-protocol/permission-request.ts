@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { mcpConfirmRequestSchema } from "../api/mcp-confirm.ts";
 import {
+  classifierLimitSchema,
   permissionClassifierSchema,
   workingFolderSchema,
 } from "../api/pending.ts";
@@ -26,6 +27,10 @@ export const permissionRequestSchema = z
     // `unavailable` when it gave none. The person may let the same call
     // through once; never for the session.
     classifier: permissionClassifierSchema.optional(),
+    // What the engine's notice in `classifier.reason` says, read by the run.
+    // An older worker leaves it out, and the card shows the reason whole; an
+    // older server refuses it, and the worker asks again without it.
+    classifier_limit: classifierLimitSchema.strict().optional(),
     // Where the call was made. An older worker leaves it out, and the card
     // then names no folder; an older server refuses it, and the worker asks
     // again without it.

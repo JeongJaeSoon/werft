@@ -112,7 +112,7 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(headerTitle(line)).toBe(title));
   });
 
-  test("루틴 한 줄의 쪽은 루틴 이름을 머리에 두고 그 에이전트의 루틴 탭으로 돌아간다", async () => {
+  test("루틴 한 줄의 쪽은 루틴 이름을 머리에 두고 그 에이전트의 루틴 목록으로 돌아간다", async () => {
     const line = routine();
     renderAt(detailAt(line.id), {
       ...agentServer().routes,
@@ -628,11 +628,11 @@ describe("the phone's tab line", () => {
   test("a member who administers no agent has no setup to wait for", async () => {
     renderAt("/dm", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/pending-requests": () => json(200, answerable(0)),
+      "GET /v1/pending-requests": () => json(200, answerable(1)),
       "GET /v1/assigned-agents": administered([]),
     });
     await within(await tabBar()).findByRole("link", {
-      name: "수신함 할 일 0개",
+      name: "수신함 할 일 1개",
     });
   });
 
@@ -650,18 +650,19 @@ describe("the phone's tab line", () => {
     );
   });
 
-  test("nothing to answer counts 0", async () => {
-    renderAt("/dm", {
+  test("nothing to answer shows no count", async () => {
+    const { api } = renderAt("/dm", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(0)),
       "GET /v1/agents": noAgents,
     });
-    const inbox = await within(await tabBar()).findByRole("link", {
-      name: "수신함 할 일 0개",
-    });
-    expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
-      "0",
+    const bar = await tabBar();
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === "/v1/agents")).toBe(true),
     );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const inbox = within(bar).getByRole("link", { name: "수신함" });
+    expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
   });
 
   for (const [when, agents] of [

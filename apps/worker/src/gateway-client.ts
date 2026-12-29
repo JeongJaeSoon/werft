@@ -104,6 +104,7 @@ const REFUSABLE_CAPABILITIES = [
   "workspace_mcp_wide",
   "workspace_mcp_ordered",
   "workspace_mcp_sign_in_again",
+  "workspace_mcp_agent_account_off",
   "qualified_extension_names",
   "renamed_extension_plugins",
   "werft_mcp",

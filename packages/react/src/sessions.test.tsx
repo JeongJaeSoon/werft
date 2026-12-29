@@ -1632,7 +1632,7 @@ describe("useSessionEvents", () => {
           "system",
           {
             type: "system",
-            subtype: "agent_release_changed",
+            subtype: "agent_settings_changed",
             from: "sha256:earlier",
             to: "sha256:active",
           },

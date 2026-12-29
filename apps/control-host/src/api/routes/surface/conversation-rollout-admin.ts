@@ -1,6 +1,6 @@
 import type {
   ConversationRolloutRefusal,
-  GetSlackNoticeResponse,
+  GetSlackConversationResponse,
   SetConversationRolloutRequest,
 } from "@werft-ai/contracts";
 import {
@@ -28,7 +28,7 @@ const refused = (
   );
 
 /**
- * An agent's conversation switch on its Slack tab. Whoever reads the agent's
+ * An agent's conversation switch on its Slack page. Whoever reads the agent's
  * settings sees it; only workspace owners change it.
  */
 export function createConversationRolloutAdmin(
@@ -55,7 +55,7 @@ export function createConversationRolloutAdmin(
   async function view(
     place: Place,
     userId: string,
-  ): Promise<GetSlackNoticeResponse> {
+  ): Promise<GetSlackConversationResponse> {
     const [manages, rollout] = await Promise.all([
       store.manages(place.workspaceId, userId),
       store.rolloutOf(place),

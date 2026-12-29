@@ -196,7 +196,7 @@ describe("월 예산이 0인 에이전트: 명단", () => {
     // An owner sets it, so the banner leads there and names no one.
     expect(banner?.textContent).toContain("예산을 정하면 바로 움직입니다.");
     expect(banner?.querySelector("a")?.getAttribute("href")).toBe(
-      `/agents/${waiting.id}?tab=settings#set-budget`,
+      `/agents/${waiting.id}?tab=budget`,
     );
   });
 

@@ -131,14 +131,14 @@ export const agentSchema = z
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
     /**
-     * True when a `workspace` session of the agent reaches only those inside
-     * it: its managing team is not the holding team that took agents which
-     * had none. Absent from a server before the field.
+     * Always true: a `workspace` session of the agent reaches only those
+     * inside it. Kept for clients of earlier versions; absent from a server
+     * before the field.
      */
     audience_limited: z.boolean().optional(),
     audience_teams: z.array(z.string()).optional().meta({
       description:
-        "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+        "The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field.",
     }),
     status: agentStatusSchema,
     emergency_stop: z
@@ -181,11 +181,6 @@ export const agentSchema = z
     active_settings_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
     /**
-     * Always false: nothing moves an agent off a model that left its
-     * connection's list. Kept for clients of earlier versions.
-     */
-    auto_model_migration: z.literal(false),
-    /**
      * Whether the agent's sessions reach the public package registries (npm,
      * RubyGems, Go) through the egress proxy. Off: every registry request is
      * refused with the reason. Applies at once, not through a release; a new
@@ -206,20 +201,9 @@ export const agentSchema = z
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
-     * Always null, as nothing moves. Kept for clients of earlier versions,
-     * and with its shape: the typed client drops a field that is only null.
-     */
-    model_migration_failure: z
-      .object({
-        reason: z.string().min(1).max(128),
-        failed_at: timestampSchema,
-      })
-      .strict()
-      .nullable(),
-    /**
-     * No one live administers the agent now: no manager of its own, no live
-     * member of an additional team or of its managing team (of the holding team,
-     * no live manager). Workspace owners do not count.
+     * No one live administers the agent now: no manager of its own, and no
+     * live manager of its managing team or of an additional team. Workspace
+     * owners do not count.
      */
     without_manager: z.boolean(),
     /**
@@ -530,7 +514,7 @@ export const agentSummarySchema = z
         "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
     }),
     /**
-     * The first thing the agent's Slack tab asks a person to do, or null
+     * The first thing the agent's Slack page asks a person to do, or null
      * when it asks nothing (no app, or one that is set up). Not installed:
      * the app was made but never installed, or its bot was disconnected or
      * uninstalled. Installed, in order: Slack has not checked the events
@@ -809,11 +793,6 @@ export const connectionOptionSchema = z
     /** `none`: calls through it are not billed per token. */
     billing: z.enum(["metered", "none"]),
     models: z.array(z.string().min(1).max(128)),
-    /**
-     * Always empty: a session on a model the connection dropped stops, it
-     * does not move. Kept for clients of earlier versions.
-     */
-    model_successors: z.object({}).strict(),
   })
   .strict();
 export const listConnectionOptionsResponseSchema = z

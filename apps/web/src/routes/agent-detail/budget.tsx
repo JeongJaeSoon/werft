@@ -19,6 +19,7 @@ import {
   Button,
   Code,
   ConfirmDialog,
+  EmptyState,
   FieldError,
   Input,
   Meter,
@@ -36,9 +37,6 @@ import { AgentBudgetLink } from "../../components/budget-zero.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
-
-// The section's id: BudgetZeroBanner's button links to it.
-export const BUDGET_ANCHOR = "set-budget";
 
 /** The API's bound: the ledger keeps a cost as numeric(14, 6). */
 export const BUDGET_USD_MAX = 99_999_999;
@@ -340,7 +338,6 @@ export function AgentBudget({
   });
 
   const title = t("agentBudget.title");
-  const description = t("agentBudget.description");
   // Around the whole section, not its `onSubmit`: the button is in the title
   // row. The same while it loads, so the section is not drawn anew after.
   const framed = (section: ReactNode, onSubmit?: (event: FormEvent) => void) =>
@@ -352,15 +349,10 @@ export function AgentBudget({
       section
     );
   if (!read.data) {
-    if (budgetWithheld(read)) return null;
+    if (budgetWithheld(read))
+      return <EmptyState framed size="sm" title={t("agent.onlyManagers")} />;
     return framed(
-      <SettingsSection
-        id={BUDGET_ANCHOR}
-        tabIndex={-1}
-        className="scroll-mt-4"
-        title={title}
-        description={description}
-      >
+      <SettingsSection title={title}>
         {read.error ? (
           <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
         ) : (
@@ -376,7 +368,8 @@ export function AgentBudget({
   // Text left as it stood is no change, whatever its decimals.
   const next = typed === budgetTextOf(saved) ? saved : budgetUsdOf(typed);
   const changed = next !== saved;
-  const state = BUDGET_STATE[budgetStateOf(limit, usage)];
+  const standing = budgetStateOf(limit, usage);
+  const state = BUDGET_STATE[standing];
   const { reserved } = usage.cost_usd;
   const figures = <Spent usage={usage} limit={saved} />;
 
@@ -406,11 +399,7 @@ export function AgentBudget({
 
   return framed(
     <SettingsSection
-      id={BUDGET_ANCHOR}
-      tabIndex={-1}
-      className="scroll-mt-4"
       title={title}
-      description={description}
       actions={
         sets ? (
           // aria-disabled, not disabled: Enter on it keeps the focus there.
@@ -430,10 +419,14 @@ export function AgentBudget({
         <SettingRow
           title={t("agentBudget.spent")}
           badge={
-            <Text as="span" variant="meta">
-              <span className="sr-only">{t("agentBudget.state.label")}: </span>
-              <StatusText status={state.status}>{t(state.key)}</StatusText>
-            </Text>
+            standing === "ok" ? null : (
+              <Text as="span" variant="meta">
+                <span className="sr-only">
+                  {t("agentBudget.state.label")}:{" "}
+                </span>
+                <StatusText status={state.status}>{t(state.key)}</StatusText>
+              </Text>
+            )
           }
           description={t("agentBudget.spent.period", {
             ...periodOf(usage.period_start, locale),

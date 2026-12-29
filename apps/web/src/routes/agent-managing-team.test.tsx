@@ -8,6 +8,7 @@ import {
   type AgentAdminsHeld,
   agentAdminReads,
 } from "../test-support/agent-admins.ts";
+import { agentMenu } from "../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -203,10 +204,10 @@ describe("관리자 탭의 담당 팀", () => {
         json(403, {
           error: {
             code: "FORBIDDEN",
-            message: "This team cannot hold the agent",
+            message: "Not a manager of this team",
             retryable: false,
             request_id: "req-1",
-            details: { reason_code: "team_holding" },
+            details: { reason_code: "team_not_allowed" },
           },
         }),
     });
@@ -216,9 +217,7 @@ describe("관리자 탭의 담당 팀", () => {
       await screen.findByRole("button", { name: "담당 팀 바꾸기" }),
     );
     expect(
-      await screen.findByText(
-        "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
-      ),
+      await screen.findByText("내가 속한 팀만 담당 팀으로 정할 수 있습니다."),
     ).toBeDefined();
     expect(select.disabled).toBe(false);
     expect(toast()).toBeUndefined();
@@ -348,11 +347,12 @@ describe("담당 팀의 사람과 바깥 멤버", () => {
       screen.queryByRole("button", { name: "이름 변경", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
-    await screen.findByRole("tabpanel");
+    const menu = agentMenu(screen);
+    await menu.ready();
     expect(
       screen.queryByRole("button", { name: "새 릴리스", hidden: true }),
     ).toBeNull();
-    await user.click(screen.getByRole("tab", { name: "권한" }));
+    await user.click(menu.row("사람과 권한"));
     const team = await screen.findByRole("region", { name: "담당 팀" });
     expect(within(team).getByText("재무")).toBeDefined();
     expect(within(team).queryByRole("button", { name: "변경" })).toBeNull();
@@ -362,11 +362,10 @@ describe("담당 팀의 사람과 바깥 멤버", () => {
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  // What the server says decides, not the role in the team: the people of the
-  // team that holds agents nobody took read them, and its managers manage.
+  // What the server says decides, not the role in the team.
   for (const role of ["manager", "member"] as const) {
     for (const manages of [true, false]) {
-      test(`담당 팀이 정해지지 않은 에이전트를 그 팀의 ${role}가 열면, 서버가 관리할 수 ${manages ? "있다고 할 때 관리 화면이다" : "없다고 할 때 읽기 화면이고 실패 글이 없다"}`, async () => {
+      test(`에이전트를 담당 팀의 ${role}가 열면, 서버가 관리할 수 ${manages ? "있다고 할 때 관리 화면이다" : "없다고 할 때 읽기 화면이고 실패 글이 없다"}`, async () => {
         const server = await managedServer();
         const detail = server.detail();
         const { api } = renderAt(`${DETAIL}?tab=card`, {
@@ -375,11 +374,6 @@ describe("담당 팀의 사람과 바깥 멤버", () => {
           [`GET /v1/agents/${AGENT_ID}`]: () =>
             json(200, {
               ...detail,
-              agent: {
-                ...detail.agent,
-                managing_team_name: "Unassigned agents",
-                audience_limited: false,
-              },
               ...(manages ? {} : { actions: [] }),
             }),
           [`GET /v1/agents/${AGENT_ID}/skills`]: () => json(200, { items: [] }),

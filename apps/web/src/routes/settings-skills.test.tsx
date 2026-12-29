@@ -134,6 +134,11 @@ describe("스킬 라이브러리 목록", () => {
     await within(table).findByRole("link", { name: "triage" });
     expect(beside("triage")).toBe("acme/skills");
     expect(beside("release-notes")).toBe("웹에서 업로드");
+    expect(
+      screen
+        .getByText(/오너가 한 명뿐이면 그 사람이 승인합니다/)
+        .closest("details"),
+    ).toBeNull();
   });
 
   const using = (...names: string[]) =>
@@ -858,10 +863,10 @@ async function adding(
   return { form, versions };
 }
 
-describe("에이전트 설정 탭의 스킬 추가", () => {
+describe("에이전트의 스킬 쪽의 스킬 추가", () => {
   test("고른 버전이 다시 읽은 목록에서 빠지면 보이는 버전을 보낸다", async () => {
     let v2Review: SkillVersion["review"] = "approved";
-    const { api, services } = renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    const { api, services } = renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [SKILLS]: () =>
@@ -901,7 +906,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
 
   test("라이브러리를 읽지 못하면 이유와 다시 시도가 보이고, 다시 읽으면 추가할 수 있다", async () => {
     let failing = true;
-    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [SKILLS]: () =>
@@ -912,7 +917,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
     });
     const user = await setupUser();
     const section = (
-      await screen.findByRole("heading", { name: "스킬" })
+      await screen.findByRole("heading", { level: 2, name: "스킬" })
     ).closest("section") as HTMLElement;
     const retry = await within(section).findByRole(
       "button",
@@ -931,7 +936,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
   }, 20000);
 
   test("승인됐어도 서버가 내주지 않는 판은 추가할 버전에 없다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -949,7 +954,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
   });
 
   test("추가할 수 있는 판이 없는 스킬은 고를 수 없고, 하나도 없으면 그 까닭을 말한다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -974,7 +979,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
   test("워크스페이스가 준 스킬은 바꿀 수 없고, 승인된 버전을 골라 이 에이전트에 추가한다", async () => {
     // The attached list answers what the write left.
     let saved = false;
-    const { api } = renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    const { api } = renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -1089,7 +1094,7 @@ describe("저장소 스킬", () => {
     expect(screen.getByText("skills/triage")).toBeDefined();
     expect(
       screen.getByText(
-        "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트 설정 화면에서 에이전트마다 지정합니다.",
+        "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트의 스킬 화면에서 에이전트마다 지정합니다.",
       ),
     ).toBeDefined();
     expect(

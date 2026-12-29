@@ -17,11 +17,9 @@ import {
   Badge,
   Button,
   Page,
-  RelativeTime,
+  PageSaysContext,
   Tabs,
   TabsContent,
-  TabsList,
-  TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -32,6 +30,7 @@ import {
   useAgentAccess,
 } from "../components/agent-access.tsx";
 import { useAgentManagerNames } from "../components/agent-manager-names.ts";
+import { AgentPhoneMenu } from "../components/agent-menu.tsx";
 import {
   DepartedRequesterSessions,
   OwnerlessAlert,
@@ -46,24 +45,30 @@ import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import {
-  activeTabOf,
-  TAB_ROW,
-  useActiveTabInView,
-} from "../components/tab-row.ts";
-import { withNodes } from "../components/with-nodes.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
-import { ConnectTab } from "./agent-detail/connect-tab.tsx";
+import {
+  GeneralPage,
+  InstructionsPage,
+  McpPage,
+  NetworkPage,
+  RoutinesPage,
+  RuntimePage,
+  SecretsPage,
+} from "./agent-detail/agent-pages.tsx";
+import { AgentBudget } from "./agent-detail/budget.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
-import { EmergencyStopBanner } from "./agent-detail/emergency-stop.tsx";
+import {
+  EmergencyStopBanner,
+  EmergencyStopButton,
+} from "./agent-detail/emergency-stop.tsx";
 import { saveFailureText } from "./agent-detail/held-settings.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
 import { MissingConnections } from "./agent-detail/missing-connections.tsx";
 import { ModelRemovedAlert } from "./agent-detail/model-removed.tsx";
 import {
-  AGENT_TABS,
+  AGENT_TAB_LABEL,
   type AgentTab,
   agentSearch,
   useAgentTabs,
@@ -81,16 +86,23 @@ import {
   PlacedOutcome,
 } from "./agent-detail/placement.tsx";
 import { AgentReadiness } from "./agent-detail/readiness.tsx";
-import { RoutinesTab } from "./agent-detail/routines.tsx";
 import {
-  SettingsTab,
+  HistorySection,
   useSettingsActivation,
-} from "./agent-detail/settings-tab.tsx";
+} from "./agent-detail/settings-activation.tsx";
+import { AgentSkills } from "./agent-detail/skills.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
-// 24px under the tabs, sections 32px apart.
+// Sections 32px apart.
 const PANEL =
   "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)]";
+
+/** The section that says a page's title in other words. */
+const SECTION_SAID: Partial<Record<AgentTab, MessageKey>> = {
+  conversations: "agent.conversations.title",
+  general: "agent.basic.title",
+  budget: "agentBudget.title",
+};
 
 export function AgentDetailScreen() {
   const { id } = useParams({ from: "/authed/agents/$id" });
@@ -149,7 +161,7 @@ function AgentView({
   readonly onPlaced: (placed: Placed | null) => void;
   readonly onReload: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   // Validated again: the root route passes the raw query through, so an
   // unknown `tab` still reaches this route's search.
   const urlTab: AgentTab =
@@ -159,12 +171,11 @@ function AgentView({
     void navigate({
       search: ({ tab: _, ...rest }) =>
         next === "overview" ? rest : { ...rest, tab: next },
-      replace: true,
     });
   });
   const outcomeAt = (at: Place) => (outcome: Outcome | null) => {
     onPlaced(outcome ? { at, outcome } : null);
-    // A request can finish after the person moved to another tab.
+    // A request can finish after the person moved to another page.
     if (outcome) openPlace(at);
   };
   const { agent } = detail;
@@ -172,137 +183,126 @@ function AgentView({
   const actions = detail.actions ?? [];
   const manages = access === "manage";
   const canResume = actions.includes("agent.emergency_resume");
-  const agentName = useRef<HTMLSpanElement>(null);
-  const historySection = useRef<HTMLDivElement>(null);
+  const pageName = useRef<HTMLSpanElement>(null);
   const activation = useSettingsActivation({
     detail,
     onOutcome: outcomeAt("history"),
-    openHistory: () => open("settings"),
+    openHistory: () => open("history"),
   });
+  // A link in a page that opens another goes out of sight with its page; the
+  // keyboard lands on the opened one's name.
+  const opened = useRef(tab);
+  useEffect(() => {
+    if (opened.current === tab) return;
+    opened.current = tab;
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest("[hidden]"))
+      pageName.current?.focus();
+  }, [tab]);
   const newSession = useNewSessionStart(detail);
   const managers = useAgentManagerNames(agent.id);
+  const canStop =
+    actions.includes("agent.emergency_stop") &&
+    !agent.emergency_stop &&
+    agent.status !== "archived";
 
-  // Every panel stays mounted, so leaving a tab never drops an unsaved card;
-  // Radix leaves a force-mounted panel visible and in the tab order.
-  const tabPanel = (name: AgentTab) => ({
-    value: name,
-    forceMount: true as const,
-    hidden: name !== tab,
-    tabIndex: name === tab ? 0 : -1,
-    className: PANEL,
-  });
-  const tabRow = useActiveTabInView(tab);
-  const activeTab = {
-    get current() {
-      return activeTabOf(tabRow);
-    },
-  };
-  // The history it opens is where the keyboard goes next, not this link.
-  const toHistory = (label: ReactNode, inWords = true) => (
-    <TextLink asChild underline={inWords ? "always" : "hover"}>
+  const panel = (name: AgentTab, content: () => ReactNode) => (
+    <TabsContent
+      value={name}
+      // Kept once shown; Radix leaves a force-mounted panel visible.
+      forceMount
+      hidden={name !== tab}
+      // The menu's links open the pages: there is no tab to lead back to.
+      role="presentation"
+      tabIndex={-1}
+      className={PANEL}
+    >
+      <PageSaysContext.Provider
+        value={t(SECTION_SAID[name] ?? AGENT_TAB_LABEL[name])}
+      >
+        {hasShown(name) ? content() : null}
+      </PageSaysContext.Provider>
+    </TabsContent>
+  );
+  const historyLink = (
+    <TextLink asChild>
       <Link
         to="/agents/$id"
         params={{ id: agent.id }}
-        search={{ tab: "settings" }}
-        hash="set-release"
-        replace
-        onClick={(event) => {
-          // A modified click opens the address elsewhere.
-          if (
-            event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey
-          )
-            return;
-          event.preventDefault();
-          open("settings", historySection);
-        }}
+        search={{ tab: "history" }}
       >
-        {label}
+        {t("agent.tabs.toHistory")}
       </Link>
     </TextLink>
   );
-  const historyLink = toHistory(t("agent.tabs.toHistory"));
 
   const body = (
-    <Tabs
-      value={tab}
-      onValueChange={(next) => open(next as AgentTab)}
-      className="min-w-0 gap-[var(--werft-space-block)]"
-    >
+    <Tabs value={tab} className="min-w-0">
       <LandOnHash />
-      <TabsList
-        ref={tabRow}
-        variant="line"
-        aria-label={t("agent.tabs.label")}
-        className={TAB_ROW}
-      >
-        {AGENT_TABS.map((name) => (
-          <TabsTrigger key={name} value={name}>
-            {t(`agent.tabs.${name}`)}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      <TabsContent {...tabPanel("overview")}>
-        <OverviewTab detail={detail} />
-      </TabsContent>
-      <TabsContent {...tabPanel("settings")}>
-        <SettingsTab
-          detail={detail}
-          manages={manages}
-          shown={tab === "settings"}
-          placed={placed}
-          activation={activation}
-          onReload={onReload}
-          historySection={historySection}
-        />
-      </TabsContent>
-      <TabsContent {...tabPanel("permissions")}>
-        <PermissionsTab
-          detail={detail}
-          manages={manages}
-          placed={placed}
-          onOpenTab={(next) => open(next, activeTab)}
-          outcomeAt={outcomeAt}
-        />
-      </TabsContent>
-      <TabsContent {...tabPanel("memory")}>
+      {panel("overview", () => (
+        <OverviewTab detail={detail} menu={<AgentPhoneMenu agent={agent} />} />
+      ))}
+      {panel("conversations", () => (
+        <ConversationsTab agentId={agent.id} />
+      ))}
+      {panel("general", () => (
+        <GeneralPage detail={detail} manages={manages} />
+      ))}
+      {panel("instructions", () => (
+        <InstructionsPage detail={detail} manages={manages} />
+      ))}
+      {panel("memory", () => (
         <MemoryTab
           agentId={agent.id}
           teamId={agent.managing_team_id}
           manages={manages}
-          mounted={hasShown("memory")}
         />
-      </TabsContent>
-      <TabsContent {...tabPanel("routines")}>
-        <RoutinesTab
-          agentId={agent.id}
+      ))}
+      {panel("skills", () => (
+        <AgentSkills agentId={agent.id} />
+      ))}
+      {panel("routines", () => (
+        <RoutinesPage agentId={agent.id} manages={manages} />
+      ))}
+      {panel("slack", () => (
+        <SlackPanel agent={agent} activeSettings={detail.active_settings} />
+      ))}
+      {panel("github", () => (
+        <GitHubPanel detail={detail} />
+      ))}
+      {panel("mcp", () => (
+        <McpPage agent={agent} manages={manages} />
+      ))}
+      {panel("secrets", () => (
+        <SecretsPage agent={agent} manages={manages} />
+      ))}
+      {panel("network", () => (
+        <NetworkPage detail={detail} manages={manages} />
+      ))}
+      {panel("runtime", () => (
+        <RuntimePage detail={detail} />
+      ))}
+      {panel("permissions", () => (
+        <PermissionsTab
+          detail={detail}
           manages={manages}
-          mounted={hasShown("routines")}
+          placed={placed}
+          onOpenTab={open}
+          outcomeAt={outcomeAt}
         />
-      </TabsContent>
-      <TabsContent {...tabPanel("connect")}>
-        <ConnectTab agent={agent} />
-      </TabsContent>
-      <TabsContent {...tabPanel("slack")}>
-        <SlackPanel
-          agent={agent}
-          activeSettings={detail.active_settings}
-          mounted={hasShown("slack")}
+      ))}
+      {panel("budget", () => (
+        <AgentBudget agent={agent} />
+      ))}
+      {panel("history", () => (
+        <HistorySection
+          detail={detail}
+          shown={tab === "history"}
+          placed={placed}
+          activation={activation}
+          onReload={onReload}
         />
-      </TabsContent>
-      <TabsContent {...tabPanel("github")}>
-        <GitHubPanel detail={detail} mounted={hasShown("github")} />
-      </TabsContent>
-      <TabsContent {...tabPanel("conversations")}>
-        <ConversationsTab
-          agentId={agent.id}
-          manages={manages}
-          mounted={hasShown("conversations")}
-        />
-      </TabsContent>
+      ))}
     </Tabs>
   );
 
@@ -310,75 +310,84 @@ function AgentView({
   // A card's earlier role stands in until the agent has a description.
   const description = agent.description ?? card?.role;
   const running = detail.active_settings;
+  const name = (words: string) => (
+    <span
+      ref={pageName}
+      data-page-name=""
+      tabIndex={-1}
+      className="min-w-0 outline-none [overflow-wrap:anywhere]"
+    >
+      {words}
+    </span>
+  );
   return (
     <Page
-      // Below 1024 the button leaves the name too little room to keep its
-      // tag beside it, so it goes under the title.
-      stackBelow="lg"
-      title={
-        <span className="flex min-w-0 items-center gap-3">
-          <AgentFace agent={agent} size="lg" />
-          <span
-            ref={agentName}
-            data-page-name=""
-            tabIndex={-1}
-            className="min-w-0 outline-none [overflow-wrap:anywhere]"
-          >
-            {agent.name}
-          </span>
-        </span>
-      }
-      titleAside={
-        <span className="flex flex-wrap items-center gap-2">
-          <AgentStateText agent={agent} />
-          {card ? (
-            <Badge variant="gray" className="font-mono">
-              {card.model}
-            </Badge>
-          ) : null}
-        </span>
-      }
-      description={
-        <span className="[overflow-wrap:anywhere]">
-          {description ? `${description} · ` : null}
-          {agent.managing_team_name}
-          {running ? (
-            <>
-              {" · "}
-              {toHistory(
-                withNodes((vars) => t("agent.lastChanged", vars), {
-                  at: (
-                    <RelativeTime
-                      value={running.activated_at ?? running.created_at}
-                      locale={locale}
-                    />
-                  ),
-                }),
-                false,
-              )}
-            </>
-          ) : null}
-        </span>
-      }
       // The way back is the trail above the title alone.
-      actions={
-        <NewSessionAction
-          start={newSession}
-          audience={agent}
-          toHistory={historyLink}
-        />
-      }
+      {...(tab === "overview"
+        ? {
+            // Below 1024 the buttons leave the name too little room to keep
+            // its tag beside it, so they go under the title.
+            stackBelow: "lg" as const,
+            title: (
+              <span className="flex min-w-0 items-center gap-3">
+                <AgentFace agent={agent} size="lg" />
+                {name(agent.name)}
+              </span>
+            ),
+            titleAside: (
+              <span className="flex flex-wrap items-center gap-2 max-md:[&_[data-state=active]]:hidden">
+                <AgentStateText agent={agent} />
+                {card ? (
+                  <Badge variant="gray" className="font-mono max-md:hidden">
+                    {card.model}
+                  </Badge>
+                ) : null}
+              </span>
+            ),
+            description: (
+              <span className="[overflow-wrap:anywhere]">
+                {description ? `${description} · ` : null}
+                {agent.managing_team_name}
+              </span>
+            ),
+            actions: (
+              <>
+                <NewSessionAction
+                  start={newSession}
+                  audience={agent}
+                  toHistory={historyLink}
+                />
+                {canStop ? (
+                  <EmergencyStopButton
+                    agent={agent}
+                    landing={pageName}
+                    onDone={(text) =>
+                      onPlaced({
+                        at: "page",
+                        outcome: { kind: "notice", text },
+                      })
+                    }
+                  />
+                ) : null}
+              </>
+            ),
+          }
+        : {
+            title: name(t(AGENT_TAB_LABEL[tab])),
+            // The phone's header line says it.
+            className: "max-md:sr-only",
+          })}
     >
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
       <EmergencyStopBanner
         agent={agent}
         canAct={canResume}
-        landing={agentName}
+        landing={pageName}
         onDone={(text) =>
           onPlaced({ at: "page", outcome: { kind: "notice", text } })
         }
       />
-      <BudgetZeroBanner agent={agent} here={tab === "settings"} />
+      <BudgetZeroBanner agent={agent} here={tab === "budget"} />
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
       {manages ? <DepartedRequesterSessions agentId={agent.id} /> : null}
       {manages && agent.status !== "archived" ? (
@@ -388,7 +397,9 @@ function AgentView({
         <UnpublishedAlert detail={detail} activation={activation} />
       ) : null}
       <ModelRemovedAlert settings={running} />
-      <AgentReadiness detail={detail} historyLink={historyLink} />
+      {tab === "overview" ? (
+        <AgentReadiness detail={detail} historyLink={historyLink} />
+      ) : null}
       {access === "read" ? (
         <Alert>
           <AlertDescription>

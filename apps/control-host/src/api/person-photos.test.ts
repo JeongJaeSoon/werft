@@ -180,7 +180,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "github_app.name",
     "github_apps.name",
     "repositories.name",
-    "template_name",
     "webhook_update.name",
   ],
   "an API key or a secret": [
@@ -227,6 +226,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "findings.name",
     "getUsageOutcomes.name",
     "models.display_name",
+    "notices.name",
     "options.label",
     "unusable_names",
   ],

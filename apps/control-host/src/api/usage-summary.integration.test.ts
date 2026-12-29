@@ -35,7 +35,6 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   fixtureTeam,
-  holdFixtureTeam,
   joinFixtureTeam,
 } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -132,11 +131,10 @@ integration("usage summary on PostgreSQL", () => {
         role: who === "owner" || who === "admin" ? "owner" : "member",
       });
       if (who === "carol" || who === "dave") continue;
-      // Inside the test agents, so a member's start is taken.
-      await joinFixtureTeam(db, workspaceId, id);
+      // Inside the test agents, so a member's start is taken, without
+      // administering them: usage is shown by role.
+      await joinFixtureTeam(db, workspaceId, id, "member");
     }
-    // Inside the test agents without administering them: usage is shown by role.
-    await holdFixtureTeam(db, workspaceId);
     await fixtureAgent(db, {
       id: agentId,
       workspaceId,
@@ -1041,6 +1039,7 @@ integration("usage summary on PostgreSQL", () => {
         cost_usd: "5.000000",
         achievement_count: 3,
         cost_per_achievement_usd: "1.666667",
+        unknown_price: { call_count: 0, token_count: 0 },
       },
       {
         id: null,
@@ -1049,6 +1048,7 @@ integration("usage summary on PostgreSQL", () => {
         cost_usd: "5.000000",
         achievement_count: 1,
         cost_per_achievement_usd: "5.000000",
+        unknown_price: { call_count: 0, token_count: 0 },
       },
     ]);
     // Every one in force, rejected included, the newest first.

@@ -449,7 +449,7 @@ const workspaceWide = (
 ): SQL =>
   anyOf([
     sql`${sessions}.workspace_id IS NULL`,
-    openToWorkspace(ofThousands),
+    openToWorkspace,
     ...insideTeamAt(db, viewer, openedToTeamAt, ofThousands),
   ]);
 
@@ -545,7 +545,7 @@ export async function sessionAudienceCount(
         aud_u.id = ${sessions}.created_by_user_id
         OR (${scope} = 'people' AND aud_u.id IN (SELECT aud_st.user_id FROM ${sessionShareTargets} aud_st WHERE aud_st.session_id = ${sessions}.id))
         OR (${scope} = 'team' AND aud_u.id IN (SELECT aud_mm.user_id FROM ${sessionShareTargets} aud_st JOIN member_teams aud_mt ON aud_mt.id = aud_st.team_id AND aud_mt.archived_at IS NULL JOIN member_team_members aud_mm ON aud_mm.team_id = aud_mt.id AND aud_mm.removed_at IS NULL WHERE aud_st.session_id = ${sessions}.id))
-        OR (${scope} = 'workspace' AND (${openToWorkspace()} OR ${inPublicChannel} OR ${personInsideTeamAt(db, reader, openedToTeamAt)}))
+        OR (${scope} = 'workspace' AND (${openToWorkspace} OR ${inPublicChannel} OR ${personInsideTeamAt(db, reader, openedToTeamAt)}))
       )
     ) END AS count
     FROM ${sessions} WHERE ${sessions.id} = ${sessionId}`);
@@ -567,7 +567,7 @@ async function readShare(
       revision: sessionShares.revision,
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
-      audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND NOT ${openToWorkspace()})`,
+      audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND NOT (${openToWorkspace}))`,
       audienceTeams: openedToTeamNames(),
       behindDoor: sql<boolean>`${behindPrivateChannel}`,
       publicChannel: sql<boolean>`${inPublicChannel}`,

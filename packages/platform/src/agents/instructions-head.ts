@@ -27,7 +27,7 @@ export interface BranchHeadReadable {
 
 /**
  * Whether the active release's instruction snapshot is behind its repository's
- * branch, for the agent's Slack tab. Read when asked, never on a schedule; it
+ * branch, for the agent's Slack page. Read when asked, never on a schedule; it
  * makes no release. Who may ask is who sees the tab's judgments: owners
  * and the agent's managers.
  */
@@ -50,7 +50,8 @@ export function createInstructionsHeadService(deps: {
       const agent = await deps.agents.get(caller.ownerId, agentId);
       if (agent === null) throw NOT_FOUND();
       const release = agent.active_settings;
-      if (release === null) return { state: "unread", reason: "no_release" };
+      if (release === null)
+        return { state: "unread", reason: "no_active_settings" };
       const snapshot = release.instructions_snapshot;
       if (snapshot == null || !("commit" in snapshot)) {
         return { state: "unread", reason: "no_commit" };

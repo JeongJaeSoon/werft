@@ -4,6 +4,7 @@
 // whose output it takes. The stores a stage takes are already built when it
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
+import { SLACK_BINDING_LIST_LIMIT } from "@werft-ai/contracts";
 import {
   agentNameOf,
   createPostgresAgentStore,
@@ -129,10 +130,7 @@ import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
-import {
-  slackRoutinePauser,
-  slackRoutineResumedLines,
-} from "./slack-routine-pause.ts";
+import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
@@ -174,8 +172,6 @@ export interface SlackBotStage {
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
   startChannels: ReturnType<typeof slackStartChannels>;
-  /** Says on a paused routine's lines that it is back on. */
-  routineResumed: ReturnType<typeof slackRoutineResumedLines>;
   /**
    * One per process: a turn's read tools and the console's DM reads share it;
    * a routine made in a thread asks it whether the thread is there.
@@ -216,7 +212,6 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     join,
     welcome,
     startChannels: slackStartChannels({ ...deps, api }),
-    routineResumed: slackRoutineResumedLines({ ...deps, botApi: api }),
     threads,
     postTexts: consolePostTexts({
       threads,
@@ -606,7 +601,7 @@ export const slackActiveReleaseWarning =
   ): SlackServicesStageDeps["activeReleaseWarning"] =>
   async (workspaceId, agentId) => {
     const release = (await agents.get(workspaceId, agentId))?.active_settings;
-    if (!release) return { code: "no_active_release" };
+    if (!release) return { code: "no_active_settings" };
     try {
       await resolveAgentRelease(
         { store: agents, catalog },
@@ -616,9 +611,9 @@ export const slackActiveReleaseWarning =
     } catch (error) {
       if (
         error instanceof SessionServiceError &&
-        error.code === "RELEASE_SPEC_UNAVAILABLE"
+        error.code === "AGENT_SETTINGS_UNAVAILABLE"
       ) {
-        return { code: "release_unavailable", settings_id: release.id };
+        return { code: "settings_unavailable", settings_id: release.id };
       }
       throw error;
     }
@@ -632,10 +627,20 @@ export const slackActiveReleaseWarning =
 export function wireSlackBindings(
   db: Database,
   logger: StructuredLogger,
-  deps: Param<typeof createSurfaceBindingService>,
+  {
+    access,
+    ...deps
+  }: Omit<Param<typeof createSurfaceBindingService>, "guests" | "members"> & {
+    access: Pick<
+      ReturnType<typeof wireAuthorization>,
+      "channelGuests" | "channelMembers"
+    >;
+  },
 ) {
   return createSurfaceBindingService({
     ...deps,
+    guests: access.channelGuests,
+    members: access.channelMembers,
     introductions: createPostgresChannelIntroductionStore(db),
     unjoined: createPostgresUnjoinedBindings(db),
     logger,
@@ -698,6 +703,14 @@ export function wireSlackServices(
     secrets: secrets(),
     api: deps.botApi,
     members: channelMembers,
+    connected: async (workspaceId, agentId) => {
+      const rows = await deps.bindings.list(
+        workspaceId,
+        agentId,
+        SLACK_BINDING_LIST_LIMIT,
+      );
+      return new Set(rows.flatMap(({ channelId }) => channelId ?? []));
+    },
     tokenRevoked: deps.tokenRevoked,
   });
   const lastNotice = createSlackLastNotice({
@@ -812,7 +825,6 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
-  const resumed = slackRoutineResumedLines(deps);
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -827,14 +839,14 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     tasks: deps.tasks,
     codeChannels: createPostgresCodeChannelStore(deps.db),
     proposals: slackTaskProposalStarter({ ...deps, links }),
-    routines: slackRoutinePauser({ ...deps, links, resumed }),
+    routines: slackRoutinePauser({ ...deps, links }),
     docker: slackDockerBlocker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
-    home: slackHome({ ...deps, resumed }),
+    home: slackHome(deps),
     handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),

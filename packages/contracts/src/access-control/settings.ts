@@ -180,7 +180,6 @@ export const WORKSPACE_SETTINGS = defineSettings({
 
 const lifetime = <K extends keyof typeof CREDENTIAL_LIFETIME_DEFAULT_DAYS>(
   key: K,
-  column: string = key,
 ) =>
   ({
     schema: credentialLifetimesSchema.shape[key],
@@ -190,7 +189,7 @@ const lifetime = <K extends keyof typeof CREDENTIAL_LIFETIME_DEFAULT_DAYS>(
     // A sign-in or a key made before keeps the end it has.
     applies: "next_call",
     receipt: "set_credential_lifetimes",
-    store: { table: "login_settings", columns: [column] },
+    store: { table: "login_settings", columns: [key] },
     move: { file: true },
   }) as const;
 
@@ -198,11 +197,6 @@ export const SIGN_IN_SETTINGS = defineSettings({
   web_session_max_days: lifetime("web_session_max_days"),
   personal_key_max_days: lifetime("personal_key_max_days"),
   agent_key_max_days: lifetime("agent_key_max_days"),
-  operator_key_max_days: lifetime("operator_key_max_days"),
-  workspace_key_max_days: lifetime(
-    "workspace_key_max_days",
-    "org_admin_key_max_days",
-  ),
   password_login: {
     schema: passwordLoginSchema,
     default: "on",

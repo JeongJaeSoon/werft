@@ -5,7 +5,7 @@ description: Add external domains workspace agents may reach without credentials
 
 This page explains how workspace owners and agent managers add and inspect allowed external network destinations for agents, check refused addresses, and handle allow requests.
 
-By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential. Public package downloads are the one exception: an agent made in a new installation of Werft can download from the [public package registries](#package-registries) with nothing registered.
+By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential. Public package downloads are the one exception that opens with nothing registered or turned on: an agent made in a new installation of Werft can download from the [public package registries](#package-registries). Beyond that, these open without being in this table: the [GitHub API](/integrations/github#session-github) that sessions of an agent with GitHub on call, the [address of an API connection](#api-connection-addresses) a workspace owner registered, public addresses when [public web reading](#public-web-read) is on (read only, off by default), and the addresses Werft [opens through a dedicated path](#credential-addresses).
 
 An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses and this installation's own addresses never open. A `host:port` that carries credentials is handled by the credential route even when listed, with a model connection address as the one [exception](#credential-addresses) (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
 
@@ -31,7 +31,7 @@ Workspace owners manage entries in the console under **Settings > System > Websi
 
 There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven. The console's **All requests** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
 
-An agent's **Connections** tab shows the date the agent last reached each address open to it. The day is counted in UTC, and no time is shown. The date belongs to the address, not to the row. A use is shown on every allow row the address falls under: rows that differ only in methods or paths, a row for the exact name and a `*.` row, the workspace's rows and the agent's. Which row let the agent through is not recorded. Connections that only public web read opened are not counted. A date on a row that allows writes therefore does not mean that anything was written. The date is read from that agent's access records, so an address without a record, or a blocked one, has no date. `last_used_on` in the API is the same value.
+An agent's **Website access** page shows the date the agent last reached each address open to it. The day is counted in UTC, and no time is shown. The date belongs to the address, not to the row. A use is shown on every allow row the address falls under: rows that differ only in methods or paths, a row for the exact name and a `*.` row, the workspace's rows and the agent's. Which row let the agent through is not recorded. Connections that only public web read opened are not counted. A date on a row that allows writes therefore does not mean that anything was written. The date is read from that agent's access records, so an address without a record, or a blocked one, has no date. `last_used_on` in the API is the same value.
 
 ### Block an address [#block]
 
@@ -148,11 +148,11 @@ A push gets through `GET …/info/refs?service=git-receive-pack` (only the part 
 
 ## Check refused addresses
 
-Connections blocked because their address is not listed, or because the request is outside the allowed methods and paths, appear in the session as [blocked destinations](/sessions/lifecycle#blocked-destinations) and are aggregated per agent and `host:port`. Only the host and port, the refusal reason, and the method of an opened request are stored, never paths. Each row tracks first refused time, last refused time, and recorded refused turns.
+Connections blocked because their address is not listed, or because the request is outside the allowed methods and paths, appear in the session as [blocked destinations](/sessions/lifecycle#blocked-destinations) and are aggregated per agent and `host:port`. Only the host and port, the refusal reason, and the method of an opened request are stored, never paths. Each row has the first and last dates it was refused (`first_denied_on` and `last_denied_on`, counted in UTC) and the recorded refused turns (`denied_turns`). The turns are only those of the sessions the reader can view, and `denied_turns` is left out when they can view none.
 
 When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
-Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent manager can see them in the console under Blocked addresses." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent manager or a workspace owner reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
+Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent manager can see them in the console under Access log." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent manager or a workspace owner reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
@@ -186,14 +186,14 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to "All requests", or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
-Repeated refusals of the same address within one turn count once. If the same attempt hits the same address again within 5 seconds of a refusal, the egress proxy answers from its refusal cache and does not report it again, so the turn count and last refused time may be lower or earlier than actual attempts.
+Repeated refusals of the same address within one turn count once. If the same attempt hits the same address again within 5 seconds of a refusal, the egress proxy answers from its refusal cache and does not report it again, so the turn count and last refused date may be lower or earlier than actual attempts.
 
 Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, paginated with `next_cursor`). Refusal records are not deleted when the workspace's audit retention period passes, so the rows stay.
 
 | Scope | Console screen | API |
 | --- | --- | --- |
-| Whole workspace (owners only) | Website access › **Blocked addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
-| One agent (owners · agent managers) | Agent detail › **Connections** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
+| Whole workspace (owners only) | Website access › **Access log** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| One agent (owners · agent managers · team members) | Agent detail › **Website access** › **Access log** | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Check reached addresses
 
@@ -211,13 +211,24 @@ Allowed connections are recorded per agent too. When a session's engine goes out
 | --- | --- |
 | One session (owners and agent managers who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
 | Whole workspace (owners only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest date first; `agent_id: null` for sessions without an agent) |
-| One agent (owners · agent managers) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
+| One agent (owners · agent managers · team members) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
 
-Rows of the one-session API carry `allowed_by`: the wildcard row (`*.docs.example.com`) when one opened the address, or `public:web_read` when [public web reading](#public-web-read) did. The console has no screen for reached addresses, so read them through the API.
+Rows of the one-session API carry `allowed_by`: the wildcard row (`*.docs.example.com`) when one opened the address, or `public:web_read` when [public web reading](#public-web-read) did. In the console, they are with the refused ones under Website access › **Access log**.
 
-`first_on` of a grouped line is the date a session first connected to the address, and `last_on` the date one last connected. Both are dates counted in UTC. Lines with the same last date are in order of their address.
+`first_on` of a grouped line is the date a session first connected to the address, and `last_on` the date one last connected. Both are dates counted in UTC. Lines with the same last date are in order of their address. `turns` counts only the turns of the sessions the reader can view, and is left out when they can view none. `connections` and the bytes add up every session.
 
 All three accept `route` to read one route, and page by 50 rows (up to 100 with `limit`) through `next_cursor`. The readers are the same as for [refused addresses](#check-refused-addresses), and API keys are refused. `egress_accesses_readable` in a session's detail says whether the caller can read that session's rows. Cleaning up a session does not delete these records.
+
+### Read reached and refused addresses together
+
+`GET /v1/workspace/egress-log` (owners only) and `GET /v1/agents/{id}/egress-log` (owners · agent managers · team members) return reached and refused addresses in one list. There is one line per agent, address and route, and `result` is `reached` or `denied`. Lines come latest date first, then in order of their address.
+
+- **Filters**: `result`, `from` (from this UTC date on), `q` (part of an address), and `agent_id` in the workspace's list. A turn that went on past midnight counts whole, so with `from` a line's `first_on` can be the day before.
+- **Sessions**: `first_on` and `last_on` are dates only. Times are in `sessions` alone, which names up to the latest three sessions the reader can see. `turns` counts only the turns of sessions the reader can see too. With none in view, `turns` and `sessions` are left out. Lines, dates, the reasons and methods of refusals, requests and bytes are those of every session.
+- **Requests and bytes**: `null` in `requests`, `bytes_sent` and `bytes_received` means unknown. It is so right after a connection, or when the line includes git or public package downloads from a release that did not count them. A line with the route `public_web_read` is what [public web reading](#public-web-read) opened.
+- **How a refused address stands now**: `blocked` (a block row covers it), `allowed` (allowed since it was last refused), `request` (the latest allow request) and `secret_levels` (where the secret is kept, when its own limits refused the request).
+- **Addresses that allowing does not open**: `notice` is `packages_route` for a public package registry's address. Packages come once "Fetch from public registries" is on under the agent's Website access, and tools that call the address directly are blocked even then. There is no way to open it for a session run without an agent. It is `credential_route` for an address Werft calls separately with a key, which sessions reach only through a connected repository, an MCP server or GitHub Packages. With either, `action` is always `null`, and the console shows this in place of the button.
+- **What the reader can do**: `action` is what the reader may do to open the address: `allow` it, `request` it, or `null` when allowing would not help or there is nothing for the reader to do. It is always `null` for a team member, and on a line of an archived or deleted agent. A returned or cancelled request can be sent again.
 
 ## Submit and handle allow requests
 
@@ -225,10 +236,10 @@ Agent managers can ask workspace owners to allow a refused destination for their
 
 ### Agent managers: submit an allow request [#agent-admins-submit-an-allow-request]
 
-1. On the agent's **Connections** tab under **Blocked addresses**, click **Ask to allow** on the row. Each row shows where its request stands (**Not requested**, **Requested**, **Allowed** or **Declined**). Rows with an open or already-allowed request hide the button. Workspace owners see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
+1. On the agent's **Website access** › **Access log**, click **Ask to allow** on the row. Each row shows where its request stands (**Not requested**, **Requested**, **Allowed** or **Declined**). Rows with an open or already-allowed request hide the button. Workspace owners see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
 2. Optionally add a one-line note for the workspace owners and submit.
-3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
-4. Track request status (Requested, Allowed, or Declined with reason) on the agent's **Connections** tab. A declined request shown there is only one that this agent also asked for.
+3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first and last refused dates. A request, when read, also has `recorded_denied_turns` ("N blocked turns"): the turns refused up to when it was asked, only of the sessions the reader can view. It is left out when they can view none, and the console then shows only the dates. An agent manager reads the dates, turns and methods only since the present responsible team took over.
+4. Track request status (Requested, Allowed, or Declined with reason) on the agent's **Website access** › **Access log**. A declined request shown there is only one that this agent also asked for.
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
 
@@ -279,7 +290,7 @@ When a workspace owner turns it on, a public address that is not in the allowed 
 | Scope | Where to change it | API |
 | --- | --- | --- |
 | Whole workspace | **Public web reading** under **Settings > System > Website access** | `POST /v1/workspaces/{id}/public-web-read` |
-| One agent | **Public web reading** on the agent's **Connections** tab | `GET` and `PUT /v1/agents/{id}/public-web-read` |
+| One agent | The agent's **Website access** › **Web search & reading** | `GET` and `PUT /v1/agents/{id}/public-web-read` |
 
 It applies to an agent's sessions when either of the two is on. Only workspace owners turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
 
@@ -308,7 +319,7 @@ A newly released version is fetched once [the set period](/run-server/self-hosti
 
 | Scope | Where to change it | Who | API |
 | --- | --- | --- | --- |
-| One agent | **Package downloads** on the agent's **Settings** tab | Agent managers, workspace owners | `packages_enabled` of `PATCH /v1/agents/{id}` |
+| One agent | **Package downloads** on the agent's **Website access** › **Allowed addresses** | Agent managers, workspace owners | `packages_enabled` of `PATCH /v1/agents/{id}` |
 | The default for agents made from now on | **New agents fetch from public registries** under **Settings > System > Website access** | Workspace owners | `POST /v1/workspaces/{id}/new-agent-packages` |
 
 - A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an owner turns it on.
@@ -323,10 +334,10 @@ Web search (WebSearch) is a path of its own, apart from allowed addresses. Queri
 | Scope | Default | Where | Who changes it |
 | --- | --- | --- | --- |
 | Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › System › Website access › Web search (WebSearch)** | Workspace owners |
-| One agent | Follows the workspace | Agent detail **Connections** tab › **Web search** | Workspace owners (agent managers only read it) |
+| One agent | Follows the workspace | Agent detail **Website access** › **Web search & reading** | Workspace owners (agent managers only read it) |
 
 - A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
-- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Blocked addresses** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
+- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one refused-address line for the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
 - Each change leaves a receipt (`set_web_search`, and `set_agent_web_search` for an agent).
 - Reading a result page needs its address among the allowed addresses.
 
@@ -382,7 +393,7 @@ A connection belongs to the workspace or to one agent.
 | Register, store a key, delete | Workspace owners and the primary owner | That agent's managers, workspace owners, and the primary owner |
 | Change what it is attached to | Workspace owners and the primary owner | Not possible. Delete it and register it again |
 | Which agents use it | Every agent | That agent only |
-| Screen | **Workspace settings > Connections & tools > Secrets** | **Secrets** in the agent's **Connections** tab |
+| Screen | **Workspace settings > Connections & tools > Secrets** | The agent's **Secrets** page |
 | API path | `/v1/workspace/api-connections` | `/v1/agents/{id}/api-connections` |
 
 There is no switch. A connection is in use as soon as it has a key. Members and API keys are refused, and you must call the API from a signed-in console session.
@@ -395,7 +406,7 @@ There is no switch. A connection is in use as soon as it has a key. Members and 
 
 A stored value is never shown again to anyone, not even its last characters. The list shows the name, the address, the date of the last use, and when and by whom the value was changed. Changing only the requests it is attached to leaves that date as it is. The date of the last use is a UTC date. In an agent's list it counts that agent's use only.
 
-An agent's **Connections** tab shows that agent's values together with the workspace's. Values marked **Workspace** cannot be changed there. Anyone who is neither an owner nor a manager of the agent sees a notice in place of the list.
+An agent's **Secrets** page shows that agent's values together with the workspace's. Values marked **Workspace** cannot be changed there. Anyone who is neither an owner nor a manager of the agent sees a notice in place of the list.
 
 When an agent manager's value goes to an address that is still blocked, its row says **Blocked**. Once the agent has been refused at that address, you can ask to allow it from that row. Workspace owners allow it there directly. A workspace value opens its addresses itself, so it says **Blocked** only when an owner blocked the address. To use it, an owner has to lift the block.
 
@@ -469,7 +480,7 @@ Each request leaves one row with the time, session, connection, method, path, an
 
 ### View the requests [#secret-requests]
 
-Workspace owners see every agent's requests in the **Requests** tab of **Secrets**. Agent managers see their agent's requests in its **Connections** tab. You can filter by secret, by whose value was attached, and by who asked. Nothing after the `?` of a path is shown.
+Workspace owners see every agent's requests in the **Requests** tab of **Secrets**. Agent managers see their agent's requests on its **Secrets** page. You can filter by secret, by whose value was attached, and by who asked. Nothing after the `?` of a path is shown.
 
 - **Only requests of sessions you can view have a line.** A session you cannot open on the session screen has no line, even for an owner.
 - **Requests of sessions you cannot view** are only added up for each secret and address: the number of requests, the failures, the ones with an unknown result, and the date of the last use. These totals are not shown while you filter by who asked.

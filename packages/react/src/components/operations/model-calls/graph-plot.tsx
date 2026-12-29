@@ -21,7 +21,7 @@ import {
 import { useCallsMessages } from "./marks.tsx";
 import type { CallsView } from "./messages.ts";
 
-export const PLOT_HEIGHT = 212;
+export const PLOT_HEIGHT = 242;
 const AXIS_ROOM = 22;
 /** What the names of busy times take over the bars. */
 const MARKS_ROOM = 34;
@@ -292,7 +292,7 @@ export function CallPlot({
               className={step ? "stroke-chart-grid" : "stroke-border-strong"}
             />
             {empty ? null : (
-              <text x={0} y={y + 4}>
+              <text x={left - 8} y={y + 4} textAnchor="end">
                 {barred
                   ? shortNumber(scaled)
                   : `${roundOne(scaled)}${lineUnit}`}

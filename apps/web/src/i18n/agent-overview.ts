@@ -1,13 +1,12 @@
 export const agentOverviewKo = {
-  "agent.tabs.label": "에이전트 상세",
   "agent.tabs.overview": "개요",
-  "agent.tabs.settings": "설정",
-  "agent.tabs.permissions": "권한",
-  "agent.tabs.connect": "연결",
+  "agent.tabs.instructions": "모델과 지침",
+  "agent.tabs.runtime": "격리와 Docker",
+  "agent.tabs.budget": "예산",
+  "agent.tabs.permissions": "사람과 권한",
   "agent.tabs.toHistory": "변경 이력으로",
   "agent.delete": "에이전트 삭제",
-  "agent.deleteHint":
-    "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
+  "agent.deleteHint": "Slack 연결과 API 키도 끊깁니다. 지난 세션은 남습니다.",
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
   "agent.deleteConsequence":
     "도는 작업이 멈추고 기존 세션에는 새로 일을 시킬 수 없습니다. 제목과 공유는 바꿀 수 있습니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
@@ -42,8 +41,6 @@ export const agentOverviewKo = {
     "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.teamsHint":
     "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
-  "agent.newSession.share.workspaceHint":
-    "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.",
   "agent.newSession.share.kept": "다음 새 세션도 이렇게 시작합니다.",
   "agent.newSession.cancel": "취소",
   "agent.newSession.submit": "세션 시작",
@@ -55,7 +52,6 @@ export const agentOverviewKo = {
   "agent.newSession.blocked.noSettings":
     "게시하기 전에는 세션을 시작할 수 없습니다. 시험해 본 뒤 게시하면 시작할 수 있습니다.",
   "agent.glance.label": "에이전트 현황",
-  "agent.lastChanged": "마지막 변경 {at}",
   "agent.glance.cost": "30일 비용",
   "agent.glance.costNote": "세션 {count}개와 대화",
   "agent.glance.costOf": "세션과 대화",
@@ -79,7 +75,7 @@ export const agentOverviewKo = {
   "agent.ready.settings": "저장한 설정",
   "agent.ready.settingsDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.settingsTodo":
-    "설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "모델과 지침에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
     "에이전트가 {status} 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
@@ -93,15 +89,15 @@ export const agentOverviewKo = {
 };
 
 export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.label": "Agent details",
   "agent.tabs.overview": "Overview",
-  "agent.tabs.settings": "Settings",
-  "agent.tabs.permissions": "Access",
-  "agent.tabs.connect": "Connections",
+  "agent.tabs.instructions": "Model and instructions",
+  "agent.tabs.runtime": "Isolation and Docker",
+  "agent.tabs.budget": "Budget",
+  "agent.tabs.permissions": "People and access",
   "agent.tabs.toHistory": "Go to Change history",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
-    "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
+    "Its Slack connection and API keys are cut too. Past sessions stay.",
   "agent.deleteTitle": "Delete agent {name}?",
   "agent.deleteConsequence":
     "Running work stops and existing sessions take no new work. Their title and sharing can still be changed. This cannot be undone. A new agent can use the same identifier.",
@@ -137,8 +133,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "This agent's responsible team and managers can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or a manager.",
   "agent.newSession.share.teamsHint":
     "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
-  "agent.newSession.share.workspaceHint":
-    "Everyone in the workspace can see it. MCP servers are called with the workspace connection.",
   "agent.newSession.share.kept": "New sessions start this way next time.",
   "agent.newSession.cancel": "Cancel",
   "agent.newSession.submit": "Start session",
@@ -150,7 +144,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.blocked.noSettings":
     "No session can start before the agent is published. Test it, then publish it to start one.",
   "agent.glance.label": "Agent at a glance",
-  "agent.lastChanged": "Last changed {at}",
   "agent.glance.cost": "30-day cost",
   "agent.glance.costNote": "Conversations and sessions ({count})",
   "agent.glance.costOf": "Conversations and sessions",
@@ -174,7 +167,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.settings": "Saved settings",
   "agent.ready.settingsDone": "Saved settings: {count}.",
   "agent.ready.settingsTodo":
-    "On the Settings tab, pick a model connection and model and save to make the first settings.",
+    "Under Model and instructions, pick a model connection and model and save to make the first settings.",
   "agent.ready.activate": "Use the settings",
   "agent.ready.notRunnable":
     "The agent is {status}, so new sessions do not use it.",
@@ -187,11 +180,11 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
 };
 
 export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.label": "エージェント詳細",
   "agent.tabs.overview": "概要",
-  "agent.tabs.settings": "設定",
-  "agent.tabs.permissions": "権限",
-  "agent.tabs.connect": "接続",
+  "agent.tabs.instructions": "モデルと指示",
+  "agent.tabs.runtime": "分離と Docker",
+  "agent.tabs.budget": "予算",
+  "agent.tabs.permissions": "人と権限",
   "agent.tabs.toHistory": "「変更履歴」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
@@ -212,8 +205,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "このエージェントの担当チームと管理者が見られます。発言した人が全員担当チームの人か管理者なら、MCP サーバーをエージェントのアカウントで呼び出します。",
   "agent.newSession.share.teamsHint":
     "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
-  "agent.newSession.share.workspaceHint":
-    "ワークスペースの全員が見られます。MCP サーバーはワークスペースの接続で呼び出します。",
   "agent.newSession.share.kept": "次の新しいセッションもこの設定で始まります。",
   "agent.newSession.cancel": "キャンセル",
   "agent.newSession.submit": "セッションを開始",
@@ -225,7 +216,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.blocked.noSettings":
     "公開する前はセッションを開始できません。テストしてから公開すると開始できます。",
   "agent.glance.label": "エージェントの状況",
-  "agent.lastChanged": "最終変更 {at}",
   "agent.glance.cost": "30日間の費用",
   "agent.glance.costNote": "セッション {count}件と会話",
   "agent.glance.costOf": "セッションと会話",
@@ -249,7 +239,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.settings": "保存した設定",
   "agent.ready.settingsDone": "保存した設定が{count}件あります。",
   "agent.ready.settingsTodo":
-    "「設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
+    "「モデルと指示」でモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
     "エージェントが「{status}」のため、新しいセッションはこのエージェントを使いません。",
@@ -260,7 +250,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.sessions.all": "このエージェントのセッションすべて",
   "agent.delete": "エージェントを削除",
   "agent.deleteHint":
-    "新しいセッションを受け付けなくなり、Slack の接続とエージェントの API キーも切れます。過去のセッションはそのまま見られます。",
+    "Slack の接続と API キーも切れます。過去のセッションは残ります。",
   "agent.deleteTitle": "エージェント「{name}」を削除しますか？",
   "agent.deleteConsequence":
     "実行中の作業は停止し、既存のセッションには新しい作業を依頼できません。タイトルと共有は変更できます。元に戻せません。同じ識別子は新しいエージェントで使えます。",

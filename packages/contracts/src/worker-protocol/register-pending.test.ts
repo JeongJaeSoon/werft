@@ -101,12 +101,14 @@ describe("registerPendingRequestSchema: a call auto mode refused", () => {
         body(
           request({
             classifier: { verdict, reason: "r" },
+            classifier_limit: { kind: "in_all", count: 20, reason: "r" },
             policy_digest: "d".repeat(64),
           }),
         ),
       );
       expect(parsed.request).toMatchObject({
         classifier: { verdict, reason: "r" },
+        classifier_limit: { kind: "in_all", count: 20, reason: "r" },
         policy_digest: "d".repeat(64),
       });
     }
@@ -118,6 +120,8 @@ describe("registerPendingRequestSchema: a call auto mode refused", () => {
       { classifier: { verdict: "blocked", reason: "" } },
       { classifier: { verdict: "blocked", reason: "r".repeat(1001) } },
       { classifier: { verdict: "blocked", reason: "r", rule: "x" } },
+      { classifier_limit: { kind: "ever", count: 3, reason: "r" } },
+      { classifier_limit: { kind: "in_all", count: 0, reason: "r" } },
       { policy_digest: "D".repeat(64) },
       { policy_digest: "d".repeat(63) },
     ]) {

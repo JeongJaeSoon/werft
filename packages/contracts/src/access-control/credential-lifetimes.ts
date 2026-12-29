@@ -13,8 +13,6 @@ export const CREDENTIAL_LIFETIME_DEFAULT_DAYS = {
   web_session_max_days: 90,
   personal_key_max_days: 365,
   agent_key_max_days: 365,
-  operator_key_max_days: 365,
-  workspace_key_max_days: 90,
 } as const;
 /** The expiry a key issued without one gets, when its kind's maximum allows. */
 export const API_KEY_BLANK_EXPIRY_DAYS = 90;
@@ -30,13 +28,6 @@ const credentialLifetimeFields = {
   web_session_max_days: lifetimeDaysSchema.nullable(),
   personal_key_max_days: lifetimeDaysSchema.nullable(),
   agent_key_max_days: lifetimeDaysSchema.nullable(),
-  /** Bounds nothing, as no operator key is issued; kept for older clients. */
-  operator_key_max_days: lifetimeDaysSchema.nullable(),
-  /**
-   * Never null: a key that calls the admin API on no person's behalf always
-   * ends.
-   */
-  workspace_key_max_days: lifetimeDaysSchema,
 };
 
 export const credentialLifetimesSchema = z
@@ -84,11 +75,6 @@ export const credentialLifetimeApplyPreviewSchema = z
   .object({
     personal: keysWithoutExpirySchema,
     agent: keysWithoutExpirySchema,
-    /**
-     * Live operator keys with no expiry: 0 once the upgrade revoked them. Kept
-     * for older clients.
-     */
-    operator_without_expiry: z.number().int().min(0),
   })
   .strict();
 
