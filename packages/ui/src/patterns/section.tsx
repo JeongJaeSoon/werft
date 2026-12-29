@@ -1,6 +1,7 @@
 import { type ComponentProps, type JSX, type ReactNode, useId } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { usePageSays } from "./page-says.ts";
 
 export type SectionProps = Omit<ComponentProps<"section">, "title"> & {
   readonly title: ReactNode;
@@ -34,6 +35,7 @@ export function Section({
   ...props
 }: SectionProps): JSX.Element {
   const titleId = useId();
+  const said = usePageSays(title);
   return (
     <section
       data-slot="section"
@@ -43,18 +45,26 @@ export function Section({
     >
       <div
         className={cn(
-          "mb-3 flex min-h-8 justify-between gap-3",
+          "mb-3 flex justify-between gap-3",
+          !said && "min-h-8",
+          said && !badge && !description && !actions && "sr-only",
           // Beside a description the actions stay on the title's line.
           description ? "items-start" : "items-center",
         )}
       >
         <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex items-center gap-2">
+          <div
+            className={cn(
+              "flex items-center gap-2",
+              said && !badge && "sr-only",
+            )}
+          >
             <Heading
               {...titleProps}
               id={titleId}
               className={cn(
                 "m-0 font-semibold text-part tracking-[-0.01em]",
+                said && "sr-only",
                 titleProps?.className,
               )}
             >

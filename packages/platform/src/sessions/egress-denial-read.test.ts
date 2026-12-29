@@ -10,13 +10,21 @@ import { createEgressDenialReadService } from "./egress-denial-read.ts";
 const WORKSPACE = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
+/** Whom the lines' turns are read for: the caller, with what they may use. */
+const VIEWER = {
+  userId: null,
+  apiKeyId: null,
+  keyAgentId: null,
+  agentIds: [],
+  privateChannels: [],
+};
 
 const SUMMARY = {
   agent_id: AGENT,
   host: "api.example.com",
   port: 443,
-  first_denied_at: "2026-12-08T00:00:00.000Z",
-  last_denied_at: "2026-12-08T00:05:00.000Z",
+  first_denied_on: "2026-12-08",
+  last_denied_on: "2026-12-08",
   denied_turns: 2,
 };
 
@@ -198,7 +206,7 @@ describe("refused destinations folded by agent", () => {
       { action: "egress_denial.read", kind: "workspace", id: WORKSPACE },
     ]);
     expect(summarized).toEqual([
-      { workspaceId: WORKSPACE, cursor: "abc", limit: 20 },
+      { workspaceId: WORKSPACE, viewer: VIEWER, cursor: "abc", limit: 20 },
     ]);
   });
 
@@ -218,6 +226,7 @@ describe("refused destinations folded by agent", () => {
     expect(summarized).toEqual([
       {
         workspaceId: WORKSPACE,
+        viewer: VIEWER,
         agentId: AGENT,
         presentTeamOnly: false,
         limit: 50,

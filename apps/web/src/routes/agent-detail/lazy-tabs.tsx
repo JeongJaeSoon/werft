@@ -27,17 +27,14 @@ function TabContent({
   );
 }
 
-/** Loaded on first open, then kept mounted so leaving the tab keeps a draft. */
+/** Loaded on first open. */
 export function SlackPanel({
   agent,
   activeSettings,
-  mounted,
 }: {
   readonly agent: Agent;
   readonly activeSettings: AgentDetail["active_settings"];
-  readonly mounted: boolean;
 }) {
-  if (!mounted) return null;
   return (
     <TabContent preload={SlackTab.preload}>
       <SlackTab
@@ -52,14 +49,7 @@ export function SlackPanel({
   );
 }
 
-export function GitHubPanel({
-  detail,
-  mounted,
-}: {
-  readonly detail: AgentDetail;
-  readonly mounted: boolean;
-}) {
-  if (!mounted) return null;
+export function GitHubPanel({ detail }: { readonly detail: AgentDetail }) {
   return (
     <TabContent preload={GitHubTab.preload}>
       <GitHubTab detail={detail} />

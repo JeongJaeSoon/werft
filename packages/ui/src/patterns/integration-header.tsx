@@ -4,6 +4,7 @@ import { cn } from "../foundations/cn.ts";
 import { Heading } from "../primitives/heading.tsx";
 import { Text } from "../primitives/text.tsx";
 import { IconTile, type TileIcon } from "./icon-tile.tsx";
+import { usePageSays } from "./page-says.ts";
 
 export type IntegrationHeaderProps = Omit<ComponentProps<"div">, "title"> & {
   /** The service's mark, on a tile spanning the title and summary lines. */
@@ -50,6 +51,7 @@ export function IntegrationHeader({
   className,
   ...props
 }: IntegrationHeaderProps): JSX.Element {
+  const said = usePageSays(title);
   return (
     <div
       data-slot="integration-header"
@@ -65,7 +67,10 @@ export function IntegrationHeader({
               ref={titleRef}
               level={2}
               tabIndex={titleRef ? -1 : undefined}
-              className={titleRef ? "focus-visible:outline-none" : undefined}
+              className={cn(
+                titleRef && "focus-visible:outline-none",
+                said && "sr-only",
+              )}
             >
               {title}
             </Heading>

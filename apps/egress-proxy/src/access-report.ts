@@ -7,6 +7,9 @@ import { unawaited } from "./unawaited.ts";
 export type AccessKey = {
   /** The request's egress trace ID; only its digest is kept. */
   token: string;
+  route: "forward" | "repository" | "packages";
+  /** The repository's catalog id or the registry's name; null for forward. */
+  routeRef: string | null;
   host: string;
   port: number;
   network: "public" | "private";
@@ -20,6 +23,11 @@ export type AccessCounter = {
 
 export type AccessCounts = { open(key: AccessKey): AccessCounter };
 
+/** Opens the count of one exchange of a credential route's grant. */
+export type OpenCount = (
+  at: Pick<AccessKey, "host" | "port" | "network">,
+) => AccessCounter;
+
 const INTERVAL_MS = 5_000;
 const TIMEOUT_MS = 5_000;
 /** The longest wait between two tries of a batch the API did not take. */
@@ -32,8 +40,8 @@ const DROPPED = new Set([400, 404, 413]);
 
 type Tally = {
   token_hash: string;
-  route: "forward";
-  route_ref: null;
+  route: AccessKey["route"];
+  route_ref: string | null;
   host: string;
   port: number;
   network: "public" | "private";
@@ -53,8 +61,8 @@ type Request = {
 
 /**
  * Counts the connections and bytes of every exchange to a destination the
- * workspace allows, per attempt's token and address, and sends them to the
- * authorizer every few seconds, one request at a time. Counting touches
+ * workspace allows, a repository or a public registry, per attempt's token,
+ * route and address, and sends them to the authorizer every few seconds, one request at a time. Counting touches
  * memory alone, so a slow or absent authorizer never holds an exchange.
  *
  * A request the API did not take (no connection, 5xx and the like) is sent
@@ -88,7 +96,7 @@ export function startAccessReports(options: {
   const open = (key: AccessKey): AccessCounter => {
     // The digest the API finds the attempt by; the token itself goes no further.
     const token_hash = createHash("sha256").update(key.token).digest("hex");
-    const id = `${token_hash} ${key.host} ${key.port} ${key.network}`;
+    const id = `${token_hash} ${key.route} ${key.routeRef} ${key.host} ${key.port} ${key.network}`;
     // Looked up at every count: a batch takes the tallies with it.
     const mine = (): Tally => {
       to = new Date(now()).toISOString();
@@ -97,8 +105,8 @@ export function startAccessReports(options: {
       if (one === undefined) {
         one = {
           token_hash,
-          route: "forward",
-          route_ref: null,
+          route: key.route,
+          route_ref: key.routeRef,
           host: key.host,
           port: key.port,
           network: key.network,

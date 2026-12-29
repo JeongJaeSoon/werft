@@ -341,6 +341,8 @@ describe("what the forward proxy counts", () => {
       {
         key: {
           token: TOKEN,
+          route: "forward",
+          routeRef: null,
           host: "api.example.com",
           port: 443,
           network: "public",
