@@ -50,7 +50,7 @@ export const waitWorkGoing = () => workGoing(...work());
 
 /** Nothing goes on with the work of `w`, whatever is connected. */
 export const waitWorkOver = () => sql`(
-  s.admission_state IN ('closing', 'closed')
+  s.admission_state IN ('closing', 'closed') OR s.source_deleted_at IS NOT NULL
   OR ${sessionCleanedUp(sql`w.session_id`)}
   OR ${workStopped(...work())}
   OR EXISTS (SELECT 1 FROM agent_workspace_mcp_servers_off off

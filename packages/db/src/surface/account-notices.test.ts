@@ -491,6 +491,11 @@ const OVER: [string, (of: string) => Promise<unknown>][] = [
       run("UPDATE sessions SET admission_state = 'closed' WHERE id = $1", [of]),
   ],
   [
+    "the post its session began with was deleted",
+    (of) =>
+      run("UPDATE sessions SET source_deleted_at = now() WHERE id = $1", [of]),
+  ],
+  [
     "its session left the thread",
     (of) =>
       run(
