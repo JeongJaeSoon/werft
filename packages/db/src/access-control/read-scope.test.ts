@@ -19,6 +19,8 @@ const NAMING = {
   "sessions/cleanup-tables.ts": "names the table",
   "sessions/private-channel-scope.ts":
     "moves the stored scope with its channel's kind",
+  "sessions/request-places.ts":
+    "repeats a kept choice on the session's own row",
   "sessions/session-state.ts": "names the table",
 };
 

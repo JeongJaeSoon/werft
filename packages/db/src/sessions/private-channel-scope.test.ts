@@ -84,6 +84,8 @@ test("a missing guard holds of no session: none is locked, read or narrowed", as
     return row?.held;
   };
   const none = condition(sql` `);
+  // Asked for only by a session viewers were chosen of.
+  const noConversation = () => Promise.reject(new Error("asked"));
   const theSession = condition(sql`s.id = ${sessionId}::uuid`);
 
   await db.transaction(async (tx) => {
@@ -99,13 +101,13 @@ test("a missing guard holds of no session: none is locked, read or narrowed", as
     (await sessionScopes(db, theSession)).map((row) => row.sessionId),
   ).toEqual([sessionId]);
   await db.transaction(async (tx) => {
-    await narrowSessionToChannel(tx, none, sessionId);
+    await narrowSessionToChannel(tx, none, sessionId, noConversation);
     expect(await held(tx)).toBe(false);
     expect(await shareHeld(tx)).toBe(false);
   });
   expect(await share()).toEqual(before);
   await db.transaction(async (tx) => {
-    await narrowSessionToChannel(tx, theSession, sessionId);
+    await narrowSessionToChannel(tx, theSession, sessionId, noConversation);
     expect(await shareHeld(tx)).toBe(true);
   });
   expect((await share()).map((row) => row.scope)).toEqual(["private_channel"]);
