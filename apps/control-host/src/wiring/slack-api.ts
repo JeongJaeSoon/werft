@@ -129,10 +129,7 @@ import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
-import {
-  slackRoutinePauser,
-  slackRoutineResumedLines,
-} from "./slack-routine-pause.ts";
+import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
@@ -174,8 +171,6 @@ export interface SlackBotStage {
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
   startChannels: ReturnType<typeof slackStartChannels>;
-  /** Says on a paused routine's lines that it is back on. */
-  routineResumed: ReturnType<typeof slackRoutineResumedLines>;
   /**
    * One per process: a turn's read tools and the console's DM reads share it;
    * a routine made in a thread asks it whether the thread is there.
@@ -216,7 +211,6 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     join,
     welcome,
     startChannels: slackStartChannels({ ...deps, api }),
-    routineResumed: slackRoutineResumedLines({ ...deps, botApi: api }),
     threads,
     postTexts: consolePostTexts({
       threads,
@@ -812,7 +806,6 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
-  const resumed = slackRoutineResumedLines(deps);
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -827,14 +820,14 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     tasks: deps.tasks,
     codeChannels: createPostgresCodeChannelStore(deps.db),
     proposals: slackTaskProposalStarter({ ...deps, links }),
-    routines: slackRoutinePauser({ ...deps, links, resumed }),
+    routines: slackRoutinePauser({ ...deps, links }),
     docker: slackDockerBlocker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
-    home: slackHome({ ...deps, resumed }),
+    home: slackHome(deps),
     handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),

@@ -58,7 +58,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   ownershipLost:
     "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
   ownershipLostContinue: "이어서 하기",
-  ownershipLostContinued: "마지막 저장 지점에서 이어서 하고 있어요",
   // A turn whose worker went away. The owner fixed these two lines as
   // written (spec-no-deploy-p2a.md, "P2b에서 쓸 것"): they keep their own
   // sentence ending, unlike the lines around them.
@@ -595,7 +594,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLost:
       "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
     ownershipLostContinue: "続きから進める",
-    ownershipLostContinued: "最後の保存地点から続けています",
     workerGone: "作業中のターンが途切れました。",
     workerGoneNote: "最後の保存の後に行った作業は残っている場合があります。",
     storageUnavailable:
@@ -986,7 +984,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLost:
       "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
     ownershipLostContinue: "Continue",
-    ownershipLostContinued: "Continuing from the last save point",
     workerGone: "The turn was cut off.",
     workerGoneNote: "Work done after the last save may still be there.",
     storageUnavailable:

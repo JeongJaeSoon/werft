@@ -1424,6 +1424,8 @@ describe("Slack payload fixtures: card edits and status writes", () => {
     messageTs: "200.000200",
     dedupeKey: `prompt:link-1:toolu_1`,
     body: { text: "open card", blocks: [{ type: "divider" }], locale: "en" },
+    kind: "input_notice",
+    surfaceUserId: null,
     rendered: "open",
     uncertainRev: 0,
     uncertain: false,

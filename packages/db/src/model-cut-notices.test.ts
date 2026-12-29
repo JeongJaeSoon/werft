@@ -41,6 +41,7 @@ import {
   slackApps,
   slackInstallations,
   slackOutbox,
+  turns,
   unassignedSessions,
   users,
   workspaces,
@@ -1744,11 +1745,21 @@ describe("a session whose saves keep failing", () => {
     expect(await w.outbox()).toHaveLength(3);
   });
 
+  // A line about a turn still to start goes only while one is.
+  const inLine = (sessionId: string, sequence: number) =>
+    db.insert(turns).values({
+      sessionId,
+      sequence,
+      message: "next",
+      status: "queued",
+    });
+
   test("a turn that waits for the save is told once, in a muted thread too", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
     await w.thread(creator, { muted: true });
+    await inLine(w.sessionId, 4);
     const block = { kind: "submodule_unpushed", path: "vendor/lib" } as const;
     const tell = (turnSequence: number) =>
       slackSessionThreadNotices.tellTurnWaitsForSave(db, {
@@ -1773,6 +1784,7 @@ describe("a session whose saves keep failing", () => {
       const creator = await w.person("creator", { locale });
       await w.startSession(creator);
       await w.thread(creator);
+      await inLine(w.sessionId, 4);
       const tell = () =>
         slackSessionThreadNotices.tellTurnAfterSave(db, {
           sessionId: w.sessionId,

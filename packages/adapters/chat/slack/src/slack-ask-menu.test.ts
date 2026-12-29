@@ -71,7 +71,6 @@ async function choose(over: Record<string, unknown> = {}) {
     emoji: {
       asks: {
         agentsIn: () => Promise.reject(new Error("no one is asked")),
-        answered: () => Promise.reject(new Error("no one is asked")),
       },
       inbox: {
         record: (row) => {
@@ -90,8 +89,6 @@ async function choose(over: Record<string, unknown> = {}) {
           ownDm === null
             ? Promise.resolve("im" as never)
             : Promise.reject(ownDm),
-        openDirectMessage: () => Promise.reject(new Error("no one is asked")),
-        deleteMessage: () => Promise.reject(new Error("no one is asked")),
       },
     },
   });

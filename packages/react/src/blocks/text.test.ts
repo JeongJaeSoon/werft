@@ -5,6 +5,11 @@ import {
   backgroundStopsJa,
   backgroundStopsKo,
 } from "../messages/background-stops.ts";
+import {
+  unsavedWorkEn,
+  unsavedWorkJa,
+  unsavedWorkKo,
+} from "../messages/unsaved-work.ts";
 import { type BlockText, turnEventText } from "./text.ts";
 
 test.each([
@@ -25,6 +30,20 @@ test.each([
     ).toBe(words[key].replace("{commands}", named));
   },
 );
+
+test("work left unsaved names commits and GitHub only where there is a repository", () => {
+  for (const catalog of [unsavedWorkKo, unsavedWorkEn, unsavedWorkJa]) {
+    const keys = Object.keys(catalog) as (keyof typeof unsavedWorkKo)[];
+    const none = keys.filter((key) => key.endsWith(".noRepository"));
+    expect(none).toHaveLength(keys.length / 2);
+    for (const key of none) {
+      expect(catalog[key]).not.toMatch(/GitHub|커밋|commit|コミット/);
+      expect(catalog[key.replace(".noRepository", "") as typeof key]).toContain(
+        "GitHub",
+      );
+    }
+  }
+});
 
 test("the time of a save reads on the reader's clock, not as an instant", () => {
   const savedAt = "2026-12-25T03:04:00.000Z";
