@@ -816,6 +816,7 @@ describe("the release of a worker that went without its last save", () => {
       {
         savedAt: row.checkpointCommittedAt?.toISOString() ?? null,
         leftFor: "saves_failing",
+        repository: true,
       },
     ]);
     expect(
@@ -918,6 +919,21 @@ describe("the release of a worker that went without its last save", () => {
     expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\ngo on`);
   });
 
+  test("a session with no repository says it had none", async () => {
+    const worker = await failing();
+    await db
+      .update(sessions)
+      .set({
+        repositoryMode: "none",
+        repositoryId: null,
+        repoUrl: null,
+        branch: null,
+      })
+      .where(eq(sessions.id, worker.sessionId));
+    await release(worker);
+    expect(await dropped(worker)).toMatchObject([{ repository: false }]);
+  });
+
   test("a session that was never saved starts over, and its engine is told so", async () => {
     const worker = await attached();
     await turnEnds(worker, "1");
@@ -929,7 +945,7 @@ describe("the release of a worker that went without its last save", () => {
     await release(worker, "1");
 
     expect(await dropped(worker)).toEqual([
-      { savedAt: null, leftFor: "saves_failing" },
+      { savedAt: null, leftFor: "saves_failing", repository: true },
     ]);
     // Nothing to resume from: it can be closed, not paused.
     const row = await rowOf(worker);
@@ -1004,6 +1020,7 @@ describe("the release of a worker that went without its last save", () => {
               ? (row.checkpointCommittedAt?.toISOString() ?? null)
               : null,
             leftFor,
+            repository: true,
           },
         ]);
 

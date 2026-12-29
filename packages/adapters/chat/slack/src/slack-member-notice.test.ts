@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   MemberNotice,
   MemberNoticeClaim,
+  MemberNoticeOver,
   MemberNoticeSettle,
 } from "@werft-ai/platform";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -9,6 +10,7 @@ import {
   createSlackLastNotice,
   createSlackMemberNotices,
   slackMemberNoticeMessage,
+  slackMemberNoticeOverMessage,
   slackMemberNoticeSettle,
 } from "./slack-member-notice.ts";
 
@@ -636,6 +638,128 @@ describe("the last notice of an app taken out", () => {
   );
 });
 
+describe("a request to hide a conversation, once settled", () => {
+  const over = (state: "hidden" | "refused" | "cancelled" | null) => ({
+    workspaceName: "Acme",
+    kind: "conversation_hide_asked" as const,
+    settled: state && { state, requester_name: "Kim" },
+  });
+
+  test.each([
+    [
+      "ko",
+      "hidden",
+      "Kim 님이 부탁한 대화를 오너가 숨겼습니다. 하실 일은 없습니다.",
+    ],
+    [
+      "ko",
+      "refused",
+      "Kim 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. 하실 일은 없습니다.",
+    ],
+    [
+      "ko",
+      "cancelled",
+      "Kim 님이 대화를 숨겨 달라는 부탁을 취소했습니다. 하실 일은 없습니다.",
+    ],
+    ["ko", null, "하실 일은 없습니다."],
+    [
+      "en",
+      "hidden",
+      "An owner hid the conversation Kim asked about. There is nothing to do.",
+    ],
+    [
+      "en",
+      "refused",
+      "An owner decided not to hide the conversation Kim asked about. There is nothing to do.",
+    ],
+    [
+      "en",
+      "cancelled",
+      "Kim withdrew the request to hide a conversation. There is nothing to do.",
+    ],
+    ["en", null, "There is nothing to do."],
+    [
+      "ja",
+      "hidden",
+      "Kim さんが依頼した会話をオーナーが非表示にしました。必要な操作はありません。",
+    ],
+    [
+      "ja",
+      "refused",
+      "Kim さんが依頼した会話について、オーナーは非表示にしないことにしました。必要な操作はありません。",
+    ],
+    [
+      "ja",
+      "cancelled",
+      "Kim さんが会話を非表示にする依頼を取り消しました。必要な操作はありません。",
+    ],
+    ["ja", null, "必要な操作はありません。"],
+  ] as const)(
+    "in %s, %s: says so with nothing to open",
+    (locale, state, body) => {
+      const { text, blocks } = slackMemberNoticeOverMessage(
+        { ...over(state), locale },
+        CONSOLE,
+      );
+      expect(text.split("\n")[1]).toBe(body);
+      expect(JSON.stringify(blocks)).toContain(body);
+      expect(JSON.stringify(blocks)).not.toContain('"url"');
+    },
+  );
+});
+
+test.each([
+  [
+    "ko",
+    "cancelled",
+    "세션 ID 0a1b2c3d의 삭제 예약이 취소됐습니다. 하실 일은 없습니다.",
+  ],
+  [
+    "ko",
+    "begun",
+    "세션 ID 0a1b2c3d의 예약한 때가 지나 이제 취소할 수 없습니다.",
+  ],
+  ["ko", null, "하실 일은 없습니다."],
+  [
+    "en",
+    "cancelled",
+    "The scheduled deletion of session ID 0a1b2c3d was cancelled. There is nothing to do.",
+  ],
+  [
+    "en",
+    "begun",
+    "The scheduled time for session ID 0a1b2c3d has passed, so it can no longer be cancelled.",
+  ],
+  ["en", null, "There is nothing to do."],
+  [
+    "ja",
+    "cancelled",
+    "セッション ID 0a1b2c3d の削除予約は取り消されました。必要な操作はありません。",
+  ],
+  [
+    "ja",
+    "begun",
+    "セッション ID 0a1b2c3d は予約した日時を過ぎたため、もう取り消せません。",
+  ],
+  ["ja", null, "必要な操作はありません。"],
+] as const)(
+  "in %s, a booked deletion %s: says so with nothing to open",
+  (locale, state, body) => {
+    const { text, blocks } = slackMemberNoticeOverMessage(
+      {
+        workspaceName: "Acme",
+        locale,
+        kind: "conversation_deletion_scheduled",
+        settled: state && { state, short_id: "0a1b2c3d" },
+      },
+      CONSOLE,
+    );
+    expect(text.split("\n")[1]).toBe(body);
+    expect(JSON.stringify(blocks)).toContain(body);
+    expect(JSON.stringify(blocks)).not.toContain('"url"');
+  },
+);
+
 describe("a pass", () => {
   const claimOf = (id: string): MemberNoticeClaim => ({
     ...KEY,
@@ -651,9 +775,16 @@ describe("a pass", () => {
   async function pass(
     claims: MemberNoticeClaim[],
     post: SlackBotSender["postMessage"],
-    options: { token?: string | null; deadline?: number } = {},
+    options: {
+      token?: string | null;
+      deadline?: number;
+      overs?: MemberNoticeOver[];
+      edit?: SlackBotSender["editMessage"];
+    } = {},
   ) {
     const settled: [string, MemberNoticeSettle][] = [];
+    const overs = [...(options.overs ?? [])];
+    const redrawn: (number | null)[] = [];
     const swept = await createSlackMemberNotices({
       store: {
         collect: () => Promise.resolve(0),
@@ -663,8 +794,15 @@ describe("a pass", () => {
           settled.push([claim.id, result]);
           return Promise.resolve();
         },
+        claimOver: () => Promise.resolve(overs.shift() ?? null),
+        settleOver: async (_over, retryInMs) => {
+          redrawn.push(retryInMs);
+        },
       },
-      slack: { postMessage: post },
+      slack: {
+        postMessage: post,
+        editMessage: options.edit ?? (() => Promise.reject(new Error("none"))),
+      },
       botToken: () =>
         Promise.resolve(options.token === undefined ? "bot" : options.token),
       consoleOrigin: CONSOLE,
@@ -673,8 +811,83 @@ describe("a pass", () => {
       limit: 10,
       deadline: options.deadline ?? Number.POSITIVE_INFINITY,
     });
-    return { swept, settled };
+    return { swept, settled, redrawn };
   }
+
+  const settledAsk = (attempts: number): MemberNoticeOver => ({
+    id: "ask",
+    workspaceId: "workspace-1",
+    workspaceName: "Acme",
+    slackAppId: "app-1",
+    channelId: "D0ADA",
+    slackTs: "1.0",
+    locale: "en",
+    attempts,
+    kind: "conversation_hide_asked",
+    settled: { state: "refused", requester_name: "Kim" },
+  });
+  const noPost = () => Promise.reject(new Error("nothing is posted"));
+
+  test("edits the message of a request settled since, where it was put", async () => {
+    const edits: unknown[] = [];
+    const { swept, redrawn } = await pass([], noPost, {
+      overs: [settledAsk(1)],
+      edit: async (_token, input) => {
+        edits.push(input);
+        return answer({});
+      },
+    });
+    expect(edits).toEqual([
+      {
+        channelId: "D0ADA",
+        ts: "1.0",
+        ...slackMemberNoticeOverMessage(settledAsk(1), CONSOLE),
+      },
+    ]);
+    expect(redrawn).toEqual([null]);
+    expect(swept).toEqual({ sent: 0, unsent: 0 });
+  });
+
+  test.each([
+    ["no answer", 1, () => Promise.reject(new Error("closed")), 30_000],
+    [
+      "an answer that says nothing",
+      2,
+      async () => answer({ body: null }),
+      120_000,
+    ],
+    [
+      "a wait longer than its own",
+      1,
+      async () => answer({ httpStatus: 429, retryAfterHeader: "90" }),
+      90_000,
+    ],
+    ["a failure at its last try", 5, async () => refusal("fatal_error"), null],
+    [
+      "a message no edit reaches",
+      1,
+      async () => refusal("channel_not_found"),
+      null,
+    ],
+  ] as [string, number, () => Promise<SlackSendResponse>, number | null][])(
+    "an edit met by %s waits or is given up",
+    async (_label, attempts, edit, retryInMs) => {
+      const { redrawn } = await pass([], noPost, {
+        overs: [settledAsk(attempts)],
+        edit,
+      });
+      expect(redrawn).toEqual([retryInMs]);
+    },
+  );
+
+  test("an edit waits for the app's token", async () => {
+    const { redrawn } = await pass([], noPost, {
+      overs: [settledAsk(1)],
+      token: null,
+      edit: noPost,
+    });
+    expect(redrawn).toEqual([30_000]);
+  });
 
   test("goes to the person's direct messages as the app, with no sender's name or icon", async () => {
     const posts: unknown[] = [];

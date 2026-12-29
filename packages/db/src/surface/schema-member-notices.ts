@@ -61,6 +61,12 @@ export const slackMemberNotices = pgTable(
     /** When its latest try began. */
     attemptedAt: timestamp("attempted_at", { withTimezone: true }),
     slackTs: text("slack_ts"),
+    /**
+     * The direct message it was sent in, while it may still have to say what
+     * became of what it asks for. Null for every other row, one a build before
+     * the column sent included: those stay as they are in Slack.
+     */
+    standingChannelId: text("standing_channel_id"),
     errorCode: text("error_code"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

@@ -25,11 +25,12 @@ describe("deriveSessionTitle", () => {
   });
 
   test.each([
-    ["<@U012AB3CD> ask <#C012AB3CD> about it", "ask about it"],
-    ["ask <@U012AB3CD|mina> in <#C012AB3CD|ops>", "ask @mina in #ops"],
+    ["<@U012AB3CD> ask <#C012AB3CD> about it", null],
+    ["<@U012AB3CD> ask <#C012AB3CD> about pay", "ask the channel about pay"],
+    ["ask <@U012AB3CD|mina> in <#C012AB3CD|ops>", null],
     ["<@U012AB3CD> <#C012AB3CD|>", null],
     ["render <Button> and a < b", "render <Button> and a < b"],
-  ])("Slack's ids are never in a title: %p", (text, title) => {
+  ])("Slack's names and ids are never in a title: %p", (text, title) => {
     expect(deriveSessionTitle(text)).toBe(title);
   });
 

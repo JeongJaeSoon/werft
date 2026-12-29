@@ -8,11 +8,14 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
+  type DeletionSettled,
+  type HideAskSettled,
   MEMBER_NOTICE_KINDS,
   MEMBER_NOTICE_WINDOW_MS,
   type MemberNotice,
   type MemberNoticeClaim,
   type MemberNoticeInput,
+  type MemberNoticeOver,
   type MemberNoticeQueued,
   type MemberNoticeSettle,
   type MemberNoticeSkip,
@@ -38,6 +41,9 @@ import {
   onNewSlackScopes,
 } from "./slack-scope-asks.ts";
 
+/** What the source key of a notice about a request to hide begins with. */
+export const HIDE_REQUEST_KEY = "hide_request:";
+
 /** Longer than any send: a try older than this died with its process. */
 const SEND_LOST_AFTER_MS = 5 * 60_000;
 
@@ -54,6 +60,45 @@ export const memberNoticeRecipient = sql`
      AND la.external_tenant = i.team_id
      AND la.external_user_id ~ '^[UW][A-Z0-9]+$') AS linked_id`;
 type Recipient = { member: boolean; linked_id: string | null };
+
+const HIDE_ASK = "conversation_hide_asked" satisfies MemberNotice["kind"];
+const DELETION =
+  "conversation_deletion_scheduled" satisfies MemberNotice["kind"];
+/** The kinds that say what became of what they are about, once it is settled. */
+const standing = sql`IN (${sqlLiterals([HIDE_ASK, DELETION])})`;
+
+const DELETION_KEY = "conversation_deletion:";
+/** The source key of the notice of a deletion booked for `after`. */
+export const deletionKey = (hiddenId: string, after: Date) =>
+  `${DELETION_KEY}${hiddenId}:${after.toISOString()}`;
+
+/**
+ * What became of what notice `n` is about, with the asker's name or the
+ * session's id; no row while it holds. A booking is known by its receipt, the
+ * conversation's last: a restore may have put its time off since.
+ */
+const settledOf = sql`
+  SELECT r.state, asker.display_name AS name
+  FROM conversation_hide_requests r
+  JOIN users asker ON asker.id = r.requested_by_user_id
+  WHERE n.kind = ${HIDE_ASK} AND r.workspace_id = n.workspace_id
+    AND r.state <> 'waiting'
+    AND n.source_key = ${HIDE_REQUEST_KEY} || r.id::text
+  UNION ALL
+  SELECT CASE WHEN h.state IN ('deleting', 'deleted')
+      THEN 'begun' ELSE 'cancelled' END,
+    left(b.result ->> 'name_id', 8)
+  FROM (VALUES (1)) one
+  LEFT JOIN LATERAL (
+    SELECT r.result FROM receipts r
+    WHERE r.owner_id = n.workspace_id::text
+      AND r.operation = 'schedule_conversation_deletion'
+      AND r.result ->> 'hidden_id' = split_part(n.source_key, ':', 2)
+    ORDER BY r.created_at DESC LIMIT 1) b ON true
+  LEFT JOIN hidden_conversations h ON h.workspace_id = n.workspace_id
+    AND n.source_key = ${DELETION_KEY} || h.id::text || ':'
+      || (b.result ->> 'delete_after')
+  WHERE n.kind = ${DELETION} AND h.state IS DISTINCT FROM 'delete_scheduled'`;
 
 const unreachable = (to: Recipient): MemberNoticeSkip | null => {
   if (!to.member) return "not_a_member";
@@ -405,6 +450,7 @@ export function createPostgresMemberNoticeStore(
               slack_user_id: string;
               user_id: string;
               role: WorkspaceRole | null;
+              over: boolean;
               notice:
                 | Exclude<MemberNotice, { kind: "slack_apps_to_approve" }>
                 | {
@@ -428,6 +474,7 @@ export function createPostgresMemberNoticeStore(
                          ELSE n.facts END) AS notice,
                      (a.state = 'created' AND i.status = 'verified'
                        AND i.connected_at <= n.created_at) IS TRUE AS connected,
+                     EXISTS (${settledOf}) AS over,
                      ${memberNoticeRecipient}
               FROM slack_member_notices n
               JOIN workspaces w ON w.id = n.workspace_id
@@ -460,6 +507,10 @@ export function createPostgresMemberNoticeStore(
             (row.linked_id === row.slack_user_id ? null : "account_changed");
           if (skip !== null) {
             await close(row.id, "skipped", skip);
+            continue;
+          }
+          if (row.over) {
+            await close(row.id, "skipped", "already_settled");
             continue;
           }
           let notice: MemberNotice;
@@ -509,7 +560,15 @@ export function createPostgresMemberNoticeStore(
       db.transaction(async (tx) => {
         const [settled] = await tx
           .update(slackMemberNotices)
-          .set(settledColumns(result))
+          .set({
+            ...settledColumns(result),
+            ...(result.status === "sent" &&
+              result.channelId !== undefined && {
+                standingChannelId: sql`CASE WHEN ${slackMemberNotices.kind} ${standing} THEN ${result.channelId} END`,
+                // Counted anew for its edit.
+                attempts: sql`CASE WHEN ${slackMemberNotices.kind} ${standing} THEN 0 ELSE ${slackMemberNotices.attempts} END`,
+              }),
+          })
           .where(
             and(
               eq(slackMemberNotices.id, claim.id),
@@ -531,6 +590,98 @@ export function createPostgresMemberNoticeStore(
                WHERE n.id = ${claim.id}::uuid)`,
         );
       }),
+
+    claimOver: () =>
+      db.transaction(async (tx) => {
+        const [row] = rowsOf<
+          Omit<MemberNoticeOver, "locale" | "attempts" | "settled" | "kind"> & {
+            locale: UserLocale | null;
+            told: boolean;
+            role: WorkspaceRole | null;
+            primary: boolean;
+          } & (
+              | {
+                  kind: typeof HIDE_ASK;
+                  state: HideAskSettled["state"];
+                  name: string;
+                }
+              | {
+                  kind: typeof DELETION;
+                  state: DeletionSettled["state"];
+                  name: string | null;
+                }
+            )
+        >(
+          await tx.execute(sql`
+            SELECT n.id, n.workspace_id AS "workspaceId",
+                   w.name AS "workspaceName", n.slack_app_id AS "slackAppId",
+                   n.standing_channel_id AS "channelId", n.slack_ts AS "slackTs",
+                   u.locale, n.kind, over.state, over.name,
+                   (w.primary_owner_user_id = n.user_id) IS TRUE AS primary,
+                   (to_.member AND to_.linked_id = n.slack_user_id
+) IS TRUE AS told,
+                   (SELECT m.role FROM memberships m
+                    WHERE m.workspace_id = n.workspace_id
+                      AND m.user_id = n.user_id) AS role
+            FROM slack_member_notices n
+            CROSS JOIN LATERAL (${settledOf}) over
+            JOIN workspaces w ON w.id = n.workspace_id
+            JOIN slack_apps a ON a.id = n.slack_app_id
+            JOIN slack_installations i ON i.id = n.installation_id
+            JOIN users u ON u.id = n.user_id
+            CROSS JOIN LATERAL (SELECT ${memberNoticeRecipient}) to_
+            WHERE n.status = 'sent'
+              AND n.standing_channel_id IS NOT NULL
+              AND n.next_attempt_at <= clock_timestamp()
+              AND a.state = 'created' AND i.status = 'verified'
+            ORDER BY n.next_attempt_at, n.id
+            LIMIT 1
+            FOR UPDATE OF n SKIP LOCKED`),
+        );
+        if (row === undefined) return null;
+        const [taken] = await tx
+          .update(slackMemberNotices)
+          .set({
+            attempts: sql`${slackMemberNotices.attempts} + 1`,
+            nextAttemptAt: fromDbNow(SEND_LOST_AFTER_MS),
+          })
+          .where(eq(slackMemberNotices.id, row.id))
+          .returning({ attempts: slackMemberNotices.attempts });
+        if (!taken) throw new Error(`member notice ${row.id} vanished`);
+        const { told, role, primary, locale, name, kind, state, ...over } = row;
+        const base = {
+          ...over,
+          locale: locale ?? DEFAULT_USER_LOCALE,
+          attempts: taken.attempts,
+        };
+        if (kind === HIDE_ASK) {
+          const may = told && relationHolds("workspace", role, "owner");
+          return {
+            ...base,
+            kind,
+            settled: may ? { state, requester_name: name } : null,
+          };
+        }
+        const settled =
+          told && primary && name !== null ? { state, short_id: name } : null;
+        return { ...base, kind, settled };
+      }),
+
+    async settleOver({ id, attempts }, retryInMs) {
+      await db
+        .update(slackMemberNotices)
+        .set(
+          retryInMs === null
+            ? { standingChannelId: null }
+            : { nextAttemptAt: fromDbNow(retryInMs) },
+        )
+        .where(
+          and(
+            eq(slackMemberNotices.id, id),
+            eq(slackMemberNotices.attempts, attempts),
+          ),
+        );
+    },
   };
 }
 

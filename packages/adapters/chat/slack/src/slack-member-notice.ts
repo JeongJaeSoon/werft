@@ -2,15 +2,22 @@ import type { UserLocale } from "@werft-ai/contracts";
 import type {
   MemberNotice,
   MemberNoticeClaim,
+  MemberNoticeOver,
   MemberNoticeSettle,
+  MemberNoticeSettled,
   MemberNoticeStore,
 } from "@werft-ai/platform";
+import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
 import {
   SlackApiError,
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
-import { HIDING_WORDS } from "./slack-hiding-notice.ts";
+import {
+  DELETION_OVER,
+  HIDE_ASK_OVER,
+  HIDING_WORDS,
+} from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
@@ -377,11 +384,33 @@ export function slackMemberNoticeMessage(
   notice: MemberNotice & Pick<MemberNoticeClaim, "workspaceName" | "locale">,
   consoleOrigin: string | null,
 ): { text: string; blocks: unknown[] } {
-  const { about, words } = COPY[notice.locale];
-  const { title, body, until, link, path } = words(
-    notice,
-    notice.workspaceName,
+  const words = COPY[notice.locale].words(notice, notice.workspaceName);
+  return messageOf(notice, words, consoleOrigin);
+}
+
+/** The same message once what it asks for is settled: with nothing to open. */
+export const slackMemberNoticeOverMessage = (
+  over: Pick<MemberNoticeOver, "workspaceName" | "locale"> &
+    MemberNoticeSettled,
+  consoleOrigin: string | null,
+) =>
+  messageOf(
+    over,
+    over.kind === "conversation_hide_asked"
+      ? HIDE_ASK_OVER[over.locale](over.settled)
+      : DELETION_OVER[over.locale](over.settled),
+    consoleOrigin,
   );
+
+function messageOf(
+  {
+    workspaceName,
+    locale,
+  }: Pick<MemberNoticeClaim, "workspaceName" | "locale">,
+  words: Pick<NoticeWords, "title" | "body"> & Partial<NoticeWords>,
+  consoleOrigin: string | null,
+): { text: string; blocks: unknown[] } {
+  const { title, body, until, link, path } = words;
   const part = (...elements: unknown[]) => ({
     type: "rich_text_section",
     elements,
@@ -407,7 +436,7 @@ export function slackMemberNoticeMessage(
                 ]
               : []),
           ),
-          ...(consoleOrigin === null
+          ...(consoleOrigin === null || path === undefined
             ? []
             : [
                 part(
@@ -426,9 +455,9 @@ export function slackMemberNoticeMessage(
         elements: [
           plain(
             [
-              notice.workspaceName,
+              workspaceName,
               ...(consoleOrigin === null ? [] : [new URL(consoleOrigin).host]),
-              about,
+              COPY[locale].about,
             ].join(" · "),
           ),
         ],
@@ -436,6 +465,14 @@ export function slackMemberNoticeMessage(
     ],
   };
 }
+
+const channelOf = (body: unknown) =>
+  typeof body === "object" &&
+  body !== null &&
+  "channel" in body &&
+  typeof body.channel === "string"
+    ? { channelId: body.channel }
+    : {};
 
 /** What Slack's answer to try number `attempts` leaves the notice as. */
 export function slackMemberNoticeSettle(
@@ -462,7 +499,11 @@ export function slackMemberNoticeSettle(
   });
   switch (outcome.kind) {
     case "sent":
-      return { status: "sent", slackTs: outcome.ts };
+      return {
+        status: "sent",
+        slackTs: outcome.ts,
+        ...channelOf(response.body),
+      };
     case "failed":
       return {
         status: "failed",
@@ -567,6 +608,7 @@ export type SlackLastNotice = ReturnType<typeof createSlackLastNotice>;
  */
 export function createSlackMemberNotices(
   deps: SendDeps & {
+    slack: Required<Pick<SlackBotSender, "editMessage">>;
     store: MemberNoticeStore;
     botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
     logger: NoticeLogger;
@@ -586,6 +628,41 @@ export function createSlackMemberNotices(
       );
     }
     return post(deps, claim, token);
+  };
+  /** How long until the edit is tried again; null when it is not. */
+  const redraw = async (over: MemberNoticeOver): Promise<number | null> => {
+    const { backoffMs, maxAttempts } = SLACK_CARD_SETTLE_TIMING;
+    const next =
+      over.attempts >= maxAttempts
+        ? null
+        : (backoffMs[over.attempts - 1] ?? null);
+    try {
+      const token = await deps.botToken(over.workspaceId, over.slackAppId);
+      if (token === null) return next;
+      const result = slackMemberNoticeSettle(
+        over.attempts,
+        await deps.slack.editMessage(token, {
+          channelId: over.channelId,
+          ts: over.slackTs,
+          ...slackMemberNoticeOverMessage(over, deps.consoleOrigin),
+        }),
+      );
+      if (result.status === "sent") return null;
+      deps.logger.warn("Slack member notice not changed", {
+        id: over.id,
+        error: result.errorCode,
+      });
+      if (result.status === "failed" || next === null) return null;
+      return result.status === "pending"
+        ? Math.max(next, result.retryInMs)
+        : next;
+    } catch (error) {
+      deps.logger.warn("Slack member notice not changed", {
+        id: over.id,
+        error: error instanceof SlackApiError ? error.code : "edit_threw",
+      });
+      return next;
+    }
   };
   return {
     async sweep(options: {
@@ -612,6 +689,12 @@ export function createSlackMemberNotices(
         }
         swept.unsent += 1;
         logUnsent(deps.logger, claim, result);
+      }
+      for (let taken = 0; taken < options.limit; taken += 1) {
+        if (Date.now() >= options.deadline) break;
+        const over = await deps.store.claimOver();
+        if (over === null) break;
+        await deps.store.settleOver(over, await redraw(over));
       }
       return swept;
     },

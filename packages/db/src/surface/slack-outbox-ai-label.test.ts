@@ -309,13 +309,4 @@ describe(`the AI line a row reads on ${ENGINE}`, () => {
       expect(card?.aiLabel).toEqual(expected);
     }
   });
-
-  test("is read for a turn's notice redrawn after its post", async () => {
-    const outbox = createPostgresSlackOutboxStore(db);
-    const turn = { agentId: AGENT, sessionId: SESSION, turnId: 2 };
-    await rollout("off");
-    expect(await outbox.aiLabelFor(turn)).toBeNull();
-    await rollout("on");
-    expect(await outbox.aiLabelFor(turn)).toEqual({ requestedBy: "Grace" });
-  });
 });

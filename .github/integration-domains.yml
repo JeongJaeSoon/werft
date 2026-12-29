@@ -317,6 +317,7 @@ domains:
       - apps/web/src/phone-windows.test.ts
       - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/adapters/chat/slack/src/slack-agent-sender.test.ts
+      - packages/adapters/chat/slack/src/slack-notice-over.test.ts
       - packages/client/src/boundary.test.ts
       - packages/core/src/boundary.test.ts
       - packages/core/src/schemas/schemas.test.ts

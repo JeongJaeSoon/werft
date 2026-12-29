@@ -1,6 +1,7 @@
 import type {
   ConversationDeleteReason,
   ConversationHideReason,
+  ConversationHideRequestState,
   HiddenConversationReason,
   UserLocale,
 } from "@werft-ai/contracts";
@@ -155,7 +156,9 @@ export type MemberNoticeSkip =
   | "not_linked"
   | "account_changed"
   /** No app is left that this person may approve. */
-  | "nothing_to_approve";
+  | "nothing_to_approve"
+  /** What it is about was settled before it was sent. */
+  | "already_settled";
 
 /** A notice taken for sending, its person checked in the same transaction. */
 export type MemberNoticeClaim = MemberNotice & {
@@ -171,11 +174,40 @@ export type MemberNoticeClaim = MemberNotice & {
 };
 
 export type MemberNoticeSettle =
-  | { status: "sent"; slackTs: string }
+  /** `channelId`: where Slack put it, which an edit of it must name. */
+  | { status: "sent"; slackTs: string; channelId?: string }
   | { status: "pending"; errorCode: string; retryInMs: number }
   /** `disconnected`: Slack no longer takes the app's token. */
   | { status: "failed"; errorCode: string; disconnected?: boolean }
   | { status: "uncertain"; errorCode: string };
+
+/** A sent notice of what its person could settle, which was settled since. */
+export type MemberNoticeOver = Pick<
+  MemberNoticeClaim,
+  "id" | "workspaceId" | "workspaceName" | "slackAppId" | "locale" | "attempts"
+> & {
+  channelId: string;
+  slackTs: string;
+} & MemberNoticeSettled;
+
+/** `settled` is null for a person who may not settle one any more. */
+export type MemberNoticeSettled =
+  | { kind: "conversation_hide_asked"; settled: HideAskSettled | null }
+  | {
+      kind: "conversation_deletion_scheduled";
+      settled: DeletionSettled | null;
+    };
+
+/** `begun`: its time came, after which nobody calls it off. */
+export type DeletionSettled = {
+  short_id: string;
+  state: "cancelled" | "begun";
+};
+
+export type HideAskSettled = {
+  requester_name: string;
+  state: Exclude<ConversationHideRequestState, "waiting">;
+};
 
 export type MemberNoticeStore = {
   /** Queues what the receipts since each app's install still owe; answers how many. */
@@ -195,5 +227,15 @@ export type MemberNoticeStore = {
   settle(
     claim: Pick<MemberNoticeClaim, "id" | "attempts">,
     result: MemberNoticeSettle,
+  ): Promise<void>;
+  /**
+   * Takes the next message sent to an owner about what is settled by now, or
+   * null. One whose pass dies is taken again: an edit may be repeated.
+   */
+  claimOver(): Promise<MemberNoticeOver | null>;
+  /** `retryInMs` null: the message says what became of it, or takes no edit. */
+  settleOver(
+    over: Pick<MemberNoticeOver, "id" | "attempts">,
+    retryInMs: number | null,
   ): Promise<void>;
 };

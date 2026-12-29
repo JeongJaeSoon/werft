@@ -493,7 +493,7 @@ export async function tellTurnWaitsForSave(
   const block = await saveBlockTold(tx, input.sessionId, input.block);
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
-    tells: "save.failing",
+    tells: "save.turn_waits",
     text: (locale) => turnWaitsForSaveText(locale, block, input.files),
     dedupeKey: (workspaceId, linkId) =>
       turnWaitsForSaveDedupeKey(

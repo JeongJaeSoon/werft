@@ -3,7 +3,12 @@ import type {
   HiddenConversationReason,
   UserLocale,
 } from "@werft-ai/contracts";
-import type { MemberNotice, NoticedConversation } from "@werft-ai/platform";
+import type {
+  DeletionSettled,
+  HideAskSettled,
+  MemberNotice,
+  NoticedConversation,
+} from "@werft-ai/platform";
 import type { NoticeWords } from "./slack-member-notice.ts";
 
 // Product copy of the notices about a hidden conversation. An owner who hid
@@ -91,6 +96,92 @@ const JA: Phrases = {
     primary_owner:
       "再度見る必要がある場合は、プライマリーオーナーにセッション ID を伝えてください。",
   },
+};
+
+type Over = Pick<NoticeWords, "title" | "body">;
+
+/** What a request to hide a conversation says once it is settled. */
+export const HIDE_ASK_OVER: Readonly<
+  Record<UserLocale, (settled: HideAskSettled | null) => Over>
+> = {
+  ko: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `${name} 님이 부탁한 대화를 오너가 숨겼습니다. `,
+      refused: (name: string) =>
+        `${name} 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. `,
+      cancelled: (name: string) =>
+        `${name} 님이 대화를 숨겨 달라는 부탁을 취소했습니다. `,
+    };
+    return {
+      title: "대화 숨기기 부탁이 끝났습니다",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}하실 일은 없습니다.`,
+    };
+  },
+  en: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `An owner hid the conversation ${name} asked about. `,
+      refused: (name: string) =>
+        `An owner decided not to hide the conversation ${name} asked about. `,
+      cancelled: (name: string) =>
+        `${name} withdrew the request to hide a conversation. `,
+    };
+    return {
+      title: "A request to hide a conversation is settled",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}There is nothing to do.`,
+    };
+  },
+  ja: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `${name} さんが依頼した会話をオーナーが非表示にしました。`,
+      refused: (name: string) =>
+        `${name} さんが依頼した会話について、オーナーは非表示にしないことにしました。`,
+      cancelled: (name: string) =>
+        `${name} さんが会話を非表示にする依頼を取り消しました。`,
+    };
+    return {
+      title: "会話を非表示にする依頼は終了しました",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}必要な操作はありません。`,
+    };
+  },
+};
+
+/** What the notice of a booked deletion says once it is past calling off. */
+export const DELETION_OVER: Readonly<
+  Record<UserLocale, (settled: DeletionSettled | null) => Over>
+> = {
+  ko: (settled) => ({
+    title: "대화 삭제 예약이 끝났습니다",
+    body:
+      settled === null
+        ? "하실 일은 없습니다."
+        : {
+            cancelled: `세션 ID ${settled.short_id}의 삭제 예약이 취소됐습니다. 하실 일은 없습니다.`,
+            begun: `세션 ID ${settled.short_id}의 예약한 때가 지나 이제 취소할 수 없습니다.`,
+          }[settled.state],
+  }),
+  en: (settled) => ({
+    title: "A scheduled deletion is settled",
+    body:
+      settled === null
+        ? "There is nothing to do."
+        : {
+            cancelled: `The scheduled deletion of session ID ${settled.short_id} was cancelled. There is nothing to do.`,
+            begun: `The scheduled time for session ID ${settled.short_id} has passed, so it can no longer be cancelled.`,
+          }[settled.state],
+  }),
+  ja: (settled) => ({
+    title: "会話の削除予約は終了しました",
+    body:
+      settled === null
+        ? "必要な操作はありません。"
+        : {
+            cancelled: `セッション ID ${settled.short_id} の削除予約は取り消されました。必要な操作はありません。`,
+            begun: `セッション ID ${settled.short_id} は予約した日時を過ぎたため、もう取り消せません。`,
+          }[settled.state],
+  }),
 };
 
 export const HIDING_WORDS: Readonly<

@@ -16,7 +16,11 @@ import {
   topicsAt,
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
-import { enqueueMemberNotice } from "./member-notices.ts";
+import {
+  deletionKey,
+  enqueueMemberNotice,
+  HIDE_REQUEST_KEY,
+} from "./member-notices.ts";
 
 // Whom the workspace's Slack app tells of a hiding, and of a request for one.
 // Nothing said in the conversation goes into a notice, nor what the person
@@ -158,19 +162,18 @@ export async function tellOfBooking(
     found,
   });
   if (!told?.owner) return;
-  const after = booking.after.toISOString();
   await enqueueMemberNotice(tx, {
     workspaceId,
     userId: told.owner,
     // Each booking of it is told.
-    sourceKey: `conversation_deletion:${hiddenId}:${after}`,
+    sourceKey: deletionKey(hiddenId, booking.after),
     kind: "conversation_deletion_scheduled",
     facts: {
       ...told.facts,
       hidden_id: hiddenId,
       booker_name: told.byName,
       reason: booking.reason,
-      delete_after: after,
+      delete_after: booking.after.toISOString(),
     },
   });
 }
@@ -265,7 +268,7 @@ export async function tellOfRefusal(
   await enqueueMemberNotice(tx, {
     workspaceId: request.workspaceId,
     userId: request.askerId,
-    sourceKey: `hide_request:${request.id}`,
+    sourceKey: `${HIDE_REQUEST_KEY}${request.id}`,
     kind: "conversation_hide_refused",
     facts,
   });
@@ -296,7 +299,7 @@ export async function tellOfRequest(
     await enqueueMemberNotice(tx, {
       workspaceId,
       userId: user_id,
-      sourceKey: `hide_request:${request.id}`,
+      sourceKey: `${HIDE_REQUEST_KEY}${request.id}`,
       kind: "conversation_hide_asked",
       facts: { requester_name, reason },
     });

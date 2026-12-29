@@ -23,7 +23,6 @@ import {
   type SessionStop,
   type SurfaceBindingLookup,
   type SurfaceInboundClaim,
-  type SurfaceOutboxCards,
   type SurfaceOutboxEntry,
   type ThreadCommand,
   type ThreadConversationMutable,
@@ -31,12 +30,6 @@ import {
   type ThreadHandoffsStoppable,
   threadCommandOf,
 } from "@werft-ai/platform";
-import {
-  slackAiLabelSuffix,
-  slackWerftCardLabel,
-  withSlackAiLabel,
-} from "./slack-ai-label.ts";
-import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
   continueRefusedFor,
@@ -53,7 +46,6 @@ import type {
 } from "./slack-notice-sink.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { withoutFileNames } from "./slack-post-files.ts";
-import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   closedNotice,
   noticeToReader,
@@ -765,10 +757,7 @@ export async function runThreadCommand(
 export type MentionContinueDeps = {
   sessionLinks: Pick<SessionLinkStore, "cutOffTurn">;
   sessions: Pick<SessionService, "continueTurn">;
-  outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
-  slack: Pick<SlackBotApi, "updateMessage">;
   logger: SlackInboxLogger;
-  connectUrl: string;
 };
 
 /**
@@ -782,9 +771,7 @@ export async function continueOnMention(
   asked: {
     decision: Parameters<typeof slackCallerOf>[0];
     requestId: string;
-    agentId: string;
-    event: { channel: string; attachments?: unknown };
-    botToken: string;
+    event: { attachments?: unknown };
     ids: Record<string, unknown>;
     notice: (reason: string, text: SlackNotice) => Promise<unknown>;
     message: string;
@@ -799,11 +786,7 @@ export async function continueOnMention(
     route.sessionId !== null
       ? await continueCutTurn(deps, {
           caller: slackCallerOf(asked.decision, asked.requestId),
-          linkId: route.link.id,
           sessionId: route.sessionId,
-          agentId: asked.agentId,
-          channelId: asked.event.channel,
-          botToken: asked.botToken,
           ids: asked.ids,
         })
       : null;
@@ -820,8 +803,8 @@ export async function continueOnMention(
 
 /**
  * A bare mention in the thread of work whose last turn was cut off is
- * [Continue] on that turn's notice, pressed by whoever mentioned, and the
- * notice is redrawn as the press redraws it. Null where the session's last
+ * [Continue] on that turn's notice, pressed by whoever mentioned; the notice
+ * then settles as any does. Null where the session's last
  * turn is no such turn, or the session is not active: a bare mention there
  * stays ignored, and resumes no stopped work. `failed`, and what
  * continueRefusedFor says: the session refused it, which its writer is told.
@@ -830,79 +813,32 @@ async function continueCutTurn(
   deps: MentionContinueDeps,
   asked: {
     caller: Caller;
-    linkId: string;
     sessionId: string;
-    agentId: string;
-    channelId: string;
-    botToken: string;
     ids: Record<string, unknown>;
   },
 ): Promise<
   "continued" | "superseded" | "failed" | ReturnType<typeof continueRefusedFor>
 > {
   const { sessionId } = asked;
-  const cut = await deps.sessionLinks.cutOffTurn({
-    id: asked.linkId,
-    sessionId,
-  });
-  if (cut === null) return null;
+  const turnId = await deps.sessionLinks.cutOffTurn(sessionId);
+  if (turnId === null) return null;
   // Keyed `continue:<turn>`: the button, a mention, the web and the
   // platform's own run again make one turn, whichever comes first.
-  const went = await deps.sessions
-    .continueTurn(asked.caller, sessionId, { turnId: cut.turnId })
-    .then(
-      () => "continued" as const,
-      (error: unknown) => {
-        if (
-          !(error instanceof SessionServiceError) ||
-          RETRYABLE_SESSION_CODES.has(error.code)
-        ) {
-          throw error;
-        }
-        if (error.code === "CONTROL_SUPERSEDED") return "superseded" as const;
-        deps.logger.warn("Slack bare mention refused by the session", {
-          ...asked.ids,
-          code: error.code,
-        });
-        return continueRefusedFor(error) ?? ("failed" as const);
-      },
-    );
-  if ((went !== "continued" && went !== "superseded") || cut.notice === null) {
-    return went;
-  }
-  const { ts, locale } = cut.notice;
-  try {
-    // "" with no console: the notice is redrawn with no link.
-    const linkUrl = sessionUrl(
-      deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
-      sessionId,
-    );
-    const redrawn = slackOwnershipLostNotice({
-      locale,
-      sessionId,
-      turnId: cut.turnId,
-      reason: cut.reason,
-      continued: true,
-      ...(linkUrl === undefined ? {} : { linkUrl }),
-    });
-    const label = slackWerftCardLabel(
-      await deps.outbox.aiLabelFor({
-        agentId: asked.agentId,
-        sessionId,
-        turnId: cut.turnId,
-      }),
-    );
-    await deps.slack.updateMessage?.(asked.botToken, {
-      channelId: asked.channelId,
-      ts,
-      text: redrawn.text + slackAiLabelSuffix(locale, label),
-      blocks: withSlackAiLabel(redrawn.blocks, locale, label),
-    });
-  } catch (error) {
-    deps.logger.warn("Slack notice update failed", {
-      ...asked.ids,
-      error,
-    });
-  }
-  return went;
+  return deps.sessions.continueTurn(asked.caller, sessionId, { turnId }).then(
+    () => "continued" as const,
+    (error: unknown) => {
+      if (
+        !(error instanceof SessionServiceError) ||
+        RETRYABLE_SESSION_CODES.has(error.code)
+      ) {
+        throw error;
+      }
+      if (error.code === "CONTROL_SUPERSEDED") return "superseded" as const;
+      deps.logger.warn("Slack bare mention refused by the session", {
+        ...asked.ids,
+        code: error.code,
+      });
+      return continueRefusedFor(error) ?? ("failed" as const);
+    },
+  );
 }
