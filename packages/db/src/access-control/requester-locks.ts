@@ -462,7 +462,7 @@ async function teamsOnly(
     teamIds: readonly string[];
   },
 ) {
-  const { liveTeams } = await liveTeamsOf(tx, { ...input, lock: true });
+  const liveTeams = await liveTeamsOf(tx, { ...input, lock: true });
   const roleIn =
     input.userId === null
       ? new Map<string, string>()
@@ -536,8 +536,8 @@ export async function lockSessionReach(
       ? targets.flatMap((t) => (t.teamId === null ? [] : [t.teamId]))
       : [];
   // As sessionVisibleTo has it: a workspace-wide session of an agent reaches
-  // only those inside the team it was opened to (session-team.ts), unless the
-  // holding team of migration 0243 has it or it came from a public channel.
+  // only those inside the team it was opened to (session-team.ts), unless it
+  // came from a public channel.
   let gated =
     scope === "workspace" &&
     !owns &&
@@ -574,7 +574,7 @@ export async function lockSessionReach(
     openedTo = team?.id ?? null;
     present = team?.present === true;
     // No agent row is left for the release, so no team to gate on.
-    if (agent === null || team?.holdsUnassigned) gated = false;
+    if (agent === null) gated = false;
   }
   const alsoTeams = [
     ...shareTeams,
@@ -608,7 +608,7 @@ export async function lockSessionReach(
     (manager ||
       (present
         ? same(agent?.id ?? null, requester.keyAgentId) ||
-          relationHolds("agent", relation, "team_viewer")
+          relationHolds("agent", relation, "team_member")
         : roleIn.has(openedTo)));
   const byScope =
     owns ||

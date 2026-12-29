@@ -194,7 +194,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       routes(agentServer({ emergencyStop: STOPPED }).routes),
     );
     await screen.findByText(
-      "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
     );
     const line = screen.getByText("키 유출 의심").parentElement;
     expect(line?.textContent).toMatch(
@@ -325,7 +325,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     expect(
       screen.queryByText(
-        "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       ),
     ).toBeNull();
   });
@@ -359,7 +359,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       });
       expect(band.dataset.slot).toBe("session-stop-band");
       expect(band.textContent).toContain(
-        "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
       expect(
         within(band).getByText("키 유출 의심").parentElement?.textContent,
@@ -478,7 +478,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       // The band comes with the agent read; before it, only the session's own
       // emergency_stopped holds, which never set a reason for every command.
       await screen.findByText(
-        "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
       const terminate = await sessionCommand("세션 종료");
       expect(terminate.getAttribute("aria-disabled")).toBeNull();
@@ -629,7 +629,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       ),
     );
     await screen.findByText(
-      "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
     );
     expect(
       document.querySelectorAll("[data-status=channel-emergency-stopped]")
@@ -769,7 +769,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
         (line) => line.textContent,
       );
       expect(title).toBe(
-        "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
       expect(meta).toMatch(/^긴급 정지 · [^·]+$/);
       expect(within(band).queryByRole("button")).toBeNull();
@@ -782,7 +782,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     [
       "켜기 전",
       true,
-      "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      "에이전트 관리자나 팀 멤버, 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 오너가 긴급 정지를 푼 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
     ],
     [

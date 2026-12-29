@@ -80,10 +80,12 @@ export default function SlackTab({
   const unverified = unverifiedApp(app.data);
   const installed =
     identities.data?.items.some((item) => item.status === "active") ?? false;
-  // An installed agent with no channel yet picks its home before anything else
-  // in the tab; one with channels may go without a home. A failed refetch
-  // keeps the last data, so the step follows the data.
+  const manages = useManagesAgent();
+  // Whoever may pick a home for an installed agent with no channel yet does so
+  // before anything else in the tab; one with channels may go without a home.
+  // A failed refetch keeps the last data, so the step follows the data.
   const homeStep =
+    manages &&
     installed &&
     bindings.data !== undefined &&
     !bindings.data.items.some(
@@ -93,7 +95,6 @@ export default function SlackTab({
           binding.status !== "pending_approval" &&
           isLive(binding)),
     );
-  const manages = useManagesAgent();
   const [wasConnected, setWasConnected] = useState(installed);
   useEffect(() => {
     if (installed) setWasConnected(true);

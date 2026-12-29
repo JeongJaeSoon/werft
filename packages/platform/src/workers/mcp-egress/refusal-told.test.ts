@@ -83,6 +83,19 @@ describe("what the person who asked is told of a refused MCP call", () => {
     ).toEqual({ server, reason: "no_account" });
   });
 
+  test("a call only the agent's own account would do for says what would have it used, whoever's the server takes", () => {
+    for (const agent_account_todo of ["new_session", "new_key"] as const) {
+      for (const takesOwn of [true, false]) {
+        expect(
+          mcpRefusalTold(
+            result({ reason: "credential_unavailable", agent_account_todo }),
+            takesOwn,
+          ),
+        ).toEqual({ server, reason: agent_account_todo });
+      }
+    }
+  });
+
   test.each([
     // Connecting and listing tools, which every session does.
     { ...upstream(401), ...on("user"), method: "initialize", tool: null },

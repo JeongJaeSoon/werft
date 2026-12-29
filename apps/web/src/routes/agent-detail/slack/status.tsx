@@ -21,7 +21,12 @@ import {
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
 import { SlackWarnings } from "./parts.tsx";
-import { useSlackBindings, useSlackChannels, useSlackHome } from "./queries.ts";
+import {
+  useSlackBindings,
+  useSlackChannelNames,
+  useSlackChannels,
+  useSlackHome,
+} from "./queries.ts";
 import {
   SECTION,
   SECTION_TARGET,
@@ -54,14 +59,23 @@ export function SlackHeader({
   const titleId = useId();
   const { app, identities, identity, record } = slack;
   const bindings = useSlackBindings(agentId);
-  const channels = useSlackChannels(agentId, "", connected);
   const home = bindings.data?.items.find((row) => row.home);
-  const homeInfo = useSlackHome(agentId, home, manages && connected);
+  // The app's whole list is its managers' to read; anyone else has the one
+  // name alone, from the same read as `homeInfo`.
+  const channels = useSlackChannels(agentId, "", connected && manages);
+  const named = useSlackChannelNames(
+    agentId,
+    home?.external_surface_id ? [home.external_surface_id] : [],
+    connected,
+  );
+  const homeInfo = useSlackHome(agentId, home, connected);
   const homeName =
     channels.data?.pages
       .flatMap((page) => page.items)
       .find((channel) => channel.id === home?.external_surface_id)?.name ??
     (homeInfo?.state === "known" ? homeInfo.name : undefined);
+  // The home may be one of the private channels this reader is only counted.
+  const homeUntold = !home && (bindings.data?.hidden_private_channels ?? 0) > 0;
   const bindingsLost = bindings.isError && !bindings.data;
   // Only the first placeholder in reading order says it is loading.
   const placeholder = (spoken: boolean) => (
@@ -99,9 +113,10 @@ export function SlackHeader({
       {connected
         ? item(
             t("slack.homeChannel"),
-            bindings.isPending || (home && channels.isPending)
+            bindings.isPending ||
+              (home && (manages ? channels : named).isPending)
               ? placeholder(!app.isPending)
-              : bindingsLost
+              : bindingsLost || homeUntold
                 ? "—"
                 : homeName
                   ? homeInfo?.archived

@@ -12,9 +12,16 @@ const REFUSALS: McpRefusal[] = [
       account,
     })),
   ),
-  ...(["not_connected", "no_account", "blocked", "unavailable"] as const).map(
-    (reason) => ({ server, reason }),
-  ),
+  ...(
+    [
+      "not_connected",
+      "no_account",
+      "new_session",
+      "new_key",
+      "blocked",
+      "unavailable",
+    ] as const
+  ).map((reason) => ({ server, reason })),
 ];
 
 test.each([...USER_LOCALE_VALUES])(

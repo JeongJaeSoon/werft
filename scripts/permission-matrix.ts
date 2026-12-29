@@ -75,9 +75,7 @@ const near = (person: Person): World => ({
         ? null
         : userId === PEOPLE.team_member
           ? "team_member"
-          : userId === PEOPLE.team
-            ? "team_viewer"
-            : "manager",
+          : "manager",
   },
   sessions: {
     frozen: async () => true,

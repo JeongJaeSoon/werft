@@ -679,61 +679,8 @@ integration("the managing team on PostgreSQL", () => {
     ]);
   });
 
-  test("the holding team is no destination for a new agent or a move, but an agent already in it may stay", async () => {
-    const { workspaceId, owner, agentId } = await cast();
-    const holding = randomUUID();
-    await db.insert(schema.memberTeams).values({
-      id: holding,
-      workspaceId,
-      name: "Unassigned agents",
-      holdsUnassigned: true,
-    });
-    const create = (team: string) =>
-      codeOf(
-        service().createAgent(owner, {
-          slug: `agent-${randomUUID().slice(0, 8)}`,
-          name: "새 에이전트",
-          card: card("v1"),
-          managing_team_id: team,
-        }),
-      );
-    expect(await create(holding)).toBe("FORBIDDEN:team_holding");
-    expect(await name(owner, agentId, holding)).toMatchObject({
-      outcome: "team_holding",
-    });
-    // The agent did not move.
-    const [row] = await db
-      .select({ team: schema.agents.managingTeamId })
-      .from(schema.agents)
-      .where(eq(schema.agents.id, agentId));
-    expect(row?.team).not.toBe(holding);
-
-    // One that is already there is not forced out by a repeat of its team.
-    await db
-      .update(schema.agents)
-      .set({ managingTeamId: holding })
-      .where(eq(schema.agents.id, agentId));
-    expect(await name(owner, agentId, holding)).toMatchObject({
-      outcome: "unchanged",
-    });
-
-    // Leaving it is one way: coming back is a move into it, and refused.
-    const real = await keptTeam(owner);
-    expect(await name(owner, agentId, real)).toMatchObject({ outcome: "set" });
-    expect(await name(owner, agentId, holding)).toMatchObject({
-      outcome: "team_holding",
-    });
-  });
-
-  test("the answer for the holding team tells no one what an ordinary team would not", async () => {
-    const { workspaceId, owner, member, agentId } = await cast();
-    const holding = randomUUID();
-    await db.insert(schema.memberTeams).values({
-      id: holding,
-      workspaceId,
-      name: "Unassigned agents",
-      holdsUnassigned: true,
-    });
+  test("a team the asker is not in is refused, and an archived one is not found, on a create and a move alike", async () => {
+    const { owner, member, agentId } = await cast();
     const ordinary = await newTeam(db, owner);
     const create = (by: Caller, team: string) =>
       codeOf(
@@ -744,36 +691,23 @@ integration("the managing team on PostgreSQL", () => {
           managing_team_id: team,
         }),
       );
-    // A member outside both teams hears the same about each.
-    expect(await create(member, holding)).toBe("FORBIDDEN:team_not_allowed");
     expect(await create(member, ordinary)).toBe("FORBIDDEN:team_not_allowed");
-    // The same on a move: a manager of the agent who is in neither team.
+    // The same on a move: a manager of the agent who is not in the team.
     await admins().add({
       actor: acting(owner),
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: idOf(member) },
     });
-    expect(await name(member, agentId, holding)).toEqual({
-      outcome: "team_not_allowed",
-    });
     expect(await name(member, agentId, ordinary)).toEqual({
       outcome: "team_not_allowed",
     });
-    // An archived holding team is as gone as any archived team, on a create
-    // and on a move alike.
     const gone = await newTeam(db, owner);
-    for (const id of [holding, gone]) {
-      await db
-        .update(schema.memberTeams)
-        .set({ archivedAt: new Date() })
-        .where(eq(schema.memberTeams.id, id));
-    }
-    expect(await create(owner, holding)).toBe("NOT_FOUND");
+    await db
+      .update(schema.memberTeams)
+      .set({ archivedAt: new Date() })
+      .where(eq(schema.memberTeams.id, gone));
     expect(await create(owner, gone)).toBe("NOT_FOUND");
-    expect(await name(owner, agentId, holding)).toEqual({
-      outcome: "team_not_found",
-    });
     expect(await name(owner, agentId, gone)).toEqual({
       outcome: "team_not_found",
     });
@@ -897,7 +831,7 @@ integration("the managing team on PostgreSQL", () => {
     }
   });
 
-  test("every member of the managing team answers for the agent's sessions in the approval write; in the holding team only its manager", async () => {
+  test("every member of the managing team answers for the agent's sessions in the approval write", async () => {
     const { workspaceId, owner, lead, member, outsider, teamId, agentId } =
       await cast();
     const agentsService = service();
@@ -949,18 +883,7 @@ integration("the managing team on PostgreSQL", () => {
     });
     expect(await reach(lead)).toBe("role");
     expect(await reach(member)).toBe("ok");
-    // In the holding team, as before: its lead answers, a member does not.
-    await joinTeam(db, owner, teamId, lead, "manager");
-    await hold(teamId);
-    expect(await reach(lead)).toBe("ok");
-    expect(await reach(member)).toBe("role");
   });
-
-  const hold = (teamId: string) =>
-    db
-      .update(schema.memberTeams)
-      .set({ holdsUnassigned: true })
-      .where(eq(schema.memberTeams.id, teamId));
 
   // Holds the lock the managing-team change, the lead's leaving or demotion takes,
   // starts `write` as the lead, and lets the change commit while it waits.

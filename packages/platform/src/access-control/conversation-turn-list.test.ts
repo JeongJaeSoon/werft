@@ -348,7 +348,7 @@ function world(named = namedByKind) {
         userId === USERS.agentAdmin || userId === USERS.channelMember
           ? "manager"
           : userId !== USERS.other
-            ? "team_viewer"
+            ? "team_member"
             : null,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
     },

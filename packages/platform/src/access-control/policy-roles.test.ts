@@ -778,7 +778,7 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     },
     relationTo: async (workspaceId, agentId, userId) =>
       agentId === AGENT_A && userId === TEAM_MEMBER
-        ? "team_viewer"
+        ? "team_member"
         : agents.relationTo(workspaceId, agentId, userId),
   };
   const WHO = {
@@ -917,7 +917,7 @@ describe("starting a session: whoever may use the agent", () => {
     ...agents,
     relationTo: async (workspaceId, agentId, userId) =>
       agentId === AGENT_A && userId === TEAM_MEMBER
-        ? "team_viewer"
+        ? "team_member"
         : agents.relationTo(workspaceId, agentId, userId),
     async agentOfRelease() {
       return AGENT_A;

@@ -59,9 +59,6 @@ const PEOPLE = [
   "managing_team_member",
   "additional_team_manager",
   "additional_team_member",
-  // Of the team that keeps the agents no team was named for.
-  "holding_team_manager",
-  "holding_team_member",
   // In a team the agent lists as its users.
   "agent_member",
   "outsider",
@@ -82,7 +79,7 @@ const ASKERS: readonly Asker[] = [
 ];
 const isKey = (asker: Asker): asker is KeyName => asker in KEYS;
 
-const AGENTS = ["assigned", "unpublished", "held"] as const;
+const AGENTS = ["assigned", "unpublished"] as const;
 type Agent = (typeof AGENTS)[number];
 
 const PLACES = [
@@ -111,11 +108,10 @@ const sessionIds = {} as Record<
 async function team(
   name: string,
   people: Partial<Record<Person, string>>,
-  holds = false,
 ): Promise<string> {
   const teamId = randomUUID();
   await db.execute(
-    sql`INSERT INTO member_teams (id, workspace_id, name, holds_unassigned) VALUES (${teamId}, ${workspaceId}, ${name}, ${holds})`,
+    sql`INSERT INTO member_teams (id, workspace_id, name) VALUES (${teamId}, ${workspaceId}, ${name})`,
   );
   // Its manager first: a team of people always has one.
   for (const [who, role] of Object.entries(people)) {
@@ -146,11 +142,6 @@ beforeAll(async () => {
     additional_team_manager: TEAM_MANAGER,
     additional_team_member: "member",
   });
-  const holding = await team(
-    "holding",
-    { holding_team_manager: TEAM_MANAGER, holding_team_member: "member" },
-    true,
-  );
   const using = await team("using", { agent_member: TEAM_MANAGER });
   Object.assign(teamIds, { managing, additional });
   for (const name of AGENTS) {
@@ -163,19 +154,14 @@ beforeAll(async () => {
     agentIds[name] = agentId;
     await db
       .update(agents)
-      .set({
-        managingTeamId: name === "held" ? holding : managing,
-        activeReleaseId: releaseId,
-      })
+      .set({ managingTeamId: managing, activeReleaseId: releaseId })
       .where(eq(agents.id, agentId));
-    if (name !== "held") {
-      await db.execute(
-        sql`INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES (${workspaceId}, ${agentId}, ${ids.named_manager})`,
-      );
-      await db.execute(
-        sql`INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id) VALUES (${workspaceId}, ${agentId}, ${additional})`,
-      );
-    }
+    await db.execute(
+      sql`INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES (${workspaceId}, ${agentId}, ${ids.named_manager})`,
+    );
+    await db.execute(
+      sql`INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id) VALUES (${workspaceId}, ${agentId}, ${additional})`,
+    );
     // Someone none of the agent's relations names.
     const starter = await person(db, workspaceId, "member");
     const session = () =>

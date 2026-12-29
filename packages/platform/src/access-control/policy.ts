@@ -521,13 +521,13 @@ export function createAuthorizationPolicy(
         : reading.keyCreator;
     if (starter === undefined) return false;
     if (isAdmin(starter.role)) return true;
-    return holdsAgent(workspaceId, agentId, starter.userId, "team_viewer");
+    return holdsAgent(workspaceId, agentId, starter.userId, "team_member");
   }
 
   // For a reach question where use of the agent is already judged, or is not
   // judged at all: whoever is not inside it asks as one of its users.
   const userRelation = (inside: boolean): AgentStanding =>
-    inside ? "team_viewer" : "member";
+    inside ? "team_member" : "member";
 
   // A personal key uses an agent as its creator; an agent's key as that
   // agent; any other key has no person.
@@ -978,7 +978,7 @@ export function createAuthorizationPolicy(
             resource.owner_scope,
             agentId,
             principal.id,
-            "team_viewer",
+            "team_member",
           ));
         const reach = decideReach({
           relation: userRelation(inside),

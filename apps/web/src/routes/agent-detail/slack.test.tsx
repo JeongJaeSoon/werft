@@ -329,6 +329,57 @@ describe("Slack management", () => {
     ).toBe(true);
   });
 
+  describe("a team member of the agent", () => {
+    const reading = (bindings: unknown) => ({
+      ...routes(APP, true),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...holding(["agent.emergency_stop"]),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, bindings),
+      [`GET ${PATH}/slack/channels`]: () =>
+        apiError(403, "FORBIDDEN", "refused"),
+      [`GET ${PATH}/slack/proactive`]: () =>
+        json(200, { ...PROACTIVE, can_manage: false }),
+      [`GET ${PATH}/slack-channels`]: () =>
+        json(200, { items: [{ id: "C123", name: "general", state: "known" }] }),
+    });
+
+    test("reads the channels by name and how many private ones are kept from them, with nothing to change", async () => {
+      const { api } = renderAt(
+        DETAIL,
+        reading({ items: [BINDING], hidden_private_channels: 2 }),
+      );
+      const list = await screen.findByRole("list", { name: "연결된 채널" });
+      await waitFor(() => expect(list.textContent).toContain("#general"));
+      const status = screen.getByRole("region", { name: "Slack" });
+      await waitFor(() => expect(status.textContent).toContain("#general"));
+      expect(screen.getByText("볼 수 없는 비공개 채널 2개")).toBeDefined();
+      const section = list.closest("section") as HTMLElement;
+      expect(within(section).queryAllByRole("button")).toHaveLength(0);
+      expect(within(section).queryAllByRole("switch")).toHaveLength(0);
+      expect(within(section).queryAllByRole("alert")).toHaveLength(0);
+      expect(
+        api.calls.filter((call) => call.path === `${PATH}/slack/channels`),
+      ).toHaveLength(0);
+    });
+
+    test("is not asked to pick a home channel they cannot pick", async () => {
+      renderAt(DETAIL, reading({ items: [], hidden_private_channels: 0 }));
+      await screen.findByText("연결된 채널이 없습니다");
+      expect(
+        screen.queryByRole("heading", { name: "홈 채널 지정" }),
+      ).toBeNull();
+      expect(screen.queryByText(/홈 채널을 먼저 고르세요/)).toBeNull();
+    });
+
+    test("reads the home as unknown, not unset, while private channels are kept from them", async () => {
+      renderAt(DETAIL, reading({ items: [], hidden_private_channels: 1 }));
+      await screen.findByText("볼 수 없는 비공개 채널 1개");
+      const status = screen.getByRole("region", { name: "Slack" });
+      expect(status.textContent).not.toContain("선택 안 됨");
+      expect(screen.queryByText("연결된 채널이 없습니다")).toBeNull();
+    });
+  });
+
   test("the channels section says every channel member reads the replies, managing team or not", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),

@@ -861,25 +861,19 @@ describe("writing a person's workspace MCP connection", () => {
     expect(await store().credentialOf(ws, serverId, userOf(member))).toBe(null);
   });
 
-  test("a person who leaves takes the agent connections they made and the agent sign-ins they started", async () => {
-    const { ws, admin, member } = await world();
-    const bearerId = await bearerServer(ws, admin, fresh());
+  test("a person who leaves takes the sign-ins they started, and leaves the tokens they gave the workspace and an agent", async () => {
+    const { ws, admin } = await world();
+    const member = await person(db, ws, "owner");
+    const [forAll, forAgent] = [fresh(), fresh()];
+    const bearerId = await bearerServer(ws, member, forAll);
     const oauthId = await oauthServer(ws, admin);
     const made = await agentIn(ws, member);
-    const kept = await agentIn(ws, admin);
     await store().setBearerToken({
       ...as(member),
       subject: agentOf(made),
       workspaceId: ws,
       serverId: bearerId,
-      token: fresh(),
-    });
-    await store().setBearerToken({
-      ...as(admin),
-      subject: agentOf(kept),
-      workspaceId: ws,
-      serverId: bearerId,
-      token: fresh(),
+      token: forAgent,
     });
     await store().beginFlow({
       ...as(member),
@@ -905,13 +899,21 @@ describe("writing a person's workspace MCP connection", () => {
     });
 
     expect(result.outcome).toBe("changed");
-    expect(
-      (await store().get(ws, bearerId, agentOf(made)))?.connection.state,
-    ).toBe("none");
-    expect(await store().credentialOf(ws, bearerId, agentOf(made))).toBe(null);
-    expect(
-      (await store().credentialOf(ws, bearerId, agentOf(kept)))?.kind,
-    ).toBe("bearer");
+    for (const [subject, token] of [
+      [WORKSPACE_MCP_WORKSPACE, forAll],
+      [agentOf(made), forAgent],
+    ] as const) {
+      expect(
+        (await store().get(ws, bearerId, subject))?.connection,
+      ).toMatchObject({
+        state: "active",
+        connectedBy: { userId: idOf(member) },
+      });
+      expect(await store().credentialOf(ws, bearerId, subject)).toEqual({
+        kind: "bearer",
+        token,
+      });
+    }
     expect(await store().readFlow(ws, oauthId, agentOf(made))).toBe(null);
     expect(await secretOwnersOf(oauthId)).toEqual([]);
   });

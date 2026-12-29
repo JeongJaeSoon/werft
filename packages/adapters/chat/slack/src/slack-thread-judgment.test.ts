@@ -837,7 +837,7 @@ function sharedChannelHandler(options: {
     agents: {
       agentOf: async () => agentId,
       agentOfRelease: async () => agentId,
-      relationTo: async () => "team_viewer",
+      relationTo: async () => "team_member",
     },
     decisions: {
       record: async (entry) => {

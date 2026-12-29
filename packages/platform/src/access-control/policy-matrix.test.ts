@@ -25,19 +25,18 @@ import { permissionMatrix } from "./permission-policy.ts";
 
 const id = () => crypto.randomUUID();
 
-const PRIMARY_OWNER = "o.......";
-const MANAGERS = "oo......";
-const AGENT_ADMINS = "ooo.....";
-const STAFF = "oooo....";
-const INSIDE = "ooooo...";
-const PEOPLE_ONLY = "oooooo..";
-const EVERYONE = "oooooooo";
-const NOBODY = "........";
+const PRIMARY_OWNER = "o......";
+const MANAGERS = "oo.....";
+const AGENT_ADMINS = "ooo....";
+const STAFF = "oooo...";
+const PEOPLE_ONLY = "ooooo..";
+const EVERYONE = "ooooooo";
+const NOBODY = ".......";
 
 // o allowed, . refused, in the order of COLUMNS: primary owner, owner, the
-// agent's manager, a member of its team, one of the team that only holds it, a
-// member outside it, its key, the primary owner's personal key. One row per action, so a change of who may do what is a
-// change of its row here.
+// agent's manager, a member of its team, a member outside it, its key, the
+// primary owner's personal key. One row per action, so a change of who may do
+// what is a change of its row here.
 const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "workspace.read": [onWorkspace, PEOPLE_ONLY],
   "workspace.manage": [onWorkspace, MANAGERS],
@@ -52,8 +51,8 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "api_key.manage_own": [onWorkspace, PEOPLE_ONLY],
   "account.link": [onWorkspace, PEOPLE_ONLY],
   "agent.create": [onWorkspace, PEOPLE_ONLY],
-  "agent.read": [onAgent, INSIDE],
-  "agent.settings_read": [onAgent, INSIDE],
+  "agent.read": [onAgent, STAFF],
+  "agent.settings_read": [onAgent, STAFF],
   "agent.manage": [onAgent, AGENT_ADMINS],
   "agent.emergency_stop": [onAgent, STAFF],
   "agent.emergency_resume": [onAgent, AGENT_ADMINS],
@@ -64,7 +63,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "agent.budget.manage": [onAgent, MANAGERS],
   "api_connection.manage": [onWorkspace, MANAGERS],
   "binding.manage": [onAgent, AGENT_ADMINS],
-  "binding.approve": [onAgent, "..o....."],
+  "binding.approve": [onAgent, "..o...."],
   // By being in the channel alone, as everyone here is.
   "binding.reenable": [on("surface_binding"), PEOPLE_ONLY],
   "routine.manage": [onAgent, AGENT_ADMINS],
@@ -72,12 +71,12 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "routine.resume": [onAgent, AGENT_ADMINS],
   "session.read": [onSession, EVERYONE],
   "session.submit": [onSession, EVERYONE],
-  "session.approve": [onSession, "oooo..oo"],
+  "session.approve": [onSession, "oooo.oo"],
   "session.control": [onSession, EVERYONE],
-  "session.recover": [onSession, "oo....oo"],
+  "session.recover": [onSession, "oo...oo"],
   "session.share": [onSession, STAFF],
   "session.rename": [onSession, STAFF],
-  "session.audit_read": [onSession, "o......."],
+  "session.audit_read": [onSession, PRIMARY_OWNER],
   "session.workspace_list": [onWorkspace, MANAGERS],
   "session.cleanup_restore": [onWorkspace, MANAGERS],
   "conversation.hide": [onWorkspace, MANAGERS],
@@ -89,10 +88,10 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
   "task.spawn": [on("conversation"), PEOPLE_ONLY],
   "usage.installation_read": [onWorkspace, MANAGERS],
-  "usage.agent_read": [onAgent, INSIDE],
+  "usage.agent_read": [onAgent, STAFF],
   "usage.people_read": [onAgent, MANAGERS],
   "judgment.read": [onAgent, STAFF],
-  "conversation_turn.read": [onAgent, INSIDE],
+  "conversation_turn.read": [onAgent, STAFF],
   "egress_denial.read": [onAgent, STAFF],
   "egress_access.read": [onAgent, STAFF],
   "launch_record.read": [onAgent, STAFF],
@@ -162,7 +161,6 @@ describe("the permission matrix", () => {
     for (const row of permissionMatrix) {
       const [, got] = MATRIX[row.action];
       const holds = (column: Column) => got[COLUMNS.indexOf(column)] === "o";
-      const needs = needsOf(row.action);
       if (row.check === "role") {
         expect({
           action: row.action,
@@ -170,7 +168,6 @@ describe("the permission matrix", () => {
           primary: holds("primary"),
           agent_admin: holds("agent_admin"),
           team_member: holds("team_member"),
-          team: holds("team"),
           outside: holds("outside"),
         }).toEqual({
           action: row.action,
@@ -178,7 +175,6 @@ describe("the permission matrix", () => {
           primary: row.roles.includes("owner"),
           agent_admin: row.team_manager || row.roles.includes("member"),
           team_member: row.team_member || row.roles.includes("member"),
-          team: needs?.agent === "team_viewer" || row.roles.includes("member"),
           outside: row.roles.includes("member"),
         });
       }
@@ -198,7 +194,6 @@ describe("the permission matrix", () => {
       agent: {
         agent_admin: "manager",
         team_member: "team_member",
-        team: "team_viewer",
       },
       team: { agent_admin: "manager", team_member: "member" },
     } as Record<"agent" | "team", Partial<Record<Person, string>>>;
@@ -243,9 +238,9 @@ describe("the permission matrix", () => {
       }
       // Only the agent's own key has no person to assign anything to.
       const key = before[COLUMNS.indexOf("agent_key")];
-      expect([action, denied]).toEqual([action, `......${key}.`]);
-      expect([action, granted.slice(0, 6)]).toEqual([action, "oooooo"]);
-      expect(granted.slice(6)).toBe(before.slice(6));
+      expect([action, denied]).toEqual([action, `.....${key}.`]);
+      expect([action, granted.slice(0, 5)]).toEqual([action, "ooooo"]);
+      expect(granted.slice(5)).toBe(before.slice(5));
     }
   });
 
@@ -255,7 +250,9 @@ describe("the permission matrix", () => {
       relationTo: async () => "manager" as const,
     };
     for (const action of ["agent.manage", "usage.agent_read"] as const) {
-      expect(await reason("team", action, onAgent, { agents })).toBe("role");
+      expect(await reason("team_member", action, onAgent, { agents })).toBe(
+        "role",
+      );
     }
   });
 

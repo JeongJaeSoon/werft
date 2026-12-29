@@ -428,45 +428,6 @@ describe("에이전트 명단 (/dm)", () => {
     absent(document.querySelector("[data-slot=detail-panel]"));
   });
 
-  test.each([
-    ["ko", "담당 팀 없음"],
-    ["en", "No managing team"],
-    ["ja", "担当チームなし"],
-  ] as const)(
-    "an agent with no team reads as no team in each language: %s",
-    async (locale, text) => {
-      const held: AgentListItem = {
-        ...workAgent("리뷰 도우미", { audienceLimited: false }),
-        managing_team_name: "Unassigned agents",
-      };
-      const routes: Routes = {
-        ...server({ agents: [held] }),
-        "GET /v1/agents/counts": () =>
-          json(200, {
-            counts: {
-              all: 1,
-              assigned: 0,
-              active: 1,
-              draft: 0,
-              inactive: 0,
-              without_manager: 0,
-              slack_installed: 0,
-            },
-          }),
-      };
-      const lastCell = (at: number) =>
-        within(screen.getByRole("table")).getAllByRole("cell").at(at)
-          ?.textContent;
-      const { history } = renderAt("/dm", routes, locale);
-      await rowNames();
-      expect(lastCell(-1)).toBe(text);
-      expect(panelOf().getByText(text)).toBeDefined();
-      act(() => history.push("/agents"));
-      await waitFor(() => expect(lastCell(4)).toBe(text));
-      expect(document.body.textContent).not.toContain("Unassigned agents");
-    },
-  );
-
   test("맡긴 세션이 없으면 최근 세션 자리에 빈 안내를 보인다", async () => {
     const { idle } = four();
     renderAt("/dm", server({ agents: [idle], sessions: { [idle.id]: [] } }));

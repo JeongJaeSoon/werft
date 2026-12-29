@@ -64,11 +64,16 @@ const agentAuthority: AgentAuthority = {
       ? resource.id
       : null,
   relationTo: async (_workspace, _agent, userId) =>
-    userId === agentAdmin.subject.principal?.id ? "manager" : null,
+    userId === agentAdmin.subject.principal?.id
+      ? "manager"
+      : userId === teamMember.subject.principal?.id
+        ? "team_member"
+        : null,
 };
 
 const admin = user("owner");
 const agentAdmin = user("member");
+const teamMember = user("member");
 const query = (
   q: string,
   more: Partial<SearchSlackChannelsQuery> = {},
@@ -195,6 +200,8 @@ function world(
         channelId === idOf("dev-private") &&
         (options.inPrivate ?? []).includes(userId),
     },
+    connected: async () =>
+      new Set(["general", "dev-private"].map((name) => idOf(name))),
     cache,
     ...(options.tokenRevoked ? { tokenRevoked: options.tokenRevoked } : {}),
   });
@@ -946,5 +953,47 @@ describe("searching an agent's Slack channels", () => {
     const text = JSON.stringify(seen);
     expect(text).not.toContain(botToken);
     expect(text).not.toContain(tokenless.botToken);
+  });
+});
+
+describe("naming the agent's channels to its team", () => {
+  const named = (result: { items: { name: string }[] }) =>
+    result.items.map(({ name }) => name);
+
+  test("a team member is named a connected public channel, a private one while they are in it, and no other", async () => {
+    const outside = world();
+    const ids = ["general", "dev-private", "dev-ops"].map(outside.idOf);
+    expect(named(await outside.lookup(ids, teamMember))).toEqual([
+      "general",
+      "unknown",
+      "unknown",
+    ]);
+    const inside = world({
+      inPrivate: [teamMember.subject.principal?.id ?? ""],
+    });
+    expect(
+      named(
+        await inside.lookup(
+          ["general", "dev-private", "dev-ops"].map(inside.idOf),
+          teamMember,
+        ),
+      ),
+    ).toEqual(["general", "dev-private", "unknown"]);
+  });
+
+  test("an agent manager is named a channel the agent is not connected to; someone outside the agent is refused", async () => {
+    const { lookup, idOf } = world();
+    expect(named(await lookup([idOf("dev-ops")], agentAdmin))).toEqual([
+      "dev-ops",
+    ]);
+    await refusal(lookup([idOf("general")], user("member")));
+  });
+
+  test("the app's whole channel list stays its managers'", async () => {
+    const { service } = world();
+    const error = await refusal(
+      service.searchSlackChannels(teamMember, AGENT, query("")),
+    );
+    expect(error.code).toBe("FORBIDDEN");
   });
 });
