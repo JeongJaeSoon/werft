@@ -2425,7 +2425,7 @@ export interface paths {
         };
         /**
          * Who sees the session
-         * @description Readable by whoever sees the session. A session never re-shared reads `workspace` at revision 0. `audience_limited` is true when `workspace` does not reach every member just by being one: the session is an agent's, and the agent is not held by the 'Unassigned agents' team of migration 0243, so those inside the agent see it, and for a public channel's session also whoever may use the agent. `audience` names which. The team is the one that managed the agent when the session was last shared with it: once the agent has moved to another team, that team's people and the workspace's owners see the session, and the new team's do not.
+         * @description Readable by whoever sees the session. A session never re-shared reads `workspace` at revision 0. `audience_limited` is true when `workspace` does not reach every member just by being one: the session is an agent's, so those inside the agent see it, and for a public channel's session also whoever may use the agent. `audience` names which. The team is the one that managed the agent when the session was last shared with it: once the agent has moved to another team, that team's people and the workspace's owners see the session, and the new team's do not.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -6156,7 +6156,7 @@ export interface paths {
         };
         /**
          * The agent's Slack channel bindings
-         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Owners, the agent's managers and the active people in its managing team and additional teams.
+         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Owners, the agent's managers and the active people in its managing team and additional teams. Whoever may not change the bindings gets no row for a private channel they are not in now, or cannot be confirmed to be in: `hidden_private_channels` counts those, and is 0 for whoever may.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7532,7 +7532,7 @@ export interface paths {
         };
         /**
          * Resolve up to 50 Slack channel IDs by name
-         * @description Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Agent managers only.
+         * @description Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Owners and the agent's managers; the people in its managing team and additional teams too, for the channels the agent is connected to (any other ID is unknown to them).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -8715,7 +8715,7 @@ export interface paths {
         post?: never;
         /**
          * Stop a person being an agent's manager
-         * @description Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_agent_manager` receipt unless they were not one (`receipt_id` null). A team manager of a team the agent has still manages it. Only an agent of the holding team, which took the agents that had no team, keeps its last named person or additional team: removing it answers 409 LAST_AGENT_MANAGER and changes nothing; add another first.
+         * @description Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_agent_manager` receipt unless they were not one (`receipt_id` null). A team manager of a team the agent has still manages it.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8742,7 +8742,7 @@ export interface paths {
         put?: never;
         /**
          * Add a team to an agent
-         * @description Owners only (`team.manage` with `agent.managers.manage`): the team's managers manage the agent from then on, so the agent's own managers get 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still manages the agent, `role` once they no longer do. An id that names no team of the workspace is 404. The holding team, which took the agents that had no team, is added to none: 403 `team_holding`. Writes an `add_additional_team` receipt unless the team already was added (`receipt_id` null).
+         * @description Owners only (`team.manage` with `agent.managers.manage`): the team's managers manage the agent from then on, so the agent's own managers get 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still manages the agent, `role` once they no longer do. An id that names no team of the workspace is 404. Writes an `add_additional_team` receipt unless the team already was added (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8765,7 +8765,7 @@ export interface paths {
         post?: never;
         /**
          * Take an additional team off an agent
-         * @description Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_additional_team` receipt unless the team was not added (`receipt_id` null). The managing team is not one of these and stays; `PUT /v1/agents/{id}/managing-team` changes it. Only an agent of the holding team keeps its last named person or additional team: removing it answers 409 LAST_AGENT_MANAGER and changes nothing; add another first.
+         * @description Owners and the agent's managers (`agent.managers.manage`). Writes a `remove_additional_team` receipt unless the team was not added (`receipt_id` null). The managing team is not one of these and stays; `PUT /v1/agents/{id}/managing-team` changes it.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -12843,7 +12843,7 @@ export interface components {
              */
             preview: boolean;
             /**
-             * @description True when the session has an agent the caller may not use (for a Slack guest, one they are neither a manager of nor in the managing team or an additional team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.
+             * @description True when the session has an agent the caller may not use (for a Slack guest, one they are neither a manager of nor in the managing team or an additional team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. False otherwise, including a session with no agent.
              * @default false
              */
             agent_hidden: boolean;
@@ -13084,7 +13084,7 @@ export interface components {
              */
             preview: boolean;
             /**
-             * @description True when the session has an agent the caller may not use (for a Slack guest, one they are neither a manager of nor in the managing team or an additional team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.
+             * @description True when the session has an agent the caller may not use (for a Slack guest, one they are neither a manager of nor in the managing team or an additional team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. False otherwise, including a session with no agent.
              * @default false
              */
             agent_hidden: boolean;
@@ -13793,7 +13793,7 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
-            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`. */
             mcp_refusals?: ({
                 server: string;
                 /** @enum {string} */
@@ -13806,7 +13806,7 @@ export interface components {
             } | {
                 server: string;
                 /** @enum {string} */
-                reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+                reason: "not_connected" | "no_account" | "new_session" | "new_key" | "blocked" | "unavailable";
             })[];
             /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
             notices?: {
@@ -14037,7 +14037,7 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
-            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`. */
             mcp_refusals?: ({
                 server: string;
                 /** @enum {string} */
@@ -14050,7 +14050,7 @@ export interface components {
             } | {
                 server: string;
                 /** @enum {string} */
-                reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+                reason: "not_connected" | "no_account" | "new_session" | "new_key" | "blocked" | "unavailable";
             })[];
             /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
             notices?: {
@@ -15173,7 +15173,7 @@ export interface components {
             revision: number;
             updated_by: string | null;
             updated_at: string | null;
-            /** @description True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, the agent's managers and the people in its managing team and additional teams are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name. */
+            /** @description True when `workspace` does not reach every member just by being one, whatever `scope` is now: the session is an agent's. Owners, the agent's managers and the people in its managing team and additional teams are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name. */
             audience_limited: boolean;
             /** @description While `audience_limited` holds, the names of the teams whose people `workspace` reaches: the team that managed the agent when the session was last shared with it and, while it still does, the teams added to the agent. Absent otherwise, to an API key, and from a server older than the field. */
             audience_teams?: string[];
@@ -15415,7 +15415,7 @@ export interface components {
                         /** @enum {string} */
                         used: "agent" | "workspace" | "none";
                     }[];
-                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
+                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`. */
                     mcp_refusals?: ({
                         server: string;
                         /** @enum {string} */
@@ -15428,7 +15428,7 @@ export interface components {
                     } | {
                         server: string;
                         /** @enum {string} */
-                        reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+                        reason: "not_connected" | "no_account" | "new_session" | "new_key" | "blocked" | "unavailable";
                     })[];
                     /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
                     notices?: {
@@ -21336,7 +21336,7 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
-                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /**
                  * @description The record's state, as before: a draft that was never switched on is `active` too. Do not read it as switched on; read `activation`.
@@ -21906,7 +21906,7 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
-                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
@@ -22244,7 +22244,7 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
-                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
@@ -23046,7 +23046,7 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
-                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
@@ -23258,7 +23258,7 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
-                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
@@ -23324,7 +23324,7 @@ export interface components {
                     managing_team_id: string;
                     managing_team_name: string;
                     audience_limited?: boolean;
-                    /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                    /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                     audience_teams?: string[];
                     /** @enum {string} */
                     status: "active" | "paused" | "archived";
@@ -23391,7 +23391,7 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
-                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
@@ -26587,6 +26587,7 @@ export interface components {
                 created_at: string;
                 revoked_at: string | null;
             }[];
+            hidden_private_channels?: number;
         };
         GetSlackJudgmentsResponse: {
             /** @constant */
@@ -60201,7 +60202,7 @@ export interface operations {
             };
             /**
              * @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique.
-             *     - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages, or, for an agent of the holding team, no manager person or team. `details.agent_ids`, when present, names the agents. Add a member or another manager first.
+             *     - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first.
              */
             409: {
                 headers: {
@@ -90911,7 +90912,7 @@ export interface operations {
             };
             /**
              * @description - `MEMBER_DISABLED`: The membership is disabled. Enable it before changing the role.
-             *     - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages, or, for an agent of the holding team, no manager person or team. `details.agent_ids`, when present, names the agents. Add a member or another manager first.
+             *     - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first.
              *     - `LAST_TEAM_MANAGER`: The change would leave people in the team and nobody active who manages it. Make another of its members a manager first.
              */
             409: {
@@ -91591,21 +91592,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages, or, for an agent of the holding team, no manager person or team. `details.agent_ids`, when present, names the agents. Add a member or another manager first. */
-            409: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "LAST_AGENT_MANAGER";
-                        };
-                    };
-                };
-            };
             500: components["responses"]["InternalError"];
             /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
             503: {
@@ -92000,21 +91986,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages, or, for an agent of the holding team, no manager person or team. `details.agent_ids`, when present, names the agents. Add a member or another manager first. */
-            409: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "LAST_AGENT_MANAGER";
-                        };
-                    };
-                };
-            };
             500: components["responses"]["InternalError"];
             /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
             503: {
@@ -92178,7 +92149,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages, or, for an agent of the holding team, no manager person or team. `details.agent_ids`, when present, names the agents. Add a member or another manager first. */
+            /** @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -92374,7 +92345,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages, or, for an agent of the holding team, no manager person or team. `details.agent_ids`, when present, names the agents. Add a member or another manager first.
+             * @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {

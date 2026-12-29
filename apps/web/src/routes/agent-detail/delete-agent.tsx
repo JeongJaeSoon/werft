@@ -28,17 +28,22 @@ import {
 } from "./memory-files-data.ts";
 import { slackAppQuery, slackKey } from "./slack/queries.ts";
 
+export const useCanEmergencyStop = (agent: Agent): boolean =>
+  useAgentAction("agent.emergency_stop") && agent.status !== "archived";
+
 /**
- * Last in the agent's settings, for whoever manages it: its emergency stop
- * (or turning it on again), then deleting it.
+ * Last in the agent's settings: its emergency stop (or turning it on again)
+ * for whoever may stop it, then deleting it for whoever manages it.
  */
 export function AgentDangerZone({
   anchor,
   agent,
+  manages,
 }: {
   /** What the page's section links point at. */
   readonly anchor: string;
   readonly agent: Agent;
+  readonly manages: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -49,8 +54,8 @@ export function AgentDangerZone({
   const [refused, setRefused] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const zone = useRef<HTMLElement>(null);
-  const canStop =
-    useAgentAction("agent.emergency_stop") && agent.status !== "archived";
+  const canStop = useCanEmergencyStop(agent);
+  const canResume = useAgentAction("agent.emergency_resume");
   const appRead = useQuery({
     ...slackAppQuery(client, agent.id),
     enabled: confirming,
@@ -148,21 +153,24 @@ export function AgentDangerZone({
         {canStop ? (
           <EmergencyStopRow
             agent={agent}
+            canResume={canResume}
             landing={zone}
             onDone={setStopNotice}
           />
         ) : null}
-        <DangerZoneRow
-          stackOnPhone
-          title={t("agent.delete")}
-          description={t("agent.deleteHint")}
-          actionLabel={t("workspace.delete")}
-          disabled={remove.isPending}
-          onAction={() => {
-            setWithApp(false);
-            setConfirming(true);
-          }}
-        />
+        {manages ? (
+          <DangerZoneRow
+            stackOnPhone
+            title={t("agent.delete")}
+            description={t("agent.deleteHint")}
+            actionLabel={t("workspace.delete")}
+            disabled={remove.isPending}
+            onAction={() => {
+              setWithApp(false);
+              setConfirming(true);
+            }}
+          />
+        ) : null}
       </DangerZone>
       <ConfirmDialog
         open={confirming}

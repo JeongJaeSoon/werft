@@ -25,7 +25,6 @@ import {
   agents,
   memberships,
   memberTeamMembers,
-  memberTeams,
   users,
   workspaces,
 } from "../schema.ts";
@@ -100,17 +99,6 @@ describe("an agent's managing team keeps an active member, who administers it", 
     );
   }
 
-  async function holdingTeam(ws: string) {
-    const id = randomUUID();
-    await db.insert(memberTeams).values({
-      id,
-      workspaceId: ws,
-      name: `held-${id}`,
-      holdsUnassigned: true,
-    });
-    return id;
-  }
-
   const removeFromTeam = (w: { owner: Caller }, teamId: string, who: Caller) =>
     createPostgresTeamStore(db).removeMember({
       actor: acting(w.owner),
@@ -167,7 +155,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
         ),
       );
 
-  test("a manager of the managing team or of the holding team manages the agent, and a plain member of neither does", async () => {
+  test("a manager of the managing team manages the agent, and a plain member of it does not", async () => {
     const w = await world();
     const lead = await person(db, w.ws, "member");
     const member = await person(db, w.ws, "member");
@@ -184,22 +172,6 @@ describe("an agent's managing team keeps an active member, who administers it", 
         lockedHoldsAgent(
           tx,
           { workspaceId: w.ws, agentId, userId: idOf(member) },
-          "manager",
-        ),
-      ),
-    ).toBe(false);
-
-    const held = await holdingTeam(w.ws);
-    await joinTeam(db, w.owner, held, lead, "manager");
-    await joinTeam(db, w.owner, held, member);
-    const heldAgent = await agentOf(w, held);
-    expect(await isAdmin(w.ws, lead, heldAgent)).toBe(true);
-    expect(await isAdmin(w.ws, member, heldAgent)).toBe(false);
-    expect(
-      await db.transaction((tx) =>
-        lockedHoldsAgent(
-          tx,
-          { workspaceId: w.ws, agentId: heldAgent, userId: idOf(member) },
           "manager",
         ),
       ),
@@ -229,9 +201,9 @@ describe("an agent's managing team keeps an active member, who administers it", 
     }
     await removeFromTeam(w, team, gone);
     await disable(w, disabled);
-    const held = await holdingTeam(w.ws);
-    await joinTeam(db, w.owner, held, lead, "manager");
-    await joinTeam(db, w.owner, held, member);
+    const other = await newTeam(db, w.owner);
+    await joinTeam(db, w.owner, other, lead, "manager");
+    await joinTeam(db, w.owner, other, member);
 
     const store = createPostgresAgentAdminStore(db);
     const own = await agentOf(w, team);
@@ -240,7 +212,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
       managerNames: ["Ada"],
     });
 
-    const kept = await agentOf(w, held);
+    const kept = await agentOf(w, other);
     await db
       .insert(agentAdminTeams)
       .values({ workspaceId: w.ws, agentId: kept, teamId: team });
@@ -325,16 +297,9 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect(error?.detail).toBe(agentId);
   });
 
-  test("an agent of the holding team, an archived or deleted one, is not held to the rule", async () => {
+  test("an archived or deleted agent is not held to the rule", async () => {
     const w = await world();
     const only = await person(db, w.ws, "member");
-    const held = await holdingTeam(w.ws);
-    await joinTeam(db, w.owner, held, only);
-    await agentOf(w, held);
-    expect(await removeFromTeam(w, held, only)).toMatchObject({
-      outcome: "removed",
-    });
-
     const team = await newTeam(db, w.owner);
     await joinTeam(db, w.owner, team, only);
     await agentOf(w, team, { status: "archived" });
@@ -475,13 +440,6 @@ describe("an agent's managing team keeps an active member, who administers it", 
         undefined,
       ),
     ).toBe(true);
-
-    // A holding team's plain member is in the table as no manager.
-    const held = await holdingTeam(w.ws);
-    await joinTeam(db, w.owner, held, outsider);
-    const heldAgent = await agentOf(w, held);
-    const heldRows = await allCandidates(db, w.ws, heldAgent);
-    expect(heldRows.some((c) => c.userId === idOf(outsider))).toBe(false);
   });
 
   test("a disable that leaves another active manager names nothing; one that leaves plain members alone names the agent", async () => {

@@ -61,7 +61,6 @@ export type CreateAgentResult =
       outcome:
         | "team_not_found"
         | "team_not_allowed"
-        | "team_holding"
         /** A budget was given by someone who may set none. */
         | "outranked"
         /** The team has no active member: the agent would have no manager through it. */

@@ -143,7 +143,7 @@ const deps = () => ({
         who === userId(AGENT_ADMIN)
           ? "manager"
           : who !== userId(OUTSIDER)
-            ? "team_viewer"
+            ? "team_member"
             : null,
     },
     decisions: {
@@ -1012,7 +1012,7 @@ describe("a session outside the share", () => {
 
   test("a member who only sees it may not answer for its creator (94S-798)", async () => {
     link("U0B", 1);
-    link("U0C", 2);
+    link("U0C", OUTSIDER);
     const pressing = (user: SlackUser) =>
       input(user, {
         action: "session.approve",

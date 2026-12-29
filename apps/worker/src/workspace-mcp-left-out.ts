@@ -57,9 +57,38 @@ function signInAgainInputLine(
   return `The person you are working for connected an account of their own to these MCP servers and has to sign in to it again: ${named}. No other account is there to use, so none of their tools can be called here. If the person asks for something that needs one of them, say they have to sign in again, under My account in the web console. The tools are back from the first message after they do.`;
 }
 
+const AGENT_ACCOUNT_TODO = {
+  new_session:
+    "say it cannot be used in this session, and that they can start a new session themselves and ask for it there",
+  new_key:
+    "say it cannot be used with the API key this was asked with, and that someone on the agent's team or an agent manager has to make a new key and start a new session with it",
+} as const;
+
+/** The lines for servers that only the agent's own account would do for. */
+function agentAccountOffInputLine(
+  config: Pick<RuntimeConfig, "workspace_mcp_agent_account_off">,
+): string | undefined {
+  const off = config.workspace_mcp_agent_account_off ?? [];
+  const lines = (["new_session", "new_key"] as const).flatMap((todo) => {
+    const servers = off.filter((server) => server.todo === todo);
+    if (servers.length === 0) return [];
+    const more = servers.length - NAMES_SHOWN;
+    const named = [
+      ...servers.slice(0, NAMES_SHOWN).map(({ name }) => name),
+      ...(more > 0 ? [`${more} more`] : []),
+    ].join(", ");
+    return `Your own account at these MCP servers is not used in this session, so none of their tools can be called here: ${named}. If someone asks for something that needs one of them, ${AGENT_ACCOUNT_TODO[todo]}. Give no other reason.`;
+  });
+  return lines.length === 0 ? undefined : lines.join("\n\n");
+}
+
 /** Which workspace MCP servers the session lacks, and why. */
 export const absentServersInputLine = (config: RuntimeConfig) =>
-  [leftOutInputLine(config), signInAgainInputLine(config)]
+  [
+    leftOutInputLine(config),
+    signInAgainInputLine(config),
+    agentAccountOffInputLine(config),
+  ]
     .filter((line) => line !== undefined)
     .join("\n\n") || undefined;
 

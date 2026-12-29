@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/db";
 import {
   fixtureTeam,
-  holdFixtureTeam,
+  lowerFixtureTeam,
 } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import type { Caller, MemoryFileReader } from "@werft-ai/platform";
@@ -111,7 +111,7 @@ test("a receipt of a memory file tells of it to those who read its folder alone,
     { ...file, folder_id: everyone, folder: "everyone" },
   ]);
   // Inside the agent, and none of its owners.
-  await holdFixtureTeam(db, workspaceId);
+  await lowerFixtureTeam(db, workspaceId);
   expect(await read(world.asker)).toEqual([
     {},
     { document_id: own, revision: 2 },
