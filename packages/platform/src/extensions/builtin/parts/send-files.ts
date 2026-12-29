@@ -8,7 +8,8 @@ export const WERFT_SEND_FILES_TOOL = "send_files";
 export interface FileSender {
   /**
    * Whether the session's answers go to a Slack thread its app may post files
-   * in, from a worker that checks them first.
+   * in, or are read in the console alone, from a worker that checks files
+   * first.
    */
   availableTo(
     call: Pick<WerftMcpCall, "sessionId" | "attemptId">,
@@ -20,22 +21,28 @@ export interface FileSender {
    * taken, for a button that opens them in Werft, as another organization
    * shares the thread's channel or is invited to it, and files are off there;
    * `unconfirmed`: taken, and whether one shares it is not known yet.
+   * `console`: taken, for a session in no thread.
    */
   pick(
     call: Pick<WerftMcpCall, "sessionId" | "attemptId">,
     paths: readonly string[],
   ): Promise<
-    "picked" | "no_turn" | "shared" | "unconfirmed" | { room: number }
+    | "picked"
+    | "no_turn"
+    | "shared"
+    | "unconfirmed"
+    | "console"
+    | { room: number }
   >;
 }
 
 const TELL_LEFT_OUT =
-  "If a file the person should get is still left out, say in your answer how many are not in Slack and that they can get them in the session. When all of them go, such as in one archive, there is nothing to say.";
+  "If a file the person should get is still left out, say in your answer how many do not go with it and that they can get them in the session. When all of them go, such as in one archive, there is nothing to say.";
 
 const DESCRIPTION = [
-  "Has files from this session's `out/` folder put in the Slack thread, in one post right under the answer you are writing.",
+  "Hands the person files from this session's `out/` folder, right under the answer you are writing: in one post in the Slack thread, or in the Werft console when the session has no thread.",
   `Save each file in \`out/\` first, then name it here by its path, such as "out/report.xlsx". Up to ${SENT_FILES_MAX} files an answer, ${TURN_FILE_MAX_BYTES / (1024 * 1024)} MB each: put more than that in one archive. ${TELL_LEFT_OUT}`,
-  "Pick only what the person asked for or needs, never your working files. A file you do not name here stays in the session. To send a file you made again, name it again: it goes under the new answer, and the earlier one stays as it is.",
+  "Pick only what the person asked for or needs, never your working files. A file you do not name here stays in the session, and nobody is shown it with the answer. To send a file you made again, name it again: it goes under the new answer, and the earlier one stays as it is.",
 ].join(" ");
 
 const TAKEN = {
@@ -45,9 +52,11 @@ const TAKEN = {
     "Noted, but files are not posted in this channel, because it is shared with another organization or one is invited to it. Once this turn ends, Werft puts a button under your answer that opens them in the session. In your answer, say what the files are, and that they are not posted here because the channel is shared with another organization.",
   unconfirmed:
     "Noted, but Slack did not say whether another organization shares this channel. Once this turn ends, Werft asks again and puts the files under your answer, or a button that opens them in the session. In your answer, say what the files are, not that they were uploaded.",
+  console:
+    "Noted. Once this turn ends, the files show right under your answer, where the person downloads them. In your answer, say what the files are, not that they were uploaded.",
 };
 const NO_TURN =
-  "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.";
+  "Refused: no answer that takes files is being written now. Do not say files were sent.";
 const tooMany = (room: number) =>
   [
     `Refused: an answer goes with up to ${SENT_FILES_MAX} files, and none of this call's were added.`,

@@ -81,14 +81,14 @@ beforeEach(async () => {
     .where(eq(schema.agentReleases.id, releaseId));
   if (!release) throw new Error("no release");
   agentId = release.agentId;
-  // Published: before that only its admins and the managers may use it.
+  // Published: before that only its managers and the owners may use it.
   await db
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(agents.id, agentId));
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   member = await person(db, workspaceId, "member");
-  // An agent keeps an admin: one stays in its team when the others leave.
+  // An agent keeps an owner: one stays in its team when the others leave.
   const keeper = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(keeper));
   await use("workspace");
@@ -122,14 +122,25 @@ async function running(by: Caller) {
       .delete(schema.memberTeamMembers)
       .where(eq(schema.memberTeamMembers.userId, idOf(by)));
   }
-  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+  const noStore = async () => {
+    throw new Error("no checkpoint store in these tests");
+  };
+  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
+    checkpointProtocol: { requestCheckpoint: noStore, getRestorePlan: noStore },
+  });
   const { worker } = await claimLaunch(db, gateway, sessionId);
   const { input } = await gateway.nextInput(worker.principal, worker.scope);
   expect(input).not.toBeNull();
-  ends.set(sessionId, (reason) =>
+  saves.set(sessionId, (reason) =>
+    gateway.requestCheckpoint(worker.principal, {
+      ...worker.scope,
+      preparation: { status: "rejected", reason, detail: "refused" },
+    }),
+  );
+  ends.set(sessionId, (reason, turn = 1) =>
     gateway.finalize(worker.principal, {
       ...worker.scope,
-      turn_id: "1",
+      turn_id: String(turn),
       finalize_key: randomUUID(),
       final_source_sequence: 0,
       terminal: {
@@ -138,7 +149,7 @@ async function running(by: Caller) {
         result: null,
         usage: null,
       },
-      checkpoint: checkpointOf(sessionId, 0),
+      checkpoint: checkpointOf(sessionId, turn - 1),
     }),
   );
   polls.set(sessionId, () => gateway.nextInput(worker.principal, worker.scope));
@@ -146,9 +157,17 @@ async function running(by: Caller) {
 }
 
 /** How the worker of a running session ends its turn: null, on its own. */
-const ends = new Map<string, (reason: string | null) => Promise<unknown>>();
+const ends = new Map<
+  string,
+  (reason: string | null, turn?: number) => Promise<unknown>
+>();
 /** And asks for the next one. */
 const polls = new Map<string, () => Promise<NextInputResponse>>();
+/** And says why it could not save. */
+const saves = new Map<
+  string,
+  (reason: "publish_failed" | "workspace_too_large") => Promise<unknown>
+>();
 
 /** Puts someone else in the place of whoever started the session. */
 async function madeByAnother(sessionId: string) {
@@ -272,8 +291,17 @@ describe("a worker whose asker may not ask any more", () => {
     ],
   ];
 
+  /** Time passes in which a worker that heard nothing would have ended. */
+  const passes = (sessionId: string, seconds: number) =>
+    db
+      .update(schema.attempts)
+      .set({
+        stopAskedAt: sql`${schema.attempts.stopAskedAt} - ${seconds}::int * interval '1 second'`,
+      })
+      .where(eq(schema.attempts.sessionId, sessionId));
+
   test.each(losses)(
-    "is told once to end what is left running and go when they lose %s",
+    "is told to end what is left running and go when they lose %s, again while the answer may not have reached it",
     async (_what, start) => {
       const [sessionId, lose] = await start();
       await ends.get(sessionId)?.(null);
@@ -282,24 +310,107 @@ describe("a worker whose asker may not ask any more", () => {
       await lose();
 
       expect(await poll(sessionId)).toMatchObject(STOP);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      // The worker's request timeout and its budget for asking again.
+      await passes(sessionId, 90);
+      expect(await poll(sessionId)).toMatchObject(STOP);
       // One that could not save its workspace stays, and is not asked again.
+      await passes(sessionId, 30);
       expect((await poll(sessionId)).stop_background).toBeUndefined();
     },
   );
 
-  test("goes before the next person's turn, which waits for a new worker", async () => {
+  test("goes before the next person's turn, which waits for a new worker however often the answer is lost", async () => {
     const sessionId = await running(member);
     await ends.get(sessionId)?.(null);
     await use("private");
     await followUp(sessionId, admin);
 
-    expect(await poll(sessionId)).toMatchObject(STOP);
+    for (let lost = 0; lost < 3; lost += 1) {
+      expect(await poll(sessionId)).toMatchObject(STOP);
+    }
     const [next] = await db
       .select({ status: turns.status, attemptId: turns.attemptId })
       .from(turns)
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
     expect(next).toEqual({ status: "queued", attemptId: null });
+
+    // One that could not save is handed the turn, and told anew after it.
+    await passes(sessionId, 120);
+    expect((await poll(sessionId)).input?.turn_id).toBe("2");
+    await ends.get(sessionId)?.(null, 2);
+    expect(await poll(sessionId)).toMatchObject(STOP);
   });
+
+  test("is not told again once they may ask again", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await use("private");
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    await use("workspace");
+    expect((await poll(sessionId)).stop_background).toBeUndefined();
+    await followUp(sessionId, admin);
+    expect((await poll(sessionId)).input?.turn_id).toBe("2");
+  });
+
+  test.each([
+    ["at once", 0],
+    ["long after it was first told", 180],
+  ])(
+    "is told anew, %s, of whoever may not ask any more after a poll that found everyone may",
+    async (_when, seconds) => {
+      const sessionId = await running(member);
+      await ends.get(sessionId)?.(null);
+      await use("private");
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      await use("workspace");
+      expect((await poll(sessionId)).stop_background).toBeUndefined();
+      await passes(sessionId, seconds);
+
+      await use("private");
+
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+    },
+  );
+
+  test("told to go for a turn with fewer limits, is told anew of whoever may not ask any more after it", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await followUp(sessionId, admin);
+    // As a stop for the attempt's limits leaves it: no time to tell it until.
+    const [next] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    await db
+      .update(schema.attempts)
+      .set({ stopAskedTurnId: next?.id ?? null, stopAskedAt: null })
+      .where(eq(schema.attempts.sessionId, sessionId));
+    await use("private");
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
+
+  test.each(["publish_failed", "workspace_too_large"] as const)(
+    "that tried to save and could not (%s) is not told again, and takes the next person's turn at once",
+    async (reason) => {
+      const sessionId = await running(member);
+      await ends.get(sessionId)?.(null);
+      await use("private");
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+
+      await saves.get(sessionId)?.(reason);
+
+      expect((await poll(sessionId)).stop_background).toBeUndefined();
+      await followUp(sessionId, admin);
+      expect((await poll(sessionId)).input?.turn_id).toBe("2");
+      // What that turn leaves running is told of once it has ended.
+      await saves.get(sessionId)?.(reason);
+      await ends.get(sessionId)?.(null, 2);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+    },
+  );
 
   test("keeps going for as long as everyone who asked it may", async () => {
     const sessionId = await running(member);
@@ -350,7 +461,7 @@ test("the turn of a person the share named stops once it does not, unless they a
   }
   await expectRunning(theirs);
   told();
-  // Shared with those inside the agent: a workspace admin is, the member not.
+  // Shared with those inside the agent: a workspace owner is, the member not.
   for (const sessionId of [theirs, managers]) {
     expect((await share(sessionId, "workspace")).outcome).toBe("changed");
     expect(told()).toBe(true);
@@ -594,8 +705,8 @@ type Taking = {
 const takings: Record<string, () => Promise<Taking>> = {
   "a role lowered to member": async () => {
     const [bare, staffed] = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ];
     const [lost, kept] = [await running(bare), await running(staffed)];
     await inTeam(staffed);
@@ -622,7 +733,7 @@ const takings: Record<string, () => Promise<Taking>> = {
       },
     };
   },
-  "an agent admin removed": async () => {
+  "an agent manager removed": async () => {
     const staffed = await person(db, workspaceId, "member");
     const [lost, kept] = [await running(member), await running(staffed)];
     await inTeam(staffed);
@@ -667,7 +778,7 @@ const takings: Record<string, () => Promise<Taking>> = {
           receiptId: randomUUID(),
           agentId,
           teamId,
-          keep: { admin_user_ids: [idOf(named)] },
+          keep: { manager_user_ids: [idOf(named)] },
         });
         expect(set.outcome).toBe("set");
       },

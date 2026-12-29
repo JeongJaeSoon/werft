@@ -147,10 +147,10 @@ const byKey = async (told: ToldOfPerson) => ({
   requesterId: await linkedPerson(db, world, told),
   requesterAuth: { method: "personal_key", api_key_id: randomUUID() },
 });
-/** An admin whose linked account is another organization's. */
+/** An owner whose linked account is another organization's. */
 const outsideAdmin = async () => {
   const { workspaceId, agentId } = world;
-  const userId = idOf(await person(db, workspaceId, "admin"));
+  const userId = idOf(await person(db, workspaceId, "owner"));
   await linkSlackAccount(db, {
     workspaceId,
     agentId,
@@ -466,6 +466,12 @@ describe("a worker asked to go", () => {
     await ran("guest");
     await queue("member");
     expect(await poll()).toMatchObject(ASKED);
+    // Kept apart from a stop over someone who may not ask any more.
+    const [stop] = await db
+      .select({ at: attempts.stopAskedAt })
+      .from(attempts)
+      .where(eq(attempts.id, worker.scope.attempt_id));
+    expect(stop).toEqual({ at: null });
     const handed = await poll();
     expect(handed.stop_background).toBeUndefined();
     expect(handed.input?.turn_id).toBe("2");

@@ -98,7 +98,7 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
 
 /**
  * Why nothing of the session is written to GitHub now, whoever asks. An
- * admin's own close of a pull request goes through after an admin's end.
+ * owner's own close of a pull request goes through after an owner's end.
  */
 const writeStopOf = (
   context: GitHubSessionContext,
@@ -328,12 +328,17 @@ export function createGitHubGate(deps: {
         extra: Record<string, unknown> = {},
         judged: GitHubSessionContext | null = context,
       ): Promise<never> => {
-        const receiptId = await receipt(
-          "failed",
-          { reason_code: reason, ...extra },
-          reason,
-          operation,
-        );
+        const doneWithout =
+          work.optional === true &&
+          (reason === "feature_off" || reason === "over_workspace_ceiling");
+        const receiptId = doneWithout
+          ? null
+          : await receipt(
+              "failed",
+              { reason_code: reason, ...extra },
+              reason,
+              operation,
+            );
         const { off_in: offIn } = extra;
         throw new GitHubGateError(
           reason,

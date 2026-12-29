@@ -41,7 +41,7 @@ describe("a key pasted into a reason, over the real stores", () => {
       await db
         .insert(workspaces)
         .values({ id: workspaceId, slug: "written", name: "Written" });
-      const person = async (role: "admin" | "member") => {
+      const person = async (role: "owner" | "member") => {
         const id = crypto.randomUUID();
         await db.insert(users).values({
           id,
@@ -51,7 +51,7 @@ describe("a key pasted into a reason, over the real stores", () => {
         await db.insert(memberships).values({ workspaceId, userId: id, role });
         return id;
       };
-      const admin = await person("admin");
+      const admin = await person("owner");
       const member = await person("member");
       const { keyId } = await issuePersonalKey(db, {
         workspaceId,
@@ -93,7 +93,7 @@ describe("a key pasted into a reason, over the real stores", () => {
       });
       const headers = {
         "Content-Type": "application/json",
-        Cookie: web.cookieFor("admin", { userId: admin }),
+        Cookie: web.cookieFor("owner", { userId: admin }),
         [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
       };
 

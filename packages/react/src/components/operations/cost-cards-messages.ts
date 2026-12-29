@@ -12,7 +12,7 @@ export interface CostCardsMessages {
     /** Calls on models without a price. */
     readonly unpriced: (calls: string) => string;
     readonly unpricedNote: string;
-    /** Calls on models an admin set to cost nothing. */
+    /** Calls on models an owner set to cost nothing. */
     readonly zeroed: (calls: string) => string;
     readonly zeroedNote: (tokens: string) => string;
     readonly modelCalls: (model: string, calls: string) => string;
@@ -62,7 +62,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         none: "이 기간에는 살펴볼 것이 없습니다.",
         unpriced: (calls) => `단가가 없는 모델 호출 ${calls}건`,
         unpricedNote: "비용에 들어가지 않았습니다.",
-        zeroed: (calls) => `어드민이 $0으로 바꾼 모델 호출 ${calls}건`,
+        zeroed: (calls) => `오너가 $0으로 바꾼 모델 호출 ${calls}건`,
         zeroedNote: (tokens) => `토큰 ${tokens}. 예산에서는 정가로 뺍니다.`,
         modelCalls: (model, calls) => `${model} ${calls}건`,
         moreModels: (count) => `외 ${count}개`,
@@ -84,7 +84,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         cost: "비용",
         tokens: "토큰",
         none: "없음",
-        note: "비용이나 토큰을 다 쓰면 그 세션에는 더 맡길 수 없습니다. 새 세션으로 이어 갑니다. 이 값은 어드민이 정합니다.",
+        note: "비용이나 토큰을 다 쓰면 그 세션에는 더 맡길 수 없습니다. 새 세션으로 이어 갑니다. 이 값은 오너가 정합니다.",
       },
       seatTime: {
         level: "실행 격리 수준",
@@ -110,8 +110,8 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         unpricedNote: "Not in the cost.",
         zeroed: (calls) =>
           calls === "1"
-            ? "1 call on a model an admin set to $0"
-            : `${calls} calls on models an admin set to $0`,
+            ? "1 call on a model an owner set to $0"
+            : `${calls} calls on models an owner set to $0`,
         zeroedNote: (tokens) =>
           `${tokens} tokens. Budgets count them at list price.`,
         modelCalls: (model, calls) => `${model} ${calls}`,
@@ -134,7 +134,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         cost: "Cost",
         tokens: "Tokens",
         none: "None",
-        note: "Once the cost or the tokens are used up, that session takes no more work. Go on in a new one. An admin sets these values.",
+        note: "Once the cost or the tokens are used up, that session takes no more work. Go on in a new one. An owner sets these values.",
       },
       seatTime: {
         level: "Execution isolation level",
@@ -159,7 +159,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         none: "この期間に確認する点はありません。",
         unpriced: (calls) => `単価のないモデルの呼び出し${calls}件`,
         unpricedNote: "費用に含まれていません。",
-        zeroed: (calls) => `管理者が$0にしたモデルの呼び出し${calls}件`,
+        zeroed: (calls) => `オーナーが$0にしたモデルの呼び出し${calls}件`,
         zeroedNote: (tokens) =>
           `${tokens}トークン。予算からは定価で差し引きます。`,
         modelCalls: (model, calls) => `${model} ${calls}件`,
@@ -182,7 +182,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         cost: "費用",
         tokens: "トークン",
         none: "なし",
-        note: "費用かトークンを使い切ると、そのセッションにはそれ以上任せられません。新しいセッションで続けます。この値は管理者が決めます。",
+        note: "費用かトークンを使い切ると、そのセッションにはそれ以上任せられません。新しいセッションで続けます。この値はオーナーが決めます。",
       },
       seatTime: {
         level: "実行の分離レベル",

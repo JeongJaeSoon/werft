@@ -10,7 +10,7 @@ outcome: "Generate deployment input using your own registry digests"
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-This page shows deployment image builders how to build the control-host, worker, and egress-proxy images into their own registry—when published images are unavailable or extra package runtimes are needed—and generate deployment input from those digests.
+When published images are unavailable or you need extra package runtimes, build the control-host, worker, and egress-proxy images into your own registry and make the deployment input from their digests.
 
 <a id="준비물" />
 ## Before you begin
@@ -18,7 +18,7 @@ This page shows deployment image builders how to build the control-host, worker,
 - A repository checkout at the source commit to deploy
 - Docker Buildx and write access to the target registry
 - A build machine matching the target host architecture (only `amd64` and `arm64` are supported)
-- Images with modified code or dependencies require separate safety, license, and vulnerability checks; do not arbitrarily change the worker engine/SDK/CLI combination
+- Verify the safety, licenses, and vulnerabilities of images with changed code or dependencies separately; do not change the worker's engine, SDK, and CLI combination
 
 <a id="단계" />
 ## Steps
@@ -26,9 +26,9 @@ This page shows deployment image builders how to build the control-host, worker,
 <a id="1-registry에-빌드" />
 ### 1. Build into your registry
 
-When deploying an unpublished commit, build the three images on a machine with the same architecture as the target host and push them to your registry.
+On a machine with the same architecture as the target host, build the three images and push them to your registry.
 
-1. Choose your registry and repository names (`REGISTRY`, `PREFIX`, `TAG`), then build and push all three images from the checkout root of the target commit.
+1. Choose the registry address and repository names (`REGISTRY`, `PREFIX`, `TAG`), and run this from the checkout root of the commit to install.
 
 ```bash
 REGISTRY=<your-registry>
@@ -45,18 +45,18 @@ done
 unset API_IMAGE WORKER_IMAGE EGRESS_PROXY_IMAGE
 ```
 
-2. Use the exact same registry and repository names across build, push, and digest lookup. Reading digests back from the official `ghcr` path will skip your custom images.
+2. Use the same registry and repository names for build, push, and digest lookup. If you read digests from the official `ghcr` address again, the images you built are not deployed.
 
-Always build control-host with the repository root as context and `--target release`. The `api` build in `infra/compose.yml` uses the development `local` target containing testkit and demo tools and must not be deployed to production. The same control-host image runs `api`, `scheduler`, `reconciler`, and `slack`, and omits the demo CLI so starting it with `DEMO_ACCOUNTS=local` fails.
+Always build control-host with the repository root as context and the `release` target. The `api` build in `infra/compose.yml` is the development `local` target with testkit and demo tools, so do not use it in production. `api`, `scheduler`, `reconciler`, and `slack` use the same control-host image. The `release` image has no demo CLI, so starting it with `DEMO_ACCOUNTS=local` fails.
 
-Even with pinned base digests, Debian security updates vary by build time, so record the pushed digests. `APT_UPGRADE_KEY` busts the update layer cache by UTC date; to pull fresh security updates during the worker Compose build as well, pass `--build-arg APT_UPGRADE_KEY="$(date -u +%F)"` or `--no-cache`.
+Even with pinned base digests, Debian security updates vary by build time, so record the digests actually pushed. `APT_UPGRADE_KEY` splits the update layer cache by date. To get the latest security fixes in the worker's Compose build too, add `--build-arg APT_UPGRADE_KEY="$(date -u +%F)"` or `--no-cache`.
 
 <a id="2-배포-입력에-같은-digest-유지" />
 ### 2. Keep the same digests in deployment input
 
-Read each image's manifest digest using the exact `REGISTRY`, `PREFIX`, and `TAG` from step 1 to produce deployment input.
+Read each image's manifest digest with the same `REGISTRY`, `PREFIX`, and `TAG` as step 1 and make the deployment input.
 
-1. For Compose installations, write `release.json`.
+1. For a Compose installation, make `release.json`.
 
 ```bash
 CONTROL_IMAGE="$REGISTRY/$PREFIX-control-host@$(docker buildx imagetools inspect "$REGISTRY/$PREFIX-control-host:$TAG" --format '{{.Manifest.Digest}}')"
@@ -69,33 +69,34 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
   > /var/lib/werft/test-ops/release.json
 ```
 
-2. For Kubernetes installations, set `images.registry`, each `images.*.repository` and digest, and the worker runtime from the same custom images. Extract the runtime value per the [package contract](/run-server/self-hosting/reference/packages#직접-빌드한-이미지의-runtime).
+2. For a Kubernetes installation, set `images.registry`, each `images.*.repository` and digest, and the worker runtime to the values of the images you built. How to read the runtime is in the [package contract](/run-server/self-hosting/reference/packages#직접-빌드한-이미지의-runtime).
 
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. Derived worker image with package runtimes
 
-The shipped worker image includes the engine and the tools below. The console shows their versions in **Settings > System > Session rules > Installed software**.
+The worker image includes the engine and the tools below. The console shows their versions in **Settings > System > Session rules > Installed software**.
 
 - JavaScript: Node.js, `npm`, `npx`, Bun
 - Python: Python 3, `pip`, `venv`, and document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`)
 - Go, `make`, `gcc`, `g++`, and the Node.js and Python headers that npm and Python packages with native parts need to build from source
 - `git`, `gh`, `curl`, `jq`, and `pdftotext`/`pdftoppm` (`poppler-utils`)
+- Fonts: [Sarasa UI J](https://github.com/be5invis/Sarasa-Gothic) Regular and Bold for Korean and Japanese (`/usr/share/fonts/truetype/sarasa`), and `fc-list` to find them. The license is the [SIL Open Font License 1.1](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE), which allows shipping the font in an image and embedding it in a PDF. Its text is in the image at `/usr/local/share/doc/sarasa/LICENSE`.
 
-A vulnerability scanner run on the worker image reports advisories for the `tar` inside npm (`/usr/local/lib/node_modules/npm/node_modules/tar`). Werft ships npm as released, and no npm release carries a fixed `tar` yet. This `tar` runs only inside a worker, when a session uses `npm`; Werft's servers do not use it. Werft's own image scan excepts only the advisories already known, only in this place, and only until 2027-01-31. A new advisory, or a `tar` anywhere else in the image, still fails it.
+A vulnerability scanner run on the worker image reports advisories for the `tar` inside npm (`/usr/local/lib/node_modules/npm/node_modules/tar`). Werft ships npm as released, and no npm release carries a fixed `tar` yet. This `tar` runs only inside a worker, when a session uses `npm`; Werft's servers do not use it. Werft's own image scan excepts only the advisories already known, only in this place, and only until 2027-01-31. A new advisory, or a `tar` anywhere else, still fails it.
 
-It does not include `pnpm`, `yarn`, Ruby, or Bundler. To install dependencies with tools like those inside sessions, build a derived image from the shipped worker image and point `WORKER_IMAGE` to it. Follow these rules when building a derived worker:
+It does not include `pnpm`, `yarn`, Ruby, or Bundler. To install dependencies with such tools in sessions, build a derived image from this worker image, set it as `WORKER_IMAGE`, and follow these rules.
 
 - Do not declare any `VOLUME` other than `/workspace`, and do not change the engine/SDK/CLI combination.
-- Registry access still goes solely through the egress proxy's `packages` route ([Execution backends and isolation](/run-server/self-hosting/explanation/isolation)). Because the worker writes [user-level settings for the package tools](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem) into `HOME` at claim time, do not bake registry config into the image.
-- Claude Code mods cannot be used on a Werft worker. The image's `/etc/claude-code/managed-settings.json` allows only mods an organization manages, and Werft configures none. Do not change or remove `/etc/claude-code` in a derived image.
-- Skill files are installed read-only. Copies created outside the skill folder with Python `shutil` gain owner write permission, while copies made with shell `cp` or Node `copyFile` stay read-only and need `chmod u+w` before editing.
+- Whatever the image, registries are reached only through the egress proxy's `packages` route ([Execution backends and isolation](/run-server/self-hosting/explanation/isolation)). The worker writes [user-level settings for the package tools](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem) into `HOME` when it takes a session, so do not put registry settings in a derived image.
+- Claude Code mods cannot be used on a Werft worker. The image's `/etc/claude-code/managed-settings.json` allows only mods an organization manages, and Werft sets up none. Do not change or remove `/etc/claude-code` in a derived image.
+- Skill files are installed read-only. Copies made outside the skill folder with Python `shutil` gain owner write permission. Copies made with shell `cp` or Node `copyFile` stay read-only, so run `chmod u+w` before editing.
 
 <a id="npmpnpmyarnbun-레지스트리-우선순위" />
 #### Registry precedence for npm, pnpm, yarn, and Bun
 
-Because the worker writes user-level `.npmrc`, a repository `.npmrc` that pins `registry=` takes precedence. Since the forward proxy blocks public registry hosts, a plain `npm ci` in such a repo fails with `403 Forbidden - GET https://registry.npmjs.org/...`, and `pnpm install` fails with `No authorization header was set for the request` because the route-scoped token is not sent. Repositories without a pinned registry install through the `packages` route with `npm ci` and `bundle install`.
+The `.npmrc` the worker writes is user-level, so a repository `.npmrc` that pins `registry=` wins. The forward proxy blocks public registry hosts, so a plain `npm ci` in such a repository fails with `403 Forbidden - GET https://registry.npmjs.org/...`. `pnpm install` fails with `No authorization header was set for the request`, because the route's own token is not sent. In repositories that do not pin it, `npm ci` and `bundle install` install through the `packages` route.
 
-When a repository `.npmrc` sets `registry=https://registry.npmjs.org/` and user config sets the route, `config get registry` resolves as follows:
+With `registry=https://registry.npmjs.org/` in the repository `.npmrc` and the route in user config, `config get registry` gives the following.
 
 | Tool | User config only | `npm_config_registry` env var | CLI `--registry` | Notes |
 | --- | --- | --- | --- | --- |
@@ -103,46 +104,45 @@ When a repository `.npmrc` sets `registry=https://registry.npmjs.org/` and user 
 | pnpm 9.15.0 | Repo value wins | Env var wins | `config get` ignores flag | Same precedence as npm |
 | yarn 1.22.22 | Ignored (`registry.yarnpkg.com`) | Ignored | CLI wins | `YARN_REGISTRY` wins (`registry.yarnpkg.com` blocked) |
 
-When a repo pins a registry, override it on the command line in sessions—for example `npm ci --registry <route>/packages/npm/`. The worker passes only an allowlisted set of environment variables to the engine and does not set `npm_config_registry`. Whatever its registry, yarn 1 asks the public registry for the files directly and is refused, so use `npm install` or `bun install`.
+If a repository pins the registry, override it on the command line in the session, as in `npm ci --registry <route>/packages/npm/`. The worker passes only a fixed list of environment variables to the engine, so `npm_config_registry` cannot be used. Whatever its registry, yarn 1 asks the public registry for the files directly and is refused, so use `npm install` or `bun install`.
 
-The shipped `bun install` fetches metadata through the `packages` route, but requests tarballs directly from `dist.tarball` (`https://registry.npmjs.org/...`), which the forward proxy blocks with `403`. Because Bun lacks an equivalent to npm's `replace-registry-host` (default `npmjs`), it cannot install public npm packages directly. Use `npm`.
+`bun install` also installs through the `packages` route. The egress proxy takes the `dist.tarball` address out of the metadata it gives Bun, so Bun downloads from the configured registry.
 
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
 #### Where fetched packages go, and `noexec` on `/tmp` [#package-directories]
 
-The caches of the package tools, and what `pip install` puts in the user's own place (`~/.npm`, `~/.yarn`, `~/.cache`, `~/.local`, `~/go`, and the folders of `~/.cargo`, `~/.m2` and `~/.gradle` other than their settings), sit on the workspace volume rather than in the worker's memory. No checkpoint includes them, so a session that another worker takes over fetches them again. A `node_modules` or `.venv` inside a repository's folder follows that repository's `.gitignore`.
+The caches of the package tools, and what `pip install` puts in the user's own place (`~/.npm`, `~/.yarn`, `~/.cache`, `~/.local`, `~/go`, and the folders of `~/.cargo`, `~/.m2` and `~/.gradle` other than their settings), sit on the workspace volume, not in the worker's memory. No checkpoint includes them, so a session that another worker takes over fetches them again. A `node_modules` or `.venv` inside a repository's folder follows that repository's `.gitignore`.
 
 The `local-docker` backend mounts `/tmp` so that no program can be run from it (`noexec`). Kubernetes workers have no such limit.
 
 - `go test` and `go run` work without any setup. The worker sets `GOTMPDIR` to `~/go/tmp`.
-- `pip` builds from source in `/tmp`. A package that runs a tool it fetched during the build (one that uses Cython, CMake, or Ninja) fails with `Permission denied` or `failed to map segment`. Choose a release that ships a wheel, or put `TMPDIR=$HOME/.cache` before that one command.
+- `pip` builds from source in `/tmp`. A package that runs a tool it fetched during the build (one that uses Cython, CMake, or Ninja) fails with `Permission denied` or `failed to map segment`. Choose a version that has a wheel, or put `TMPDIR=$HOME/.cache` before that one command.
 
 <a id="사설-패키지-registry-허용" />
 #### Allow private package registries
 
-To enable GitHub Packages (private npm and RubyGems), set these two. The API opens `npm.pkg.github.com` and `rubygems.pkg.github.com` through the packages route's grant, so there is no list to hand the proxy.
+To use GitHub Packages (private npm and RubyGems), set these two. The API opens `npm.pkg.github.com` and `rubygems.pkg.github.com`, so you do not allow them yourself.
 
-1. Add `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443`, one per line, to "Extra addresses for package files" in **Settings > System > Session rules** (the old env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` is read no more). GitHub returns 302 redirects to these hosts for tarballs and `.gem` files, and the proxy follows them without forwarding tokens.
-2. For GitHub Enterprise Server, configure `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
+1. Add `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443`, one per line, to "Extra addresses for package files" in **Settings > System > Session rules** (the old env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` is no longer read). GitHub answers tarball and `.gem` requests with 302 redirects to these hosts, and the proxy follows them without the token.
+2. For GitHub Enterprise Server, set `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 
 <a id="확인" />
 ## Verify
 
-- Pull each digest on the target architecture and verify that image smoke, dependency checks, and pre-install checks pass.
-- Confirm that the final image references in `release.json` or `helm template` output match the exact digests in your registry.
-- Verify real session execution separately from image pull success.
+- Pull each digest on the target architecture and check that image smoke, the dependency check, and the pre-install check pass.
+- Check that the images in `release.json` or the `helm template` output match the digests in your registry.
+- An image that can be pulled does not prove that sessions run, so run a real session too.
 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-- **Shipped Bun `403` error**: `bun install` requests `dist.tarball` URLs directly and is blocked by the proxy. Use the image's `npm`.
-- **Repository `.npmrc` conflict**: npm, pnpm, and yarn follow different registry precedence rules. Check the table above and pass `--registry`.
+- **Repository `.npmrc` conflict**: npm, pnpm, and yarn have different registry precedence. See the table above and use `--registry`.
 - **`Permission denied` or `failed to map segment` in a build from source**: A Docker session cannot run a program from `/tmp`. See [Where fetched packages go, and `noexec` on `/tmp`](#package-directories).
 
 <a id="되돌리기" />
 ## Roll back
 
-Before applying the new digests, revert deployment input to the previous version. If already applied, check the runtime and checkpoint support windows in the [upgrade gate](/run-server/self-hosting/upgrade-compose#실행-전-게이트) before rolling back.
+Before the new digests are applied, put the deployment input back to the previous version. If they are already applied, check the runtime and checkpoint support windows in the [upgrade gate](/run-server/self-hosting/upgrade-compose#실행-전-게이트) before rolling back.
 
 <a id="다음에-읽을-곳" />
 ## Next steps

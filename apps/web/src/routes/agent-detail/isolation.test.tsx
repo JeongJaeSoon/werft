@@ -24,7 +24,7 @@ function routes({
   refuse?: string;
   member?: boolean;
 } = {}) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let level = start;
   const detail = () => {

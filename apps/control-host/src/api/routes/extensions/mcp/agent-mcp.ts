@@ -5,10 +5,13 @@ import {
   agentWorkspaceMcpToolsParamsSchema,
   completeWorkspaceMcpOAuthRequestSchema,
   disconnectAgentMcpConnectionResponseSchema,
+  mcpAccountFoldersSchema,
+  mcpConnectionImpactSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
+  putMcpServiceAccountRequestSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   startWorkspaceMcpOAuthResponseSchema,
 } from "@werft-ai/contracts";
@@ -30,6 +33,9 @@ export function registerAgentWorkspaceMcpRoutes(
   connections: Pick<
     WorkspaceMcpService,
     | "putAgentBearerToken"
+    | "putAgentServiceAccount"
+    | "listAgentFolders"
+    | "getAgentImpact"
     | "startAgentOAuth"
     | "completeAgentOAuth"
     | "refreshAgentTools"
@@ -94,6 +100,50 @@ export function registerAgentWorkspaceMcpRoutes(
     return jsonWithSchema(context, agentMcpConnectionResponseSchema, {
       servers: await service.list(caller, params.id),
     });
+  });
+
+  apiRoute(router, "putAgentMcpServiceAccount", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putMcpServiceAccountRequestSchema,
+    );
+    const caller = context.get("caller");
+    await connections.putAgentServiceAccount(
+      caller,
+      params.id,
+      params.server_id,
+      body,
+    );
+    return jsonWithSchema(context, agentMcpConnectionResponseSchema, {
+      servers: await service.list(caller, params.id),
+    });
+  });
+
+  apiRoute(router, "listAgentMcpFolders", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    return jsonWithSchema(
+      context,
+      mcpAccountFoldersSchema,
+      await connections.listAgentFolders(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+      ),
+    );
+  });
+
+  apiRoute(router, "getAgentMcpImpact", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    return jsonWithSchema(
+      context,
+      mcpConnectionImpactSchema,
+      await connections.getAgentImpact(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+      ),
+    );
   });
 
   apiRoute(router, "startAgentMcpOAuth", async (context) => {

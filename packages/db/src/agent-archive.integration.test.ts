@@ -116,14 +116,14 @@ integration("deleting an agent on PostgreSQL", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     const owner = callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),
@@ -133,9 +133,13 @@ integration("deleting an agent on PostgreSQL", () => {
       .insert(memberTeams)
       .values({ id: teamId, workspaceId, name: `team-${teamId.slice(0, 8)}` });
     // An agent's managing team keeps an active member.
-    await db
-      .insert(memberTeamMembers)
-      .values({ id: randomUUID(), workspaceId, teamId, userId });
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId,
+      role: "manager",
+      teamId,
+      userId,
+    });
     return { workspaceId, userId, owner, teamId };
   }
 
@@ -265,7 +269,7 @@ integration("deleting an agent on PostgreSQL", () => {
     const admins = createPostgresAgentAdminStore(db);
     const administered = async () =>
       (await admins.listAdministered(workspaceId, userId, 50)).map(
-        (agent) => agent.id,
+        ({ agent }) => agent.id,
       );
     expect(await administered()).toEqual([agentId]);
 

@@ -34,6 +34,11 @@ import { INVITE_FLOW_KEY } from "./invite.tsx";
 import { POST_LOGIN_PATH_KEY, safeRedirect } from "./login.tsx";
 import { LINK_FLOW_KEY, LINK_REFUSALS, leaveToLink } from "./login-methods.tsx";
 import { TRANSFER_FLOW_KEY, transferRefusalKey } from "./owner-transfer.ts";
+import {
+  createRefusalKey,
+  forgetPasswordFlow,
+  passwordFlowPlace,
+} from "./password-create.tsx";
 
 export interface ProviderCallbackSearch {
   readonly code?: string;
@@ -105,7 +110,7 @@ type Finished =
       readonly test: LoginProviderTestResult;
     };
 
-/** What the provider answered to an admin's test, and what it would mean. */
+/** What the provider answered to an owner's test, and what it would mean. */
 function TestResult({ test }: { readonly test: LoginProviderTestResult }) {
   const { t } = useI18n();
   if (!test.passed)
@@ -227,12 +232,14 @@ export function ProviderCallbackScreen() {
   const [linking] = useState(() => flowStarted(LINK_FLOW_KEY, state));
   const [transferring] = useState(() => flowStarted(TRANSFER_FLOW_KEY, state));
   const [deleting] = useState(() => readDeletionFlow(state));
+  const [creating] = useState(() => passwordFlowPlace(state));
   useEffect(() => {
     forgetDeletionFlow();
     try {
       sessionStorage.removeItem(INVITE_FLOW_KEY);
       sessionStorage.removeItem(LINK_FLOW_KEY);
       sessionStorage.removeItem(TRANSFER_FLOW_KEY);
+      forgetPasswordFlow();
     } catch {
       // Nothing to forget where nothing could be kept.
     }
@@ -270,6 +277,21 @@ export function ProviderCallbackScreen() {
       }),
     [navigate],
   );
+  // The same for making a password, on the account or the login settings.
+  const backToPassword = useCallback(
+    (refused?: MessageKey) =>
+      navigate({
+        ...(creating === "login-settings"
+          ? { to: "/settings/workspace/login" }
+          : { to: "/account", hash: "login-methods" }),
+        replace: true,
+        state: (previous) => ({
+          ...previous,
+          passwordCreated: refused ? { refused } : {},
+        }),
+      }),
+    [navigate, creating],
+  );
   // A deletion not booked goes back to its screen, with what was chosen there.
   const backToDeletion = useCallback(
     (key: MessageKey) =>
@@ -306,7 +328,7 @@ export function ProviderCallbackScreen() {
         }),
       ),
     onSuccess: async (answer) => {
-      // An admin's test signed nobody in: their session and what it has
+      // An owner's test signed nobody in: their session and what it has
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
       if (answer.outcome === "linked") return backToLoginMethods();
@@ -316,6 +338,7 @@ export function ProviderCallbackScreen() {
       if (answer.outcome === "reauthenticated") {
         const { action } = answer;
         if (action.kind === "transfer_primary_owner") return backToTransfer();
+        if (action.kind === "create_password") return backToPassword();
         return navigate({
           to: "/sessions/hidden/$id",
           params: { id: action.hidden_id },
@@ -332,6 +355,7 @@ export function ProviderCallbackScreen() {
     onError: async (error) => {
       if (linking) await backToLoginMethods(linkRefusalKey(error));
       if (transferring) await backToTransfer(transferRefusalKey(error));
+      if (creating) await backToPassword(createRefusalKey(error, true));
       await backToDeletion(deletionRefusalKey(error, "callback"));
     },
   });
@@ -351,6 +375,9 @@ export function ProviderCallbackScreen() {
     } else if (transferring) {
       sent.current = true;
       void backToTransfer("workspace.transfer.cancelled");
+    } else if (creating) {
+      sent.current = true;
+      void backToPassword("loginMethods.create.cancelled");
     } else if (deleting) {
       sent.current = true;
       void backToDeletion("workspace.transfer.cancelled");
@@ -363,13 +390,15 @@ export function ProviderCallbackScreen() {
     backToLoginMethods,
     transferring,
     backToTransfer,
+    creating,
+    backToPassword,
     deleting,
     backToDeletion,
   ]);
 
   // One given up says so on the screen it goes back to, not here.
   const failure =
-    (code && state) || linking || transferring || deleting
+    (code && state) || linking || transferring || creating || deleting
       ? null
       : joining
         ? "invite.provider.cancelled"

@@ -57,7 +57,7 @@ const ROLES: Record<Person, WorkspaceRole> = {
   member: "member",
   nonmember: "member",
   requester: "member",
-  owner: "admin",
+  owner: "owner",
   outsider: "member",
 };
 const IN_CHANNEL: readonly string[] = [USERS.member, USERS.outsider];
@@ -97,9 +97,7 @@ const agents: AgentAuthority = {
   async agentOf() {
     return AGENT;
   },
-  async isAdmin() {
-    return false;
-  },
+  relationTo: async () => null,
   async usageOf(_workspaceId, _agentId, person) {
     return person.userId === USERS.outsider
       ? { allowed: false, basis: "managing_team", teamId: null }
@@ -675,6 +673,9 @@ describe("pending requests after the requester left", () => {
           async listStopCancelled() {
             return [];
           },
+          async listSettled() {
+            return [];
+          },
           async listOpenAcross() {
             return [];
           },
@@ -683,6 +684,9 @@ describe("pending requests after the requester left", () => {
           },
           async recordSelfApproval() {
             throw new Error("never reached");
+          },
+          async confirmOf() {
+            return undefined;
           },
           async requestOutcome() {
             throw new Error("never reached");

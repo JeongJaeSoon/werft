@@ -47,7 +47,7 @@ export function ConnectTab({ agent }: { readonly agent: Agent }) {
           <AgentAccountChannels agent={agent} manages={manages} />
         </TabSection>
       ) : null}
-      {/* Its admins and the workspace's; the server refuses anyone else. */}
+      {/* Its owners and the workspace's; the server refuses anyone else. */}
       {manages ? (
         <TabSection anchor="con-addr">
           <AgentAddresses agentId={agent.id} />

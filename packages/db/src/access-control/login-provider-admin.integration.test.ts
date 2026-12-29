@@ -41,7 +41,7 @@ const KEY = SecretKey.fromHex("ab".repeat(32), "test");
 const FIRST_SECRET = "first-client-secret-1111";
 const SECOND_SECRET = "second-client-secret-2222";
 
-integration("login provider admin store", () => {
+integration("login provider owner store", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -73,8 +73,8 @@ integration("login provider admin store", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: ownerId, role: "admin" });
-    // Keeps the workspace with a live admin while the owner loses the role.
+      .values({ workspaceId, userId: ownerId, role: "owner" });
+    // Keeps the workspace with a live owner while the owner loses the role.
     await db.insert(users).values({
       id: keeperId,
       email: "keeper@example.com",
@@ -82,7 +82,7 @@ integration("login provider admin store", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: keeperId, role: "admin" });
+      .values({ workspaceId, userId: keeperId, role: "owner" });
     await namePrimaryOwner(ownerId);
     // An older membership elsewhere, off: turned back on, the owner's
     // session lands there as a member.
@@ -856,7 +856,7 @@ integration("login provider admin store", () => {
       () =>
         db
           .update(memberships)
-          .set({ role: "admin" })
+          .set({ role: "owner" })
           .where(
             and(
               eq(memberships.userId, ownerId),
@@ -948,7 +948,7 @@ integration("login provider admin store", () => {
       if (waiting.outcome !== "stored") throw new Error(waiting.outcome);
       const before = await current(provider.id);
       try {
-        // The database keeps the primary owner a live admin, so the name
+        // The database keeps the primary owner a live owner, so the name
         // moves before these.
         if (["demoted", "offboarded", "disabled"].includes(what)) {
           await namePrimaryOwner(keeperId);

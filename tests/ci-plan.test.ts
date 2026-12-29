@@ -1493,6 +1493,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system index.ts",
     "system log-forward.ts",
     "system log-record.ts",
+    "system mcp-confirm.ts",
     "system package-advisories.ts",
     "system redaction.ts",
     "system secret-filter.ts",
@@ -1565,7 +1566,7 @@ test("is_test_ops_path leaves out only the packages of what its suite and script
     expect.arrayContaining([
       "scripts/lib/upgrade-migrations.ts",
       "scripts/lib/backup-lib.sh",
-      "scripts/lib/decode-manifest.ts",
+      "scripts/lib/verify-rows.ts",
       "infra/compose.test-ops.s3.yml",
       "infra/localstack/init/10-create-resources.sh",
     ]),

@@ -55,7 +55,7 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 
 This command restores PostgreSQL and the object store into a throwaway project and compares every checkpoint pointer by version (it does not start the API).
 
-The migration list recorded in the backup must match the current checkout exactly. An older backup, or one with migrations the checkout does not know, exits with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, then restore and verify there. Run migrations afterwards as a separate step.
+The migration list recorded in the backup must match the current checkout exactly. An older backup, or one with migrations the checkout does not know, exits with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, then restore and verify there. Run migrations afterwards as a separate step. A backup taken after you upgraded and went back to the earlier release is restored with the `source_commit` of the newer release, because going back leaves its migrations in the DB.
 
 <a id="백업-뒤에-지운-내용" />
 #### Content deleted since the backup
@@ -67,7 +67,7 @@ Deleting any of the following leaves a record under `deletions/` in the checkpoi
 - Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
 - Messages deleted in Slack, if Werft held anything of them
 - [Conversations deleted in the console](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제). Hiding one, restoring one and cancelling a scheduled deletion leave a record too, and each is carried out again in a restored database. This record also holds the reason chosen
-- [Conversation records an admin deleted earlier](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
+- [Conversation records an owner deleted earlier](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
 - [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
 
 A record holds ids, revision numbers, the location of a Slack message, and times. It holds no title, path, text, or name of who deleted it. When the API deletes agent memory again, the audit log gets one line per file, or one per agent for the memory of a deleted agent. The time of the first deletion is in its receipt, and who deleted it shows as "Unknown".
@@ -127,6 +127,8 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 ```
 
 The commands print how many records they downloaded and uploaded. When the two numbers match, run the migrations and start the API.
+
+An installation with [moved model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) backs up and restores with the checkout of the release that moved them, or a later one. The `backup.sh` of a release that moves no calls, such as `v0.7.0`, does take every file under `model-call-archive/`. Its `restore.sh`, however, neither writes the new versions of the files it puts back into the database nor holds them, so the restored installation cannot read the moved days.
 
 Revoking an API key, removing a member, and deleting a connection leave no record. If they happened after the backup, a restore returns them to their state at the time of the backup and they can be used again. Check them after the restore, and revoke, remove, or delete them again where needed.
 
@@ -192,9 +194,9 @@ Kubernetes installations use AWS managed features and chart CronJobs instead of 
 | Checkpoint cleanup | Chart `checkpointGc.schedule` CronJob (default `0 4 * * 0`) |
 | Permanent session purge | Chart `sessionPurge.schedule` CronJob (default `0 6 * * *`) |
 
-- **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold, so the version stays through overwrites and deletes. A restore does not copy the bucket: it points to versions in the same bucket. Do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) exist only as those objects. If you restore the database but lose the bucket, those events cannot be read.
+- **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold, so the version stays through overwrites and deletes. A restore does not copy the bucket: it points to versions in the same bucket. Do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) and calls moved to `model-call-archive/` by [model call archiving](/run-server/self-hosting/reference/storage#모델-호출-보관) exist only as those objects. If you restore the database but lose the bucket, they cannot be read.
 - **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC.
-  - For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable.
+  - For `session-archive/` and `model-call-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events and model calls unreadable.
   - Set no transition on `deletions/` either. If company policy requires an expiration, make it longer than the retention of your oldest backup or snapshot. Content whose record expired sooner comes back when that backup is restored.
 - **Deleted content**: The bucket stays the same, so there are no records to copy. Restore in this order.
   1. If the original database is still up, make sure [no record is waiting to be written](#백업-뒤에-지운-내용).

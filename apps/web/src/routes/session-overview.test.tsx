@@ -10,10 +10,13 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const AT = "2026-12-16T05:00:00.000Z";
 const AGENT = "Release helper";
 
-/** An admin as the server's role table gives one: it may list every session. */
+/** An owner as the server's role table gives one: it may list every session. */
 function adminMe(): AuthMeResponse {
   const who = me();
-  return { ...who, permissions: [...who.permissions, "session.admin_list"] };
+  return {
+    ...who,
+    permissions: [...who.permissions, "session.workspace_list"],
+  };
 }
 
 function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -80,7 +83,7 @@ const dotOf = (part: HTMLElement | null | undefined) =>
 const classes = (element: Element | null | undefined) =>
   (element?.getAttribute("class") ?? "").split(/\s+/);
 
-describe("the admin sessions table's columns", () => {
+describe("the owner sessions table's columns", () => {
   test("each heading's ratio and kind: the design's data-cols, but the id and the start time never give way", async () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
@@ -115,8 +118,8 @@ describe("the admin sessions table's columns", () => {
     ]);
     // The stop column's heading is there for screen readers only.
     const stopHead = heads[9]?.querySelector(".sr-only");
-    expect(stopHead?.textContent).toBe("어드민 종료");
-    expect(heads[9]?.textContent).toBe("어드민 종료");
+    expect(stopHead?.textContent).toBe("오너 종료");
+    expect(heads[9]?.textContent).toBe("오너 종료");
   });
 
   test("each cell's kind; on a phone only the stop button and the cost sum stay beside the title", async () => {
@@ -330,7 +333,7 @@ describe("the admin sessions table's columns", () => {
     expect(await source(inPrivate)).toBe("Slack");
   });
 
-  test("each row takes one tab stop, and the admin's stop button beside it", async () => {
+  test("each row takes one tab stop, and the owner's stop button beside it", async () => {
     const session = summary({ title: "배포 점검" });
     const stops = async () =>
       Array.from(
@@ -351,11 +354,11 @@ describe("the admin sessions table's columns", () => {
     ).toEqual(["A"]);
   });
 
-  test("the admin stop: a grey ghost icon button with the stop circle", async () => {
+  test("the owner stop: a grey ghost icon button with the stop circle", async () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
     const button = await screen.findByRole("button", {
-      name: "어드민 종료: 배포 점검",
+      name: "오너 종료: 배포 점검",
     });
     expect(button.getAttribute("data-size")).toBe("icon-sm");
     for (const token of [
@@ -386,7 +389,7 @@ describe("the admin sessions table's columns", () => {
   });
 });
 
-describe("the admin sessions table's status", () => {
+describe("the owner sessions table's status", () => {
   test("every status: its dot in the cell and on the phone's line, and whether it is still at work", async () => {
     const rows = (
       [
@@ -639,7 +642,7 @@ describe("the admin sessions table's status", () => {
   });
 });
 
-describe("the admin sessions table in other languages", () => {
+describe("the owner sessions table in other languages", () => {
   test("in ja its headings and its sum line are Japanese", async () => {
     const session = summary({ title: "配布点検", cost_usd: "0.25" });
     show([session], "ja");
@@ -659,7 +662,7 @@ describe("the admin sessions table in other languages", () => {
       "開始",
       "所要時間",
       "費用",
-      "管理者による終了",
+      "オーナーによる終了",
     ]);
     expect(
       Array.from(table.querySelectorAll("tfoot td")).map(

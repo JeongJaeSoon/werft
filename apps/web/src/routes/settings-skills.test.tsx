@@ -7,6 +7,7 @@ import type {
   SkillVersionFiles,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -239,7 +240,7 @@ describe("승인 대기 표시", () => {
 
   test("관리자에게는 설정 메뉴의 스킬 라이브러리 줄에 승인 대기 수가 보인다", async () => {
     renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       ...pendingList,
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
@@ -263,8 +264,8 @@ describe("승인 대기 표시", () => {
   test("에이전트 관리자에게는 홈에도 메뉴에도 표시가 없고 목록을 묻지도 않는다", async () => {
     const { api } = renderAt("/", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () =>
-        json(200, { items: [agentServer().detail().agent] }),
+      "GET /v1/assigned-agents": () =>
+        assignedAgents([agentServer().detail().agent]),
       ...pendingList,
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
@@ -786,13 +787,13 @@ describe("업로드 거절", () => {
         "owner",
       );
     expect(text("ko")).toBe(
-      "스킬 내용이 검사를 지나지 못했습니다. 비밀 값으로 보이는 문자열: notes.txt:12 · 화면에 보이지 않는 Unicode 문자(tag 문자, 방향 덮어쓰기): SKILL.md · 허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일): tool.bin",
+      "스킬 내용이 검사를 지나지 못했습니다. 비밀 값으로 보이는 문자열: notes.txt:12 · 화면에 보이지 않는 Unicode 문자(tag 문자, 방향 덮어쓰기): SKILL.md · 허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일): tool.bin 비밀 값이면 그 줄에서 빼고, 자리표시라면 <your-token>처럼 적으세요.",
     );
     expect(text("en")).toBe(
-      "The skill did not pass the checks. A string that looks like a secret: notes.txt:12 · Unicode characters that do not show (tag characters, direction overrides): SKILL.md · A file type that is not accepted (an executable, an archive or an unknown binary): tool.bin",
+      "The skill did not pass the checks. A string that looks like a secret: notes.txt:12 · Unicode characters that do not show (tag characters, direction overrides): SKILL.md · A file type that is not accepted (an executable, an archive or an unknown binary): tool.bin Take a secret out of that line; write a placeholder as <your-token>.",
     );
     expect(text("ja")).toBe(
-      "スキルの内容が検査を通りませんでした。 シークレットに見える文字列: notes.txt:12 · 画面に見えない Unicode 文字（tag 文字、方向の上書き）: SKILL.md · 受け付けないファイル種別（実行ファイル、圧縮ファイル、不明なバイナリ）: tool.bin",
+      "スキルの内容が検査を通りませんでした。 シークレットに見える文字列: notes.txt:12 · 画面に見えない Unicode 文字（tag 文字、方向の上書き）: SKILL.md · 受け付けないファイル種別（実行ファイル、圧縮ファイル、不明なバイナリ）: tool.bin シークレットならその行から取り除き、見本の値なら <your-token> のように書いてください。",
     );
   });
 
@@ -1101,7 +1102,7 @@ describe("저장소 스킬", () => {
     expect(api.calls.some(({ method }) => method !== "GET")).toBe(false);
   });
 
-  test("구성원에게는 저장소 화면으로 가는 링크를 보이지 않는다", async () => {
+  test("멤버에게는 저장소 화면으로 가는 링크를 보이지 않는다", async () => {
     renderAt("/settings/workspace/skills/triage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...listed(repositorySkill()),

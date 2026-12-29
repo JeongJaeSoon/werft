@@ -52,19 +52,19 @@ const method = (
   password: string,
 ) => facts.method ?? password;
 
-/** How somebody became an admin, in the words given for that way. */
+/** How somebody became an owner, in the words given for that way. */
 const added = (
   { facts }: Extract<MemberNotice, { kind: "admin_added" }>,
   words: Record<typeof facts.via, (name: string, by: string | null) => string>,
-) => words[facts.via](facts.admin_name, facts.by_name);
+) => words[facts.via](facts.owner_name, facts.by_name);
 
-/** Whether the new admin is the person the notice goes to. */
+/** Whether the new owner is the person the notice goes to. */
 const ofReader = ({
   facts: { via },
 }: Extract<MemberNotice, { kind: "admin_added" }>) =>
   via === "you_by_role_change" || via === "you_by_operator";
 
-// Product copy. An admin who revoked a key is only "an admin", and why is
+// Product copy. An owner who revoked a key is only "an owner", and why is
 // left to the console: the reason is free text somebody typed.
 const COPY: Readonly<Record<UserLocale, Copy>> = {
   ko: {
@@ -74,7 +74,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "api_key_revoked":
           return {
             title: "API 키가 폐기되었습니다",
-            body: `어드민이 회원님의 API 키${quoted(notice, "(“", "”)")}를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.`,
+            body: `오너가 회원님의 API 키${quoted(notice, "(“", "”)")}를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.`,
             link: "내 API 키 열기",
             path: "/account#api-keys",
           };
@@ -97,51 +97,51 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : "프라이머리 오너가 바뀌었습니다",
             body:
               notice.facts.by === "self"
-                ? `회원님 계정으로 ${workspace}의 프라이머리 오너를 ${notice.facts.to_name} 님에게 넘겼습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.`
-                : `서버 운영자가 ${workspace}의 프라이머리 오너를 회원님에서 ${notice.facts.to_name} 님으로 바꿨습니다. 모르는 일이라면 워크스페이스 어드민에게 물어보세요.`,
+                ? `회원님 계정으로 ${workspace}의 프라이머리 오너를 ${notice.facts.to_name} 님에게 넘겼습니다. 직접 한 일이 아니라면 바로 워크스페이스 오너에게 알리세요.`
+                : `서버 운영자가 ${workspace}의 프라이머리 오너를 회원님에서 ${notice.facts.to_name} 님으로 바꿨습니다. 모르는 일이라면 워크스페이스 오너에게 물어보세요.`,
             link: "콘솔 열기",
             path: "/",
           };
         case "login_method_linked":
           return {
             title: "로그인 수단이 연결되었습니다",
-            body: `회원님 계정에 새 로그인 수단(${method(notice, "비밀번호")})이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.`,
+            body: `회원님 계정에 새 로그인 수단(${method(notice, "비밀번호")})이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요.`,
             link: "내 로그인 수단 열기",
             path: LOGIN_METHODS_PATH,
           };
         case "login_method_unlinked":
           return {
             title: "로그인 수단의 연결이 해제되었습니다",
-            body: `회원님 계정에서 로그인 수단(${method(notice, "비밀번호")})의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.`,
+            body: `회원님 계정에서 로그인 수단(${method(notice, "비밀번호")})의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 오너에게 알리세요.`,
             link: "내 로그인 수단 열기",
             path: LOGIN_METHODS_PATH,
           };
         case "admin_added":
           return {
             title: ofReader(notice)
-              ? "어드민이 되었습니다"
-              : "새 어드민이 생겼습니다",
+              ? "오너가 되었습니다"
+              : "새 오너가 생겼습니다",
             body: added(notice, {
               role_change: (name, by) =>
-                `${by} 님이 ${name} 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.`,
+                `${by} 님이 ${name} 님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요.`,
               invite: (name, by) =>
-                `${by} 님이 어드민으로 초대한 ${name} 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 어드민에게 물어보세요.`,
+                `${by} 님이 오너로 초대한 ${name} 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 오너에게 물어보세요.`,
               own_invite: (name) =>
-                `회원님이 어드민으로 초대한 ${name} 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요.`,
+                `회원님이 오너로 초대한 ${name} 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 오너에게 알리세요.`,
               operator: (name) =>
-                `서버 운영자가 ${name} 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.`,
+                `서버 운영자가 ${name} 님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.`,
               you_by_role_change: (_you, by) =>
-                `${by} 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.`,
+                `${by} 님이 회원님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요.`,
               you_by_operator: () =>
-                "서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+                "서버 운영자가 회원님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
             }),
-            link: "구성원 열기",
+            link: "멤버 열기",
             path: MEMBERS_PATH,
           };
         case "app_disconnected":
           return {
             title: "Slack 알림이 꺼졌습니다",
-            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 어드민에게 물어보세요.`,
+            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 오너에게 물어보세요.`,
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
           };
@@ -171,7 +171,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "api_key_revoked":
           return {
             title: "Your API key was revoked",
-            body: `An admin revoked your API key${quoted(notice, " “", "”")}. Programs that used it can no longer reach Werft. The reason is in the console.`,
+            body: `An owner revoked your API key${quoted(notice, " “", "”")}. Programs that used it can no longer reach Werft. The reason is in the console.`,
             link: "Open my API keys",
             path: "/account#api-keys",
           };
@@ -194,43 +194,43 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : "The primary owner changed",
             body:
               notice.facts.by === "self"
-                ? `Your account transferred the primary owner role of ${workspace} to ${notice.facts.to_name}. If this wasn't you, tell a workspace admin right away.`
-                : `The server's operator moved the primary owner role of ${workspace} from you to ${notice.facts.to_name}. If you didn't expect this, ask a workspace admin.`,
+                ? `Your account transferred the primary owner role of ${workspace} to ${notice.facts.to_name}. If this wasn't you, tell a workspace owner right away.`
+                : `The server's operator moved the primary owner role of ${workspace} from you to ${notice.facts.to_name}. If you didn't expect this, ask a workspace owner.`,
             link: "Open the console",
             path: "/",
           };
         case "login_method_linked":
           return {
             title: "A sign-in method was connected",
-            body: `A new sign-in method (${method(notice, "password")}) was connected to your account. If this wasn't you, disconnect it now and tell a workspace admin.`,
+            body: `A new sign-in method (${method(notice, "password")}) was connected to your account. If this wasn't you, disconnect it now and tell a workspace owner.`,
             link: "Open my sign-in methods",
             path: LOGIN_METHODS_PATH,
           };
         case "login_method_unlinked":
           return {
             title: "A sign-in method was disconnected",
-            body: `A sign-in method (${method(notice, "password")}) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace admin right away.`,
+            body: `A sign-in method (${method(notice, "password")}) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace owner right away.`,
             link: "Open my sign-in methods",
             path: LOGIN_METHODS_PATH,
           };
         case "admin_added":
           return {
             title: ofReader(notice)
-              ? "You are now an admin"
-              : "There is a new admin",
+              ? "You are now an owner"
+              : "There is a new owner",
             body: added(notice, {
               role_change: (name, by) =>
-                `${by} made ${name} an admin. If you didn't expect this, ask ${by} or another admin.`,
+                `${by} made ${name} an owner. If you didn't expect this, ask ${by} or another owner.`,
               invite: (name, by) =>
-                `${name} joined as an admin, invited by ${by}. If you didn't expect this, ask who invited them or another admin.`,
+                `${name} joined as an owner, invited by ${by}. If you didn't expect this, ask who invited them or another owner.`,
               own_invite: (name) =>
-                `${name} joined as an admin, invited by you. If you didn't send this invite, tell another admin right away.`,
+                `${name} joined as an owner, invited by you. If you didn't send this invite, tell another owner right away.`,
               operator: (name) =>
-                `The server's operator made ${name} an admin. If you didn't expect this, ask the operator.`,
+                `The server's operator made ${name} an owner. If you didn't expect this, ask the operator.`,
               you_by_role_change: (_you, by) =>
-                `${by} made you an admin. If you didn't expect this, ask ${by} or another admin.`,
+                `${by} made you an owner. If you didn't expect this, ask ${by} or another owner.`,
               you_by_operator: () =>
-                "The server's operator made you an admin. If you didn't expect this, ask the operator.",
+                "The server's operator made you an owner. If you didn't expect this, ask the operator.",
             }),
             link: "Open members",
             path: MEMBERS_PATH,
@@ -238,7 +238,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "app_disconnected":
           return {
             title: "Slack notices are off",
-            body: `${notice.facts.by_name} disconnected the Werft app of ${workspace} from Slack. This is the app's last notice. Until it is installed again, security notices show only in the console. If you didn't expect this, ask them or another admin.`,
+            body: `${notice.facts.by_name} disconnected the Werft app of ${workspace} from Slack. This is the app's last notice. Until it is installed again, security notices show only in the console. If you didn't expect this, ask them or another owner.`,
             link: "Open Slack settings",
             path: SETTINGS_PATH,
           };
@@ -273,7 +273,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "api_key_revoked":
           return {
             title: "API キーが失効しました",
-            body: `管理者があなたの API キー${quoted(notice, "「", "」")}を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。`,
+            body: `オーナーがあなたの API キー${quoted(notice, "「", "」")}を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。`,
             link: "自分の API キーを開く",
             path: "/account#api-keys",
           };
@@ -296,43 +296,43 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : "プライマリーオーナーが変わりました",
             body:
               notice.facts.by === "self"
-                ? `あなたのアカウントから、${workspace}のプライマリーオーナーを${notice.facts.to_name} さんに譲渡しました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。`
-                : `サーバーの運用者が、${workspace}のプライマリーオーナーをあなたから${notice.facts.to_name} さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。`,
+                ? `あなたのアカウントから、${workspace}のプライマリーオーナーを${notice.facts.to_name} さんに譲渡しました。心当たりがない場合は、すぐにワークスペースオーナーに知らせてください。`
+                : `サーバーの運用者が、${workspace}のプライマリーオーナーをあなたから${notice.facts.to_name} さんに変更しました。心当たりがない場合は、ワークスペースオーナーに確認してください。`,
             link: "コンソールを開く",
             path: "/",
           };
         case "login_method_linked":
           return {
             title: "ログイン方法が連携されました",
-            body: `あなたのアカウントに新しいログイン方法（${method(notice, "パスワード")}）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。`,
+            body: `あなたのアカウントに新しいログイン方法（${method(notice, "パスワード")}）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペースオーナーに知らせてください。`,
             link: "自分のログイン方法を開く",
             path: LOGIN_METHODS_PATH,
           };
         case "login_method_unlinked":
           return {
             title: "ログイン方法の連携が解除されました",
-            body: `あなたのアカウントからログイン方法（${method(notice, "パスワード")}）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。`,
+            body: `あなたのアカウントからログイン方法（${method(notice, "パスワード")}）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペースオーナーに知らせてください。`,
             link: "自分のログイン方法を開く",
             path: LOGIN_METHODS_PATH,
           };
         case "admin_added":
           return {
             title: ofReader(notice)
-              ? "管理者になりました"
-              : "新しい管理者が追加されました",
+              ? "オーナーになりました"
+              : "新しいオーナーが追加されました",
             body: added(notice, {
               role_change: (name, by) =>
-                `${by} さんが${name} さんを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。`,
+                `${by} さんが${name} さんをオーナーに変更しました。心当たりがない場合は、変更した人か別のオーナーに確認してください。`,
               invite: (name, by) =>
-                `${by} さんが管理者として招待した${name} さんが参加しました。心当たりがない場合は、招待した人か別の管理者に確認してください。`,
+                `${by} さんがオーナーとして招待した${name} さんが参加しました。心当たりがない場合は、招待した人か別のオーナーに確認してください。`,
               own_invite: (name) =>
-                `あなたが管理者として招待した${name} さんが参加しました。招待した覚えがない場合は、すぐに別の管理者に知らせてください。`,
+                `あなたがオーナーとして招待した${name} さんが参加しました。招待した覚えがない場合は、すぐに別のオーナーに知らせてください。`,
               operator: (name) =>
-                `サーバーの運用者が${name} さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。`,
+                `サーバーの運用者が${name} さんをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。`,
               you_by_role_change: (_you, by) =>
-                `${by} さんがあなたを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。`,
+                `${by} さんがあなたをオーナーに変更しました。心当たりがない場合は、変更した人か別のオーナーに確認してください。`,
               you_by_operator: () =>
-                "サーバーの運用者があなたを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+                "サーバーの運用者があなたをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
             }),
             link: "メンバーを開く",
             path: MEMBERS_PATH,
@@ -340,7 +340,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "app_disconnected":
           return {
             title: "Slack 通知がオフになりました",
-            body: `${notice.facts.by_name} さんが${workspace}の Werft アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別の管理者に確認してください。`,
+            body: `${notice.facts.by_name} さんが${workspace}の Werft アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別のオーナーに確認してください。`,
             link: "Slack 設定を開く",
             path: SETTINGS_PATH,
           };

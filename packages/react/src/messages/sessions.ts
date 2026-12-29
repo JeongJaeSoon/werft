@@ -123,7 +123,7 @@ export const sessionsKo = {
   "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
   "session.usage.adminZeroed":
-    "어드민이 0원으로 바꿈: {models} 호출 {count}건, 토큰 {tokens}개는 비용에 들어가지 않습니다",
+    "오너가 0원으로 바꿈: {models} 호출 {count}건, 토큰 {tokens}개는 비용에 들어가지 않습니다",
   "session.usage.unknownPriceNote":
     "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다. 이런 호출이 생기면 이 세션은 모델을 더 부르지 않습니다",
   "session.usage.estimatedCalls":
@@ -160,7 +160,7 @@ export const sessionsKo = {
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
     "작업을 다시 여는 중입니다. 보낸 입력은 대기열에서 기다립니다.",
-  "session.blocked.needsDecision": "어드민의 복구 결정을 기다립니다.",
+  "session.blocked.needsDecision": "오너의 복구 결정을 기다립니다.",
   "session.blocked.transcriptLimit":
     "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
   "session.blocked.sourceDeleted":
@@ -264,16 +264,14 @@ export const sessionsKo = {
   "session.share.team": "고른 팀 {count}개",
   "session.share.workspace": "담당 팀이 보기(워크스페이스 모두)",
   "session.share.workspaceLimited":
-    "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
+    "담당 팀이 보기(담당 팀, 에이전트 관리자, 오너)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
   ...sessionSettingsKo,
   "session.controls.title": "세션 조작",
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
-    "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
-  "session.answer.denyReason": "거절하는 이유 (선택)",
-  "session.answer.denyReasonOpen": "이유 적고 거절",
+    "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -307,7 +305,7 @@ export const sessionsKo = {
   "session.composer.held":
     "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
   "session.composer.adminStopped":
-    "어드민이 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+    "오너가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
   "session.wait.queued": "앞선 요청을 처리하고 있습니다.",
 
@@ -364,7 +362,7 @@ export const sessionsKo = {
   "session.events.newer": "새 메시지",
   "inbox.why.started": "내가 시작한 세션",
   "inbox.why.shared": "공유받은 세션",
-  "inbox.why.administered": "내가 관리하는 에이전트",
+  "inbox.why.assigned": "내가 맡은 에이전트",
 
   "session.event.kind.status": "상태",
   "session.event.kind.system": "시스템",
@@ -378,14 +376,14 @@ export const sessionsKo = {
   "session.event.kind.result": "턴 끝",
   "session.event.kind.error": "오류",
   "session.event.error.modelNotAllowed":
-    "{model} 모델이 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 어드민에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
+    "{model} 모델이 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 오너에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
-    "이 세션이 쓰던 {model} 모델이 {connection} 연결의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 어드민이 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
+    "이 세션이 쓰던 {model} 모델이 {connection} 연결의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 오너가 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
   ...budgetRefusalsKo,
   "session.event.error.sessionSpend":
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 어드민이 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 오너가 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
-    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
+    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
   "session.event.noCapacity":
     "자리가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다.",
   "session.event.noCapacityPaused":
@@ -405,7 +403,7 @@ export const sessionsKo = {
   "session.event.cutTurnGaveUp":
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
-    "에이전트 관리자나 어드민이 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
+    "에이전트 관리자나 오너가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
   "session.recovery.unknown": "마지막 일이 어디까지 됐는지 알 수 없습니다",
@@ -420,7 +418,7 @@ export const sessionsKo = {
   "session.recovery.retryRestore.hint":
     "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
-    "{model} 모델을 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 어드민에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
+    "{model} 모델을 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 오너에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from} 모델이 허용 목록에서 빠져 같은 시리즈의 {to} 모델로 옮겼습니다. 다음 턴부터 {to} 모델로 실행됩니다.",
   "session.event.agentSettingsChanged":
@@ -480,6 +478,10 @@ export const sessionsKo = {
   "session.event.codeChannelArchived": "코드 채널이 보관됨",
   "session.event.turnStopped": "이 작업은 끝나기 전에 멈췄습니다.",
   "session.event.turnCancelled": "이 작업은 취소되었습니다.",
+  "session.event.takenAlong":
+    "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다. 사람이 다음 메시지를 보내면 함께 에이전트에게 전합니다.",
+  "session.event.takenAlongUnwritten":
+    "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   ...turnOutputKo,
@@ -567,7 +569,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.usage.knownAndUnknownPrice":
     "{amount} + calls of unknown price: {count}",
   "session.usage.adminZeroed":
-    "Set to no cost by an admin: {count} calls to {models}, {tokens} tokens, not in the cost",
+    "Set to no cost by an owner: {count} calls to {models}, {tokens} tokens, not in the cost",
   "session.usage.unknownPriceNote":
     "The cost of calls of unknown price is not known, so it is in neither the cost nor the cost limit. Once there is one, this session calls no further model",
   "session.usage.estimatedCalls":
@@ -607,8 +609,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.retrying": "It will try again shortly.",
   "session.blocked.reopening":
     "Reopening the work. Messages you sent wait in the queue.",
-  "session.blocked.needsDecision":
-    "It waits for an administrator's recovery decision.",
+  "session.blocked.needsDecision": "It waits for an owner's recovery decision.",
   "session.blocked.transcriptLimit":
     "The conversation record is over its limit, so no new turn is taken.",
   "session.blocked.sourceDeleted":
@@ -720,16 +721,14 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.team": "Chosen teams: {count}",
   "session.share.workspace": "Responsible team (everyone in the workspace)",
   "session.share.workspaceLimited":
-    "Responsible team (the team, agent admins and admins)",
+    "Responsible team (the team, agent managers and owners)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
   ...sessionSettingsEn,
   "session.controls.title": "Session controls",
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
-    "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
-  "session.answer.denyReason": "Why deny? (optional)",
-  "session.answer.denyReasonOpen": "Deny with a reason",
+    "Only the person who asked for this, the agent's managers and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -764,7 +763,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.held":
     "The session is on hold and takes no messages. You can write once it goes on again.",
   "session.composer.adminStopped":
-    "An admin stopped this session, so it cannot be resumed. To go on, start a new session with this agent.",
+    "An owner stopped this session, so it cannot be resumed. To go on, start a new session with this agent.",
   "session.composer.sent": "Message sent.",
   "session.wait.queued": "Working through earlier requests.",
 
@@ -821,7 +820,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.events.newer": "New messages",
   "inbox.why.started": "Session you started",
   "inbox.why.shared": "Shared with you",
-  "inbox.why.administered": "An agent you manage",
+  "inbox.why.assigned": "An agent you look after",
 
   "session.event.kind.status": "Status",
   "session.event.kind.system": "System",
@@ -835,14 +834,14 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.kind.result": "Turn end",
   "session.event.kind.error": "Error",
   "session.event.error.modelNotAllowed":
-    "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an administrator to restore access, or start a new session with another model.",
+    "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an owner to restore access, or start a new session with another model.",
   "session.event.error.modelRemoved":
-    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Settings > System > AI models, send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
+    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an owner turns the model back on under Settings > System > AI models, send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
   ...budgetRefusalsEn,
   "session.event.error.sessionSpend":
-    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Most one session may cost” or “Most tokens one session may use” under Session rules.",
+    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An owner can raise “Most one session may cost” or “Most tokens one session may use” under Session rules.",
   "session.event.error.sessionUnknownPriceTokens":
-    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace admin can add a connection on a private-network address under Settings > System > AI models: there, a model the price tables don't know costs nothing.",
+    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace owner can add a connection on a private-network address under Settings > System > AI models: there, a model the price tables don't know costs nothing.",
   "session.event.noCapacity":
     "There was no room to start. The waiting input failed.",
   "session.event.noCapacityPaused":
@@ -862,7 +861,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
-    "An agent admin or an admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
+    "An agent manager or an owner emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
   "session.recovery.unknown": "It is unclear how far the last work got",
@@ -878,7 +877,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
   "session.event.error.modelConnectionRemoved":
-    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on settings that use another connection.",
+    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an owner to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
   "session.event.agentSettingsChanged":
@@ -925,7 +924,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.lookAroundInterjected":
     "A request came into this look-around session. From now on it is an ordinary session that no longer only reads.",
   "session.event.noApprover":
-    "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
+    "No one can approve this request, so it was not carried out. Please assign a manager to this agent.",
   ...inputWaitsEn,
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
@@ -940,8 +939,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.codeChannelArchived": "Code channel archived",
   "session.event.turnStopped": "This work was stopped before it finished.",
   "session.event.turnCancelled": "This work was cancelled.",
+  "session.event.takenAlong":
+    "This came in while the work was stopped, so it did not run on its own. It goes to the agent with a person's next message.",
+  "session.event.takenAlongUnwritten":
+    "This came in while the work was stopped, so it did not run on its own.",
   "session.event.noApproverChannel":
-    "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
+    "No one in this channel can approve this request, so it was not carried out. Ask an agent manager to join this channel and connect their Slack account.",
   ...turnOutputEn,
 };
 
@@ -1025,7 +1028,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.usage.unknownPrice": "金額不明（単価不明 {count}件）",
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
   "session.usage.adminZeroed":
-    "管理者が0円に変更: {models} の呼び出し {count} 件、トークン {tokens} は費用に含まれません",
+    "オーナーが0円に変更: {models} の呼び出し {count} 件、トークン {tokens} は費用に含まれません",
   "session.usage.unknownPriceNote":
     "単価不明の呼び出しは金額が分からないため、コストにもコストの上限にも含まれません。このような呼び出しがあると、このセッションはこれ以上モデルを呼び出しません",
   "session.usage.estimatedCalls":
@@ -1064,7 +1067,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
     "作業を開き直しています。送った入力はキューで待っています。",
-  "session.blocked.needsDecision": "管理者の復旧の判断を待っています。",
+  "session.blocked.needsDecision": "オーナーの復旧の判断を待っています。",
   "session.blocked.transcriptLimit":
     "会話記録が上限を超えたため、新しいターンを受け付けません。",
   "session.blocked.sourceDeleted":
@@ -1173,16 +1176,14 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.team": "選んだチーム: {count}",
   "session.share.workspace": "担当チーム（ワークスペースの全員）",
   "session.share.workspaceLimited":
-    "担当チーム（担当チーム、エージェント管理者、管理者）",
+    "担当チーム（担当チーム、エージェント管理者、オーナー）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
   ...sessionSettingsJa,
   "session.controls.title": "セッション操作",
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
-    "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
-  "session.answer.denyReason": "拒否する理由(任意)",
-  "session.answer.denyReasonOpen": "理由を書いて拒否",
+    "このリクエストを依頼した人、エージェント管理者、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
@@ -1218,7 +1219,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.held":
     "セッションが止まっているため、メッセージを受け付けません。セッションが再び続くと書けます。",
   "session.composer.adminStopped":
-    "管理者が終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
+    "オーナーが終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
   "session.composer.sent": "メッセージを送信しました。",
   "session.wait.queued": "先の依頼を処理しています。",
 
@@ -1282,14 +1283,14 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.kind.result": "ターン終了",
   "session.event.kind.error": "エラー",
   "session.event.error.modelNotAllowed":
-    "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。管理者に許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
+    "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。オーナーに許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
   "session.event.error.modelRemoved":
-    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「設定 > システム設定 > AI モデル」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
+    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。オーナーが「設定 > システム設定 > AI モデル」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
   ...budgetRefusalsJa,
   "session.event.error.sessionSpend":
-    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「セッションルール」の「1セッションの最大コスト」または「1セッションの最大トークン数」を上げると解除されます。",
+    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。オーナーが「セッションルール」の「1セッションの最大コスト」または「1セッションの最大トークン数」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":
-    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースの管理者が「設定 > システム設定 > AI モデル」で、プライベートネットワークのアドレスの接続を追加して使えます。プライベートネットワークの接続では、単価表にないモデルは0円で数えます。",
+    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースオーナーが「設定 > システム設定 > AI モデル」で、プライベートネットワークのアドレスの接続を追加して使えます。プライベートネットワークの接続では、単価表にないモデルは0円で数えます。",
   "session.event.noCapacity":
     "空きがなく開始できませんでした。待っていた入力は失敗しました。",
   "session.event.noCapacityPaused":
@@ -1310,7 +1311,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
-    "エージェント管理者か管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
+    "エージェント管理者かオーナーがエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
   "session.recovery.unknown": "最後の作業がどこまで進んだか分かりません",
@@ -1326,7 +1327,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "同じ保存ポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
-    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
+    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。オーナーに復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
   "session.event.agentSettingsChanged":
@@ -1388,6 +1389,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.codeChannelArchived": "コードチャンネルがアーカイブされました",
   "session.event.turnStopped": "この作業は完了する前に停止しました。",
   "session.event.turnCancelled": "この作業はキャンセルされました。",
+  "session.event.takenAlong":
+    "作業が止まっている間に届いたため、単独では実行しませんでした。人が次のメッセージを送ると、一緒にエージェントに渡します。",
+  "session.event.takenAlongUnwritten":
+    "作業が止まっている間に届いたため、単独では実行しませんでした。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   ...turnOutputJa,
@@ -1398,5 +1403,5 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.events.newer": "新しいメッセージ",
   "inbox.why.started": "自分が開始したセッション",
   "inbox.why.shared": "共有されたセッション",
-  "inbox.why.administered": "担当エージェント",
+  "inbox.why.assigned": "担当エージェント",
 };

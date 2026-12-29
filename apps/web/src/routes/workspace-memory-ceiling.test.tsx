@@ -16,7 +16,7 @@ const pressed = (choices: HTMLElement) =>
     .getAllByRole("button")
     .filter((one) => one.getAttribute("aria-pressed") === "true")
     .map((one) => one.textContent);
-const admin = () => json(200, me(undefined, "admin"));
+const admin = () => json(200, me(undefined, "owner"));
 
 describe("워크스페이스 설정의 에이전트 기억", () => {
   test("고르면 바로 저장하고, 저장하는 동안 고른 것과 같은 값은 다시 보내지 않는다", async () => {
@@ -68,7 +68,7 @@ describe("워크스페이스 설정의 에이전트 기억", () => {
       within(choices).getByRole("button", { name: "읽기 전용" }),
     );
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "오너만 할 수 있습니다. 지금 역할: 오너.",
     );
     await waitFor(() => expect(pressed(choices)).toEqual(["끄기"]));
   });

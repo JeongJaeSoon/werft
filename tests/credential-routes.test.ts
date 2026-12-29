@@ -1142,7 +1142,7 @@ describe("credential routes end to end", () => {
           {
             method: "POST",
             headers: { ...bearer, "content-type": "application/json" },
-            body: "{}",
+            body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
           },
           401,
         ],
@@ -1881,7 +1881,7 @@ describe("web search through the provider route", () => {
     return undefined;
   }
 
-  test("the proxy narrows the engine's search to the admin's allow list, and the turn runs to its end", async () => {
+  test("the proxy narrows the engine's search to the owner's allow list, and the turn runs to its end", async () => {
     if (client === undefined) throw new Error("no database");
     await client.query(
       "INSERT INTO workspaces (id, slug, name, settings) VALUES ($1, $2, 'test', $3)",
@@ -1909,7 +1909,7 @@ describe("web search through the provider route", () => {
       if (!first.includes("SEARCH_PROBE")) return textReply("auxiliary");
       const result = toolResultText(request);
       if (result === undefined) {
-        // The model's own list: one domain on the admin's, one not.
+        // The model's own list: one domain on the owner's, one not.
         return toolReply(
           "WebSearch",
           {

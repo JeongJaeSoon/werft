@@ -4,8 +4,10 @@ import {
   DEFAULT_USER_LOCALE,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
+  scopesForRole,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { callerFor, createPendingRequestService } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -49,6 +51,7 @@ import { closeWithoutSurface } from "./sessions/close-participation.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import {
   releaseSpecColumns,
@@ -86,7 +89,7 @@ afterEach(async () => {
 
 /**
  * One agent installed in Slack, a session of it paused on a turn the clock
- * parked with two requests: its requester, the agent's admin and a
+ * parked with two requests: its requester, the agent's manager and a
  * workspace owner each with a linked Slack account, and someone else.
  * `channel` is where the turn was asked: `web` (the console) or `slack`
  * with no channel (a DM, held to its requester). `thread` gives the
@@ -121,7 +124,7 @@ async function world(input: {
   for (const [userId, role] of [
     [requester, "member"],
     [admin, "member"],
-    [owner, "admin"],
+    [owner, "owner"],
     [other, "member"],
   ] as const) {
     await db.insert(users).values({
@@ -345,7 +348,7 @@ async function world(input: {
 }
 
 describe("a console session's parked turn", () => {
-  test("the park tells its requester, four hours on its agent's admin, each day after and the day before expiry both: each once, in a DM, to no one else", async () => {
+  test("the park tells its requester, four hours on its agent's manager, each day after and the day before expiry both: each once, in a DM, to no one else", async () => {
     const w = await world({ channel: "web", thread: false });
     const told: string[][] = [];
     for (const since of [MINUTE, 5 * HOUR, 30 * HOUR, 6 * DAY + 12 * HOUR]) {
@@ -459,9 +462,9 @@ describe("a console session's parked turn", () => {
 });
 
 describe("an agent whose managing team has 501 members", () => {
-  // The first reminder goes to the agent's admins alone, as at a scheduled
+  // The first reminder goes to the agent's managers alone, as at a scheduled
   // run's place; the stored turns name no such place, so a console one.
-  test("the first reminder writes a DM for every admin, the last of them by user id too", async () => {
+  test("the first reminder writes a DM for every owner, the last of them by user id too", async () => {
     const w = await world({ channel: "web", thread: false });
     const team = Array.from({ length: 501 }, () => crypto.randomUUID()).sort();
     const teamId = await fixtureTeam(db, w.workspaceId);
@@ -489,6 +492,7 @@ describe("an agent whose managing team has 501 members", () => {
       team.map((userId) => ({
         id: crypto.randomUUID(),
         workspaceId: w.workspaceId,
+        role: "manager",
         teamId,
         userId,
       })),
@@ -521,7 +525,7 @@ describe("an agent whose managing team has 501 members", () => {
 });
 
 describe("a DM session's parked turn, in its thread", () => {
-  test("a DM names no admin: every stage tells its requester, in the thread", async () => {
+  test("a DM names no owner: every stage tells its requester, in the thread", async () => {
     const w = await world({ channel: "slack", thread: true });
     for (const since of [MINUTE, 5 * HOUR, 30 * HOUR]) {
       await w.parkedAgo(since);
@@ -551,9 +555,9 @@ describe("a DM session's parked turn, in its thread", () => {
 });
 
 describe("a parked turn of a session kept private", () => {
-  test("every stage tells whoever started the session, not who asked, nor an admin", async () => {
+  test("every stage tells whoever started the session, not who asked, nor an owner", async () => {
     const w = await world({ channel: "web", thread: false });
-    // The agent's admin asked for the turn in the starter's session.
+    // The agent's manager asked for the turn in the starter's session.
     await db
       .update(turns)
       .set({ requesterId: w.admin })
@@ -578,7 +582,7 @@ describe("a parked turn of a session kept private", () => {
     );
   });
 
-  test("work another agent handed the session is asked of the person it is for, by DM alone: not of an admin, though it was handed on in a channel", async () => {
+  test("work another agent handed the session is asked of the person it is for, by DM alone: not of an owner, though it was handed on in a channel", async () => {
     for (const conversation of ["public", "private"] as const) {
       const w = await world({ channel: "slack", thread: false, conversation });
       await db
@@ -660,7 +664,7 @@ describe("a parked turn of a session kept private", () => {
     expect(await w.rows()).toEqual([]);
   });
 
-  test("a reminder written before the session was made private is not sent to an admin after", async () => {
+  test("a reminder written before the session was made private is not sent to an owner after", async () => {
     const w = await world({ channel: "web", thread: false });
     await w.parkedAgo(5 * HOUR);
     await remindParkedGroups(db, ON);
@@ -744,7 +748,7 @@ describe("the group stops waiting", () => {
     }
   });
 
-  test("an admin who is the agent's admin no more, or unlinked the account, is not sent the DM written before", async () => {
+  test("an owner who is the agent's manager no more, or unlinked the account, is not sent the DM written before", async () => {
     for (const lose of ["admin", "link"] as const) {
       const w = await world({ channel: "web", thread: false });
       await w.parkedAgo(5 * HOUR);
@@ -774,7 +778,7 @@ describe("the group stops waiting", () => {
   });
 });
 
-describe("the agent's summary for the admin home", () => {
+describe("the agent's summary for the owner home", () => {
   test("counts the sessions parked waiting on approval, whatever their stored status, and not one parked without a park time or answered", async () => {
     const w = await world({ channel: "web", thread: false });
     const count = async () =>
@@ -798,7 +802,7 @@ describe("the agent's summary for the admin home", () => {
       scope: "private",
     });
     expect(await count()).toBe(0);
-    // Shared with people by name: an agent's admin may answer there, but only
+    // Shared with people by name: an agent's manager may answer there, but only
     // one who is named sees it, from the next read on.
     await db
       .update(sessionShares)
@@ -864,8 +868,8 @@ describe("the agent's summary for the admin home", () => {
   });
 });
 
-describe("who sees the admin home's parked count", () => {
-  test("the agent's admins who may approve: a member who administers it and an admin who does, not an admin who administers no agent", async () => {
+describe("who sees the owner home's parked count", () => {
+  test("the agent's managers who may approve: a member who administers it and an owner who does, not an owner who administers no agent", async () => {
     const w = await world({ channel: "web", thread: false });
     const seen = async (userId: string) =>
       (
@@ -875,8 +879,8 @@ describe("who sees the admin home's parked count", () => {
           agentIds: [],
         })
       ).get(w.agentId)?.parked_wait_count;
-    // w.admin is a member and the agent's admin; w.owner a workspace admin
-    // who administers no agent until made its admin below.
+    // w.admin is a member and the agent's manager; w.owner a workspace owner
+    // who manages no agent until made this one's manager below.
     expect(await seen(w.admin)).toBe(1);
     expect(await seen(w.owner)).toBe(0);
     await db.insert(agentAdmins).values({
@@ -903,13 +907,13 @@ describe("who sees the admin home's parked count", () => {
     // Only its requester may answer a DM's request.
     ["dm", { channel: "slack" }, { admin: 0, requester: 1 }],
   ] as const)(
-    "a request asked in %s counts for the agent's admins who may approve it there, and no other",
+    "a request asked in %s counts for the agent's managers who may approve it there, and no other",
     async (place, input, expected) => {
       const w = await world({ ...input, thread: false });
       expect((await turnRowPlace(db, async () => [], w.turnRowId))?.place).toBe(
         place,
       );
-      // Both are the agent's admins; one of them asked.
+      // Both are the agent's managers; one of them asked.
       await db.insert(agentAdmins).values({
         workspaceId: w.workspaceId,
         agentId: w.agentId,
@@ -934,8 +938,8 @@ describe("who sees the admin home's parked count", () => {
   );
 });
 
-describe("a private channel session's parked turn, its admin's DM", () => {
-  // Four hours on: the agent's admin's stage.
+describe("a private channel session's parked turn, its owner's DM", () => {
+  // Four hours on: the agent's manager's stage.
   const adminRow = async (w: Awaited<ReturnType<typeof world>>) => {
     await w.parkedAgo(4 * HOUR + MINUTE);
     await remindParkedGroups(db, ON);
@@ -976,7 +980,7 @@ describe("a private channel session's parked turn, its admin's DM", () => {
     });
   });
 
-  test("a warm list that holds the admin writes the DM with the channel to ask Slack of", async () => {
+  test("a warm list that holds the owner writes the DM with the channel to ask Slack of", async () => {
     const w = await world({
       channel: "slack",
       conversation: "private",
@@ -991,7 +995,7 @@ describe("a private channel session's parked turn, its admin's DM", () => {
     });
   });
 
-  test("a warm list without the admin writes no DM for them", async () => {
+  test("a warm list without the owner writes no DM for them", async () => {
     const w = await world({
       channel: "slack",
       conversation: "private",
@@ -1065,7 +1069,7 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
     channels &&
     [...channels].sort((a, b) => a.channel_id.localeCompare(b.channel_id));
 
-  test("four hours on it calls the agent's admins there, then once a day the requester too, and writes no one a DM", async () => {
+  test("four hours on it calls the agent's managers there, then once a day the requester too, and writes no one a DM", async () => {
     const w = await inChannel("public");
     for (const since of [MINUTE, 5 * HOUR, 6 * HOUR, 30 * HOUR]) {
       await pass(w, since);
@@ -1090,7 +1094,7 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
     });
   });
 
-  test("a routine's work has no requester: its park calls the agent's admins", async () => {
+  test("a routine's work has no requester: its park calls the agent's managers", async () => {
     const w = await inChannel("public");
     await byRoutine(w);
     const rows = await pass(w, MINUTE);
@@ -1261,62 +1265,87 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
 });
 
 describe("once one person has answered, the calls to the others", () => {
-  test("the thread's call and each sent DM are taken up to be closed, and not before", async () => {
-    for (const thread of [true, false]) {
-      const w = await world({
-        channel: thread ? "slack" : "web",
-        ...(thread && { conversation: "public" }),
-        thread,
-      });
-      await w.parkedAgo(30 * HOUR);
-      await remindParkedGroups(db, ON);
-      await db
-        .update(slackOutbox)
-        .set({ status: "sent", slackTs: THREAD })
-        .where(eq(slackOutbox.sessionId, w.sessionId));
-      const { cards } = createPostgresSlackOutboxStore(db);
-      if (!cards) throw new Error("no cards");
-      const take = async () => {
-        await cards.markDue();
-        return cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
-      };
-      expect(await take()).toEqual([]);
-      const pausedBy = (pauseReason: "awaiting_input" | null) =>
-        db
-          .update(sessions)
-          .set({ pauseReason })
-          .where(eq(sessions.id, w.sessionId));
-      await pausedBy(null);
-      expect(await take()).toEqual([]);
-      await pausedBy("awaiting_input");
-      await db
-        .update(pendingRequests)
-        .set({ expiresAt: sql`now() - interval '1 minute'` })
-        .where(eq(pendingRequests.sessionId, w.sessionId));
-      expect(await take()).toEqual([]);
-      await expireParkedGroups(db, ON);
-      expect(await take()).toEqual([]);
-      await db
-        .update(pendingRequests)
-        .set({ resolvedAt: new Date(), answeredAt: new Date() })
-        .where(eq(pendingRequests.sessionId, w.sessionId));
-      const taken = await take();
-      expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
-        (thread
-          ? [w.keyOf("day_1", w.linkId ?? "", true)]
-          : [
-              w.keyOf("parked", w.requester),
-              w.keyOf("day_1", w.requester),
-              w.keyOf("day_1", w.admin),
-            ]
-        ).sort(),
-      );
-      for (const claim of taken) {
-        expect(claim.body.called).toBe(true);
-        expect(await cards.turnWaits(claim)).toBe(false);
+  test.each(["deny", "allow"] as const)(
+    "with %s: the thread's call and each sent DM are taken up to be closed, and not before",
+    async (decision) => {
+      for (const thread of [true, false]) {
+        const w = await world({
+          channel: thread ? "slack" : "web",
+          ...(thread && { conversation: "public" }),
+          thread,
+        });
+        await w.parkedAgo(30 * HOUR);
+        await remindParkedGroups(db, ON);
+        await db
+          .update(slackOutbox)
+          .set({ status: "sent", slackTs: THREAD })
+          .where(eq(slackOutbox.sessionId, w.sessionId));
+        const { cards } = createPostgresSlackOutboxStore(db);
+        if (!cards) throw new Error("no cards");
+        const take = async () => {
+          await cards.markDue();
+          return cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
+        };
+        expect(await take()).toEqual([]);
+        const pausedBy = (pauseReason: "awaiting_input" | null) =>
+          db
+            .update(sessions)
+            .set({ pauseReason })
+            .where(eq(sessions.id, w.sessionId));
+        await pausedBy(null);
+        expect(await take()).toEqual([]);
+        await pausedBy("awaiting_input");
+        await db
+          .update(pendingRequests)
+          .set({ expiresAt: sql`now() - interval '1 minute'` })
+          .where(eq(pendingRequests.sessionId, w.sessionId));
+        expect(await take()).toEqual([]);
+        await expireParkedGroups(db, ON);
+        expect(await take()).toEqual([]);
+        const { answer } = createPendingRequestService({
+          authorization: databasePolicy(db),
+          store: createPostgresPendingRequests(db),
+        });
+        await answer(
+          callerFor(
+            {
+              kind: "user",
+              id: w.owner,
+              workspace_id: w.workspaceId,
+              role: "owner",
+              scopes: [...scopesForRole("owner")],
+            },
+            { kind: "web" },
+            crypto.randomUUID(),
+          ),
+          w.sessionId,
+          {
+            idempotencyKey: crypto.randomUUID(),
+            body: {
+              request_id: w.requestIds[0] ?? "",
+              kind: "permission",
+              decision,
+            },
+          },
+        );
+        const taken = await take();
+        expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
+          (thread
+            ? [w.keyOf("day_1", w.linkId ?? "", true)]
+            : [
+                w.keyOf("parked", w.requester),
+                w.keyOf("day_1", w.requester),
+                w.keyOf("day_1", w.admin),
+              ]
+          ).sort(),
+        );
+        for (const claim of taken) {
+          expect(claim.body.called).toBe(true);
+          expect(await cards.turnWaits(claim)).toBe(false);
+        }
       }
-    }
-  });
+    },
+  );
 });
 
 describe("slack_outbox_channel_check", () => {

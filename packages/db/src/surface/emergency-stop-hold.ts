@@ -449,7 +449,7 @@ export async function emergencyStopHolds(
 
 /**
  * Whether nothing goes into the session or out of it for now: an emergency
- * stop holds it, or an admin hid it.
+ * stop holds it, or an owner hid it.
  */
 export async function sessionHeld(
   tx: Database,

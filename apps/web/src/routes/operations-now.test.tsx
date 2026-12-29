@@ -134,7 +134,7 @@ describe("지금 도는 것", () => {
     setSystemTime();
   });
 
-  test("어드민은 다섯 숫자와 다섯 카드를 보고, 숫자는 설치 전체의 것이며 1,000을 넘어 세지 않은 수는 1,000+다", async () => {
+  test("오너는 다섯 숫자와 다섯 카드를 보고, 숫자는 설치 전체의 것이며 1,000을 넘어 세지 않은 수는 1,000+다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt(
       "/operations",
@@ -208,7 +208,7 @@ describe("지금 도는 것", () => {
       "warn",
     );
 
-  test("구성원은 세 숫자와 에이전트별 지금만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 같은 상태의 세션 관리다", async () => {
+  test("멤버는 세 숫자와 에이전트별 지금만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 같은 상태의 세션 관리다", async () => {
     setSystemTime(NOW);
     const known = crypto.randomUUID();
     const { api } = seenByMember({
@@ -289,7 +289,7 @@ describe("지금 도는 것", () => {
     ]);
   });
 
-  test("에이전트별 수를 보내지 않는 옛 api면 구성원에게 세 숫자만 서고, 설치의 자리와 줄을 읽지도 않는다", async () => {
+  test("에이전트별 수를 보내지 않는 옛 api면 멤버에게 세 숫자만 서고, 설치의 자리와 줄을 읽지도 않는다", async () => {
     setSystemTime(NOW);
     const { api } = seenByMember(COUNTS);
     await screen.findByText("1,000+");

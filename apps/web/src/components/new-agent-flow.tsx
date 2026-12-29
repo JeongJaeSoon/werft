@@ -79,6 +79,13 @@ import {
   toApiCard,
 } from "./agent-card-form.tsx";
 import {
+  AgentInstructionsField,
+  InstructionWarnings,
+  instructionsLimit,
+  instructionsTooBig,
+  instructionWarnings,
+} from "./agent-instructions-field.tsx";
+import {
   PreviewChat,
   PublishDialog,
   savedSettingsOf,
@@ -137,6 +144,8 @@ type Steps = {
     managing_team_id?: string;
     character?: AgentCharacter;
     card?: unknown;
+    /** The agent's instructions as typed; the card sent carries them. */
+    instructions?: string;
     /** The monthly budget as typed. */
     budget?: string;
   };
@@ -168,6 +177,8 @@ const NEW_CARD_STEP = agentCardStep();
 const CARD_FIELDS = Object.keys(EMPTY_DRAFT) as (keyof CardDraft)[];
 const KEEP_INPUT_DELAY_MS = 300;
 const BUDGET_FIELD = "new-agent-budget";
+/** Room for what a save sends beside the typed input: capabilities, ids. */
+const BODY_REST_BYTES = 1024;
 
 /**
  * The slug a name suggests: what is left of it in lowercase kebab-case. A
@@ -210,6 +221,7 @@ interface SavedDraft {
   readonly managingTeamName: string;
   readonly character: AgentCharacter | undefined;
   readonly card: CardDraft;
+  readonly instructions: string;
   readonly connectionId: string | null;
   /** The settings the last save made; the preview tries them. */
   readonly settingsId: string | null;
@@ -245,6 +257,8 @@ function readDraft(flow: string): SavedDraft | null {
           : "",
       character: characterIn(draft.character),
       card: cardDraftOf(draft.card) ?? EMPTY_DRAFT,
+      instructions:
+        typeof draft.instructions === "string" ? draft.instructions : "",
       connectionId:
         typeof draft.connectionId === "string" ? draft.connectionId : null,
       settingsId:
@@ -271,9 +285,10 @@ export function NewAgentFlow({
   /** The sentence for a refused request. */
   readonly refuse: (error: unknown) => string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
+  const ownSize = useHasPermission("workspace.manage");
   const owner = flowOwner(client);
   const [newFlow] = useState(() => `${owner}${crypto.randomUUID()}`);
   // Input this tab kept from someone else signed in before fails every
@@ -354,6 +369,12 @@ export function NewAgentFlow({
       ? restored.budget
       : `${saved?.budgetUsd ?? 0}`,
   );
+  const [instructions, setInstructions] = useState(
+    typeof restored.instructions === "string"
+      ? restored.instructions
+      : (saved?.instructions ?? ""),
+  );
+  const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [saveFailure, setSaveFailure] = useState<string | null>(null);
   const cardInput = useWatch({ control: card.control }) as CardDraft;
   const identityInput = useWatch({ control: identity.control });
@@ -365,6 +386,7 @@ export function NewAgentFlow({
     const kept = funnel.context as Steps["job"];
     if (
       canonical(kept.card ?? EMPTY_DRAFT) === canonical(cardInput) &&
+      (kept.instructions ?? "") === instructions &&
       (kept.budget ?? "0") === budget
     )
       return;
@@ -373,10 +395,14 @@ export function NewAgentFlow({
       // then would put the job step over the entry just reached.
       const at = new URLSearchParams(router.history.location.search);
       if (at.get("new-agent.step") === "job")
-        void funnel.history.replace("job", { card: cardInput, budget });
+        void funnel.history.replace("job", {
+          card: cardInput,
+          instructions,
+          budget,
+        });
     }, KEEP_INPUT_DELAY_MS);
     return () => clearTimeout(keepTimer.current);
-  }, [cardInput, budget, funnel.step]);
+  }, [cardInput, instructions, budget, funnel.step]);
 
   // Moving between steps keeps the input; leaving the flow drops what the
   // draft does not hold.
@@ -387,6 +413,7 @@ export function NewAgentFlow({
     managingTeamId: null,
     character: undefined,
     card: EMPTY_DRAFT,
+    instructions: "",
     budgetUsd: 0,
   };
   const unsaved = useRef(false);
@@ -397,6 +424,7 @@ export function NewAgentFlow({
     (saved === null && team !== "") ||
     !sameCharacter(character, kept.character) ||
     budgetUsdOf(budget) !== kept.budgetUsd ||
+    instructions !== kept.instructions ||
     canonical(cardInput) !== canonical(kept.card);
   const leaving = useBlocker({
     shouldBlockFn: ({ current, next }) =>
@@ -440,7 +468,13 @@ export function NewAgentFlow({
           await queryClient.fetchQuery(agentQuery(client, saved.agentId)),
         )
       : undefined;
-    const sent = base ? agentCardStep(base).parse(input) : values;
+    const { agents_md: elsewhere, ...rest } = base
+      ? agentCardStep(base).parse(input)
+      : values;
+    // Left as this flow saved them, the instructions stay what they are now.
+    const agentsMd =
+      saved && instructions === saved.instructions ? elsewhere : instructions;
+    const sent = { ...rest, ...(agentsMd ? { agents_md: agentsMd } : {}) };
     const description =
       typeof context.description === "string" ? context.description : "";
     // Only creation takes the budget with the rest. Sent again after a save
@@ -486,9 +520,15 @@ export function NewAgentFlow({
             },
           }),
     )) as SaveAgentResponse;
-    const { settings_save: outcome, ...detail } = response;
+    const {
+      settings_save: outcome,
+      warnings: _warnings,
+      agents_md_secret_lines: _secretLines,
+      ...detail
+    } = response;
+    setWarnings(instructionWarnings(t, locale, response));
     // A save that changed nothing made no settings: the ones already made for
-    // what it saved stand, which another admin may have made meanwhile.
+    // what it saved stand, which another owner may have made meanwhile.
     const settingsId =
       outcome.status === "saved" || outcome.status === "applied"
         ? outcome.settings_id
@@ -505,6 +545,7 @@ export function NewAgentFlow({
       managingTeamName: detail.agent.managing_team_name,
       character: detail.agent.character,
       card: { ...input, judgmentModel: input.judgmentModel ?? "" },
+      instructions,
       connectionId: connection,
       settingsId: settingsId ?? saved?.settingsId ?? null,
       budgetUsd,
@@ -570,6 +611,7 @@ export function NewAgentFlow({
             <NameStep
               form={identity}
               locked={saved !== null}
+              spareSlug={`agent-${flow.slice(-6)}`}
               focus={moved}
               team={team}
               onTeamChange={setTeam}
@@ -591,6 +633,13 @@ export function NewAgentFlow({
               focus={moved}
               connectionId={connectionId}
               onConnectionChange={setConnectionId}
+              instructions={instructions}
+              instructionsMax={instructionsLimit(ownSize, instructions, {
+                ...context,
+                card: { ...cardInput, agents_md: instructions },
+                rest: " ".repeat(BODY_REST_BYTES),
+              })}
+              onInstructionsChange={setInstructions}
               budget={budget}
               onBudgetChange={setBudget}
               failure={saveFailure}
@@ -626,6 +675,7 @@ export function NewAgentFlow({
               team={teamName}
               teamId={team}
               summary={summary}
+              warnings={warnings}
               onEdit={back}
               onPublished={async () => {
                 markPublished();
@@ -686,7 +736,7 @@ function FlowBudgetBanner({ agentId }: { readonly agentId: string }) {
 }
 
 /**
- * The new agent's monthly budget: a workspace admin's to set. Anyone else
+ * The new agent's monthly budget: a workspace owner's to set. Anyone else
  * reads that it starts at $0 and who sets it.
  */
 function BudgetField({
@@ -769,6 +819,7 @@ function CharacterField({
 function NameStep({
   form,
   locked,
+  spareSlug,
   focus,
   team,
   onTeamChange,
@@ -778,6 +829,8 @@ function NameStep({
 }: {
   readonly form: StepForm<typeof agentIdentityStep>;
   readonly locked: boolean;
+  /** The identifier for a name that suggests none, such as a Korean one. */
+  readonly spareSlug: string;
   readonly focus: boolean;
   readonly team: string;
   readonly onTeamChange: (teamId: string) => void;
@@ -829,7 +882,11 @@ function NameStep({
     onChange: (event: { target: { value: string } }) => {
       // The identifier follows the name until someone types their own.
       if (!locked && !form.getFieldState("slug").isDirty)
-        form.setValue("slug", slugFromName(event.target.value));
+        form.setValue(
+          "slug",
+          slugFromName(event.target.value) ||
+            (event.target.value.trim() === "" ? "" : spareSlug),
+        );
     },
   });
   return (
@@ -947,6 +1004,9 @@ function JobStep({
   focus,
   connectionId,
   onConnectionChange,
+  instructions,
+  instructionsMax,
+  onInstructionsChange,
   budget,
   onBudgetChange,
   failure,
@@ -959,6 +1019,9 @@ function JobStep({
   readonly focus: boolean;
   readonly connectionId: string;
   readonly onConnectionChange: (connectionId: string) => void;
+  readonly instructions: string;
+  readonly instructionsMax: number;
+  readonly onInstructionsChange: (text: string) => void;
   readonly budget: string;
   readonly onBudgetChange: (text: string) => void;
   readonly failure: string | null;
@@ -1011,6 +1074,14 @@ function JobStep({
     >
       <StepHeading focus={focus}>{t("agents.flow.job")}</StepHeading>
       <Text variant="sub">{t("agents.flow.jobIntro")}</Text>
+      <AgentInstructionsField
+        label={t("agents.flow.instructions")}
+        hint={t("agent.instructions.intro")}
+        rows={8}
+        value={instructions}
+        max={instructionsMax}
+        onChange={onInstructionsChange}
+      />
       <AgentCardFields
         draft={draft}
         catalog={catalog}
@@ -1054,7 +1125,10 @@ function JobStep({
         <Button
           type="submit"
           disabled={
-            isSubmitting || !catalog.isSuccess || (draft.model !== "" && !runs)
+            isSubmitting ||
+            !catalog.isSuccess ||
+            (draft.model !== "" && !runs) ||
+            instructionsTooBig(instructions, instructionsMax)
           }
         >
           {isSubmitting ? t("agents.flow.saving") : t("agents.flow.saveNext")}
@@ -1066,7 +1140,7 @@ function JobStep({
 
 /**
  * Tries the saved settings in a preview session, then publishes them. Until
- * then only the agent's admins and the workspace's admins see the agent.
+ * then only the agent's managers and the workspace's owners see the agent.
  */
 function PreviewStep({
   focus,
@@ -1076,6 +1150,7 @@ function PreviewStep({
   team,
   teamId,
   summary,
+  warnings,
   onEdit,
   onPublished,
 }: {
@@ -1087,6 +1162,8 @@ function PreviewStep({
   readonly teamId: string;
   /** What was typed so far, over the try. */
   readonly summary: ReactNode;
+  /** What the save warned about in the instructions. */
+  readonly warnings: readonly string[];
   readonly onEdit: () => void;
   readonly onPublished: () => Promise<void>;
 }) {
@@ -1132,6 +1209,7 @@ function PreviewStep({
       <Alert variant="blue">
         <AlertDescription>{t("agents.preview.unpublished")}</AlertDescription>
       </Alert>
+      <InstructionWarnings lines={warnings} />
       {summary}
       {/* A preview calls the model too, so it waits for a budget. */}
       {agent?.awaiting_budget ? (

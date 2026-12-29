@@ -241,7 +241,7 @@ export const sessionUsageResponseSchema = z
     token_count: countSchema,
     token_limit: countSchema.nullable(),
     unknown_price: unknownPriceFiguresSchema,
-    admin_zeroed: adminZeroedFiguresSchema.optional(),
+    unbilled: adminZeroedFiguresSchema.optional(),
     // The cost limit or the token limit reached.
     budget_exceeded: z.boolean(),
     queued_input_count: countSchema,
@@ -565,7 +565,7 @@ export const usageSummaryResponseSchema = z
     session_by_requester: sessionByRequesterSchema.optional(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
-    admin_zeroed: adminZeroedFiguresSchema.optional(),
+    unbilled: adminZeroedFiguresSchema.optional(),
     // Wall-clock time turns ran: an open turn counts up to `refreshed_at`.
     run_seconds: countSchema,
     basis: z
@@ -647,6 +647,12 @@ export const usageOutcomesResponseSchema = usageOutcomeFiguresSchema
       .object({ since: timestampSchema, until: timestampSchema })
       .strict(),
     refreshed_at: timestampSchema,
+    /**
+     * Whether any session of the workspace ever opened a pull request, in any
+     * period and by anyone. A workspace whose agents use no repository has no
+     * use for these figures. Absent from a server older than the field.
+     */
+    pull_requests_ever: z.boolean().optional(),
     /**
      * Only with `group_by=agent`: the same sessions, each under its agent,
      * largest cost first; `id` and `name` are null for the sessions without

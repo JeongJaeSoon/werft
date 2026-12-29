@@ -16,7 +16,7 @@ import { viewerFor } from "./session-viewer.ts";
 
 /**
  * What a workspace did today and what stands now, for a person signed in: a
- * workspace admin reads it of every agent, anyone else of the agents they
+ * workspace owner reads it of every agent, anyone else of the agents they
  * administer.
  */
 export function createOverviewService(deps: {

@@ -13,8 +13,7 @@ import {
 } from "../shared/index.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { routineSchema } from "./routines.ts";
-import { LONG_WAIT_MINUTES } from "./session-requests.ts";
-import { windowEdgeSchema } from "./timeline.ts";
+import { LONG_WAIT_MINUTES, windowEdgeSchema } from "./timeline.ts";
 
 /** How many agents the overview shows, the last to work first. */
 export const OVERVIEW_AGENTS = 5;
@@ -49,7 +48,7 @@ export const overviewQuerySchema = z
   .strict();
 
 /**
- * A workspace admin's figures are of every agent; anyone else's of the agents
+ * A workspace owner's figures are of every agent; anyone else's of the agents
  * they administer. Either way only of the sessions and conversations they may
  * see. No cost and no execution slot is told here.
  */
@@ -89,7 +88,7 @@ export const overviewResponseSchema = z
       })
       .strict()
       .meta({
-        description: `Sessions whose request has waited over ${LONG_WAIT_MINUTES} minutes, as \`long_wait\` of \`GET /v1/sessions\` lists them, and whom they wait for: who asked for the work or, when that is no live member, the agent's admins.`,
+        description: `Sessions whose request has waited over ${LONG_WAIT_MINUTES} minutes, as \`long_wait\` of \`GET /v1/sessions\` lists them, and whom they wait for: who asked for the work or, when that is no live member, the agent's managers.`,
       }),
     stopped_routines: z
       .array(

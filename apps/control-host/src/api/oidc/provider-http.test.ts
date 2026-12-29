@@ -236,7 +236,7 @@ describe("provider request", () => {
     });
   }
 
-  describe("the narrow policy for a URL a workspace admin chose", () => {
+  describe("the narrow policy for a URL a workspace owner chose", () => {
     const narrow = (address: string) =>
       harness({
         "mcp.example": [{ address, family: 4 }],

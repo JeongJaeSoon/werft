@@ -7,7 +7,7 @@ import type { ExtensionBundle } from "../ports/extension-bundle-store.ts";
  * while it is the current version, and never becomes one to go back to. A pin
  * made before then (`pinnedBeforeApproval`, which only a session start reads)
  * keeps the content it was made to, the same bytes whatever else waits for a
- * manager, until a manager rejects or archives it.
+ * manager, until an owner rejects or archives it.
  */
 export function repositoryVersionUsable(
   bundle: Pick<

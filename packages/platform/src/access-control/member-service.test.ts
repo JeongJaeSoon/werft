@@ -48,7 +48,7 @@ function asAdmin() {
       kind: "user",
       id: ADMIN,
       workspace_id: WORKSPACE,
-      role: "admin",
+      role: "owner",
       scopes: ["sessions:read"],
     },
     { kind: "api" },
@@ -166,8 +166,8 @@ describe("member access", () => {
       "actor_inactive",
       "elsewhere",
       "self_protected",
-      "last_admin",
-      "emergency_admin",
+      "last_owner",
+      "emergency_login",
     ];
     expect(
       Object.fromEntries(outcomes.map((o) => [o, accessRefusal(o)])),
@@ -179,12 +179,12 @@ describe("member access", () => {
       actor_inactive: "role",
       elsewhere: "role",
       self_protected: "self_protected",
-      last_admin: "last_admin",
-      emergency_admin: "emergency_admin",
+      last_owner: "last_owner",
+      emergency_login: "emergency_login",
     });
   });
 
-  test("the store is asked as the acting admin, in the caller's workspace, with the reason", async () => {
+  test("the store is asked as the acting owner, in the caller's workspace, with the reason", async () => {
     const { service, calls } = serviceAnswering({
       outcome: "unchanged",
       member,
@@ -220,7 +220,7 @@ describe("member access", () => {
   test("each refusal from the store keeps its own error code", async () => {
     const cases = [
       ["not_found", "NOT_FOUND"],
-      ["last_admin", "LAST_ADMIN"],
+      ["last_owner", "LAST_OWNER"],
       ["elsewhere", "FORBIDDEN"],
       ["self_protected", "SELF_PROTECTED"],
       ["account_disabled", "ACCOUNT_DISABLED"],
@@ -247,15 +247,15 @@ describe("member access", () => {
     }
   });
 
-  test("the emergency admin is turned off in neither scope: a conflict that names why", async () => {
-    const { service } = serviceAnswering({ outcome: "emergency_admin" });
+  test("whoever alone signs in with a password is turned off in neither scope: a conflict that names why", async () => {
+    const { service } = serviceAnswering({ outcome: "emergency_login" });
     for (const attempt of [
       () => service.disableMember(asAdmin(), MEMBER),
       () => service.disableUser(asAdmin(), MEMBER),
     ]) {
       await expect(attempt()).rejects.toMatchObject({
         code: "REVISION_CONFLICT",
-        details: { reason_code: "emergency_admin" },
+        details: { reason_code: "emergency_login" },
       });
     }
   });
@@ -299,21 +299,21 @@ describe("each store outcome keeps its code, words, status and answer byte for b
     ["access", { outcome: "not_found" }, NOT_FOUND],
     [
       "access",
-      { outcome: "last_admin" },
+      { outcome: "last_owner" },
       error(
-        "LAST_ADMIN",
-        "The workspace must keep at least one live admin",
+        "LAST_OWNER",
+        "The workspace must keep at least one live owner",
         409,
       ),
     ],
     [
       "access",
-      { outcome: "emergency_admin" },
+      { outcome: "emergency_login" },
       error(
         "REVISION_CONFLICT",
-        "This person is the emergency admin; name another admin first",
+        "While password sign-in is closed, this person is the one who can still sign in with a password; open password sign-in first",
         409,
-        { reason_code: "emergency_admin" },
+        { reason_code: "emergency_login" },
       ),
     ],
     [

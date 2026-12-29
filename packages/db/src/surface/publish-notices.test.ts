@@ -76,7 +76,7 @@ async function world(options: Options = {}) {
       .insert(workspaces)
       .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
   }
-  const viewer = await person(db, workspaceId, "admin");
+  const viewer = await person(db, workspaceId, "owner");
   const teamId = randomUUID();
   await db.insert(memberTeams).values({
     id: teamId,

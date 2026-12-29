@@ -133,7 +133,7 @@ export async function makeReceiverPrivate(
     workspaceId,
     teamId,
     userId: idOf(await person(db, workspaceId, "member")),
-    role: "lead",
+    role: "manager",
   });
   await db
     .update(agents)
@@ -157,7 +157,7 @@ export function hidingBy(db: Database, workspaceId: string, admin: Caller) {
     receiptId: randomUUID(),
   });
   return {
-    /** The sessions an admin is shown before they hide it. */
+    /** The sessions an owner is shown before they hide it. */
     async shown(id: string): Promise<string[]> {
       const found = await store.preview({ ...act(), ref: { by: "id", id } });
       if (found.outcome !== "found") throw new Error(found.outcome);
@@ -180,7 +180,7 @@ export function hidingBy(db: Database, workspaceId: string, admin: Caller) {
   };
 }
 
-/** Whether an admin hid the session. */
+/** Whether an owner hid the session. */
 export async function hiddenNow(
   db: Database,
   sessionId: string,
@@ -206,6 +206,7 @@ export async function joinTeamOf(
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
+    role: "manager",
     teamId: agent.teamId,
     userId: idOf(caller),
   });

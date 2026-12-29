@@ -70,15 +70,15 @@ const SAME_WHY: Record<string, GitHubFailureWhy> = {
 
 const EN: Record<GitHubFailureWhy, string> = {
   workflows_off:
-    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in Werft. Ask a workspace admin to turn it on in the agent\'s GitHub settings.',
+    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in Werft. Ask a workspace owner to turn it on in the agent\'s GitHub settings.',
   workflows_ceiling_off:
-    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in the workspace GitHub ceiling. Only a workspace admin can change the ceiling, so ask one of them.',
+    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in the workspace GitHub ceiling. Only a workspace owner can change the ceiling, so ask one of them.',
   workflows_both_off:
-    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in both the workspace GitHub ceiling and the agent\'s GitHub settings. Ask a workspace admin to turn the ceiling on first.',
+    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in both the workspace GitHub ceiling and the agent\'s GitHub settings. Ask a workspace owner to turn the ceiling on first.',
   workflows_permission_missing:
-    "Pushing a workflow file needs the Workflows permission on the GitHub App. Ask a workspace admin for it.",
+    "Pushing a workflow file needs the Workflows permission on the GitHub App. Ask a workspace owner for it.",
   workflows_refused:
-    "Pushing a workflow file needs the Workflows permission. Ask a workspace admin to check the agent's GitHub settings and the GitHub App's permissions.",
+    "Pushing a workflow file needs the Workflows permission. Ask a workspace owner to check the agent's GitHub settings and the GitHub App's permissions.",
   default_branch:
     "Werft does not push straight to the default branch. Ask the agent to push a work branch and open a pull request.",
   non_fast_forward:
@@ -92,7 +92,7 @@ const EN: Record<GitHubFailureWhy, string> = {
   internal_registry_address:
     "A lockfile holds a package address that only works inside this installation. Ask the agent to put the public address back and push again.",
   secret_found:
-    "A commit holds what looks like a secret, or a file agents may not read, so nothing was pushed. Ask the agent to take it out of the commits and push again. A file kept out by its name is kept out even when it was already in the repository and was only moved or had its permissions changed. If it is needed, a person can push it themselves.",
+    "A commit holds what looks like a secret, or a file agents may not read, so nothing was pushed. Ask the agent to take it out of the commits and push again. If it is only a placeholder, ask for it to be written as <your-token>. A file kept out by its name is kept out even when it was already in the repository and was only moved or had its permissions changed. If it is needed, a person can push it themselves.",
   secret_check_unfinished:
     "The check for secrets in the commits did not finish, so nothing was pushed. Ask the agent to push again.",
   unrelated_history:
@@ -104,7 +104,7 @@ const EN: Record<GitHubFailureWhy, string> = {
   github_disabled:
     "GitHub is off in the agent's settings. Ask a person who manages the agent to turn it on.",
   over_workspace_ceiling:
-    "The workspace GitHub ceiling does not allow it. Ask a workspace admin to check the ceiling.",
+    "The workspace GitHub ceiling does not allow it. Ask a workspace owner to check the ceiling.",
   superseded_by_turn:
     "Another request came in while this one waited for an answer, so it was cancelled to keep their changes apart. Ask again if you still need it.",
   session_closed:
@@ -131,24 +131,24 @@ const EN: Record<GitHubFailureWhy, string> = {
   settings_changed:
     "The repository's settings changed after the request. Ask the agent to try again.",
   no_connection:
-    "Werft has no working GitHub connection to this repository. Ask a workspace admin to check it.",
+    "Werft has no working GitHub connection to this repository. Ask a workspace owner to check it.",
   not_confirmed:
     "It could not be confirmed whether it finished. Check GitHub, and ask again if it is not there.",
   unknown:
-    "It failed on the way and the cause was not found. Ask the agent to try again, and tell a workspace admin if it keeps failing.",
+    "It failed on the way and the cause was not found. Ask the agent to try again, and tell a workspace owner if it keeps failing.",
 };
 
 const JA: Record<GitHubFailureWhy, string> = {
   workflows_off:
-    "workflowファイルをpushするには、Werftで「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペース管理者に、エージェントのGitHub設定でオンにするよう依頼してください。",
+    "workflowファイルをpushするには、Werftで「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースオーナーに、エージェントのGitHub設定でオンにするよう依頼してください。",
   workflows_ceiling_off:
-    "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースの管理者だけなので、依頼してください。",
+    "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースオーナーだけなので、依頼してください。",
   workflows_both_off:
-    "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースの管理者に、まず上限をオンにするよう依頼してください。",
+    "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースオーナーに、まず上限をオンにするよう依頼してください。",
   workflows_permission_missing:
-    "workflowファイルをpushするには、GitHub AppにWorkflows権限が必要です。ワークスペース管理者に依頼してください。",
+    "workflowファイルをpushするには、GitHub AppにWorkflows権限が必要です。ワークスペースオーナーに依頼してください。",
   workflows_refused:
-    "workflowファイルをpushするには、Workflows権限が必要です。ワークスペース管理者に、エージェントのGitHub設定とGitHub Appの権限を確認するよう依頼してください。",
+    "workflowファイルをpushするには、Workflows権限が必要です。ワークスペースオーナーに、エージェントのGitHub設定とGitHub Appの権限を確認するよう依頼してください。",
   default_branch:
     "デフォルトブランチには直接pushしません。エージェントに、作業ブランチへpushしてPRを作成するよう依頼してください。",
   non_fast_forward:
@@ -162,7 +162,7 @@ const JA: Record<GitHubFailureWhy, string> = {
   internal_registry_address:
     "lockファイルに、この環境の中でしか使えないパッケージのアドレスが入っています。エージェントに、公開アドレスへ戻してもう一度pushするよう依頼してください。",
   secret_found:
-    "commitにシークレットと思われる値、またはエージェントが読めないファイルが入っているため、pushしませんでした。エージェントに、commitから取り除いてもう一度pushするよう依頼してください。名前が理由で止めたファイルは、すでにリポジトリにあったものを移動したり権限を変えたりしただけでも止めます。必要な場合は、人が直接pushできます。",
+    "commitにシークレットと思われる値、またはエージェントが読めないファイルが入っているため、pushしませんでした。エージェントに、commitから取り除いてもう一度pushするよう依頼してください。見本の値なら、<your-token>のように書くよう依頼してください。名前が理由で止めたファイルは、すでにリポジトリにあったものを移動したり権限を変えたりしただけでも止めます。必要な場合は、人が直接pushできます。",
   secret_check_unfinished:
     "commitにシークレットがないかの確認が終わらなかったため、pushしませんでした。エージェントに、もう一度pushするよう依頼してください。",
   unrelated_history:
@@ -174,7 +174,7 @@ const JA: Record<GitHubFailureWhy, string> = {
   github_disabled:
     "エージェントの設定でGitHubがオフになっています。エージェントの管理者に、オンにするよう依頼してください。",
   over_workspace_ceiling:
-    "ワークスペースのGitHub上限で許可されていません。ワークスペース管理者に、上限を確認するよう依頼してください。",
+    "ワークスペースのGitHub上限で許可されていません。ワークスペースオーナーに、上限を確認するよう依頼してください。",
   superseded_by_turn:
     "回答を待つ間に別の依頼が入ったため、変更が混ざらないように取り消しました。まだ必要な場合は、もう一度依頼してください。",
   session_closed:
@@ -201,11 +201,11 @@ const JA: Record<GitHubFailureWhy, string> = {
   settings_changed:
     "依頼の後にリポジトリの設定が変わりました。エージェントに、もう一度試すよう依頼してください。",
   no_connection:
-    "このリポジトリに使えるGitHub接続がありません。ワークスペース管理者に、接続を確認するよう依頼してください。",
+    "このリポジトリに使えるGitHub接続がありません。ワークスペースオーナーに、接続を確認するよう依頼してください。",
   not_confirmed:
     "終わったかどうかを確認できませんでした。GitHubを確認し、なければもう一度依頼してください。",
   unknown:
-    "途中で失敗し、原因は分かっていません。エージェントにもう一度試すよう依頼し、続く場合はワークスペース管理者に知らせてください。",
+    "途中で失敗し、原因は分かっていません。エージェントにもう一度試すよう依頼し、続く場合はワークスペースオーナーに知らせてください。",
 };
 
 /** Korean is each surface's own: the console and Slack end sentences apart. */

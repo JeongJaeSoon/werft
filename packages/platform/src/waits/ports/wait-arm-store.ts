@@ -8,6 +8,12 @@ import type {
 /** The session and attempt a tool call's grant names. */
 export type WaitCall = { sessionId: string; attemptId: string };
 
+/** A pull request whose reviews the server goes on with by itself. */
+export type FollowedPullRequest = {
+  repositoryId: string;
+  pullRequestNumber: number;
+};
+
 /** What a session waits for, as `readToArm` found it. */
 export type WaitArmRequest = {
   id: WaitId;
@@ -73,6 +79,16 @@ export interface WaitArmStore {
     call: WaitCall,
   ): Promise<Extract<WaitArmRefusal, "no_turn" | "outsider"> | null>;
   arm(call: WaitCall, request: WaitArmRequest): Promise<WaitArmOutcome>;
+  /**
+   * Goes on with each review of a pull request the running turn just opened,
+   * with no one asking for it. Nothing, and no word of it, where `arm` would
+   * refuse, or where the session had a wait for its reviews before: one that
+   * was turned off stays so.
+   */
+  followReviews(
+    call: WaitCall,
+    pullRequest: FollowedPullRequest & { id: WaitId; againInMs: number },
+  ): Promise<void>;
   /**
    * Ends the session's own open waits of the kind on the commit or the pull
    * request, in the repository named (`owner/name` in lowercase) or in any

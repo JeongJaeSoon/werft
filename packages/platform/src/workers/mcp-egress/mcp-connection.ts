@@ -24,7 +24,7 @@ export interface ChannelAgentAccountGate {
     agentId: string,
     channelId: string,
   ): Promise<McpChannelGuests>;
-  /** Pauses the channel's agent account, once, and tells its admins. */
+  /** Pauses the channel's agent account, once, and tells its managers. */
   pause(channel: {
     installationId: string;
     channelId: string;

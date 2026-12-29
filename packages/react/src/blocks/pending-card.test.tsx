@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ApiClientOptions, createApiClient } from "@werft-ai/client";
-import type { PendingRequest } from "@werft-ai/contracts";
+import {
+  type PendingRequest,
+  presentPendingRequest,
+} from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act } from "react";
@@ -76,17 +79,14 @@ function silentServer() {
   return { client, posted };
 }
 
-function show(
-  items: PendingRequest[],
-  layout: "card" | "summary" = "card",
-  locale: "en" | "ko" = "en",
-) {
+function show(items: PendingRequest[], layout: "card" | "composer" = "card") {
   const server = silentServer();
-  const view = render(
-    <QueryClientProvider client={new QueryClient()}>
+  const queries = new QueryClient();
+  const draw = (listed: PendingRequest[]) => (
+    <QueryClientProvider client={queries}>
       <WerftProvider
         client={server.client}
-        locale={locale}
+        locale="en"
         renderLink={({ id, children, ...rest }) => (
           <a href={`/sessions/${id}`} {...rest}>
             {children}
@@ -95,14 +95,19 @@ function show(
       >
         <PendingAnswers
           sessionId={SESSION_ID}
-          items={items}
+          items={listed}
           answerable
           layout={layout}
         />
       </WerftProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { ...server, view };
+  const view = render(draw(items));
+  return {
+    ...server,
+    view,
+    list: (listed: PendingRequest[]) => view.rerender(draw(listed)),
+  };
 }
 
 const settle = () =>
@@ -128,49 +133,14 @@ describe("the wait a request card tells", () => {
 });
 
 describe("denying from a request card", () => {
-  test("a folded reason field sends the denial with no reason", async () => {
+  test("sends it at one press, with nowhere to write why", async () => {
     const { view, posted } = show([permission(ago(1))]);
-    expect(view.queryByLabelText("Why deny? (optional)")).toBeNull();
+    expect(view.queryByRole("textbox")).toBeNull();
     fireEvent.click(view.getByRole("button", { name: /^Deny$/ }));
     await settle();
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ action: "deny" });
     expect(posted[0]).not.toHaveProperty("reason");
-  });
-
-  test("an unfolded field sends what was written with the denial", async () => {
-    const { view, posted } = show([permission(ago(1))]);
-    const toggle = view.getByRole("button", { name: "Deny with a reason" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.change(view.getByLabelText("Why deny? (optional)"), {
-      target: { value: "  too broad  " },
-    });
-    fireEvent.click(view.getByRole("button", { name: /^Deny$/ }));
-    await settle();
-    expect(posted[0]).toMatchObject({ action: "deny", reason: "too broad" });
-  });
-
-  test("a reason written and then folded away is not sent", async () => {
-    const { view, posted } = show([permission(ago(1))]);
-    const toggle = view.getByRole("button", { name: "Deny with a reason" });
-    fireEvent.click(toggle);
-    fireEvent.change(view.getByLabelText("Why deny? (optional)"), {
-      target: { value: "too broad" },
-    });
-    fireEvent.click(toggle);
-    fireEvent.click(view.getByRole("button", { name: /^Deny$/ }));
-    await settle();
-    expect(posted[0]).not.toHaveProperty("reason");
-  });
-
-  test("the home line has no reason field and no button for one", () => {
-    const { view } = show([permission(ago(1))], "summary");
-    expect(
-      view.queryByRole("button", { name: "Deny with a reason" }),
-    ).toBeNull();
-    expect(view.queryByLabelText("Why deny? (optional)")).toBeNull();
   });
 
   test("while the denial is on its way, the spinner is on Deny, not Allow", async () => {
@@ -192,6 +162,127 @@ describe("denying from a request card", () => {
     expect(allow.querySelector('[data-slot="busy"]')).not.toBeNull();
     expect(deny.querySelector('[data-slot="busy"]')).toBeNull();
   });
+});
+
+describe("requests over the message box", () => {
+  const run = (command: string): PendingRequest => ({
+    ...(permission(ago(1)) as Extract<PendingRequest, { kind: "permission" }>),
+    request_id: command,
+    input: { command },
+    summary: presentPendingRequest("Bash", { command }),
+  });
+  const three = [run("one"), run("two"), run("three")];
+  type View = ReturnType<typeof show>["view"];
+  const shown = (view: View) =>
+    [...view.container.querySelectorAll("li[data-request]:not([hidden])")].map(
+      (line) => line.getAttribute("data-request"),
+    );
+  const said = (view: View) =>
+    view
+      .getAllByRole("status")
+      .map((line) => line.textContent)
+      .filter((words) => words !== "");
+
+  test("stand one at a time, and only the one in sight is answered", async () => {
+    const { view, posted } = show(three, "composer");
+    expect(shown(view)).toEqual(["one"]);
+    expect(view.getByText("3 requests waiting")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Next request" }));
+    expect(shown(view)).toEqual(["two"]);
+    expect(posted).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: "Allow: two" }));
+    await settle();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ request_id: "two", action: "allow" });
+    expect(posted[0]).not.toHaveProperty("remember");
+  });
+
+  test("the pager stops at either end, and one alone has none", () => {
+    const { view, list } = show(three, "composer");
+    fireEvent.click(view.getByRole("button", { name: "Previous request" }));
+    expect(shown(view)).toEqual(["one"]);
+    for (const _ of three)
+      fireEvent.click(view.getByRole("button", { name: "Next request" }));
+    expect(shown(view)).toEqual(["three"]);
+    list([run("one")]);
+    expect(shown(view)).toEqual(["one"]);
+    expect(view.queryByRole("button", { name: "Next request" })).toBeNull();
+  });
+
+  test("a new one is read out once and does not take the place of the one in sight", () => {
+    const { view, list } = show([run("one")], "composer");
+    expect(said(view)).toEqual([]);
+    list([run("one"), run("two")]);
+    expect(said(view)).toEqual(["New request: two"]);
+    expect(shown(view)).toEqual(["one"]);
+    list([run("one"), run("two")]);
+    expect(said(view)).toEqual(["New request: two"]);
+  });
+
+  test("once one is answered the next is in sight and holds the keyboard", async () => {
+    const { view, list } = show(three, "composer");
+    const deny = view.getByRole("button", { name: "Deny: one" });
+    deny.focus();
+    fireEvent.click(deny);
+    await settle();
+    list([run("two"), run("three")]);
+    await settle();
+    expect(shown(view)).toEqual(["two"]);
+    expect(
+      document.activeElement
+        ?.closest("[data-request]")
+        ?.getAttribute("data-request"),
+    ).toBe("two");
+  });
+
+  test("an allow for the session is sent as one", async () => {
+    const { view, posted } = show(
+      [
+        {
+          ...run("git push"),
+          session_allow: [{ tool_name: "Bash", rule_content: "git push:*" }],
+        } as PendingRequest,
+      ],
+      "composer",
+    );
+    fireEvent.click(view.getByRole("button", { name: "Other ways to allow" }));
+    fireEvent.click(view.getByText(/^Always allow in this session: /));
+    await settle();
+    expect(posted[0]).toMatchObject({ action: "allow", remember: "session" });
+  });
+
+  test.each(["composer", "card"] as const)(
+    "an option of the call's MCP server is sent as the choice, in the %s layout",
+    async (layout) => {
+      const { view, posted } = show(
+        [
+          {
+            ...run("trash"),
+            confirm: {
+              server: "google-drive",
+              message: "Go on?",
+              options: [
+                { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+                { value: "ALLOW_FILE", label: "Always allow", kind: "lasting" },
+              ],
+              account: { owner: "agent" },
+              lasting_answerable: true,
+            },
+          } as PendingRequest,
+        ],
+        layout,
+      );
+      fireEvent.click(
+        view.getByRole("button", { name: "Other ways to allow" }),
+      );
+      fireEvent.click(view.getByText("Always allow"));
+      await settle();
+      expect(posted[0]).toMatchObject({
+        action: "allow",
+        choice: "ALLOW_FILE",
+      });
+    },
+  );
 });
 
 describe("a question with options", () => {

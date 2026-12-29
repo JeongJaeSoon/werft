@@ -4,7 +4,6 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../../conversations/index.ts";
-import type { ThreadPostMode } from "../../extensions/ports/thread-post-store.ts";
 import type { SurfaceConversationScope } from "../../ports/surface-outbox-store.ts";
 
 /** Where a need or question is, and whose it is. */
@@ -43,12 +42,9 @@ export type AccountAskDue = AskPlace & {
 /** What decides which card is shown, or none, read as it is decided. */
 export type AccountAskStanding = {
   place: "internal" | "external" | "unconfirmed" | "stale";
-  guests: "absent" | "present" | "unknown";
-  /** The workspace has every such answer reviewed. */
-  reviewAll: boolean;
   /**
    * Whether anyone is to be asked: the turn was not stopped, the thread is
-   * still its session's and no admin hid it, and the server is on for the
+   * still its session's and no owner hid it, and the server is on for the
    * agent and takes a person's own account.
    */
   askable: boolean;
@@ -68,10 +64,10 @@ export type AccountAskChosen = AskPlace & {
   message: SlackMessageRef;
   /** Since it was chosen. */
   waitedMs: number;
-  /** An admin hid the thread, where nothing starts or goes on. */
+  /** An owner hid the thread, where nothing starts or goes on. */
   hidden: boolean;
   /** Their session attached to this thread, once there is one. */
-  attached: { sessionId: string; postMode: ThreadPostMode } | null;
+  attached: { sessionId: string } | null;
 };
 
 /**
@@ -94,10 +90,10 @@ export type AttachedTurnUnposted = Pick<
   turn: number | null;
   /**
    * The post, when it is one that did not get there: `failed` for good,
-   * `guest` when one had come into the channel, or `unconfirmed` when Slack
-   * never said whether it took it.
+   * `unreviewed` when an earlier release let it go with nobody reading it
+   * first, or `unconfirmed` when Slack never said whether it took it.
    */
-  post?: { id: string; end: "failed" | "guest" | "unconfirmed" };
+  post?: { id: string; end: "failed" | "unreviewed" | "unconfirmed" };
   /** Its one reader's own language. */
   locale: UserLocale | null;
 };

@@ -77,7 +77,7 @@ export const hiddenConversationsQuery = (client: ApiClient) =>
       let cursor: string | null = null;
       do {
         const page = (await unwrap(
-          client.GET("/v1/admin/hidden-conversations", {
+          client.GET("/v1/workspace/hidden-conversations", {
             params: { query: { limit: 100, ...(cursor ? { cursor } : {}) } },
           }),
         )) as ListHiddenConversationsResponse;
@@ -94,7 +94,7 @@ export const hideRequestsQuery = (client: ApiClient) =>
     queryFn: async () =>
       (
         (await unwrap(
-          client.GET("/v1/admin/conversation-hide-requests"),
+          client.GET("/v1/workspace/conversation-hide-requests"),
         )) as ListConversationHideRequestsResponse
       ).items,
   });
@@ -165,7 +165,7 @@ const REASON = {
   asked: "hiddenConversations.reason.asked",
 } as const satisfies Record<HiddenConversationView["reason"], MessageKey>;
 
-/** The reason an admin picks; `asked` is never picked. */
+/** The reason an owner picks; `asked` is never picked. */
 export const HIDE_REASONS = ["sensitive", "mistake", "other"] as const;
 export type HideReason = (typeof HIDE_REASONS)[number];
 
@@ -446,7 +446,7 @@ function pullName(url: string): string {
 
 /** What a change of a hidden conversation was refused for. */
 export function hiddenRefusalKey(error: ApiError): MessageKey {
-  if (error.code === "FORBIDDEN") return "guard.primaryOwnerOnly";
+  if (error.code === "FORBIDDEN") return "guard.only.primaryOwner";
   if (reasonCode(error) === "already_hidden")
     return "hiddenConversations.already";
   if (reasonCode(error) === "sessions_changed")
@@ -476,7 +476,7 @@ export function RestoreDialog({
   const restore = useMutation<unknown, ApiError, string>({
     mutationFn: (id) =>
       unwrap(
-        client.POST("/v1/admin/hidden-conversations/{id}/restore", {
+        client.POST("/v1/workspace/hidden-conversations/{id}/restore", {
           params: { path: { id } },
         }),
       ),
@@ -553,7 +553,7 @@ export function UndoDeletionButton({
   const undo = useMutation<unknown, ApiError>({
     mutationFn: () =>
       unwrap(
-        client.DELETE("/v1/admin/hidden-conversations/{id}/deletion", {
+        client.DELETE("/v1/workspace/hidden-conversations/{id}/deletion", {
           params: { path: { id: row.id } },
         }),
       ),

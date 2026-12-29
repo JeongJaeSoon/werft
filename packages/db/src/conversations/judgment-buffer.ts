@@ -57,7 +57,7 @@ type SlackMessage = SlackChannelOf<{ ts: string }>;
  * (`ready`, mode `on`, hearing `free`, or `mention` for a reply held for
  * its own judgment, `heldForReply`, as `heardListen` reads them) and not
  * shared with another organization, its conversation is not archived or
- * deleted, and no admin hid the topic. The receive path asks the same through
+ * deleted, and no owner hid the topic. The receive path asks the same through
  * the handling table; this is its database side, for what changes afterwards.
  */
 export function stillListened(row: {

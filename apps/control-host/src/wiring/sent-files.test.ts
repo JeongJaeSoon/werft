@@ -23,6 +23,7 @@ import {
   createPostgresAgentEmergencyStopStore,
   createPostgresChannelMemberStore,
   createPostgresConversationHiding,
+  createPostgresHandedFiles,
   createPostgresSecretStore,
   createPostgresSentFiles,
   createPostgresSessionCleanup,
@@ -30,6 +31,7 @@ import {
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
+  withSentFiles,
   withUnsentFiles,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
@@ -212,7 +214,7 @@ beforeAll(async () => {
     [PERSON, `${PERSON}@example.invalid`],
   );
   await client.query(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [WORKSPACE, PERSON],
   );
   await client.query(
@@ -369,7 +371,10 @@ async function send(at: Work, paths: string[]) {
   const { fileSender } = wireSentFiles(
     wired(),
     { readOutputs: () => Promise.reject(new Error("not read here")) },
-    { get: async () => undefined },
+    {
+      stream: async () => undefined,
+      putImmutable: () => Promise.reject(new Error("not kept here")),
+    },
   ).tool;
   if (fileSender === undefined) throw new Error("no tool");
   const [tool] = sendFilesPart(fileSender).tools ?? [];
@@ -467,6 +472,20 @@ async function checked(
     outputs: {
       readOutputs: async () =>
         ({ status: "ready", revision, outputs }) as never,
+    },
+    objects: {
+      stream: async (key) => {
+        const bytes = objects.get(key);
+        return bytes && new Blob([Buffer.from(bytes)]).stream();
+      },
+      putImmutable: async (key, body) => {
+        if (objects.has(key)) return { outcome: "duplicate" };
+        if (body instanceof Uint8Array) throw new Error("a whole body");
+        const parts: Uint8Array[] = [];
+        for await (const part of body.open()) parts.push(part);
+        objects.set(key, new Uint8Array(Buffer.concat(parts)));
+        return { outcome: "created", version: "v1" };
+      },
     },
   });
   const ran = { ...at, turn: sequence };
@@ -834,13 +853,18 @@ describe("[보안] files go only where their answer may", () => {
     slack.shared = false;
     const known = await send(at, ["out/a.csv"]);
     expect(known.text).toContain("puts them under your answer");
-    // One that joins ends what was going on in the thread.
+    // One that joins ends what was going on in the thread: files picked from
+    // then on are the console's alone.
     await sharedNow(true);
-    expect((await send(at, ["out/b.csv"])).refused).toBe(true);
-    expect(await picked()).toBe(1);
+    const after = await send(at, ["out/b.csv"]);
+    expect(after.text).toContain("where the person downloads them");
+    const { rows } = await client.query(
+      "SELECT path FROM session_sent_files WHERE link_id IS NULL",
+    );
+    expect(rows).toEqual([{ path: "out/b.csv" }]);
   });
 
-  test("where an admin turned them on, once Slack says who shares the channel", async () => {
+  test("where an owner turned them on, once Slack says who shares the channel", async () => {
     await sharedBefore(true);
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
@@ -1048,10 +1072,8 @@ describe("[보안] files go only where their answer may", () => {
     });
   });
 
-  test("nor from a session with no thread, or one that takes no word", async () => {
+  test("nor from a session whose thread takes no word, or work another agent handed it", async () => {
     for (const change of [
-      "DELETE FROM session_links",
-      "UPDATE session_links SET closed_at = now(), closed_reason = 'completed'",
       "UPDATE session_links SET muted = true",
       "UPDATE session_links SET report_mode = 'none'",
       "UPDATE slack_apps SET bot_scopes = '{chat:write}'",
@@ -1084,14 +1106,128 @@ describe("[보안] files go only where their answer may", () => {
   });
 });
 
+describe("a session no thread is told of", () => {
+  const alone = async () => {
+    const at = await work();
+    await client.exec("DELETE FROM session_links");
+    return at;
+  };
+  /** The turn's files as its page has them. */
+  const under = async (at: Work, turn: Partial<TurnRecord> = {}) => {
+    const [read] = await withSentFiles(db, at.sessionId, [
+      { turn_id: "1", source_deleted_at: null, ...turn } as TurnRecord,
+    ]);
+    return read?.sent_files?.map(({ path, state }) => [path, state]);
+  };
+  const found = {
+    "out/a.csv": "clear",
+    "out/big.zip": "too_large",
+    "out/gone.csv": "missing",
+  } as const;
+
+  test("shows the files its agent handed over under the answer, and Slack hears nothing", async () => {
+    const at = await alone();
+    expect((await send(at, Object.keys(found))).text).toContain(
+      "where the person downloads them",
+    );
+    expect(await under(at)).toBeUndefined();
+    await client.exec("DELETE FROM session_sent_files");
+
+    await answered(at, found, { check: false });
+    expect(await under(at)).toEqual([
+      ["out/a.csv", "preparing"],
+      ["out/big.zip", "preparing"],
+      ["out/gone.csv", "preparing"],
+    ]);
+    await checked(at, found);
+    expect(await under(at)).toEqual([
+      ["out/a.csv", "ready"],
+      ["out/big.zip", "too_large"],
+      ["out/gone.csv", "missing"],
+    ]);
+    expect(await kept(at)).toEqual([]);
+    expect(await open()).toBe(0);
+    await step();
+    expect(seen).toEqual([]);
+  });
+
+  test("no longer waits for a file its worker never told of", async () => {
+    const at = await alone();
+    await answered(at, { "out/a.csv": "clear" }, { check: false });
+    await client.exec("UPDATE turns SET ended_at = now() - interval '11 min'");
+    expect(await under(at)).toEqual([["out/a.csv", "missing"]]);
+  });
+
+  test("gives a file by its id to that session alone, and only what was handed over", async () => {
+    const [at, other] = [await alone(), await alone()];
+    await answered(at, { "out/a.csv": "clear", "out/gone.csv": "missing" });
+    const { rows } = await client.query<{ id: string; path: string }>(
+      "SELECT replace(id::text, '-', '') AS id, path FROM session_sent_files",
+    );
+    const idOf = (path: string) =>
+      rows.find((row) => row.path === path)?.id ?? "";
+    const store = createPostgresHandedFiles(db);
+    // The session's own copy: the checkpoint's goes with its revision, and an
+    // older release's cleanup looks in none but the checkpoint directories.
+    const { rows: ids } = await client.query<{ id: string }>(
+      "SELECT id FROM session_sent_files WHERE path = 'out/a.csv'",
+    );
+    const key = `sessions/${at.sessionId}/handed-files/${ids[0]?.id}`;
+    expect(await store.handed(at.sessionId, idOf("out/a.csv"))).toMatchObject({
+      path: "out/a.csv",
+      object: { key, version: "v1" },
+    });
+    expect(new TextDecoder().decode(objects.get(key))).toBe(
+      "out/a.csv of turn 1",
+    );
+    expect(await store.handed(other.sessionId, idOf("out/a.csv"))).toBeNull();
+    expect(await store.handed(at.sessionId, idOf("out/gone.csv"))).toBeNull();
+    expect((await store.objects(at.sessionId)).map((it) => it.key)).toEqual([
+      key,
+    ]);
+    // A turn that did not finish shows no answer, and gives none of its files.
+    await client.exec("UPDATE turns SET status = 'failed'");
+    expect(await store.handed(at.sessionId, idOf("out/a.csv"))).toBeNull();
+    expect(await under(at)).toBeUndefined();
+  });
+
+  test("shows none of a turn whose message was deleted", async () => {
+    const at = await alone();
+    await answered(at, { "out/a.csv": "clear" });
+    expect(
+      await under(at, { source_deleted_at: "2026-12-28T00:00:00Z" }),
+    ).toBeUndefined();
+  });
+
+  test("is one whose thread's link closed", async () => {
+    const at = await work();
+    await client.exec(
+      "UPDATE session_links SET closed_at = now(), closed_reason = 'completed'",
+    );
+    expect(await files().pick(at, ["out/a.csv"])).toBe("picked");
+    expect(await open()).toBe(0);
+  });
+});
+
+test("a file in the thread is under the answer in the console too", async () => {
+  const at = await work();
+  await answered(at, { "out/a.csv": "clear" });
+  const [read] = await withSentFiles(db, at.sessionId, [
+    { turn_id: "1", source_deleted_at: null } as TurnRecord,
+  ]);
+  expect(read?.sent_files).toMatchObject([
+    { path: "out/a.csv", state: "ready" },
+  ]);
+});
+
 describe("[보안] a stopped or hidden session's files stay out", () => {
   const principal = callerFor(
     {
       kind: "user",
       id: PERSON,
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     randomUUID(),
@@ -1352,7 +1488,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     principal,
     receiptId: randomUUID(),
   });
-  /** An admin hides the conversation from the console. */
+  /** An owner hides the conversation from the console. */
   const hideByAdmin = async (at: Work) => {
     const done = await hiding().hide({
       ...admin(),
@@ -1366,7 +1502,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
   for (const [when, bring] of Object.entries(TIMES)) {
     for (const [gone, hides] of Object.entries({
       "its session hidden by the cleanup": hide,
-      "its session hidden by an admin": hideByAdmin,
+      "its session hidden by an owner": hideByAdmin,
       "its agent deleted": () =>
         client.query(
           `UPDATE agents SET status = 'archived', deleted_at = now(),
@@ -1386,7 +1522,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     }
   }
 
-  test("an admin's hide and restore while the post waited tells the thread nothing", async () => {
+  test("an owner's hide and restore while the post waited tells the thread nothing", async () => {
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
     await pass();

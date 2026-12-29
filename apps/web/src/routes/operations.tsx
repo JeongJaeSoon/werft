@@ -445,7 +445,7 @@ function useCurrentTab() {
   });
   const current =
     TABS.find((tab) => pathname.replace(/\/$/, "") === TAB_PATHS[tab]) ?? "now";
-  // Budgets are the admins' to read.
+  // Budgets are the owners' to read.
   const admin = useHasPermission(INSTALLATION_READ);
   return {
     tabs: admin ? TABS : TABS.filter((tab) => tab !== "limits"),

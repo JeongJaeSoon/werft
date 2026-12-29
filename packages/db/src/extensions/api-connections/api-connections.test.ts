@@ -133,7 +133,7 @@ describe("API connections as stored", () => {
       .insert(workspaces)
       .values({ id, slug: `ws-${id.slice(0, 8)}`, name: "ws" });
     const ws = parseWorkspaceId(id);
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     return { ws, admin };
   }
 
@@ -173,7 +173,7 @@ describe("API connections as stored", () => {
     ],
   });
 
-  test("[보안] a change of the requests a key goes with is an admin's, keeps the key, and is recorded with both sides", async () => {
+  test("[보안] a change of the requests a key goes with is an owner's, keeps the key, and is recorded with both sides", async () => {
     const { ws, admin } = await world();
     const api = management();
     const agentId = await agent(ws, admin);
@@ -258,7 +258,7 @@ describe("API connections as stored", () => {
 
   test("a change of the requests a key goes with moves on when the connection last changed and by whom, until its key is saved again", async () => {
     const { ws, admin } = await world();
-    const other = await person(db, ws, "admin");
+    const other = await person(db, ws, "owner");
     const api = management();
     const { id } = await api.create(admin, null, registration());
     const save = () =>
@@ -512,13 +512,13 @@ describe("API connections as stored", () => {
     ]);
   });
 
-  test("[보안] only workspace admins change workspace connections, and only an agent's administrators and they change the agent's", async () => {
+  test("[보안] only workspace owners change workspace connections, and only an agent's administrators and they change the agent's", async () => {
     const { ws, admin } = await world();
     const api = management();
     const { id } = await api.create(admin, null, registration());
     const adminOfAgent = await person(db, ws, "member");
     const managingTeamId = await newTeam(db, admin);
-    await joinTeam(db, admin, managingTeamId, adminOfAgent, "lead");
+    await joinTeam(db, admin, managingTeamId, adminOfAgent, "manager");
     const agentId = await fixtureAgent(
       db,
       {
@@ -584,7 +584,7 @@ describe("API connections as stored", () => {
     expect(await api.putKey(adminOfAgent, agentId, own.id, request)).toEqual({
       version: 1,
     });
-    // Opening an address stays a workspace admin's, at either level.
+    // Opening an address stays a workspace owner's, at either level.
     const theirs = await api.create(adminOfAgent, agentId, {
       ...registration(),
       name: "Theirs",
@@ -607,7 +607,7 @@ describe("API connections as stored", () => {
       true,
       false,
     ]);
-    // The agent's administrator reads what their agent uses, the workspace's
+    // The agent's manager reads what their agent uses, the workspace's
     // included; nobody else without the right reads any of it.
     const read = await api.listForAgent(adminOfAgent, agentId);
     expect(read.connections.map((c) => c.id).sort()).toEqual(
@@ -625,7 +625,7 @@ describe("API connections as stored", () => {
       admin,
       managingTeamId,
       await person(db, ws, "member"),
-      "lead",
+      "manager",
     );
     const removed = await createPostgresTeamStore(db).removeMember({
       actor: acting(admin),
@@ -648,11 +648,11 @@ describe("API connections as stored", () => {
     ).toEqual({ refused: "outranked" });
   });
 
-  test("[보안] an agent's admin reads no last use of before its present managing team came to it, a workspace admin does", async () => {
+  test("[보안] an agent's manager reads no last use of before its present managing team came to it, a workspace owner does", async () => {
     const { ws, admin } = await world();
     const lead = await person(db, ws, "member");
     const managingTeamId = await newTeam(db, admin);
-    await joinTeam(db, admin, managingTeamId, lead, "lead");
+    await joinTeam(db, admin, managingTeamId, lead, "manager");
     const agentId = await fixtureAgent(
       db,
       {
@@ -699,12 +699,12 @@ describe("API connections as stored", () => {
     ]);
   });
 
-  test("rejects a workspace admin outside a console session for every management write", async () => {
+  test("rejects a workspace owner outside a console session for every management write", async () => {
     const { ws, admin } = await world();
     const api = management();
     const agentId = await agent(ws, admin);
     const principal = admin.subject.principal;
-    if (!principal) throw new Error("the fixture admin has no principal");
+    if (!principal) throw new Error("the fixture owner has no principal");
     const outside = callerFor(principal, { kind: "api" }, randomUUID());
     const refused = { code: "FORBIDDEN" };
     const request = { fields: [{ field_no: 1, value: fakeKey() }] };
@@ -766,9 +766,9 @@ describe("API connections as stored", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
-  test("rechecks the administrator role inside the write transaction", async () => {
+  test("rechecks the owner role inside the write transaction", async () => {
     const { ws, admin } = await world();
-    await person(db, ws, "admin");
+    await person(db, ws, "owner");
     const actor = idOf(admin);
     const store = createPostgresApiConnectionStore(db, key);
     const rules = { methods: null, pathPatterns: [], followsAllowed: false };
@@ -2206,7 +2206,7 @@ describe("API connections as stored", () => {
       .insert(agentApiConnections)
       .values({ agentId: id, workspaceId: ws, connectionId: conn });
 
-    // The fixture's admin team row holds the agent row; the switch must not.
+    // The fixture's additional team row holds the agent row; the switch must not.
     await db.delete(agentAdminTeams).where(eq(agentAdminTeams.agentId, id));
     await db.delete(agents).where(eq(agents.id, id));
     expect(await switchesOf(conn)).toEqual([]);

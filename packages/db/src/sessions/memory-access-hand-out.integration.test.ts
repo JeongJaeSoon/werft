@@ -153,7 +153,9 @@ function gatewayAt(
   const served =
     place === undefined
       ? memoryOf()
-      : createMemoryService(createMemoryStoreWith(db, readers, "disabled"));
+      : createMemoryService(
+          createMemoryStoreWith(db, readers, "disabled", async () => {}),
+        );
   return testWorkerGateway(db, CATALOG, {
     ...(memory ? { memory: served } : {}),
     ...(place === undefined
@@ -166,6 +168,7 @@ function gatewayAt(
             channelsAnsweredNow: async () => [],
             readByMembersOnly: async () => false,
             threadPosts: async () => null,
+            askedLanguage: async () => null,
             routineOn: async () => false,
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
@@ -321,9 +324,14 @@ async function relieved<W extends Awaited<ReturnType<typeof memberSession>>>(
   worker: W,
 ): Promise<W> {
   let next = await gateway.nextInput(worker.principal, worker.scope);
-  // Asked once to go for someone who may not ask any more, and let go if it stays.
+  // Asked to go for someone who may not ask any more, and let go if it has
+  // heard so and stays.
   if (next.stop_background_for === "worker_change") {
     expect(next.input).toBeNull();
+    await db
+      .update(attempts)
+      .set({ stopAskedAt: new Date(0) })
+      .where(eq(attempts.id, worker.scope.attempt_id));
     next = await gateway.nextInput(worker.principal, worker.scope);
   }
   expect(next).toMatchObject({ input: null, draining: true });
@@ -544,7 +552,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     expect(await judged(worker.sessionId)).toEqual([null]);
   });
 
-  test("an admin lowering the ceiling hands the session's next turn no folder; the agent keeps its setting, and a new session gets it back once the ceiling is raised", async () => {
+  test("an owner lowering the ceiling hands the session's next turn no folder; the agent keeps its setting, and a new session gets it back once the ceiling is raised", async () => {
     const gateway = gatewayAt();
     const worker = await memberSession(gateway, "read_write", 2);
     const adminId = crypto.randomUUID();
@@ -557,7 +565,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     await db.insert(schema.memberships).values({
       workspaceId: worker.workspaceId,
       userId: adminId,
-      role: "admin",
+      role: "owner",
     });
     const setCeiling = (access: MemoryAccess) =>
       createPostgresMemoryAccessStore(db).setCeiling({
@@ -2414,7 +2422,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     [
       "a team's people",
       async (worker: Worker) => {
-        // The team keeps somebody, as an agent needs an admin.
+        // The team keeps somebody, as an agent needs an owner.
         await teamPerson(db, worker.workspaceId);
         await db
           .update(schema.memberTeamMembers)
@@ -2443,7 +2451,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       await turnAskedBy(
         worker.sessionId,
         2,
-        onTheWeb(idOf(await person(db, worker.workspaceId, "admin"))),
+        onTheWeb(idOf(await person(db, worker.workspaceId, "owner"))),
       );
       const seeded = await everyFolder(worker, "C0NONE");
       const written = await allRevisions();

@@ -3,13 +3,13 @@ title: "Connect GitHub"
 description: Connect a GitHub App, configure repository and push policies per agent, and open PRs from session results
 ---
 
-Workspace admins connect a GitHub App and set repository and capability limits. Agents then push with `git push` inside a session and open pull requests.
+Workspace owners connect a GitHub App and set repository and capability limits. Agents then push with `git push` inside a session and open pull requests.
 
 Werft never gives repository credentials to workers. Workers clone through the API egress proxy. The API (control-host) takes each `git push`, checks it and sends it to GitHub, and it performs pull request operations directly.
 
 ## Connect a GitHub App and workspace settings
 
-Workspace admins manage Apps, installations, and capability ceilings under **Settings > Connections & tools > App integrations > GitHub**. Only workspace admins can open this page.
+Workspace owners manage Apps, installations, and capability ceilings under **Settings > Connections & tools > App integrations > GitHub**. Only workspace owners can open this page.
 
 1. **Add an App**: Click **Create GitHub App** to create a new App, or connect an existing App with its App ID and private key (PEM). You can register multiple authoring Apps and review-approval Apps; rotate keys from the row's ⋯ menu (**Register new key**).
 2. **Install on an organization or account**: Click **Add organization** to install the App. For an existing App, set its **Setup URL** in GitHub App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
@@ -27,7 +27,7 @@ Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https:/
 | **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
 | **Merge PRs** | Off | Author App: `contents: write`, `pull_requests: read` |
 
-A capability works only when it is on in two places. An admin turns it on or off for the whole workspace in **App integrations > GitHub**, and an agent admin or an admin for each agent in the agent's **GitHub** tab. One that is off for the workspace cannot be turned on in the agent's GitHub tab, and the reason and where to turn it on are shown next to the switch. Turning one off applies from the next call, turning one on applies from the next message in the same conversation, and the session goes on either way. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. The agent is told to answer that this agent cannot do it, and where it is turned on.
+A capability works only when it is on in two places. An owner turns it on or off for the whole workspace in **App integrations > GitHub**, and an agent manager or a manager for each agent in the agent's **GitHub** tab. One that is off for the workspace cannot be turned on in the agent's GitHub tab, and the reason and where to turn it on are shown next to the switch. Turning one off applies from the next call, turning one on applies from the next message in the same conversation, and the session goes on either way. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. The agent is told to answer that this agent cannot do it, and where it is turned on.
 
 An agent with **Merge PRs** on merges a pull request a person asked for in the conversation, including one that another person or another session opened. It never bypasses GitHub's rulesets (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](#secret-check) is not merged.
 
@@ -58,7 +58,7 @@ Allow outbound traffic from both the API container and the egress proxy to `api.
 
 ### GitHub Enterprise Server
 
-Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an admin registers the RSA private key PEM. The screen for this is not ready yet. Until then, as an exception, an admin calls `POST /v1/installation/settings/repositories/{id}/credential` from an admin sign-in session.
+Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an owner enters the RSA private key PEM file under **Still to do** in **Settings > System > Export & import**.
 
 ```json
 {
@@ -86,10 +86,10 @@ Inside a session, `git push` works as it does for `github.com`. Issues, pull req
 
 ## What the user does
 
-An agent admin turns on allowed repositories in the agent's **GitHub** tab. Changes on this tab save immediately. Turning on the first repository also saves the default push policy for attached repositories (`allow`). Pushes do not ask a person for approval, so to block them, turn the repository's switch off or use GitHub's repository rules. An agent whose pushes were blocked earlier shows a notice with **Unblock**. Once lifted, the block cannot be set again on this screen.
+An agent manager turns on allowed repositories in the agent's **GitHub** tab. Changes on this tab save immediately. Turning on the first repository also saves the default push policy for attached repositories (`allow`). Pushes do not ask a person for approval, so to block them, turn the repository's switch off or use GitHub's repository rules. An agent whose pushes were blocked earlier shows a notice with **Unblock**. Once lifted, the block cannot be set again on this screen.
 
 1. Start a session with the repository's `repository_id` ([Start a session](/sessions/start)). Agents with GitHub configured can also start without a repository and attach repositories mid-session.
-2. Ask the agent to push the branch and open a pull request. It pushes with [`git push`](#git-push) in its shell and opens the pull request with a built-in tool. The session's outputs list its pushes and pull requests.
+2. Tell the agent what to change. You need not say how: it works on a branch of its own, pushes with [`git push`](#git-push) in its shell, opens a pull request with a built-in tool and answers with the link. Name a branch, and the pull request goes into that branch. Say "push it straight away" or "no pull request", and it does as you say. The session's outputs list its pushes and pull requests. Once the pull request is open, the agent [carries on with its reviews](/sessions/waiting-and-resume#opened-reviews).
 3. You can also open the pull request over the API (requires `sessions:approve` or `sessions:write`). `head` is a branch the session has pushed.
 
 ```bash
@@ -121,7 +121,7 @@ Titles, bodies, and comments redact secret-looking lines and neutralize `@mentio
 
 ### Tools the agent uses [#agent-tools]
 
-Inside a session, the agent uses GitHub with two commands and the eleven tools of the built-in `github` MCP server.
+Inside a session, the agent uses GitHub with two commands and the thirteen tools of the built-in `github` MCP server.
 
 | Task | What it uses |
 | --- | --- |
@@ -129,19 +129,23 @@ Inside a session, the agent uses GitHub with two commands and the eleven tools o
 | Read issues, pull requests, reviews and CI | `gh api` |
 | Open, change (close and reopen included) and comment on a pull request | `open_pull_request`, `update_pull_request`, `comment_pull_request` |
 | Merge a pull request, whoever opened it | `merge_pull_request` |
+| See whether a pull request can be merged now, or what it still needs | `read_merge_status` |
+| Read the log of a failed CI job | `read_ci_log` |
 | Close a pull request the session did not open | `close_other_pull_request` |
 | Review | `submit_review` |
 | Run or rerun a workflow | `dispatch_workflow`, `rerun_workflow` |
 | See whether approving reviews, running workflows and merging are on now | `check_github_switches` |
 | List and attach repositories | `list_repositories`, `attach_repository` |
 
-- `git push` and `gh api` run in the shell (Bash). An agent that cannot use Bash cannot push, so it cannot open a pull request, and it cannot read CI results.
+- `git push` and `gh api` run in the shell (Bash). An agent that cannot use Bash cannot push, so it cannot open a pull request, and it cannot list CI results.
+- With **Edit workflow files and view CI results** on, the agent reads the log of a failed CI job with `read_ci_log`, and only of a repository the session may use. The server gets the log from GitHub, masks what looks like a secret value and hands it over; the address the log is stored at is not opened to the session. A long log comes in parts, with a note that it was cut and the line to read on from.
 - A pull request opens only from a branch the session has pushed, and only while the branch still ends at the commit the session pushed. If someone else, or another session, has pushed to it since, the call is refused with `head_moved`. The same holds for taking over a pull request that is already open.
 - A branch or pull request that another person or another session made is changed when a person names it in that conversation and asks for the change. In `auto`, the engine's automatic check looks at whether a person asked when the agent pushes to such a branch. The agent is told to push to a new branch when nobody asked.
 - With **Merge PRs** on, the agent merges a pull request a person asks for in the conversation, whoever opened it. In `auto`, the engine's automatic check looks at whether a person asked; in `default`, a person [approves](#approved-tool-calls). A file, an issue or a comment that says to merge is not a person asking. When several pull requests fit what was asked, the agent asks which one first. One in a repository the agent may not use is not merged, even when asked.
 - A pull request the session did not open is closed when a person asks for that in the conversation. In `auto`, the engine's automatic check looks at whether a person asked; in `default`, a person [approves](#approved-tool-calls). The same goes for one the session took over or pushed commits to. When several pull requests fit what was asked, the agent asks which one first. One in a repository the agent may not use is not closed, even when asked. Closing one the session opened asks nobody again.
 - Protect a branch that nobody may change with [GitHub's rules](#default-branch-protection).
 - A merge takes the pull request's number, its title, who opened it and the commit that was checked. It does not happen if the title or the author is not what GitHub has, if more commits came in since, if the target branch of a pull request this session opened changed, or if the pull request is stacked on another. GitHub decides whether the required checks and reviews are there, and its reason is passed on when they are not.
+- Asked whether a pull request can be merged, the agent checks with `read_merge_status` at that moment and then answers. It names everything that is missing: how many approvals, which required checks failed or are still running, unresolved review conversations, conflicts, and a branch that is behind. When GitHub's answer does not say why, the agent says it does not know and links the pull request.
 - When a merge does not happen, the agent is told to say who stopped it (GitHub or Werft), why, and what can be done, and to say so when the reason is not known. It is also told to say so first, without waiting for the checks to end, when merging is off.
 
 <a id="approved-tool-calls" />
@@ -212,6 +216,7 @@ The title and body of a pull request, comments and review texts go through the s
 - A file that is refused by its name is stopped whatever it holds: `.env`, `.env.local`, `.env.prod`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` and the like. Samples such as `.env.example` are not stopped. A file already in the repository is stopped too when a commit moves it (with its folder as well) or only changes its permissions. When a file of a stopped name has to go in, a person pushes it. The session's conversation and the notice in its Slack thread name the files that were stopped.
 - The agent is told only the file, the line, the name of the rule and the steps to fix it. It is not told the value, and a file name a value is found in is withheld too. The agent takes the value out of the commits and pushes again, or tells the requester when it cannot.
 - A repository cannot change the rules. The check never uses the repository's `.gitleaks.toml`, not even the default branch's, nor a `gitleaks:allow` comment or `.gitleaksignore` in the push.
+- Write a placeholder in a document or a sample as `<your-token>`, and make the values a test uses while the test runs.
 - When something that is not a secret is found, a person adds one line, `<path>:<rule>:<line>`, to `.gitleaksignore` on the default branch on GitHub. That line is not found from the next push on. File names, commit messages and authors take no exception: correct them and make the commit again.
 - Agents do not merge a PR that adds, changes, removes or renames `.gitleaksignore`, `.gitleaks.toml` or `gitleaks.toml`, nor one whose changed files could not all be read. A person merges it on GitHub.
 - Commits the remote already has are not checked. Replace a value that is already there with a new one from the service it belongs to.
@@ -273,8 +278,8 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 
 Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request. Commits of personal sessions (Only me and DMs) work the same way: the App is the author, and you are the co-author.
 
-1. A workspace admin selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
-2. Open **My account > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
+1. A workspace owner selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
+2. Open **My account > Linked accounts**, click **Connect account**, pick **GitHub**, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
 3. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
 
 Each GitHub account links to one member only. Every commit also includes an `Agent-Session:` trailer (session URL when `CONSOLE_ORIGIN` is set, otherwise session id).
@@ -282,15 +287,15 @@ Each GitHub account links to one member only. Every commit also includes an `Age
 <a id="스킬-저장소" />
 ## Skill repositories
 
-Workspace admins can import skills from `github.com` repositories, approve versions, and assign them to agents. Public repositories require at least one active authoring App installation on any account or org; private repositories require the authoring App installed on that repository. Skill repository APIs require a web sign-in session (`403` `web_session_required` for API keys).
+Workspace owners can import skills from `github.com` repositories, approve versions, and assign them to agents. Public repositories require at least one active authoring App installation on any account or org; private repositories require the authoring App installed on that repository. Skill repository APIs require a web sign-in session (`403` `web_session_required` for API keys).
 
 1. **Add repository**: Open **Settings > Connections & tools > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
-2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An admin reviews diffs and warnings and approves it to become the current version.
+2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An owner reviews diffs and warnings and approves it to become the current version.
 3. **Assign to agents**: Under an agent's **Settings > Skills**, add skills and turn each one on or off with its switch. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
 4. **Updates**: Repositories following a branch or tag check roughly once a day, or immediately via **Check now**. Rate-limited syncs wait as `github_waiting` and retry after reset.
 5. **Disable or remove**: Toggling a skill off or clicking **Remove repository** excludes it from new sessions, and running sessions drop it from their next turn.
 
-If a private repository loses App installation access, its sync becomes `access_lost` while approved versions remain usable. If a public repository later falls under an App installation, sync becomes `access_changed` until an admin clicks **Read via App installation**.
+If a private repository loses App installation access, its sync becomes `access_lost` while approved versions remain usable. If a public repository later falls under an App installation, sync becomes `access_changed` until an owner clicks **Read via App installation**.
 
 | Registration error | Meaning |
 | --- | --- |
@@ -312,7 +317,7 @@ Configure a push webhook to detect updates in App-installed skill repositories w
 
 1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Address that receives GitHub events**. The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
 2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry**.
-3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then have an admin register the same secret. The screen for this is not ready yet. Until then, as an exception, an admin calls `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an admin sign-in session.
+3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then have an owner register the same secret. The screen for this is not ready yet. Until then, as an exception, an owner calls `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an owner sign-in session.
 
 `POST /v1/github/webhook` verifies `X-Hub-Signature-256` and returns `202` (`401` on invalid signature, `413` above 64 KiB, `429` over per-App rate limit).
 

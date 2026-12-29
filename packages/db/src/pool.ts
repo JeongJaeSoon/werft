@@ -57,6 +57,107 @@ export const JOB_POOL_TIMEOUTS: PoolTimeouts = {
 const QUERY_READ_TIMEOUT = "Query read timeout";
 const CONNECTION_ENDED = "Connection ended under its holder";
 
+// PostgreSQL plans a statement again each time it is sent, and for the largest
+// (who may see a session, 18,000 characters) that takes about ten times as long
+// as running it. A statement with a name is parsed once per connection, and
+// after five runs its plan is reused unless planning for the values at hand
+// looks cheaper. Only the plan is kept: every run reads the rows as they are.
+export const KEPT_FROM_CHARS = 2_000;
+
+// What one connection keeps, in characters of statement text: the server holds
+// about 130 bytes for each, so some 26 MB. At most 100 statements, and a text
+// that differs by its values pushes older ones out instead of piling up.
+export const KEPT_CHARS = 200_000;
+
+// How many connections of one pool keep statements at a time, so a process
+// takes some 210 MB of the server at most however large its pool grows. The
+// others send theirs as before. Not a smaller share for each instead: one that
+// does not hold what a request sends pushes out each statement before its next
+// use.
+export const KEEPING_CONNECTIONS = 8;
+
+// "cached plan must not change result type"
+const RESULT_TYPE_CHANGED = "0A000";
+
+// pg-pool opens each client with the pool's own options, so the clients of a
+// pool share the set of those that keep statements.
+type KeepingConfig = PoolConfig & { keeping?: Set<Client> };
+
+// pg's own, which its types leave out.
+interface ClientInternals {
+  processID: number;
+  activeQuery: unknown;
+  queryQueue: unknown[];
+  connection: {
+    parsedStatements: Record<string, string>;
+    close(statement: { type: "S"; name: string }): void;
+  };
+}
+
+/**
+ * Whether the statement's own result has a `*`. A column added to the table
+ * changes that result, which PostgreSQL refuses to a kept statement, and the
+ * refusal ends the transaction it ran in. One inside parentheses does not
+ * reach the result.
+ */
+export function returnsStar(text: string): boolean {
+  let outer = text;
+  for (let before = ""; before !== outer; ) {
+    before = outer;
+    outer = outer.replace(/\([^()]*\)/g, " ");
+  }
+  return outer.includes("*");
+}
+
+/** The named statements of one connection, least recently used first. */
+class KeptStatements {
+  private readonly names = new Map<string, string>();
+  private chars = 0;
+  private made = 0;
+
+  constructor(private readonly client: ClientInternals) {}
+
+  /** The name to send `text` under, or undefined to send it without one. */
+  nameFor(text: string): string | undefined {
+    const kept = this.names.get(text);
+    if (kept !== undefined) {
+      this.names.delete(text);
+      this.names.set(text, kept);
+      return kept;
+    }
+    if (
+      text.length < KEPT_FROM_CHARS ||
+      text.length > KEPT_CHARS ||
+      returnsStar(text)
+    ) {
+      return undefined;
+    }
+    for (const oldest of this.names.keys()) {
+      if (this.chars + text.length <= KEPT_CHARS) break;
+      // A statement still in line would be sent under a closed name.
+      if (this.client.activeQuery || this.client.queryQueue.length > 0) {
+        return undefined;
+      }
+      this.drop(oldest);
+    }
+    const name = `kept_${++this.made}`;
+    this.names.set(text, name);
+    this.chars += text.length;
+    return name;
+  }
+
+  drop(text: string): void {
+    const name = this.names.get(text);
+    if (name === undefined) return;
+    this.names.delete(text);
+    this.chars -= text.length;
+    delete this.client.connection.parsedStatements[name];
+    // Unlike DEALLOCATE, no error for a name the server does not have, and it
+    // works in a transaction that failed.
+    this.client.connection.close({ type: "S", name });
+  }
+}
+
 interface Checkout {
   readonly release: (error?: Error) => void;
   done: boolean;
@@ -66,12 +167,16 @@ interface Checkout {
 export class EvictOnReadTimeoutClient extends Client {
   private checkout: Checkout | undefined;
   private evicted = false;
+  /** Those of its pool that keep statements, until this one has asked to. */
+  private keeping: Set<Client> | undefined;
+  private kept: KeptStatements | undefined;
 
   constructor(...args: ConstructorParameters<typeof Client>) {
     super(...args);
+    this.keeping = (args[0] as KeepingConfig | undefined)?.keeping;
     // pg-pool takes its idle listener off at checkout, so a backend that dies
     // while a caller holds the client between statements — a DB restart, an
-    // admin kill — would be an uncaught "error" that takes the process down.
+    // owner kill — would be an uncaught "error" that takes the process down.
     // Nothing is lost by swallowing it: pg marks the client not queryable, the
     // holder's next statement fails with a connection error (503 in the API),
     // and pg-pool discards the client on release. Not logged here: the
@@ -131,6 +236,39 @@ export class EvictOnReadTimeoutClient extends Client {
     }
   }
 
+  /**
+   * Keeps large statements from here on, if this connection is one server
+   * session. A pooler hands each transaction to any of its server connections,
+   * where the statement was never parsed, and gives its clients a process
+   * number of its own; PostgreSQL gives the one it answers with.
+   */
+  private startKeeping(keeping: Set<Client>): void {
+    this.keeping = undefined;
+    keeping.add(this);
+    this.once("end", () => keeping.delete(this));
+    const internals = this as unknown as ClientInternals;
+    super.query<{ pid: number }>(
+      "SELECT pg_backend_pid() AS pid",
+      (error, result) => {
+        if (!error && result.rows[0]?.pid === internals.processID) {
+          this.kept = new KeptStatements(internals);
+        } else {
+          keeping.delete(this);
+        }
+      },
+    );
+  }
+
+  private failed(error: unknown, text: string | undefined): void {
+    if (
+      text !== undefined &&
+      (error as { code?: unknown } | null)?.code === RESULT_TYPE_CHANGED
+    ) {
+      this.kept?.drop(text);
+    }
+    this.evictOnReadTimeout(error);
+  }
+
   private evictOnReadTimeout(error: unknown): void {
     if (error instanceof Error && error.message === QUERY_READ_TIMEOUT) {
       this.evict(error);
@@ -180,10 +318,29 @@ export class EvictOnReadTimeoutClient extends Client {
         Math.min(Math.ceil(remaining), this.configuredReadTimeoutMs()),
       );
     }
+    const text = statementText(args[0]);
+    // Asked ahead of the first large statement, which still goes without a
+    // name, and not as the connection opens: a server that takes connections
+    // and answers nothing would hold up the opening.
+    if (
+      this.keeping !== undefined &&
+      this.keeping.size < KEEPING_CONNECTIONS &&
+      text !== undefined &&
+      text.length >= KEPT_FROM_CHARS
+    ) {
+      this.startKeeping(this.keeping);
+    }
+    const name = text === undefined ? undefined : this.kept?.nameFor(text);
+    if (name !== undefined) {
+      args[0] =
+        typeof args[0] === "string"
+          ? { text, name }
+          : { ...(args[0] as object), name };
+    }
     const last = args[args.length - 1];
     if (typeof last === "function") {
       args[args.length - 1] = (error: unknown, result: unknown) => {
-        this.evictOnReadTimeout(error);
+        this.failed(error, text);
         last(error, result);
       };
       return (super.query as (...a: unknown[]) => never)(...args);
@@ -191,7 +348,7 @@ export class EvictOnReadTimeoutClient extends Client {
     const pending = (super.query as (...a: unknown[]) => unknown)(...args);
     if (pending instanceof Promise) {
       return pending.catch((error: unknown) => {
-        this.evictOnReadTimeout(error);
+        this.failed(error, text);
         throw error;
       }) as never;
     }
@@ -204,6 +361,15 @@ export class EvictOnReadTimeoutClient extends Client {
     ).connectionParameters.query_timeout;
     return configured && configured > 0 ? configured : Number.POSITIVE_INFINITY;
   }
+}
+
+// Undefined for a Submittable, and for a statement its caller named.
+function statementText(config: unknown): string | undefined {
+  if (typeof config === "string") return config;
+  const { submit, name, text } = (config ?? {}) as Record<string, unknown>;
+  return submit === undefined && !name && typeof text === "string"
+    ? text
+    : undefined;
 }
 
 function withReadTimeout(config: unknown, ms: number): unknown {
@@ -569,6 +735,9 @@ export function createEnforcedPool(
     max = DEFAULT_POOL_MAX,
     // How long any statement on these connections waits for a row lock.
     lockTimeoutMs,
+    // Reuses the plans of large statements (KEPT_FROM_CHARS), for a role that
+    // sends the same ones over and over.
+    keepStatements = false,
     // Told how long each checkout stood in the pool's line, 0 for one that
     // found a connection free, whether or not it got one in the end.
     onWait,
@@ -576,6 +745,7 @@ export function createEnforcedPool(
     readOnly?: boolean;
     max?: number;
     lockTimeoutMs?: number;
+    keepStatements?: boolean;
     onWait?: (ms: number) => void;
   } = {},
 ): Pool {
@@ -591,12 +761,13 @@ export function createEnforcedPool(
       {
         ...config,
         max,
+        ...(keepStatements ? { keeping: new Set() } : {}),
         ...(settings.length > 0
           ? {
               options: [config.options, ...settings].filter(Boolean).join(" "),
             }
           : {}),
-      },
+      } as KeepingConfig,
       onWait,
     ),
     logger,
@@ -610,6 +781,17 @@ export function createEnforcedPool(
 // that has stopped:
 // the server ends that session and its row locks go with it.
 export const IDLE_IN_TRANSACTION_MS = 30_000;
+
+/**
+ * Ends the name of every connection of a release that reads model calls moved
+ * to object storage. No call is moved while a connection without it is there
+ * (movedCallsUnread), so it stays for as long as a release from before it may
+ * be rolled back to.
+ */
+export const READS_MOVED_CALLS = "+moved-calls";
+
+/** The connection each api has for as long as it runs. */
+export const API_LISTENER = "werft:api-listen";
 
 // pg parses connectionString last, so `?statement_timeout=0&query_timeout=0`
 // in DATABASE_URL would silently switch the limits off. Parse the URL here
@@ -629,7 +811,7 @@ export function enforcedConfig(
     statement_timeout: timeouts.statementMs,
     query_timeout: timeouts.queryMs,
     idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_MS,
-    application_name: parsed.application_name ?? `werft:${name}`,
+    application_name: `${parsed.application_name ?? `werft:${name}`}${READS_MOVED_CALLS}`,
   };
 }
 

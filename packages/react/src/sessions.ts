@@ -115,8 +115,20 @@ export function usePendingRequests(id: string, enabled: boolean) {
 
 export function useSessionTurns(id: string, enabled: boolean) {
   const { client } = useWerft();
-  return useQuery({ ...sessionTurnsQuery(client, id), enabled });
+  return useQuery({
+    ...sessionTurnsQuery(client, id),
+    enabled,
+    // No event says that a file handed over is there to download.
+    refetchInterval: ({ state }) =>
+      state.data?.items.some((turn) =>
+        turn.sent_files?.some((file) => file.state === "preparing"),
+      )
+        ? PREPARING_REFETCH_MS
+        : false,
+  });
 }
+
+const PREPARING_REFETCH_MS = 2_000;
 
 /** Where the session was started over; none to a host with an API key. */
 export function useSessionRestarts(id: string, enabled: boolean) {
@@ -142,7 +154,7 @@ export function useSessionLaunchRecords(id: string, enabled: boolean) {
 
 /**
  * The destinations the egress proxy refused the session. A viewer who is not
- * the agent's or the workspace's admin is refused the read and sees none.
+ * the agent's or the workspace's owner is refused the read and sees none.
  */
 export function useSessionEgressDenials(id: string, enabled: boolean) {
   const { client } = useWerft();
@@ -801,7 +813,7 @@ export function useStopHandoffs(id: string) {
 }
 
 /**
- * An admin's stop of any session in the workspace, with the reason they
+ * An owner's stop of any session in the workspace, with the reason they
  * give: its requester can no longer resume it.
  */
 export function useAdminTerminateSession(id: string) {
@@ -815,7 +827,7 @@ export function useAdminTerminateSession(id: string) {
     onMutate: newCommand,
     mutationFn: ({ revision, justification }, context) =>
       unwrap(
-        client.POST("/v1/admin/sessions/{id}/terminate", {
+        client.POST("/v1/workspace/sessions/{id}/terminate", {
           params: commandParams(id, context),
           body: { expected_revision: revision, justification },
         }),

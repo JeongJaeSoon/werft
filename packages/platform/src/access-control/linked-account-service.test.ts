@@ -62,7 +62,7 @@ function serviceWith(
   };
 }
 
-const asPerson = (role: "admin" | "member" = "member") =>
+const asPerson = (role: "owner" | "member" = "member") =>
   callerFor(
     {
       kind: "user",
@@ -92,7 +92,7 @@ const asPersonalKey = () =>
 describe("linking a Slack account", () => {
   test("owners and members link their own account; keys cannot, not even personal ones", async () => {
     const { service } = serviceWith();
-    for (const role of ["admin", "member"] as const) {
+    for (const role of ["owner", "member"] as const) {
       expect(await service.beginSlackLink(asPerson(role))).toEqual({
         userId: PERSON,
         teams: ["T0TEAM"],
@@ -265,7 +265,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "not_installed" },
       error(
         "SLACK_NOT_INSTALLED",
-        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
         409,
       ),
     ],
@@ -283,7 +283,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "taken" },
       error(
         "LINK_TAKEN",
-        "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+        "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
         409,
       ),
     ],
@@ -310,7 +310,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "taken" },
       error(
         "LINK_TAKEN",
-        "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+        "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
         409,
       ),
     ],

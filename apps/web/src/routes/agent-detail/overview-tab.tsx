@@ -37,7 +37,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { cloneElement, type ReactElement, type ReactNode } from "react";
-import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { useAgentManagers } from "../../components/agent-manager-names.ts";
@@ -366,13 +365,11 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const manages = useManagesAgent();
-  const admins = useQuery(agentAdminsQuery(client, agent.id)).data;
   const usage = useQuery({
     ...agentUsageQuery(client, agent.id),
     enabled: manages,
   }).data;
   const managers = useAgentManagers(agent.id);
-  const members = admins?.managing_team?.member_names.length;
   return (
     <Section
       className="min-w-0"
@@ -396,13 +393,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
         items={[
           {
             label: t("managingTeam.title"),
-            value:
-              members === undefined
-                ? agent.managing_team_name
-                : t("agent.people.team", {
-                    team: agent.managing_team_name,
-                    count: members,
-                  }),
+            value: agent.managing_team_name,
           },
           ...(managers.people.length === 0
             ? []
@@ -476,6 +467,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const homeName = home && lookedUpText(t, channels.data?.items, home);
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
+  const repositoryCount = github.data?.selected_repositories?.length ?? 0;
   const app = useGitHubSettings(manages && on).data;
   const appMissing = app !== undefined && githubAppState(app) === "pending";
   // The agent's settings, which its connections are, are not this reader's.
@@ -517,12 +509,8 @@ function Connections({ agentId }: { readonly agentId: string }) {
           ? ({ dot: "done", text: t("agent.connections.inUse") } as const)
           : ({ dot: "idle", text: t("agent.connections.off") } as const),
       note:
-        on && !appMissing
-          ? [
-              t("agent.connections.repositories", {
-                count: github.data?.selected_repositories?.length ?? 0,
-              }),
-            ]
+        on && !appMissing && repositoryCount > 0
+          ? [t("agent.connections.repositories", { count: repositoryCount })]
           : [],
     },
   ] as const;

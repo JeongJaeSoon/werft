@@ -44,6 +44,7 @@ import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
+import { GoogleDriveSignInScreen } from "./routes/google-drive-sign-in.tsx";
 import {
   DeleteConversationScreen,
   HiddenConversationScreen,
@@ -64,7 +65,7 @@ import {
   SlackLinkCallbackScreen,
   type SlackLinkSearch,
   slackLinkSearch,
-} from "./routes/linked-accounts.tsx";
+} from "./routes/link-callback.tsx";
 import {
   LoginScreen,
   type LoginSearch,
@@ -266,7 +267,7 @@ const inbox = createRoute({
   component: InboxScreen,
 });
 
-// 구성원, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
+// 멤버, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",
@@ -309,7 +310,7 @@ const invites = createRoute({
   component: InvitesScreen,
 });
 
-// Every team, read by any member; changes stay under 구성원 › 팀.
+// Every team, read by any member; changes stay under 멤버 › 팀.
 const teamDirectory = createRoute({
   getParentRoute: () => authed,
   path: "/teams",
@@ -365,7 +366,7 @@ const dmAgent = createRoute({
   component: DmAgentScreen,
 });
 
-// The phone's fourth tab: the admin rows and the account.
+// The phone's fourth tab: the manager rows and the account.
 const more = createRoute({
   getParentRoute: () => authed,
   path: "/more",
@@ -444,7 +445,7 @@ const workspaceSlack = createRoute({
   component: WorkspaceSlackRoute,
 });
 
-// Slack sends the admin back here (`slackSystemInstallRedirectUrl`).
+// Slack sends the owner back here (`slackSystemInstallRedirectUrl`).
 const slackSystemInstall = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/integrations/slack/callback",
@@ -493,6 +494,12 @@ const mcpServer = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/mcp-servers/$serverId",
   component: McpServerScreen,
+});
+
+const googleDriveSignIn = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/mcp-servers/$serverId/sign-in",
+  component: GoogleDriveSignInScreen,
 });
 
 const networkAccess = createRoute({
@@ -615,7 +622,7 @@ const workspacePermissions = createRoute({
   component: WorkspacePermissionsScreen,
 });
 
-const ownerlessAgents = createRoute({
+const agentsWithoutManager = createRoute({
   getParentRoute: () => authed,
   path: "/agents/ownerless",
   component: OwnerlessAgentsScreen,
@@ -855,6 +862,7 @@ const routeTree = root.addChildren([
     connections,
     mcpServers,
     mcpServer,
+    googleDriveSignIn,
     networkAccess,
     secrets,
     settingsTransfer,
@@ -870,7 +878,7 @@ const routeTree = root.addChildren([
     runtimePackages,
     auditLog,
     auditView,
-    ownerlessAgents,
+    agentsWithoutManager,
     slackAppApprovals,
     workspacePermissions,
     sessionCleanups,

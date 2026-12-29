@@ -51,8 +51,8 @@ async function setup() {
         kind: "user",
         id: crypto.randomUUID(),
         workspace_id: WORKSPACE,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       crypto.randomUUID(),
@@ -195,7 +195,7 @@ test("an app made for the agent since is never the one taken out of Slack", asyn
 });
 
 describe("a cleanup Slack does not let finish", () => {
-  test("is tried again after a minute, five, thirty and two hours, then waits for an admin", async () => {
+  test("is tried again after a minute, five, thirty and two hours, then waits for an owner", async () => {
     const it = await setup();
     const lost = new SlackApiError("apps.manifest.delete", "timeout", false);
     it.slack.api.deleteApp = () => Promise.reject(lost);
@@ -245,7 +245,7 @@ describe("a cleanup Slack does not let finish", () => {
     ["CONFIG_TOKEN_INVALID", false],
     ["BACKEND_UNAVAILABLE", true],
   ] as const)(
-    "a config token that answers %s: waits for an admin only when one has to replace it",
+    "a config token that answers %s: waits for an owner only when one has to replace it",
     async (code, retrying) => {
       const it = await setup();
       it.slack.api.deleteApp = () =>
@@ -289,7 +289,7 @@ describe("a cleanup Slack does not let finish", () => {
     await it.drain();
     expect(asked).toEqual(["revoke", "delete", "revoke", "revoke"]);
     expect(it.botTokens()).toBe(0);
-    // The app is still there, for an admin to delete.
+    // The app is still there, for an owner to delete.
     expect(await it.apps.store.listLeftInSlack(WORKSPACE)).toHaveLength(1);
     expect([...it.apps.deleteReceipts.values()]).toMatchObject([
       {
@@ -300,7 +300,7 @@ describe("a cleanup Slack does not let finish", () => {
     ]);
   });
 
-  test("a revoke never answered is tried as often as a delete is, and then an admin is told the token may still work; their check asks for both again", async () => {
+  test("a revoke never answered is tried as often as a delete is, and then an owner is told the token may still work; their check asks for both again", async () => {
     const { it, asked, answers } = await refusedDelete();
     for (const minutes of [1, 5, 30, 120]) {
       it.advance(minutes * MINUTE - 1);

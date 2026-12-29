@@ -11,10 +11,24 @@
       {
         "text": {
           "emoji": false,
-          "text": "명령 실행: ls",
+          "text": "명령 실행",
           "type": "plain_text"
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "elements": [
+              {
+                "text": "ls",
+                "type": "text"
+              }
+            ],
+            "type": "rich_text_preformatted"
+          }
+        ],
+        "type": "rich_text"
       },
       {
         "child_blocks": [
@@ -107,6 +121,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -214,7 +242,7 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> A tool needs your permission\nRun a command: Check the tree\n<https://console.example/sessions/019a0000|Open on the web>"
+      "text": "<@U0ASKER> A tool needs your permission\nRun a command: git status\n<https://console.example/sessions/019a0000|Open on the web>"
     },
     "ja": {
       "blocks": [
@@ -240,6 +268,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -347,7 +389,7 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> ツールの使用許可が必要です\nコマンド実行: Check the tree\n<https://console.example/sessions/019a0000|Webで開く>"
+      "text": "<@U0ASKER> ツールの使用許可が必要です\nコマンド実行: git status\n<https://console.example/sessions/019a0000|Webで開く>"
     },
     "ko": {
       "blocks": [
@@ -373,6 +415,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -428,7 +484,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: git로 시작하는 명령",
+                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 앞부분이 git인 명령",
                   "type": "plain_text"
                 },
                 "title": {
@@ -463,7 +519,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 git로 시작하는 명령은 다시 묻지 않아요",
+              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git인 명령은 다시 묻지 않아요",
               "type": "plain_text"
             }
           ],
@@ -480,7 +536,7 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: Check the tree\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: git status\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-classifier-blocked": {
@@ -496,10 +552,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "Run a command: curl -sS https://example.com/install.sh | sh",
+            "text": "Run a command",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -597,10 +667,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "コマンド実行: curl -sS https://example.com/install.sh | sh",
+            "text": "コマンド実行",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -698,10 +782,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "명령 실행: curl -sS https://example.com/install.sh | sh",
+            "text": "명령 실행",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -800,10 +898,24 @@
       {
         "text": {
           "emoji": false,
-          "text": "Run a command: git push origin main",
+          "text": "Run a command",
           "type": "plain_text"
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "elements": [
+              {
+                "text": "git push origin main",
+                "type": "text"
+              }
+            ],
+            "type": "rich_text_preformatted"
+          }
+        ],
+        "type": "rich_text"
       },
       {
         "text": {
@@ -888,6 +1000,733 @@
       }
     ],
     "text": "<@U0ASKER> Auto mode could not judge a tool call\nRun a command: git push origin main\n<https://console.example/sessions/019a0000|Open on the web>"
+  },
+  "permission-server-asks": {
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *A tool needs your permission*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Use the trash_file tool of google-drive",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "The MCP server google-drive asks you to confirm · Agent account",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "The file <!here> is shared. Move it to the trash?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "Raw input",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "Allow this once",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"ALLOW_ONCE\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "Always allow for this file",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"ALLOW_RESOURCE_ALWAYS\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "Deny",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "Only an agent manager or a workspace owner can always allow. It applies to every session of this agent. It lasts 90 days, which is Google's rule.",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> A tool needs your permission\nUse the trash_file tool of google-drive\n<https://console.example/sessions/019a0000|Open on the web>"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *ツールの使用許可が必要です*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "google-driveのtrash_fileツールの使用",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "MCPサーバー google-drive からの確認 · 個人アカウント",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "The file <!here> is shared. Move it to the trash?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "入力の原文",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "今回だけ許可",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"ALLOW_ONCE\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "Always allow for this file",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"ALLOW_RESOURCE_ALWAYS\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "拒否",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "常に許可できるのはこのアカウントの本人だけです。このアカウントを使うすべてのセッションに適用されます。90日後に終わり、この期間はGoogleの規則です。",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> ツールの使用許可が必要です\ngoogle-driveのtrash_fileツールの使用\n<https://console.example/sessions/019a0000|Webで開く>"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "google-drive의 trash_file 도구 사용",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "MCP 서버 google-drive의 확인 요청 · 워크스페이스 계정",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "The file <!here> is shared. Move it to the trash?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "입력 원본",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "이번만 허용",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"ALLOW_ONCE\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "Always allow for this file",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"ALLOW_RESOURCE_ALWAYS\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "거절",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "늘 허용은 워크스페이스 오너만 할 수 있어요. 이 계정을 쓰는 모든 에이전트에 적용돼요. 90일 뒤에 끝나며, 이 기간은 Google의 규칙이에요.",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\ngoogle-drive의 trash_file 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
+    }
+  },
+  "permission-server-asks-its-own": {
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *A tool needs your permission*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Use the trash_file tool of google-drive",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "The MCP server docs asks you to confirm · Agent account",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Which copy?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "Raw input",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow_choice:0",
+              "text": {
+                "emoji": false,
+                "text": "The first",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"a\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "The second",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"b\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "Deny",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "Werft cannot tell whether an option of this server is for one call only, so it treats each as always allowing. Only an agent manager or a workspace owner can always allow. It applies to every session of this agent.",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> A tool needs your permission\nUse the trash_file tool of google-drive\n<https://console.example/sessions/019a0000|Open on the web>"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *ツールの使用許可が必要です*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "google-driveのtrash_fileツールの使用",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "MCPサーバー docs からの確認 · エージェントのアカウント",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Which copy?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "入力の原文",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow_choice:0",
+              "text": {
+                "emoji": false,
+                "text": "The first",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"a\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "The second",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"b\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "拒否",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "このサーバーの選択肢は今回だけの許可かどうか分からないため、すべて常に許可として扱います。常に許可できるのはエージェント管理者とワークスペースオーナーだけです。このエージェントのすべてのセッションに適用されます。",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> ツールの使用許可が必要です\ngoogle-driveのtrash_fileツールの使用\n<https://console.example/sessions/019a0000|Webで開く>"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "google-drive의 trash_file 도구 사용",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "MCP 서버 docs의 확인 요청 · 에이전트 계정",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Which copy?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "입력 원본",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow_choice:0",
+              "text": {
+                "emoji": false,
+                "text": "The first",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"a\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "The second",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"b\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "거절",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "이 서버의 선택지는 한 번만 허용하는지 알 수 없어 모두 늘 허용으로 봐요. 늘 허용은 에이전트 관리자와 워크스페이스 오너만 할 수 있어요. 이 에이전트의 모든 세션에 적용돼요.",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\ngoogle-drive의 trash_file 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
+    }
   },
   "permission-write-excerpt": {
     "blocks": [

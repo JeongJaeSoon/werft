@@ -195,7 +195,7 @@ describe("the Home tab of a confirmed person", () => {
           pressed("끄기", "home.follow_up_stop", JSON.stringify({ t: T1 })),
         ),
         { type: "divider" },
-        mrkdwn("*내 계정 연결*", pressed("관리", "home.accounts", "open")),
+        mrkdwn("*연동 계정*", pressed("관리", "home.accounts", "open")),
         mrkdwn("Slack · 연결됨 · 정서윤"),
         mrkdwn("GitHub · 연결 안 됨", opens("연결", CONNECT)),
         {
@@ -351,7 +351,7 @@ describe("the Home tab of a confirmed person", () => {
         }),
       ),
     ).toEqual([
-      "*내 계정 연결*",
+      "*연동 계정*",
       "Slack · 연결됨",
       "GitHub · 연결됨 · seoyun",
       `연결된 채널 <#C0PAY> <#C0DEPLOY> · <${SETTINGS}|채널에 추가>`,
@@ -589,7 +589,7 @@ describe("the accounts on the Home tab", () => {
   test("the window names each account, and links or unlinks it", () => {
     expect(window(accountsOf("정서윤"))).toEqual({
       type: "modal",
-      title: { type: "plain_text", text: "내 계정 연결", emoji: false },
+      title: { type: "plain_text", text: "연동 계정", emoji: false },
       close: { type: "plain_text", text: "닫기", emoji: false },
       blocks: [
         mrkdwn(
@@ -622,7 +622,7 @@ describe("the accounts on the Home tab", () => {
 
   test("GitHub nobody has turned on is said to be so, with nothing to press", () => {
     const accounts = accountsOf(null, undefined, false);
-    const line = "연결 안 됨. 어드민이 사용자 연결을 켜야 해요.";
+    const line = "연결 안 됨. 오너가 사용자 연결을 켜야 해요.";
     const tab = view({ kind: "confirmed", work: NO_WORK, accounts });
     expect(blocksOf(tab)[2]).toEqual(mrkdwn(`GitHub · ${line}`));
     expect(blocksOf(window(accounts))[1]).toEqual(

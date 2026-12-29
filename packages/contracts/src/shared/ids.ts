@@ -71,7 +71,6 @@ export const ownerScopeSchema = z.string().min(1);
 export const workspaceIdSchema = z.uuid();
 export const userIdSchema = z.uuid();
 export const inviteIdSchema = z.uuid();
-export const grantIdSchema = z.uuid();
 export const agentIdSchema = z.uuid();
 export const agentVersionIdSchema = z.uuid();
 // Derived: sha256 over the canonical release tuple, not a generated uuid

@@ -21,6 +21,7 @@ import {
   LookupEveryTimeSocket,
   RequestDeadline,
   RequestDeadlineExceededError,
+  returnsStar,
   runWithDeadline,
   runWithLineRank,
   runWithRequestSignal,
@@ -28,6 +29,22 @@ import {
 
 const url =
   "postgresql://user:secret@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
+
+test("only a star the statement itself returns counts", () => {
+  const starred = [
+    "SELECT * FROM sessions",
+    "SELECT s.id, (SELECT 1), t.* FROM sessions s, turns t",
+    "WITH a AS (SELECT id FROM turns) SELECT DISTINCT * FROM a",
+    "UPDATE turns SET step = 1 RETURNING *",
+  ];
+  const explicit = [
+    "SELECT count(*) FROM sessions",
+    "SELECT id FROM (SELECT * FROM (SELECT * FROM turns) a) b",
+    "WITH a AS (SELECT * FROM turns) SELECT id FROM a WHERE EXISTS (SELECT * FROM a)",
+  ];
+  expect(starred.map(returnsStar)).toEqual(starred.map(() => true));
+  expect(explicit.map(returnsStar)).toEqual(explicit.map(() => false));
+});
 
 describe("pool configuration", () => {
   test("keeps the URL's connection details but not its timeout overrides", () => {
@@ -46,7 +63,7 @@ describe("pool configuration", () => {
       database: "sessions",
       user: "user",
       password: "secret",
-      application_name: "api",
+      application_name: "api+moved-calls",
       connectionTimeoutMillis: 1_000,
       statement_timeout: 2_000,
       query_timeout: 4_000,
@@ -62,7 +79,7 @@ describe("pool configuration", () => {
         JOB_POOL_TIMEOUTS,
         "scheduler",
       ).application_name,
-    ).toBe("werft:scheduler");
+    ).toBe("werft:scheduler+moved-calls");
   });
 
   test("a job pool keeps the job limits whatever the URL asks for", () => {
@@ -441,7 +458,7 @@ describe("a connection string inside the connection string", () => {
       query_timeout: 4_000,
       idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_MS,
       connect_timeout: 1,
-      application_name: "werft:api",
+      application_name: "werft:api+moved-calls",
     });
   });
 
@@ -526,7 +543,7 @@ describe("a connection string inside the connection string", () => {
       }
       expect([written, byPool.application_name]).toEqual([
         written,
-        byDriver.application_name ?? "werft:api",
+        `${byDriver.application_name ?? "werft:api"}+moved-calls`,
       ]);
       for (const key of limits) expect(byPool[key]).not.toBe("0");
       expect(byPool.statement_timeout).toBe(2_000);

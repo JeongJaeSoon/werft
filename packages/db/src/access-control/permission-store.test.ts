@@ -9,6 +9,7 @@ import {
   createAuthorizationPolicy,
   createPermissionService,
   emptyPermissionPolicy,
+  permissionEffect,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, inArray } from "drizzle-orm";
@@ -48,7 +49,7 @@ const manager = callerFor(
     kind: "user",
     id: managerId,
     workspace_id: workspaceId,
-    role: "admin",
+    role: "owner",
     scopes: [],
   },
   { kind: "web" },
@@ -62,13 +63,11 @@ const draft: PermissionPolicySnapshot = {
       {
         target: { kind: "user", id: userId },
         roles: [],
-        groups: [],
         permissions: [{ action: "session.submit", effect: "deny" }],
       },
       {
         target: { kind: "team", id: teamId },
         roles: [],
-        groups: [],
         permissions: [{ action: "audit_log.read", effect: "allow" }],
       },
     ],
@@ -107,7 +106,7 @@ beforeEach(async () => {
     .values({ workspaceId, id: teamId, name: "Auditors" });
   await db
     .insert(memberTeamMembers)
-    .values({ workspaceId, teamId, userId, id: id() });
+    .values({ workspaceId, role: "manager", teamId, userId, id: id() });
 }, 60000);
 
 afterEach(async () => {
@@ -144,6 +143,71 @@ test("the first revision preserves memberships, records one change and refuses a
   expect(await db.select().from(workspacePermissionPolicies)).toHaveLength(2);
 });
 
+test("a save is refused once the people of a team the reviewer was shown are others", async () => {
+  const shown = async () =>
+    (await service.get(manager)).teams.map((team) => ({
+      team_id: team.id,
+      member_ids: team.member_ids ?? [],
+    }));
+  const before = await shown();
+  expect(before).toEqual([{ team_id: teamId, member_ids: [userId] }]);
+  await db
+    .insert(memberTeamMembers)
+    .values({ workspaceId, teamId, userId: managerId, id: id() });
+  const stale = [
+    before,
+    // As many people, though not the same ones.
+    [{ team_id: teamId, member_ids: [userId, otherId] }],
+    [{ team_id: id(), member_ids: [] }],
+  ];
+  for (const shown_teams of stale) {
+    await expect(
+      service.replace(manager, { ...draft, shown_teams }),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  }
+  expect(await db.select().from(workspacePermissionPolicies)).toEqual([]);
+  expect(
+    await service.replace(manager, { ...draft, shown_teams: await shown() }),
+  ).toEqual({ ...draft, revision: 1 });
+});
+
+test("the people shown of a team are its active ones, and a team that is gone or another workspace's matches none", async () => {
+  const far = id(),
+    gone = id();
+  await db.insert(memberTeams).values([
+    { workspaceId, id: gone, name: "Gone", archivedAt: new Date() },
+    { workspaceId: otherId, id: far, name: "Far" },
+  ]);
+  for (const team_id of [gone, far]) {
+    await expect(
+      service.replace(manager, {
+        ...draft,
+        shown_teams: [{ team_id, member_ids: [] }],
+      }),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  }
+  const people = async () => (await service.get(manager)).teams[0]?.member_ids;
+  const off = { disabledAt: new Date() },
+    on = { disabledAt: null };
+  const [membership, person, place] = [
+    eq(memberships.userId, userId),
+    eq(users.id, userId),
+    eq(memberTeamMembers.userId, userId),
+  ];
+  expect(await people()).toEqual([userId]);
+  await db.update(memberships).set(off).where(membership);
+  expect(await people()).toEqual([]);
+  await db.update(memberships).set(on).where(membership);
+  await db.update(users).set(off).where(person);
+  expect(await people()).toEqual([]);
+  await db.update(users).set(on).where(person);
+  await db
+    .update(memberTeamMembers)
+    .set({ removedAt: new Date() })
+    .where(place);
+  expect(await people()).toEqual([]);
+});
+
 test("only the current primary owner can reach the audit justification check", async () => {
   const admin = id();
   await insertInstallationManager(db, workspaceId, admin);
@@ -167,7 +231,7 @@ test("only the current primary owner can reach the audit justification check", a
   expect(await audit(admin)).toBe("unset");
 });
 
-test("the directory gives an admin their own workspace's people alone", async () => {
+test("the directory gives an owner their own workspace's people alone", async () => {
   await insertInstallationManager(db, otherId, id());
   expect((await service.get(manager)).users.map((u) => u.email).sort()).toEqual(
     [`${managerId}@example.invalid`, "member@example.invalid"].sort(),
@@ -254,7 +318,6 @@ test("a denial naming whoever is the primary owner now does not apply, though no
     assignments: [managerId, next].map((who) => ({
       target: { kind: "user" as const, id: who },
       roles: [],
-      groups: [],
       permissions: [{ action: "session.submit", effect: "deny" } as const],
     })),
   };
@@ -300,7 +363,7 @@ test("a denial naming whoever is the primary owner now does not apply, though no
   // Both denials are still stored, and are no bar to the next save.
   const other = {
     ...denied,
-    groups: [{ id: id(), name: "Later", permissions: [] }],
+    roles: [{ id: id(), name: "Later", permissions: [] }],
   };
   expect(
     (await service.replace(manager, { revision: 1, policy: other })).policy,
@@ -331,7 +394,6 @@ test("a manager denied agent creation between authorization and insert cannot ta
         {
           target: { kind: "user", id: managerId },
           roles: [],
-          groups: [],
           permissions: [{ action: "agent.create", effect: "deny" }],
         },
       ],
@@ -386,6 +448,56 @@ test("removing a team member notifies only their workspace and revokes inherited
   expect((await service.get(manager)).users.map((u) => u.id)).toEqual([
     managerId,
   ]);
+});
+
+test("a role given to a team is anyone's who joins it from the next decision, and no longer theirs once they leave", async () => {
+  const role = {
+    id: id(),
+    name: "On call",
+    permissions: [
+      { action: "audit_log.read" as const, effect: "allow" as const },
+      { action: "agent.create" as const, effect: "deny" as const },
+      { action: "session.submit" as const, effect: "deny" as const },
+      { action: "session.control" as const, effect: "deny" as const },
+    ],
+  };
+  const newcomer = id();
+  await db.insert(users).values({
+    id: newcomer,
+    email: "newcomer@example.invalid",
+    displayName: "Newcomer",
+  });
+  await db
+    .insert(memberships)
+    .values({ userId: newcomer, workspaceId, role: "member" });
+  await service.replace(manager, {
+    revision: 0,
+    policy: {
+      ...emptyPermissionPolicy(workspaceId),
+      roles: [role],
+      assignments: [
+        {
+          target: { kind: "team", id: teamId },
+          roles: [role.id],
+          permissions: [],
+        },
+      ],
+    },
+  });
+  const effects = async () => {
+    const sources = await store.sources(workspaceId, newcomer);
+    return role.permissions.map(({ action }) =>
+      permissionEffect(action, sources),
+    );
+  };
+  const none = [null, null, null, null];
+  expect(await effects()).toEqual(none);
+  const teams = createPostgresTeamStore(db);
+  const of = { actor: acting(manager), teamId, userId: newcomer };
+  await teams.addMember({ ...of, receiptId: id() });
+  expect(await effects()).toEqual(["allow", "deny", "deny", "deny"]);
+  await teams.removeMember({ ...of, receiptId: id() });
+  expect(await effects()).toEqual(none);
 });
 
 test("a continuation with only carried_from rechecks its requester without masking invalid credentials", async () => {

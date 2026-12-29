@@ -85,7 +85,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
   }, 120_000);
   afterAll(() => close(), 60_000);
 
-  /** An agent with its app installed in one Slack team, and an admin. */
+  /** An agent with its app installed in one Slack team, and an owner. */
   async function slackAgent() {
     counter += 1;
     const workspaceId = randomUUID();
@@ -100,7 +100,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: admin, role: "admin" });
+      .values({ workspaceId, userId: admin, role: "owner" });
     const teamId = randomUUID();
     await db
       .insert(schema.memberTeams)
@@ -424,7 +424,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
     const told = await channel(agent);
     await pass(V1);
     const stops = createPostgresWorkspaceEmergencyStopStore(db);
-    const principal = await person(db, agent.workspaceId, "admin");
+    const principal = await person(db, agent.workspaceId, "owner");
     const by = {
       principal,
       workspaceId: agent.workspaceId,

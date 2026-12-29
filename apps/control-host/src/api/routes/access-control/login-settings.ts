@@ -17,8 +17,7 @@ import {
 import type { LoginSettingsAdmin } from "../../login-settings.ts";
 
 /**
- * The admins' password switch and emergency admin, and how long a sign-in
- * and each kind of API key may live, applied to keys with no expiry.
+ * The password switch, and how long a sign-in and each kind of API key may live, applied to keys with no expiry.
  */
 export function registerLoginSettingsRoutes(
   router: ApiRouter,

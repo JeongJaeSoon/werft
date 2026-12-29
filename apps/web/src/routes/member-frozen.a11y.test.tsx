@@ -19,7 +19,7 @@ const routes = {
   "GET /v1/members": () =>
     json(200, memberPage({ items: [], next_cursor: null })),
   "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-  "GET /v1/admin/frozen-sessions": () =>
+  "GET /v1/workspace/frozen-sessions": () =>
     json(200, {
       items: [
         {

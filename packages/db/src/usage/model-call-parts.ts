@@ -25,9 +25,11 @@ import {
   readArchiveLines,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { inTurn } from "./in-turn.ts";
 import {
   askedIn,
   type Calls,
+  hiddenCalls,
   oneMoment,
   planned,
   seenOnly,
@@ -153,10 +155,24 @@ export const partsNear = (
     sql`(${rows}) r JOIN ${modelCallArchives} a ON ${naming(sql`r.session`)}`,
   );
 
+/** Of `ids`, the sessions and conversations the viewer may see. */
+const seenPlaces = (
+  db: Database,
+  reader: ModelCallReader,
+  ids: readonly string[],
+) =>
+  visibleOf(
+    db,
+    reader,
+    ids.map((id) => ({ session: id, conversation: id })),
+    false,
+  );
+
 /**
  * The parts a number's calls may be in. A call's own number has no day in
  * it: that is told by what the call cost, written when it ended. So one with
- * no cost, and a provider's number, are found in a `period` alone.
+ * no cost, and a provider's number, are found in a `period` alone. None
+ * for one the reader may not see.
  */
 export async function partsOfNumber(
   db: Database,
@@ -166,19 +182,35 @@ export async function partsOfNumber(
 ): Promise<CallPart[]> {
   if (period !== undefined) return partsInPeriod(db, reader, period);
   const { workspaceId } = reader;
-  const named = (id: SQL) => partsOf(db, workspaceId, naming(id));
-  const about = (told: SQL) =>
-    partsOf(
+  /** The parts of each `place`, about its `at` when it has one. */
+  const about = async (told: SQL) => {
+    const rows = rowsOf<{ at: string | null; place: string | null }>(
+      await db.execute(
+        sql`SELECT told.at::text AS at, told.place FROM (${told}) told`,
+      ),
+    );
+    const places = rows.flatMap(({ place }) => (place === null ? [] : [place]));
+    const seen = new Set(
+      places.length === 0 ? [] : await seenPlaces(db, reader, places),
+    );
+    const given = rows.filter(({ place }) => place !== null && seen.has(place));
+    if (given.length === 0) return [];
+    return partsOf(
       db,
       workspaceId,
-      sql`a.first_ended_at <= r.at + interval '1 day'
-        AND a.last_ended_at >= r.at - interval '1 day'
-        AND (r.place IS NULL OR ${naming(sql`r.place`)})`,
-      sql`(${told}) r JOIN ${modelCallArchives} a ON true`,
+      sql`${naming(sql`r.place`)} AND (r.at IS NULL
+        OR (a.first_ended_at <= r.at + interval '1 day'
+          AND a.last_ended_at >= r.at - interval '1 day'))`,
+      sql`(${recordset(given, "at timestamptz, place uuid")}) r
+        JOIN ${modelCallArchives} a ON true`,
     );
+  };
+  const always = sql`SELECT NULL::timestamptz AS at`;
+  const hidden = sql.param(await hiddenCalls(db, reader));
   const conversationCall = sql`SELECT
       COALESCE(t.ended_at, t.started_at, t.created_at) AS at,
-      t.conversation_id AS place FROM ${conversationCalls} t`;
+      t.conversation_id AS place FROM ${conversationCalls} t
+    WHERE t.exchange_id <> ALL(${hidden}::text[])`;
   if ("exchangeId" in of || "exchangeIdStart" in of) {
     const isIt = (id: SQL) => exchangeNumbered(id, of);
     return about(sql`SELECT u.recorded_at AS at, u.session_id AS place
@@ -187,23 +219,27 @@ export async function partsOfNumber(
         FROM ${achievementJudgmentUsage} g
         JOIN ${achievementJudgments} j ON j.id = g.judgment_id
         WHERE ${isIt(sql`g.exchange_id`)}
-      UNION ALL ${conversationCall} WHERE ${isIt(sql`t.exchange_id`)}`);
+      UNION ALL ${conversationCall} AND ${isIt(sql`t.exchange_id`)}`);
   }
   if ("conversationTurnId" in of) {
     return about(sql`${conversationCall}
-      WHERE t.conversation_turn_id = ${of.conversationTurnId}::uuid`);
+      AND t.conversation_turn_id = ${of.conversationTurnId}::uuid`);
   }
-  if ("sessionId" in of) return named(sql`${of.sessionId}::uuid`);
-  if ("agentId" in of) return named(sql`${of.agentId}::uuid`);
+  if ("agentId" in of) {
+    return reader.hiddenAgentIds.includes(of.agentId.toLowerCase())
+      ? []
+      : partsOf(db, workspaceId, naming(sql`${of.agentId}::uuid`));
+  }
+  if ("sessionId" in of) {
+    return about(sql`${always}, ${of.sessionId}::uuid AS place`);
+  }
   if ("attemptId" in of) {
-    return named(
-      sql`(SELECT session_id FROM ${attempts} WHERE id = ${of.attemptId})`,
-    );
+    return about(sql`${always}, session_id AS place
+      FROM ${attempts} WHERE id = ${of.attemptId}`);
   }
   if ("executionId" in of) {
-    return named(
-      sql`(SELECT session_id FROM ${executions} WHERE id = ${of.executionId})`,
-    );
+    return about(sql`${always}, session_id AS place
+      FROM ${executions} WHERE id = ${of.executionId}`);
   }
   return [];
 }
@@ -322,6 +358,27 @@ function refuseOverADay({ since, until }: ModelCallPeriod): void {
 }
 
 /**
+ * A read of moved calls keeps its connection until it has read its last part.
+ * These at once are what one screen asks, and leave the pool's other
+ * connections to every other request.
+ */
+const movedReads = inTurn(3);
+
+/**
+ * `read` at one moment, with the parts `partsAt` finds there. Whether there
+ * are any is asked first, as a read of some waits its turn before it has a
+ * connection.
+ */
+export async function withParts<T>(
+  db: Database,
+  partsAt: (db: Database) => Promise<CallPart[]>,
+  read: (tx: Database, parts: CallPart[]) => Promise<T>,
+): Promise<T> {
+  const work = () => oneMoment(db, async (tx) => read(tx, await partsAt(tx)));
+  return (await partsAt(db)).length === 0 ? work() : movedReads(work);
+}
+
+/**
  * `read` of a period, with its shelves when some of its calls were moved, and
  * without when none was.
  */
@@ -343,17 +400,23 @@ export async function withMoved<T>(
   } = {},
 ): Promise<T> {
   if (!mayBeMoved(period.since)) return read(db);
-  return oneMoment(db, async (tx) => {
-    // Of every part: a refusal must not tell that `named`, which the reader
-    // may not see, has calls.
-    const all = await partsInPeriod(tx, reader, period);
-    if (all.length === 0) return read(tx);
-    if (!anyLength) refuseOverADay(asked);
-    const parts =
-      named === undefined
-        ? all
-        : all.filter(({ namedIds }) => namedIds.includes(named));
-    if (parts.length === 0) return read(tx);
-    return read(tx, await shelvesOf(tx, reader, lines, parts, named));
-  });
+  return withParts(
+    db,
+    async (at) => {
+      // Of every part: a refusal must not tell that `named`, which the reader
+      // may not see, has calls.
+      const all = await partsInPeriod(at, reader, period);
+      if (all.length > 0 && !anyLength) refuseOverADay(asked);
+      if (named === undefined) return all;
+      const of = all.filter(({ namedIds }) => namedIds.includes(named));
+      return of.length === 0 ||
+        (await seenPlaces(at, reader, [named])).length > 0
+        ? of
+        : [];
+    },
+    async (tx, parts) =>
+      parts.length === 0
+        ? read(tx)
+        : read(tx, await shelvesOf(tx, reader, lines, parts, named)),
+  );
 }

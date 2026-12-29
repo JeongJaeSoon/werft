@@ -85,7 +85,12 @@ export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
 export * from "./access-control/console-session.ts";
+export { createReadingPolicy } from "./access-control/one-read.ts";
 export * from "./access-control/password-sign-in.ts";
+export {
+  type StoredPermissionPolicy,
+  storedPermissionPolicy,
+} from "./access-control/former-permission-policy.ts";
 export * from "./access-control/permission-policy.ts";
 export * from "./access-control/permission-service.ts";
 export * from "./access-control/ports/permission-store.ts";
@@ -142,6 +147,7 @@ export * from "./surface/ports/code-channel-store.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";
+export * from "./surface/asked-language.ts";
 export * from "./surface/own-account-work.ts";
 export * from "./surface/ports/account-ask-pass-store.ts";
 export * from "./surface/surface-binding-service.ts";
@@ -180,6 +186,8 @@ export * from "./conversations/conversation-turns.ts";
 export * from "./conversations/mention-turn-retry-store.ts";
 export * from "./conversations/turn-lease-order.ts";
 export * from "./conversations/topic-session-checks.ts";
+export * from "./conversations/topic-session-holds.ts";
+export * from "./conversations/memory-topic-session-ledger.ts";
 export * from "./conversations/channel-read-gate.ts";
 export * from "./conversations/channel-reads.ts";
 export * from "./conversations/conversation-read-tools.ts";
@@ -211,6 +219,8 @@ export * from "./conversations/source-sets.ts";
 export * from "./conversations/text-authors.ts";
 export * from "./conversations/message-origin.ts";
 export * from "./conversations/web-inputs.ts";
+export * from "./conversations/web-task-drafts.ts";
+export * from "./conversations/web-tasks.ts";
 export * from "./conversations/direct-message-reads.ts";
 export * from "./conversations/direct-message-writes.ts";
 export * from "./conversations/ports/direct-message-read-store.ts";
@@ -227,6 +237,7 @@ export * from "./conversations/ports/conversation-hiding-store.ts";
 export * from "./conversations/turn-words.ts";
 export * from "./conversations/ports/follow-up-store.ts";
 export * from "./conversations/ports/runtime-token-store.ts";
+export * from "./conversations/ports/topic-session-ledger.ts";
 export * from "./conversations/conversation-runtime-enrollment.ts";
 export * from "./conversations/conversation-runtime-liveness.ts";
 export * from "./conversations/memory-runtime-token-store.ts";
@@ -267,7 +278,7 @@ export * from "./routines/routine-run-thread.ts";
 export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
-export { clockNote } from "./routines/zoned-time.ts";
+export { clockNote, resolvedTimeZone } from "./routines/zoned-time.ts";
 export { givingToolDefinitions } from "./handoffs/giving-tools.ts";
 export * from "./handoffs/handoff-line.ts";
 export * from "./handoffs/handoff-part.ts";
@@ -287,6 +298,7 @@ export * from "./waits/ports/session-restart-store.ts";
 export * from "./waits/ports/wait-arm-store.ts";
 export * from "./waits/ports/wait-author-store.ts";
 export * from "./waits/ports/wait-list-store.ts";
+export * from "./waits/follow-reviews.ts";
 export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";
@@ -340,6 +352,8 @@ export * from "./sessions/ports/session-control.ts";
 export * from "./sessions/ports/session-fleet.ts";
 export * from "./sessions/ports/origin-wording.ts";
 export * from "./sessions/ports/session-endings.ts";
+export * from "./sessions/message-file-service.ts";
+export * from "./sessions/ports/message-files.ts";
 export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-place-readers.ts";
@@ -422,6 +436,7 @@ export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
 export * from "./access-control/ports/workspace-settings.ts";
 export * from "./access-control/workspace-emergency-stop.ts";
 export { messageOf } from "./scheduler/pass-context.ts";
+export * from "./outside-image.ts";
 export * from "./token-hash.ts";
 export { payloadHash } from "./payload-hash.ts";
 export { delay, startPolling } from "./polling.ts";
@@ -480,6 +495,7 @@ export * from "./sessions/overview-service.ts";
 export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/audit-export.ts";
+export * from "./sessions/taken-along.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/outcome-refresher.ts";
 export { createPushLooks } from "./sessions/push-looks.ts";
@@ -525,6 +541,7 @@ export * from "./settings/settings-transfer-service.ts";
 export * from "./package-security/index.ts";
 export * from "./titles/session-title.ts";
 export * from "./titles/session-titler.ts";
+export { hasChatNotation } from "./titles/chat-notation.ts";
 export * from "./sessions/session-work.ts";
 export * from "./usage/model-call-service.ts";
 export * from "./usage/usage-service.ts";
@@ -601,12 +618,19 @@ export {
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
+export type { GivenMcpConfirm } from "./workers/mcp-egress/mcp-confirm.ts";
+export {
+  mcpChoiceMismatch,
+  mcpChoiceReach,
+  mcpConfirmOf,
+  mcpConfirmViewOf,
+  type StoredMcpConfirm,
+} from "./sessions/mcp-confirm.ts";
 export * from "./workers/mcp-egress/refusal-told.ts";
 export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
-export * from "./extensions/mcp/post-mode.ts";
 export {
   mcpServerNeed,
   workspaceMcpServerShapeProblem,

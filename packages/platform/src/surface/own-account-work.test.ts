@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { AuthorizationSubject } from "@werft-ai/contracts";
+import {
+  type AuthorizationSubject,
+  MESSAGE_MAX_BYTES,
+} from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
   createOwnAccountWork,
+  EARLIER_POSTS_LABEL,
   type OwnAccountWorkDeps,
 } from "./own-account-work.ts";
 import type { AccountAskChosen } from "./ports/account-ask-pass-store.ts";
@@ -48,11 +52,12 @@ const question = (over: Partial<AccountAskChosen> = {}): AccountAskChosen => ({
 async function carry(
   given: Partial<AccountAskChosen> & {
     post?: string | null;
+    earlier?: readonly { ts: string; text: string }[];
     judged?: "refused" | "dropped";
     fails?: unknown;
   } = {},
 ) {
-  const { post = POST, judged, fails, ...over } = given;
+  const { post = POST, earlier = [], judged, fails, ...over } = given;
   const ask = question(over);
   const did: unknown[] = [];
   const opens: Record<string, unknown>[] = [];
@@ -84,13 +89,7 @@ async function carry(
         return {} as never;
       },
     } as OwnAccountWorkDeps["sessions"],
-    threadSessions: {
-      stricten: async () => {
-        did.push("stricten");
-        return true;
-      },
-    },
-    readPost: async () => post,
+    readPost: async () => (post === null ? null : { text: post, earlier }),
     judge: async () =>
       judged === undefined
         ? { status: "allowed", subject }
@@ -121,6 +120,75 @@ describe("doing what a person chose of their own account", () => {
     ]);
   });
 
+  test.each([
+    ["opened", {}],
+    ["gone on in", { attached: { sessionId: crypto.randomUUID() } }],
+  ])(
+    "a session %s is given what they wrote before that in the thread, and named as made from it",
+    async (_name, over) => {
+      const { opens } = await carry({
+        ...over,
+        post: "yes, do that",
+        earlier: [
+          { ts: "1700000000.000110", text: "is there room on Friday?" },
+          { ts: "1700000000.000150", text: "book it for two" },
+        ],
+      });
+      const { body, origin } = opens[0] as {
+        body: { message: string };
+        origin: {
+          intake: { sources: { direct: unknown[] }; standings: unknown[] };
+        };
+      };
+      expect(body.message).toBe(
+        `yes, do that\n\n${EARLIER_POSTS_LABEL}\n<<<DATA\n| is there room on Friday?\nDATA>>>\n<<<DATA\n| book it for two\nDATA>>>`,
+      );
+      const { sources, standings } = origin.intake;
+      expect(sources.direct.map((source) => JSON.stringify(source))).toEqual([
+        expect.stringContaining("1700000000.000110"),
+        expect.stringContaining("1700000000.000150"),
+      ]);
+      expect(standings).toEqual([
+        {
+          kind: "slack_user",
+          id: "U0ASKED",
+          teamId: "T0TEAM",
+          standing: "member",
+        },
+      ]);
+    },
+  );
+
+  test("the session is told to ask them and not to guess what they mean, and its title is the post alone", async () => {
+    expect(EARLIER_POSTS_LABEL).toContain(
+      "do not guess: ask them with a question, which they alone see",
+    );
+    const { opens } = await carry({
+      earlier: [{ ts: "1700000000.000110", text: "is there room?" }],
+    });
+    expect(opens[0]?.titleFrom).toBe(POST);
+  });
+
+  test("what has no room is left out, the oldest first, and the post never", async () => {
+    const long = (letter: string) => letter.repeat(MESSAGE_MAX_BYTES / 2);
+    const { opens } = await carry({
+      earlier: [
+        { ts: "1700000000.000110", text: long("a") },
+        { ts: "1700000000.000120", text: long("b") },
+        { ts: "1700000000.000130", text: "the last" },
+      ],
+    });
+    const { message } = opens[0]?.body as { message: string };
+    expect(message).toStartWith(POST);
+    expect(message).toContain("| bbb");
+    expect(message).toContain("| the last");
+    expect(message).not.toContain("| aaa");
+    const over = await carry({
+      earlier: [{ ts: "1700000000.000110", text: long("c") + long("c") }],
+    });
+    expect(over.opens[0]?.body).toMatchObject({ message: POST });
+  });
+
   test("their post is of the channel it is in, wherever the question was asked", async () => {
     const { opens } = await carry({ channelId: "C0CODE" });
     const origin = JSON.stringify(opens[0]?.origin);
@@ -137,7 +205,7 @@ describe("doing what a person chose of their own account", () => {
   test("goes on in the session they have in the thread, with no second one", async () => {
     const sessionId = crypto.randomUUID();
     const { did, opens, ask } = await carry({
-      attached: { sessionId, postMode: "allow" },
+      attached: { sessionId },
     });
     expect(did).toEqual(["appended", "done"]);
     expect(opens).toMatchObject([
@@ -147,17 +215,6 @@ describe("doing what a person chose of their own account", () => {
         body: { message: POST, mode: "enqueue" },
       },
     ]);
-  });
-
-  test("the way their session posts only gets stricter", async () => {
-    const at = (postMode: "allow" | "review") => ({
-      sessionId: crypto.randomUUID(),
-      postMode,
-    });
-    const stricter = await carry({ choice: "review", attached: at("allow") });
-    expect(stricter.did).toEqual(["stricten", "appended", "done"]);
-    const looser = await carry({ choice: "allow", attached: at("review") });
-    expect(looser.did).toEqual(["appended", "done"]);
   });
 
   test("declined opens nothing", async () => {
@@ -178,15 +235,15 @@ describe("doing what a person chose of their own account", () => {
       ["tell:proposalNotStarted", "done"],
     ],
     [
-      "an admin hid the thread since",
+      "an owner hid the thread since",
       { hidden: true },
       ["tell:writeInNewThread", "done"],
     ],
     [
-      "an admin hid the thread of the session they have there",
+      "an owner hid the thread of the session they have there",
       {
         hidden: true,
-        attached: { sessionId: crypto.randomUUID(), postMode: "allow" },
+        attached: { sessionId: crypto.randomUUID() },
       },
       ["tell:writeInNewThread", "done"],
     ],

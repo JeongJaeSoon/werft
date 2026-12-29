@@ -1,5 +1,5 @@
 // The settings menu's names before the rename. A path, link or button that
-// still says one sends people to a row that is no longer there. "내 계정 연결"
+// still says one sends people to a row that is no longer there. "연동 계정"
 // and "連携アカウント" are the personal list's own row, and the en row is
 // lowercase "App integrations", so they stay. "허용 주소" is still the tab
 // inside Website access, so only the sentences that sent people to it as
@@ -25,15 +25,9 @@ export const OLD_ISOLATION_NAMES = {
   ja: /セキュリティレベル/,
 } as const;
 
-// Werft's people are "구성원". "멤버" is Slack's word for who is in a channel, so
-// it stays in a sentence that has already said 채널. "멤버십" is the membership
-// record, and the hyphen is the anchor older links to the docs still use.
-export const OLD_MEMBER_NAME_KO = /(?<!-|채널[^.]{0,50})멤버(?!십)/;
-
 export const OLD_MENU_NAMES = {
   ko: [
     OLD_ISOLATION_NAMES.ko,
-    OLD_MEMBER_NAME_KO,
     /에이전트 연결/,
     /(?<!앱 )연동 >/,
     /> 연동(?! 계정)/,

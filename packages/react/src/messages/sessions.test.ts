@@ -5,37 +5,30 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 
+import {
+  githubFailuresEn,
+  githubFailuresJa,
+  githubFailuresKo,
+} from "./github-failures.ts";
+import {
+  sessionFilesEn,
+  sessionFilesJa,
+  sessionFilesKo,
+} from "./session-files.ts";
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 
 const CATALOGS = [
-  { name: "ko", catalog: sessionsKo, optional: " (선택)" },
-  { name: "en", catalog: sessionsEn, optional: " (optional)" },
-  { name: "ja", catalog: sessionsJa, optional: "(任意)" },
+  { name: "ko", catalog: sessionsKo },
+  { name: "en", catalog: sessionsEn },
+  { name: "ja", catalog: sessionsJa },
 ] as const;
 
 describe("권한 요청의 거부 문구", () => {
-  for (const { name, catalog, optional } of CATALOGS) {
+  for (const { name, catalog } of CATALOGS) {
     test(`${name}: 버튼 이름은 버튼의 낱말로 시작한다`, () => {
       expect(catalog["session.answer.denyFor"]).toBe(
         `${catalog["session.answer.deny"]}: {tool} · {session}`,
       );
-    });
-
-    test(`${name}: 이유 칸은 적지 않아도 된다고 라벨에 적는다`, () => {
-      const label = catalog["session.answer.denyReason"];
-      expect(label.endsWith(optional)).toBe(true);
-    });
-  }
-
-  // English words the field in other terms ("Why deny?"), so only Korean and
-  // Japanese share the button's word with it.
-  for (const { name, catalog } of [
-    { name: "ko", catalog: sessionsKo },
-    { name: "ja", catalog: sessionsJa },
-  ]) {
-    test(`${name}: 거부 이유 칸의 라벨도 버튼과 같은 낱말로 시작한다`, () => {
-      const word = catalog["session.answer.deny"];
-      expect(catalog["session.answer.denyReason"].startsWith(word)).toBe(true);
     });
   }
 });
@@ -112,11 +105,11 @@ describe("보일 이름이 없는 경로 알림", () => {
 // The settings screen's badge and the usage screen's section use the same
 // words (apps/web/src/i18n/settings.ts), so a session's line reads as the
 // same mark.
-describe("어드민이 0원으로 바꾼 호출의 표시", () => {
+describe("오너가 0원으로 바꾼 호출의 표시", () => {
   const MARK = {
-    ko: "어드민이 0원으로 바꿈: ",
-    en: "Set to no cost by an admin: ",
-    ja: "管理者が0円に変更: ",
+    ko: "오너가 0원으로 바꿈: ",
+    en: "Set to no cost by an owner: ",
+    ja: "オーナーが0円に変更: ",
   } as const;
   for (const { name, catalog } of CATALOGS) {
     test(`${name}: 세션 사용량의 줄은 같은 표시로 시작하고 모델·호출·토큰을 모두 싣는다`, () => {
@@ -162,4 +155,17 @@ describe("권한 요청 카드의 단추 글", () => {
       sessionsJa["session.answer.input"],
     ]).toEqual(["입력 보기", "Show input", "入力を表示"]);
   });
+});
+
+test("비밀 값으로 보여 막은 push와 파일은 자리표시를 어떻게 적는지 세 언어로 말한다", () => {
+  for (const words of [
+    githubFailuresKo["session.githubFailure.secret_found"],
+    githubFailuresEn["session.githubFailure.secret_found"],
+    githubFailuresJa["session.githubFailure.secret_found"],
+    sessionFilesKo["session.unsentFile.secret"],
+    sessionFilesEn["session.unsentFile.secret"],
+    sessionFilesJa["session.unsentFile.secret"],
+  ]) {
+    expect(words).toContain("<your-token>");
+  }
 });

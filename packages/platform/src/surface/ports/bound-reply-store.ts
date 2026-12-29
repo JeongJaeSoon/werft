@@ -122,7 +122,7 @@ export type HiddenWork = {
   /** The notice its deletion followed: a session hidden again has another. */
   noticeId: string;
   task: boolean;
-  /** The last moment an admin may restore it. */
+  /** The last moment an owner may restore it. */
   purgeAfter: Date;
   /** The number of its last turn: none is made while it is hidden. */
   turns: number;
@@ -165,7 +165,7 @@ export interface BoundReplyStore {
     surfaceRef: string,
   ): Promise<HiddenWork | null>;
   /**
-   * What names the hiding, when an admin hid the thread or the work of its
+   * What names the hiding, when an owner hid the thread or the work of its
    * last link, or `inCodeChannel` the work the channel was opened for; null
    * when none is hidden. Nothing of a post there reaches the session or a
    * conversation turn.
@@ -202,7 +202,7 @@ export interface BoundReplyStore {
   heldSince(
     sessionId: string,
   ): Promise<{ ts: string; hidden: boolean; bots: boolean } | null>;
-  /** Those of the channel's posts that have a delete mark, Slack's or an admin's. */
+  /** Those of the channel's posts that have a delete mark, Slack's or an owner's. */
   deletedPosts(
     place: { workspaceId: string; teamId: string; channelId: string },
     tss: readonly string[],

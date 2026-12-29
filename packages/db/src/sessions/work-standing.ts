@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
 import { endedByPerson } from "./session-projections.ts";
-import { lastTurnSequence } from "./turn-projections.ts";
+import { lastTurnSequence, ownTurn } from "./turn-projections.ts";
 import { contextOfRow, unanswered } from "./unanswered.ts";
 
 // Where a session's work stands beyond its turns' statuses: stopped by a
@@ -42,7 +42,7 @@ export const personStop = (session: Expression) => sql`
   ) st
   WHERE NOT EXISTS (
     SELECT 1 FROM turns nt
-    WHERE nt.session_id = ${session}
+    WHERE nt.session_id = ${session} AND ${ownTurn(sql.raw("nt"))}
       AND (nt.created_at > st.at
         OR (nt.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
           AND NOT EXISTS (
@@ -62,19 +62,21 @@ export const personStopMark = (session: Expression) => sql`(
  */
 export const endedTurnMark = (session: Expression) => sql`(
   SELECT 'idle:' || et.sequence || CASE et.status WHEN 'completed' THEN '' ELSE ':cut' END
-  FROM turns et WHERE et.session_id = ${session}
+  FROM turns et WHERE et.session_id = ${session} AND ${ownTurn(sql.raw("et"))}
   ORDER BY et.sequence DESC LIMIT 1)`;
 
 /**
  * Whether the work of `session`, now closed, was done by then: its last turn
  * completed, no person's stop stood, and it waited for nothing outside, whose
- * wait the close ends (`place_gone`).
+ * wait the close ends (`place_gone`). A review the server alone waited for is
+ * none of the work.
  */
 const doneWhenClosed = (id: Expression) => sql`(
   (${endedTurnMark(id)}) NOT LIKE '%:cut'
   AND NOT EXISTS (${personStop(id)})
   AND NOT EXISTS (SELECT 1 FROM agent_waits cw WHERE cw.session_id = ${id}
-    AND (cw.state <> 'ended' OR cw.end_reason = 'place_gone')))`;
+    AND (cw.state <> 'ended' OR cw.end_reason = 'place_gone')
+    AND NOT (cw.follows_reviews AND cw.note IS NULL)))`;
 
 /**
  * How a closed `session` ended, as a mark: :cancelled for one cancelled, or

@@ -7,6 +7,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   CODE_CHANNEL_REFUSALS,
   type CodeChannelId,
+  finalReplyText,
   SLACK_CHANNEL_THREAD_TS,
   SLACK_PEOPLE_KINDS_MAX_AGE_MS,
 } from "@werft-ai/contracts";
@@ -931,6 +932,139 @@ describe("the end", () => {
     expect(await store().queueResult(id)).toBe(false);
   });
 
+  describe("with a turn that asked for the move", () => {
+    const MOVE = "mcp__werft__move_to_code_channel";
+    const NOTE = "mcp__werft__update_progress";
+    const PULL = "https://github.com/acme/api/pull/7";
+
+    /** A turn that completed, with the tools it called and what it said last. */
+    async function turned(sequence: number, tools: string[], text: string) {
+      const { rows } = await run(
+        `INSERT INTO turns (session_id, sequence, message, status, ended_at,
+           attempt_id, sources)
+         VALUES ($1, $2, 'go', 'completed', now(), 'attempt-1',
+           '{"direct":[],"inherited":[]}') RETURNING id`,
+        [work.session, sequence],
+      );
+      const events = [
+        ...tools.map((name, n) => [
+          "tool_use",
+          { tool_call: { id: `call-${sequence}-${n}`, name, input: {} } },
+        ]),
+        ["assistant", { text }],
+      ];
+      for (const [n, [type, payload]] of events.entries()) {
+        await run(
+          `INSERT INTO events (session_id, type, payload, turn_id, attempt_id,
+             source_sequence) VALUES ($1, $2, $3, $4, 'attempt-1', $5)`,
+          [
+            work.session,
+            type,
+            JSON.stringify(payload),
+            rows[0]?.id,
+            sequence * 100 + n,
+          ],
+        );
+      }
+    }
+    async function told(
+      sequence: number,
+      link: string,
+      status = "sent",
+      channel = CODE,
+    ) {
+      const key = `reply:${link}:${sequence}`;
+      await queue({
+        kind: "reply",
+        key,
+        link,
+        channel,
+        thread: channel === CODE ? SLACK_CHANNEL_THREAD_TS : THREAD,
+      });
+      await run(
+        "UPDATE slack_outbox SET status = $2, sources_turn = $3 WHERE dedupe_key = $1",
+        [key, status, sequence],
+      );
+    }
+    /** Ended after turn 1 did the work and turn 2, calling `tools`, moved it. */
+    async function endedAfter(tools: string[], after?: () => Promise<unknown>) {
+      await turned(1, ["Bash"], "Fixed the retries.");
+      await run(
+        `INSERT INTO session_outcomes (id, owner_id, session_id, type, url,
+           state, state_changed_at)
+         VALUES (gen_random_uuid(), $1, $2, 'github_pull_request', $3, 'open',
+           now())`,
+        [WORKSPACE, work.session, PULL],
+      );
+      await turned(2, tools, "I asked for the move.");
+      const id = await moved();
+      const link = String((await openLink())[0]?.id);
+      await told(2, link);
+      await after?.();
+      await endWork(link);
+      expect(await store().markEnded()).toBe(1);
+      return id;
+    }
+    const pullRequest = { url: PULL, repository: "acme/api", number: 7 };
+
+    test("its answer is no result: the one before, never given the thread, is", async () => {
+      const id = await endedAfter(["ToolSearch", MOVE, NOTE]);
+      expect(await store().queueResult(id)).toBe(false);
+      const { result, pullRequest: pull } = await store().unsaidOfEnd(id);
+      expect(result).toMatchObject({
+        turnId: 1,
+        sources: { direct: [], inherited: [] },
+      });
+      expect(finalReplyText(result?.events ?? [])).toBe("Fixed the retries.");
+      expect(pull).toEqual(pullRequest);
+    });
+
+    test.each(["sent", "failed", "voided_by_delete", "uncertain"])(
+      "a result whose row for the thread is %s is not told again",
+      async (status) => {
+        const id = await endedAfter([MOVE], () =>
+          told(1, work.link, status, ORIGIN),
+        );
+        expect(await store().queueResult(id)).toBe(false);
+        expect(await store().unsaidOfEnd(id)).toEqual({
+          result: null,
+          pullRequest,
+        });
+      },
+    );
+
+    test("nor is one of a thread the agent was muted in", async () => {
+      const id = await endedAfter([MOVE], () =>
+        run("UPDATE session_links SET muted = true WHERE id = $1", [work.link]),
+      );
+      expect((await store().unsaidOfEnd(id)).result).toBeNull();
+    });
+
+    test("a turn that also did work gives the result", async () => {
+      const id = await endedAfter([MOVE, "Bash"]);
+      expect(await store().queueResult(id)).toBe(true);
+      const { rows } = await run(
+        "SELECT sources_turn FROM slack_outbox WHERE dedupe_key = $1",
+        [codeChannelKeys.end(id, 0)],
+      );
+      expect(rows).toEqual([{ sources_turn: 2 }]);
+    });
+
+    test("work asked for since the move gives the result", async () => {
+      const id = await endedAfter([MOVE], async () => {
+        await turned(3, [], "Renamed it too.");
+        await told(3, String((await openLink())[0]?.id));
+      });
+      expect((await store().unsaidOfEnd(id)).result).toBeNull();
+      expect(await store().queueResult(id)).toBe(true);
+      const { rows } = await run(
+        "SELECT sources_turn FROM slack_outbox WHERE dedupe_key = $1",
+        [codeChannelKeys.end(id, 0)],
+      );
+      expect(rows).toEqual([{ sources_turn: 3 }]);
+    });
+  });
+
   test("work that gave no answer queues none", async () => {
     const { id } = await ended("cancelled");
     await run("DELETE FROM slack_outbox");
@@ -974,7 +1108,7 @@ describe("the end", () => {
         "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'code', 'code')",
         [WORKSPACE],
       );
-      const admin = await person(db, WORKSPACE, "admin");
+      const admin = await person(db, WORKSPACE, "owner");
       const by = {
         principal: admin,
         workspaceId: WORKSPACE,

@@ -81,14 +81,12 @@ export interface AgentBudgetStore {
   ): Promise<{ items: ListedAgentBudget[]; nextCursor: string | null }>;
   /**
    * With `expectedRevision` (null: no row was read), only that revision is
-   * replaced. The acting person's right is read again under the agent's lock:
-   * by their role, or as the agent's admin when `agentAdmins`.
+   * replaced. The acting person's right is read again under the agent's lock.
    */
   set(input: {
     workspaceId: string;
     agentId: string;
     principal: Principal;
-    agentAdmins: boolean;
     receiptId: string;
     limit: AgentBudgetLimitValue;
     expectedRevision?: string | null;

@@ -329,7 +329,8 @@ describe("[보안] the session that was handed work names the agent that handed 
       { limit: 50 },
       async () => ({ userId: idOf(caller), apiKeyId: null, agentIds: [] }),
     );
-    return page?.items ?? [];
+    // Whose turn it is stays with the service, which serves none of it.
+    return (page?.items ?? []).map(({ agentId: _agent, ...turn }) => turn);
   };
 
   test("nor in a turn that runs that input again, whoever has it run", async () => {
@@ -420,7 +421,7 @@ test("[보안] what is kept of an input holds the agent's id and never its name"
 
 test("an audit read, whose reader is told of every agent, names them", async () => {
   const { sessionId } = await working();
-  const owner = await person(db, world.workspaceId, "admin");
+  const owner = await person(db, world.workspaceId, "owner");
   await db
     .update(schema.workspaces)
     .set({ primaryOwnerUserId: idOf(owner) })

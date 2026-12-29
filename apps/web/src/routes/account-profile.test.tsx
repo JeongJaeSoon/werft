@@ -73,7 +73,7 @@ function server(photo?: string) {
             items: people().map(
               (person): MemberView => ({
                 ...person,
-                role: "admin",
+                role: "owner",
                 disabled_at: null,
                 created_at: AT,
               }),
@@ -212,7 +212,7 @@ describe("changing one's own name", () => {
 
 test.each([
   [true, "프라이머리 오너"],
-  [false, "어드민"],
+  [false, "오너"],
 ])("one's own role, being the primary owner: %p", async (owner, role) => {
   const { routes } = server();
   const who = me();

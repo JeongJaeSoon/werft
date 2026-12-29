@@ -45,12 +45,12 @@ const USERS = {
 } as const;
 
 // A person's private session and a service key's private session, both on
-// AGENT_A; the agent admin administers AGENT_A.
+// AGENT_A; the agent manager administers AGENT_A.
 const PERSONS = "019a0000-0000-7000-8000-00000000e0a1";
 const KEYS = "019a0000-0000-7000-8000-00000000e0b1";
 const OPEN = "019a0000-0000-7000-8000-00000000e0c1";
 // The creator's sessions shared with the workspace and with a team of the
-// member, the agent admin and the admin (not the other admin); a service
+// member, the agent manager and the owner (not the other owner); a service
 // key's shared with the workspace.
 const CREATORS_OPEN = "019a0000-0000-7000-8000-00000000e0d1";
 const CREATORS_TEAM = "019a0000-0000-7000-8000-00000000e0e1";
@@ -118,9 +118,8 @@ const agents: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" || ORIGIN[resource.id] ? AGENT_A : null;
   },
-  async isAdmin(_workspaceId, agentId, userId) {
-    return agentId === AGENT_A && userId === USERS.agent_admin;
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT_A && userId === USERS.agent_admin ? "manager" : null,
 };
 
 type Who =
@@ -134,8 +133,8 @@ type Who =
   | "creators_key";
 
 const ROLES: Record<keyof typeof USERS, WorkspaceRole> = {
-  other_admin: "admin",
-  admin: "admin",
+  other_admin: "owner",
+  admin: "owner",
   creator: "member",
   member: "member",
   agent_admin: "member",
@@ -270,7 +269,7 @@ describe("a private session", () => {
     }
   });
 
-  test("does not exist for anyone else, both admins included", async () => {
+  test("does not exist for anyone else, both owners included", async () => {
     for (const who of [
       "member",
       "agent_admin",
@@ -391,7 +390,7 @@ describe("audit read", () => {
     ).toBe("ok");
   });
 
-  test("is no one else's, an agent's admin and the creator included", async () => {
+  test("is no one else's, an agent's manager and the creator included", async () => {
     const with_ = { justification: "x" };
     expect(
       await reason("agent_admin", "session.audit_read", on(PERSONS), with_),
@@ -409,8 +408,8 @@ describe("audit read", () => {
 });
 
 describe("session.share", () => {
-  // o allowed, x refused. Columns: other admin, admin, creator, member,
-  // agent admin, service key, the creator's personal key.
+  // o allowed, x refused. Columns: other owner, owner, creator, member,
+  // agent manager, service key, the creator's personal key.
   const WHO: Who[] = [
     "other_admin",
     "admin",
@@ -467,7 +466,7 @@ describe("session.approve (94S-798)", () => {
   // Seeing a session through its share is not answering for its creator.
   // o allowed, r refused (403), n not found (404), s the key that started
   // the session (every fixture session was started through the service
-  // key). Columns: other admin, admin, creator, member, agent admin,
+  // key). Columns: other owner, owner, creator, member, agent manager,
   // service key, the creator's personal key.
   const WHO: Who[] = [
     "other_admin",
@@ -536,7 +535,7 @@ describe("session.approve (94S-798)", () => {
 describe("session.rename (94S-804)", () => {
   // The same people as session.approve: seeing a session through its share
   // is not naming it. o allowed, r refused (403), n not found (404).
-  // Columns: other admin, admin, creator, member, agent admin, service key,
+  // Columns: other owner, owner, creator, member, agent manager, service key,
   // the creator's personal key. A key never renames: the route takes a cookie
   // session only.
   const WHO: Who[] = [
@@ -604,6 +603,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       async listStopCancelled() {
         return [];
       },
+      async listSettled() {
+        return [];
+      },
       async listOpenAcross() {
         return [];
       },
@@ -613,6 +615,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       },
       async recordSelfApproval() {
         throw new Error("never reached");
+      },
+      async confirmOf() {
+        return undefined;
       },
       async requestOutcome() {
         throw new Error("never reached");
@@ -684,6 +689,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         async listStopCancelled() {
           return [];
         },
+        async listSettled() {
+          return [];
+        },
         async listOpenAcross() {
           return [];
         },
@@ -694,6 +702,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         async recordSelfApproval(input) {
           refused.push(input);
           return "receipt-self";
+        },
+        async confirmOf() {
+          return undefined;
         },
         async requestOutcome() {
           throw new Error("never reached");
@@ -738,6 +749,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         async listStopCancelled() {
           return [];
         },
+        async listSettled() {
+          return [];
+        },
         async listOpenAcross() {
           return [];
         },
@@ -747,6 +761,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         },
         async recordSelfApproval() {
           return "receipt-self";
+        },
+        async confirmOf() {
+          return undefined;
         },
         async requestOutcome() {
           throw new Error("never reached");
@@ -783,8 +800,8 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
   });
 });
 
-describe("session.admin_list", () => {
-  test("is an admin's alone", async () => {
+describe("session.workspace_list", () => {
+  test("is an owner's alone", async () => {
     const onWorkspace = { kind: "workspace", id: WORKSPACE } as const;
     const got = await Promise.all(
       (
@@ -797,7 +814,7 @@ describe("session.admin_list", () => {
           "creators_key",
         ] as const
       ).map(async (who) =>
-        (await decide(who, "session.admin_list", onWorkspace)).outcome ===
+        (await decide(who, "session.workspace_list", onWorkspace)).outcome ===
         "allow"
           ? "o"
           : "x",

@@ -56,7 +56,7 @@ integration("a channel's listen change on PostgreSQL", () => {
         [userId, `${userId}@example.invalid`],
       );
       await client.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
         [workspaceId, userId],
       );
       await client.query(
@@ -126,7 +126,7 @@ integration("a channel's listen change on PostgreSQL", () => {
             kind: "user",
             id: s.userId,
             workspace_id: s.workspaceId,
-            role: "admin",
+            role: "owner",
             scopes: [],
           },
           { kind: "web" },

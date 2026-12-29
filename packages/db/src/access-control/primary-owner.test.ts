@@ -36,7 +36,7 @@ import {
 import { reauthMethod } from "./reauth.ts";
 
 type Person = {
-  role?: "admin" | "member";
+  role?: "owner" | "admin" | "member";
   membershipOff?: boolean;
   accountOff?: boolean;
   joinedDaysAgo?: number;
@@ -57,7 +57,7 @@ async function newPerson(
     [
       workspaceId,
       id,
-      person.role ?? "admin",
+      person.role ?? "owner",
       person.membershipOff ? new Date() : null,
       person.joinedDaysAgo ?? 0,
     ],
@@ -97,7 +97,7 @@ describe("the primary owner column", () => {
     await client.close();
   });
 
-  test("primary owner stays a live admin of its workspace", async () => {
+  test("primary owner stays a live owner of its workspace", async () => {
     const writes = [
       "UPDATE memberships SET role = 'member' WHERE user_id = $1",
       "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
@@ -106,7 +106,7 @@ describe("the primary owner column", () => {
     ];
     for (const write of writes) {
       await expect(client.query(write, [owner])).rejects.toThrow(
-        /primary owner would no longer be a live admin/,
+        /primary owner would no longer be a live owner/,
       );
     }
     for (const person of [
@@ -116,7 +116,7 @@ describe("the primary owner column", () => {
     ]) {
       const other = await newPerson(client, workspaceId, person);
       await expect(name(client, workspaceId, other)).rejects.toThrow(
-        /primary owner would no longer be a live admin/,
+        /primary owner would no longer be a live owner/,
       );
     }
     // Checked at commit: the name moves and the old owner steps down at once.
@@ -142,8 +142,8 @@ describe("member writes on the primary owner", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "ws", name: "ws" });
-    const owner = await person(db, workspaceId, "admin");
-    const admin = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
+    const admin = await person(db, workspaceId, "owner");
     await name(client, workspaceId, idOf(owner));
     const actor = acting(admin);
     const members = createPostgresMemberStore(db);
@@ -190,15 +190,15 @@ describe("member writes on the primary owner", () => {
     await client.close();
   });
 
-  test("an admin's reset link for the primary owner is refused, and one issued before is withdrawn", async () => {
+  test("an owner's reset link for the primary owner is refused, and one issued before is withdrawn", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema }) as unknown as Database;
     const workspaceId = randomUUID();
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "ws", name: "ws" });
-    const admin = idOf(await person(db, workspaceId, "admin"));
-    const owner = idOf(await person(db, workspaceId, "admin"));
+    const admin = idOf(await person(db, workspaceId, "owner"));
+    const owner = idOf(await person(db, workspaceId, "owner"));
     const issuerPasswordHash = randomUUID();
     await client.query(
       "UPDATE users SET password_hash = $1 WHERE id IN ($2, $3)",
@@ -252,8 +252,8 @@ describe("member writes on the primary owner", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "ws", name: "ws" });
-    const owner = await person(db, workspaceId, "admin");
-    const admin = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
+    const admin = await person(db, workspaceId, "owner");
     await name(client, workspaceId, idOf(owner));
 
     const reader = createDatabaseIdentityReader(db);
@@ -294,6 +294,12 @@ describe("set-primary-owner", () => {
     setPrimaryOwnerAsOperator(db, {
       email: `${userId}@example.invalid`,
       receiptId: randomUUID(),
+      link: {
+        id: randomUUID(),
+        tokenHash: randomBytes(32),
+        ttlMs: 60_000,
+        receiptId: randomUUID(),
+      },
     });
   const records = async () =>
     db
@@ -307,13 +313,14 @@ describe("set-primary-owner", () => {
         .from(workspaces)
     )[0]?.userId;
 
-  test("set-primary-owner names a live admin", async () => {
+  test("set-primary-owner names a live owner", async () => {
     const next = await newPerson(client, workspaceId);
     expect(await set(next)).toEqual({
       outcome: "set",
       userId: next,
       workspaceId,
       previousUserId: owner,
+      passwordLinkExpiresAt: null,
     });
     expect(await named()).toBe(next);
     expect(await records()).toEqual([
@@ -383,14 +390,14 @@ describe("transfer", () => {
     transferWith(toUserId, { kind: "password", passwordHash });
   const since = () => new Date(Date.now() - 60_000);
 
-  test("transfer moves the primary owner and leaves the previous one an admin", async () => {
+  test("transfer moves the primary owner and leaves the previous one an owner", async () => {
     expect(await transfer(next)).toEqual({ outcome: "transferred" });
     expect(await isPrimaryOwner(db, next, workspaceId)).toBe(true);
     const roles = await client.query<{ role: string }>(
       "SELECT role FROM memberships WHERE user_id = $1 AND disabled_at IS NULL",
       [owner],
     );
-    expect(roles.rows).toEqual([{ role: "admin" }]);
+    expect(roles.rows).toEqual([{ role: "owner" }]);
     const [receipt] = await db
       .select({ ownerId: receipts.ownerId, result: receipts.result })
       .from(receipts)
@@ -425,7 +432,7 @@ describe("transfer", () => {
     ]);
   });
 
-  test("a changed password or a recipient who is no live admin moves nothing", async () => {
+  test("a changed password or a recipient who is no live owner moves nothing", async () => {
     expect(await transfer(next, randomUUID())).toEqual({
       outcome: "sender_changed",
     });
@@ -609,7 +616,7 @@ describe("proving yourself with a provider", () => {
 });
 
 describe("audit retention", () => {
-  test("only the primary owner of the admins changes it", async () => {
+  test("only the primary owner of the owners changes it", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema }) as unknown as Database;
     const workspaceId = await newWorkspace(client);
@@ -625,7 +632,7 @@ describe("audit retention", () => {
             kind: "user",
             id: userId,
             workspace_id: workspaceId,
-            role: "admin",
+            role: "owner",
             scopes: [],
           },
           { kind: "web" },
@@ -650,27 +657,27 @@ describe("reset link verdict", () => {
     const verdict = (roles: ReturnType<typeof row>[]) =>
       resetVerdictOn(roles, "issuer", { userId: "target", workspaceId }, false);
     expect(
-      verdict([row("issuer", "admin"), row("target", "admin")]),
+      verdict([row("issuer", "owner"), row("target", "owner")]),
     ).toBeNull();
     // Another person's role, or the issuer's elsewhere, lends nothing.
     expect(
       verdict([
-        row("target", "admin"),
-        row("issuer", "admin", "there"),
-        row("other", "admin"),
+        row("target", "owner"),
+        row("issuer", "owner", "there"),
+        row("other", "owner"),
       ]),
     ).toBe("issuer");
     expect(
-      verdict([row("issuer", "admin"), row("target", "admin", "there")]),
+      verdict([row("issuer", "owner"), row("target", "owner", "there")]),
     ).toBe("target");
     expect(
-      verdict([row("issuer", "admin"), row("other", "admin", "there")]),
+      verdict([row("issuer", "owner"), row("other", "owner", "there")]),
     ).toBeNull();
   });
 });
 
-describe("workspace admin names", () => {
-  test("a workspace's admin names are its live admins alone", async () => {
+describe("workspace owner names", () => {
+  test("a workspace's owner names are its live owners alone", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema }) as unknown as Database;
     const workspaceId = await newWorkspace(client);
@@ -736,11 +743,11 @@ describe("bootstrap", () => {
 
     const first = await admin("first@example.invalid");
     expect(await named()).toBe(first.user.id);
-    expect(await recorded("bootstrap_admin")).toMatchObject({
+    expect(await recorded("bootstrap_owner")).toMatchObject({
       user_id: first.user.id,
     });
 
-    // Recovery runs only with no live admin, which the database now keeps from
+    // Recovery runs only with no live owner, which the database now keeps from
     // happening: the triggers are off while the workspace is broken.
     await client.exec("SET session_replication_role = replica");
     await client.exec("UPDATE memberships SET disabled_at = now()");
@@ -748,7 +755,7 @@ describe("bootstrap", () => {
     await client.exec("SET session_replication_role = origin");
     const next = await admin("next@example.invalid");
     expect(await named()).toBe(next.user.id);
-    expect(await recorded("recover_admin")).toMatchObject({
+    expect(await recorded("recover_owner")).toMatchObject({
       user_id: next.user.id,
     });
     await client.close();

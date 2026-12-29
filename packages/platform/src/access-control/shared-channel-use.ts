@@ -1,4 +1,4 @@
-/** What the workspace's admins allow in shared channels. */
+/** What the workspace's owners allow in shared channels. */
 export type SharedChannelSwitches = {
   /** Being called there, and posting there. */
   calls: boolean;
@@ -8,7 +8,7 @@ export type SharedChannelSwitches = {
   files: boolean;
 };
 
-/** What an agent's admin turned on in one channel, out of what is allowed. */
+/** What an agent's manager turned on in one channel, out of what is allowed. */
 export type ChannelSwitches = Omit<SharedChannelSwitches, "calls">;
 
 /**

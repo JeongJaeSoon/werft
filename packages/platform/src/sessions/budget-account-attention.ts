@@ -32,7 +32,7 @@ export function budgetAccountAttention(
     return {
       code: "BUDGET_EXCEEDED",
       reason:
-        "The agent has no monthly budget, so its model call was refused; a workspace admin has to set one",
+        "The agent has no monthly budget, so its model call was refused; a workspace owner has to set one",
       budget_owner: refused.owner,
       budget_zero: true,
     };

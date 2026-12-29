@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { rememberRuleSchema } from "../api/answer.ts";
+import { mcpConfirmRequestSchema } from "../api/mcp-confirm.ts";
 import {
   permissionClassifierSchema,
   workingFolderSchema,
 } from "../api/pending.ts";
 import { requiredUnknownSchema, sha256HexSchema } from "../shared/index.ts";
+import { rememberRuleSchema } from "../shared/remember-rule.ts";
 
 /** A permission a worker registers, as `registerPendingRequestSchema` takes it. */
 export const permissionRequestSchema = z
@@ -29,6 +30,10 @@ export const permissionRequestSchema = z
     // then names no folder; an older server refuses it, and the worker asks
     // again without it.
     folder: workingFolderSchema.optional(),
+    // An MCP server asks a person about the call, which has already been let
+    // out to it: the answer is one of its options. Never remembered, parked
+    // or offered as a rule.
+    confirm: mcpConfirmRequestSchema.optional(),
     // The run's permission policy (`policy_digest` on a grant).
     policy_digest: sha256HexSchema.optional(),
   })

@@ -104,6 +104,7 @@ const DESCRIPTION = [
   "After it answers that the wait is on, finish the turn: say what you did and what you are waiting for. When it answers that the thing has already happened, go on in this turn.",
   "It works in the same turn you push in: once `git push` has gone through, give the commit you pushed, and only that commit's checks count, never those of the one before it. Right after a push GitHub has often made no check yet; the wait is on then, and the answer says so. When the repository has no CI to be seen, it answers that instead and does not wait.",
   "Only reviews by people who may write to the repository count, never a bot's. It waits for nothing but these three.",
+  "The reviews of a pull request this session opened are gone on with already, without this: call it for them only when the person asks now for more than answering the review, or asks again after it was turned off.",
   "Calling it again for the same pull request replaces that wait, so after a fix is pushed, call it with the new commit. Commits with no pull request take one wait a repository. With `take_back`, it stops it.",
   'For example: "fix CI until it passes", "address the review when it comes", "once this is merged, write the release note".',
 ].join(" ");
@@ -113,7 +114,7 @@ const REFUSED: Record<WaitArmRefusal, string> = {
   no_person:
     "no person asked for this turn, so there would be no one to tell how it ended. A wait starts only in a turn a person or a routine asked for.",
   no_budget:
-    "this agent has no monthly budget, or a budget of 0, and work it goes on with by itself is paid from that budget. Tell the person: an admin can set the agent's budget in the Werft console, and then they can ask again.",
+    "this agent has no monthly budget, or a budget of 0, and work it goes on with by itself is paid from that budget. Tell the person: an owner can set the agent's budget in the Werft console, and then they can ask again.",
   turned_off:
     "a person turned off the wait that started this turn. Finish what you can now, and do not wait again unless a person asks.",
   restarted:
@@ -131,9 +132,9 @@ const GITHUB_REFUSED: Partial<Record<GitHubRefusal, string>> = {
   repository_none:
     "this session has no repository of its own. Name one in `repository`.",
   feature_off:
-    'reading CI is off for this agent. A workspace admin turns on "Edit workflow files and see CI results" in the agent\'s GitHub settings.',
+    'reading CI is off for this agent. A workspace owner turns on "Edit workflow files and see CI results" in the agent\'s GitHub settings.',
   over_workspace_ceiling:
-    "the workspace's GitHub settings do not allow this read for any agent. Only a workspace admin can change them.",
+    "the workspace's GitHub settings do not allow this read for any agent. Only a workspace owner can change them.",
 };
 
 /** What a failed read is told as, or null for a fault of ours. */

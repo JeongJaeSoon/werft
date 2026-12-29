@@ -22,7 +22,7 @@ export type EgressDenialReason =
 /**
  * A destination the forward port refused, and the attempt that asked. With
  * no `reason` it is off the lists. Never a path: `hint` is what the path
- * said that an admin can act on, and all that is kept of it.
+ * said that an owner can act on, and all that is kept of it.
  */
 export type EgressDenial = {
   token: string;
@@ -38,7 +38,7 @@ export type EgressDenial = {
 const REPORTED_METHOD = /^[A-Za-z]{1,32}$/;
 
 /**
- * A git fetch's second request: an admin who allowed the address read only
+ * A git fetch's second request: an owner who allowed the address read only
  * meant to let it through.
  */
 export function denialHintOf(

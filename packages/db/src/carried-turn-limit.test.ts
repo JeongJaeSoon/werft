@@ -130,7 +130,7 @@ afterEach(async () => {
 });
 
 /**
- * A workspace admin's session of the workspace's agent, started from
+ * A workspace owner's session of the workspace's agent, started from
  * CHANNEL and claimed, whose first turn asks to run Bash. Nothing is
  * answered yet.
  */
@@ -146,7 +146,7 @@ async function askingSession(timedPark?: TimedParkSettings) {
     .insert(agentUsage)
     .values({ agentId: release.agentId, workspaceId })
     .onConflictDoNothing();
-  const by: Caller = await person(db, workspaceId, "admin");
+  const by: Caller = await person(db, workspaceId, "owner");
   await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
     limits: LIMITS,
@@ -223,7 +223,7 @@ async function askingSession(timedPark?: TimedParkSettings) {
     requestId,
     by,
     turnRowId: asking.id,
-    /** The admin allows the request, as on its card. */
+    /** The owner allows the request, as on its card. */
     answer: () =>
       createPendingRequestService({
         authorization: policy(),
@@ -246,7 +246,7 @@ async function askingSession(timedPark?: TimedParkSettings) {
         .set({ checkpointRevision: 1 })
         .where(eq(sessions.id, sessionId));
     },
-    /** An agent admin's caller limit on one channel, set after the start. */
+    /** An agent manager's caller limit on one channel, set after the start. */
     limit: async (toolsDeny: string[], channel = CHANNEL) => {
       await db
         .delete(agentCallerLimits)

@@ -8,9 +8,10 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { AnswerablePendingRequest } from "@werft-ai/contracts";
-import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -144,7 +145,7 @@ function agentItem(action: string | null, own: Partial<typeof base> = {}) {
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: ["Owner"],
+      managers: ["Owner"],
       needs_input_count: 0,
       running_count: 0,
       slack_action: action,
@@ -286,23 +287,15 @@ describe("inbox screen", () => {
     ).toContain("timeout_ms30000");
   });
 
-  test("a command's row opens its detail and has no allow of its own", async () => {
-    const user = await setupUser();
+  test("a command's row is denied or allowed where it stands", async () => {
     renderAt("/inbox", routes());
     await findList();
-    expect(within(list()).queryAllByRole("button", { name: /허용/ })).toEqual(
-      [],
-    );
-    await user.click(
-      within(list()).getByRole("button", {
-        name: "열어 보기: 온보딩 문서 정리",
-      }),
-    );
+    const [command] = rows();
     expect(
-      within(await detail()).getByRole("heading", {
-        name: "온보딩 문서 정리",
-      }),
-    ).toBeTruthy();
+      within(command as HTMLElement)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["거절", "허용"]);
   });
 
   test("allow sends one answer, the row leaves, the next row is picked and holds the keyboard", async () => {
@@ -560,11 +553,11 @@ describe("inbox screen", () => {
       ]);
       const late = within(panel).getByText("1시간 5분 기다림");
       expect(late.className).toBe("text-(color:--werft-tone-attention-fg)");
-      expectTokens(allow(panel), ["border", "border-primary", "px-2.5"]);
+      expectTokens(allow(panel), ["h-9", "px-3", "bg-primary"]);
       expectTokens(within(panel).getByRole("button", { name: "거절" }), [
+        "h-9",
+        "px-3",
         "border",
-        "bg-card",
-        "px-2.5",
       ]);
     });
   });
@@ -583,7 +576,7 @@ describe("inbox screen", () => {
         "/inbox",
         routes(REQUESTS, {
           "GET /v1/agents": agents("managing_channel_invite_needed"),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       await findList();
@@ -602,7 +595,7 @@ describe("inbox screen", () => {
         "/inbox?tab=setup",
         routes(REQUESTS, {
           "GET /v1/agents": agents("managing_channel_invite_needed"),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       const panel = await screen.findByRole("complementary", {
@@ -620,7 +613,7 @@ describe("inbox screen", () => {
         "/inbox?tab=setup",
         routes(REQUESTS, {
           "GET /v1/agents": agents(null),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
           "GET /v1/repository-docker-notices": () =>
             json(200, {
               items: [
@@ -658,7 +651,7 @@ describe("inbox screen", () => {
         "/inbox",
         routes(REQUESTS, {
           "GET /v1/agents": agents("managing_channel_invite_needed"),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
           "GET /v1/auth/me": () => json(200, memberMe()),
         }),
       );
@@ -670,17 +663,17 @@ describe("inbox screen", () => {
 
     const asMember = (...managed: readonly ReturnType<typeof agentItem>[]) => ({
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () =>
-        json(200, {
-          items: managed.map((agent) => ({
+      "GET /v1/assigned-agents": () =>
+        assignedAgents(
+          managed.map((agent) => ({
             ...base,
             id: agent.id,
             name: agent.name,
           })),
-        }),
+        ),
     });
 
-    test("an agent's admin sees the setup of the agents they manage and no one else's", async () => {
+    test("an agent's manager sees the setup of the agents they manage and no one else's", async () => {
       const mine = agentItem("managing_channel_invite_needed", {
         id: randomUUID(),
         name: "내 에이전트",
@@ -733,7 +726,7 @@ describe("inbox screen", () => {
         "/inbox",
         routes(REQUESTS.slice(1), {
           "GET /v1/agents": agentList(mine, theirs),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       await badge();
@@ -750,7 +743,7 @@ describe("inbox screen", () => {
             agentItem("install", { id: randomUUID(), name: "하나" }),
             agentItem("install", { id: randomUUID(), name: "둘" }),
           ),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       const inbox = await screen.findByRole("link", { name: "수신함" });
@@ -772,7 +765,7 @@ describe("inbox screen", () => {
       await findList();
       await waitFor(() =>
         expect(
-          api.calls.some((call) => call.path === "/v1/administered-agents"),
+          api.calls.some((call) => call.path === "/v1/assigned-agents"),
         ).toBe(true),
       );
       // The sidebar reads the same list for everyone; a second read would be the setup's own.
@@ -810,7 +803,7 @@ describe("inbox screen", () => {
             failed += 1;
             return apiError(503, "BACKEND_UNAVAILABLE", "down");
           },
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       await waitFor(() =>
@@ -836,7 +829,7 @@ describe("inbox screen", () => {
           "GET /v1/agents": agentList(
             agentItem("managing_channel_unset", { managing_team_id: team }),
           ),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       const panel = await screen.findByRole("complementary", {
@@ -1048,25 +1041,6 @@ function multiChoice(): AnswerablePendingRequest {
 }
 
 describe("answering", () => {
-  test("a denial from a folded reason field carries no reason", async () => {
-    const user = await setupUser();
-    const [only] = lineup(1) as [AnswerablePendingRequest];
-    const { api } = renderAt("/inbox", holding([only]).routes);
-    const panel = await detail();
-    expect(within(panel).queryByRole("textbox")).toBeNull();
-    await user.click(within(panel).getByRole("button", { name: "거절" }));
-    await waitFor(() =>
-      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
-        1,
-      ),
-    );
-    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
-      request_id: "req_1",
-      kind: "permission",
-      action: "deny",
-    });
-  });
-
   test("while a denial is on its way the spinner is on the deny button only", async () => {
     const user = await setupUser();
     const [only] = lineup(1) as [AnswerablePendingRequest];
@@ -1111,18 +1085,12 @@ describe("answering", () => {
     await screen.findByText("답했습니다.");
   });
 
-  test("a denial goes as a denial with the reason typed", async () => {
+  test("a denial goes at one press, with nowhere to write why", async () => {
     const user = await setupUser();
     const [only] = lineup(1) as [AnswerablePendingRequest];
     const { api } = renderAt("/inbox", holding([only]).routes);
     const panel = await detail();
-    await user.click(
-      within(panel).getByRole("button", { name: "이유 적고 거절" }),
-    );
-    await user.type(
-      within(panel).getByRole("textbox", { name: "거절하는 이유 (선택)" }),
-      "범위 밖입니다",
-    );
+    expect(within(panel).queryByRole("textbox")).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "거절" }));
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
@@ -1133,7 +1101,6 @@ describe("answering", () => {
       request_id: "req_1",
       kind: "permission",
       action: "deny",
-      reason: "범위 밖입니다",
     });
   });
 

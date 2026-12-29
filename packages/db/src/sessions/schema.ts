@@ -276,9 +276,9 @@ export const sessions = pgTable(
     agentReleaseId: text("agent_release_id").references(
       (): AnyPgColumn => agentReleases.id,
     ),
-    // Started by an agent's admin to try a release before publishing it:
+    // Started by an agent's manager to try a release before publishing it:
     // shared with no one, and every input and answer is judged again against
-    // the agent's admins. Fixed at create.
+    // the agent's managers. Fixed at create.
     preview: boolean().notNull().default(false),
     closedToGuests: boolean("closed_to_guests").notNull().default(false),
     // The Slack channels whose posts it was told of, by id alone, on a session
@@ -603,6 +603,8 @@ export const turns = pgTable(
     slackMessage: jsonb("slack_message").$type<SlackMessageRef>(),
     /** W3C traceparent of the API request span that queued the turn; null before 0263 or when the request was untraced. */
     traceContext: text("trace_context"),
+    /** The IANA zone of the browser the input was sent from; null off the web and when it named none that is known. */
+    timeZone: text("time_zone"),
     // Why the person or key that queued the turn could use the agent, and who
     // they were. Null before 0267, for a session without an agent, and for a
     // caller with no workspace. No foreign keys: the row is a record of what
@@ -646,6 +648,9 @@ export const turns = pgTable(
     // of them: what is said now goes where that one was asked. Null for a
     // turn that began work of its own, and on turns from before the column.
     askedSequence: integer("asked_sequence"),
+    // The turn, by its sequence, whose input this one's went along with as
+    // material (taken-along.ts). Null for a turn that was, or is, its own.
+    takenAlongBy: integer("taken_along_by"),
     // When the control plane stored the turn's first answer text, on its own
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.
@@ -704,6 +709,10 @@ export const turns = pgTable(
     index("turns_attempt_sequence_idx")
       .on(table.attemptId, table.sequence)
       .where(sql`${table.attemptId} IS NOT NULL`),
+    // What a turn took along, read for every turn counted with another.
+    index("turns_taken_along_idx")
+      .on(table.sessionId, table.takenAlongBy)
+      .where(sql`${table.takenAlongBy} IS NOT NULL`),
     // The few turns not yet settled, which the metrics and installation
     // usage count by status; outcome_unknown waits on an operator.
     index("turns_unsettled_status_idx")

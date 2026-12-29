@@ -382,7 +382,7 @@ describe("telling a session long unused", () => {
       ["a person's answer", askedOfAPerson],
       ["work running", launchHoldingItsSlot],
       ["a recovery decision", awaitingRecovery],
-      ["an admin's hiding", hiddenByAnAdmin],
+      ["an owner's hiding", hiddenByAnAdmin],
     ];
     for (const [what, keep] of keeps) {
       // Never told while kept.
@@ -601,7 +601,7 @@ describe("a notice's days", () => {
     test("a session with no thread is told on the console's list as ever", async () => {
       const sessionId = await idleSession(40 * DAY);
       const [agent] = await db.select().from(schema.agents);
-      const admin = await person(db, agent?.workspaceId ?? "", "admin");
+      const admin = await person(db, agent?.workspaceId ?? "", "owner");
       await db.update(schema.agents).set({
         status: "paused",
         emergencyStoppedAt: new Date(),
@@ -946,7 +946,7 @@ describe("closing a deleted session as its restore days run out", () => {
     await keptPastItsDays(launchHoldingItsSlot, "waiting");
   });
 
-  test("a deleted session an admin hid too is neither closed nor put back, however many of its days run out", async () => {
+  test("a deleted session an owner hid too is neither closed nor put back, however many of its days run out", async () => {
     const sessionId = await keptPastItsDays(async (sessionId) => {
       await pushRequested(sessionId);
       await hiddenByAnAdmin(sessionId);

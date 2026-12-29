@@ -45,7 +45,7 @@ import { getWait } from "./wait-store.ts";
  * the session: the other's wait still wakes it. A person's stop is.
  */
 
-const { memberships, queueMessages } = schema;
+const { memberships, queueMessages, turns } = schema;
 
 let client: PGlite;
 let db: Database;
@@ -59,7 +59,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await waitWorld(db);
-  const joined = await person(db, world.workspaceId, "admin");
+  const joined = await person(db, world.workspaceId, "owner");
   if (joined.actor === undefined) throw new Error("they have no actor");
   // Signed in on the web, as the asker is.
   const webSessionId = randomUUID() as WebSessionId;
@@ -304,12 +304,14 @@ const CANCELLED: Record<
   readonly [woken: "holds" | "wakes", sent: "holds" | "wakes"]
 > = {
   stop_requested: ["holds", "holds"],
+  request_denied: ["holds", "holds"],
   code_channel_archived: ["holds", "holds"],
   operator_abandoned: ["holds", "wakes"],
   permission_revoked: ["wakes", "wakes"],
   requester_disabled: ["wakes", "wakes"],
   own_input_stopped: ["wakes", "wakes"],
   wait_turned_off: ["wakes", "wakes"],
+  taken_along: ["wakes", "wakes"],
   operator_start_fresh: ["wakes", "wakes"],
   terminated: ["wakes", "wakes"],
   closed: ["wakes", "wakes"],
@@ -340,6 +342,44 @@ describe("a cancelled turn of one person, in an active session", () => {
     const { sequence } = await lastTurn();
     await endTurn(db, world.sessionId, sequence, "cancelled", reason);
     await (does === "holds" ? otherIsHeld() : otherWakes());
+  });
+});
+
+describe("a woken turn that a rest set aside", () => {
+  /** Their wait's turn never runs: its input is kept (taken-along.ts). */
+  async function setAside() {
+    await passed(theirs);
+    expect((await wake()).woken).toBe(1);
+    const { sequence } = await lastTurn();
+    await endTurn(db, world.sessionId, sequence, "cancelled", "taken_along");
+    return sequence;
+  }
+  /** The person's next words take it along, and end as said. */
+  async function takenBy(sequence: number, status: "completed" | "cancelled") {
+    await sendInput(db, leaver, world.sessionId, "go on");
+    const words = (await lastTurn()).sequence;
+    await db
+      .update(turns)
+      .set({ takenAlongBy: words })
+      .where(
+        and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, sequence)),
+      );
+    await wake();
+    expect((await standsAt(theirs))[0]).toBe("waking");
+    await endTurn(db, world.sessionId, words, status);
+    await wake();
+  }
+
+  test("leaves its wait waking until a turn took its input along, and done with it", async () => {
+    const sequence = await setAside();
+    for (let pass = 0; pass < 2; pass += 1) {
+      await wake();
+      expect((await standsAt(theirs))[0]).toBe("waking");
+    }
+    await takenBy(sequence, "cancelled");
+    expect((await standsAt(theirs))[0]).toBe("waking");
+    await takenBy(sequence, "completed");
+    expect(await standsAt(theirs)).toEqual(["ended", "done"]);
   });
 });
 

@@ -40,6 +40,8 @@ export const agentOverviewKo = {
     "나만 봅니다. 내가 연결한 MCP 서버는 내 계정으로 부릅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
   "agent.newSession.share.teamHint":
     "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.",
+  "agent.newSession.share.teamsHint":
+    "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.workspaceHint":
     "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.",
   "agent.newSession.share.kept": "다음 새 세션도 이렇게 시작합니다.",
@@ -60,10 +62,9 @@ export const agentOverviewKo = {
   "agent.glance.waiting": "답변 대기",
   "agent.glance.running": "진행 중",
   "agent.glance.costWithheld":
-    "워크스페이스 어드민과 에이전트 관리자만 볼 수 있음",
+    "워크스페이스 오너와 에이전트 관리자만 볼 수 있음",
   "agent.glance.costPartial": "일부 미집계",
   "agent.people.title": "사람",
-  "agent.people.team": "{team} ({count}명)",
   "agent.people.more": "외 {count}명",
   "agent.connections.title": "연결",
   "agent.connections.none": "연결 안 됨",
@@ -133,7 +134,9 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.privateHint":
     "Only you can see it. MCP servers you connected are called with your own account. To carry on with your team later, open a new team session.",
   "agent.newSession.share.teamHint":
-    "This agent's responsible team and admins can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or an admin.",
+    "This agent's responsible team and managers can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or a manager.",
+  "agent.newSession.share.teamsHint":
+    "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
   "agent.newSession.share.workspaceHint":
     "Everyone in the workspace can see it. MCP servers are called with the workspace connection.",
   "agent.newSession.share.kept": "New sessions start this way next time.",
@@ -154,10 +157,9 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.waiting": "Waiting for an answer",
   "agent.glance.running": "In progress",
   "agent.glance.costWithheld":
-    "Only workspace admins and the agent's admins can see this",
+    "Only workspace owners and the agent's managers can see this",
   "agent.glance.costPartial": "Partial",
   "agent.people.title": "People",
-  "agent.people.team": "{team} ({count} people)",
   "agent.people.more": "+{count}",
   "agent.connections.title": "Connections",
   "agent.connections.none": "Not connected",
@@ -208,6 +210,8 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "自分だけが見られます。自分で接続した MCP サーバーは自分のアカウントで呼び出します。後でチームと続けるには、新しいチームのセッションを開きます。",
   "agent.newSession.share.teamHint":
     "このエージェントの担当チームと管理者が見られます。発言した人が全員担当チームの人か管理者なら、MCP サーバーをエージェントのアカウントで呼び出します。",
+  "agent.newSession.share.teamsHint":
+    "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
   "agent.newSession.share.workspaceHint":
     "ワークスペースの全員が見られます。MCP サーバーはワークスペースの接続で呼び出します。",
   "agent.newSession.share.kept": "次の新しいセッションもこの設定で始まります。",
@@ -228,10 +232,9 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.waiting": "回答待ち",
   "agent.glance.running": "進行中",
   "agent.glance.costWithheld":
-    "ワークスペース管理者とエージェント管理者のみ表示できます",
+    "ワークスペースオーナーとエージェント管理者のみ表示できます",
   "agent.glance.costPartial": "一部未集計",
   "agent.people.title": "人",
-  "agent.people.team": "{team} ({count}人)",
   "agent.people.more": "ほか{count}人",
   "agent.connections.title": "接続",
   "agent.connections.none": "未接続",

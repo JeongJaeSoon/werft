@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { MAIN_CONTENT_ID } from "../../components/main.tsx";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -676,7 +677,7 @@ describe("에이전트 상세 탭", () => {
     [
       "답에 이 에이전트가 없으면",
       () => json(200, { since: usagePeriod(30).since, items: [] }),
-      "워크스페이스 어드민과 에이전트 관리자만 볼 수 있음",
+      "워크스페이스 오너와 에이전트 관리자만 볼 수 있음",
     ],
     [
       "비용 읽기가 실패하면",
@@ -733,8 +734,8 @@ describe("에이전트 상세 탭", () => {
   // The counts answer holds only the sessions the viewer may read, so the
   // screen asks nothing else, whoever looks.
   for (const [who, viewer] of [
-    ["워크스페이스 어드민", me()],
-    ["관리하지 않는 구성원", memberMe()],
+    ["워크스페이스 오너", me()],
+    ["관리하지 않는 멤버", memberMe()],
   ] as const) {
     test(`${who}에게 진행 중과 대기는 볼 수 있는 세션의 수이고, 누르면 그 목록이 열린다`, async () => {
       const { api } = renderAt(DETAIL, {
@@ -826,7 +827,7 @@ describe("에이전트 상세 탭", () => {
       renderAt(
         DETAIL,
         {
-          "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+          "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
           ...agentServer().routes,
           ...costed(Number(answer.cost_usd) * 1_000_000, answer),
         },
@@ -942,7 +943,7 @@ describe("에이전트 상세 탭", () => {
     ["workspace", true, "워크스페이스 모두"],
     ["private", false, "고른 팀만"],
   ] as const)(
-    "개요의 쓸 수 있는 사람은 공유의 범위가 달라도 권한 탭에서 고른 것과 같다: %s",
+    "개요의 에이전트 멤버는 공유의 범위가 달라도 권한 탭에서 고른 것과 같다: %s",
     async (scope, audienceLimited, text) => {
       const server = agentServer();
       const live = server.detail();
@@ -960,23 +961,22 @@ describe("에이전트 상세 탭", () => {
             teams: scope === "private" ? [{ id: TEAM_ID, name: "재무" }] : [],
             revision: 1,
           }),
-        [`GET ${PATH}/admins`]: () =>
-          json(200, {
-            managing_team: {
-              team_id: TEAM_ID,
-              name: "재무",
-              member_names: ["이민호", null, "정서윤"],
-            },
-            users: [],
-            teams: [],
-          }),
+        ...agentAdminReads(PATH, () => ({
+          managing_team: {
+            team_id: TEAM_ID,
+            name: "재무",
+            manager_names: ["이민호", null, "정서윤"],
+          },
+          users: [],
+          teams: [],
+        })),
       });
       const people = await overviewSection("사람");
       await waitFor(() =>
         expect(termsOf(people)).toEqual([
-          ["담당 팀", "재무 (3명)"],
+          ["담당 팀", "재무"],
           ["에이전트 관리자", "민호이민호서윤정서윤외 1명"],
-          ["쓸 수 있는 사람", text],
+          ["에이전트 멤버", text],
         ]),
       );
       const user = await setupUser();
@@ -989,8 +989,8 @@ describe("에이전트 상세 탭", () => {
     },
   );
 
-  test("관리하지 않는 사람의 개요에는 권한 탭처럼 쓸 수 있는 사람이 없고 읽지도 않는다", async () => {
-    const server = agentServer();
+  test("관리하지 않는 사람의 개요에는 권한 탭처럼 에이전트 멤버가 없고 읽지도 않는다", async () => {
+    const server = agentServer({ actions: [] });
     const live = server.detail();
     const { api } = renderAt(DETAIL, {
       ...server.routes,
@@ -1006,7 +1006,7 @@ describe("에이전트 상세 탭", () => {
       ["담당 팀", "재무"],
     ]);
     await waitFor(() =>
-      expect(api.calls.some((call) => call.path === `${PATH}/admins`)).toBe(
+      expect(api.calls.some((call) => call.path === `${PATH}/managers`)).toBe(
         true,
       ),
     );
@@ -1015,7 +1015,7 @@ describe("에이전트 상세 탭", () => {
     );
   });
 
-  test("옛 API가 인원과 쓸 수 있는 사람을 말하지 않으면 개요의 사람은 담당 팀의 이름만 둔다", async () => {
+  test("옛 API가 인원과 에이전트 멤버를 말하지 않으면 개요의 사람은 담당 팀의 이름만 둔다", async () => {
     const server = agentServer();
     const live = server.detail();
     const { api } = renderAt(DETAIL, {
@@ -1099,14 +1099,14 @@ describe("에이전트 상세 탭", () => {
         ],
       }),
   });
-  const github = (enabled: boolean) => ({
+  const github = (enabled: boolean, repositories = ["docs", "web"]) => ({
     [`GET ${PATH}/github`]: () =>
       json(200, {
         enabled,
         active_settings_id: null,
         github: null,
         settings_revision: 0,
-        selected_repositories: ["docs", "web"].map((id) => ({
+        selected_repositories: repositories.map((id) => ({
           id,
           repository: `acme/${id}`,
           private: null,
@@ -1139,6 +1139,16 @@ describe("에이전트 상세 탭", () => {
           json(200, { ...githubSettings(), connections: [installedApp] }),
       },
       ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2사용 중"],
+    ],
+    [
+      "GitHub를 켰지만 고른 저장소가 없으면 저장소 수를 적지 않는다",
+      {
+        ...slack("active"),
+        ...github(true, []),
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, { ...githubSettings(), connections: [installedApp] }),
+      },
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub사용 중"],
     ],
     [
       "이름을 가린 홈 채널은 비공개 채널과 ID로 말한다",
@@ -1180,14 +1190,14 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
-  test("관리하지 않는 구성원의 개요는 채널 이름과 워크스페이스의 GitHub 설정을 묻지 않는다", async () => {
+  test("관리하지 않는 멤버의 개요는 채널 이름과 워크스페이스의 GitHub 설정을 묻지 않는다", async () => {
     const { api } = renderAt(DETAIL, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...slack("active"),
       ...github(true),
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     const section = await overviewSection("연결");
     await within(section).findByText("채널 2");
@@ -1320,7 +1330,7 @@ describe("에이전트 상세 탭", () => {
     row.querySelector<HTMLElement>("[data-kind]")?.dataset.kind;
 
   test("바꿀 수 없는 사람에게 캐릭터는 그림만 보인다", async () => {
-    const server = agentServer();
+    const server = agentServer({ actions: [] });
     const character = { kind: "crab", color: "red" };
     renderAt(`${DETAIL}?tab=settings`, {
       ...server.routes,
@@ -1448,15 +1458,15 @@ describe("에이전트 상세 탭", () => {
     }
   });
 
-  test("관리하지 않는 구성원에게 권한 탭은 담당 팀과 관리자 목록만 보이고 편집 행동이 없다", async () => {
+  test("관리하지 않는 멤버에게 권한 탭은 담당 팀과 관리자 목록만 보이고 편집 행동이 없다", async () => {
     renderAt(`${DETAIL}?tab=admins`, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const panel = await screen.findByRole("tabpanel");
     await within(panel).findByText("재무");
-    await within(panel).findByText(/담당 팀의 구성원은 모두/);
+    await within(panel).findByText(/담당 팀과 추가한 팀의 팀 관리자/);
     expect(within(panel).queryByRole("button")).toBeNull();
     expect(within(panel).queryByRole("combobox")).toBeNull();
   });
@@ -1502,8 +1512,8 @@ describe("에이전트 상세 탭", () => {
     expect(
       within(table).getAllByRole("row").slice(1).map(historyCells),
     ).toEqual([
-      ["10월 11일 10:01지금 쓰는 설정", "구성원"],
-      ["10월 11일 10:00", "구성원"],
+      ["10월 11일 10:01지금 쓰는 설정", "멤버"],
+      ["10월 11일 10:00", "멤버"],
     ]);
   });
 
@@ -1528,10 +1538,10 @@ describe("에이전트 상세 탭", () => {
     const table = await screen.findByRole("table");
     expect(
       within(table).getAllByRole("row").slice(1).map(historyCells),
-    ).toEqual([["2026-10-11T01:00:00.000Z지금 쓰는 설정", "구성원"]]);
+    ).toEqual([["2026-10-11T01:00:00.000Z지금 쓰는 설정", "멤버"]]);
   });
 
-  test("변경 이력 구역은 기록 표만 두고, 만든 사람은 구성원 이름으로 쓴다", async () => {
+  test("변경 이력 구역은 기록 표만 두고, 만든 사람은 멤버 이름으로 쓴다", async () => {
     const server = agentServer();
     await published(server);
     renderAt(`${DETAIL}?tab=release`, {
@@ -1581,7 +1591,7 @@ describe("에이전트 상세 탭", () => {
 
   test.each([
     [{ display_name: "이민호", active: false }, "이민호 (비활성)"],
-    [{ display_name: null, active: true }, "이름 없는 구성원"],
+    [{ display_name: null, active: true }, "이름 없는 멤버"],
   ])("변경 이력의 만든 사람 %o는 %s로 보인다", async (person, shown) => {
     const server = agentServer();
     await published(server);

@@ -179,7 +179,7 @@ describe("[보안] the words of a conversation's turn may leave Werft", () => {
   });
 });
 
-describe("[보안] the words of what read only what every admin may open leave Werft", () => {
+describe("[보안] the words of what read only what every owner may open leave Werft", () => {
   const PRIVATE_CHANNEL = "C0CLOSED";
   const PUBLIC_CHANNEL = "C0OPEN";
   const ALSO_PUBLIC_CHANNEL = "C0OPEN2";
@@ -942,7 +942,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         ..."decision_tools repository_read_tools follow_up_tools".split(" "),
         ..."wait_tools scheduled_work_tools handoff_tools".split(" "),
         ..."channel_read_tools left_out_tools reads_first".split(" "),
-        "tasks_read_files",
+        ..."tasks_read_files draft_unclear_tasks".split(" "),
       ].sort(),
     );
   });

@@ -296,8 +296,22 @@ export const commentPullRequestRequestSchema = z
         description:
           "The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own.",
       }),
+    in_reply_to: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional()
+      .meta({
+        description:
+          "The id of a review's comment on a line: the comment is posted as an answer in its thread. Not with `marker`.",
+      }),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) => value.in_reply_to === undefined || value.marker === undefined,
+    { path: ["marker"], message: "An answer to a comment takes no marker" },
+  );
 
 /** What `merge_pull_request` answers. */
 export const mergePullRequestResponseSchema = z.object({
@@ -420,7 +434,7 @@ export const RETIRED_PULL_REQUEST_REFUSAL_VALUES = [
 /**
  * `result` of an `open_pull_request`, `update_pull_request`,
  * `comment_pull_request` or `merge_pull_request` receipt, and of the
- * `close_pull_request` that an admin's close and the close of one the session
+ * `close_pull_request` that an owner's close and the close of one the session
  * did not open leave. Fields the attempt never learned are null.
  */
 export const pullRequestReceiptResultSchema = z.object({

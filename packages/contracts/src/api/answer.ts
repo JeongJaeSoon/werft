@@ -10,19 +10,6 @@ export const PERMISSION_ANSWER_ACTIONS = ["allow", "deny"] as const;
 const permissionActionSchema = z.enum(PERMISSION_ANSWER_ACTIONS);
 
 /**
- * One permission rule the engine proposed to remember for the session: the
- * tool, and the part of its input the rule matches when it has one. A rule
- * the engine would add is always an allow; anything else is dropped before
- * it is offered.
- */
-export const rememberRuleSchema = z
-  .object({
-    tool_name: z.string().min(1),
-    rule_content: z.string().min(1).optional(),
-  })
-  .strict();
-
-/**
  * `session`: the rule stands for the rest of the session's run, and each
  * call it covers is allowed only while the person who gave it still may.
  */
@@ -40,8 +27,8 @@ export const permissionAnswerSchema = z
     kind: z.literal("permission"),
     decision: permissionActionSchema,
     /**
-     * On a denial, why; optional, the worker tells the model it was denied
-     * either way. An allow takes none now; one stored before still reads.
+     * On a denial, why, for the record: the turn stops, and the model is
+     * not given it. An allow takes none now; one stored before still reads.
      */
     reason: z.string().min(1).optional(),
     /**
@@ -51,6 +38,8 @@ export const permissionAnswerSchema = z
      * is handed the answer without it.
      */
     remember: rememberSchema.optional(),
+    /** The option an MCP server's confirmation was allowed with. */
+    choice: z.string().min(1).max(200).optional(),
   })
   .strict()
   .refine(
@@ -81,9 +70,13 @@ const permissionAnswerFields = {
   request_id: requestIdSchema,
   kind: z.literal("permission"),
   reason: answerTextInputSchema.optional().meta({
-    description: `On \`deny\`, why the call was refused; the model is given it. An \`allow\` with a reason is refused (400, \`error.details.reason_code\` \`note_not_accepted\`) and the request stays open: the model would read the words as an instruction from whoever answered. At most ${ANSWER_TEXT_MAX_BYTES} bytes of UTF-8, not whitespace alone.`,
+    description: `On \`deny\`, why the call was refused, for the record: the denial stops the turn, and the model is not given it. An \`allow\` with a reason is refused (400, \`error.details.reason_code\` \`note_not_accepted\`) and the request stays open: the model would read the words as an instruction from whoever answered. At most ${ANSWER_TEXT_MAX_BYTES} bytes of UTF-8, not whitespace alone.`,
   }),
   remember: rememberSchema.optional(),
+  choice: z.string().min(1).max(200).optional().meta({
+    description:
+      "On an `allow` of a request with `confirm`, and required there: the `value` of the option chosen. A `lasting` one needs more than the right to answer (403, `error.details.reason_code` `lasting_choice`).",
+  }),
 };
 
 export const permissionAnswerInputSchema = z
@@ -252,7 +245,6 @@ export const postSessionAnswerResponseSchema =
     }),
   });
 
-export type PendingRememberRule = z.infer<typeof rememberRuleSchema>;
 export type ApprovalRecord = z.infer<typeof approvalRecordSchema>;
 export type QuestionAnswer = z.infer<typeof questionAnswerSchema>;
 export type PostSessionAnswerRequest = z.infer<

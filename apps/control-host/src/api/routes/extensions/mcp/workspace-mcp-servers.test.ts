@@ -54,7 +54,7 @@ const SERVER: WorkspaceMcpServer = {
   connection: {
     state: "active",
     reauth_reason: null,
-    connected_by: { user_id: ADMIN, display_name: "Admin" },
+    connected_by: { user_id: ADMIN, display_name: "Owner" },
     connected_at: "2026-11-15T00:00:00.000Z",
     granted_scope: "read:issues",
     access_expires_at: "2026-11-15T01:00:00.000Z",
@@ -72,7 +72,7 @@ const SERVER: WorkspaceMcpServer = {
   tools_skipped: 0,
   tools_read_at: "2026-11-15T00:00:00.000Z",
   default_install: true,
-  created_by: { user_id: ADMIN, display_name: "Admin" },
+  created_by: { user_id: ADMIN, display_name: "Owner" },
   created_at: "2026-11-15T00:00:00.000Z",
 };
 
@@ -401,6 +401,110 @@ describe("PUT /v1/workspace/mcp-servers/{id}/oauth-client", () => {
         ),
       [
         ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+      ],
+    );
+  });
+});
+
+describe("a service account, its folders and what uses it", () => {
+  const KEY_FILE = JSON.stringify({ key: "{}" });
+
+  test("each hands the server to the service and answers what it says", async () => {
+    const asked: unknown[] = [];
+    const service: Partial<WorkspaceMcpService> = {
+      putServiceAccount: async (_caller, id, body) => {
+        asked.push([id, body]);
+        return SERVER;
+      },
+      listFolders: async (_caller, id) => {
+        asked.push(id);
+        return { folders: ["Desk"], more: true };
+      },
+      getImpact: async (_caller, id) => {
+        asked.push(id);
+        return { agents: 1, channels: 2, routines: 3 };
+      },
+    };
+    const saved = await send(
+      service,
+      "PUT",
+      `${one}/service-account`,
+      KEY_FILE,
+    );
+    expect(saved.status).toBe(200);
+    expect(await (await send(service, "GET", `${one}/folders`)).json()).toEqual(
+      { folders: ["Desk"], more: true },
+    );
+    expect(await (await send(service, "GET", `${one}/impact`)).json()).toEqual({
+      agents: 1,
+      channels: 2,
+      routines: 3,
+    });
+    expect(asked).toEqual([[SERVER_ID, { key: "{}" }], SERVER_ID, SERVER_ID]);
+  });
+
+  test("a bad body never reaches the service; refusals keep their codes", async () => {
+    const path = `${one}/service-account`;
+    for (const body of ["{}", JSON.stringify({ key: "" })]) {
+      expect((await send({}, "PUT", path, body)).status).toBe(400);
+    }
+    expect((await send({}, "PUT", path, huge("key"))).status).toBe(413);
+    const cases = [
+      ["BAD_REQUEST", 400],
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+    ] as const;
+    await expectCodes(
+      (failing) => send({ putServiceAccount: failing }, "PUT", path, KEY_FILE),
+      cases,
+    );
+    await expectCodes(
+      (failing) => send({ listFolders: failing }, "GET", `${one}/folders`),
+      cases,
+    );
+    await expectCodes(
+      (failing) => send({ getImpact: failing }, "GET", `${one}/impact`),
+      cases,
+    );
+  });
+});
+
+describe("GET /v1/workspace/mcp-servers/{id}/icon", () => {
+  const service: Partial<WorkspaceMcpService> = {
+    readIcon: async () => ({
+      contentType: "image/png",
+      bytes: new Uint8Array([1, 2]),
+      version: "v1",
+    }),
+  };
+
+  test("answers bytes a browser may only draw, and 304 while they are the same", async () => {
+    const response = await send(service, "GET", `${one}/icon?v=v1`);
+    expect(response.status).toBe(200);
+    expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([1, 2]);
+    for (const [name, value] of Object.entries({
+      "content-type": "image/png",
+      "cache-control": "private, no-cache",
+      etag: '"v1"',
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cross-origin-resource-policy": "same-origin",
+      "x-content-type-options": "nosniff",
+    })) {
+      expect([name, response.headers.get(name)]).toEqual([name, value]);
+    }
+    const again = await app(service).request(`${one}/icon`, {
+      headers: { ...owner, "If-None-Match": '"v1"' },
+    });
+    expect(again.status).toBe(304);
+  });
+
+  test("a query it does not know is 400; refusals keep their codes", async () => {
+    expect((await send(service, "GET", `${one}/icon?w=1`)).status).toBe(400);
+    await expectCodes(
+      (failing) => send({ readIcon: failing }, "GET", `${one}/icon`),
+      [
         ["FORBIDDEN", 403],
         ["NOT_FOUND", 404],
       ],

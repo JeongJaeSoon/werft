@@ -17,7 +17,8 @@ import {
   firstMembersQuery,
   invitesQuery,
 } from "../api/queries.ts";
-import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { useHasPermission } from "../auth/guard.tsx";
+import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
@@ -50,8 +51,8 @@ const STEP_ACTION = {
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
 /**
- * The overview, for whoever looks after agents: a workspace admin all of them,
- * an agent admin their own. Anyone else goes on to the inbox.
+ * The overview, for whoever looks after agents: a workspace owner all of them,
+ * an agent manager their own. Anyone else goes on to the inbox.
  */
 export function HomeScreen() {
   const { t } = useI18n();
@@ -116,7 +117,7 @@ function Overview({ admin }: { readonly admin: boolean }) {
         ? "unknown"
         : stateOf(members);
   const firstPage = sessions.data?.pages[0];
-  // An empty installation's first steps are the admins' alone.
+  // An empty installation's first steps are the owners' alone.
   const installs = useHasPermission("installation.settings.manage");
   const connections = useQuery({
     ...settingsConnectionsQuery(client, installs),
@@ -145,13 +146,15 @@ function Overview({ admin }: { readonly admin: boolean }) {
         },
       ]
     : [];
-  // Installing the GitHub App is the workspace managers' alone.
+  // Installing the GitHub App is the workspace owners' alone.
   const installsGitHub = useHasPermission("workspace.manage");
   const githubApp = useGitHubSettings(installsGitHub);
-  const githubSkip = useGitHubSkip(useMe()?.workspace?.id ?? "");
+  const githubSkip = useGitHubSkip();
+  const github = githubStep(githubApp, githubSkip.skip);
+  // Skipped, it comes back once the App is connected after all.
   const githubSteps: readonly Step[] =
-    installsGitHub && !githubSkip.skipped
-      ? [githubStep(githubApp, githubSkip.skip)]
+    installsGitHub && (!githubSkip.skipped || github.state === "done")
+      ? [github]
       : [];
   const steps: readonly Step[] = [
     {
@@ -222,11 +225,13 @@ function Overview({ admin }: { readonly admin: boolean }) {
   const shown = overview.data;
   // Nothing has worked yet: the first steps are all there is to look at.
   if (checklistShown && shown?.agents.length === 0)
-    return <Checklist steps={steps} />;
-  const scope = admin ? {} : { relation: "administered" as const };
+    return <Checklist steps={steps} failure={githubSkip.failure} />;
+  const scope = admin ? {} : { relation: "assigned" as const };
   return (
     <>
-      {checklistShown ? <Checklist steps={steps} /> : null}
+      {checklistShown ? (
+        <Checklist steps={steps} failure={githubSkip.failure} />
+      ) : null}
       <HomeTodos list={todos} />
       {shown ? (
         <>
@@ -267,7 +272,13 @@ function HomeSkeleton() {
   );
 }
 
-function Checklist({ steps }: { readonly steps: readonly Step[] }) {
+function Checklist({
+  steps,
+  failure,
+}: {
+  readonly steps: readonly Step[];
+  readonly failure: string | null;
+}) {
   const { t } = useI18n();
   const done = steps.filter((step) => step.state === "done").length;
   const next = steps.find((step) => step.state !== "done");
@@ -311,6 +322,7 @@ function Checklist({ steps }: { readonly steps: readonly Step[] }) {
           }))}
         />
       </Card>
+      {failure ? <FormError>{failure}</FormError> : null}
     </Section>
   );
 }

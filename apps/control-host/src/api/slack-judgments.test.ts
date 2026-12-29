@@ -149,7 +149,7 @@ describe("M1 shadow records over the real policy", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "admin" ? "admin" : "member",
+        role: who === "admin" ? "owner" : "member",
       });
     }
     await fixtureAgent(
@@ -209,9 +209,9 @@ describe("M1 shadow records over the real policy", () => {
     await pool?.close();
   });
 
-  test("an admin and the agent's admin read it; a member is refused", async () => {
+  test("an owner and the agent's manager read it; a member is refused", async () => {
     for (const caller of [
-      user("admin", "admin"),
+      user("admin", "owner"),
       user("agentAdmin", "member"),
     ]) {
       const read = await review.getSlackJudgments(caller, agentId);
@@ -273,7 +273,7 @@ describe("M1 shadow records over the real policy", () => {
     }
   });
 
-  test("a private channel's counts and list are its members' alone, an admin's of the workspace or not", async () => {
+  test("a private channel's counts and list are its members' alone, an owner's of the workspace or not", async () => {
     const shown = async (caller: Caller) => {
       const read = await review.getSlackJudgments(caller, agentId);
       return {
@@ -296,12 +296,12 @@ describe("M1 shadow records over the real policy", () => {
     };
     const outside = { channels: [["C0PUBLIC", 3, 1]], listed: ["C0PUBLIC"] };
     expect(await shown(user("agentAdmin", "member"))).toEqual(inside);
-    expect(await shown(user("admin", "admin"))).toEqual(outside);
+    expect(await shown(user("admin", "owner"))).toEqual(outside);
     // Who is in the channel now decides, not who was.
     inChannel.delete(ids.agentAdmin);
     inChannel.add(ids.admin);
     expect(await shown(user("agentAdmin", "member"))).toEqual(outside);
-    expect(await shown(user("admin", "admin"))).toEqual(inside);
+    expect(await shown(user("admin", "owner"))).toEqual(inside);
     inChannel.delete(ids.admin);
     inChannel.add(ids.agentAdmin);
   });
@@ -312,7 +312,7 @@ describe("M1 shadow records over the real policy", () => {
       .catch((error: unknown) => error);
     expect((refused as SessionServiceError).code).toBe("FORBIDDEN");
     const read = await review.getSlackJudgments(
-      user("admin", "admin"),
+      user("admin", "owner"),
       agentId,
     );
     expect(JSON.stringify(read)).not.toMatch(/"(text|body|message|content)"/);

@@ -78,12 +78,14 @@ export function UsageOutcomes({
   data,
   error,
   messages: override,
-}: UsageOutcomesProps): JSX.Element {
+}: UsageOutcomesProps): JSX.Element | null {
   const { messages, ...words } = useOperationsMessages(
     "usageOutcomes",
     override,
   );
   const { format } = words;
+  // A team that uses no repository never opens one; an older server says nothing.
+  if (!error && data?.pull_requests_ever === false) return null;
   const loading = data === undefined;
   const unpriced = data?.unknown_price?.call_count ?? 0;
   const rows = USAGE_OUTCOME_KINDS.map((kind) => ({

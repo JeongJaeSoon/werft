@@ -88,7 +88,7 @@ integration("usage API on PostgreSQL", () => {
         kind: "user",
         id: crypto.randomUUID(),
         workspace_id: workspaceId,
-        role: "admin",
+        role: "owner",
         scopes: ["sessions:read"],
       },
       { kind: "web" },

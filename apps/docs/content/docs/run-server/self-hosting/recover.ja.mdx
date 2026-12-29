@@ -9,12 +9,12 @@ outcome: "停止したセッションを復旧するか、SSO・ログイン障�
 
 ## 作業内容 [#무엇을-하게-되나]
 
-障害対応運用者が、復元失敗・起動失敗・結果不明などで止まったセッションを診断して明示的な復旧決定を適用するか、IdP・SSO 障害で誰もコンソールに入れないときに緊急管理者や復旧 CLI でログインアクセスを取り戻します。
+障害対応運用者が、復元失敗・起動失敗・結果不明などで止まったセッションを診断して明示的な復旧決定を適用するか、IdP・SSO 障害で誰もコンソールに入れないときに緊急ログインや復旧 CLI でログインアクセスを取り戻します。
 
 ## 準備 [#준비물]
 
 - **セッション復旧**: セッション詳細、worker・scheduler・reconciler のログ、`sessions:recover` スコープの API key（`abandon`・`start_fresh` は `sessions:write` 権限のユーザーも実行可能）、最新 checkpoint と外部ツールの副作用確認。ストレージ復旧後も `outcome_unknown` turn は自動再実行されません。
-- **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象管理者のメールアドレス（リセット token 発行時）。
+- **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象オーナーのメールアドレス（リセット token 発行時）。
 - **マスターキーの変更**: バックアップしてある現在のキー、api と slack を止められるメンテナンス時間、`maintenance` コンテナ（Compose）または reconciler Pod（Kubernetes）でのコマンド実行権限。
 
 ## 手順 [#단계]
@@ -95,24 +95,24 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 #### API key なしでセッションを閉じる [#api-key-없이-세션-내리기]
 
-idle worker がノード枠を占有しているなど API key なしでセッションを落とす必要がある場合、`werft.session-id` label からセッション ID を確認し、ワークスペースの管理者がログインして落とします。サーバーでセッションを落とすコマンドはありません。
+idle worker がノード枠を占有しているなど API key なしでセッションを落とす必要がある場合、`werft.session-id` label からセッション ID を確認し、ワークスペースオーナーがログインして落とします。サーバーでセッションを落とすコマンドはありません。
 
 ```bash
 docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
 kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
-- **コンソールのセッション一覧に表示される開いたセッション**: 行の末尾の **管理者による終了** を押して理由を入力します。動いていた turn は失敗で終わり、依頼者はそのセッションを再開できません。
+- **コンソールのセッション一覧に表示される開いたセッション**: 行の末尾の **オーナーによる終了** を押して理由を入力します。動いていた turn は失敗で終わり、依頼者はそのセッションを再開できません。
 - **一覧に表示されないセッション**（共有範囲外、または非公開チャンネルのセッション）: セッション ID で [実行権限を取り消します](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)。
 - **`recovery_required` のセッション**: 上の復旧決定 `close` を使います。
 
-管理者がログインできない場合は、下の手順 2 のログイン復旧から行います。
+オーナーがログインできない場合は、下の手順 2 のログイン復旧から行います。
 
 ### 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
 
-緊急管理者が [プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) でもあり、パスワードを知っていれば、コンソール `/login` の**緊急管理者ログイン**から入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
+[プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
 
-1. 現在のログイン状態（`password_login`、`emergency_admin.eligible`、`providers`）を確認します。
+1. 現在のログイン状態（`password_login`、`emergency_login`、`providers`）を確認します。`emergency_login` の `email` はパスワードログインを閉じている間にパスワードで入る人、`ready` はその人が今入れるかどうかです。
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -132,13 +132,13 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. パスワードを知る管理者がいない場合、有効な管理者へ 60 分有効の 1 回限りリセット token を発行します（最古の有効メンバーシップが管理者のアカウント対象、token はログやチケットに残さないこと）。パスワードを忘れた緊急管理者も、このコマンドで復旧します。パスワードログインを閉じている間は、このコマンドでのみパスワードを再設定します。
+3. パスワードを知るワークスペースオーナーがいない場合、有効なオーナーへ 60 分有効の 1 回限りリセット token を発行します（最古の有効メンバーシップがオーナーのアカウント対象、token はログやチケットに残さないこと）。パスワードログインを閉じている間は、このコマンドでのみパスワードを再設定し、対象はプライマリーオーナーだけです。ほかのオーナーのアドレスを渡すと終了コード 4 で終わり、次に実行するコマンド（`admin set-primary-owner`）を示します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. 対象ワークスペースの管理者が API で 12 文字以上の新パスワードを設定します。成功すると既存セッションがすべて切断され、そのワークスペースの管理者が緊急管理者になります。緊急管理者は、パスワードログインを閉じている間もパスワードでログインできる唯一の人で、別の管理者に変更するまでは、無効化、権限の引き下げ、パスワードの連携解除ができません。それまで緊急管理者だった人は、パスワードログインを閉じている間、パスワードでログインできなくなります。
+4. そのオーナーが API で 12 文字以上の新パスワードを設定します。成功するとその人の既存セッションがすべて切断されます。誰がプライマリーオーナーかは変わりません。
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -148,11 +148,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. ログイン後に IdP 設定を修正し、テストログインが通ったらプロバイダーを再びオンにします。プロバイダーの修正と再有効化は プライマリーオーナー だけができます。プライマリーオーナー がログインできない場合は、下のコマンドで別の管理者を指定します。パスワードログインを閉じ直す手順は [SSO ログイン設定](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) に従います。
+5. ログイン後に IdP 設定を修正し、テストログインが通ったらプロバイダーを再びオンにします。プロバイダーの修正と再有効化は プライマリーオーナー だけができます。プライマリーオーナー がログインできない場合は、下のコマンドで別のオーナーを指定します。パスワードログインを閉じ直す手順は [SSO ログイン設定](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) に従います。
 
 #### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 
-[プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別の管理者を プライマリーオーナー に指定します。前の人は管理者のままです。対象がまだ管理者でなければ、先に管理者にします。これは、有効な管理者がいないときに最初の管理者を作る `bootstrap-owner` とは別のコマンドです。
+[プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -163,7 +163,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-出力は `set`、すでにその人なら `unchanged` です。そのアドレスの有効な管理者がいない場合（存在しないアドレス、member、無効）は何も変えず、終了コード `3` で終わります。監査記録に `set_primary_owner`（`via: operator_cli`）の receipt が残り、コンテナログに `primary_owner_set` の行が一つ残ります。
+出力は `set`、すでにその人なら `unchanged` です。そのアドレスの有効なオーナーがいない場合（存在しないアドレス、member、無効）は何も変えず、終了コード `3` で終わります。パスワードログインが閉じていて、その人にパスワードがなければ、60 分有効の 1 回限りの token も出力します。上の 4 のようにその token でパスワードを設定すると緊急ログインが移り、それまでは前の人がパスワードで入れます。監査記録に `set_primary_owner`（`via: operator_cli`）の receipt が残り、コンテナログに `primary_owner_set` の行が一つ残ります。
 
 ### 3. マスターキーを変える [#3-마스터-키-바꾸기]
 
@@ -224,7 +224,7 @@ stdout に JSON が 1 行出ます。`at`（終わった時刻）、表ごとの
      - 保存した連携シークレットなら入れ直すか消します。
      - CA キーなら コンソールの **HTTPS 検査用の証明書** 欄（[許可するアドレス](/agents/network-access)）の **今すぐ入れ替える** で発行し直します。壊れた行が `next` の CA なら、この入れ替えは `next` を `current` に上げるだけなので、壊れたキーが `current` になります。**今すぐ入れ替える** をもう一度押すと、そのキーが消えます。壊れた行が `current` の CA なら 1 回で消えます。
      - Slack アプリのシークレットなら、アプリの種類で直し方が違います。
-       - 手で作った（`manual`）アプリ: シークレットを入れ直す画面は準備中です。それまでは例外として、admin のログインセッションで `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` を呼びます。
+       - 手で作った（`manual`）アプリ: シークレットを入れ直す画面は準備中です。それまでは例外として、オーナーのログインセッションで `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` を呼びます。
        - プラットフォームが作ったアプリ: API はシークレットの書き込みを `403 server_managed_secret` で拒みます。ボットトークンが壊れているなら、エージェントの Slack 画面でアプリをもう一度インストールします（インストールがボットトークンを新しく書きます）。署名シークレットやクライアントシークレットが壊れているなら、コンソールでアプリを削除して作り直し、もう一度インストールします。
        - プラットフォームアプリのボットトークンと、署名シークレットまたはクライアントシークレットが一緒に壊れていても、削除は終わります。削除は開けなかったボットトークンを他のシークレットと一緒に開かないまま捨てるので、アプリが `deleting` に残ることはありません。そのボットトークンは Slack で取り消されていないため、Slack アプリの設定（api.slack.com/apps の OAuth & Permissions）で自分で取り消してから、コンソールでアプリを作り直し、もう一度インストールします。
   4. api と slack をもう一度止めます（外側の一覧の手順 1「api と slack が止まっていることを確認します」のとおり動いていないことを確かめます）。
@@ -256,7 +256,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ## 確認 [#확인]
 
 - **セッション復旧**: 決定 receipt の状態とセッションの `revision`・`admission_state`・`resumable` を確認し、再開後の新 turn が checkpoint の文脈を引き継いだかを別途確認します。
-- **ログイン復旧**: `login-recovery.ts status` を再実行して `password_login`、`emergency_admin.eligible`、プロバイダーの `enabled` を確認します。CLI の変更は DB `receipts` テーブル（`operator_cli`）に記録されます。
+- **ログイン復旧**: `login-recovery.ts status` を再実行して `password_login`、`emergency_login.ready`、プロバイダーの `enabled` を確認します。CLI の変更は DB `receipts` テーブル（`operator_cli`）に記録されます。
 - **マスターキーの変更**: `master-key-rewrap.ts` の JSON 行で `done` が `true`、`stopped` が `null` であること、`tables` に `egress_cas`・`secret_values`・`conversation_turn_queue` の 3 つの表がそろっていることを確認します。`conversation_turn_queue` の `skipped` が 0 でなければ、`skipped_turn_ids` の turn はキーを変える前から開けなかったものなので、事故記録に一緒に残します。
 
 | `login-recovery.ts` 終了コード | 意味 |
@@ -264,22 +264,24 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 0 | 完了（変更なしを含む） |
 | 1 | 予期しないエラー（DB 接続など） |
 | 2 | 使用法エラーまたは `DATABASE_URL` 未設定 |
-| 3 | 該当プロバイダーまたは条件を満たす有効な管理者が存在しない |
+| 3 | 該当プロバイダーまたは条件を満たす有効なオーナーが存在しない |
+| 4 | パスワードログインが閉じていて、そのアドレスのオーナーがプライマリーオーナーではない（`reset-password`） |
 
 ## よくある問題 [#자주-막히는-곳]
 
 | 症状 | 原因と対応 |
 | --- | --- |
 | `incompatible_checkpoint` の再試行が再び失敗 | 互換 runtime・設定へ戻さず再試行した。互換 runtime を戻して `retry_restore`、または `start_fresh` |
-| `reset-password` が終了コード 3 | 該当メールの有効管理者（最古の有効メンバーシップ基準）がない。**メンバー**画面で確認 |
+| `reset-password` が終了コード 3 | 該当メールの有効なオーナー（最古の有効メンバーシップ基準）がいない。**メンバー**画面で確認 |
+| `reset-password` が終了コード 4 | パスワードログインが閉じていて、パスワードを使えるのはプライマリーオーナーだけ。出力の `next` に従ってその人をプライマリーオーナーに指定するか、`enable-password` を実行 |
 | プロバイダーをオフにしてもパスワードログイン不可 | 他のプロバイダーが有効なまま閉じている。`enable-password` を実行 |
-| リセットリンクが `409` または `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか発行者・受信者の管理者権限が変わり失効。`login-recovery.ts reset-password` を使用 |
+| リセットリンクが `409` または `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか発行者・受信者のオーナー権限が変わり失効。`login-recovery.ts reset-password` を使用 |
 | ログイン連続失敗後に `429` | パスワードログイン失敗レート制限に到達。しばらく待って再試行 |
 
 ## 元に戻す [#되돌리기]
 
 - **セッション復旧**: 外部ファイル書き込み・push・呼び出しは復旧決定で戻らず、`close` も元に戻せません。原因を直す前に決定を繰り返して上書きしないでください。
-- **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用リセット token は 60 分で自動失効し、同じ管理者へ再発行すると旧 token は無効になります。
+- **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用リセット token は 60 分で自動失効し、同じオーナーへ再発行すると旧 token は無効になります。
 - **マスターキーの変更**: `PLATFORM_SECRET_KEY` を変える前に、api と slack を古いキーで起動し直してはいけません。封じ直した行は新しいキーでしか開けません。元に戻す実行を終えた後は、古いキーで起動してかまいません。古いキーに戻すには、`--old-key-file` に新しいキー、`--new-key-file` に古いキーを渡して同じコマンドを実行します。どちらのキーでも開けない行があれば、戻す実行も同じ行で終了コード 1 で止まります。
 
 ## 次に読む [#다음에-읽을-곳]

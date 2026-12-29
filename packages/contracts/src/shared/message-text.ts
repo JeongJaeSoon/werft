@@ -11,14 +11,18 @@ export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
 export const AGENT_SAVE_BODY_MAX_BYTES =
   REPOSITORY_INSTRUCTIONS_MAX_BYTES + REQUEST_BODY_MAX_BYTES;
 const utf8 = new TextEncoder();
+/** Whether the text is within a session message's size. */
+export const fitsMessage = (text: string): boolean =>
+  utf8.encode(text).length <= MESSAGE_MAX_BYTES;
+export const MESSAGE_TOO_LARGE = {
+  message: `Message exceeds ${MESSAGE_MAX_BYTES} UTF-8 bytes`,
+  // Lets HTTP handlers answer 413 instead of the generic 400.
+  params: { code: PAYLOAD_TOO_LARGE_ISSUE },
+};
 export const messageTextSchema = z
   .string()
   .min(1)
-  .refine((text) => utf8.encode(text).length <= MESSAGE_MAX_BYTES, {
-    message: `Message exceeds ${MESSAGE_MAX_BYTES} UTF-8 bytes`,
-    // Lets HTTP handlers answer 413 instead of the generic 400.
-    params: { code: PAYLOAD_TOO_LARGE_ISSUE },
-  })
+  .refine(fitsMessage, MESSAGE_TOO_LARGE)
   .meta({ description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8` });
 /**
  * A message a client sends. Stored and queued messages keep

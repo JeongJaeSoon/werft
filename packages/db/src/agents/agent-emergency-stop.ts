@@ -175,7 +175,7 @@ async function reenable(
       input.principal,
       input.workspaceId,
       agentId,
-      "agent.emergency_stop",
+      "agent.emergency_resume",
     );
     if ("outcome" in right) return right;
     const agent = await readAgent(tx, { ...input, agentId }, "NO KEY UPDATE");

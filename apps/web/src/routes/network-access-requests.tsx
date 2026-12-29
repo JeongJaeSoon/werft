@@ -97,7 +97,7 @@ function useRequestWrite<V, R>(
 }
 
 /**
- * The agents' admins' requests to allow an address they were refused: the
+ * The agents' managers' requests to allow an address they were refused: the
  * open ones to allow or decline, or the decided ones to look back on.
  */
 export function AddressRequests({

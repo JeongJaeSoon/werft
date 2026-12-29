@@ -30,6 +30,7 @@ import {
   cutRequestTokenHeld,
   cutRequestTrace,
 } from "./cut-turn-trace.ts";
+import { callDenied } from "./denial-rest.ts";
 import { confirmedOf, namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
@@ -51,6 +52,11 @@ export const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (
 /** The line before a cut-off turn's input, in the turn after it. */
 export const CUT_OFF_INPUT_LINE =
   "The request before this one was cut off midway. It was:";
+
+/** The same where a person refused a call of that turn before it was cut off:
+ * the refusal stopped it, and it is there to be known, not to be done. */
+export const DENIED_INPUT_LINE =
+  "The request before this one was stopped when a call of it was refused. Do not take it up again unless the new request asks for it. It was:";
 
 /** The first line of a turn that starts a session over which stopped before
  * its first answer. */
@@ -266,7 +272,7 @@ export async function deliveredTurnInput(
         : quoted
           ? `${NEW_REQUEST_LINE}\n\n${own}`
           : own
-      : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
+      : `${await putFirstLine(tx, input.turn.sessionId, first.prependedTurn)}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
   const lines = [
     ...(unsaved === null ? [] : [unsaved.text]),
     ...(leftTrace.length === 0
@@ -282,6 +288,15 @@ export async function deliveredTurnInput(
   ];
   return { message: [...lines, message].join("\n\n"), record };
 }
+
+const putFirstLine = async (
+  tx: Database,
+  sessionId: string,
+  sequence: number | null,
+): Promise<string> =>
+  sequence !== null && (await callDenied(tx, { sessionId, sequence }))
+    ? DENIED_INPUT_LINE
+    : CUT_OFF_INPUT_LINE;
 
 /** The work a session goes on without: what comes after the turn `after` that
  * its last save holds, through `turn`; and whether there is such a save. */
@@ -865,12 +880,12 @@ export async function cutOffInputEdited(
 
 /**
  * The cut-off turn's input, unless a direct source of it was deleted (in
- * Slack, by an admin, or at a web input's Slack alias), its message was
+ * Slack, by an owner, or at a web input's Slack alias), its message was
  * edited since, or it cannot be read where it is kept. The marks are locked
  * as a turn's insert locks them, to the end of the delivery: a delete under
  * way is waited for and seen.
  */
-async function readCutOff(
+export async function readCutOff(
   tx: Database,
   cut: TurnInputRow & CutOffTurn,
   workspaceId: string | null,

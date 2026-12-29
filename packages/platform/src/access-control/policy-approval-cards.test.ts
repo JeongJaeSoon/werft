@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AuthorizationReason,
+  type AuthorizationResource,
   authorizationDecisionSchema,
   type Principal,
   SESSION_SCOPE_VALUES,
@@ -30,7 +31,7 @@ const KEY = "019a0000-0000-7000-8000-0000000000f1";
 const PEOPLE = {
   // Started the session.
   starter: "019a0000-0000-7000-8000-0000000000c1",
-  // Asked for the turn that waits.
+  // Asked for the turn that waits, a plain member of the agent's team.
   asker: "019a0000-0000-7000-8000-0000000000c2",
   agentAdmin: "019a0000-0000-7000-8000-0000000000c3",
   owner: "019a0000-0000-7000-8000-0000000000c4",
@@ -41,7 +42,7 @@ const ROLES: Record<Who, WorkspaceRole> = {
   starter: "member",
   asker: "member",
   agentAdmin: "member",
-  owner: "admin",
+  owner: "owner",
   member: "member",
 };
 
@@ -81,9 +82,12 @@ function policy(options: {
     async agentOf() {
       return AGENT;
     },
-    async isAdmin(_ws, _agent, userId) {
-      return userId === PEOPLE.agentAdmin;
-    },
+    relationTo: async (_ws, _agent, userId) =>
+      userId === PEOPLE.agentAdmin
+        ? "manager"
+        : userId === PEOPLE.asker
+          ? "team_member"
+          : null,
     async usageOf() {
       return { allowed: true, basis: "public", teamId: null };
     },
@@ -122,6 +126,7 @@ function policy(options: {
 async function answer(
   caller: Caller,
   options: Parameters<typeof policy>[0] = {},
+  reach: Pick<AuthorizationResource, "lasting" | "lasting_account"> = {},
 ): Promise<AuthorizationReason> {
   const decided = await policy(options).authorize({
     subject: caller.subject,
@@ -131,6 +136,7 @@ async function answer(
       id: SESSION,
       owner_scope: WORKSPACE,
       pending_request_id: REQUEST,
+      ...reach,
     },
     request_id: caller.requestId,
   });
@@ -164,11 +170,11 @@ describe("a tool permission or question card", () => {
     }
   });
 
-  test("an agent's admin answers without the session shared with them; anyone else unseen learns nothing", async () => {
+  test("an agent's manager answers without the session shared with them; anyone else unseen learns nothing", async () => {
     const sees = (userId: string | null) => userId === PEOPLE.asker;
     expect(await answer(person("agentAdmin"), { sees })).toBe("ok");
     expect(await answer(person("member"), { sees })).toBe("not_found");
-    // In a DM the admin is no approver, so the session stays hidden.
+    // In a DM the owner is no approver, so the session stays hidden.
     expect(await answer(person("agentAdmin"), { sees, place: "dm" })).toBe(
       "not_found",
     );
@@ -242,6 +248,58 @@ describe("a tool permission or question card", () => {
           },
         ]),
       ).toEqual([false]);
+    }
+  });
+
+  // Beside the right to answer the card, which `starter` and `member` lack.
+  test.each<
+    [
+      string,
+      NonNullable<AuthorizationResource["lasting_account"]>,
+      Record<Who, AuthorizationReason>,
+    ]
+  >([
+    [
+      "the workspace's account is a workspace owner's",
+      { owner: "workspace" },
+      {
+        starter: "role",
+        member: "role",
+        asker: "lasting_choice",
+        agentAdmin: "lasting_choice",
+        owner: "ok",
+      },
+    ],
+    [
+      "the agent's account is its managers' and a workspace owner's",
+      { owner: "agent" },
+      {
+        starter: "role",
+        member: "role",
+        asker: "lasting_choice",
+        agentAdmin: "ok",
+        owner: "ok",
+      },
+    ],
+    [
+      "a person's account is theirs alone, an owner or not",
+      { owner: "user", user_id: PEOPLE.asker },
+      {
+        starter: "role",
+        member: "role",
+        asker: "ok",
+        agentAdmin: "lasting_choice",
+        owner: "lasting_choice",
+      },
+    ],
+  ])("a choice that lasts on %s", async (_name, lasting_account, expected) => {
+    for (const who of Object.keys(PEOPLE) as Who[]) {
+      const decided = await answer(
+        person(who),
+        {},
+        { lasting: true, lasting_account },
+      );
+      expect([who, decided]).toEqual([who, expected[who]]);
     }
   });
 

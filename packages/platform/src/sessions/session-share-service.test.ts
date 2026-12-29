@@ -44,6 +44,51 @@ test("getShare passes on the audience the store read, and adds none it did not",
   expect("audience" in (await read({}))).toBe(false);
 });
 
+test("getShare names the teams a session reaches to a person, and to a key none", async () => {
+  const audience_teams = [{ id: crypto.randomUUID(), name: "Sales" }];
+  const service = createSessionShareService({
+    authorization: {
+      authorize: async () => ({ outcome: "allow" }),
+    } as unknown as AuthorizationPolicy,
+    store: {
+      get: async () => ({
+        updatedAt: null,
+        audience: "agent_users",
+        audienceTeams: audience_teams,
+      }),
+    } as unknown as SessionShareStore,
+  });
+  const workspace = crypto.randomUUID();
+  const read = (
+    principal: Parameters<typeof callerFor>[0],
+    kind: "web" | "api",
+  ) =>
+    service.getShare(
+      callerFor(principal, { kind }, crypto.randomUUID()),
+      crypto.randomUUID(),
+    );
+  const scopes = [...scopesForRole("member")];
+  const id = crypto.randomUUID();
+  expect(
+    await read(
+      { kind: "user", id, workspace_id: workspace, role: "member", scopes },
+      "web",
+    ),
+  ).toMatchObject({ audience: "agent_users", audience_teams });
+  const toKey = await read(
+    {
+      kind: "api_key",
+      id,
+      owner_id: workspace,
+      workspace_id: workspace,
+      scopes,
+    },
+    "api",
+  );
+  expect(toKey).toMatchObject({ audience: "agent_users" });
+  expect("audience_teams" in toKey).toBe(false);
+});
+
 describe("setShare: a private session is not widened", () => {
   const workspace = crypto.randomUUID();
   const owner = crypto.randomUUID();
@@ -90,7 +135,7 @@ describe("setShare: a private session is not widened", () => {
 });
 
 describe("listAuditTargets: the primary owner's alone", () => {
-  test("another admin, a member and an API key are refused and recorded before anything is read", async () => {
+  test("another owner, a member and an API key are refused and recorded before anything is read", async () => {
     const workspace = crypto.randomUUID();
     const primary = crypto.randomUUID();
     const person = crypto.randomUUID();
@@ -128,7 +173,7 @@ describe("listAuditTargets: the primary owner's alone", () => {
         },
       } as unknown as SessionShareStore,
     });
-    const caller = (role: "admin" | "member", id: string) =>
+    const caller = (role: "owner" | "member", id: string) =>
       callerFor(
         {
           kind: "user",
@@ -146,14 +191,14 @@ describe("listAuditTargets: the primary owner's alone", () => {
         id: crypto.randomUUID(),
         owner_id: workspace,
         workspace_id: workspace,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "api" },
       crypto.randomUUID(),
     );
     const query = { user_id: person, limit: 50 };
     for (const refused of [
-      caller("admin", crypto.randomUUID()),
+      caller("owner", crypto.randomUUID()),
       caller("member", crypto.randomUUID()),
       key,
     ]) {
@@ -169,7 +214,7 @@ describe("listAuditTargets: the primary owner's alone", () => {
       `api_key deny ${looked}`,
     ]);
 
-    await service.listAuditTargets(caller("admin", primary), query);
+    await service.listAuditTargets(caller("owner", primary), query);
     // Told what the reader may use, and no private channel they are in.
     expect(read).toMatchObject([
       {

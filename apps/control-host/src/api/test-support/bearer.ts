@@ -82,7 +82,7 @@ function cookieOf(ownerId: string): string {
       displayName: "admin",
       locale: null,
       workspaceId: ownerId,
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 3_600_000),
     });
   }
@@ -116,7 +116,7 @@ export function withTestPeople(identity?: IdentityStore): IdentityStore {
 
 /**
  * A route no key may call is a signed-in person's. A request that names the
- * key of `bearerFor` for one is sent as that owner's admin instead, so route
+ * key of `bearerFor` for one is sent as an owner of its workspace instead, so route
  * tests keep driving a handler with its services faked while the key
  * allowlist is tested on its own (key-routes.test.ts).
  */
@@ -138,6 +138,12 @@ export function asPerson(
     "http://localhost",
   ).pathname;
   if (keyMayCall("personal", method, path)) return [input, init];
+  return [input, { ...init, headers: signedIn(ownerId, headers) }];
+}
+
+/** `headers` as the browser of the person `asPerson` signs in sends them. */
+export function signedIn(ownerId: string, init?: HeadersInit): Headers {
+  const headers = new Headers(init);
   headers.delete("Authorization");
   // Beside any cookie the test sends, such as a sign-in flow's.
   headers.set(
@@ -145,7 +151,7 @@ export function asPerson(
     [headers.get("Cookie"), cookieOf(ownerId)].filter(Boolean).join("; "),
   );
   headers.set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
-  return [input, { ...init, headers }];
+  return headers;
 }
 
 export const testKeyStore: ApiKeyStore = {

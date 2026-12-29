@@ -336,7 +336,7 @@ describe("the other routine routes", () => {
       "server_down",
       "failed",
       "agent_stopped",
-      "no_agent_admin",
+      "no_agent_manager",
       "place_unreachable",
       "thread_work_stopped",
       "budget_refused",

@@ -88,7 +88,7 @@ const entryOf = (config: InstallationConfig, name: LimitName) =>
 const answered = (config: InstallationConfig, names: readonly LimitName[]) =>
   names.filter((name) => entryOf(config, name) !== undefined);
 
-/** Settings > System > Session rules: the workspace admins'. */
+/** Settings > System > Session rules: the workspace owners'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   if (!useHasPermission(PERMISSION))
@@ -110,7 +110,7 @@ function SessionRules() {
   const { t } = useI18n();
   const { client } = useWerft();
   const readsUse = useHasPermission(INSTALLATION_READ);
-  const listsCleanups = useHasPermission("session.admin_list");
+  const listsCleanups = useHasPermission("session.workspace_list");
   const read = useQuery(installationConfigQuery(client));
   if (read.isPending)
     return <Skeleton width="50%" label={t("status.loading.title")} />;
@@ -903,7 +903,7 @@ function RedirectsWarning({ config }: { readonly config: InstallationConfig }) {
  */
 function CleanupOffNotice({ id }: { readonly id: string }) {
   const { t, locale } = useI18n();
-  const lists = useHasPermission("session.admin_list");
+  const lists = useHasPermission("session.workspace_list");
   const count = useCleanupCounts()?.deleted;
   if (count === 0) return null;
   return (

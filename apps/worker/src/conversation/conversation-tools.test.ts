@@ -18,6 +18,7 @@ import {
   CHANNEL_READ_INPUT_SCHEMAS,
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
+  DECISION_TOOL_DESCRIPTIONS,
   PROPOSAL_FOLDED_FIELDS,
   REPOSITORY_READ_INPUT_SCHEMAS,
   REPOSITORY_READ_TOOL_DESCRIPTIONS,
@@ -206,6 +207,47 @@ describe("ConversationTools", () => {
         ).toBe(field === "changes" || field === "results_in");
       }
     }
+  });
+
+  test("spawn_task takes `unclear` only in a turn whose person starts such a task from a draft", async () => {
+    const { t } = tools(() => ({ outcome: "turn_not_held" }));
+    const spawnOf = (key: string, drafts?: boolean) => {
+      const server = t.server(
+        key,
+        ["reply", "spawn_task", "no_reply"],
+        [],
+        [],
+        [],
+        [],
+        undefined,
+        drafts,
+      );
+      const tool = server.tools.find(({ name }) => name === "spawn_task");
+      return {
+        binding: server.binding,
+        said: tool?.description ?? "",
+        fields: Object.keys(
+          (tool?.inputSchema as { properties: object }).properties,
+        ),
+      };
+    };
+    const plain = spawnOf("key-1");
+    const drafting = spawnOf("key-2", true);
+    expect(plain.fields).not.toContain("unclear");
+    expect(plain.said).not.toContain("unclear");
+    expect(drafting.fields).toContain("unclear");
+    expect(drafting.said).toContain("Leave `unclear` out when");
+    // Sessions given another tool are not the same server.
+    expect(drafting.binding).not.toBe(plain.binding);
+    expect(
+      conversationDecisionSchema.safeParse({
+        tool: "spawn_task",
+        goal: "g",
+        done_when: "d",
+        reason: "r",
+        unclear: true,
+      }).success,
+    ).toBe(true);
   });
 
   test("a call goes for the turn holding its session, and none while no turn does", async () => {
@@ -1116,7 +1158,21 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-10:reply,no_reply,propose_task;;;;",
+      "conversation-tools-11:reply,no_reply,propose_task;;;;",
+    );
+  });
+
+  test("a task is handed what the person said of how a change is made, and nothing they did not say", () => {
+    for (const told of [
+      "in the language of that message",
+      "what the person asked for and nothing they did not",
+      "name no commit, push, branch or pull request unless the person did",
+      'such as a branch, "no pull request" or "push it straight away", goes in as they said it',
+    ]) {
+      expect(DECISION_TOOL_DESCRIPTIONS.spawn_task).toContain(told);
+    }
+    expect(DECISION_TOOL_DESCRIPTIONS.reply).toContain(
+      "Never use it to say that you cannot see or reach something they ask about",
     );
   });
 

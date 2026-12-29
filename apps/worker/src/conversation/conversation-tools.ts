@@ -149,9 +149,9 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   ConversationTurnDecision,
   string
 > = {
-  reply: `Answers the person in this conversation with \`body\`, and says why in \`reason\`. ${ENDS_TURN}`,
+  reply: `Answers the person in this conversation with \`body\`, and says why in \`reason\`. Never use it to say that you cannot see or reach something they ask about, such as their calendar, their mail or a file: a task has tools that you do not see here, so start one with spawn_task. ${ENDS_TURN}`,
   route_to_task: `Hands this message to one of the conversation's open tasks, by the \`task_id\` list_open_tasks gives, and says why. ${ENDS_TURN}`,
-  spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. Start it also when you do not know whether it can reach what the person asks for: it finds out. It ends with its answer in its thread. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
+  spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. Start it also when you do not know whether it can reach what the person asks for: it finds out. It ends with its answer in its thread. The person's message goes with it as they wrote it. Write \`goal\` and \`done_when\` in the language of that message, and say in them what the person asked for and nothing they did not: the task knows by itself how a change reaches the repository, so name no commit, push, branch or pull request unless the person did. What they did say of it, such as a branch, "no pull request" or "push it straight away", goes in as they said it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
   propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, in the language the thread is in, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, only when the thread says it, and \`run_token_max\` only when they named a most tokens each run may use. \`results_in\` is where the person said each run's result goes: \`thread\` for this thread, \`channel\` for a new thread in this channel each run, and \`unsaid\` when they did not say, never your guess: the answer then tells you where it goes, and you call again with that. Do not guess the time zone or ask for it first: left out, it is the one of the person's own profile, and the draft shows it. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, or to be told only if something there needs work ("tell me if anything needs fixing"), not to do a set task or report every time: the places each run reads, \`code\`, \`issues\` (pull requests too) or \`ci\` with a \`repository\` by its owner/name, or without one when the thread does not say which, \`connector\` with a workspace MCP \`server\` by its name. Such a routine only reads and proposes in the channel, never in this thread, and its \`instructions\` say what is worth proposing: leave \`sources\` out when they want each run's result told to them here, whatever it finds. With \`sources\`, \`results_in\` is \`channel\`. Do not ask which repository, first or beside another question: with only one to use, it is taken and the draft shows it. The record of past tasks, your own included, cannot be looked at yet: say so in \`body\` when they named it with other places, and draft with those, or reply to say so when they named nothing else. If they did not say what to look at at all, reply to ask. \`body\` is what the thread is told above the draft: what the routine will do, with nothing of how the draft is made and no button named, as the draft has its own. When \`body\` says where results go, it is the place \`results_in\` names and no other: with \`channel\`, never that they come in this thread. It starts nothing: the routine runs only once a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
   propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told: what you suggest and why, in one or two sentences on one line, at most ${PROPOSAL_BODY_MAX} characters, said politely and formally to a person who may start it, in the language the thread is in, as plain text with no **, ## or code fence. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there, never in \`body\`. ${WITHIN_REACH} \`changes\` is whether the task would change files, GitHub or another service, false when it only reads and answers: the post adds a line saying which, and that it goes on in this thread, so say neither in \`body\`. When it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take: both go to the task after its \`goal\`, and only when this turn read something; none of it is posted, so repeat none of it in \`body\`. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
@@ -383,6 +383,18 @@ export const DECISION_INPUT_SCHEMAS: Record<
   }),
 };
 
+/** spawn_task in a turn whose unclear task its person starts from a draft. */
+export const DRAFTING_SPAWN_TASK = {
+  description: `${DECISION_TOOL_DESCRIPTIONS.spawn_task} The task gets the person's own message, not what was said before it. When that message alone does not say what to do ("go ahead with that"), set \`unclear\`: nothing starts yet, the person is shown \`goal\` and then \`done_when\` as a draft, which they start as it is or change first, and the task gets that text alone. Write both then in the person's language as full sentences that say all the task needs. Leave \`unclear\` out when the message itself says what to do: do not make them confirm what they just said.`,
+  inputSchema: takes(
+    {
+      goal: text(TASK_INTERPRETATION_TEXT_MAX),
+      done_when: text(TASK_INTERPRETATION_TEXT_MAX),
+    },
+    { repository: text(128), unclear: { type: "boolean" } },
+  ),
+};
+
 const repositoryArgs = (
   fields: Record<string, unknown>,
   required: readonly string[],
@@ -578,6 +590,8 @@ export class ConversationTools {
     acting: readonly ConversationActingTool[] = [],
     handoffs: readonly ConversationHandoffTool[] = [],
     conversationReads: readonly ConversationReadTool[] = CONVERSATION_READ_TOOL_VALUES,
+    /** spawn_task takes `unclear`, and says what it does. */
+    draftsUnclear = false,
   ): LocalToolServer {
     const reads: LocalTool[] = conversationReads.map((tool) => ({
       name: tool,
@@ -617,8 +631,12 @@ export class ConversationTools {
     }));
     const decides: LocalTool[] = decisions.map((tool) => ({
       name: tool,
-      description: DECISION_TOOL_DESCRIPTIONS[tool],
-      inputSchema: DECISION_INPUT_SCHEMAS[tool],
+      ...(draftsUnclear && tool === "spawn_task"
+        ? DRAFTING_SPAWN_TASK
+        : {
+            description: DECISION_TOOL_DESCRIPTIONS[tool],
+            inputSchema: DECISION_INPUT_SCHEMAS[tool],
+          }),
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
     const act: Record<ConversationActingTool, Omit<LocalTool, "name">> = {
@@ -649,7 +667,7 @@ export class ConversationTools {
     );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-10:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-11:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}${draftsUnclear ? ";unclear" : ""}`,
       tools: [
         ...reads,
         ...repositories,

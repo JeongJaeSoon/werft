@@ -422,7 +422,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     );
   });
 
-  test("구성원은 목록을 부르지 않는다", async () => {
+  test("멤버는 목록을 부르지 않는다", async () => {
     const calls: string[] = [];
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -432,7 +432,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       },
     });
     expect(
-      (await screen.findAllByText(/워크스페이스 설정 변경/)).length,
+      (await screen.findAllByText(/오너만 할 수 있습니다/)).length,
     ).toBeGreaterThan(0);
     // The Slack card says why; the list it cannot read is not drawn.
     expect(

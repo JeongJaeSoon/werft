@@ -81,11 +81,11 @@ import {
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
+import { focusLost } from "./focus-lost.ts";
 import { LaunchRecords } from "./launch-records.tsx";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
 import {
-  focusLost,
   PendingAnswers,
   RecoveryDecisions,
   type SessionActionProps,
@@ -168,7 +168,7 @@ export interface SessionDetailProps extends SessionActionProps {
    */
   readonly phoneHeaderSlot?: HTMLElement | null | undefined;
   /**
-   * The host's notice under the header, such as an admin's stop. It is given
+   * The host's notice under the header, such as an owner's stop. It is given
    * undefined when the session is not found for the caller, and drawn under
    * that message.
    */
@@ -176,7 +176,7 @@ export interface SessionDetailProps extends SessionActionProps {
   /** The host's menu at the end of the head. */
   readonly menu?: ReactNode;
   /**
-   * The host's whole screen for a session an admin hid, which the API says
+   * The host's whole screen for a session an owner hid, which the API says
    * only to one who could see it. It is given the words for one not found.
    */
   readonly hidden?: (notFound: ReactNode) => ReactNode;
@@ -188,7 +188,7 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly watching?: SessionWatching | undefined;
   /**
    * Drawn after the chat's notice of a request no one may answer: the host's
-   * way to where the agent's admins are named, for a viewer who may.
+   * way to where the agent's managers are named, for a viewer who may.
    */
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
   /**
@@ -236,7 +236,7 @@ export interface SessionDetailProps extends SessionActionProps {
   /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
-   * admin, one who took it over), or a host that does not say, reads it as
+   * manager, one who took it over), or a host that does not say, reads it as
    * its creator's.
    */
   readonly viewerUserId?: string | undefined;
@@ -538,7 +538,7 @@ export function SessionDetail({
   const onlyViews = detail.view_only === true && detail.controllable === false;
   const viewer =
     detail.view_only === true &&
-    !detail.admin_termination &&
+    !detail.termination &&
     draft === "" &&
     // Whoever started it still stops a turn, from the message box.
     (onlyViews || !working)
@@ -585,6 +585,13 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
+  // Paused for an answer that a denial or a stop made needless: it rests as
+  // any other, and the next message goes on with it. One held on a lapsed
+  // request still lists it.
+  const waitGivenUp =
+    detail.status === "idle" &&
+    detail.pause_reason === "awaiting_input" &&
+    pending.data?.items.length === 0;
   const standing = (
     <>
       <SessionStatusLabel
@@ -619,6 +626,7 @@ export function SessionDetail({
       detail.admission_state === "closed" ||
       stopped !== null ||
       fromSave?.waits ||
+      waitGivenUp ||
       stateSaysAdmission(detail) ? null : (
         <StatusLabel
           axis="admission"
@@ -782,6 +790,7 @@ export function SessionDetail({
             renderError={renderError}
           />
           <SessionChat
+            sessionId={id}
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}
@@ -842,6 +851,7 @@ export function SessionDetail({
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watched}
+            settled={pending.data?.settled}
             handoffs={handoffs}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
@@ -1117,7 +1127,7 @@ export function SessionDetail({
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
-                : instructionOf(first)
+                : instructionOf(first, t)
           }
           share={share.data}
           shareFailure={shareFailure}
@@ -1330,8 +1340,8 @@ function Cost({
   // before the field answers without it.
   const estimatedCalls = cost.estimated_call_count ?? 0;
   const { usd, count, tokens } = OPERATIONS_MESSAGES[locale].format;
-  // Calls an admin set to cost nothing; an older API leaves it out.
-  const zeroed = usage.admin_zeroed;
+  // Calls an owner set to cost nothing; an older API leaves it out.
+  const zeroed = usage.unbilled;
   const amount = (
     <span className="tabular-nums">
       {cost.kind === "unmetered"

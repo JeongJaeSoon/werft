@@ -99,7 +99,7 @@ export function slackAgentStage(settings: SettingsHelpers) {
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
     );
-    const person = async (role: "admin" | "member", slackUserId?: string) => {
+    const person = async (role: "owner" | "member", slackUserId?: string) => {
       const id = randomUUID();
       await client.query(
         "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
@@ -120,14 +120,14 @@ export function slackAgentStage(settings: SettingsHelpers) {
       }
       return id;
     };
-    const adminId = await person("admin");
+    const adminId = await person("owner");
     const memberId = await person("member", MEMBER);
     const admin = callerFor(
       {
         kind: "user",
         id: adminId,
         workspace_id: workspaceId,
-        role: "admin",
+        role: "owner",
         scopes: [...SESSION_SCOPE_VALUES],
       },
       { kind: "web" },
@@ -139,8 +139,8 @@ export function slackAgentStage(settings: SettingsHelpers) {
       [managingTeamId, workspaceId],
     );
     await client.query(
-      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
-       VALUES (gen_random_uuid(), $1, $2, $3)`,
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'manager')`,
       [workspaceId, managingTeamId, adminId],
     );
     const service = createAgentService({
@@ -301,7 +301,7 @@ export function slackAgentStage(settings: SettingsHelpers) {
           .stop({ ...actor, actorUserId: adminId });
         expect(outcome).toBe("stopped");
       },
-      /** Leaves the agent to its admins and its managing team. */
+      /** Leaves the agent to its owners and its managing team. */
       narrow: () =>
         client.query(
           `INSERT INTO agent_usage (agent_id, workspace_id, scope)

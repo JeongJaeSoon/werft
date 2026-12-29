@@ -89,6 +89,7 @@ function shareView(share: SessionShare): SessionShareView {
     updated_by: share.updatedBy,
     updated_at: share.updatedAt?.toISOString() ?? null,
     audience_limited: share.audienceLimited,
+    ...(share.audienceTeams && { audience_teams: share.audienceTeams }),
     ...(share.audience && { audience: share.audience }),
   };
 }
@@ -109,7 +110,11 @@ export function createSessionShareService(deps: {
       });
       const share = await store.get(caller.ownerId, sessionId);
       if (!share) throw NOT_FOUND();
-      return shareView(share);
+      const { audience_teams, ...view } = shareView(share);
+      // A key reads no team's name: it is told the ids alone.
+      return caller.subject.principal?.kind === "user" && audience_teams
+        ? { ...view, audience_teams }
+        : view;
     },
 
     async getShareAccess(
@@ -246,7 +251,7 @@ export function createSessionShareService(deps: {
     },
 
     async listForAdmin(caller: Caller): Promise<ListAdminSessionsResponse> {
-      await requirePermitted(authorization, caller, "session.admin_list", {
+      await requirePermitted(authorization, caller, "session.workspace_list", {
         kind: "workspace",
         id: caller.ownerId,
       });

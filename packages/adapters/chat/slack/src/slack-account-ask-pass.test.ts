@@ -33,8 +33,6 @@ const need = (over: Partial<AccountAskDue> = {}): AccountAskDue => ({
 
 const FREE: AccountAskStanding = {
   place: "internal",
-  guests: "absent",
-  reviewAll: false,
   askable: true,
   connected: true,
   chosen: null,
@@ -54,10 +52,6 @@ async function pass(
 ) {
   const steps: string[] = [];
   const cards: SurfaceOutboxEntry[] = [];
-  const asked = async () => {
-    if (given.slackDown) throw new Error("slack is down");
-    return "absent" as const;
-  };
   const result = await createSlackAccountAskPass({
     store: {
       unposted: async () => given.unposted ?? [],
@@ -76,8 +70,12 @@ async function pass(
       },
       undone: async () => given.undone ?? [],
     },
-    guests: { guestsIn: asked },
-    sharing: { sharingOf: async () => (await asked(), null) },
+    sharing: {
+      sharingOf: async () => {
+        if (given.slackDown) throw new Error("slack is down");
+        return null;
+      },
+    },
     outbox: {
       enqueue: async (entry) => {
         given.enqueue?.(entry);
@@ -103,7 +101,7 @@ describe("asking a turn's requester about their own account", () => {
   test("the card goes to them alone, before the question opens", async () => {
     const due = need();
     const { steps, cards } = await pass({ due: [due] });
-    expect(steps).toEqual(["card", "opened:allow,review,decline"]);
+    expect(steps).toEqual(["card", "opened:review,decline"]);
     expect(cards[0]).toMatchObject({
       kind: "notice",
       surfaceUserId: "U0ASKED",
@@ -113,16 +111,6 @@ describe("asking a turn's requester about their own account", () => {
     });
     // One Slack will not show them is not posted to the thread instead.
     expect(cards[0]?.body).not.toHaveProperty("thread_if_refused");
-  });
-
-  test.each([
-    ["a guest is there", { guests: "present" }, "게스트가 있는 채널이라"],
-    ["guests are unknown", { guests: "unknown" }, "확인하지 못해서"],
-    ["the workspace asks for it", { reviewAll: true }, "워크스페이스 설정"],
-  ] as const)("offers no [allow] where %s", async (_name, now, why) => {
-    const { steps, cards } = await pass({ now });
-    expect(steps).toEqual(["card", "opened:review,decline"]);
-    expect(cards[0]?.body.text).toContain(why);
   });
 
   test("asks to connect the server first when there is no account of it", async () => {
@@ -180,17 +168,21 @@ describe("asking a turn's requester about their own account", () => {
       due: [need({ threadTs: SLACK_CHANNEL_THREAD_TS }), need()],
     });
     expect(cards.map(({ body }) => body.text?.split("\n")[0])).toEqual([
-      "이 채널에서 <@U0ASKED> 님의 Linear 계정을 쓸까요?",
-      "이 스레드에서 <@U0ASKED> 님의 Linear 계정을 쓸까요?",
+      "이 채널에서 내 Linear 계정을 쓸까요?",
+      "이 스레드에서 내 Linear 계정을 쓸까요?",
     ]);
   });
 
   test.each([
-    ["ko", "일은 끝났지만 채널에 올린 글은 없어요.", "채널에 올리지 않았어요."],
+    [
+      "ko",
+      "일은 끝났지만 채널에 올린 글은 없어요.",
+      "채널에 올리지 않았습니다.",
+    ],
     [
       "en",
       "The work has ended, but nothing was posted to the channel.",
-      "I didn't post it.",
+      "Not posted.",
     ],
     [
       "ja",
@@ -260,8 +252,8 @@ describe("asking a turn's requester about their own account", () => {
   });
 
   test.each([
-    ["failed", "I didn't post it."],
-    ["guest", "How answers are posted has changed"],
+    ["failed", "Not posted."],
+    ["unreviewed", "How answers are posted has changed"],
     ["unconfirmed", "We couldn't confirm the answer was sent."],
   ] as const)(
     "one whose post ended %s is told so alone, once for the post",
@@ -311,10 +303,7 @@ describe("asking a turn's requester about their own account", () => {
   });
 
   test("Slack not answering leaves what is kept to decide by", async () => {
-    const { steps } = await pass({
-      slackDown: true,
-      now: { guests: "unknown" },
-    });
+    const { steps } = await pass({ slackDown: true });
     expect(steps).toEqual(["card", "opened:review,decline"]);
   });
 
@@ -327,7 +316,7 @@ describe("asking a turn's requester about their own account", () => {
         if (entry.dedupeKey.endsWith(broken.id)) throw new Error("no row");
       },
     });
-    expect(steps).toEqual(["card", "opened:allow,review,decline", "carryOut"]);
+    expect(steps).toEqual(["card", "opened:review,decline", "carryOut"]);
     expect(result).toEqual({ asked: 1, carriedOut: 1, toldUnposted: 0 });
   });
 });

@@ -13,6 +13,8 @@ export * from "./conversations/schema-hidden-conversations.ts";
 export * from "./conversations/schema-runtime-tokens.ts";
 export * from "./conversations/schema-task-proposal-skips.ts";
 export * from "./conversations/schema-task-proposals.ts";
+export * from "./conversations/schema-topic-sessions.ts";
+export * from "./conversations/schema-web-task-drafts.ts";
 export * from "./extensions/api-connections/schema.ts";
 export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";
@@ -30,11 +32,7 @@ export * from "./routines/schema-look-around-marks.ts";
 export * from "./scheduler/schema-isolation-checks.ts";
 export * from "./scheduler/schema-launch-plans.ts";
 export {
-  AUDIENCE_KIND_VALUES,
   admissionState,
-  GRANT_ACTION_RESOURCE_KINDS,
-  GRANT_ACTION_VALUES,
-  GRANT_RESOURCE_KIND_VALUES,
   MAX_SESSION_COST_USD,
   receiptStatus,
   sessionStatus,
@@ -51,6 +49,7 @@ export * from "./sessions/schema-endings.ts";
 export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";
 export * from "./sessions/schema-hidden.ts";
+export * from "./sessions/schema-message-files.ts";
 export * from "./sessions/schema-progress-notes.ts";
 export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-stops.ts";

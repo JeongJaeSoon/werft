@@ -1,4 +1,5 @@
 import {
+  addEventText,
   agentBudgetUrl,
   BUDGET_ACCOUNT_NOTICE,
   type BudgetZeroReader,
@@ -320,7 +321,8 @@ export function saidBetweenQuestions(
       after = true;
       if (calls[index] === asks) parts = [];
     } else if (text !== null && text.trim() !== "") {
-      parts = after ? [text] : [...parts, text];
+      if (after) parts = [];
+      addEventText(parts, payload);
       after = false;
     }
   }
@@ -866,11 +868,11 @@ export async function enqueueSlackTurnAnswers(deps: {
             turn.outsideRoutine,
           )
         : null;
-    // A workspace admin reading a budget line no one else does is given the
+    // A workspace owner reading a budget line no one else does is given the
     // page that sets the budget, in place of the session's link.
     const budgetUrl =
       refusal != null &&
-      turn.budgetZeroReader?.role === "admin" &&
+      turn.budgetZeroReader?.role === "owner" &&
       (alone !== null || turn.channelId.startsWith("D")) &&
       (refusal.zero === true ||
         (turn.budgetTellable === true &&

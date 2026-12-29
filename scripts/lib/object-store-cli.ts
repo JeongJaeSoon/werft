@@ -428,7 +428,7 @@ async function main(argv: readonly string[]): Promise<number> {
         return 0;
       }
       // Bytes to <out-file>, the legal hold (ON or OFF) on stdout; exit 1
-      // when that version is not there.
+      // when that version is not there. tests/e2e/restore-resume.sh reads by it.
       case "read": {
         const [key, version, out] = args;
         if (!key || !version || !out) return usage();

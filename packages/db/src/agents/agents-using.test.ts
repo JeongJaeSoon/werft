@@ -60,9 +60,9 @@ beforeAll(async () => {
     { id: elsewhere.workspaceId, slug: "other", name: "Other" },
   ]);
   for (const [userId, role, workspace] of [
-    [manager, "admin", workspaceId],
+    [manager, "owner", workspaceId],
     [member, "member", workspaceId],
-    [elsewhere.manager, "admin", elsewhere.workspaceId],
+    [elsewhere.manager, "owner", elsewhere.workspaceId],
   ] as [string, WorkspaceRole, string][]) {
     await db.insert(users).values({
       id: userId,
@@ -285,7 +285,7 @@ test("a repository names the agents whose settings hold it now, saved on the tab
   });
 });
 
-test("an admin is told of their own workspace's agents alone", async () => {
+test("an owner is told of their own workspace's agents alone", async () => {
   const theirs = [elsewhere.workspaceId, elsewhere.manager] as const;
   const skills = createPostgresExtensionBundleStore(db);
   const repositories = createPostgresCatalogRepositoryStore(db);

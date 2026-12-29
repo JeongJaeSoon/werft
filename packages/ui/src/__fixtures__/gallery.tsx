@@ -134,7 +134,7 @@ const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
     label: "사용량·한도",
     icon: <Gauge aria-hidden="true" />,
   },
-  { id: "members", label: "구성원", icon: <Users aria-hidden="true" /> },
+  { id: "members", label: "멤버", icon: <Users aria-hidden="true" /> },
   {
     id: "general",
     label: "일반",
@@ -516,7 +516,7 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
       <DangerZone title="위험 구역">
         <DangerZoneRow
           title="팀 삭제"
-          description="팀과 구성원 목록이 지워집니다. 되돌릴 수 없습니다."
+          description="팀과 멤버 목록이 지워집니다. 되돌릴 수 없습니다."
           actionLabel="삭제"
           onAction={() => {}}
         />

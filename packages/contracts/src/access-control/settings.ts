@@ -1,4 +1,3 @@
-import { userIdSchema } from "../shared/index.ts";
 import {
   defineSettingLists,
   defineSettings,
@@ -62,13 +61,6 @@ export const WORKSPACE_SETTINGS = defineSettings({
     receipt: "set_web_fetch_preflight",
     move: { file: true },
   },
-  personal_mcp_review_all: {
-    ...kept("personal_mcp_review_all"),
-    change: "workspace.manage",
-    applies: "next_call",
-    receipt: "set_personal_mcp_review_all",
-    move: { file: true },
-  },
   channel_history_days: {
     ...kept("channel_history_days"),
     change: "workspace.manage",
@@ -113,6 +105,13 @@ export const WORKSPACE_SETTINGS = defineSettings({
     receipt: "set_shared_channels",
     move: { file: true },
     widens: (on: boolean) => on,
+  },
+  github_setup_skipped: {
+    ...kept("github_setup_skipped"),
+    change: "workspace.manage",
+    applies: "now",
+    receipt: "set_github_setup_skipped",
+    move: { file: false, why: "state" },
   },
   audit_retention_days: {
     ...kept("audit_retention_days"),
@@ -181,6 +180,7 @@ export const WORKSPACE_SETTINGS = defineSettings({
 
 const lifetime = <K extends keyof typeof CREDENTIAL_LIFETIME_DEFAULT_DAYS>(
   key: K,
+  column: string = key,
 ) =>
   ({
     schema: credentialLifetimesSchema.shape[key],
@@ -190,7 +190,7 @@ const lifetime = <K extends keyof typeof CREDENTIAL_LIFETIME_DEFAULT_DAYS>(
     // A sign-in or a key made before keeps the end it has.
     applies: "next_call",
     receipt: "set_credential_lifetimes",
-    store: { table: "login_settings", columns: [key] },
+    store: { table: "login_settings", columns: [column] },
     move: { file: true },
   }) as const;
 
@@ -199,7 +199,10 @@ export const SIGN_IN_SETTINGS = defineSettings({
   personal_key_max_days: lifetime("personal_key_max_days"),
   agent_key_max_days: lifetime("agent_key_max_days"),
   operator_key_max_days: lifetime("operator_key_max_days"),
-  org_admin_key_max_days: lifetime("org_admin_key_max_days"),
+  workspace_key_max_days: lifetime(
+    "workspace_key_max_days",
+    "org_admin_key_max_days",
+  ),
   password_login: {
     schema: passwordLoginSchema,
     default: "on",
@@ -210,16 +213,6 @@ export const SIGN_IN_SETTINGS = defineSettings({
     store: { table: "login_settings", columns: ["password_login"] },
     // Moved, it could leave nobody able to sign in there.
     move: { file: false, why: "this_installation" },
-  },
-  emergency_admin: {
-    schema: userIdSchema.nullable(),
-    default: null,
-    scope: "installation",
-    change: "login_method.manage",
-    applies: "now",
-    receipt: "set_emergency_admin",
-    store: { table: "login_settings", columns: ["emergency_admin_user_id"] },
-    move: { file: false, why: "people_agents" },
   },
 });
 

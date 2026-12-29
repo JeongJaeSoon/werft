@@ -53,7 +53,7 @@ export const TURN_AGENT_DELETED_REASON = "agent_deleted";
 
 /**
  * The terminal reason of a turn, running or still queued, that ended as an
- * admin hid its conversation. Brought back, nothing starts by itself: the
+ * owner hid its conversation. Brought back, nothing starts by itself: the
  * session goes on from its last checkpoint with the next message.
  */
 export const TURN_CONVERSATION_HIDDEN_REASON = "conversation_hidden";
@@ -83,8 +83,22 @@ export const TURN_REQUESTER_DISABLED_REASON = "requester_disabled";
  */
 export const TURN_CODE_CHANNEL_ARCHIVED_REASON = "code_channel_archived";
 
+/**
+ * The terminal reason of a turn a person stopped by denying a call it asked
+ * about. The session stays, and a person's next message goes on with it.
+ */
+export const TURN_REQUEST_DENIED_REASON = "request_denied";
+
+/**
+ * The terminal reason of a queued turn no person sent, that waited while a
+ * denial held its session: it never runs, and its input went to the agent as
+ * material with the turn of the person's next message.
+ */
+export const TURN_TAKEN_ALONG_REASON = "taken_along";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
+  | typeof TURN_REQUEST_DENIED_REASON
   | typeof TURN_CODE_CHANNEL_ARCHIVED_REASON
   | typeof TURN_PERMISSION_REVOKED_REASON
   | typeof TURN_REQUESTER_DISABLED_REASON

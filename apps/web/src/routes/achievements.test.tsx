@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -527,10 +528,8 @@ describe("성과", () => {
         `/achievements?agent_id=${AGENT}`,
         {
           "GET /v1/auth/me": () => json(200, memberMe()),
-          "GET /v1/administered-agents": () =>
-            json(200, {
-              items: [{ ...agentServer().detail().agent, id: AGENT }],
-            }),
+          "GET /v1/assigned-agents": () =>
+            assignedAgents([{ ...agentServer().detail().agent, id: AGENT }]),
           ...routes,
         },
         locale,
@@ -1072,7 +1071,7 @@ describe("성과", () => {
     ]);
     expect(
       screen.getByText(
-        "Admins and the agent's admins review what needs review. The totals also include the cost of sessions you can't see.",
+        "Owners and the agent's managers review what needs review. The totals also include the cost of sessions you can't see.",
       ),
     ).toBeTruthy();
     expect(
@@ -1122,7 +1121,7 @@ describe("성과", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "確認待ちの成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+        "確認待ちの成果は、オーナーとそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
       ),
     ).toBeTruthy();
     expect(

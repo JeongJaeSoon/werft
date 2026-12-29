@@ -71,7 +71,7 @@ async function person(workspaceId: string, role: WorkspaceRole) {
   return id;
 }
 
-/** An agent whose own admin is `adminUserId`, when given. */
+/** An agent whose own owner is `adminUserId`, when given. */
 async function agent(workspaceId: string, adminUserId?: string) {
   const id = crypto.randomUUID();
   await fixtureAgent(
@@ -142,7 +142,7 @@ async function receiptsOf(operation: string, workspaceId: string) {
 describe(`memory settings (${ENGINE})`, () => {
   test("each agent setting under each ceiling: taken up to the ceiling, refused above it", async () => {
     const ws = await workspace();
-    const admin = await person(ws, "admin");
+    const admin = await person(ws, "owner");
     const agentId = await agent(ws);
     const table: string[] = [];
     for (const ceiling of LEVELS) {
@@ -167,7 +167,7 @@ describe(`memory settings (${ENGINE})`, () => {
 
   test("a change writes one receipt with the value before and after; saving the same value writes none", async () => {
     const ws = await workspace();
-    const admin = await person(ws, "admin");
+    const admin = await person(ws, "owner");
     const agentId = await agent(ws);
 
     const first = await setAgent(ws, agentId, admin, "read_write");
@@ -228,7 +228,7 @@ describe(`memory settings (${ENGINE})`, () => {
 
   test("lowering the ceiling leaves the agent's setting; the setting cannot be saved again above it, and raising the ceiling gives it back", async () => {
     const ws = await workspace();
-    const admin = await person(ws, "admin");
+    const admin = await person(ws, "owner");
     const agentId = await agent(ws);
     await setAgent(ws, agentId, admin, "read_write");
 
@@ -250,7 +250,7 @@ describe(`memory settings (${ENGINE})`, () => {
     expect(await receiptsOf("set_agent_memory_access", ws)).toHaveLength(1);
   });
 
-  test("the setting is saved by an admin or the agent's own admin, under the lock; no one else, and no deleted agent", async () => {
+  test("the setting is saved by an owner or the agent's own manager, under the lock; no one else, and no deleted agent", async () => {
     const ws = await workspace();
     const member = await person(ws, "member");
     const agentAdmin = await person(ws, "member");
@@ -272,7 +272,7 @@ describe(`memory settings (${ENGINE})`, () => {
       outcome: "actor_inactive",
     });
 
-    const admin = await person(ws, "admin");
+    const admin = await person(ws, "owner");
     await db
       .update(agents)
       .set({ deletedAt: sql`now()`, deletedBy: admin, status: "archived" })
@@ -288,24 +288,24 @@ describe(`memory settings (${ENGINE})`, () => {
     expect(row?.memoryAccess).toBe("read_write");
   });
 
-  test("the ceiling is saved by an active workspace admin only", async () => {
+  test("the ceiling is saved by an active workspace owner only", async () => {
     const ws = await workspace();
     expect(await setCeiling(ws, await person(ws, "member"), "off")).toEqual({
       outcome: "actor_inactive",
     });
     const other = await workspace();
-    expect(await setCeiling(ws, await person(other, "admin"), "off")).toEqual({
+    expect(await setCeiling(ws, await person(other, "owner"), "off")).toEqual({
       outcome: "actor_inactive",
     });
     expect(await store().ceiling(ws)).toBe("read_write");
     expect(await receiptsOf("set_memory_ceiling", ws)).toEqual([]);
   });
 
-  test("an admin of another workspace reading this agent's setting is not found", async () => {
+  test("an owner of another workspace reading this agent's setting is not found", async () => {
     const ws = await workspace();
     const agentId = await agent(ws);
     expect(
-      (await setAgent(ws, agentId, await person(ws, "admin"), "read_only"))
+      (await setAgent(ws, agentId, await person(ws, "owner"), "read_only"))
         .outcome,
     ).toBe("saved");
     const service = createMemoryAccessService({
@@ -321,7 +321,7 @@ describe(`memory settings (${ENGINE})`, () => {
     });
     const adminOf = async (workspaceId: string) =>
       callerFor(
-        userPrincipal(await person(workspaceId, "admin"), workspaceId, "admin"),
+        userPrincipal(await person(workspaceId, "owner"), workspaceId, "owner"),
         { kind: "web" },
         crypto.randomUUID(),
       );

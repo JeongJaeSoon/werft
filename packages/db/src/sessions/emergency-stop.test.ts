@@ -202,8 +202,8 @@ async function stage(options: { checkpoint?: boolean } = {}) {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const owner = await person(workspaceId, "admin");
-  const admin = await person(workspaceId, "admin");
+  const owner = await person(workspaceId, "owner");
+  const admin = await person(workspaceId, "owner");
   const member = await person(workspaceId, "member");
   const agentId = randomUUID();
   await fixtureAgent(db, {
@@ -456,7 +456,7 @@ describe("an emergency stop of a channel", () => {
       binding: {
         mode: "off",
         emergencyStop: {
-          stoppedBy: { userId: s.admin.userId, name: "the admin" },
+          stoppedBy: { userId: s.admin.userId, name: "the owner" },
           reason: "a leak suspected",
         },
       },
@@ -1548,7 +1548,7 @@ describe("the stop's own line", () => {
       .where(eq(surfaceBindings.id, s.bindingId));
     const stopped = await stop(s, s.admin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
-    // Refused after the stop by one of the agent's admins: its line still goes.
+    // Refused after the stop by one of the agent's managers: its line still goes.
     await db.insert(schema.agentAdmins).values({
       workspaceId: s.workspaceId,
       agentId: s.agentId,
@@ -2024,7 +2024,7 @@ describe("two installs of one Slack team in the channel", () => {
   });
 });
 
-describe("an admin hides the session's conversation", () => {
+describe("an owner hides the session's conversation", () => {
   const hidden = (s: Stage) =>
     db.transaction((tx) =>
       stopSessionsWork(
@@ -2360,7 +2360,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBeNull();
   });
 
-  test("a channel its admin had off stays off when a member ends the stop", async () => {
+  test("a channel its owner had off stays off when a member ends the stop", async () => {
     const s = await stage();
     expect((await saveOff(s)).outcome).toBe("set");
     expect((await stop(s, s.admin)).outcome).toBe("stopped");
@@ -2371,7 +2371,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     });
   });
 
-  test("a channel its admin saved off while it was stopped stays off when a member ends the stop", async () => {
+  test("a channel its owner saved off while it was stopped stays off when a member ends the stop", async () => {
     const s = await stage();
     expect((await stop(s, s.admin)).outcome).toBe("stopped");
     expect((await saveOff(s)).outcome).toBe("set");
@@ -2382,7 +2382,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     });
   });
 
-  test("a channel its admin turned on and then saved off stays off when a member ends an older version's stop of it", async () => {
+  test("a channel its owner turned on and then saved off stays off when a member ends an older version's stop of it", async () => {
     const s = await stage();
     expect((await stop(s, s.admin)).outcome).toBe("stopped");
     expect((await turnOn(s, s.owner, "checked it")).outcome).toBe("set");

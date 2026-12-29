@@ -42,9 +42,10 @@ import {
 import { secretLikeLines } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
+  type AgentAuthority,
   type AuthorizationPolicy,
+  actionsOf,
   type Caller,
-  MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,
   type Principal,
@@ -54,6 +55,7 @@ import {
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
+  TEAM_WITHOUT_MANAGER,
 } from "../access-control/index.ts";
 import {
   connectionModels,
@@ -307,7 +309,7 @@ const REFUSALS = {
   team_not_found: TEAM_NOT_FOUND,
   team_not_allowed: TEAM_NOT_ALLOWED,
   team_holding: TEAM_HOLDING,
-  team_empty: () => MANAGING_TEAM_EMPTIED([]),
+  team_empty: () => TEAM_WITHOUT_MANAGER([]),
 };
 type Refusal = keyof typeof REFUSALS;
 
@@ -343,6 +345,8 @@ export function createAgentService(deps: {
   /** Where a new release's instruction file is read; absent, none is. */
   releaseInstructions?: ReleaseInstructionsSource;
   extensions?: SessionExtensionsDeps;
+  /** Who a person is to an agent; absent, no answer says what they may do. */
+  relationTo?: AgentAuthority["relationTo"];
   /** Where a summary's fleet fields are read; absent, it has none. */
   fleet?: SessionFleetReader;
 }) {
@@ -585,7 +589,7 @@ export function createAgentService(deps: {
       expectedActivationRevision: number;
       intent: Exclude<ActivationIntent, { kind: "direct" }>;
       reason: ReleaseReason;
-      /** False: the release is made and left for its admin to try. */
+      /** False: the release is made and left for its manager to try. */
       activate?: boolean;
     },
   ): Promise<ReleaseOutcome> {
@@ -1172,11 +1176,27 @@ export function createAgentService(deps: {
       };
     },
 
+    /**
+     * What the caller may do to an agent, for the answer that carries it. With
+     * no agent, the one they are making, whose manager they become.
+     */
+    async actionsOn(
+      caller: Caller,
+      agentId: string | null,
+    ): Promise<Pick<AgentDetail, "actions">> {
+      if (agentId === null)
+        return { actions: actionsOf(caller, "agent", "manager") };
+      const { userId, workspaceId } = caller.actor ?? {};
+      if (!deps.relationTo || !userId || !workspaceId) return {};
+      const relation = await deps.relationTo(workspaceId, agentId, userId);
+      return { actions: actionsOf(caller, "agent", relation) };
+    },
+
     async createAgent(
       caller: Caller,
       request: CreateAgentRequest,
     ): Promise<SaveAgentResponse> {
-      // The store makes the creator the agent's admin.
+      // The store makes the creator the agent's manager.
       const userId = await onWorkspace(caller, "agent.create");
       if (request.monthly_budget_usd !== undefined) {
         await onWorkspace(caller, "agent.budget.manage");

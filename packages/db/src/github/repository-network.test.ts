@@ -86,7 +86,7 @@ test("a rename to another git host drops the network judged for the old one; a r
     .values({ id: userId, email: "admin@example.com", displayName: "A" });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId, role: "admin" });
+    .values({ workspaceId, userId, role: "owner" });
   const agentId = await fixtureAgent(database, {
     id: randomUUID(),
     workspaceId,

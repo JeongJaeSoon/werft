@@ -2,6 +2,7 @@ import {
   type AuthorizationSubject,
   type BoundaryStopReason,
   type DeciderKey,
+  type McpConfirmView,
   type ParkDeclinedRequest,
   type ParkedDelivery,
   type PendingQuestion,
@@ -11,6 +12,7 @@ import {
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
   type RegisterPendingRequest,
+  type SettledRequest,
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
@@ -26,6 +28,7 @@ import type {
   WorkerFence,
   WorkerTokenHash,
 } from "../../workers/ports/worker-unit-of-work.ts";
+import type { StoredMcpConfirm } from "../mcp-confirm.ts";
 import type {
   ApprovalPlace,
   RequestPlace,
@@ -43,7 +46,7 @@ export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
   "workspace_emergency_stopped" as const;
 /** The same for the deletion of its agent. */
 export const REQUEST_CANCELLED_BY_AGENT_DELETION = TURN_AGENT_DELETED_REASON;
-/** The same for an admin hiding its conversation. */
+/** The same for an owner hiding its conversation. */
 export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
 /**
  * The same for a change of its agent's managing team, whose sessions go on:
@@ -52,6 +55,13 @@ export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
  */
 export const REQUEST_CANCELLED_BY_TEAM_CHANGE =
   "managing_team_changed" as const;
+/**
+ * The settled reason of a request whose denial stopped its turn there. One
+ * denied without it was handed to the engine, whose turn went on.
+ */
+export const REQUEST_DENIED = "request_denied" as const;
+/** Why the requests its turn waited on beside such a one closed. */
+export const REQUEST_CANCELLED_BY_DENIAL = "beside_denied" as const;
 /** Every reason the platform cancels a request with, for good. */
 export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
@@ -59,6 +69,7 @@ export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_CANCELLED_BY_DENIAL,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
 
@@ -189,6 +200,8 @@ export type AskedRequest =
       rememberOffer?: { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** The MCP server itself asks about the call, with its own options. */
+      confirm?: McpConfirmView;
       expiresAt: string;
     }
   | {
@@ -211,6 +224,10 @@ export type PendingRequestDisplay = (
       context: ToolSummaryContext;
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** The MCP server itself asked about the call. */
+      confirm?: McpConfirmView;
+      /** The option it was allowed with. */
+      choice?: string;
     }
   | {
       kind: "question";
@@ -263,12 +280,24 @@ export interface PendingRequestStore {
   ): Promise<PendingRequest[] | null>;
   /**
    * The session's requests an emergency stop of its agent or its workspace
-   * cancelled, each with which.
+   * cancelled, each with which. One closed by a denial beside it is settled.
    */
   listStopCancelled(
     ownerId: string,
     sessionId: string,
-  ): Promise<(PendingRequest & { closed_reason: RequestStopReason })[]>;
+  ): Promise<
+    (PendingRequest & {
+      closed_reason: Exclude<
+        RequestStopReason,
+        typeof REQUEST_CANCELLED_BY_DENIAL
+      >;
+    })[]
+  >;
+  /**
+   * The session's requests a person decided and those a denial beside them
+   * closed, the latest SETTLED_REQUESTS_MAX, oldest first.
+   */
+  listSettled(ownerId: string, sessionId: string): Promise<SettledRequest[]>;
   /**
    * The owner's open requests across their sessions, oldest first, at most
    * `limit`, of `requestIds` alone when given; whether the caller may see or
@@ -322,6 +351,12 @@ export interface PendingRequestStore {
     requestId: string;
     deciderKey: DeciderKey | null;
   }): Promise<string>;
+  /** What an MCP server asked in the request; undefined for any other. */
+  confirmOf(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+  ): Promise<StoredMcpConfirm | undefined>;
 }
 
 export type RegisterPendingInput = {
@@ -347,6 +382,10 @@ export type RegisterPendingInput = {
   // `no_approver`, and only the people's notice of the refusal is written,
   // once per request; a replay of a row already written stands.
   noApprover?: { place: ApprovalPlace };
+  // An MCP server's question. Only a turn a person asked for waits on one: a
+  // new row of any other is refused with `no_approver`, and nobody is told,
+  // since the turn goes on and says so itself.
+  confirm?: StoredMcpConfirm;
   // The tool's switch is off, so an allow would run nothing: a new row is
   // refused with `switched_off`; a replay of a row already written stands.
   switchedOff?: true;
@@ -403,6 +442,8 @@ export type DeliveredAnswer = {
     refusedCall?: boolean;
     withdrawn?: boolean;
     ended?: boolean;
+    /** The MCP server's question the allow answers. */
+    confirm?: StoredMcpConfirm | undefined;
   };
 };
 

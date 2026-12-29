@@ -144,7 +144,7 @@ export function OwnSessionLimits() {
   );
 }
 
-/** Each team's seat time, which only an admin may read. */
+/** Each team's seat time, which only an owner may read. */
 export function SeatTime({ since, until, narrow }: PeriodProps) {
   const { client } = useWerft();
   const seats = useQuery({

@@ -2,13 +2,6 @@
 
 exports[`query keys 1`] = `
 {
-  "administeredAgents": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "administered-agents",
-  ],
   "agent": [
     {
       "actor": "user:u-1",
@@ -17,14 +10,14 @@ exports[`query keys 1`] = `
     "agents",
     "id-1",
   ],
-  "agentAdmins": [
+  "agentAdditionalTeams": [
     {
       "actor": "user:u-1",
       "workspace": "w-1",
     },
     "agents",
     "id-1",
-    "admins",
+    "additional-teams",
   ],
   "agentCounts": [
     {
@@ -35,6 +28,15 @@ exports[`query keys 1`] = `
     {
       "counts": true,
     },
+  ],
+  "agentManagers": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "agents",
+    "id-1",
+    "managers",
   ],
   "agentPages": [
     {
@@ -110,6 +112,13 @@ exports[`query keys 1`] = `
       "workspace": "w-1",
     },
     "api-keys",
+  ],
+  "assignedAgents": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "assigned-agents",
   ],
   "connections": [
     {
@@ -434,27 +443,10 @@ exports[`query keys 1`] = `
 
 exports[`query options and the request each query makes 1`] = `
 {
-  "administeredAgentsQuery": {
+  "agentAdditionalTeamsQuery": {
     "calls": [
       [
-        "/v1/administered-agents",
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "administered-agents",
-      ],
-      "retry": false,
-    },
-  },
-  "agentAdminsQuery": {
-    "calls": [
-      [
-        "/v1/agents/{id}/admins",
+        "/v1/agents/{id}/additional-teams",
         {
           "params": {
             "path": {
@@ -472,7 +464,7 @@ exports[`query options and the request each query makes 1`] = `
         },
         "agents",
         "id-1",
-        "admins",
+        "additional-teams",
       ],
       "retry": false,
     },
@@ -493,6 +485,32 @@ exports[`query options and the request each query makes 1`] = `
         {
           "counts": true,
         },
+      ],
+      "retry": false,
+    },
+  },
+  "agentManagersQuery": {
+    "calls": [
+      [
+        "/v1/agents/{id}/managers",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "agents",
+        "id-1",
+        "managers",
       ],
       "retry": false,
     },
@@ -717,6 +735,23 @@ exports[`query options and the request each query makes 1`] = `
       "staleTime": 30000,
     },
   },
+  "assignedAgentsQuery": {
+    "calls": [
+      [
+        "/v1/assigned-agents",
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "assigned-agents",
+      ],
+      "retry": false,
+    },
+  },
   "connectionsQuery": {
     "calls": [
       [
@@ -848,6 +883,39 @@ exports[`query options and the request each query makes 1`] = `
       ],
       "retry": false,
       "staleTime": 30000,
+    },
+  },
+  "memberCandidatesQuery": {
+    "calls": [
+      [
+        "/v1/teams/{team_id}/member-candidates",
+        {
+          "params": {
+            "path": {
+              "team_id": "id-1",
+            },
+            "query": {
+              "q": "ki",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "gcTime": 0,
+      "getNextPageParam": [Function],
+      "initialPageParam": null,
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "teams",
+        "id-1",
+        "candidates",
+        "ki",
+      ],
+      "retry": false,
     },
   },
   "memberPagesQuery": {
@@ -1257,7 +1325,7 @@ exports[`query options and the request each query makes 1`] = `
         "sessions",
         "id-1",
       ],
-      "refetchInterval": 5000,
+      "refetchInterval": [Function],
       "retry": false,
     },
   },

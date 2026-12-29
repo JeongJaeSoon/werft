@@ -74,7 +74,7 @@ describe("agent app manifest", () => {
     expect(features([...BOT_SCOPES])).toMatchObject({
       code_channels: { enabled: true },
     });
-    // `assistant:write` alone may bring the scope, and an admin may not let it.
+    // `assistant:write` alone may bring the scope, and an owner may not let it.
     expect(features(["assistant:write"])).not.toHaveProperty("code_channels");
   });
 
@@ -477,7 +477,7 @@ describe("how an exported agent app manifest differs from this build's", () => {
     }
   });
 
-  test("user scopes an admin added are a scope change, events changed or not", () => {
+  test("user scopes an owner added are a scope change, events changed or not", () => {
     const withUser = loose() as ReturnType<typeof loose> & {
       oauth_config: { scopes: { user?: string[] } };
     };

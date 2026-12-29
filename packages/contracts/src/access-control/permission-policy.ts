@@ -22,36 +22,35 @@ const rule = z.strictObject({
   action: authorizationActionSchema,
   effect: z.enum(["allow", "deny"]),
 });
-const group = z.strictObject({
+const customRole = z.strictObject({
   id: z.uuid().toLowerCase(),
   name,
   permissions: z.array(rule),
-});
-const role = group.extend({
-  groups: z.array(group.shape.id),
 });
 const assignment = z.strictObject({
   target: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("user"), id: userIdSchema.toLowerCase() }),
     z.strictObject({ kind: z.literal("team"), id: teamIdSchema.toLowerCase() }),
   ]),
-  roles: z.array(role.shape.id),
-  groups: z.array(group.shape.id),
+  roles: z.array(customRole.shape.id),
   permissions: z.array(rule),
 });
 
 /**
- * A complete workspace policy. Membership roles and resource relationships
- * stay outside this document. IDs survive renames and are local to the workspace.
+ * A complete workspace policy: the roles its owners made, and who has each.
+ * A role says only what it allows or denies; whom it is for is the
+ * assignment's. The built-in roles are relations and stay outside this
+ * document. IDs survive renames and are local to the workspace.
  */
 export const permissionPolicySchema = z.strictObject({
   version: z.literal(1),
   workspace_id: workspaceIdSchema.toLowerCase(),
-  groups: z.array(group),
-  roles: z.array(role),
+  roles: z.array(customRole),
   assignments: z.array(assignment),
 });
 export type PermissionPolicy = z.infer<typeof permissionPolicySchema>;
+/** A role a workspace's owners made, beside the built-in ones. */
+export type CustomRole = z.infer<typeof customRole>;
 export type WorkspacePermissionRule = z.infer<typeof rule>;
 export type PermissionAssignment = z.infer<typeof assignment>;
 
@@ -63,19 +62,42 @@ export type PermissionPolicySnapshot = z.infer<
   typeof permissionPolicySnapshotSchema
 >;
 
+/** The people an owner was shown for a team when they reviewed the change. */
+const shownTeam = z.strictObject({
+  team_id: teamIdSchema.toLowerCase(),
+  member_ids: z.array(userIdSchema.toLowerCase()),
+});
+export const replaceWorkspacePermissionsRequestSchema =
+  permissionPolicySnapshotSchema.extend({
+    shown_teams: z.array(shownTeam).optional().meta({
+      description:
+        "The teams the reviewer was shown, each with the `member_ids` read with it. The save is refused with REVISION_CONFLICT when a team's active people are no longer those.",
+    }),
+  });
+export type ReplaceWorkspacePermissionsRequest = z.infer<
+  typeof replaceWorkspacePermissionsRequestSchema
+>;
+
 export const permissionMatrixRowSchema = z.strictObject({
   action: authorizationActionSchema,
   roles: z.array(workspaceRoleSchema),
   scope: sessionScopeSchema.nullable(),
-  agent_admin: z.boolean(),
-  agent_inside: z.boolean().optional().meta({
+  agent_manager: z.boolean().meta({
     description:
-      "Whether everyone inside an agent, its admins and its managing team's members, may do it on that agent whatever their role. Absent from a server older than the field.",
+      "Whether an agent's managers may do it on that agent whatever their role.",
+  }),
+  team_manager: z.boolean().optional().meta({
+    description:
+      "Whether a team's managers may do it, on the team or on an agent the team has. Absent from a server older than the field.",
+  }),
+  team_member: z.boolean().meta({
+    description:
+      "Whether its team members may do it too. Never true where `team_manager` is false.",
   }),
   primary_owner: z.boolean(),
   outside_share: z.boolean(),
   assignable: z.boolean(),
-  check: z.enum(["role", "scope", "resource", "unavailable"]),
+  check: z.enum(["role", "scope", "resource"]),
 });
 
 export const workspacePermissionsSchema = permissionPolicySnapshotSchema.extend(
@@ -92,7 +114,16 @@ export const workspacePermissionsSchema = permissionPolicySnapshotSchema.extend(
         primary_owner: z.literal(true).optional(),
       }),
     ),
-    teams: z.array(z.strictObject({ id: teamIdSchema, name: z.string() })),
+    teams: z.array(
+      z.strictObject({
+        id: teamIdSchema,
+        name: z.string(),
+        member_ids: z.array(userIdSchema).optional().meta({
+          description:
+            "The active people in the team now: whom an assignment to it reaches. Absent from a server older than the field.",
+        }),
+      }),
+    ),
     /**
      * Deactivated members and archived teams the saved policy still names.
      * Their assignments apply again once they are active.
@@ -121,7 +152,7 @@ export type PermissionPreviewRequest = z.infer<
 export const permissionPreviewSchema = permissionPolicySnapshotSchema.extend({
   changes: z.array(
     z.strictObject({
-      section: z.enum(["groups", "roles", "assignments"]),
+      section: z.enum(["roles", "assignments"]),
       id: z.string(),
       change: z.enum(["add", "edit", "remove"]),
     }),
@@ -136,8 +167,8 @@ export const permissionExportSchema = z.strictObject({ document: z.string() });
 
 export const permissionSourceSchema = rule.extend({
   target: assignment.shape.target,
+  /** The custom role it came through; null for a rule set on the target itself. */
   role_id: z.uuid().nullable(),
-  group_id: z.uuid().nullable(),
 });
 export type PermissionSource = z.infer<typeof permissionSourceSchema>;
 
@@ -149,7 +180,7 @@ export const effectivePermissionsSchema = z.strictObject({
   permissions: z.array(
     z.strictObject({
       action: authorizationActionSchema,
-      result: z.enum(["allow", "deny", "unset", "conditional", "unavailable"]),
+      result: z.enum(["allow", "deny", "unset", "conditional"]),
       sources: z.array(permissionSourceSchema),
       /** Saved denials that do not apply while they are the primary owner. */
       not_applied: z.array(permissionSourceSchema).optional(),

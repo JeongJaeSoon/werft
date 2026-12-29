@@ -590,7 +590,7 @@ describe("a cut-off input that cannot be given again", () => {
     });
   });
 
-  test("deleted in Slack or by an admin: left out, recorded, and a redelivery leaves it out too", async () => {
+  test("deleted in Slack or by an owner: left out, recorded, and a redelivery leaves it out too", async () => {
     const worker = await runningTurn();
     await send(worker.sessionId, "second input");
     const workspaceId = await inWorkspace(worker.sessionId);
@@ -662,7 +662,7 @@ describe("a cut-off routine's run", () => {
   async function memberSends(sessionId: string, message: string) {
     const workspaceId = await workspaceOf(sessionId);
     const member = {
-      ...(await person(db, workspaceId, "admin")),
+      ...(await person(db, workspaceId, "owner")),
       ownerId: OWNER.ownerId,
     };
     await send(sessionId, message, member);
@@ -834,7 +834,7 @@ describe("a cut-off input whose message was edited", () => {
       .set({ workspaceId })
       .where(eq(sessions.id, sessionId));
     asker = {
-      ...(await person(db, workspaceId, "admin")),
+      ...(await person(db, workspaceId, "owner")),
       ownerId: OWNER.ownerId,
     };
     await sourceOfFirstTurn(sessionId, PLACE);

@@ -1,6 +1,7 @@
 import {
   type AgentSummary,
   ANSWERABLE_PENDING_REQUESTS_MAX,
+  type AuthorizationResource,
   type CountSessionsQuery,
   type CountSessionsResponse,
 } from "@werft-ai/contracts";
@@ -15,12 +16,16 @@ import type {
 } from "./ports/session-fleet.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 
-/** Whether `actor` may answer: what a screen offers, so nothing is recorded. */
+/**
+ * Whether `actor` may answer, as far as `reach` goes past this one call: what a
+ * screen offers, so nothing is recorded.
+ */
 export function mayAnswerRequest(
   authorization: AuthorizationPolicy,
   actor: Caller,
   sessionId: string,
   requestId?: string,
+  reach: Pick<AuthorizationResource, "lasting" | "lasting_account"> = {},
 ): Promise<boolean> {
   return authorization
     .authorize(
@@ -32,6 +37,7 @@ export function mayAnswerRequest(
           id: sessionId,
           owner_scope: actor.ownerId,
           ...(requestId === undefined ? {} : { pending_request_id: requestId }),
+          ...reach,
         },
         request_id: actor.requestId,
       },

@@ -64,6 +64,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   conversationReplyDedupeKey,
+  handedPostTaken,
   heardListen,
   openSlackRequestMark,
   recordSlackPostAuthors,
@@ -324,7 +325,7 @@ export async function turnScopeIn(
     )
     .for("key share");
   if (!topic) return { outcome: "unknown_conversation" };
-  // Nothing starts in one an admin hid, nor says why.
+  // Nothing starts in one an owner hid, nor says why.
   return (await topicHiddenNow(tx, input.topicId))
     ? { outcome: "channel_stopped" }
     : null;
@@ -920,7 +921,7 @@ export function createPostgresConversationCalls(
           if (agent.status !== "active" || heard?.state !== "active") {
             return { outcome: "no_binding" };
           }
-          // The channel's live binding, held as an admin's change of it waits.
+          // The channel's live binding, held as an owner's change of it waits.
           // It still listens to what was judged: a batch's posts only while
           // it hears every post, a reply held for its own judgment (engaged,
           // or of work done) also while it hears mentions and their threads.
@@ -948,6 +949,19 @@ export function createPostgresConversationCalls(
               FOR SHARE OF b`),
           );
           if (binding === undefined) return { outcome: "no_binding" };
+          // An agent a person's emoji gave the post to took it up: its answer
+          // is the one. Until then this turn's own waits in the outbox.
+          const handed = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_judgments j
+              WHERE j.id = ${input.judgmentId}::uuid AND ${handedPostTaken({
+                workspaceId: sql`j.workspace_id`,
+                teamId: sql`j.slack_team_id`,
+                channelId: sql`j.slack_channel_id`,
+                ts: sql`j.target_ts`,
+              })}`),
+          );
+          if (handed.length > 0) return { outcome: "handed" };
           await tx.insert(conversationTurns).values({
             id: input.turnId,
             workspaceId: input.workspaceId,

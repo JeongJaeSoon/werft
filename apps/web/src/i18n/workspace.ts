@@ -22,7 +22,7 @@ export const workspaceKo = {
   "workspace.save": "저장",
   "workspace.channelReading": "Slack 채널 읽기",
   "workspace.channelReadingHint":
-    "대화에서 부르면 에이전트는 들어가 있는 채널의 지난 글을 읽을 수 있습니다. 읽은 글은 그 글을 볼 수 있는 사람에게만 나가고 저장하지 않습니다. 어드민이 바꿀 수 있습니다.",
+    "대화에서 부르면 에이전트는 들어가 있는 채널의 지난 글을 읽을 수 있습니다. 읽은 글은 그 글을 볼 수 있는 사람에게만 나가고 저장하지 않습니다. 오너가 바꿀 수 있습니다.",
   "workspace.channelReadingDays": "처음 읽는 기간(일)",
   "workspace.channelReadingDaysHint":
     "처음에는 이만큼 지난 글까지 읽습니다. 더 필요하면 그 앞의 글을 이어서 읽습니다.",
@@ -50,15 +50,6 @@ export const workspaceKo = {
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
     "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
-  "workspace.personalReview": "개인 계정 MCP 결과 검토",
-  "workspace.personalReviewLabel":
-    "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
-  "workspace.personalReviewHint":
-    "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. 개인 대화와 나만 보기 세션은 그대로입니다.",
-  "workspace.personalReviewSavedOn":
-    "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
-  "workspace.personalReviewSavedOff":
-    "이제 개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
   "workspace.general": "일반",
   "integrations.nav": "앱 연동",
   "integrations.title": "앱 연동",
@@ -255,7 +246,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.save": "Save",
   "workspace.channelReading": "Slack channel reading",
   "workspace.channelReadingHint":
-    "Called in a conversation, an agent can read past posts of the channels it is in. What it reads goes only to people who can see those posts, and is not stored. Admins can change this.",
+    "Called in a conversation, an agent can read past posts of the channels it is in. What it reads goes only to people who can see those posts, and is not stored. Owners can change this.",
   "workspace.channelReadingDays": "Days to read first",
   "workspace.channelReadingDaysHint":
     "It first reads posts this many days back, and goes on to earlier ones when it needs more.",
@@ -284,15 +275,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Sessions that start or resume from now on check the domain with Anthropic before WebFetch.",
   "workspace.webFetchSavedOff":
     "Sessions that start or resume from now on use WebFetch without the Anthropic domain check. The egress allowlist still decides which hosts it can reach.",
-  "workspace.personalReview": "Review of personal account MCP results",
-  "workspace.personalReviewLabel":
-    "Review every personal account result before posting",
-  "workspace.personalReviewHint":
-    "While on, a result from an MCP server someone connected with their own account in a channel is posted to the thread only after they review it, and the question card no longer offers [Allow]. DMs and sessions only they can see are not affected.",
-  "workspace.personalReviewSavedOn":
-    "Every personal account result is now reviewed by its owner before it is posted.",
-  "workspace.personalReviewSavedOff":
-    "People can now choose [Allow] for their personal account results.",
   "workspace.general": "General",
   "integrations.nav": "App integrations",
   "integrations.title": "App integrations",
@@ -312,7 +294,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackOverdue.agent": "{agent} app · Slack workspace {team}",
   "workspace.slackOverdue.team": "Slack workspace {team}",
   "workspace.slackOverdue.note":
-    "{install} · due {date}. Werft retries on its own. If this stays, tell whoever runs the server.",
+    "{install} · due {date}. Werft retries on its own. If this stays, tell the server's operator.",
   "workspace.slackEmpty": "No token registered yet",
   "workspace.slackEmptyHint":
     "Make an App Configuration Token in Slack and register it here. Then each agent's Slack tab can make and install that agent's app.",
@@ -373,7 +355,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenIssuerChanged":
     "The issuer changed, so apps made from now on get a new collaborator.",
   "workspace.tokenStoreUnavailable":
-    "The secret store is unavailable. Ask an administrator to check its configuration.",
+    "The secret store is unavailable. Ask the server's operator to check its configuration.",
   "workspace.tokenDeleted": "Deleted the App Configuration Token.",
   "workspace.addressesTitle": "Addresses for a Slack app",
   "workspace.addressesHint":
@@ -491,7 +473,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.save": "保存",
   "workspace.channelReading": "Slack チャンネルの読み取り",
   "workspace.channelReadingHint":
-    "会話で呼ばれたエージェントは、参加しているチャンネルの過去の投稿を読めます。読んだ内容は、その投稿を見られる人にだけ届き、保存されません。管理者が変更できます。",
+    "会話で呼ばれたエージェントは、参加しているチャンネルの過去の投稿を読めます。読んだ内容は、その投稿を見られる人にだけ届き、保存されません。オーナーが変更できます。",
   "workspace.channelReadingDays": "最初に読む日数",
   "workspace.channelReadingDaysHint":
     "最初はこの日数分の投稿を読みます。さらに必要なら、その前の投稿を続けて読みます。",
@@ -519,15 +501,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "これから開始または再開するセッションは、WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchSavedOff":
     "これから開始または再開するセッションは、Anthropic のドメイン確認なしで WebFetch を使います。取得できるホストは引き続き egress 許可リストで決まります。",
-  "workspace.personalReview": "個人アカウントの MCP 結果の確認",
-  "workspace.personalReviewLabel":
-    "個人アカウントで得た結果はすべて確認してから投稿",
-  "workspace.personalReviewHint":
-    "オンの場合、チャンネルで自分のアカウントを接続した MCP サーバーを使った結果は、本人が確認してからでないとスレッドに投稿されず、質問カードに[許可]が表示されません。DM と自分だけが見られるセッションは変わりません。",
-  "workspace.personalReviewSavedOn":
-    "個人アカウントで得た結果は、すべて本人が確認してから投稿されるようになりました。",
-  "workspace.personalReviewSavedOff":
-    "個人アカウントで得た結果に[許可]を選べるようになりました。",
   "workspace.general": "一般",
   "integrations.nav": "アプリ連携",
   "integrations.title": "アプリ連携",
@@ -547,7 +520,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "{agent} アプリ · Slack ワークスペース {team}",
   "workspace.slackOverdue.team": "Slack ワークスペース {team}",
   "workspace.slackOverdue.note":
-    "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用担当者に知らせてください。",
+    "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用者に知らせてください。",
   "workspace.slackEmpty": "登録されたトークンはまだありません",
   "workspace.slackEmptyHint":
     "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack タブでそのエージェントのアプリを作成してインストールできます。",
@@ -609,7 +582,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenIssuerChanged":
     "発行者が変わったため、今後作成するアプリのコラボレーターも変わります。",
   "workspace.tokenStoreUnavailable":
-    "秘密情報ストアを利用できません。管理者に設定の確認を依頼してください。",
+    "秘密情報ストアを利用できません。サーバーの運用者に設定の確認を依頼してください。",
   "workspace.tokenDeleted": "App Configuration Token を削除しました。",
   "workspace.addressesTitle": "Slack アプリに入れるアドレス",
   "workspace.addressesHint":

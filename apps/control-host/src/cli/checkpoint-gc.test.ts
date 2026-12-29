@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresInstallationConfigStore,
   type Database,
 } from "@werft-ai/db";
+import { idOf, newWorkspaceAdmin } from "@werft-ai/db/testing/people";
+import { queuedSession } from "@werft-ai/db/testing/sessions";
+import { fixtureRelease } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
 import {
   type CheckpointCollectorDependencies,
@@ -118,6 +122,7 @@ const completed = (dryRun: boolean, purged: number) => ({
     purged: 0,
     sessions: 0,
     settled: 0,
+    uploads: 0,
   },
 });
 
@@ -217,6 +222,87 @@ test("a run reads its dry run from the console's checkpoint_gc_dry_run row, and 
     await expect(checkpointGcDatabase(db, logger()).dryRun()).rejects.toThrow(
       new InstallationConfigUnavailableError("checkpoint_gc_dry_run"),
     );
+  } finally {
+    await client.close();
+  }
+});
+
+test("a pass keeps a file an agent handed over, and lets an upload go that no message took in a day", async () => {
+  const client = await migratedPGlite();
+  try {
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const me = await newWorkspaceAdmin(db);
+    const sessionId = await queuedSession(db, {
+      principal: me,
+      agentReleaseId: await fixtureRelease(db, me.ownerId),
+    });
+    const objects = createMemoryCheckpointObjectStore({ versioned: true });
+    const put = async (key: string) => {
+      const done = await objects.putImmutable(
+        key,
+        new TextEncoder().encode(key),
+      );
+      if (done.outcome !== "created") throw new Error(done.outcome);
+      return done.version;
+    };
+    // Of an attempt that is over, so its directory is collected.
+    const over = `${sessionObjectPrefix(sessionId)}checkpoints/0000000001/att-over/`;
+    const handed = `${over}handed.csv`;
+    const version = await put(handed);
+    await put(`${over}left`);
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+         execution_generation, auth_revision, state, lease_expires_at)
+       VALUES ('att-over', $1, 'exec-over', 0, 1, 0, 'released', now())`,
+      [sessionId],
+    );
+    await client.query(
+      `INSERT INTO session_sent_files (id, session_id, turn_sequence,
+         attempt_id, position, path, object_key, object_version, sha256, bytes)
+       VALUES (gen_random_uuid(), $1, 1, 'att-over', 0, 'out/handed.csv', $2,
+         $3, repeat('a', 64), 1)`,
+      [sessionId, handed, version],
+    );
+    await client.exec("SET session_replication_role = origin");
+    const files = schema.createPostgresMessageFiles(db);
+    const upload = async (name: string) => {
+      const id = randomUUID().replaceAll("-", "");
+      await files.add({
+        id,
+        workspaceId: me.ownerId,
+        userId: idOf(me),
+        name,
+        bytes: 1,
+        sha256: "a".repeat(64),
+      });
+      const key = `uploads/${me.ownerId}/${id}`;
+      await put(key);
+      return key;
+    };
+    const young = await upload("young");
+    await upload("old");
+    await client.query(
+      `UPDATE message_files SET created_at = now() - interval '25 hours'
+       WHERE name = 'old'`,
+    );
+
+    const log = logger();
+    const code = await runCheckpointGc({
+      connect: async () => ({
+        ...checkpointGcDatabase(db, log),
+        collector: objects,
+        objects,
+        dryRun: async () => false,
+        close: async () => {},
+      }),
+      environment: locked,
+      logger: log,
+    });
+
+    expect(code).toBe(0);
+    expect(log.lines.at(-1)?.fields).toMatchObject({ purged: 1, uploads: 1 });
+    expect(objects.keys().sort()).toEqual([handed, young].sort());
   } finally {
     await client.close();
   }

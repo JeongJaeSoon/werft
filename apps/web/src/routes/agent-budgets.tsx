@@ -130,7 +130,7 @@ const monthDate = (month: Month, day: number, locale: Locale) =>
 
 /**
  * Each agent's monthly budget and what it has spent of it, for the workspace's
- * admins; anyone else is sent to the cost tab.
+ * owners; anyone else is sent to the cost tab.
  */
 export function AgentBudgetsScreen() {
   return useHasPermission(INSTALLATION_READ) ? (

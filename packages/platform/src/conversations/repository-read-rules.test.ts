@@ -5,22 +5,24 @@ import {
 } from "@werft-ai/contracts";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
-import { MASKED } from "../text-checks.ts";
 import {
   LogTail,
   linesOf,
   logLines,
-  PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL,
   privateKeyLines,
+  repositoryLineWindow,
+  repositoryLogPage,
+  tidyLogLine,
+} from "../read-lines.ts";
+import { MASKED } from "../text-checks.ts";
+import {
+  PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL,
   REPOSITORY_FILE_WHOLE_READ_BYTES,
   REPOSITORY_READ_BLOCKED_PATHS,
   repositoryFileIsText,
   repositoryFileReadWhole,
-  repositoryLineWindow,
-  repositoryLogPage,
   repositoryPathBlocked,
   repositoryReadAudience,
-  tidyLogLine,
 } from "./repository-read-rules.ts";
 
 type AudienceInput = Parameters<typeof repositoryReadAudience>[0];

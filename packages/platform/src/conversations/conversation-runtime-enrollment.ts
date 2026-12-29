@@ -172,7 +172,7 @@ export function createConversationRuntimeEnrollment(deps: {
       });
     },
 
-    /** An admin in the console takes a token back: its receipt is the record. */
+    /** An owner in the console takes a token back: its receipt is the record. */
     revokeByAdmin(input: {
       id: string;
       audit: ConversationRuntimeRevokeAudit;

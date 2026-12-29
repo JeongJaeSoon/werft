@@ -28,14 +28,16 @@ import {
   memoryNow,
   NO_MEMORY,
 } from "./memory-turns.ts";
+import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { carriedInput } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionSourceParticipation, "directSourceDeletedAt"> &
+  Pick<SessionSourceParticipation, "alsoInheriting" | "directSourceDeletedAt"> &
   Pick<SessionPlaceParticipation, "place"> &
   MemoryReaders &
   CutTurnRequesterParticipation &
@@ -50,6 +52,11 @@ export type HandoffSources = InputSources &
       tx: Database,
       turn: { sessionId: string; sequence: number },
       held: { attemptId: string; through: number },
+    ) => Promise<string | null>;
+    /** Which language to answer the turn in, where that needs saying. */
+    askedLanguage: (
+      tx: Database,
+      turn: typeof turns.$inferSelect,
     ) => Promise<string | null>;
   };
 
@@ -193,6 +200,7 @@ export async function prepareTurnHandoff(
   }
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
+  await nameTakenAlong(tx, turn, sources);
   for (const line of [
     await sources.threadPosts(tx, turn, {
       attemptId: attempt.id,
@@ -202,12 +210,16 @@ export async function prepareTurnHandoff(
       ),
     }),
     await endedByUpdateLine(tx, turn),
+    await takenAlongLine(tx, turn, session.workspaceId, sources),
+    await deniedLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;
   }
+  const askedIn = await sources.askedLanguage(tx, turn);
+  if (askedIn !== null) delivered.message += `\n\n${askedIn}`;
   const judgedNow = await memoryNow(
     tx,
     {

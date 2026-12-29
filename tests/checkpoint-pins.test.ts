@@ -98,6 +98,8 @@ import {
   UNRESTORABLE_SESSIONS_SQL,
   unrestorableRows,
 } from "../scripts/lib/checkpoint-pins.ts";
+import { listVersions, ReadObjects } from "../scripts/lib/read-objects.ts";
+import { parseRows, verifyRows } from "../scripts/lib/verify-rows.ts";
 
 /**
  * The checkpoint half of scripts/backup.sh → restore.sh, against
@@ -947,6 +949,343 @@ describe("backup → restore re-pin", () => {
     });
   });
 
+  describe("the check of a checkpoint row", () => {
+    /**
+     * A held checkpoint with a stored output, judged as its row states it.
+     * `sealed` puts another manifest in its place, `spoil` changes the
+     * bucket after everything is held.
+     */
+    async function judged(
+      change: {
+        row?: Partial<Pick<CheckpointRow, "revision" | "sessionId">>;
+        sealed?: (manifest: CheckpointManifest) => Uint8Array;
+        spoil?: (
+          store: MemoryCheckpointObjectStore,
+          manifest: CheckpointManifest,
+        ) => void;
+      } = {},
+    ) {
+      const store = createMemoryCheckpointObjectStore({ versioned: true });
+      const { manifest, row: seeded } = await seed(
+        store,
+        [{ path: "notes.txt", text: "n" }],
+        undefined,
+        undefined,
+        [{ path: "out/report.md", text: "# report" }],
+      );
+      const pinned = refsOf(manifest) as (ObjectRef & { version: string })[];
+      const bytes = change.sealed?.(manifest);
+      let row = seeded;
+      if (bytes !== undefined) {
+        const manifestRef = `${row.manifestRef}.other`;
+        await store.putImmutable(manifestRef, bytes);
+        row = {
+          ...row,
+          manifestRef,
+          manifestSha256: sha256Hex(bytes),
+          manifestVersion: (await store.head(manifestRef))?.version ?? null,
+        };
+      }
+      await store.hold?.(row.manifestRef, row.manifestVersion as string);
+      for (const { key, version } of pinned) await store.hold?.(key, version);
+      change.spoil?.(store, manifest);
+
+      const listed = new Map(
+        (await store.listVersions("")).map(({ key, version }) => [
+          JSON.stringify([key, version]),
+          "listed",
+        ]),
+      );
+      const { revision, sessionId } = { ...row, ...change.row };
+      let result = { lines: [] as string[], plan: [] as string[] };
+      await withDir(async (dir) => {
+        const file = join(dir, "read");
+        await writeFile(file, "");
+        const read = await ReadObjects.open(file, async () => listed);
+        const { lines } = await verifyRows({
+          objects: store,
+          read,
+          rows: parseRows(
+            `${sessionId}|${revision}|${row.manifestRef}|${row.manifestSha256}|${row.manifestVersion}|t|1`,
+          ),
+        });
+        // The plan step of verify-restore.sh is handed the same read file,
+        // and asks nothing of an object the rows step noted as read.
+        result = { lines, plan: await planProblems(store, pinned, read) };
+      });
+      return { ...result, manifest };
+    }
+
+    const noteOf = (manifest: CheckpointManifest) => {
+      const [note] = manifest.workspace.untracked;
+      if (note?.version === undefined) throw new Error("no untracked file");
+      return { ...note, version: note.version };
+    };
+    const outputOf = (manifest: CheckpointManifest) => {
+      const [output] = storedOutputs(manifest.outputs);
+      if (output?.version === undefined) throw new Error("no stored output");
+      return { ...output, version: output.version };
+    };
+    /** The manifest again, its untracked file stated as `note`. */
+    const stating = (
+      manifest: CheckpointManifest,
+      note: CheckpointManifest["workspace"]["untracked"][number],
+    ) =>
+      claudeCheckpointCodec.encode({
+        ...manifest,
+        workspace: { ...manifest.workspace, untracked: [note] },
+      }).bytes;
+
+    test("passes one that is whole, and its plan", async () => {
+      const { lines, plan } = await judged();
+      expect(lines).toEqual([expect.stringMatching(/^PASS /)]);
+      expect(plan).toEqual([]);
+    });
+
+    test("fails on an object not held, and the plan step after it does too", async () => {
+      const { lines, manifest, plan } = await judged({
+        spoil: (store, manifest) => {
+          const { key, version } = noteOf(manifest);
+          store.releaseHold(key, version);
+        },
+      });
+      const { key, version } = noteOf(manifest);
+      expect({ lines, plan }).toEqual({
+        lines: [
+          expect.stringMatching(/^FAIL .* part: .* has legal hold 'OFF'/),
+        ],
+        plan: [`${key} version ${version} is not held`],
+      });
+    });
+
+    test("fails on an object the manifest names without a version", async () => {
+      const { lines } = await judged({
+        sealed: (manifest) => {
+          const { version: _, ...unpinned } = noteOf(manifest);
+          return stating(manifest, unpinned);
+        },
+      });
+      expect(lines).toEqual([
+        expect.stringMatching(/^FAIL .* part: .* is not pinned by version/),
+      ]);
+    });
+
+    test("fails on an object of another size than the manifest says", async () => {
+      const { lines } = await judged({
+        sealed: (manifest) => {
+          const note = noteOf(manifest);
+          return stating(manifest, { ...note, bytes: note.bytes + 1 });
+        },
+      });
+      expect(lines).toEqual([
+        expect.stringMatching(/^FAIL .* part: 1 bytes, manifest says 2 /),
+      ]);
+    });
+
+    test("fails on a stored output that is gone", async () => {
+      const { lines, manifest } = await judged({
+        spoil: (store, manifest) => {
+          const { key, version } = outputOf(manifest);
+          store.releaseHold(key, version);
+          store.purgeVersion(key, version);
+        },
+      });
+      expect(lines).toEqual([
+        expect.stringContaining(`object missing ${outputOf(manifest).key}`),
+      ]);
+    });
+
+    test("fails on the manifest of another session or another revision", async () => {
+      for (const row of [{ sessionId: randomUUID() }, { revision: 1 }]) {
+        const { lines, manifest } = await judged({ row });
+        expect(lines).toEqual([
+          expect.stringContaining(
+            `manifest: sealed for ${manifest.sessionId}@0, not this row`,
+          ),
+        ]);
+      }
+    });
+
+    test("fails on a manifest that does not decode", async () => {
+      const { lines } = await judged({
+        sealed: () => new TextEncoder().encode("{}"),
+      });
+      expect(lines).toEqual([
+        expect.stringMatching(/^FAIL .* manifest: codec rejected it: /),
+      ]);
+    });
+  });
+
+  describe("a second check of the same bucket", () => {
+    /** A held checkpoint, and its bucket checked as each `upgrade` run does. */
+    async function checked(file: string) {
+      const store = createMemoryCheckpointObjectStore({ versioned: true });
+      const replaced = new Map<string, Uint8Array>();
+      const objects: MemoryCheckpointObjectStore = {
+        ...store,
+        stream: async (key, version) => {
+          const other = replaced.get(key);
+          if (other === undefined) return store.stream(key, version);
+          return (async function* () {
+            yield other;
+          })();
+        },
+      };
+      const rows: string[] = [];
+      const commit = async () => {
+        const { manifest, row } = await seed(store, [
+          { path: "notes.txt", text: "n" },
+        ]);
+        const refs = refsOf(manifest) as (ObjectRef & { version: string })[];
+        await store.hold?.(row.manifestRef, row.manifestVersion as string);
+        for (const { key, version } of refs) await store.hold?.(key, version);
+        rows.push(
+          `${row.sessionId}|${row.revision}|${row.manifestRef}|${row.manifestSha256}|${row.manifestVersion}|t|1`,
+        );
+        return {
+          keys: [row.manifestRef, ...refs.map(({ key }) => key)].sort(),
+          part: refs[0] as (typeof refs)[number],
+        };
+      };
+      // Two versions a page, so the listing is followed to its end.
+      const client = {
+        send: async (command: object) => {
+          const { input } = command as { input: { KeyMarker?: string } };
+          const all = await store.listVersions("");
+          const from = Number(input.KeyMarker ?? 0);
+          return {
+            IsTruncated: from + 2 < all.length,
+            NextKeyMarker: String(from + 2),
+            Versions: all.slice(from, from + 2).map(({ key, version }) => ({
+              ETag: sha256Hex(replaced.get(key) ?? new Uint8Array()),
+              Key: key,
+              LastModified: new Date(0),
+              Size: 1,
+              VersionId: version,
+            })),
+          };
+        },
+      };
+      const check = async (
+        list = () => listVersions(client as never, "bucket"),
+      ) => {
+        store.resetReads();
+        const read = await ReadObjects.open(file, list);
+        const { lines } = await verifyRows({
+          objects,
+          read,
+          rows: parseRows(rows.join("\n")),
+        });
+        await read.save(file);
+        return { lines, read, reads: [...new Set(store.reads())].sort() };
+      };
+      await writeFile(file, "");
+      const first = await commit();
+      const { lines, reads } = await check();
+      expect(lines).toEqual([expect.stringMatching(/^PASS /)]);
+      expect(reads).toEqual(first.keys);
+      return { check, commit, first, objects, replaced, rows, store };
+    }
+
+    test("reads a checkpoint committed since, and none it read before", async () => {
+      await withDir(async (dir) => {
+        const { check, commit } = await checked(join(dir, "read"));
+        expect((await check()).reads).toEqual([]);
+        const added = await commit();
+        const { lines, reads } = await check();
+        expect(lines.map((line) => line.slice(0, 4))).toEqual(["PASS", "PASS"]);
+        expect(reads).toEqual(added.keys);
+      });
+    });
+
+    test("fails on an object deleted or replaced since", async () => {
+      await withDir(async (dir) => {
+        const {
+          check,
+          first: { part },
+          objects,
+          replaced,
+          store,
+        } = await checked(join(dir, "read"));
+        replaced.set(part.key, new TextEncoder().encode("other"));
+        const { lines, read } = await check();
+        expect(lines).toEqual([
+          expect.stringMatching(/^FAIL .* part: sha256 .* != /),
+        ]);
+        expect(await planProblems(objects, [part], read)).toEqual([
+          `${part.key} version ${part.version} does not read back`,
+        ]);
+
+        replaced.clear();
+        await store.purge(part);
+        expect((await check()).lines).toEqual([
+          expect.stringContaining(`object missing ${part.key}`),
+        ]);
+      });
+    });
+
+    test("asks again of an object stated otherwise or not held, and of a row no longer held", async () => {
+      await withDir(async (dir) => {
+        const {
+          check,
+          first: { part },
+          objects,
+          rows,
+        } = await checked(join(dir, "read"));
+        const { read } = await check();
+        const { key, version } = part;
+        expect(await planProblems(objects, [part], read)).toEqual([]);
+        for (const other of [
+          { ...part, sha256: "0".repeat(64) },
+          { ...part, bytes: part.bytes + 1 },
+        ]) {
+          expect(await planProblems(objects, [other], read)).toEqual([
+            `${key} version ${version} does not read back`,
+          ]);
+        }
+
+        const empty = join(dir, "empty");
+        await writeFile(empty, "");
+        const listing = new Map([[JSON.stringify([key, version]), "listed"]]);
+        const fresh = await ReadObjects.open(empty, async () => listing);
+        const released = {
+          ...objects,
+          head: async () => ({ bytes: part.bytes, held: false }),
+        };
+        for (const _ of ["first", "second"]) {
+          expect(await planProblems(released, [part], fresh)).toEqual([
+            `${key} version ${version} is not held`,
+          ]);
+        }
+
+        rows[0] = rows[0]?.replace("|t|1", "|f|1") as string;
+        expect((await check()).lines).toEqual([
+          expect.stringContaining("versions_held is false"),
+        ]);
+      });
+    });
+
+    test("reads everything when the bucket cannot be listed", async () => {
+      await withDir(async (dir) => {
+        const { check, first } = await checked(join(dir, "read"));
+        const said = spyOn(console, "error").mockImplementation(() => {});
+        try {
+          const { lines, reads } = await check(async () => {
+            throw new Error("AccessDenied");
+          });
+          expect(lines).toEqual([expect.stringMatching(/^PASS /)]);
+          expect(reads).toEqual(first.keys);
+          expect(said.mock.calls.flat()).toEqual([
+            "verify: the bucket's versions could not be listed (AccessDenied); reading every object",
+            "verify: 1 of 1 checkpoints",
+          ]);
+        } finally {
+          said.mockRestore();
+        }
+      });
+    });
+  });
+
   test("an incremental checkpoint's base bundles are captured, re-pinned and held", async () => {
     await withDir(async (dir) => {
       const source = createMemoryCheckpointObjectStore({ versioned: true });
@@ -1051,8 +1390,8 @@ describe("archived session events through backup → restore", () => {
     if (put.version === undefined) throw new Error("no version");
     await objects.hold?.(objectKey, put.version);
     return {
+      table: "session_event_archives",
       bytes: bytes.byteLength,
-      fromId: 1,
       objectKey,
       sessionId: randomUUID(),
       sha256: sha256Hex(bytes),
@@ -1646,16 +1985,25 @@ async function archiveOf(
   objects: MemoryCheckpointObjectStore,
   sessionId: string,
 ): Promise<ArchiveRow> {
-  const bytes = new TextEncoder().encode('{"id":1}\n');
   const objectKey = `${SESSION_ARCHIVE_PREFIX}${sessionId}/events-1-2-${publishId().slice(0, 16)}.jsonl.gz`;
+  return {
+    table: "session_event_archives",
+    sessionId,
+    ...(await heldObject(objects, objectKey)),
+  };
+}
+
+async function heldObject(
+  objects: MemoryCheckpointObjectStore,
+  objectKey: string,
+) {
+  const bytes = new TextEncoder().encode('{"id":1}\n');
   const put = await objects.putImmutable(objectKey, bytes);
   if (put.version === undefined) throw new Error("no version");
   await objects.hold?.(objectKey, put.version);
   return {
     bytes: bytes.byteLength,
-    fromId: 1,
     objectKey,
-    sessionId,
     sha256: sha256Hex(bytes),
     versionId: put.version,
   };
@@ -1736,10 +2084,9 @@ describe("a backup that overlaps the session purge, restored", () => {
       await client.query(
         `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
            version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
-         VALUES ($1, $2, 2, $3, $4, $5, 1, $6, now(), now())`,
+         VALUES ($1, 1, 2, $2, $3, $4, 1, $5, now(), now())`,
         [
           archive.sessionId,
-          archive.fromId,
           archive.objectKey,
           archive.versionId,
           archive.sha256,
@@ -2117,6 +2464,16 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
           },
         };
       }
+      if (name === "ListObjectVersionsCommand") {
+        const all = await wired().objects.listVersions("");
+        return {
+          Versions: all.map(({ key, version }) => ({
+            ETag: version,
+            Key: key,
+            VersionId: version,
+          })),
+        };
+      }
       throw new Error(`the bucket was asked for ${name}`);
     },
   };
@@ -2399,10 +2756,9 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       await pg.query(
         `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
            version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
-         VALUES ($1, $2, 2, $3, $4, $5, 1, $6, now(), now())`,
+         VALUES ($1, 1, 2, $2, $3, $4, 1, $5, now(), now())`,
         [
           archive.sessionId,
-          archive.fromId,
           archive.objectKey,
           archive.versionId,
           archive.sha256,
@@ -2410,6 +2766,16 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         ],
       );
     }
+    const calls = await heldObject(
+      source,
+      `model-call-archive/${randomUUID()}/2026-01-02/calls-${publishId()}.jsonl.gz`,
+    );
+    await pg.query(
+      `INSERT INTO model_call_archives (workspace_id, day, part, object_key, version_id,
+         sha256, call_count, bytes, first_ended_at, last_ended_at, named_ids)
+       VALUES (gen_random_uuid(), '2026-01-02', 1, $1, $2, $3, 1, $4, now(), now(), '{}')`,
+      [calls.objectKey, calls.versionId, calls.sha256, calls.bytes],
+    );
 
     if (purged) await purgeObjectsOf(source, due.row.sessionId);
     await syncDown(source, dir);
@@ -2444,6 +2810,7 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       kept: kept.row.sessionId,
       due: due.row.sessionId,
       dueSha256: due.row.manifestSha256,
+      calls,
     };
   }
 
@@ -2465,7 +2832,7 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
           expect(run.stdout.map((line) => JSON.parse(line))).toEqual([
             {
               checkpoints: 2,
-              archives: 1,
+              archives: 2,
               skipped: { sessions: 1, checkpoints: 1, archives: 1 },
             },
           ]);
@@ -2494,10 +2861,32 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         expect(run.stdout.map((line) => JSON.parse(line))).toEqual([
           {
             checkpoints: 3,
-            archives: 2,
+            archives: 3,
             skipped: { sessions: 0, checkpoints: 0, archives: 0 },
           },
         ]);
+        // What a console of the restored server reads a moved day by.
+        const { rows } = await w.pg.query<{ version_id: string }>(
+          "SELECT version_id FROM model_call_archives",
+        );
+        const version = rows[0]?.version_id;
+        expect(version).not.toBe(w.calls.versionId);
+        const bytes = await w.objects.get(w.calls.objectKey, version);
+        expect(bytes && sha256Hex(bytes)).toBe(w.calls.sha256);
+      } finally {
+        await w.pg.close();
+      }
+    });
+  });
+
+  test("a database of a release from before model calls were moved is read without their table", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        await w.pg.exec("DROP TABLE model_call_archives");
+        const run = await runCli(["repin", dir], w);
+        expect(run.exitCode).toBe(0);
+        expect(JSON.parse(run.stdout[0] ?? "")).toMatchObject({ archives: 2 });
       } finally {
         await w.pg.close();
       }
@@ -2554,7 +2943,10 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       const { run, w, recorded } = await restoredAndChecked(cleanup);
       expect(run.stdout.filter((line) => line.includes(w.due))).toEqual([]);
       expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([]);
-      expect(run.stderr).toEqual([]);
+      expect(run.stderr).toEqual([
+        "verify: 2 of 2 plans",
+        "verify: 2 of 2 archives",
+      ]);
       expect(run.exitCode).toBe(0);
       expect(recorded).not.toContain(w.due);
     },
@@ -2565,9 +2957,12 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     expect(
       run.stdout.filter((line) => line.startsWith(`PASS ${w.kept}@0 plan`)),
     ).toHaveLength(1);
-    expect(run.stdout).toContain(
-      `PASS archive ${w.kept}@1: read back and held`,
-    );
+    expect(
+      run.stdout.filter((line) => line.startsWith("PASS archive ")).sort(),
+    ).toEqual([
+      `PASS archive ${w.calls.objectKey}: read back and held`,
+      expect.stringContaining(`PASS archive session-archive/${w.kept}/`),
+    ]);
     expect(recorded).toEqual([w.live, w.kept].sort());
     expect(run.exitCode).toBe(0);
   });
@@ -2586,6 +2981,52 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     expect(checks).toContain(`${w.live}@1`);
     expect(recorded).not.toContain(w.due);
     expect(run.exitCode).toBe(0);
+  });
+
+  test("plans handed the file of an earlier run read only the manifests again, until the image is another build or an object is gone", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        expect((await runCli(["repin", dir], w)).exitCode).toBe(0);
+        const file = join(dir, "read");
+        await writeFile(file, "");
+        const plans = async (build: Record<string, string> = {}) => {
+          w.objects.resetReads();
+          const { exitCode, stdout } = await runCli(
+            ["plans", "--image", IMAGE, "--read", file],
+            w,
+            { build, docker: true },
+          );
+          const reads = [...new Set(w.objects.reads())];
+          return {
+            exitCode,
+            other: reads.filter((key) => !key.endsWith("manifest.json")),
+            stdout,
+          };
+        };
+        const first = await plans();
+        expect(first.exitCode).toBe(0);
+        expect(first.other).not.toEqual([]);
+        expect(await plans()).toEqual({ ...first, other: [] });
+
+        const later = await plans({ cliVersion: "9.9.9" });
+        expect(later.exitCode).toBe(5);
+        expect(later.stdout.join("\n")).toContain("incompatible with");
+
+        const [bundle] = await w.objects.listVersions(
+          `sessions/${w.live}/checkpoints/`,
+        );
+        if (bundle === undefined) throw new Error("nothing stored");
+        await w.objects.purge(bundle);
+        const gone = await plans();
+        expect(gone.exitCode).toBe(5);
+        expect(
+          gone.stdout.filter((line) => line.startsWith("FAIL")).join("\n"),
+        ).toContain(w.live);
+      } finally {
+        await w.pg.close();
+      }
+    });
   });
 
   test("the upgrade gate's plans hold a pointer of an earlier build the image's release names to its own build, and only those", async () => {

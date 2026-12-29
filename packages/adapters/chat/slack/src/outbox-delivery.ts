@@ -3,6 +3,7 @@ import {
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_INPUT_MIRROR_EVENT_TYPE,
   SLACK_USER_CHANNEL_CODE,
+  type SlackSaid,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
 } from "@werft-ai/contracts";
@@ -34,6 +35,7 @@ import {
   type SlackDirectMessageApi,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { slackCutLine, withCutLine } from "./slack-cut-line.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
@@ -60,6 +62,7 @@ import {
   slackNamedPost,
   slackPostSender,
 } from "./slack-sender-name.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
@@ -247,19 +250,21 @@ async function guardedRow(
     emptied(text)
       ? asWerftNotice({ ...body, text: empty, tells: "answer.empty" })
       : null;
-  // Cut before the guard: past what a post's blocks can show, nothing more
-  // can be shown, and the guard's time grows with what it reads.
-  const kept =
-    row.body.blocks === undefined
-      ? guard(slackGuardSource(row.body.text, row.body.tail))
-      : null;
+  const { text, tail } = row.body;
+  // Cut before the guard, whose time grows with what it reads.
+  const source = slackGuardSource(text, tail);
+  const kept = row.body.blocks === undefined ? guard(source) : null;
+  // What is left may fit a post once rendered: nothing else would say then
+  // that it is not all.
+  const told = (kept: string) =>
+    source === text ? kept : withCutLine(kept, slackCutLine(row.body), tail);
   return {
     guard,
     dropped,
     body:
       kept === null
         ? row.body
-        : (orEmpty(row.body, kept) ?? { ...row.body, text: kept }),
+        : (orEmpty(row.body, kept) ?? { ...row.body, text: told(kept) }),
     /** The body as it goes out, its line and the text that carries both. */
     words(
       kind: SurfaceOutboxClaim["kind"],
@@ -288,6 +293,14 @@ async function guardedRow(
       return { shown, label, text: answer + suffix };
     },
   };
+}
+
+/** A reply whose words give way to Werft's own notice, as escaped mrkdwn. */
+export function slackReplyInstead({ tells, text }: SlackSaid): {
+  text: string;
+  blocks: unknown[];
+} {
+  return { text, blocks: slackWerftSaid(tells, text) ?? [] };
 }
 
 /** A sent reply as it is drawn again, with the line it should carry now. */
@@ -357,10 +370,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
   const footOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
     if (claim.kind !== "reply" && claim.kind !== "input_notice") return null;
     const { id, channelId, body } = claim;
-    const read = await deps
-      .foot?.({ id, channelId, locale: body.locale }, botToken)
-      .catch(() => null);
-    return read?.foot ?? null;
+    return (
+      (await deps
+        .foot?.({ id, channelId, locale: body.locale }, botToken)
+        .catch(() => null)) ?? null
+    );
   };
   const postMessage = async (
     botToken: string,
@@ -673,7 +687,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           };
     }
     const iconUrl = await senderImage(botToken, claim);
-    const foot = await footOf(botToken, claim);
+    const under = await footOf(botToken, claim);
+    const foot = under?.foot ?? null;
     const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
@@ -695,7 +710,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // A card's text is its own, escaped and linked already.
     // A model notice links the session, where the fix is made; an approval
     // wait links it too, where the request is answered, and so does an agent
-    // admin's line, where the level it ran at is told.
+    // owner's line, where the level it ran at is told.
     const linkedSession =
       claim.kind === "agent_admin_dm"
         ? (claim.body.session_id ?? null)
@@ -729,7 +744,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // The progress message leads on from there.
     if (claim.kind === "reply" && foot?.link) delete body.link_url;
     // The text: the notification, and the post when blocks cannot carry it.
-    const { shown, label, text } = words(claim.kind, body, postedAs?.aiLabel);
+    const instead =
+      under?.instead === undefined ? null : slackReplyInstead(under.instead);
+    const { shown, label, text } =
+      instead === null
+        ? words(claim.kind, body, postedAs?.aiLabel)
+        : { shown: instead, label: undefined, text: instead.text };
     // The row as it goes out, so its blocks hold what its text does.
     const byDm = claim.body.by_dm === true;
     const going = {

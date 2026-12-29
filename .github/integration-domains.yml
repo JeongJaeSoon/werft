@@ -68,6 +68,7 @@ always_with:
       - packages/db/src/sessions/catalog-give-up-clock.integration.test.ts
       - packages/db/src/sessions/input-admission-locks.integration.test.ts
       - packages/db/src/sessions/launch-gate.integration.test.ts
+      - packages/db/src/sessions/message-files.integration.test.ts
       - packages/db/src/sessions/seat-handover.integration.test.ts
       - packages/db/src/sessions/turn-end-return.integration.test.ts
       - packages/db/src/sessions/worker-unit-of-work.integration.test.ts
@@ -89,6 +90,7 @@ domains:
       - infra/datadog/conf.d/postgres.d/conf.yaml
       - scripts/regen-only-check.ts
       - tests/fixtures/golden/db/
+      - tests/fixtures/golden/decisions/
     shards: 4
     weights:
       packages/db/src/surface/answer-resumes.test.ts: 312
@@ -389,6 +391,7 @@ domains:
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
       - packages/adapters/runtimes/claude/src/image-verify.
+      - packages/adapters/runtimes/claude/src/repository-instructions.
       - packages/storage/
       - deploy/
       - docs/api/
@@ -462,6 +465,7 @@ domains:
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
       - tests/package-routes.
+      - tests/mcp-parts.
       - tests/mcp-session-renewal.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
@@ -580,6 +584,7 @@ domains:
       - tests/execution-backend-env.
       - tests/workspace-storage-declaration.
       - tests/fetch-pinned.
+      - tests/forgotten-addresses.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
       - tests/seat-load.
@@ -751,7 +756,8 @@ domains:
     processes: 1
     shards: 2
     weights:
-      tests/module-load.test.ts: 75
+      tests/module-load.test.ts: 90
+      tests/module-load.part-2.test.ts: 90
       tests/architecture.test.ts: 71
     paths:
       - apps/control-host/src/api/openapi.test.ts
@@ -769,7 +775,7 @@ domains:
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
-      - tests/docs-meta-pairs.
+      - tests/docs-menu.
       - tests/docs-not-found.
       - tests/docs-permission-tables.
       - tests/docs-reader-contract.
@@ -794,7 +800,8 @@ domains:
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.
-      - tests/no-owner-role.
+      - tests/no-former-role-names.
+      - tests/no-permission-groups.
       - tests/old-menu-names.
       - tests/package-security-tables.
       - tests/package-tests-stay-in-package.
@@ -824,4 +831,5 @@ domains:
       - tests/turn-words-readers.
       - tests/upgrade-notes.
       - tests/viewing-decisions.
+      - tests/web-permission-words.
       - tests/wire-values.

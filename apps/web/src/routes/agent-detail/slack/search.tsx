@@ -26,7 +26,7 @@ import { SECTION, SECTION_TARGET } from "./shared.ts";
 
 /**
  * Whether this agent may search the public channels it is not in, for whoever
- * manages it. Only the workspace's admins get a switch, and only while the
+ * manages it. Only the workspace's owners get a switch, and only while the
  * workspace has it on; an app not approved for it yet searches nothing.
  */
 export function SlackSearchSection({

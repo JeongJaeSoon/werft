@@ -92,7 +92,7 @@ function ToolsNamed({
 
 type Choice = "follow" | "allow" | "block";
 
-/** What a server does with a tool no admin chose for, as a sentence. */
+/** What a server does with a tool no owner chose for, as a sentence. */
 export const TOOL_DEFAULT_LINE = {
   read_only: "workspaceMcp.toolRules.default.read_only",
   allow_all: "workspaceMcp.toolRules.default.allow_all",
@@ -128,16 +128,19 @@ const wordsOf = (choices: Rules["choices"]) =>
     ),
   );
 
-/** What the server's tools may do, and an admin's word for each. */
+/** What the server's tools may do, and an owner's word for each. */
 export function WorkspaceMcpTools({
   server,
   busy,
+  each = false,
   actions,
   outcome,
   onSave,
 }: {
   readonly server: WorkspaceMcpServer;
   readonly busy: boolean;
+  /** Leaves out what an undecided tool does, chosen elsewhere on the page. */
+  readonly each?: boolean;
   /** Beside the section's title: what re-reads the tools. */
   readonly actions: ReactNode;
   /** Under the save button: the page's top may be out of sight from there. */
@@ -176,13 +179,13 @@ export function WorkspaceMcpTools({
   const save = () => {
     onSave(
       {
-        tool_default: shown.toolDefault,
+        tool_default: each ? now.toolDefault : shown.toolDefault,
         tool_choices: Object.fromEntries(
           Object.entries(wordsOf(shown.choices)).filter(([tool]) =>
             listed.has(tool),
           ),
         ),
-        expected_tool_default: shown.read.toolDefault,
+        expected_tool_default: each ? now.toolDefault : shown.read.toolDefault,
         expected_tool_choices: wordsOf(shown.read.choices),
       },
       () => setDraft(null),
@@ -191,7 +194,8 @@ export function WorkspaceMcpTools({
 
   return (
     <SettingsSection
-      title={t("workspaceMcp.toolRules.title")}
+      title={t(each ? "drive.range.each" : "workspaceMcp.toolRules.title")}
+      titleAs={each ? "h3" : "h2"}
       description={t("workspaceMcp.toolRules.trust")}
       actions={actions}
     >
@@ -209,35 +213,39 @@ export function WorkspaceMcpTools({
             />
           </Text>
         )}
-        <Text as="p" variant="sub">
-          {t(TOOL_DEFAULT_LINE[server.tool_default])}
-        </Text>
-        <FieldSet>
-          <FieldLegend id={legendId} variant="label">
-            {t("workspaceMcp.toolRules.defaultLegend")}
-          </FieldLegend>
-          <RadioGroup
-            aria-labelledby={legendId}
-            value={shown.toolDefault}
-            disabled={busy}
-            onValueChange={(value) =>
-              setDraft({
-                ...shown,
-                toolDefault: value as WorkspaceMcpToolDefault,
-              })
-            }
-            className="gap-2"
-          >
-            {DEFAULTS.map((value) => (
-              <Field key={value} orientation="horizontal">
-                <RadioGroupItem value={value} />
-                <FieldLabel className="font-normal">
-                  {t(TOOL_DEFAULT_OPTION[value])}
-                </FieldLabel>
-              </Field>
-            ))}
-          </RadioGroup>
-        </FieldSet>
+        {each ? null : (
+          <>
+            <Text as="p" variant="sub">
+              {t(TOOL_DEFAULT_LINE[server.tool_default])}
+            </Text>
+            <FieldSet>
+              <FieldLegend id={legendId} variant="label">
+                {t("workspaceMcp.toolRules.defaultLegend")}
+              </FieldLegend>
+              <RadioGroup
+                aria-labelledby={legendId}
+                value={shown.toolDefault}
+                disabled={busy}
+                onValueChange={(value) =>
+                  setDraft({
+                    ...shown,
+                    toolDefault: value as WorkspaceMcpToolDefault,
+                  })
+                }
+                className="gap-2"
+              >
+                {DEFAULTS.map((value) => (
+                  <Field key={value} orientation="horizontal">
+                    <RadioGroupItem value={value} />
+                    <FieldLabel className="font-normal">
+                      {t(TOOL_DEFAULT_OPTION[value])}
+                    </FieldLabel>
+                  </Field>
+                ))}
+              </RadioGroup>
+            </FieldSet>
+          </>
+        )}
         {server.tools.length === 0 ? (
           <EmptyState framed title={t("workspaceMcp.toolRules.empty")} />
         ) : (

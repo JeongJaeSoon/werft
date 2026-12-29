@@ -44,13 +44,13 @@ import type {
 import {
   type CallerLimit,
   callerLimitDigest,
+  deriveSessionTitle,
   InvalidCursorError,
   projectDurability,
   receiptActorOf,
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
   transcriptLimitAttention,
-  withFoundBefore,
 } from "@werft-ai/platform";
 import {
   and,
@@ -150,6 +150,7 @@ import {
 } from "./handed-participation.ts";
 import { hiddenAgentRefsOn } from "./hidden-agent-refs.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
+import { markInput } from "./input-mark.ts";
 import {
   type InputFrom,
   originOf,
@@ -159,6 +160,7 @@ import {
 } from "./input-participation.ts";
 import { runningLaunchOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
+import { messageWithFiles } from "./message-files.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
@@ -173,7 +175,7 @@ import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
 import { memoryFileShownOn } from "./receipt-memory.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
-import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
+import { recordInputAcceptance } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -201,7 +203,6 @@ import {
   LAST_EVENT_AT,
   sameChunks,
 } from "./session-event-archives.ts";
-import { recordStatus } from "./session-events.ts";
 import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
@@ -225,6 +226,7 @@ import {
   callerRecord,
   startLimitRefusal,
 } from "./start-caller-limit.ts";
+import { settleSetAsideReceipt } from "./taken-along.ts";
 import { readSessionTask } from "./task-close.ts";
 import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
@@ -258,31 +260,6 @@ export function lockConversationTurnInput(
   });
 }
 export const SESSIONS_RESOURCE = "sessions";
-
-async function recordAcceptance(
-  tx: Database,
-  scope: IdempotencyScope,
-  payloadHash: string,
-  receipt: {
-    id: string;
-    targetRef: { session_id: string; turn_id: string; request_id: null };
-    result: unknown;
-  },
-) {
-  const { principal, operation, resource, key } = scope;
-  await insertAcceptance(
-    tx,
-    principalReceipt(scope, {
-      id: receipt.id,
-      ownerId: scope.principal,
-      actor: scope.actor,
-      operation: scope.operation,
-      targetRef: receipt.targetRef,
-      result: receipt.result,
-    }),
-    { principal, operation, resource, key, payloadHash },
-  );
-}
 
 /**
  * The acceptance of a session's input. `participation` is the part the
@@ -318,7 +295,7 @@ export function createPostgresSessionUnitOfWork(
         });
         // Who asks is judged first, so every refusal below (a paused agent,
         // a repository the catalog lost) is said only to someone who may
-        // still use the agent: it names the agent's admins or its state.
+        // still use the agent: it names the agent's managers or its state.
         const requester = await lockRequester(
           tx,
           input.principal,
@@ -479,8 +456,10 @@ export function createPostgresSessionUnitOfWork(
           readBefore,
         });
         if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
+        const sent = await messageWithFiles(tx, input);
+        if ("outcome" in sent) return sent;
         const refused = await admitInput(tx, {
-          message: input.message,
+          message: sent.message,
           limits: input.limits,
         });
         if (refused) return refused;
@@ -510,7 +489,12 @@ export function createPostgresSessionUnitOfWork(
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
-          title: input.title ?? null,
+          // One of files alone is called by them.
+          title:
+            input.title ??
+            (sent.message === input.message
+              ? null
+              : deriveSessionTitle(sent.message)),
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
           parentConversationId: input.parentConversationId ?? null,
@@ -549,10 +533,11 @@ export function createPostgresSessionUnitOfWork(
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
-          message: input.message,
+          message: sent.message,
           channel: input.channel ?? null,
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
+          timeZone: input.timeZone ?? null,
           ...(await turnRequesterRecord(tx, input, {
             usage,
             requester,
@@ -570,6 +555,7 @@ export function createPostgresSessionUnitOfWork(
           ),
           handedOn: input.task !== undefined,
         });
+        await sent.attach({ sessionId, turnSequence: 1 });
         if (input.handoffId !== undefined) {
           await handedWork.opened(tx, {
             handoffId: input.handoffId,
@@ -584,10 +570,12 @@ export function createPostgresSessionUnitOfWork(
         if (input.task !== undefined && input.wokenBy === undefined) {
           await writeTaskRequest(tx, {
             sessionId,
-            inputId: await participation.taskInput(tx, {
-              releaseId: input.agentReleaseId,
-              from,
-            }),
+            inputId:
+              input.task.inputId ??
+              (await participation.taskInput(tx, {
+                releaseId: input.agentReleaseId,
+                from,
+              })),
             text: input.task.requestText,
           });
         }
@@ -616,7 +604,7 @@ export function createPostgresSessionUnitOfWork(
             ? { extensions: input.extensions }
             : {}),
         };
-        await recordAcceptance(tx, scope, input.payloadHash, {
+        await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
           // A replay answers through the response schema, which drops
@@ -785,7 +773,7 @@ export function createPostgresSessionUnitOfWork(
                 channelId: input.callerSubject?.surface.channel_id ?? null,
               })
             : null;
-        // Taken before the reach so the admin rows come before its team
+        // Taken before the reach so the manager rows come before its team
         // member rows; said after it, and before the usage refusal, so a
         // creator who lost the agent hears why their preview stopped.
         const previewHeld =
@@ -915,7 +903,12 @@ export function createPostgresSessionUnitOfWork(
                 onWeb: input.channel === "web",
               });
         if ("outcome" in lost) return lost;
-        const { message } = lost;
+        const sent = await messageWithFiles(tx, {
+          ...input,
+          message: lost.message,
+        });
+        if ("outcome" in sent) return sent;
+        const { message } = sent;
         const answer = await agentsWords(tx, handedWork, sessionId, input);
         if (answer === null) return { outcome: "handoff_ended" };
         // The sources the turn would carry, its own and those of the turns
@@ -955,6 +948,7 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           message,
           traceContext: input.traceContext ?? null,
+          timeZone: input.timeZone ?? null,
           given: withAuthors(carried.given, passedOn?.textAuthors),
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
@@ -969,6 +963,7 @@ export function createPostgresSessionUnitOfWork(
           }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
+        await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
         const releaseId = session.agentReleaseId;
         await participation.takeInput(tx, {
@@ -979,31 +974,11 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           from: from.origin,
         });
-        // Queueing it settled a session that takes input (enqueueWithin). Any
-        // other that failed waits on this input now, so it reads as queued.
-        const revived =
-          takesOn === null &&
-          session.status === "failed" &&
-          session.admissionState !== "active";
-        await tx
-          .update(sessions)
-          .set({
-            ...(revived ? { status: "queued" as const } : {}),
-            foundBySearch: withFoundBefore(
-              input.foundBySearch ?? null,
-              session.foundBySearch,
-            ),
-            updatedAt: new Date(),
-          })
-          .where(eq(sessions.id, sessionId));
-        if (revived) {
-          await recordStatus(tx, {
-            sessionId,
-            phase: "queued",
-            turnRowId: null,
-            now: new Date(),
-          });
-        }
+        const inLine = await markInput(tx, session, {
+          sequence,
+          takenOn: takesOn !== null,
+          foundBySearch: input.foundBySearch ?? null,
+        });
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
         const woken = await wakeForInput(tx, woke, continued, input.limits);
@@ -1015,7 +990,7 @@ export function createPostgresSessionUnitOfWork(
           receipt_status: "accepted",
           ...woken,
         };
-        await recordAcceptance(tx, scope, input.payloadHash, {
+        await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: {
             session_id: sessionId,
@@ -1024,6 +999,7 @@ export function createPostgresSessionUnitOfWork(
           },
           result: response,
         });
+        if (!inLine) await settleSetAsideReceipt(tx, { sessionId, sequence });
         return { outcome: "accepted", response };
       });
     },
@@ -1378,7 +1354,7 @@ export function createPostgresSessionReader(
         closed_unfinished:
           row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
-        admin_termination: row.adminStop,
+        termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.

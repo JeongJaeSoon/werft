@@ -148,7 +148,7 @@ describe("a private session is not widened", () => {
     });
   });
 
-  test("a key's private session is refused the same, its admin asking", async () => {
+  test("a key's private session is refused the same, its owner asking", async () => {
     const agentId = randomUUID();
     await fixtureAgent(db, {
       id: agentId,
@@ -187,8 +187,8 @@ describe("a private session is not widened", () => {
         kind: "user",
         id: other,
         workspace_id: ws,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),

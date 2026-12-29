@@ -52,10 +52,7 @@ function harness(options: { keysUnavailable?: boolean } = {}) {
   };
   // Each reads the other, as the table and the queue in the database do.
   const queue: ConversationTurnQueue = createMemoryConversationTurnQueue({
-    tokenLive: async (tokenId) =>
-      (await tokens.list()).some(
-        (token) => token.id === tokenId && token.revokedAt === null,
-      ),
+    tokens: { list: () => tokens.list() },
   });
   const tokens = createMemoryConversationRuntimeTokenStore({ queue });
   const lookups = { count: 0 };

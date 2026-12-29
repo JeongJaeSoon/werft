@@ -78,22 +78,22 @@ export const apiKeyViewSchema = z
     }),
     lifetime_applied_at: timestampSchema.nullable().meta({
       description:
-        "When an admin applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key.",
+        "When an owner applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key.",
     }),
-    admin_revocation: z
+    revoked_by_other: z
       .object({ reason: z.string() })
       .strict()
       .optional()
       .meta({
         description:
-          "Only on a key a workspace admin revoked for its owner, with the reason the admin gave. `revoked_at` is when.",
+          "Only on a key a workspace owner revoked for its owner, with the reason the workspace owner gave. `revoked_at` is when.",
       }),
   })
   .strict();
 
 export const API_KEY_REVOKE_REASON_MAX = 1000;
 
-/** What an admin sees of a member's personal key: nothing of its secret. */
+/** What an owner sees of a member's personal key: nothing of its secret. */
 export const memberApiKeySchema = z
   .object({
     id: apiKeyIdSchema,
@@ -170,7 +170,7 @@ export const createApiKeyResponseSchema = z
 export const listApiKeysQuerySchema = paginationQuerySchema;
 /**
  * The caller's own personal keys, plus the agent keys they may revoke:
- * every one for an admin, their agents' for an agent's admin.
+ * every one for an owner, their agents' for an agent's manager.
  * Newest first.
  */
 export const listApiKeysResponseSchema = pageSchema(apiKeyViewSchema);

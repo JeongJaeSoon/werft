@@ -152,7 +152,7 @@ test("who spoke in its code channel alone is told by what they said there, and n
         agent_name: await agentName(beside.agentId),
         place: "thread",
         short_id: theirs.topicId.slice(0, 8),
-        restored_by: "admin",
+        restored_by: "owner",
       },
     ],
   ]);
@@ -174,7 +174,7 @@ test("a hiding is told to the primary owner, who asked for it, and everyone who 
   if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
 
   const agent = await agentName(world.agentId);
-  const restored_by = "admin";
+  const restored_by = "owner";
   const { Owner, ...others } = await told();
   expect(others).toEqual({
     Hider: [
@@ -250,7 +250,7 @@ test("the primary owner is not told of their own hiding, and its person learns w
   expect(Asker).toMatchObject([["conversation_hidden_yours", { place: "dm" }]]);
 });
 
-test("the admin who hides and the primary owner are not told again for having spoken there", async () => {
+test("the owner who hides and the primary owner are not told again for having spoken there", async () => {
   const at = ts();
   await hidingThread(db, world, at, world.admin);
   const theirs = await hidingThread(
@@ -472,7 +472,7 @@ test("[보안] a notice names the agent to who may see it as it is sent, and to 
   });
 });
 
-test("a request is told to the admins once, and a refusal to who asked alone", async () => {
+test("a request is told to the owners once, and a refusal to who asked alone", async () => {
   const dm = await hidingDm(db, world);
   const request = await ask(dm.sessionId);
   await ask(dm.sessionId);

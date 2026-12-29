@@ -37,6 +37,7 @@ import {
   movedNumbered,
   movedPage,
   pageOf,
+  partsOfRows,
   withTurnCalls,
 } from "./model-call-moved.ts";
 import {
@@ -48,12 +49,12 @@ import {
   recordset,
   shelvesOf,
   withMoved,
+  withParts,
 } from "./model-call-parts.ts";
 import {
   askedIn,
   inPeriod,
   inReach,
-  oneMoment,
   type Place,
   planned,
   seenOnly,
@@ -291,7 +292,11 @@ export function createPostgresModelCallStore(
     reader: ModelCallReader,
     { rows, next }: ModelCallRows,
   ): Promise<ModelCallRows> => ({
-    rows: await oneMoment(db, (tx) => withTurnCalls(tx, reader, lines, rows)),
+    rows: await withParts(
+      db,
+      (at) => partsOfRows(at, reader, rows),
+      (tx, parts) => withTurnCalls(tx, reader, lines, rows, parts),
+    ),
     next,
   });
   return {
@@ -426,34 +431,36 @@ export function createPostgresModelCallStore(
     async numbered(reader, number, { after, limit, period }) {
       const from = afterOf(after, "recent");
       const page = { limit, period, ...(from && { after: from }) };
-      const told = await oneMoment(db, async (tx) => {
-        const parts = await partsOfNumber(tx, reader, number, period);
-        if (parts.length > 0) {
-          const moved = await shelvesOf(
+      const told = await withParts(
+        db,
+        (at) => partsOfNumber(at, reader, number, period),
+        async (tx, parts) => {
+          if (parts.length > 0) {
+            const moved = await shelvesOf(
+              tx,
+              reader,
+              lines,
+              parts,
+              textOf(number),
+            );
+            return movedNumbered(tx, reader, moved, number, page);
+          }
+          const rows = await modelCallsNumbered(
             tx,
             reader,
-            lines,
-            parts,
-            textOf(number),
+            number,
+            limit + 1,
+            from,
+            period,
           );
-          return movedNumbered(tx, reader, moved, number, page);
-        }
-        const rows = await modelCallsNumbered(
-          tx,
-          reader,
-          number,
-          limit + 1,
-          from,
-          period,
-        );
-        return pageOf(rows, "recent", limit);
-      });
+          return pageOf(rows, "recent", limit);
+        },
+      );
       return numberedInTurn(reader, told);
     },
 
     usual: (reader, of, until) => modelCallUsual(db, reader, of, until),
-    near: (reader, row, limit) =>
-      oneMoment(db, (tx) => modelCallsNear(tx, reader, lines, row, limit)),
+    near: (reader, row, limit) => modelCallsNear(db, reader, lines, row, limit),
     tools: (reader, row) => toolsOfModelCall(db, reader, lines, row),
     ofTools: (reader, ids) => modelCallsOfTools(db, reader, lines, ids),
     names: (rows) => modelCallNames(db, rows),

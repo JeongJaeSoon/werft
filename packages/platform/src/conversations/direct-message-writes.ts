@@ -1,11 +1,15 @@
 import {
   type ConversationInputId,
+  type ConversationTurnId,
   type DmNotStartedReason,
   type PostDmMessageRequest,
   type PostDmMessageResponse,
   parseUserId,
   type ResendDmMirrorResponse,
+  type StartDmTaskDraftRequest,
+  type StartDmTaskDraftResponse,
   scopesForRole,
+  textWithFileNames,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -22,7 +26,11 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
-import { agentBudgetZeroError } from "../sessions/index.ts";
+import {
+  agentBudgetZeroError,
+  fileUnavailable,
+  type MessageFileStore,
+} from "../sessions/index.ts";
 import type { ConversationInputStore } from "./ports/conversation-input-store.ts";
 import type { ConversationStore } from "./ports/conversation-store.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
@@ -36,6 +44,7 @@ import {
   type WebInputTurnStart,
   type WebInputTurns,
 } from "./web-inputs.ts";
+import type { WebTaskDraftStart } from "./web-task-drafts.ts";
 
 // An existing code with its reason, not a new one: a new error code value
 // reaches the worker protocol's compatibility list.
@@ -95,7 +104,7 @@ async function dmReach(
     keyAgentId: null,
   });
   const record =
-    relation === "outside" ? null : await deps.agents.get(workspaceId, agentId);
+    relation === null ? null : await deps.agents.get(workspaceId, agentId);
   const reach = decideReach({
     relation,
     place: "dm",
@@ -171,7 +180,9 @@ export function createDirectMessageWriteService(deps: {
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   dms: Pick<DirectMessageReadStore, "dmConversation">;
   inputs: ConversationInputStore;
+  files: Pick<MessageFileStore, "namesOf">;
   turns: WebInputTurns;
+  drafts: { start: WebTaskDraftStart };
 }) {
   const { authorization } = deps;
   const web = createWebInputService({
@@ -216,18 +227,29 @@ export function createDirectMessageWriteService(deps: {
       caller: Caller,
       agentId: string,
       body: () => Promise<PostDmMessageRequest>,
+      timeZone?: string,
     ): Promise<PostDmMessageResponse> {
       const principal = await person(caller);
       const request = await body();
+      const workspaceId = caller.ownerId;
+      const fileIds = request.file_ids ?? [];
+      const names =
+        fileIds.length === 0
+          ? []
+          : await deps.files.namesOf(
+              { workspaceId, userId: principal.id },
+              fileIds,
+            );
+      if (names === null) throw fileUnavailable();
+      const text = textWithFileNames(request.body, names);
       // The receipt's own checks, before a conversation row is made for it.
       const invalid = invalidWebInputField({
         clientMessageId: request.client_message_id,
-        body: request.body,
+        body: text,
       });
       if (invalid !== null) {
         throw new SessionServiceError("BAD_REQUEST", `Invalid ${invalid}`);
       }
-      const workspaceId = caller.ownerId;
       const { record, reach } = await dmReach(
         deps,
         workspaceId,
@@ -260,7 +282,9 @@ export function createDirectMessageWriteService(deps: {
         place: { kind: "dm" },
         topicId: request.topic_id,
         clientMessageId: request.client_message_id,
-        body: request.body,
+        body: text,
+        fileIds,
+        ...(timeZone && { timeZone }),
       });
       switch (received.outcome) {
         case "taken":
@@ -289,7 +313,7 @@ export function createDirectMessageWriteService(deps: {
         case "conflict":
           throw new SessionServiceError(
             "IDEMPOTENCY_CONFLICT",
-            "This client_message_id was sent before with another body or topic_id",
+            "This client_message_id was sent before with another body, file_ids or topic_id",
           );
         case "invalid":
           throw new SessionServiceError(
@@ -302,6 +326,8 @@ export function createDirectMessageWriteService(deps: {
               throw dmOff();
             case "topic_not_found":
               throw NOT_FOUND();
+            case "file_unavailable":
+              throw fileUnavailable();
             case "not_allowed":
             case "not_member":
             case "unlinked":
@@ -351,6 +377,46 @@ export function createDirectMessageWriteService(deps: {
                 "This message may not be sent again",
               );
       }
+    },
+
+    /**
+     * [시작] on the draft of a task: its session is given `text` as it is.
+     * Whether the person may start one is judged as it opens.
+     */
+    async startTaskDraft(
+      caller: Caller,
+      agentId: string,
+      turnId: ConversationTurnId,
+      body: () => Promise<StartDmTaskDraftRequest>,
+    ): Promise<StartDmTaskDraftResponse> {
+      const principal = await person(caller);
+      const { draft, text } = await body();
+      const conversationId = await deps.dms.dmConversation({
+        workspaceId: caller.ownerId,
+        agentId,
+        personUserId: principal.id,
+      });
+      if (conversationId === null) throw NOT_FOUND();
+      await grantOn(caller, conversationId);
+      const outcome = await deps.drafts.start({
+        workspaceId: caller.ownerId,
+        agentId,
+        conversationId,
+        requesterUserId: principal.id,
+        turnId,
+        draft,
+        text,
+      });
+      if (outcome === "not_found") throw NOT_FOUND();
+      if (outcome === "conflict") {
+        throw new SessionServiceError(
+          "REVISION_CONFLICT",
+          "This draft is not the one shown, or can no longer be started",
+          undefined,
+          { reason_code: "task_draft_changed" },
+        );
+      }
+      return { state: "accepted" };
     },
   };
 }

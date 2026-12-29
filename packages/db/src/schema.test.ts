@@ -2,10 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   ADMISSION_STATE_VALUES,
-  AUTHORIZATION_ACTION_VALUES,
-  actionAppliesTo,
   CREDENTIAL_REF_PATTERN as CONTRACT_CREDENTIAL_REF_PATTERN,
-  RESOURCE_KIND_VALUES as CONTRACT_RESOURCE_KIND_VALUES,
   RECEIPT_STATUS_VALUES,
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
@@ -18,9 +15,6 @@ import {
   CREDENTIAL_REF_PATTERN,
   checkpoints,
   events,
-  GRANT_ACTION_RESOURCE_KINDS,
-  GRANT_ACTION_VALUES,
-  GRANT_RESOURCE_KIND_VALUES,
   idempotencyKeys,
   receiptStatus,
   receipts,
@@ -81,31 +75,6 @@ describe("database schema", () => {
       [...SURFACE_OUTBOX_KIND_VALUES].sort(),
     );
     await expect(post("other")).rejects.toThrow("slack_outbox_kind_check");
-  });
-
-  test("grants hold only actions the contract defines", () => {
-    const contract: readonly string[] = AUTHORIZATION_ACTION_VALUES;
-    expect(
-      GRANT_ACTION_VALUES.filter((action) => !contract.includes(action)),
-    ).toEqual([]);
-  });
-
-  test("grants name only resource kinds the contract defines", () => {
-    const known: readonly string[] = CONTRACT_RESOURCE_KIND_VALUES;
-    expect(
-      GRANT_RESOURCE_KIND_VALUES.filter((kind) => !known.includes(kind)),
-    ).toEqual([]);
-  });
-
-  test("grants admit an action on a resource kind exactly when the contract does", () => {
-    const disagree = GRANT_ACTION_VALUES.flatMap((action) =>
-      GRANT_RESOURCE_KIND_VALUES.filter(
-        (kind) =>
-          GRANT_ACTION_RESOURCE_KINDS[action].includes(kind) !==
-          actionAppliesTo(action, kind),
-      ).map((kind) => `${action} on ${kind}`),
-    );
-    expect(disagree).toEqual([]);
   });
 
   test("applies the migration twice without changing the schema", async () => {
@@ -193,6 +162,7 @@ describe("database schema", () => {
       "conversation_repository_read_tallies",
       "conversation_runtime_reports",
       "conversation_runtime_tokens",
+      "conversation_topic_sessions",
       "conversation_topics",
       "conversation_turn_channel_reads",
       "conversation_turn_permits",
@@ -232,7 +202,6 @@ describe("database schema", () => {
       "github_webhook_settings",
       "github_workflow_dispatches",
       "github_workspace_settings",
-      "grants",
       "handoff_lines",
       "handoff_messages",
       "handoff_wakes",
@@ -277,6 +246,7 @@ describe("database schema", () => {
       "memory_tombstones",
       "memory_workspace_settings",
       "mention_thread_statuses",
+      "message_files",
       "model_call_added_days",
       "model_call_archives",
       "model_call_day_hours",
@@ -400,6 +370,7 @@ describe("database schema", () => {
       "users",
       "view_marks",
       "web_sessions",
+      "web_task_drafts",
       "worker_credentials",
       "worker_image_packages",
       "worker_image_refusals",
@@ -407,6 +378,7 @@ describe("database schema", () => {
       "worker_startup_totals",
       "workers",
       "workspace_mcp_connections",
+      "workspace_mcp_server_icons",
       "workspace_mcp_servers",
       "workspace_permission_policies",
       "workspaces",

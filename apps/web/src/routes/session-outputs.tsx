@@ -20,6 +20,7 @@ import {
   CompactList,
   CompactRow,
   DiffStat,
+  formatBytes,
   Link,
   RelativeTime,
   RowAction,
@@ -55,23 +56,6 @@ import {
   useSessionGitHubWork,
 } from "./session-github-work.tsx";
 import { OutputRow, OutputRows } from "./session-output-row.tsx";
-
-const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
-
-export function formatBytes(bytes: number, locale: string): string {
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: UNITS[unit],
-    unitDisplay: "short",
-    maximumFractionDigits: unit === 0 ? 0 : 1,
-  }).format(value);
-}
 
 function useSessionOutputs(session: SessionDetail) {
   const { client } = useWerft();
@@ -568,7 +552,8 @@ function listed(query: {
 /**
  * The outputs tab, one list: the files the session changed, its pull
  * requests and reviews, its pushes, then its `out/` files; achievements and
- * GitHub refusals under them. Reports what the tab's count shows: every row.
+ * GitHub refusals under them. Without a repository the `out/` files are what
+ * the session was for, so they come first. Reports what the tab's count shows: every row.
  */
 export function SessionOutputsPanel({
   session,
@@ -599,14 +584,17 @@ export function SessionOutputsPanel({
     : lengths.reduce<number>((sum, length) => sum + (length ?? 0), 0);
   const refused = (refusals.data?.items.length ?? 0) > 0;
   useEffect(() => onSummary?.({ count, refused }), [onSummary, count, refused]);
+  const files = <SessionOutputs session={session} />;
+  const repository = hasRepository(session);
   return (
     <>
       {/* One list across its parts: a line under every row but the last. */}
       <div className="flex min-w-0 flex-col [&>:last-child_li:last-child]:border-b-0">
+        {repository ? null : files}
         <SessionChangedFiles session={session} changed={changed} />
         <SessionPullRequests session={session} outcomes={outcomes} />
         <SessionGitHubWork session={session} work={work} />
-        <SessionOutputs session={session} />
+        {repository ? files : null}
       </div>
       <SessionAchievements session={session} />
       <SessionGitHubRefusals session={session} />

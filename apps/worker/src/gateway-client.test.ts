@@ -262,7 +262,7 @@ describe("HttpWorkerGatewayClient", () => {
       error: {
         code: "address_not_allowed",
         message: "Werft did not let this session connect to api.example.com.",
-        who: "a workspace admin",
+        who: "a workspace owner",
         where: "https://werft.example.com/agents/a-12",
         next: "ask_person",
         reason: "unknown",

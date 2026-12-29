@@ -25,7 +25,7 @@ const suspend = (_workspaceId: string, userId: string): Write => [
 ];
 
 integration(
-  "the last live admin under concurrent writes, on PostgreSQL",
+  "the last live owner under concurrent writes, on PostgreSQL",
   () => {
     let database: TempDatabase;
     let pool: Pool;
@@ -57,7 +57,7 @@ integration(
       );
       for (const workspaceId of workspaceIds) {
         await pool.query(
-          "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+          "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
           [workspaceId, id],
         );
       }
@@ -68,7 +68,7 @@ integration(
       Number(
         (
           await pool.query<{ n: string }>(
-            "SELECT count(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'admin' AND m.disabled_at IS NULL AND u.disabled_at IS NULL",
+            "SELECT count(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'owner' AND m.disabled_at IS NULL AND u.disabled_at IS NULL",
             [workspaceId],
           )
         ).rows[0]?.n,
@@ -115,7 +115,7 @@ integration(
     ];
 
     for (const [what, left, right] of pairs) {
-      test(`two admins turned off at once (${what}): one commits, the other is refused, and nothing deadlocks`, async () => {
+      test(`two owners turned off at once (${what}): one commits, the other is refused, and nothing deadlocks`, async () => {
         for (let round = 0; round < 5; round++) {
           const ws = await workspace();
           const a = await admin(ws);
@@ -127,7 +127,7 @@ integration(
       });
     }
 
-    test("two suspensions of admins of the same two workspaces lock them in one order: no deadlock", async () => {
+    test("two suspensions of owners of the same two workspaces lock them in one order: no deadlock", async () => {
       for (let round = 0; round < 5; round++) {
         const first = await workspace();
         const second = await workspace();
@@ -140,7 +140,7 @@ integration(
       }
     });
 
-    test("a demotion racing a promotion of a member leaves a live admin either way", async () => {
+    test("a demotion racing a promotion of a member leaves a live owner either way", async () => {
       const ws = await workspace();
       const a = await admin(ws);
       const b = await admin(ws);
@@ -158,7 +158,7 @@ integration(
         [
           demote(ws, b),
           [
-            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
             [ws, member],
           ],
         ],
@@ -187,10 +187,10 @@ integration(
       ]
     > = [
       [
-        "inserted as an admin",
+        "inserted as an owner",
         (ws, userId) => [
           [
-            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
             [ws, userId],
           ],
         ],
@@ -203,7 +203,7 @@ integration(
             [ws, userId],
           ],
           [
-            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
             [ws, userId],
           ],
         ],
@@ -212,7 +212,7 @@ integration(
         "inserted off, then enabled",
         (ws, userId) => [
           [
-            "INSERT INTO memberships (workspace_id, user_id, role, disabled_at) VALUES ($1, $2, 'admin', now())",
+            "INSERT INTO memberships (workspace_id, user_id, role, disabled_at) VALUES ($1, $2, 'owner', now())",
             [ws, userId],
           ],
           [
@@ -225,7 +225,7 @@ integration(
         "a committed member, promoted",
         (ws, userId) => [
           [
-            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
             [ws, userId],
           ],
         ],
@@ -238,7 +238,7 @@ integration(
       ],
     ];
 
-    test("an admin row made live for an account and that account's suspension: whichever commits second is refused", async () => {
+    test("an owner row made live for an account and that account's suspension: whichever commits second is refused", async () => {
       for (const [how, made, before] of madeLive) {
         for (const suspensionFirst of [true, false]) {
           const ws = await workspace();
