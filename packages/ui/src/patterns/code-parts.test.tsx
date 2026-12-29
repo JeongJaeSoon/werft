@@ -22,6 +22,7 @@ const LABELS: CodeLabels = {
   exitCode: (code) => `종료 코드 ${code}`,
   failed: "실패",
   cut: (characters) => `여기서 ${characters}자가 기록에서 빠졌습니다`,
+  cutOf: (characters, total) => `${total}자 가운데 ${characters}자가 빠짐`,
 };
 const draw = (children: ReactNode) =>
   render(<CodeLabelsProvider value={LABELS}>{children}</CodeLabelsProvider>);
@@ -115,6 +116,20 @@ describe("a result", () => {
     await user.click(getByRole("button", { name: "앞의 60줄까지 모두 보기" }));
     expect(text().className).not.toContain("max-h-75");
     expect(copySelected(text())).toBe(LONG);
+  });
+
+  test("that the record cut says so folded and opened, once each", async () => {
+    const { getAllByText, getByRole } = draw(
+      <OutputPart
+        text={`${LONG}\n... [3000 of 9000 characters truncated] ...\n${LONG}`}
+      />,
+    );
+    const said = () => getAllByText("9000자 가운데 3000자가 빠짐");
+    // Folded, the line in the text is scrolled out of sight.
+    expect(said()[0]?.closest("[data-slot=output-text]")).toBeNull();
+    const user = await setupUser();
+    await user.click(getByRole("button", { name: /모두 보기/ }));
+    expect(said()).toHaveLength(1);
   });
 
   test("that failed says its exit code, or that it failed; one with nothing says so", () => {

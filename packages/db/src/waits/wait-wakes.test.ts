@@ -503,6 +503,7 @@ describe("a wait an earlier version armed on a push of its session", () => {
         pullRequestNumber: 9,
       },
       baseline: {},
+      unasked: false,
     });
     expect(await waitOf(id)).toMatchObject({
       target: { pullRequestNumber: 9 },

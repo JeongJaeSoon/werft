@@ -1,4 +1,4 @@
-import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 
 export const agentDockerKo = {
   "agent.docker.title": "Docker",

@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   LINK_MESSAGES,
   type LinkedAccount,
   linkedAccountSchema,
+  type PersonalMcpConnection,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
@@ -21,13 +23,17 @@ import { slackUnlinkHint } from "./linked-accounts.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-// The GitHub row says "연결 안 됨" too; these look at Slack's alone.
-const slackRow = () =>
-  screen.getByRole("heading", { name: "Slack" }).closest("li") as HTMLElement;
-const slackNotLinked = () =>
-  waitFor(() =>
-    expect(within(slackRow()).getByText("연결 안 됨")).toBeTruthy(),
+/** The buttons the linked Slack accounts' rows open with. */
+const slackRows = () => screen.queryAllByRole("button", { name: "Slack" });
+const noneLinked = () => screen.findByText("연결한 계정이 없습니다");
+
+/** Opens the list of what is left to connect. */
+async function pick(user: Awaited<ReturnType<typeof setupUser>>) {
+  await user.click(
+    await screen.findByRole("button", { name: /^계정 연결 \(\d+\)$/ }),
   );
+  return screen.findByRole("dialog", { name: "계정 연결" });
+}
 
 const LINK_ID = "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b";
 const AUTHORIZE = "http://mock-slack.test/openid/connect/authorize?state=s1";
@@ -46,15 +52,107 @@ const slack: LinkedAccount = {
 };
 const meOk = { ...EMPTY_ACCOUNT, "GET /v1/auth/me": () => json(200, me()) };
 
-/** Presses the focused 연결 해제 and confirms in the dialog it opens. */
-async function unlinkFocused(user: Awaited<ReturnType<typeof setupUser>>) {
+/** Opens the focused row, presses 연결 해제 there, and answers the question. */
+async function askToUnlink(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.keyboard("{Enter}");
-  const dialog = await screen.findByRole("dialog");
+  const details = await screen.findByRole("dialog", { name: "Slack" });
+  await user.click(within(details).getByRole("button", { name: "연결 해제" }));
+  return screen.findByRole("dialog", { name: /연결을 해제할까요/ });
+}
+async function unlinkFocused(user: Awaited<ReturnType<typeof setupUser>>) {
+  const dialog = await askToUnlink(user);
   await user.click(within(dialog).getByRole("button", { name: "연결 해제" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }
 
-describe("내 계정 연결", () => {
+describe("연동 계정", () => {
+  test("계정을 연결하는 창에 지금 로그인한 사람을 적는다", async () => {
+    renderAt("/account", meOk);
+    const { user } = me();
+    const dialog = await pick(await setupUser());
+    const line = within(dialog).getByText(/여기서 연결하는 계정은/);
+    expect(line.textContent).toContain(user?.display_name ?? "?");
+    expect(line.textContent).toContain(user?.email ?? "?");
+  });
+
+  test("연결한 것만 한 목록에 보이고, 다시 연결할 것이 맨 위에 온다", async () => {
+    const server = (name: string, state: "none" | "active" | "needs_reauth") =>
+      ({
+        server_id: randomUUID(),
+        name,
+        accepted_auth_kinds: ["oauth"],
+        connection: {
+          state,
+          auth_kind: state === "none" ? null : "oauth",
+          reauth_reason: state === "needs_reauth" ? "invalid_grant" : null,
+          connected_at: null,
+          granted_scope: null,
+          access_expires_at: null,
+        },
+        bearer_last4: null,
+        tool_count: state === "active" ? 3 : null,
+      }) satisfies PersonalMcpConnection;
+    renderAt("/account", {
+      ...meOk,
+      "GET /v1/linked-accounts": () => json(200, { items: [slack] }),
+      "GET /v1/linked-accounts/mcp-servers": () =>
+        json(200, {
+          items: [
+            server("wiki", "active"),
+            server("sentry", "needs_reauth"),
+            server("calendar", "none"),
+          ],
+        }),
+    });
+    const list = await screen.findByRole("list", { name: "연동 계정" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["sentry", "Slack", "wiki"]);
+    // Only the one that needs the person says how it stands.
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector('[data-slot="status-text"]') !== null),
+    ).toEqual([true, false, false]);
+    expect(within(list).getByText("다시 로그인 필요")).toBeTruthy();
+    // GitHub and the calendar are left.
+    const dialog = await pick(await setupUser());
+    expect(
+      screen.queryByRole("button", { name: "계정 연결 (2)", hidden: true }),
+    ).not.toBeNull();
+    expect(
+      within(within(dialog).getByRole("list"))
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["GitHub", "calendar"]);
+  });
+
+  test("모두 연결했으면 버튼에 수가 없고, 창은 더 없다고 말한다", async () => {
+    renderAt("/account", {
+      ...meOk,
+      "GET /v1/linked-accounts": () =>
+        json(200, {
+          items: [
+            slack,
+            {
+              ...slack,
+              id: randomUUID(),
+              provider: "github",
+              external_tenant: "github.com",
+            },
+          ],
+        }),
+    });
+    await screen.findByRole("list", { name: "연동 계정" });
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "계정 연결" }));
+    expect(
+      await screen.findByText("더 연결할 수 있는 서비스가 없습니다."),
+    ).toBeTruthy();
+  });
+
   test("Slack 계정을 해제하기 전에 무엇이 멈추는지 적고, 다시 보기는 켜졌을 때만 적는다", () => {
     const t = (key: string) => key;
     const hint = (waking: "record" | "on") =>
@@ -71,16 +169,17 @@ describe("내 계정 연결", () => {
     expect(linkedAccountSchema.safeParse(slack).success).toBe(true);
   });
 
-  test("GitHub·Slack·Google Workspace 줄은 그림 없이 이름으로만 부른다", async () => {
+  test("GitHub과 Slack은 자기 로고로 보이고, 로고는 읽지 않는다", async () => {
     renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [] }),
     });
-    await screen.findByRole("heading", { name: "GitHub" });
-    for (const name of ["GitHub", "Slack", "Google Workspace"]) {
-      const heading = screen.getByRole("heading", { name });
-      expect(heading.closest("li")?.querySelector("svg")).toBeNull();
-      expect(screen.getAllByText(name).length).toBe(1);
+    const dialog = await pick(await setupUser());
+    for (const name of ["GitHub", "Slack"]) {
+      const row = within(dialog).getByRole("button", { name }).closest("li");
+      const mark = row?.querySelector('[data-slot="service-mark"]');
+      expect(mark?.getAttribute("data-kind")).toBe("brand");
+      expect(mark?.getAttribute("aria-hidden")).toBe("true");
     }
   });
 
@@ -94,12 +193,12 @@ describe("내 계정 연결", () => {
       "GET /v1/linked-accounts": () =>
         json(200, { items: [slack], ...(team && { notice_team: team }) }),
     });
-    await waitFor(() =>
-      expect(within(slackRow()).getByText(/U0MOCK/)).toBeTruthy(),
-    );
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "Slack" }));
+    const details = await screen.findByRole("dialog", { name: "Slack" });
     expect(
-      within(slackRow()).queryByText(
-        "보안 알림을 이 계정의 DM으로도 받습니다. 끌 수 없습니다.",
+      within(details).queryByText(
+        "이 계정의 DM으로도 받습니다. 끌 수 없습니다.",
       ) !== null,
     ).toBe(said);
   });
@@ -114,9 +213,10 @@ describe("내 계정 연결", () => {
           expires_at: "2026-10-11T00:10:00.000Z",
         }),
     });
-    await slackNotLinked();
+    await noneLinked();
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "Slack 계정 연결" }));
+    const dialog = await pick(user);
+    await user.click(within(dialog).getByRole("button", { name: "Slack" }));
     await waitFor(() => expect(left).toEqual([AUTHORIZE]));
     expect(
       api.calls.some((c) => c.path === "/v1/linked-accounts/slack/start"),
@@ -133,7 +233,7 @@ describe("내 계정 연결", () => {
     {
       name: "설치가 없다는 거절은 서버의 안내 문구 그대로다",
       provider: "slack",
-      button: "Slack 계정 연결",
+      button: "Slack",
       error: [
         409,
         "SLACK_NOT_INSTALLED",
@@ -144,7 +244,7 @@ describe("내 계정 연결", () => {
     {
       name: "설정이 없는 설치에서 연결을 시작하면 운영자 문의를 안내한다",
       provider: "slack",
-      button: "Slack 계정 연결",
+      button: "Slack",
       error: [
         503,
         "BACKEND_UNAVAILABLE",
@@ -155,7 +255,7 @@ describe("내 계정 연결", () => {
     {
       name: "워크스페이스에 앱 연동 › Slack 설정이 없으면 오너에게 요청하라고 한다",
       provider: "slack",
-      button: "Slack 계정 연결",
+      button: "Slack",
       error: [
         409,
         "SLACK_LINK_NOT_CONFIGURED",
@@ -166,7 +266,7 @@ describe("내 계정 연결", () => {
     {
       name: "설정이 안 됐다는 시작 거절은 서버의 안내 문구 그대로다",
       provider: "github",
-      button: "GitHub 계정 연결",
+      button: "GitHub",
       error: [
         409,
         "GITHUB_LINK_NOT_CONFIGURED",
@@ -190,16 +290,17 @@ describe("내 계정 연결", () => {
           apiError(...error),
       });
       const user = await setupUser();
-      await user.click(await screen.findByRole("button", { name: button }));
-      expect((await screen.findByRole("alert")).textContent).toBe(text);
+      const dialog = await pick(user);
+      await user.click(within(dialog).getByRole("button", { name: button }));
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
     },
   );
 
   test.each([
-    ["slack", "Slack 계정 연결", true],
-    ["slack", "Slack 계정 연결", false],
-    ["github", "GitHub 계정 연결", true],
-    ["github", "GitHub 계정 연결", false],
+    ["slack", "Slack", true],
+    ["slack", "Slack", false],
+    ["github", "GitHub", true],
+    ["github", "GitHub", false],
   ] as const)(
     "키 서비스를 쓸 수 없어 %s 연결을 시작하지 못하면 그 까닭을 말한다 (%s, retryable: %p)",
     async (provider, button, retryable) => {
@@ -210,8 +311,9 @@ describe("내 계정 연결", () => {
           keyServiceError(retryable),
       });
       const user = await setupUser();
-      await user.click(await screen.findByRole("button", { name: button }));
-      expect((await screen.findByRole("alert")).textContent).toBe(
+      const dialog = await pick(user);
+      await user.click(within(dialog).getByRole("button", { name: button }));
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
         KEY_SERVICE_SAID,
       );
     },
@@ -233,10 +335,6 @@ describe("내 계정 연결", () => {
     expect(
       await screen.findByText("Slack 사용자 U0MOCK (워크스페이스 T0MOCK)"),
     ).toBeDefined();
-    // A linked row offers unlinking only.
-    expect(
-      screen.queryByRole("button", { name: "Slack 계정 연결" }),
-    ).toBeNull();
     // The notice line is there, empty, before anything is announced on it.
     const section = within(
       document.getElementById("linked-accounts") as HTMLElement,
@@ -244,12 +342,9 @@ describe("내 계정 연결", () => {
     const status = section.getByRole("status");
     expect(status.textContent).toBe("");
     const user = await setupUser();
-    screen.getByRole("button", { name: "연결 해제" }).focus();
+    screen.getByRole("button", { name: "Slack" }).focus();
     // Cancelling the dialog sends nothing and gives focus back.
-    await user.keyboard("{Enter}");
-    const dialog = await screen.findByRole("dialog", {
-      name: "Slack 계정 연결을 해제할까요?",
-    });
+    const dialog = await askToUnlink(user);
     expect(
       within(dialog).getByText("Slack 사용자 U0MOCK (워크스페이스 T0MOCK)"),
     ).toBeDefined();
@@ -257,49 +352,24 @@ describe("내 계정 연결", () => {
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("button", { name: "연결 해제" }),
+          screen.getByRole("button", { name: "Slack" }),
       ).toBe(true),
     );
     expect(api.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
     await unlinkFocused(user);
-    await slackNotLinked();
+    await noneLinked();
     expect(section.getByRole("status") === status).toBe(true);
     expect(status.textContent).toBe("Slack 계정 연결을 해제했습니다.");
     // No row is left, so focus goes to the list's heading.
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("heading", { name: "Slack" }),
+          screen.getByRole("heading", { name: "연동 계정" }),
       ).toBe(true),
     );
   });
 
-  test("연결 버튼에 있던 포커스는 다른 탭의 연결로 버튼이 사라지면 새 행의 해제 버튼으로 간다", async () => {
-    let items: LinkedAccount[] = [];
-    const { services } = renderAt("/account", {
-      ...meOk,
-      "GET /v1/linked-accounts": () => json(200, { items }),
-    });
-    const start = await screen.findByRole("button", {
-      name: "Slack 계정 연결",
-    });
-    start.focus();
-    items = [slack];
-    await services.queryClient.invalidateQueries({
-      queryKey: keys.linkedAccounts,
-    });
-    await waitFor(() =>
-      expect(
-        document.activeElement ===
-          screen.getByRole("button", { name: "연결 해제" }),
-      ).toBe(true),
-    );
-    expect(
-      screen.queryByRole("button", { name: "Slack 계정 연결" }),
-    ).toBeNull();
-  });
-
-  test("Slack이 준 이름을 보이고 ID는 그 아래에 둔다", async () => {
+  test("Slack이 준 이름을 보이고 ID는 줄을 눌러야 나온다", async () => {
     renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
@@ -314,10 +384,12 @@ describe("내 계정 연결", () => {
         }),
     });
     expect(await screen.findByText("재순 · 94soon-dev")).toBeDefined();
-    expect(
-      screen.getByText("사용자 ID U0MOCK · 워크스페이스 ID T0MOCK"),
-    ).toBeDefined();
-    expect(screen.queryByText(/Slack 사용자 U0MOCK/)).toBeNull();
+    expect(screen.queryByText(/U0MOCK/)).toBeNull();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "Slack" }));
+    const details = await screen.findByRole("dialog", { name: "Slack" });
+    expect(within(details).getByText("U0MOCK")).toBeDefined();
+    expect(within(details).getByText("T0MOCK")).toBeDefined();
   });
 
   test("이름 하나만 있으면 빠진 쪽은 ID로 보인다", async () => {
@@ -367,17 +439,13 @@ describe("내 계정 연결", () => {
     renderAt("/account", twoLinks());
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
+    slackRows()[0]?.focus();
     await unlinkFocused(user);
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: "연결 해제" }).length).toBe(
-        1,
-      ),
-    );
+    await waitFor(() => expect(slackRows().length).toBe(1));
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("button", { name: "연결 해제" }),
+          screen.getByRole("button", { name: "Slack" }),
       ).toBe(true),
     );
     expect(
@@ -389,13 +457,9 @@ describe("내 계정 연결", () => {
     renderAt("/account", twoLinks());
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[1]?.focus();
+    slackRows()[1]?.focus();
     await unlinkFocused(user);
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: "연결 해제" }).length).toBe(
-        1,
-      ),
-    );
+    await waitFor(() => expect(slackRows().length).toBe(1));
     await waitFor(() =>
       expect(
         document.activeElement?.closest("li")?.textContent?.includes("U0MOCK"),
@@ -451,19 +515,15 @@ describe("내 계정 연결", () => {
     });
     await screen.findByText("Slack 사용자 U0THIRD (워크스페이스 T0THIRD)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
+    slackRows()[0]?.focus();
     await unlinkFocused(user);
-    screen.getAllByRole("button", { name: "연결 해제" })[2]?.focus();
+    slackRows()[2]?.focus();
     await unlinkFocused(user);
     await waitFor(() => expect(Object.keys(gates).length).toBe(2));
     // The first answer's reread already lacks both rows.
     gates[LINK_ID]?.();
     gates[THIRD_ID]?.();
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: "연결 해제" }).length).toBe(
-        1,
-      ),
-    );
+    await waitFor(() => expect(slackRows().length).toBe(1));
     await waitFor(() =>
       expect(
         document.activeElement?.closest("li")?.textContent?.includes("U0OTHER"),
@@ -505,7 +565,7 @@ describe("내 계정 연결", () => {
     });
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
+    slackRows()[0]?.focus();
     await unlinkFocused(user);
     await user.tab();
     await unlinkFocused(user);
@@ -516,11 +576,11 @@ describe("내 계정 연결", () => {
       ).toBe(true),
     );
     releaseFirst();
-    await slackNotLinked();
+    await noneLinked();
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("heading", { name: "Slack" }),
+          screen.getByRole("heading", { name: "연동 계정" }),
       ).toBe(true),
     );
   });
@@ -536,7 +596,7 @@ describe("내 계정 연결", () => {
     });
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
+    slackRows()[0]?.focus();
     await unlinkFocused(user);
     expect(
       await screen.findByRole("button", { name: "다시 시도" }),
@@ -544,7 +604,7 @@ describe("내 계정 연결", () => {
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("heading", { name: "Slack" }),
+          screen.getByRole("heading", { name: "연동 계정" }),
       ).toBe(true),
     );
   });
@@ -554,7 +614,7 @@ describe("내 계정 연결", () => {
     const { api } = renderAt("/account", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    const first = screen.getAllByRole("button", { name: "연결 해제" })[0];
+    const first = slackRows()[0];
     first?.focus();
     await unlinkFocused(user);
     if (first) await user.click(first);
@@ -575,7 +635,7 @@ describe("내 계정 연결", () => {
     renderAt("/account", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
+    slackRows()[0]?.focus();
     await unlinkFocused(user);
     // A click outside <main> (which would take focus itself) leaves it on
     // the page, just as the removed row will.
@@ -585,11 +645,7 @@ describe("내 계정 연결", () => {
     expect(
       await screen.findByText("Slack 계정 연결을 해제했습니다."),
     ).toBeDefined();
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: "연결 해제" }).length).toBe(
-        1,
-      ),
-    );
+    await waitFor(() => expect(slackRows().length).toBe(1));
     expect(document.activeElement === document.body).toBe(true);
   });
 
@@ -598,7 +654,7 @@ describe("내 계정 연결", () => {
     const { services } = renderAt("/account", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
+    slackRows()[0]?.focus();
     await unlinkFocused(user);
     await services.queryClient.invalidateQueries({
       queryKey: keys.linkedAccounts,
@@ -642,18 +698,14 @@ describe("내 계정 연결", () => {
     });
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
-    screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
+    slackRows()[0]?.focus();
     await unlinkFocused(user);
     await user.tab();
     await unlinkFocused(user);
     refuse();
     await screen.findByRole("alert");
     answer();
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: "연결 해제" }).length).toBe(
-        1,
-      ),
-    );
+    await waitFor(() => expect(slackRows().length).toBe(1));
     await waitFor(() =>
       expect(
         document.activeElement?.closest("li")?.textContent?.includes("U0MOCK"),
@@ -668,7 +720,7 @@ describe("내 계정 연결", () => {
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: () =>
         apiError(500, "INTERNAL", "boom"),
     });
-    const button = await screen.findByRole("button", { name: "연결 해제" });
+    const button = await screen.findByRole("button", { name: "Slack" });
     const user = await setupUser();
     button.focus();
     await unlinkFocused(user);
@@ -713,7 +765,7 @@ describe("내 계정 연결", () => {
       LINK_MESSAGES.taken,
     );
     expect(
-      screen.getByRole("link", { name: "내 계정 연결로" }).getAttribute("href"),
+      screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
     ).toBe("/account#linked-accounts");
   });
 
@@ -759,7 +811,7 @@ describe("내 계정 연결", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
-    await slackNotLinked();
+    await noneLinked();
     expect(calls).toBe(2);
   });
 
@@ -778,7 +830,7 @@ describe("내 계정 연결", () => {
   });
 });
 
-describe("내 계정 연결 — GitHub", () => {
+describe("연동 계정 — GitHub", () => {
   const GITHUB_LINK_ID = "6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d";
   const github: LinkedAccount = {
     ...slack,
@@ -790,10 +842,6 @@ describe("내 계정 연결 — GitHub", () => {
   };
   const AUTHORIZE_GITHUB =
     "https://github.com/login/oauth/authorize?client_id=Iv23lifake&state=s1";
-  const githubRow = () =>
-    screen
-      .getByRole("heading", { name: "GitHub" })
-      .closest("li") as HTMLElement;
 
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     expect(linkedAccountSchema.safeParse(github).success).toBe(true);
@@ -809,9 +857,8 @@ describe("내 계정 연결 — GitHub", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "GitHub 계정 연결" }),
-    );
+    const dialog = await pick(user);
+    await user.click(within(dialog).getByRole("button", { name: "GitHub" }));
     await waitFor(() => expect(left).toEqual([AUTHORIZE_GITHUB]));
     expect(
       api.calls.filter((c) => c.path === "/v1/linked-accounts/github/start")
@@ -825,11 +872,15 @@ describe("내 계정 연결 — GitHub", () => {
       "GET /v1/linked-accounts": () =>
         json(200, { items: [], linkable_providers: ["slack"] }),
     });
+    const user = await setupUser();
+    const dialog = await pick(user);
     expect(
-      await screen.findByText("오너가 사용자 연결을 켜야 합니다"),
+      within(dialog).getByText("오너가 사용자 연결을 켜야 합니다"),
     ).toBeDefined();
-    const button = within(githubRow()).getByRole("button", { name: "연결" });
-    expect(button.hasAttribute("disabled")).toBe(true);
+    const button = within(dialog).getByRole("button", { name: "GitHub" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await user.click(button);
+    expect(api.calls.some((c) => c.method === "POST")).toBe(false);
     expect(api.calls.some((c) => c.path.includes("github-settings"))).toBe(
       false,
     );
@@ -848,18 +899,19 @@ describe("내 계정 연결 — GitHub", () => {
         });
       },
     });
+    const row = await screen.findByRole("button", { name: "GitHub" });
+    expect(row.closest("li")?.textContent).toContain("octocat");
+    const user = await setupUser();
+    await user.click(row);
+    const details = within(
+      await screen.findByRole("dialog", { name: "GitHub" }),
+    );
     expect(
-      await screen.findByText(
-        "commit에 들어가는 줄: Co-authored-by: octocat <583231+octocat@users.noreply.github.com>",
+      details.getByText(
+        "Co-authored-by: octocat <583231+octocat@users.noreply.github.com>",
       ),
     ).toBeDefined();
-    const row = within(githubRow());
-    expect(row.getByText("octocat")).toBeDefined();
-    expect(row.queryByRole("button", { name: "GitHub 계정 연결" })).toBeNull();
-    // Slack's row is untouched by a GitHub link.
-    await slackNotLinked();
-    const user = await setupUser();
-    await user.click(row.getByRole("button", { name: "연결 해제" }));
+    await user.click(details.getByRole("button", { name: "연결 해제" }));
     // Nothing is sent until the dialog naming the account is confirmed.
     const dialog = await screen.findByRole("dialog", {
       name: "GitHub 계정 연결을 해제할까요?",
@@ -869,11 +921,7 @@ describe("내 계정 연결 — GitHub", () => {
     expect(
       await screen.findByText("GitHub 계정 연결을 해제했습니다."),
     ).toBeDefined();
-    await waitFor(() =>
-      expect(
-        within(githubRow()).getByRole("button", { name: "GitHub 계정 연결" }),
-      ).toBeDefined(),
-    );
+    await noneLinked();
   });
 
   test("GitHub가 돌려보내면 code·state를 GitHub 콜백에 한 번 보내고 목록으로 간다", async () => {
@@ -892,7 +940,7 @@ describe("내 계정 연결 — GitHub", () => {
     await waitFor(() =>
       expect(history.location.href).toBe("/account#linked-accounts"),
     );
-    expect(await within(githubRow()).findByText("octocat")).toBeDefined();
+    expect(await screen.findByText("octocat")).toBeDefined();
     expect(
       api.calls
         .filter((c) => c.path.startsWith("/v1/linked-accounts/"))
@@ -913,7 +961,7 @@ describe("내 계정 연결 — GitHub", () => {
       LINK_MESSAGES.githubTaken,
     );
     expect(
-      screen.getByRole("link", { name: "내 계정 연결로" }).getAttribute("href"),
+      screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
     ).toBe("/account#linked-accounts");
   });
 

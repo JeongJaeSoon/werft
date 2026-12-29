@@ -27,8 +27,10 @@
 #                        release, which must answer on the upgraded database.
 #                        Where a migration the release lacks says the servers
 #                        stop first (tests/compat/upgrade-order.ts), they are
-#                        scaled to none before the control plane's upgrade, and
-#                        the guide's SQL runs before the rollback.
+#                        scaled to none before the control plane's upgrade, with
+#                        the DM turns done and the waiting session paused, which
+#                        waits again after it, and the guide's SQL runs before
+#                        the rollback.
 #                        The other rollback and the list steps need one
 #                        release on both sides and run only without it.
 #                        Web DM turns are sent all through the upgrade and a
@@ -533,6 +535,22 @@ if [ -n "$FROM_RELEASE" ]; then
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
   turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atqc "$1" </dev/null; }
+  # What of the DM turns is still to come, one line each. The slack role marks
+  # a web turn (slack_status_reset_at) once nothing of it is left, its next try
+  # written or none to come; the row of a sent message itself never ends. A
+  # message whose first turn is not queued yet has no such turn to look at.
+  open_turns_sql="SELECT 'turn ' || t.id || ' ' || t.state || ', in the queue: ' || coalesce(q.state, '-')
+      FROM conversation_turns t LEFT JOIN conversation_turn_queue q ON q.turn_id = t.id
+      WHERE t.origin = 'm2' AND t.slack_status_reset_at IS NULL
+    UNION ALL
+    SELECT 'message ' || i.id || ' with no turn' FROM conversation_inputs i
+      WHERE i.client_message_id IS NOT NULL AND i.not_started_reason IS NULL
+        AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q WHERE q.input_id = i.id)"
+  # s1_answers <turn>: S1's pending request is allowed, and that turn ends.
+  s1_answers() {
+    post "/v1/sessions/${s1}/answers" "$(jq -nc --arg r "$request_before" '{request_id: $r, kind: "permission", action: "allow"}')" >/dev/null
+    wait_turn "$s1" "$1"
+  }
   # A session of 40 days ago, set back in time: its model calls, one of which
   # asked for a tool, and what they cost.
   s_old="$(new_session '{"id":"upgrade-old","final":"old turn done","steps":[{"tool":"Bash","input":{"description":"say it","command":"echo old"}}]}')"
@@ -659,21 +677,32 @@ if [ -n "$FROM_RELEASE" ]; then
   while read -r name; do : >"$work/old-migrations/${name}"; done <"$work/old-migrations.txt"
   stops_first="$(bun "$root/tests/compat/upgrade-order.ts" stops-first "$work/old-migrations" "$root/packages/db/migrations")"
   replicas_before="$(replicas)"
+  s1_turn=1
   if [ -n "$stops_first" ]; then
     printf 'the servers stop before the control phase, for:\n%s\n' "$stops_first"
+    # A new chart can change the api's Pod template, which replaces its Pods in
+    # the first phase too.
+    open_api
+    # A worker with no api gives its session up after about a minute, as the
+    # guide says, and the stop can last that long. S1 finishes its turn and is
+    # paused, and waits again on the release's worker once the api is back.
+    s1_answers "$s1_turn"
+    pause_session "$s1"
+    rows_before="$(rows)"
     # A turn under way when the api goes may be cut, so those sent finish
     # first. One sent from the stop on waits for the new api and is judged as
     # any other.
     touch "$work/dm-hold"
-    open_turns=""
-    for _ in $(seq 1 180); do
+    open_turns="the sender did not hold"
+    # A failed turn is tried again after up to 5 minutes.
+    for _ in $(seq 1 600); do
       if [ -e "$work/dm-held" ]; then
-        open_turns="$(turn_sql "SELECT count(*) FROM conversation_turns WHERE ended_at IS NULL")"
-        [ "$open_turns" != 0 ] || break
+        open_turns="$(turn_sql "$open_turns_sql")"
+        [ -n "$open_turns" ] || break
       fi
       sleep 1
     done
-    [ "$open_turns" = 0 ] || fail "DM turns were still under way before the stop: ${open_turns:-the sender did not hold}"
+    [ -z "$open_turns" ] || fail "DM turns were still under way before the stop: ${open_turns}"
     stop_servers api slack scheduler
     rm "$work/dm-hold"
   fi
@@ -694,6 +723,22 @@ if [ -n "$FROM_RELEASE" ]; then
     '.jobs == [$job] and (.since | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $from' <<<"$due" >/dev/null ||
     fail "the control phase's migrate Job did not store its isolation check"
   open_api
+  if [ -n "$stops_first" ]; then
+    [ "$(rows)" = "$rows_before" ] || fail "the control phase left $(rows) session and checkpoint rows, not ${rows_before}"
+    resumed="$(post "/v1/sessions/${s1}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s1}" | jq .revision)" '{expected_revision: $r}')")"
+    settle_receipt "$(jq -r .receipt_id <<<"$resumed")" resume
+    wait_session "active" '.admission_state == "active"' "$s1"
+    s1_turn=2
+    post "/v1/sessions/${s1}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-wait-again","final":"approved again","steps":[{"tool":"Write","input":{"file_path":".kube/up-again.txt","content":"upgrade\n"}}]}' '{message: $m}')" >/dev/null
+    wait_session "waiting for input" '.status == "needs_input"' "$s1"
+    request_before="$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')"
+    [ -n "$request_before" ] && [ "$request_before" != null ] || fail "S1 has no pending request after the stop"
+    parks_late "$s1"
+    worker_before="$(worker_pods "$s1")"
+    [ "$(echo "$worker_before" | grep -c .)" = 1 ] || fail "S1 does not have exactly one worker Pod: ${worker_before}"
+    [ "$(pod_image "$s1")" = "$(jq -r '.[0].image' <<<"$old_workers")" ] || fail "S1 runs $(pod_image "$s1"), not ${FROM_RELEASE}'s worker"
+    rows_before="$(rows)"
+  fi
   [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
     fail "S1's pending request changed across the control phase"
   [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
@@ -724,8 +769,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
   prefix_kept "$s1" "$work/ids-s1-before"
   prefix_kept "$s2" "$work/ids-s2-before"
-  post "/v1/sessions/${s1}/answers" "$(jq -nc --arg r "$request_before" '{request_id: $r, kind: "permission", action: "allow"}')" >/dev/null
-  wait_turn "$s1" 1
+  s1_answers "$s1_turn"
   echo "S1 answered on this checkout; its turn completed on ${FROM_RELEASE}'s worker"
   resumed="$(post "/v1/sessions/${s2}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s2}" | jq .revision)" '{expected_revision: $r}')")"
   settle_receipt "$(echo "$resumed" | jq -r .receipt_id)" resume

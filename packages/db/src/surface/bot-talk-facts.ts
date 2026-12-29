@@ -1,3 +1,4 @@
+import { addEventText } from "@werft-ai/contracts";
 import type {
   BotTalkFacts,
   BotTalkStore,
@@ -48,11 +49,7 @@ function turnOf(row: TurnRow, events: readonly EventRow[]): BotTalkTurn {
   for (const event of events) {
     const payload = (event.payload ?? {}) as Record<string, unknown>;
     if (event.type === "assistant") {
-      if (
-        payload.parent_tool_use_id == null &&
-        typeof payload.text === "string"
-      )
-        said.push(payload.text);
+      if (payload.parent_tool_use_id == null) addEventText(said, payload);
       continue;
     }
     if (event.type === "tool_use") {

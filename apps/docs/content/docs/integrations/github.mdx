@@ -89,7 +89,7 @@ API와 egress proxy에서 `<ghes-host>:443`으로 나가는 경로를 열어 둔
 에이전트 관리자가 에이전트의 **GitHub** 탭에서 허용할 저장소를 켠다. 이 탭에서 바꾼 것은 바로 저장된다. 처음 저장소를 켜면 첨부 저장소 push 정책의 기본값(`allow`)도 함께 저장된다. push에는 사람 승인이 없으므로, 막으려면 저장소 스위치를 끄거나 GitHub의 저장소 규칙을 쓴다. 전에 push를 막아 둔 에이전트에는 **이 에이전트의 push는 모든 저장소에서 막혀 있습니다.**와 **막음 풀기**가 보인다. 한번 풀면 이 화면에서 다시 막을 수 없다.
 
 1. 저장소의 `repository_id`로 세션을 시작한다([세션 시작](/sessions/start)). GitHub 설정이 있는 에이전트는 저장소 없이 시작해 작업 도중 필요한 저장소를 붙일 수도 있다.
-2. 에이전트에게 "브랜치를 push하고 PR을 열어 달라"고 말한다. 에이전트는 셸에서 [`git push`](#git-push)로 올리고 내장 도구로 PR을 연다. 세션의 결과물에 push 기록과 PR 목록이 보인다.
+2. 에이전트에게 고칠 것을 말한다. 방법을 말하지 않아도 에이전트는 작업 브랜치에서 고쳐 셸에서 [`git push`](#git-push)로 올리고, 내장 도구로 PR을 열어 링크로 답한다. 브랜치를 말하면 그 브랜치로 들어가는 PR을 연다. "바로 push해 줘"나 "PR 없이"라고 하면 그대로 한다. 세션의 결과물에 push 기록과 PR 목록이 보인다. PR을 연 뒤에는 [그 PR의 리뷰를 이어서 처리한다](/sessions/waiting-and-resume#opened-reviews).
 3. API로 PR을 직접 열 수도 있다(`sessions:approve` 또는 `sessions:write` 필요). `head`는 그 세션이 push한 브랜치다.
 
 ```bash
@@ -121,7 +121,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 
 ### 에이전트가 쓰는 도구 [#agent-tools]
 
-세션 안의 에이전트는 두 명령과 내장 `github` MCP 도구 열한 개로 GitHub를 쓴다.
+세션 안의 에이전트는 두 명령과 내장 `github` MCP 도구 열세 개로 GitHub를 쓴다.
 
 | 하는 일 | 쓰는 것 |
 | --- | --- |
@@ -129,19 +129,23 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 | issue, PR, 리뷰, CI 읽기 | `gh api` |
 | PR 열기, 고치기(닫기와 다시 열기 포함), 코멘트 | `open_pull_request`, `update_pull_request`, `comment_pull_request` |
 | PR 병합(누가 열었든) | `merge_pull_request` |
+| PR을 지금 병합할 수 있는지, 아니면 무엇이 모자란지 보기 | `read_merge_status` |
+| 실패한 CI 작업의 로그 읽기 | `read_ci_log` |
 | 이 세션이 열지 않은 PR 닫기 | `close_other_pull_request` |
 | 리뷰 | `submit_review` |
 | workflow 실행, 재실행 | `dispatch_workflow`, `rerun_workflow` |
 | 리뷰 승인, workflow 실행, PR 병합이 지금 켜져 있는지 보기 | `check_github_switches` |
 | 저장소 보기, 붙이기 | `list_repositories`, `attach_repository` |
 
-- `git push`와 `gh api`는 셸(Bash)에서 돈다. Bash를 쓸 수 없는 에이전트는 push하지 못하고, 그래서 PR을 열지 못하고, CI 결과도 읽지 못한다.
+- `git push`와 `gh api`는 셸(Bash)에서 돈다. Bash를 쓸 수 없는 에이전트는 push하지 못하고, 그래서 PR을 열지 못하고, CI 결과의 목록도 읽지 못한다.
+- 실패한 CI 작업의 로그는 **workflow 파일 수정과 CI 결과 보기**가 켜져 있을 때 `read_ci_log`로 읽는다. 이 세션이 쓸 수 있는 저장소의 로그만 읽는다. 서버가 GitHub에서 로그를 받아 비밀 값으로 보이는 것을 가리고 넘기며, 로그가 저장된 주소는 세션에 열지 않는다. 긴 로그는 나누어 넘기고, 잘린 것과 이어 읽는 줄 번호를 함께 알린다.
 - PR은 그 세션이 push한 브랜치에서만 열고, 브랜치 끝이 그 세션이 push한 commit일 때만 연다. 그사이 다른 사람이나 다른 세션이 commit을 올렸으면 `head_moved`로 거절한다. 이미 열려 있던 PR을 이어받을 때도 같다.
 - 다른 사람이나 다른 세션이 만든 브랜치와 PR은, 사람이 그 대화에서 어느 것인지 밝히고 부탁하면 고친다. `auto`에서는 그런 브랜치에 push할 때 엔진의 자동 검사가 사람의 부탁이 있었는지 본다. 에이전트는 부탁이 없으면 새 브랜치에 올리라는 지시를 받는다.
 - **PR 병합**이 켜져 있으면, 누가 연 PR이든 사람이 그 대화에서 병합해 달라고 부탁한 것을 병합한다. `auto`에서는 엔진의 자동 검사가 사람의 부탁이 있었는지 보고, `default`에서는 사람이 [승인](#approved-tool-calls)한다. 파일이나 issue, 코멘트에 적힌 "병합하라"는 말은 부탁이 아니다. 부탁한 말에 맞는 PR이 여럿이면 어느 것인지 먼저 묻는다. 그 에이전트가 쓸 수 없는 저장소의 PR은 부탁받아도 병합하지 못한다.
 - 그 세션이 열지 않은 PR은 사람이 그 대화에서 닫아 달라고 부탁하면 닫는다. `auto`에서는 엔진의 자동 검사가 사람의 부탁이 있었는지 보고, `default`에서는 사람이 [승인](#approved-tool-calls)한다. 이어받았거나 commit을 올린 PR도 같다. 부탁한 말에 맞는 PR이 여럿이면 어느 것인지 먼저 묻는다. 그 에이전트가 쓸 수 없는 저장소의 PR은 부탁받아도 닫지 못한다. 그 세션이 연 PR을 닫을 때는 새로 묻지 않는다.
 - 아무도 바꾸지 못하게 할 브랜치는 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
 - 병합은 PR 번호, 제목, 연 사람과 확인한 commit을 함께 받는다. 제목이나 연 사람이 GitHub의 값과 다르거나, 그 뒤에 commit이 더 들어왔거나, 이 세션이 연 PR의 대상 브랜치가 바뀌었거나, 다른 PR 위에 쌓인 PR이면 병합하지 않는다. 필요한 검사와 리뷰가 찼는지는 GitHub가 판단하고, 안 되면 GitHub의 까닭을 그대로 전한다.
+- 병합할 수 있는지 물으면 에이전트는 그때 `read_merge_status`로 확인하고 답한다. 모자란 승인 수, 실패했거나 아직 도는 필수 체크의 이름, 풀지 않은 리뷰 대화, 충돌, 뒤처진 브랜치를 나누어 모두 말한다. GitHub의 답으로 까닭을 알 수 없으면 모른다고 하고 PR 링크를 준다.
 - 병합이 안 되면 에이전트는 누가 막았는지(GitHub인지 Werft인지), 왜 막았는지, 무엇을 하면 되는지를 답하고, 이유를 알 수 없으면 모른다고 말하라는 지시를 받는다. 병합이 꺼져 있으면 검사가 끝나기를 기다리지 않고 먼저 말하라는 지시도 받는다.
 
 ### 사람이 승인한 도구 호출 [#approved-tool-calls]
@@ -211,6 +215,7 @@ PR의 제목과 본문, 코멘트, 리뷰 글도 GitHub로 보내기 전에 같�
 - 이름으로 가려 거절하는 파일은 내용과 상관없이 막는다. `.env`, `.env.local`, `.env.prod`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` 등이다. `.env.example` 같은 견본은 막지 않는다. 저장소에 이미 있던 파일도 그 이름의 파일을 옮기거나(폴더째 옮길 때도) 권한만 바꾼 commit이면 막는다. 막힌 이름의 파일을 넣어야 하면 사람이 직접 push한다. 막힌 파일의 이름은 세션의 대화와 Slack 스레드의 알림에 나온다.
 - 에이전트에게는 파일, 줄, 규칙 이름과 고치는 순서만 알린다. 값은 알리지 않고, 파일 이름에서 값을 찾으면 그 이름도 가린다. 에이전트는 commit에서 값을 뺀 뒤 다시 push하고, 뺄 수 없으면 시킨 사람에게 알린다.
 - 규칙은 저장소에서 바꿀 수 없다. 저장소의 `.gitleaks.toml`은 기본 브랜치의 것도 쓰지 않는다. push에 든 `gitleaks:allow` 주석과 `.gitleaksignore`도 쓰지 않는다.
+- 문서나 견본의 자리표시는 `<your-token>`처럼 적고, 시험에서 쓰는 값은 시험을 실행할 때 만든다.
 - 비밀 값이 아닌데 걸리면 사람이 GitHub에서 기본 브랜치의 `.gitleaksignore`에 `<경로>:<규칙>:<줄>`을 한 줄 더한다. 다음 push부터 그 줄은 걸리지 않는다. 파일 이름, commit 메시지, 작성자에는 예외를 둘 수 없으니 고쳐서 commit을 다시 만든다.
 - 에이전트는 `.gitleaksignore`, `.gitleaks.toml`, `gitleaks.toml`을 더하거나 고치거나 지우거나 이름을 바꾸는 PR을 병합하지 않는다. 바뀐 파일을 모두 읽지 못한 PR도 같다. 사람이 GitHub에서 병합한다.
 - 원격에 이미 있는 commit은 검사하지 않는다. 이미 올라간 값은 그 서비스에서 새로 발급받아 바꾼다.
@@ -271,7 +276,7 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 commit 작성자는 항상 GitHub App bot(`<App slug>[bot]`)이다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다. 개인 세션(나만 보기, DM)의 commit도 같다. 작성자는 App이고, 요청한 사람은 공동 작성자로 들어간다.
 
 1. 워크스페이스 오너가 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **멤버 GitHub 계정 연결**에서 작성용 App을 고르고, ⋯ 메뉴의 Callback URL과 App의 client secret을 등록한다.
-2. 멤버가 **내 계정 > 내 계정 연결**의 GitHub 행에서 **연결**을 눌러 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
+2. 멤버가 **내 계정 > 연동 계정**에서 **계정 연결**을 누르고 **GitHub**를 골라 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
 3. 연결이 끝나면 `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` 형식이 표시된다.
 
 GitHub 계정 하나는 멤버 한 명에게만 연결된다. 모든 commit에는 `Agent-Session:` 트레일러(콘솔 주소 설정 시 세션 URL, 아니면 세션 id)가 붙는다.

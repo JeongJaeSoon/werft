@@ -109,7 +109,10 @@ describe("what a command printed", () => {
   test("says how much the record left out", () => {
     expect(
       readOutput("a\n... [3000 characters truncated] ...\nb").lines[1],
-    ).toEqual({ kind: "cut", characters: 3000 });
+    ).toEqual({ kind: "cut", characters: 3000, total: null });
+    expect(
+      readOutput("a\n... [3000 of 9000 characters truncated] ...\nb").lines[1],
+    ).toEqual({ kind: "cut", characters: 3000, total: 9000 });
   });
 
   test("keeps columns in line, but not words with two spaces", () => {

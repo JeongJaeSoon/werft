@@ -4,10 +4,17 @@ import {
   fakeSecret,
   fakeWerftToken,
   unsaid,
+  workFor,
 } from "@werft-ai/testkit/secret-shapes";
-import { SecretFilterError } from "./secret-filter.ts";
+import { REDACTED } from "./redaction.ts";
+import {
+  INLINE_LIMIT_MS,
+  inOneLimit,
+  SecretFilterError,
+} from "./secret-filter.ts";
 import {
   hiddenValueIn,
+  maskAnswer,
   maskForReader,
   maskOrWithhold,
   showsHidden,
@@ -58,6 +65,22 @@ describe("what a person reads in place of a secret", () => {
       note: "저장소에 올렸습니다",
       command: "echo [가린 키: GitHub]",
     });
+  });
+
+  test("stands for the mark an agent read and repeats, but not in what a person approves", () => {
+    const said: Record<string, string> = {
+      [`암호는 ${REDACTED}입니다`]: "암호는 [가린 값]입니다",
+      [`it is ${REDACTED} now`]: "it is [Hidden value] now",
+      [`それは${REDACTED}です`]: "それは[伏せた値]です",
+    };
+    for (const [text, shown] of Object.entries(said)) {
+      expect(maskAnswer(text)).toBe(shown);
+      expect(maskOrWithhold({ text })).toEqual({ text: shown });
+      expect(maskForReader(text)).toBe(text);
+    }
+    expect(read(pat, maskAnswer(`${REDACTED} ${pat}`, "ko"))).toBe(
+      "[가린 값] [가린 키: GitHub]",
+    );
   });
 
   test("names whose key it was, and says no more than a value when it cannot", () => {
@@ -173,6 +196,20 @@ describe("a text that could not be checked", () => {
     expect(() => maskForReader({ a: ["fine", UNCHECKABLE] })).toThrow(
       SecretFilterError,
     );
+  });
+
+  test("is left out unread once the time for all of the event is spent, a secret in it as well", () => {
+    const event = { a: "앞의 말", b: `x ${pat}`, c: ["그 뒤의 말"] };
+    const shown = inOneLimit(() => {
+      workFor(INLINE_LIMIT_MS);
+      return maskOrWithhold(event);
+    });
+    const withheld = withheldTextFor("말");
+    expect(JSON.parse(unsaid(JSON.stringify(shown), pat))).toEqual({
+      a: withheld,
+      b: withheld,
+      c: [withheld],
+    });
   });
 
   test("is left out of the event it is part of, and the rest of it stays", () => {

@@ -28,6 +28,8 @@ export const CONVERSATION_WAIT_REFUSAL_VALUES = [
   // A reply is waited for in the turn's own thread alone, and one was named.
   "other_thread",
   "ci_read_disabled",
+  // A task of the thread goes on with the pull request's reviews already.
+  "task_follows_reviews",
   // GitHub gave no answer just now.
   "unavailable",
   // A person turned off the wait that woke the turn.

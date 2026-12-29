@@ -99,6 +99,38 @@ describe("a request once it is settled", () => {
     },
   );
 
+  test.each([
+    ["ALLOW_ONCE", "Allowed·git push origin main …·Mina 10:00"],
+    [
+      "ALLOW_FILE",
+      "Allowed·git push origin main …·Always allow this file·Mina 10:00",
+    ],
+  ])(
+    "allowed as its MCP server offers (%s) names only what goes on",
+    (choice, text) => {
+      const view = line({
+        choice,
+        request: {
+          ...RUN,
+          confirm: {
+            server: "google-drive",
+            message: "Go on?",
+            options: [
+              { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+              {
+                value: "ALLOW_FILE",
+                label: "Always allow this file",
+                kind: "lasting",
+              },
+            ],
+            account: { owner: "agent" },
+          },
+        } as PendingRequest,
+      });
+      expect(words(view)).toBe(text);
+    },
+  );
+
   test("one closed beside a denied one names no one, and says why", () => {
     const view = line(
       { outcome: "cancelled_beside_denied", decided_by: null },

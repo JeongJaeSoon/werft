@@ -13,7 +13,7 @@ import type {
 import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { publicChannelsOf } from "./channel-read-audience.ts";
-import { slackReplyAgain } from "./outbox-delivery.ts";
+import { slackReplyAgain, slackReplyInstead } from "./outbox-delivery.ts";
 import {
   slackAiLabelSuffix,
   slackWerftCardLabel,
@@ -322,8 +322,11 @@ async function drawReply(
   if (now === null) return null;
   return {
     rendered: now.rendered,
-    ...(await slackReplyAgain(claim, now.foot, claim.aiLabel)),
+    ...(now.instead === undefined
+      ? await slackReplyAgain(claim, now.foot, claim.aiLabel)
+      : slackReplyInstead(now.instead)),
     whole: true,
+    ...(now.gone ? { removed: true } : {}),
   };
 }
 

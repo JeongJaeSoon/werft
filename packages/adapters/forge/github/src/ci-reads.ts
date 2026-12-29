@@ -20,6 +20,7 @@ type CiReads = Pick<
   | "listOpenPullRequestHeads"
   | "listPullRequestFiles"
   | "listPullRequestReviews"
+  | "reviewHasComments"
   | "getRepositoryPermission"
   | "listWorkflowRunJobs"
   | "readJobLog"
@@ -236,6 +237,7 @@ export function ciReadsOf(deps: {
                           },
                     state: review.state,
                     submittedAt: new Date(review.submitted_at),
+                    hasBody: review.body.trim() !== "",
                   },
                 ],
           ),
@@ -243,6 +245,23 @@ export function ciReadsOf(deps: {
         };
       } catch (error) {
         throw failed("pull request reviews read", error);
+      }
+    },
+    async reviewHasComments(number, reviewId) {
+      try {
+        const { data } = await once.request(
+          "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments",
+          {
+            ...target,
+            pull_number: number,
+            review_id: reviewId,
+            per_page: 1,
+            headers,
+          },
+        );
+        return data.length > 0;
+      } catch (error) {
+        throw failed("pull request review comments read", error);
       }
     },
     async getRepositoryPermission(login) {

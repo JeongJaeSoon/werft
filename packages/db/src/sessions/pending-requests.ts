@@ -1,21 +1,15 @@
 import { randomUUID } from "node:crypto";
 import {
-  classifierLimitSchema,
   type InputWait,
   PENDING_REQUEST_KIND_VALUES,
-  type PendingQuestion,
-  type PendingRememberRule,
   type PendingRequest,
   pendingQuestionSchema,
   permissionClassifierSchema,
   presentPendingRequest,
-  rememberRuleSchema,
   SETTLED_REQUESTS_MAX,
   type SettledRequest,
   sessionMessageSchema,
-  THREAD_POST_REQUEST_TOOL,
   WRITES_TO_AGENT,
-  writesToAgent,
 } from "@werft-ai/contracts";
 import type {
   AnswerRequestInput,
@@ -26,6 +20,9 @@ import type {
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
+  mcpChoiceReach,
+  mcpConfirmOf,
+  mcpConfirmViewOf,
   REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_STOP_REASONS,
   receiptActorOf,
@@ -88,6 +85,10 @@ import {
 } from "./parked-group.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import {
+  publicPendingRequest,
+  type StoredPayload,
+} from "./pending-request-view.ts";
+import {
   actionable,
   answerable,
   answerableRequest,
@@ -142,19 +143,6 @@ async function groupCarriedOn(tx: Database, turnRowId: number) {
     .limit(1);
   return carried !== undefined;
 }
-
-type StoredPayload =
-  | {
-      kind: "permission";
-      tool: string;
-      input: NonNullable<unknown> | null;
-      /** The rules the run offered to keep for the session. */
-      remember_offer?: PendingRememberRule[];
-      /** Auto mode refused the call; listed as it is. */
-      classifier?: unknown;
-      classifier_limit?: unknown;
-    }
-  | { kind: "question"; questions: PendingQuestion[] };
 
 /**
  * Closes the session's open requests that a worker holds, as its execution
@@ -489,55 +477,6 @@ export async function readInputWaits(
   return result;
 }
 
-function publicPendingRequest(row: {
-  requestId: string;
-  turnSequence: number;
-  attemptId: string;
-  payload: unknown;
-  createdAt: Date;
-  expiresAt: Date;
-  parkAt: Date | null;
-  parkedAt: Date | null;
-}): PendingRequest {
-  const payload = row.payload as StoredPayload;
-  const base = {
-    request_id: row.requestId,
-    turn_id: String(row.turnSequence),
-    attempt_id: row.attemptId,
-    created_at: row.createdAt.toISOString(),
-    expires_at: row.expiresAt.toISOString(),
-    state: row.parkedAt === null ? ("waiting" as const) : ("parked" as const),
-    park_at: row.parkAt?.toISOString() ?? null,
-    group: String(row.turnSequence),
-  };
-  if (payload.kind !== "permission") {
-    return { ...base, kind: "question", questions: payload.questions };
-  }
-  const classifier = permissionClassifierSchema.safeParse(
-    payload.classifier,
-  ).data;
-  const limit = classifierLimitSchema.safeParse(payload.classifier_limit).data;
-  const offer = rememberRuleSchema
-    .array()
-    .min(1)
-    .safeParse(payload.remember_offer).data;
-  // A call auto mode refused is allowed once; what is written to an agent or
-  // to the thread is read each time.
-  const lasts =
-    classifier === undefined &&
-    !writesToAgent(payload.tool) &&
-    payload.tool !== THREAD_POST_REQUEST_TOOL;
-  return {
-    ...base,
-    kind: "permission",
-    tool: payload.tool,
-    input: payload.input,
-    ...(classifier === undefined ? {} : { classifier }),
-    ...(limit === undefined ? {} : { classifier_limit: limit }),
-    ...(offer !== undefined && lasts ? { session_allow: offer } : {}),
-  };
-}
-
 // A request closed while its session stood here was closed with it.
 // Whether the request can still be answered, as a select column.
 const openNow = (db: Database, sessionId: string, requestId: string) =>
@@ -843,6 +782,17 @@ export function createPostgresPendingRequests(
       };
     },
 
+    async confirmOf(ownerId, sessionId, requestId) {
+      if (!UUID.test(sessionId)) return undefined;
+      const [row] = await db
+        .select({ payload: pendingRequests.payload })
+        .from(pendingRequests)
+        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+        .where(ownedRequest(ownerId, sessionId, requestId))
+        .limit(1);
+      return mcpConfirmOf(row?.payload ?? null);
+    },
+
     async displayOf(ownerId, sessionId, requestId) {
       if (!UUID.test(sessionId)) return null;
       const [row] = await db
@@ -875,6 +825,7 @@ export function createPostgresPendingRequests(
       const answer = row.answer as {
         decision?: unknown;
         remember?: unknown;
+        choice?: unknown;
         answers?: {
           question_id?: unknown;
           selected_option_ids?: unknown;
@@ -909,6 +860,7 @@ export function createPostgresPendingRequests(
       };
       if (payload.kind === "permission" && typeof payload.tool === "string") {
         const input = payload.input ?? null;
+        const confirm = mcpConfirmOf(payload);
         const classifier = permissionClassifierSchema.safeParse(
           payload.classifier,
         ).data;
@@ -923,6 +875,14 @@ export function createPostgresPendingRequests(
             folder: payload.folder,
           }),
           ...(classifier === undefined ? {} : { classifier }),
+          ...(confirm === undefined
+            ? {}
+            : {
+                confirm: mcpConfirmViewOf(confirm),
+                ...(state === "answered" && typeof answer?.choice === "string"
+                  ? { choice: answer.choice }
+                  : {}),
+              }),
         };
       }
       const questions = pendingQuestionSchema
@@ -1164,7 +1124,11 @@ export function createPostgresPendingRequests(
             kind: pending.kind,
             lasting:
               input.answer.kind === "permission" &&
-              input.answer.remember !== undefined,
+              (input.answer.remember !== undefined ||
+                mcpChoiceReach(
+                  mcpConfirmOf(pending.payload),
+                  input.answer.choice,
+                ).lasting === true),
           },
         );
         if (refusal !== null) return { outcome: refusal };
