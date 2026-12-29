@@ -26,7 +26,6 @@
 | `authz_decisions` | `access-control` | Musterrolle |
 | `bootstrap_token_uses` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `credential_bindings` | `access-control` | Musterrolle |
-| `grants` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `invites` | `access-control` | Musterrolle |
 | `linked_accounts` | `access-control` | Musterrolle |
 | `login_methods` | `access-control` | Musterrolle |
@@ -77,7 +76,7 @@
 | `conversation_topic_summaries` | `conversations` | Wache. 이어지는 대화의 한 토막을 에이전트의 말로 줄인 글. 그 대화의 턴에만 준다 |
 | `conversation_topic_summary_sources` | `conversations` | Wache. 요약 한 토막이 어느 말과 어느 Slack 글에서 나왔는지. 그 글이 지워지면 토막을 지운다 |
 | `conversation_topics` | `conversations` | Wache. `floor`인 줄은 대화마다 하나인 이어지는 대화이고, 나머지는 스레드이다 |
-| `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치와 digest만 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
+| `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각, digest를 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |

@@ -98,7 +98,7 @@ async function link(userId: string) {
 }
 
 async function someone(
-  role: "admin" | "member",
+  role: "owner" | "member",
   options: { linked?: boolean; locale?: UserLocale } = {},
 ): Promise<string> {
   const id = idOf(await person(db, workspaceId, role));
@@ -202,7 +202,7 @@ async function upgradedFrom(before: SlackFeatureCatalog) {
 describe("a version that asks for more", () => {
   test("tells each person who may approve once, with how many apps are theirs", async () => {
     await upgradedFrom(OLD);
-    const admin = await someone("admin", { locale: "ja" });
+    const admin = await someone("owner", { locale: "ja" });
     const manager = await someone("member", { locale: "ko" });
     const member = await someone("member");
     for (let i = 0; i < 3; i += 1) await agentApp(manager);
@@ -222,7 +222,7 @@ describe("a version that asks for more", () => {
 
   test("tells of an app left from before the first version that remembers", async () => {
     await ownApp();
-    await someone("admin");
+    await someone("owner");
     await agentApp();
     expect(await pass(FILES)).toHaveLength(1);
     expect(await pass(FILES)).toEqual([]);
@@ -230,7 +230,7 @@ describe("a version that asks for more", () => {
 
   test("tells no one where every app holds what it asks for", async () => {
     await upgradedFrom(OLD);
-    const admin = await someone("admin");
+    const admin = await someone("owner");
     await approve(await agentApp(), FILES);
     expect(await pass(FILES)).toEqual([]);
     expect(await outcomeOf(admin)).toEqual([]);
@@ -240,7 +240,7 @@ describe("a version that asks for more", () => {
 describe("the same permissions are not told twice", () => {
   beforeEach(async () => {
     await upgradedFrom(OLD);
-    await someone("admin");
+    await someone("owner");
     await agentApp();
     expect(await pass(FILES)).toHaveLength(1);
   });
@@ -258,7 +258,7 @@ describe("the same permissions are not told twice", () => {
 
   test("for an app added since, or to a person who came since", async () => {
     await agentApp();
-    await someone("admin");
+    await someone("owner");
     expect(await pass(FILES)).toEqual([]);
   });
 
@@ -272,7 +272,7 @@ describe("the same permissions are not told twice", () => {
 
   test("by a version that asks for one again that the version between did not", async () => {
     expect(await pass(WITHOUT_FILES)).toHaveLength(1);
-    await someone("admin");
+    await someone("owner");
     expect(await pass(FILES)).toEqual([]);
     expect(await pass(REACTIONS)).toEqual([]);
   });
@@ -292,7 +292,7 @@ describe("a notice of a permission this version does not ask for", () => {
     "knowing %s, it leaves the notice to the version that asks",
     async (_label, newer, older) => {
       await upgradedFrom(OLD);
-      const admin = await someone("admin");
+      const admin = await someone("owner");
       await agentApp();
       await roleOf(newer).collectScopeAsks();
       expect(await pass(older)).toEqual([]);
@@ -305,7 +305,7 @@ describe("a notice of a permission this version does not ask for", () => {
 
   test("it still sends the notices queued behind", async () => {
     await upgradedFrom(OLD);
-    await someone("admin");
+    await someone("owner");
     await agentApp();
     await roleOf(WITHOUT_FILES).collectScopeAsks();
     await roleOf(FILES).collectScopeAsks();
@@ -316,7 +316,7 @@ describe("a notice of a permission this version does not ask for", () => {
 
 test("a feature turned on later is not told of", async () => {
   await upgradedFrom(OLD);
-  await someone("admin");
+  await someone("owner");
   await agentApp();
   const optional: SlackFeatureCatalog = {
     ...OLD,
@@ -332,7 +332,7 @@ test("a feature turned on later is not told of", async () => {
 
 test("a permission not asked for yet is told of once it is", async () => {
   await upgradedFrom(OLD);
-  await someone("admin");
+  await someone("owner");
   await agentApp();
   const held: SlackFeatureCatalog = {
     ...OLD,
@@ -345,7 +345,7 @@ test("a permission not asked for yet is told of once it is", async () => {
 describe("looked at again as it is sent", () => {
   /** Queued by the new version, then `change`d before its send. */
   async function changed(
-    role: "admin" | "member",
+    role: "owner" | "member",
     change: (
       userId: string,
       app: { agentId: string; slackAppId: string },
@@ -353,7 +353,7 @@ describe("looked at again as it is sent", () => {
   ) {
     await upgradedFrom(OLD);
     // A workspace keeps one owner; this one cannot be told.
-    await someone("admin", { linked: false });
+    await someone("owner", { linked: false });
     const userId = await someone(role);
     const app = await agentApp(...(role === "member" ? [userId] : []));
     await roleOf(FILES).collectScopeAsks();
@@ -365,7 +365,7 @@ describe("looked at again as it is sent", () => {
 
   test("no longer a live member", async () => {
     expect(
-      await changed("admin", (userId) =>
+      await changed("owner", (userId) =>
         db
           .update(memberships)
           .set({ disabledAt: new Date() })
@@ -376,7 +376,7 @@ describe("looked at again as it is sent", () => {
 
   test("an owner who is one no longer", async () => {
     expect(
-      await changed("admin", (userId) =>
+      await changed("owner", (userId) =>
         db
           .update(memberships)
           .set({ role: "member" })
@@ -402,7 +402,7 @@ describe("looked at again as it is sent", () => {
 
   test("every app approved meanwhile", async () => {
     expect(
-      await changed("admin", (_userId, app) => approve(app, FILES)),
+      await changed("owner", (_userId, app) => approve(app, FILES)),
     ).toEqual([["skipped", "nothing_to_approve"]]);
   });
 });
@@ -410,7 +410,7 @@ describe("looked at again as it is sent", () => {
 describe("who cannot be reached as the version comes", () => {
   test("a person with no linked account is not told after linking one", async () => {
     await upgradedFrom(OLD);
-    const admin = await someone("admin", { linked: false });
+    const admin = await someone("owner", { linked: false });
     await agentApp();
     expect(await pass(FILES)).toEqual([]);
     expect(await outcomeOf(admin)).toEqual([["skipped", "not_linked"]]);
@@ -420,7 +420,7 @@ describe("who cannot be reached as the version comes", () => {
 
   test("a workspace without its own app is not told after installing it", async () => {
     await pass(OLD);
-    const admin = await someone("admin");
+    const admin = await someone("owner");
     await agentApp();
     expect(await pass(FILES)).toEqual([]);
     await ownApp();

@@ -10,8 +10,9 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
+import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
-import { teamPerson } from "./testing/people.ts";
+import { idOf, person } from "./testing/people.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -132,7 +133,8 @@ describe("the upgrade that divides an agent's memory into folders", () => {
     );
     agentId = rows[0]?.agent_id as string;
     team = rows[0]?.team as string;
-    maker = await teamPerson(db, workspaceId);
+    maker = idOf(await person(db, workspaceId, "member"));
+    await joinFixtureTeam(db, workspaceId, maker, "member");
     ours = await session();
     alone = await session("private");
     teamFile = await file("team.md", ours, ours);

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RepositoryConfigStatus } from "@werft-ai/contracts";
-import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
@@ -29,7 +29,7 @@ function routes({
   legacy?: boolean;
   configs?: RepositoryConfigStatus[];
 } = {}) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let policy = legacy ? undefined : "repository";
   return {

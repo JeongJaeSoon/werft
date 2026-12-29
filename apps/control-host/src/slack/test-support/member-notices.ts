@@ -111,7 +111,7 @@ export function memberNoticeWorld() {
       });
       await db
         .insert(memberships)
-        .values({ workspaceId, userId: id, role: "admin" });
+        .values({ workspaceId, userId: id, role: "owner" });
       await db.insert(linkedAccounts).values({
         id: randomUUID(),
         workspaceId,
@@ -189,8 +189,8 @@ export function memberNoticeWorld() {
               kind: "user",
               id: from.id,
               workspace_id: workspaceId,
-              role: "admin",
-              scopes: [...scopesForRole("admin")],
+              role: "owner",
+              scopes: [...scopesForRole("owner")],
             },
             { kind: "web" },
             randomUUID(),
@@ -202,7 +202,7 @@ export function memberNoticeWorld() {
           decision: allow({ workspaceId, actorUserId: from.id }),
           actor,
           userId: to.id,
-          role: "admin",
+          role: "owner",
           receiptId: randomUUID(),
         });
       },

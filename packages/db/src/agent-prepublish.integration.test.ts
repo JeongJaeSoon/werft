@@ -10,10 +10,9 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { agentUsable } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
-import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { agentUsable, insideAgent } from "./access-control/relations.ts";
 import {
   lockPreviewManager,
   lockRequester,
@@ -187,8 +186,8 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const directAdmin = await person(ws);
     const lead = await person(ws);
     const managingMember = await person(ws);
@@ -197,7 +196,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const managingTeamId = await team(owner, [lead, managingMember]);
     await db
       .update(memberTeamMembers)
-      .set({ role: "lead" })
+      .set({ role: "manager" })
       .where(
         and(
           eq(memberTeamMembers.teamId, managingTeamId),
@@ -266,11 +265,18 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
             ),
           )
       ).length === 1;
-    const inside = await createDatabaseAgentAuthority(db).isInside?.(
-      w.ws,
-      w.agentId,
-      userId,
-    );
+    const inside =
+      (
+        await db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, w.agentId),
+              insideAgent(db, w.ws, userId, agents.id),
+            ),
+          )
+      ).length === 1;
     const listed = (
       await createPostgresAgentStore(db).list(w.ws, { limit: 50 }, { userId })
     ).items.some((item) => item.id === w.agentId);
@@ -288,7 +294,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     return {
       usage: decision.allowed,
       predicate,
-      inside: inside === true,
+      inside,
       listed,
       locked,
     };
@@ -353,7 +359,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       allowed: true,
       basis: "agent_key",
       teamId: null,
-      relation: "inside",
+      relation: "team_viewer",
     });
     const unbound = await usageOf(db, {
       workspaceId: w.ws,

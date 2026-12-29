@@ -35,7 +35,7 @@ const caller = callerFor(
     kind: "user",
     id: USER,
     workspace_id: WORKSPACE,
-    role: "admin",
+    role: "owner",
     scopes: [],
   },
   { kind: "web" },

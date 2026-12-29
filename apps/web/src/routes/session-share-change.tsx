@@ -116,7 +116,7 @@ function ShareChange({
   /** `share.scope`, one a team's session has. */
   readonly scope: "workspace" | "team" | "people";
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const notify = useNotify();
@@ -171,15 +171,19 @@ function ShareChange({
         : LABELS[value],
     );
   const hintOf = (value: Choice) =>
-    t(
-      value !== "workspace"
-        ? HINTS[value]
-        : channel
-          ? "session.shareChange.channelHint"
-          : share.audience_limited
-            ? "session.shareChange.workspaceLimitedHint"
-            : HINTS[value],
-    );
+    value === "workspace" && !channel && share.audience_teams
+      ? t("session.shareChange.workspaceTeamsHint", {
+          teams: new Intl.ListFormat(locale).format(share.audience_teams),
+        })
+      : t(
+          value !== "workspace"
+            ? HINTS[value]
+            : channel
+              ? "session.shareChange.channelHint"
+              : share.audience_limited
+                ? "session.shareChange.workspaceLimitedHint"
+                : HINTS[value],
+        );
   // Only a `workspace` session keeps the Slack thread it was started in.
   const leavesSlack =
     session.channel === "slack" &&

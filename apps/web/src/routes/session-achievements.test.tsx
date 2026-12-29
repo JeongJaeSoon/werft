@@ -5,6 +5,7 @@ import type {
   SessionDetail,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -141,7 +142,7 @@ function routes(
     [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
       json(200, { answerable: true, items: [] }),
     [`GET ${ACHIEVEMENTS}`]: answer,
-    "GET /v1/administered-agents": () => json(200, { items: [] }),
+    "GET /v1/assigned-agents": () => json(200, { items: [] }),
     [`GET /v1/sessions/${SESSION_ID}/events`]: (request: Request) =>
       new Promise<Response>((_, reject) =>
         request.signal.addEventListener("abort", () =>
@@ -494,10 +495,8 @@ describe("session achievements", () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       routes(() => json(200, listed), member, {
-        "GET /v1/administered-agents": () =>
-          json(200, {
-            items: [{ ...agentServer().detail().agent, id: AGENT_ID }],
-          }),
+        "GET /v1/assigned-agents": () =>
+          assignedAgents([{ ...agentServer().detail().agent, id: AGENT_ID }]),
       }),
     );
     const card = await openCard();

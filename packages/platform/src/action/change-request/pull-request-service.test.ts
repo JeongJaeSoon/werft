@@ -897,9 +897,9 @@ describe("the gate", () => {
       "a person in the console",
       {
         ownerId: WORKSPACE,
-        principal: userPrincipal("user-1", WORKSPACE, "admin"),
+        principal: userPrincipal("user-1", WORKSPACE, "owner"),
         caller: callerFor(
-          userPrincipal("user-1", WORKSPACE, "admin"),
+          userPrincipal("user-1", WORKSPACE, "owner"),
           { kind: "web" },
           "request-1",
         ),
@@ -1044,7 +1044,7 @@ describe("who may write a pull request", () => {
           keyAgentId: agentId,
         }),
       },
-      agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+      agents: { agentOf: async () => AGENT, relationTo: async () => null },
       sessions: UNTRACED_SESSIONS,
     });
 
@@ -1147,7 +1147,7 @@ describe("who may write a pull request", () => {
           reread: async ({ principal }) => ({
             status: "ok",
             principal,
-            keyCreator: { userId: issuer, role: "admin" },
+            keyCreator: { userId: issuer, role: "owner" },
           }),
         },
         sessions: UNTRACED_SESSIONS,
@@ -1200,7 +1200,10 @@ describe("who may write a pull request", () => {
                   : { keyCreator: { userId: creatorId, role: "member" } }),
               }),
             },
-            agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+            agents: {
+              agentOf: async () => AGENT,
+              relationTo: async () => null,
+            },
             slackGuests: { enabled: async () => enabled },
             linkedSlack: {
               kindOf: async () => ({
@@ -1493,7 +1496,7 @@ describe("an owner's close of a frozen session", () => {
       kind: "user",
       id: "user-1",
       workspace_id: "ws-1",
-      role: "admin",
+      role: "owner",
       scopes: [],
     };
     for (const [principal, surface, own] of [

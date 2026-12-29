@@ -522,7 +522,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     // A release's row is never rewritten: another one holds what differs.
     const relA =
       Object.keys(held).length === 0 ? made : await activated(made, {}, held);
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     // A server of the workspace, which every session of its agents takes at
     // its start, and again at each turn boundary.
     if (servers.wiki) {
@@ -1151,7 +1151,7 @@ describe("a session that cannot run its agent's active release", () => {
       workspaceId,
       spec: { tools: ["Read", "Edit"] },
     });
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     const sessionId = await queued(db, {
       principal: by,
       agentReleaseId: relA,
@@ -1192,7 +1192,7 @@ describe("a session that cannot run its agent's active release", () => {
       },
       /** Another member, on the fixture team a caller limit can name. */
       teamMember: async () => {
-        const other = await person(db, workspaceId, "admin");
+        const other = await person(db, workspaceId, "owner");
         await joinFixtureTeam(db, workspaceId, other.actor?.userId ?? "");
         return { other, teamId: await fixtureTeam(db, workspaceId) };
       },

@@ -178,7 +178,7 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
       : reminder?.state === "paused"
         ? t("session.chat.reminder.paused")
         : null,
-    session.admin_termination ? t("sessionList.adminStop") : null,
+    session.termination ? t("sessionList.adminStop") : null,
     session.asked_person ? t("sessionList.asked") : null,
   ].filter((part) => part !== null);
   return {

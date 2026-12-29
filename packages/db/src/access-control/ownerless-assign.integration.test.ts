@@ -50,7 +50,7 @@ integration(
       await pool.query(`
       CREATE FUNCTION test_named_team_live() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        IF NEW.operation = 'assign_ownerless_agent_admin'
+        IF NEW.operation = 'assign_agent_manager'
           AND NEW.result->'subject'->>'kind' = 'team'
           AND NOT EXISTS (
             SELECT 1 FROM agent_admin_teams a
@@ -85,7 +85,7 @@ integration(
       await db
         .insert(workspaces)
         .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-      const owner = await person(db, ws, "admin");
+      const owner = await person(db, ws, "owner");
       const gone = await person(db, ws, "member");
       const agentId = randomUUID();
       await fixtureAgent(
@@ -237,7 +237,7 @@ integration(
           expect(queued).toBe(true);
           expect(await naming).toEqual({
             outcome: "subject_inactive",
-            reason: "team_no_active_member",
+            reason: "team_without_manager",
           });
           expect(await receiptCount(receiptId)).toBe(0);
           expect(await liveTeamRows(r.agentId)).toBe(0);
@@ -250,12 +250,12 @@ integration(
     // The naming locks only the first members it read; when all of them went
     // meanwhile, it reads the team again rather than refuse a team that still
     // has someone live.
-    test(`a team whose first ${TEAM_MEMBERS_LOCKED} live members are disabled while the naming reads them: it reads again and names the team for the one left`, async () => {
+    test(`a team whose first ${TEAM_MEMBERS_LOCKED} live managers are disabled while the naming reads them: it reads again and names the team for the one left`, async () => {
       const r = await round();
       const ids = [r.memberId];
       for (let i = 0; i < TEAM_MEMBERS_LOCKED; i++) {
         const member = await person(db, r.ws, "member");
-        await joinTeam(db, r.owner, r.teamId, member);
+        await joinTeam(db, r.owner, r.teamId, member, "manager");
         ids.push(idOf(member));
       }
       // uuid order is byte order, which lowercase hex text sorts the same.
@@ -309,7 +309,7 @@ integration(
           [r.teamId],
         );
         await held.query(
-          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
           [randomUUID(), r.ws, r.teamId, r.memberId],
         );
         const receiptId = randomUUID();

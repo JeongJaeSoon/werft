@@ -115,9 +115,8 @@ function policy(
         if (options.fails) throw new Error("store down");
         return resource.kind === "agent" ? resource.id : null;
       },
-      async isAdmin(_workspaceId, agentId, userId) {
-        return agentId === AGENT && userId === INSIDER;
-      },
+      relationTo: async (_workspaceId, agentId, userId) =>
+        agentId === AGENT && userId === INSIDER ? "manager" : null,
     },
     sessions: {
       async visibleTo() {
@@ -501,9 +500,7 @@ describe("the status tool", () => {
         async agentOf() {
           throw down;
         },
-        async isAdmin() {
-          return false;
-        },
+        relationTo: async () => null,
       },
       storageUnavailable: (error) => error === down,
     });

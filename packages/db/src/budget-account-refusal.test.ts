@@ -359,7 +359,7 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   };
   // Beside it, whether the thread may be told that too little is left.
   let tellable: boolean | undefined;
-  const member = { admins: ["Owner"], more_admins: 0, role: "member" };
+  const member = { owners: ["Owner"], more_owners: 0, role: "member" };
   const sharing = (shared: boolean) =>
     client.query(
       "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
@@ -384,7 +384,7 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
     agentId: who.agentId,
     userId: who.userId,
   });
-  expect(await read()).toEqual({ ...member, role: "agent_admin" } as never);
+  expect(await read()).toEqual({ ...member, role: "agent_manager" } as never);
 
   const setKind = (kind: string) =>
     client.query(

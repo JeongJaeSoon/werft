@@ -25,7 +25,6 @@ import {
   LUNA_MODEL,
   type OutcomeEvidence,
   receiptActorOf,
-  roleHolds,
   withAgentsTold,
 } from "@werft-ai/platform";
 import {
@@ -43,7 +42,7 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  lockedAdministers,
+  holdsRight,
   lockPeople,
   lockSessionReach,
   sessionCostsSeen,
@@ -1019,14 +1018,11 @@ export function createPostgresAchievementJudgments(
           .for("update");
         if (!session) return { outcome: "not_found" as const };
         if (
-          !roleHolds(me.role, "achievement.review") &&
-          (target.agentId === null ||
-            !(await lockedAdministers(
-              tx,
-              actor.workspaceId,
-              target.agentId,
-              actor.userId,
-            )))
+          !(await holdsRight(tx, actor.workspaceId, actor.userId, {
+            role: me.role,
+            action: "achievement.review",
+            agentId: target.agentId,
+          }))
         ) {
           return { outcome: "actor_inactive" as const };
         }

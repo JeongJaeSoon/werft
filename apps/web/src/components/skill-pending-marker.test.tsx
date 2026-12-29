@@ -65,7 +65,7 @@ const badge = (link: HTMLElement) =>
     count.getAttribute("data-tone"),
   ]);
 
-const admin = { "GET /v1/auth/me": () => json(200, me(undefined, "admin")) };
+const admin = { "GET /v1/auth/me": () => json(200, me(undefined, "owner")) };
 
 describe("스킬 업데이트 표시", () => {
   test("the workspace settings row adds up what waits on the pages behind it", async () => {

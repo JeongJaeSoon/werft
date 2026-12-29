@@ -2,16 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import {
-  Alert,
-  AlertDescription,
-  RowAction,
-  SettingRow,
-  Text,
-  Link as TextLink,
-} from "@werft-ai/ui";
+import { RowAction, SettingRow, Text, Link as TextLink } from "@werft-ai/ui";
 import { useRef, useState } from "react";
-import { myTeamsQuery, teamQuery, teamsQuery } from "../api/queries.ts";
+import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { ChangeManagingTeam } from "./change-managing-team.tsx";
@@ -71,24 +64,6 @@ export function ManagingTeamRow({
         </>
       }
     />
-  );
-}
-
-export function NoActiveMemberNotice({ teamId }: { readonly teamId: string }) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const everywhere = useHasPermission("team.manage");
-  const mine = useQuery({ ...myTeamsQuery(client), enabled: !everywhere });
-  const readable =
-    everywhere ||
-    (mine.data?.items.some((team) => team.id === teamId) ?? false);
-  const team = useQuery({ ...teamQuery(client, teamId), enabled: readable });
-  if (!team.data || team.data.members.some((m) => m.disabled_at === null))
-    return null;
-  return (
-    <Alert variant="amber">
-      <AlertDescription>{t("managingTeam.noActiveMember")}</AlertDescription>
-    </Alert>
   );
 }
 

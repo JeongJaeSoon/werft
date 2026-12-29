@@ -29,7 +29,7 @@ test("a receipt of a memory file tells of it to those who read its folder alone,
   const world = await handoffWorld(db);
   const { workspaceId } = world;
   const agentId = world.giver.agentId;
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const reader = (who: Caller, manages: boolean) =>
     ({
       principal: who,
@@ -110,7 +110,7 @@ test("a receipt of a memory file tells of it to those who read its folder alone,
     { ...file, from_folder_id: everyone },
     { ...file, folder_id: everyone, folder: "everyone" },
   ]);
-  // Inside the agent, and none of its managers.
+  // Inside the agent, and none of its owners.
   await holdFixtureTeam(db, workspaceId);
   expect(await read(world.asker)).toEqual([
     {},
@@ -126,7 +126,7 @@ test("the receipts of a move out of no folder, and of taking it back, read alike
   const world = await handoffWorld(db);
   const { workspaceId } = world;
   const { agentId } = world.giver;
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const folderId = randomUUID();
   await client.query(
     "INSERT INTO memory_folders (id, workspace_id, agent_id, kind, key) VALUES ($1, $2, $3, 'everyone', 'everyone')",

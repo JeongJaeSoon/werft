@@ -12,7 +12,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const NOTICE = "019a0000-0000-7000-8000-0000000000b1";
 const LATER = "019a0000-0000-7000-8000-0000000000b2";
 
-function person(role: "admin" | "member") {
+function person(role: "owner" | "member") {
   return callerFor(
     {
       kind: "user",
@@ -32,7 +32,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -42,7 +42,7 @@ function setup(open: OpenLostCheckpointNotice[]) {
   const closed: { ids: readonly string[]; closedBy: string }[] = [];
   const admin = createLostCheckpointNoticesAdmin({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     store: {
@@ -67,7 +67,7 @@ const refused = (run: Promise<unknown>) =>
 test("owners read the open notices, each with its session count", async () => {
   const forgottenAt = new Date("2026-11-24T09:12:44.000Z");
   const { admin } = setup([{ id: NOTICE, forgottenAt, sessions: 3 }]);
-  for (const role of ["admin"] as const) {
+  for (const role of ["owner"] as const) {
     expect(await admin.read(person(role))).toEqual({
       notices: [
         { id: NOTICE, forgotten_at: "2026-11-24T09:12:44.000Z", sessions: 3 },
@@ -96,7 +96,7 @@ test("closing records who closed and answers what is still open", async () => {
     // A start after the owner read the list: not among the ids.
     { id: LATER, forgottenAt, sessions: 1 },
   ]);
-  const closer = person("admin");
+  const closer = person("owner");
   expect(await admin.close(closer, { ids: [NOTICE] })).toEqual({
     notices: [
       { id: LATER, forgotten_at: "2026-11-24T09:30:00.000Z", sessions: 1 },

@@ -27,7 +27,7 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { idOf, person } from "../testing/people.ts";
+import { idOf, joinTeam, person } from "../testing/people.ts";
 import { createPostgresSlackAppApprovalStore } from "./slack-app-approvals.ts";
 import { createPostgresSlackAppStore } from "./slack-apps.ts";
 
@@ -52,7 +52,7 @@ const newWorkspace = async () => {
 };
 beforeEach(async () => {
   workspaceId = await newWorkspace();
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
 });
 
 const approvals = () => createPostgresSlackAppApprovalStore(db);
@@ -172,6 +172,17 @@ test("someone who is not a workspace owner is listed the agents they administer,
   expect(await names(member)).toBeNull();
 });
 
+test("of the agent's managing team, who manages it is listed its app and who is only in it is not", async () => {
+  await agentApp("theirs");
+  const team = await fixtureTeam(db, workspaceId);
+  const lead = await person(db, workspaceId, "member");
+  const mate = await person(db, workspaceId, "member");
+  await joinTeam(db, admin, team, lead, "manager");
+  await joinTeam(db, admin, team, mate);
+  expect(await names(lead)).toEqual(["theirs"]);
+  expect(await names(mate)).toBeNull();
+});
+
 test("an app that lacks the channel search alone waits for approval only while its workspace and its agent both have the search on", async () => {
   const { agentId, slackAppId } = await agentApp("notes");
   const search: readonly string[] = SLACK_FEATURES.channel_search.scopes;
@@ -222,7 +233,7 @@ test("an app comes with its team, its last turn a person called and who approved
     botScopes: ["chat:write"],
     featureSettings: ["channel_search"],
     lastUsedAt: null,
-    lastStarted: { at, by: { userId: idOf(admin), displayName: "admin" } },
+    lastStarted: { at, by: { userId: idOf(admin), displayName: "owner" } },
     lastApproved: { at, by: null },
   });
 
@@ -326,7 +337,7 @@ test("a start keeps the link's state, marks the app and writes a receipt with th
 });
 
 test("two people storing a token for the same app both count, and the later one is the approver", async () => {
-  const second = await person(db, workspaceId, "admin");
+  const second = await person(db, workspaceId, "owner");
   const app = await agentApp("notes");
   for (const by of [admin, second]) {
     expect(await apps().storeBotToken(tokenInput(app, by))).toMatchObject({

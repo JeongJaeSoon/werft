@@ -736,6 +736,7 @@ const agents = createAgentService({
     logger,
   }),
   extensions: extensionDeps,
+  relationTo: createDatabaseAgentAuthority(db).relationTo,
   fleet: createPostgresSessionFleet(db),
 });
 const archive = archivedObjectSource(checkpointStorage);
@@ -1987,9 +1988,7 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
-  scheduleDeletion: conversationConsole.scheduleDeletion,
-  bookedDeletions: conversationConsole.bookedDeletions,
-  releasedDeletions: conversationConsole.releasedDeletions,
+  ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
   providers: providerLogin,

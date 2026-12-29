@@ -543,7 +543,7 @@ export function createPostgresMentionTurnRetries(
       const link_url =
         zeroNotice?.link_url ??
         (text.startsWith("budgetAccountAgent") &&
-        turn.budget_zero_reader?.role === "admin" &&
+        turn.budget_zero_reader?.role === "owner" &&
         direct
           ? budgetUrl
           : undefined);

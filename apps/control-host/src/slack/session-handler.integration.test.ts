@@ -335,13 +335,13 @@ async function agentInSlack(
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "admin" });
+    .values({ workspaceId, userId: ownerId, role: "owner" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -361,13 +361,14 @@ async function agentInSlack(
   await db
     .insert(schema.memberTeams)
     .values({ id: managingTeamId, workspaceId, name: "notes" });
-  // An agent's managing team keeps an active member: the owner, who
+  // An agent's managing team keeps an active manager: the owner, who
   // administers it anyway.
   await db.insert(schema.memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
     teamId: managingTeamId,
     userId: owner.actor?.userId ?? "",
+    role: "manager",
   });
   const created = await agentsService.createAgent(owner, {
     slug: "notes",
@@ -10276,7 +10277,7 @@ describe.each(ENGINES)(
     const linkSecond = async (
       fixture: Fixture,
       slackUserId: string,
-      role: "admin" | "member",
+      role: "owner" | "member",
     ) => {
       const userId = randomUUID();
       await db.insert(users).values({
@@ -10306,7 +10307,7 @@ describe.each(ENGINES)(
     // Two people's mentions and a reply waiting behind a closed task's open
     // link, then the link's close lets them go at once (VL 2397 B).
     const releasedTogether = async (
-      role: "admin" | "member" = "admin",
+      role: "owner" | "member" = "owner",
       long = false,
       beforeRelease: (fixture: Fixture) => Promise<void> = async () => {},
       releaseWith?: (fixture: Fixture) => ReturnType<typeof outboxHandler>,
@@ -10502,7 +10503,7 @@ describe.each(ENGINES)(
 
     test("a released mention deleted after it was read, before the turn is written, leaves the first its turn without it, looked at again (94S-2536)", async () => {
       const fixture = await releasedTogether(
-        "admin",
+        "owner",
         false,
         // The post's one event: no other event of it looks at it again.
         async () => {
@@ -10562,7 +10563,7 @@ describe.each(ENGINES)(
 
     test("two mentions in a thread whose work never closed are a turn each, not one (94S-2536 Q3)", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      await linkSecond(fixture, SECOND, "admin");
+      await linkSecond(fixture, SECOND, "owner");
       const thread = { thread_ts: "100.000100" };
       await deliver(
         fixture,
@@ -10636,7 +10637,7 @@ describe.each(ENGINES)(
     test("a member's reply behind a post that waits is not taken with the first mention either: the turn stops at the first post it may not take", async () => {
       slack.users.set(SECOND, { isRestricted: true });
       try {
-        const fixture = await releasedTogether("admin", false, (fixture) =>
+        const fixture = await releasedTogether("owner", false, (fixture) =>
           deliver(
             fixture,
             message("100.000550", {
@@ -10771,7 +10772,7 @@ describe.each(ENGINES)(
     });
 
     test("a released mention Slack deleted before the link closed is not taken with the first: its own event ends it (94S-2536)", async () => {
-      const fixture = await releasedTogether("admin", false, (fixture) =>
+      const fixture = await releasedTogether("owner", false, (fixture) =>
         schema
           .createPostgresSlackSourceMarkStore(db)
           .markDeleted({
@@ -10802,7 +10803,7 @@ describe.each(ENGINES)(
     });
 
     test("released mentions too long for one turn together: the first is its own turn, the second its own after it (94S-2536)", async () => {
-      const fixture = await releasedTogether("admin", true);
+      const fixture = await releasedTogether("owner", true);
       // The task's, the first mention's, and the second's with the reply.
       expect(await mentionTurnsOf(fixture)).toHaveLength(3);
       expect(await waitingEvents(fixture)).toEqual([]);
@@ -10813,7 +10814,7 @@ describe.each(ENGINES)(
     test("a mention's other event after its own turn took it is not taken again by the next mention (94S-2536)", async () => {
       slack.messages.length = 0;
       const fixture = await agentInSlack("main", { rollout: "on" });
-      await linkSecond(fixture, SECOND, "admin");
+      await linkSecond(fixture, SECOND, "owner");
       const { handle } = outboxHandler();
       const thread = { thread_ts: "100.000100" };
       const docs = `<@${BOT_USER}> and the docs`;
@@ -13370,7 +13371,7 @@ describe.each(ENGINES)(
     test("rollout on: a DM turn's permit and its model call are charged to the person who wrote it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       // Another person than the agent's owner, so an owner's root would not
-      // pass; an owner, as a plain member has no right to ask.
+      // pass; a workspace owner, as a plain member has no right to ask.
       const memberId = randomUUID();
       await db.insert(users).values({
         id: memberId,
@@ -13380,7 +13381,7 @@ describe.each(ENGINES)(
       await db.insert(memberships).values({
         workspaceId: fixture.workspaceId,
         userId: memberId,
-        role: "admin",
+        role: "owner",
       });
       await db.insert(linkedAccounts).values({
         id: randomUUID(),
@@ -14130,7 +14131,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
   async function member(
     fixture: Fixture,
     slackUserId: string,
-    role: "admin" | "member" = "admin",
+    role: "owner" | "member" = "owner",
   ) {
     const userId = randomUUID();
     await db.insert(users).values({
@@ -14434,7 +14435,6 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
           {
             target: { kind: "user", id: userId },
             roles: [],
-            groups: [],
             permissions: [{ action: "session.control", effect: "deny" }],
           },
         ],
@@ -15711,7 +15711,7 @@ describe.each(ENGINES)(
           await db.insert(memberships).values({
             workspaceId: fixture.workspaceId,
             userId,
-            role: "admin",
+            role: "owner",
           });
           await db.insert(linkedAccounts).values({
             id: randomUUID(),
@@ -18697,7 +18697,7 @@ describe.each(ENGINES)(
       await db.insert(memberships).values({
         workspaceId: fixture.workspaceId,
         userId: second,
-        role: "admin",
+        role: "owner",
       });
       await db.insert(linkedAccounts).values({
         id: randomUUID(),
@@ -19722,7 +19722,7 @@ describe.each(ENGINES)(
       await db.insert(memberships).values({
         workspaceId: fixture.workspaceId,
         userId: otherAdmin,
-        role: "admin",
+        role: "owner",
       });
       await db
         .update(users)
@@ -21172,7 +21172,7 @@ describe.each(ENGINES)("a thread its session has left on %s", (engine) => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId: fixture.workspaceId, userId, role: "admin" });
+      .values({ workspaceId: fixture.workspaceId, userId, role: "owner" });
     await db.insert(linkedAccounts).values({
       id: randomUUID(),
       workspaceId: fixture.workspaceId,

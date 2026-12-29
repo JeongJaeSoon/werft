@@ -497,6 +497,13 @@ export function decodeModelCallCursor(
 }
 
 // Members page oldest membership first; created_at is text for the same reason.
+/** A read whose cursor's timestamp is well formed and out of range fails only at the cast. */
+export function refuseUncastCursor(error: unknown): never {
+  const code = (error as { cause?: { code?: unknown } })?.cause?.code;
+  if (code === "22007" || code === "22008") throw new InvalidCursorError();
+  throw error;
+}
+
 export type MemberCursor = { created_at: string; user_id: string };
 
 export function encodeMemberCursor(cursor: MemberCursor): string {

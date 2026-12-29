@@ -39,7 +39,7 @@ function member(overrides: Partial<MemberView>): MemberView {
     user_id: USER_ID,
     email: "owner@example.com",
     display_name: "Owner",
-    role: "admin",
+    role: "owner",
     disabled_at: null,
     created_at: "2026-10-01T00:00:00.000Z",
     ...overrides,
@@ -447,7 +447,7 @@ describe("멤버 화면", () => {
       "PATCH /v1/members/2c7e1d4a-5b6f-4a8e-9d0c-1e2f3a4b5c6d": () =>
         new Promise((resolve) => {
           release = () => {
-            current = { ...teammate, role: "admin" };
+            current = { ...teammate, role: "owner" };
             resolve(json(200, current));
           };
         }),
@@ -467,17 +467,17 @@ describe("멤버 화면", () => {
     ).toBeDefined();
     await waitFor(() => expect(badgeIn("Mate")).toBe("오너"));
     const patch = api.calls.find((c) => c.method === "PATCH");
-    expect(patch?.body).toEqual({ role: "admin" });
+    expect(patch?.body).toEqual({ role: "owner" });
     expect(patch?.headers.get("x-requested-with")).toBe("werft-web");
   });
 
-  test("마지막 오너(409 LAST_ADMIN)는 행이 미리 막는 이유와 같은 말로 보인다", async () => {
+  test("마지막 오너(409 LAST_OWNER)는 행이 미리 막는 이유와 같은 말로 보인다", async () => {
     // The list still showed two owners when the other one left.
     const boss = member({
       user_id: GONE_ID,
       email: "boss@example.com",
       display_name: "Boss",
-      role: "admin",
+      role: "owner",
     });
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -488,7 +488,7 @@ describe("멤버 화면", () => {
         ),
       ...noInvites,
       [`PATCH /v1/members/${GONE_ID}`]: () =>
-        apiError(409, "LAST_ADMIN", "The last owner cannot be demoted"),
+        apiError(409, "LAST_OWNER", "The last owner cannot be demoted"),
     });
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
@@ -522,7 +522,7 @@ describe("멤버 화면", () => {
       user_id: GONE_ID,
       email: "boss@example.com",
       display_name: "Boss",
-      role: "admin",
+      role: "owner",
     });
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -549,7 +549,7 @@ describe("멤버 화면", () => {
             items: [
               owner,
               teammate,
-              { ...gone, disabled_at: null, role: "admin" },
+              { ...gone, disabled_at: null, role: "owner" },
             ],
             next_cursor: null,
           }),
@@ -583,7 +583,7 @@ describe("멤버 화면", () => {
         return json(200, {
           member: current,
           receipt_id: null,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });
@@ -633,7 +633,7 @@ describe("멤버 화면", () => {
         return json(200, {
           member: current,
           receipt_id: RECEIPT_ID,
-          agents_left_without_admin: [
+          agents_left_without_manager: [
             { id: crypto.randomUUID(), name: "재무 분석가" },
             { id: crypto.randomUUID(), name: "영업 도우미" },
           ],
@@ -671,7 +671,7 @@ describe("멤버 화면", () => {
         return json(200, {
           member: current,
           receipt_id: RECEIPT_ID,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });
@@ -846,7 +846,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     ...noInvites,
     [`PATCH /v1/members/${OTHER_ID}`]: () => {
       calls.push("PATCH");
-      return json(200, { ...teammate, role: "admin" });
+      return json(200, { ...teammate, role: "owner" });
     },
   });
 
@@ -873,7 +873,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
       ...noInvites,
       [`PATCH /v1/members/${OTHER_ID}`]: () =>
         new Promise((resolve) => {
-          release = () => resolve(json(200, { ...teammate, role: "admin" }));
+          release = () => resolve(json(200, { ...teammate, role: "owner" }));
         }),
     });
     const user = await setupUser();
@@ -926,17 +926,17 @@ describe("되돌리기 어려운 동작의 확인", () => {
         user_id: GONE_ID,
         email: "boss@example.com",
         display_name: "Boss",
-        role: "admin",
+        role: "owner",
       }),
-      actions: refusedActions("last_admin"),
+      actions: refusedActions("last_owner"),
     };
     renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       "GET /v1/members": () =>
         json(
           200,
           memberPage({
-            items: [{ ...owner, role: "admin" }, other, teammate],
+            items: [{ ...owner, role: "owner" }, other, teammate],
             next_cursor: null,
           }),
         ),
@@ -977,7 +977,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
 
   test("본인 행은 이름 옆에 '나'를 달고, 관리 열에는 ⋯ 버튼 하나만 둔다", async () => {
     renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
       ...noInvites,
@@ -1000,13 +1000,13 @@ describe("되돌리기 어려운 동작의 확인", () => {
 
   test("비활성 멤버의 역할은 막고, 다시 활성화하라고 한다", async () => {
     renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       "GET /v1/members": () =>
         json(
           200,
           memberPage({
             items: [
-              { ...owner, role: "admin" },
+              { ...owner, role: "owner" },
               {
                 // Disabled by someone else after this list was read: the
                 // refreshed actions say so before the row does.
@@ -1037,17 +1037,17 @@ describe("되돌리기 어려운 동작의 확인", () => {
         user_id: GONE_ID,
         email: "boss@example.com",
         display_name: "Boss",
-        role: "admin",
+        role: "owner",
       }),
-      actions: refusedActions("last_admin"),
+      actions: refusedActions("last_owner"),
     };
     renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       "GET /v1/members": () =>
         json(
           200,
           memberPage({
-            items: [{ ...owner, role: "admin" }, boss, teammate],
+            items: [{ ...owner, role: "owner" }, boss, teammate],
             next_cursor: null,
           }),
         ),
@@ -1215,7 +1215,7 @@ describe("멤버 페이지와 서버 검색", () => {
         return json(200, {
           member: rows[0],
           receipt_id: null,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });
@@ -1256,7 +1256,7 @@ describe("멤버 페이지와 서버 검색", () => {
         return json(200, {
           member: rows[0],
           receipt_id: null,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });
@@ -1415,7 +1415,7 @@ describe("멤버 페이지와 서버 검색", () => {
     user_id: GONE_ID,
     email: "boss@example.com",
     display_name: "Boss",
-    role: "admin",
+    role: "owner",
   });
   const disableOf = async (user: User, name: string) =>
     itemRule(user, name, "비활성화");
@@ -1676,12 +1676,12 @@ describe("권한", () => {
     const user = await setupUser();
     await changeRole(user, "Mate", "admin");
     expect(await toastAlert(true)).toBe(
-      "멤버 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "오너만 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 
   test("이 빌드가 모르는 역할이어도 서버가 목록을 주면 관리할 수 있다", async () => {
-    const future = { ...me(undefined, "admin"), permissions: me().permissions };
+    const future = { ...me(undefined, "owner"), permissions: me().permissions };
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, future),
       "GET /v1/members": () =>
@@ -1748,7 +1748,7 @@ describe("역할로 보기", () => {
     user_id: GONE_ID,
     email: "adm@example.com",
     display_name: "Adm",
-    role: "admin",
+    role: "owner",
   });
   const pick = async (user: User, role: string) =>
     user.selectOptions(screen.getByRole("combobox", { name: "역할" }), role);
@@ -1849,7 +1849,7 @@ describe("역할로 보기", () => {
           ),
         ...noInvites,
         [`PATCH /v1/members/${OTHER_ID}`]: () => {
-          current = { ...teammate, role: "admin" };
+          current = { ...teammate, role: "owner" };
           return json(200, current);
         },
       });
@@ -1879,9 +1879,9 @@ describe("역할로 보기", () => {
         user_id: GONE_ID,
         email: "owen@example.com",
         display_name: "Owen",
-        role: "admin",
+        role: "owner",
       }),
-      { ...teammate, role: "admin" as const },
+      { ...teammate, role: "owner" as const },
     ];
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),

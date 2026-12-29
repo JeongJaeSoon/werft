@@ -191,7 +191,7 @@ async function stage(options: { restorePoint?: false } = {}) {
   await db
     .insert(agentAdmins)
     .values({ workspaceId, agentId, userId: agentAdmin.userId });
-  const workspaceAdmin = await person(workspaceId, "admin");
+  const workspaceAdmin = await person(workspaceId, "owner");
   const member = await person(workspaceId, "member");
   return {
     worker,
@@ -605,7 +605,7 @@ describe("a manager of the agent stops it", () => {
           throw error;
         });
       await wake();
-      const caller = await person(s.workspaceId, "admin");
+      const caller = await person(s.workspaceId, "owner");
       const { ownerId } = OWNER;
       const resumed = await resume(
         sessionId,
@@ -904,7 +904,10 @@ describe("a manager of the agent stops it", () => {
       ).listAdministered(s.workspaceId, s.agentAdmin.userId, 50);
       const of = (items: readonly Agent[]) =>
         items.find((agent) => agent.id === s.agentId)?.emergency_stop;
-      return { row: of(listed.items), administered: of(administered) };
+      return {
+        row: of(listed.items),
+        administered: of(administered.map(({ agent }) => agent)),
+      };
     };
     expect(await read()).toEqual({ row: null, administered: null });
     const stopped = await stop(s, s.agentAdmin);
@@ -953,7 +956,7 @@ describe("who may stop it", () => {
     await db
       .insert(workspaces)
       .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "elsewhere" });
-    const stranger = await person(elsewhere, "admin");
+    const stranger = await person(elsewhere, "owner");
     expect((await stop(s, stranger, elsewhere)).outcome).toBe("not_found");
     expect((await agentRow(s.agentId)).status).toBe("active");
     expect(await turnsOf(s.worker.sessionId)).toMatchObject([
@@ -1445,7 +1448,7 @@ describe("the approvals and questions it waits on", () => {
     // else: one written over the first would show.
     const answerer = s.workspaceAdmin;
     const first = answerer.userId;
-    const third = await person(s.workspaceId, "admin");
+    const third = await person(s.workspaceId, "owner");
     expect(
       await answer(answerer, s.worker.sessionId, requestId, {
         answer: {

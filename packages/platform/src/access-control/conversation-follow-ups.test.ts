@@ -84,7 +84,7 @@ function policy(allowed: readonly string[]): AuthorizationPolicy {
 // channel; the outsider sees nothing.
 const RULES = [
   `agent.read ${AGENT} ${ADMIN}`,
-  `routine.manage ${AGENT} ${ADMIN}`,
+  `routine.pause ${AGENT} ${ADMIN}`,
   `conversation.view ${PUBLIC} ${ADMIN}`,
   `conversation.view ${SEEN_PRIVATE} ${ADMIN}`,
   `agent.read ${AGENT} ${MEMBER}`,
@@ -93,7 +93,7 @@ const RULES = [
   `agent.read ${AGENT} ${ASKER}`,
   `conversation.view ${PUBLIC} ${ASKER}`,
   `agent.read ${OTHER_AGENT} ${ADMIN}`,
-  `routine.manage ${OTHER_AGENT} ${ADMIN}`,
+  `routine.pause ${OTHER_AGENT} ${ADMIN}`,
 ];
 
 function listed(
@@ -264,7 +264,7 @@ describe("who reads an agent's follow-ups", () => {
       [row],
       [
         `agent.read ${AGENT} ${WORKSPACE}`,
-        `routine.manage ${AGENT} ${WORKSPACE}`,
+        `routine.pause ${AGENT} ${WORKSPACE}`,
       ],
     );
     for (const call of [

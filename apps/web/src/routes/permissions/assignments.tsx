@@ -19,11 +19,12 @@ import { useRef, useState } from "react";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { FormDialog } from "../settings-entries.tsx";
 import {
-  Checks,
   type EditProps,
   EntrySplit,
+  EntryTable,
   EntryTitle,
   type Pick,
+  RoleChecks,
   Rules,
 } from "./entry.tsx";
 import {
@@ -35,7 +36,9 @@ import {
   TargetName,
   targetFacts,
   targetKey,
+  targetsOf,
 } from "./names.tsx";
+import { TeamNote } from "./reach.tsx";
 
 const COUNTS = [
   ["deny", "permissions.denied"],
@@ -110,6 +113,10 @@ export function Assignments({
       ),
     });
   };
+  const shownPick = {
+    id: current?.key,
+    open: picked.open && current?.key === picked.id,
+  };
   return (
     <div className="flex flex-col gap-4">
       {inactive > 0 && only !== "inactive" ? (
@@ -170,69 +177,71 @@ export function Assignments({
       </div>
       <EntrySplit
         label={t("permissions.assignments")}
-        heads={[
-          { name: t("permissions.target"), ratio: 2 },
-          { name: t("members.column.email"), ratio: 2 },
-          { name: t("permissions.edit"), ratio: 2 },
-          { name: t("permissions.exceptions"), ratio: 1 },
-          { name: t("permissions.state"), ratio: 0 },
-        ]}
-        rows={shown.map(({ key, entry, facts }) => ({
-          key,
-          name: facts.name,
-          face: (
-            <TargetName facts={facts}>
-              <DraftMark
-                saved={data.policy}
-                section="assignments"
-                entry={entry}
+        list={
+          shown.length === 0 ? (
+            rows.length === 0 ? (
+              <EmptyState framed title={t("permissions.noAssignments")} />
+            ) : (
+              <EmptyState
+                framed
+                title={t("permissions.noTarget")}
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setQuery("");
+                      setFilter("");
+                    }}
+                  >
+                    {t("permissions.clear")}
+                  </Button>
+                }
               />
-            </TargetName>
-          ),
-          cells: [
-            facts.email ?? "—",
-            [
-              entryNames(t, "roles", entry.roles, policy),
-              entryNames(t, "groups", entry.groups, policy),
-            ]
-              .filter((names) => names !== "—")
-              .join(", ") || "—",
-            exceptionsText(t, entry.permissions),
-          ],
-        }))}
-        status={(key) => (
-          <ActiveText
-            active={shown.some((row) => row.key === key && row.facts.active)}
-          />
-        )}
-        picked={{
-          id: current?.key,
-          open: picked.open && current?.key === picked.id,
-        }}
-        onPick={onPick}
-        empty={
-          rows.length === 0 ? (
-            <EmptyState framed title={t("permissions.noAssignments")} />
+            )
           ) : (
-            <EmptyState
-              framed
-              title={t("permissions.noTarget")}
-              action={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setQuery("");
-                    setFilter("");
-                  }}
-                >
-                  {t("permissions.clear")}
-                </Button>
-              }
+            <EntryTable
+              label={t("permissions.assignments")}
+              heads={[
+                { name: t("permissions.target"), ratio: 2 },
+                { name: t("members.column.email"), ratio: 2 },
+                { name: t("permissions.edit"), ratio: 2 },
+                { name: t("permissions.exceptions"), ratio: 1 },
+                { name: t("permissions.state"), ratio: 0 },
+              ]}
+              rows={shown.map(({ key, entry, facts }) => ({
+                key,
+                name: facts.name,
+                face: (
+                  <TargetName facts={facts}>
+                    <DraftMark
+                      saved={data.policy}
+                      section="assignments"
+                      entry={entry}
+                    />
+                  </TargetName>
+                ),
+                cells: [
+                  facts.email ?? "—",
+                  entryNames(t, entry.roles, policy),
+                  exceptionsText(t, entry.permissions),
+                ],
+              }))}
+              status={(key) => (
+                <ActiveText
+                  active={shown.some(
+                    (row) => row.key === key && row.facts.active,
+                  )}
+                />
+              )}
+              picked={shownPick}
+              onPick={onPick}
             />
           )
         }
+        picked={shownPick}
+        onPick={onPick}
       >
         {current ? (
           <>
@@ -255,18 +264,15 @@ export function Assignments({
                 </AlertDescription>
               </Alert>
             )}
-            <Checks
-              section="roles"
+            {current.facts.active ? (
+              <TeamNote data={data} target={current.entry.target} />
+            ) : null}
+            <RoleChecks
               policy={policy}
               ids={current.entry.roles}
               onChange={(roles) => change({ roles })}
             />
-            <Checks
-              section="groups"
-              policy={policy}
-              ids={current.entry.groups}
-              onChange={(groups) => change({ groups })}
-            />
+            <Text variant="sub">{t("permissions.builtInsElsewhere")}</Text>
             <Rules
               title={t("permissions.exceptions")}
               matrix={data.matrix}
@@ -300,7 +306,7 @@ export function Assignments({
           onOpenChange={setConfirming}
           title={t("permissions.unassignTitle", { name: current.facts.name })}
           consequence={t("permissions.unassignBody", {
-            roles: current.entry.roles.length + current.entry.groups.length,
+            roles: current.entry.roles.length,
             exceptions: current.entry.permissions.length,
           })}
           confirmLabel={t("permissions.unassign")}
@@ -314,10 +320,7 @@ export function Assignments({
         open={adding}
         onOpenChange={setAdding}
         opener={opener.current}
-        choices={[
-          ...data.users.map(({ id }) => ({ kind: "user" as const, id })),
-          ...data.teams.map(({ id }) => ({ kind: "team" as const, id })),
-        ]
+        choices={targetsOf(data)
           .filter(
             (target) => !rows.some(({ key }) => key === targetKey(target)),
           )
@@ -327,7 +330,7 @@ export function Assignments({
             ...policy,
             assignments: [
               ...policy.assignments,
-              { target, roles: [], groups: [], permissions: [] },
+              { target, roles: [], permissions: [] },
             ],
           });
           setQuery("");
@@ -339,8 +342,8 @@ export function Assignments({
   );
 }
 
-/** Picks one active person or team that has no assignment yet. */
-function AddTarget({
+/** Picks one of the people and teams it is given. */
+export function AddTarget({
   open,
   onOpenChange,
   opener,

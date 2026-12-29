@@ -65,7 +65,7 @@ function adminOf(workspaceId: string) {
       kind: "user",
       id: randomUUID(),
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: ["sessions:read"],
     },
     { kind: "web" },

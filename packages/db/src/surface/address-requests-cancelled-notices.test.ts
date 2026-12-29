@@ -33,7 +33,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await routineWorld(db);
-  admin = await person(db, world.workspaceId, "admin");
+  admin = await person(db, world.workspaceId, "owner");
 }, 60_000);
 afterEach(() => client.close());
 

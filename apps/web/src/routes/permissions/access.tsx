@@ -37,6 +37,7 @@ import { memberPermissionsQuery } from "../../api/queries.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { RoleBadge } from "../../components/role-badge.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { MATRIX_ROLES, matrixCell } from "./matrix-cells.ts";
 import { actionName, type Matrix, targetFacts } from "./names.tsx";
 
 const AREA_NAMES = {
@@ -47,7 +48,6 @@ const AREA_NAMES = {
   session: "permissions.area.session",
   conversation: "permissions.area.conversation",
   egress: "permissions.area.egress",
-  tool: "permissions.area.tool",
 } as const satisfies Record<string, MessageKey>;
 type Area = keyof typeof AREA_NAMES;
 const AREAS = Object.keys(AREA_NAMES) as Area[];
@@ -66,6 +66,8 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "achievement_rule.manage": "workspace",
   "member.manage": "people",
   "team.manage": "people",
+  "team.members.manage": "people",
+  "team.channel.manage": "people",
   "api_key.manage": "people",
   "api_key.manage_own": "people",
   "account.link": "people",
@@ -74,12 +76,14 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "agent.settings_read": "agent",
   "agent.manage": "agent",
   "agent.emergency_stop": "agent",
-  "agent.admin.manage": "agent",
-  "agent.ownerless.manage": "agent",
+  "agent.emergency_resume": "agent",
+  "agent.managers.manage": "agent",
+  "agent.without_manager.assign": "agent",
   "agent.usage.manage": "agent",
   "agent.budget_read": "agent",
   "agent.budget.manage": "agent",
   "routine.manage": "agent",
+  "routine.pause": "agent",
   "routine.resume": "agent",
   "usage.agent_read": "agent",
   "usage.people_read": "agent",
@@ -95,8 +99,8 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "session.share": "session",
   "session.rename": "session",
   "session.audit_read": "session",
-  "session.admin_list": "session",
-  "session.admin_close_pull_requests": "session",
+  "session.workspace_list": "session",
+  "session.close_pull_requests": "session",
   "session.cleanup_restore": "session",
   "session.execution_revoke": "session",
   "session_cleanup.manage": "session",
@@ -115,11 +119,6 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "egress_access.read": "egress",
   "egress_destination.read": "egress",
   "egress_request.create": "egress",
-  "memory.read": "tool",
-  "memory.write": "tool",
-  "artifact.read": "tool",
-  "delivery.send": "tool",
-  "mcp.use": "tool",
 };
 
 interface ActionRow {
@@ -314,29 +313,12 @@ const Quiet = ({ children }: { readonly children: ReactNode }) => (
   <span className="text-subtle-foreground">{children}</span>
 );
 
-/** What a workspace role may do before any policy. */
-function initial(row: Matrix[number], role: "admin" | "member"): MessageKey {
-  if (row.check === "unavailable") return "permissions.unavailable";
-  if (row.primary_owner && row.roles.includes(role))
-    return "permissions.reason";
-  if (row.check === "resource" && row.action !== "workspace.read")
-    return "permissions.conditional";
-  if (!row.roles.includes(role))
-    return row.agent_inside
-      ? "permissions.conditional"
-      : "permissions.noAccess";
-  return row.scope ? "permissions.scope" : "permissions.allow";
-}
-
-const isQuiet = (key: MessageKey) =>
-  key === "permissions.noAccess" || key === "permissions.unavailable";
+const isQuiet = (key: MessageKey) => key === "permissions.noAccess";
 
 export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   const { t } = useI18n();
   const heads = [
-    t("role.admin"),
-    t("role.member"),
-    t("permissions.agentAdmin"),
+    ...MATRIX_ROLES.map(([, name]) => t(name)),
     t("permissions.assign"),
   ];
   return (
@@ -347,7 +329,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
       <ActionTable
         label={t("permissions.base")}
         heads={heads}
-        kept={3}
+        kept={MATRIX_ROLES.length}
         filterLabel={t("permissions.assign")}
         filters={[
           ["", t("permissions.actions.all")],
@@ -355,28 +337,21 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
           ["locked", t("permissions.actions.locked")],
         ]}
         rows={matrix.map((row) => {
-          const roles = (["admin", "member"] as const).map((role) =>
-            initial(row, role),
-          );
-          const agentAdmin = row.agent_admin || row.agent_inside;
+          const roles = MATRIX_ROLES.map(([role, name]) => ({
+            role,
+            name: t(name),
+            cell: matrixCell(row, role),
+          }));
           return {
             action: row.action,
             scope: row.scope,
             filter: row.assignable ? "assignable" : "locked",
-            summary: [
-              ...roles.map((key, index) => `${heads[index]} ${t(key)}`),
-              ...(agentAdmin
-                ? [`${heads[2]} ${t("permissions.conditional")}`]
-                : []),
-            ].join(" · "),
+            summary: roles
+              .map(({ name, cell }) => `${name} ${t(cell)}`)
+              .join(" · "),
             cells: [
-              ...roles.map((key) =>
-                isQuiet(key) ? <Quiet key={key}>{t(key)}</Quiet> : t(key),
-              ),
-              agentAdmin ? (
-                t("permissions.conditional")
-              ) : (
-                <Quiet key="none">—</Quiet>
+              ...roles.map(({ role, cell }) =>
+                isQuiet(cell) ? <Quiet key={role}>{t(cell)}</Quiet> : t(cell),
               ),
               row.assignable ? (
                 <Badge key="assignable">{t("permissions.assignable")}</Badge>
@@ -405,11 +380,10 @@ const RESULT: Record<
   deny: { dot: "failed", name: "permissions.deny" },
   conditional: { dot: "wait", name: "permissions.conditional" },
   unset: { dot: "idle", name: "permissions.noAccess" },
-  unavailable: { dot: "idle", name: "permissions.unavailable" },
 };
 const RESULTS = Object.keys(RESULT) as Result[];
 
-/** Where one rule came from: the person or their team, a role, a group. */
+/** Where one rule came from: the person or their team, and a role. */
 function trail(
   t: Translate,
   data: WorkspacePermissions,
@@ -420,7 +394,6 @@ function trail(
       ? t("permissions.direct")
       : targetFacts(t, data, source.target).name,
     data.policy.roles.find(({ id }) => id === source.role_id)?.name,
-    data.policy.groups.find(({ id }) => id === source.group_id)?.name,
   ]
     .filter(Boolean)
     .join(" › ");

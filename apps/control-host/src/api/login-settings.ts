@@ -20,20 +20,12 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 
-type Refusal =
-  | "no_provider"
-  | "no_emergency_admin"
-  | "locks_out_actor"
-  | "not_eligible";
+type Refusal = "no_provider" | "no_password";
 
 const REFUSED: Record<Refusal, string> = {
   no_provider: "Turn a sign-in provider on before closing password sign-in",
-  no_emergency_admin:
-    "Name an emergency admin who can sign in with a password first",
-  locks_out_actor:
-    "You would not get back in: sign in once with a provider that is on first, so it is connected to your account",
-  not_eligible:
-    "The emergency admin must be an owner who is on and has a password",
+  no_password:
+    "Set a password for yourself before closing password sign-in: the primary owner is the one who can still sign in with one",
 };
 
 const refused = (reason: Refusal) =>
@@ -43,21 +35,15 @@ const refused = (reason: Refusal) =>
 
 const viewOf = (record: LoginSettingsRecord): LoginSettingsView => ({
   password_login: record.passwordLogin,
-  emergency_admin: record.emergencyAdmin && {
-    user_id: record.emergencyAdmin.userId,
-    email: record.emergencyAdmin.email,
-    display_name: record.emergencyAdmin.displayName,
-    eligible: record.emergencyAdmin.eligible,
-  },
+  emergency_login: { ready: record.emergencyLogin.ready },
   enabled_providers: record.enabledProviders,
 });
 
 /**
- * The owners' password switch and emergency admin, and how long a sign-in
- * and each kind of API key may live, put on the keys that have no expiry
- * when an owner applies it. Every method re-checks the caller; the
- * store refuses a change that would leave nobody, or the owner asking, a way
- * in.
+ * The password switch, and how long a sign-in and each kind of API key may
+ * live, put on the keys that have no expiry when an owner applies it. Every
+ * method re-checks the caller; the store refuses a change that would leave
+ * nobody a way in.
  */
 export function createLoginSettingsAdmin(deps: {
   authorization: AuthorizationPolicy;
@@ -65,22 +51,8 @@ export function createLoginSettingsAdmin(deps: {
 }) {
   return {
     async read(caller: Caller): Promise<LoginSettingsResponse> {
-      const { userId, workspaceId } = await requireSignInAdmin(
-        deps.authorization,
-        caller,
-      );
-      const settings = await deps.store.read();
-      const candidates = await deps.store.emergencyAdminCandidates(workspaceId);
-      return {
-        settings: viewOf(settings),
-        emergency_admin_candidates: candidates.map((owner) => ({
-          user_id: owner.userId,
-          email: owner.email,
-          display_name: owner.displayName,
-        })),
-        caller_has_provider_account:
-          await deps.store.hasProviderAccount(userId),
-      };
+      await requireSignInAdmin(deps.authorization, caller);
+      return { settings: viewOf(await deps.store.read()) };
     },
 
     async change(
@@ -88,21 +60,8 @@ export function createLoginSettingsAdmin(deps: {
       change: UpdateLoginSettingsRequest,
     ): Promise<UpdateLoginSettingsResponse> {
       const audit = await requireLoginMethodOwner(deps.authorization, caller);
-      const { password_login: value, emergency_admin_user_id: userId } = change;
-      // The request schema lets through exactly one of the two.
-      if ((value === undefined) === (userId === undefined)) {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          "Name exactly one field to change",
-        );
-      }
-      const result = await asLoginMethodOwner(
-        deps.authorization,
-        caller,
-        async () =>
-          value !== undefined
-            ? deps.store.setPasswordLogin({ value, audit })
-            : deps.store.setEmergencyAdmin({ userId: userId as string, audit }),
+      const result = await asLoginMethodOwner(deps.authorization, caller, () =>
+        deps.store.setPasswordLogin({ value: change.password_login, audit }),
       );
       if (result.outcome !== "changed" && result.outcome !== "unchanged") {
         throw refused(result.outcome);

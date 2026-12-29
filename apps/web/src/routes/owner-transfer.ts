@@ -26,7 +26,9 @@ export const UNPROVEN: MessageKey = "workspace.transfer.unproven";
 
 export type ReauthReason = (typeof REAUTH_REASONS)[keyof typeof REAUTH_REASONS];
 
-const REASONS: Readonly<Record<ReauthReason | "not_eligible", MessageKey>> = {
+const REASONS: Readonly<
+  Record<ReauthReason | "not_eligible" | "no_password", MessageKey>
+> = {
   login_time_missing: UNPROVEN,
   login_time_stale: UNPROVEN,
   other_account: "workspace.transfer.otherAccount",
@@ -34,6 +36,7 @@ const REASONS: Readonly<Record<ReauthReason | "not_eligible", MessageKey>> = {
   password_required: "workspace.transfer.passwordNow",
   method_unconfirmed: "workspace.transfer.methodUnconfirmed",
   not_eligible: "workspace.transfer.notEligible",
+  no_password: "workspace.transfer.cannotEnter",
 };
 
 /** Why the role did not move, before leaving for the provider or after. */

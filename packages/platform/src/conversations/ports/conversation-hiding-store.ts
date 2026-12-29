@@ -121,7 +121,7 @@ export type HidingTold = {
     /** When they asked for it, if they did. */
     requestedAt: Date | null;
     /** Whom they ask to bring it back. */
-    restoredBy: "admin" | "primary_owner";
+    restoredBy: "owner" | "primary_owner";
     /** Its content is being deleted, or is. */
     deletion: ConversationDeletion | null;
     inSlack: boolean;

@@ -7,6 +7,7 @@ import type {
   SkillVersionFiles,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -239,7 +240,7 @@ describe("승인 대기 표시", () => {
 
   test("관리자에게는 설정 메뉴의 스킬 라이브러리 줄에 승인 대기 수가 보인다", async () => {
     renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       ...pendingList,
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
@@ -263,8 +264,8 @@ describe("승인 대기 표시", () => {
   test("에이전트 관리자에게는 홈에도 메뉴에도 표시가 없고 목록을 묻지도 않는다", async () => {
     const { api } = renderAt("/", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () =>
-        json(200, { items: [agentServer().detail().agent] }),
+      "GET /v1/assigned-agents": () =>
+        assignedAgents([agentServer().detail().agent]),
       ...pendingList,
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });

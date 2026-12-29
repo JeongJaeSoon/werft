@@ -80,7 +80,7 @@ beforeAll(async () => {
     .insert(schema.workspaces)
     .values({ id: WORKSPACE, slug: "names", name: "Names" });
   for (const [who, id] of Object.entries(people) as [Person, string][]) {
-    const role = who === "admin" ? "admin" : "member";
+    const role = who === "admin" ? "owner" : "member";
     await db
       .insert(schema.users)
       .values({ id, email: `${who}@example.invalid`, displayName: who });
@@ -249,7 +249,6 @@ beforeAll(async () => {
           effect: "allow",
           target: { kind: "user", id: userId },
           role_id: null,
-          group_id: null,
         },
       ],
     },

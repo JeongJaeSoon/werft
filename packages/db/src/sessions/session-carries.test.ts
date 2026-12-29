@@ -176,7 +176,7 @@ test("one not there is not carried on, as one of another workspace, one they may
   });
   const agentReleaseId = await fixtureRelease(db, admin.ownerId);
   const unseen = await queuedSession(db, {
-    principal: await person(db, admin.ownerId, "admin"),
+    principal: await person(db, admin.ownerId, "owner"),
     agentReleaseId,
     shareScope: "private",
   });

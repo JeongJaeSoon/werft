@@ -99,7 +99,7 @@ integration(
       return workspaceId;
     }
 
-    /** A live team holding `members` as plain members. */
+    /** A live team of `members`: the first its manager, as the store has it. */
     async function team(workspaceId: string, ...members: Caller[]) {
       const teamId = randomUUID();
       await db.insert(schema.memberTeams).values({
@@ -107,12 +107,13 @@ integration(
         workspaceId,
         name: `team-${teamId.slice(0, 8)}`,
       });
-      for (const member of members) {
+      for (const [i, member] of members.entries()) {
         await db.insert(schema.memberTeamMembers).values({
           id: randomUUID(),
           workspaceId,
           teamId,
           userId: member.actor?.userId ?? "",
+          role: i === 0 ? "manager" : "member",
         });
       }
       return teamId;
@@ -158,7 +159,7 @@ integration(
 
     test("a member who creates an agent administers it and no other", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const other = await person(db, workspaceId, "member");
       const service = agentsService();
@@ -195,17 +196,17 @@ integration(
         .set({ disabledAt: new Date() })
         .where(eq(memberships.userId, member.actor?.userId ?? ""));
       expect(
-        await createDatabaseAgentAuthority(db).isAdmin(
+        await createDatabaseAgentAuthority(db).relationTo(
           workspaceId,
           mine.agent.id,
           member.actor?.userId ?? "",
         ),
-      ).toBe(false);
+      ).toBeNull();
     });
 
-    test("an agent of the holding team keeps its last manager row: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {
+    test("an agent of the holding team keeps its last manager row: the service says LAST_AGENT_MANAGER and the database refuses at commit", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const memberId = member.actor?.userId ?? "";
       const managing = await team(workspaceId, member);
@@ -231,11 +232,11 @@ integration(
         store: createPostgresAgentAdminStore(db),
       });
       await expect(
-        admins.removeAgentAdmin(member, agent.id, "users", memberId),
-      ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+        admins.removeAgentManager(member, agent.id, memberId),
+      ).rejects.toMatchObject({ code: "LAST_AGENT_MANAGER" });
       await expect(
-        admins.removeAgentAdmin(owner, agent.id, "users", memberId),
-      ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+        admins.removeAgentManager(owner, agent.id, memberId),
+      ).rejects.toMatchObject({ code: "LAST_AGENT_MANAGER" });
       expect(await adminRows()).toEqual([memberId]);
 
       // Past the service, PostgreSQL itself refuses the write at commit.
@@ -250,15 +251,15 @@ integration(
 
       // With a team beside them, the person may go.
       const teamId = await team(workspaceId, owner);
-      await admins.addAgentAdmin(owner, agent.id, "teams", teamId);
-      await admins.removeAgentAdmin(member, agent.id, "users", memberId);
+      await admins.addAgentAdditionalTeam(owner, agent.id, teamId);
+      await admins.removeAgentManager(member, agent.id, memberId);
       expect(await adminRows()).toEqual([]);
       await expect(
-        admins.removeAgentAdmin(owner, agent.id, "teams", teamId),
-      ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+        admins.removeAgentAdditionalTeam(owner, agent.id, teamId),
+      ).rejects.toMatchObject({ code: "LAST_AGENT_MANAGER" });
     });
 
-    test("any other agent's last manager row may go: the people in its managing team administer it", async () => {
+    test("any other agent's last manager row may go: its managing team's managers administer it", async () => {
       const workspaceId = await workspace();
       const member = await person(db, workspaceId, "member");
       const teammate = await person(db, workspaceId, "member");
@@ -266,22 +267,22 @@ integration(
       const { agent } = await agentsService().createAgent(member, {
         slug: "team-run",
         name: "team-run",
-        managing_team_id: await team(workspaceId, member, teammate),
+        managing_team_id: await team(workspaceId, teammate, member),
         card: CARD,
       });
       const admins = createAgentAdminService({
         authorization: policy(),
         store: createPostgresAgentAdminStore(db),
       });
-      // A plain member of the managing team takes the creator's row off.
-      await admins.removeAgentAdmin(teammate, agent.id, "users", memberId);
+      // The managing team's manager takes the creator's row off.
+      await admins.removeAgentManager(teammate, agent.id, memberId);
       expect(
         await db
           .select({ userId: agentAdmins.userId })
           .from(agentAdmins)
           .where(eq(agentAdmins.agentId, agent.id)),
       ).toEqual([]);
-      expect(await allows(member, "agent.manage", agent.id)).toBe(true);
+      expect(await allows(member, "agent.manage", agent.id)).toBe(false);
       expect(await allows(teammate, "api_key.manage", agent.id)).toBe(true);
     });
 
@@ -342,9 +343,9 @@ integration(
       expect(left.map((row) => row.userId)).toEqual([otherId]);
     });
 
-    test("a team archive that commits while a removal is past its count leaves the removal last_admin, not a server error", async () => {
+    test("a team archive that commits while a removal is past its count leaves the removal last_manager, not a server error", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const ownerId = owner.actor?.userId ?? "";
       const memberId = member.actor?.userId ?? "";
@@ -360,7 +361,7 @@ integration(
       await createAgentAdminService({
         authorization: policy(),
         store: createPostgresAgentAdminStore(db),
-      }).addAgentAdmin(owner, agent.id, "teams", teamId);
+      }).addAgentAdditionalTeam(owner, agent.id, teamId);
 
       // Holding the person's row stops the removal at its delete, after it
       // counted two manager rows.
@@ -402,7 +403,7 @@ integration(
           archiver.release();
         }
         await blocker.query("ROLLBACK");
-        expect(await removal).toEqual({ outcome: "last_admin" });
+        expect(await removal).toEqual({ outcome: "last_manager" });
       } finally {
         await blocker.query("ROLLBACK").catch(() => {});
         blocker.release();
@@ -416,8 +417,8 @@ integration(
 
     test("an owner changes another owner's role and invites an owner", async () => {
       const workspaceId = await workspace();
-      const other = await person(db, workspaceId, "admin");
-      const admin = await person(db, workspaceId, "admin");
+      const other = await person(db, workspaceId, "owner");
+      const admin = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const store = createPostgresInviteStore(db);
       const change = (by: Caller, target: Caller, role: WorkspaceRole) =>
@@ -429,9 +430,9 @@ integration(
           receiptId: randomUUID(),
         });
 
-      expect(await change(admin, member, "admin")).toMatchObject({
+      expect(await change(admin, member, "owner")).toMatchObject({
         outcome: "changed",
-        member: { role: "admin" },
+        member: { role: "owner" },
       });
       expect(await change(admin, other, "member")).toMatchObject({
         outcome: "changed",
@@ -443,7 +444,7 @@ integration(
           id: randomUUID(),
           actor: acting(admin),
           email: "new-admin@example.invalid",
-          role: "admin",
+          role: "owner",
           tokenHash: new Uint8Array(32).fill(7),
           ttlMs: 60_000,
           receiptId: randomUUID(),
@@ -454,8 +455,8 @@ integration(
     test("an agent key is a service key of its own workspace's agent", async () => {
       const workspaceId = await workspace();
       const elsewhere = await workspace();
-      const owner = await person(db, workspaceId, "admin");
-      const foreignOwner = await person(db, elsewhere, "admin");
+      const owner = await person(db, workspaceId, "owner");
+      const foreignOwner = await person(db, elsewhere, "owner");
       const agent = await agentsService().createAgent(owner, {
         slug: "bot",
         name: "bot",
@@ -519,7 +520,7 @@ integration(
 
     test("keys issued, listed and revoked leave receipts and reach only their agent", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
       const member = await person(db, workspaceId, "member");
       const agent = await agentsService().createAgent(member, {
         slug: "bot",
@@ -736,8 +737,8 @@ integration(
 
     test("a role lowered after the decision stops the key and narrows the list", async () => {
       const workspaceId = await workspace();
-      const owner = await person(db, workspaceId, "admin");
-      const demoted = await person(db, workspaceId, "admin");
+      const owner = await person(db, workspaceId, "owner");
+      const demoted = await person(db, workspaceId, "owner");
       const userId = demoted.actor?.userId ?? "";
       const agent = await agentsService().createAgent(owner, {
         slug: "bot",

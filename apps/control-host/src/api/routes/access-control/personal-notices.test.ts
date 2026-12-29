@@ -10,11 +10,12 @@ const read = async (
   newAdminsToldTo: IdentityStore["newAdminsToldTo"] = async () => [],
 ) => {
   const warned: string[] = [];
-  const { login_methods_changed: changed, admins_added: added } =
+  const { login_methods_changed: changed, owners_added: added } =
     await readPersonalNotices(
       {
         identity: {
           primaryOwnerNamedAt: async () => null,
+          teamManagersMadeAt: async () => null,
           keysRevokedByAdmin: async () => [],
           primaryOwnerGivenBy: async () => null,
           noticesEndedByOthers: async () => null,
@@ -24,7 +25,7 @@ const read = async (
         logger: { warn: (message) => warned.push(message) },
       },
       { workspaceId: randomUUID(), userId: randomUUID() },
-      false,
+      { primaryOwner: false, teams: false },
     );
   return { changed, warned, ...(added && { added }) };
 };
@@ -50,7 +51,7 @@ test("changes to the ways to sign in are read 14 days back, and left out when th
 test("owners added are read 14 days back, and left out when they cannot be read", async () => {
   let since: Date | undefined;
   const at = new Date();
-  const facts = { admin_name: "Kim", by_name: "Park", via: "invite" } as const;
+  const facts = { owner_name: "Kim", by_name: "Park", via: "invite" } as const;
   const some = await read(
     async () => [],
     async (_workspace, _user, from) => {

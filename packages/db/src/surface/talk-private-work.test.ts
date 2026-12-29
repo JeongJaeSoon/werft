@@ -5,11 +5,13 @@ import type { ConversationTurnId } from "@werft-ai/contracts";
 import { sourceSetOf, storedSourceSet } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { createPostgresWebTaskDrafts } from "../conversations/web-task-drafts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 
 let client: PGlite;
 let db: Database;
@@ -82,6 +84,49 @@ async function fromDraft(dm: Dm, goal: string) {
   expect(await work.effects(dm).spawn(turnId)).toBe("opened");
   return opened(turnId);
 }
+
+describe("[보안] who sees the work the talk opens", () => {
+  const people: readonly [string, (userId: string) => Promise<unknown>][] = [
+    [
+      "a team member of the agent's team",
+      (userId) => joinFixtureTeam(db, world.workspaceId, userId, "member"),
+    ],
+    [
+      "a team manager of it",
+      (userId) => joinFixtureTeam(db, world.workspaceId, userId, "manager"),
+    ],
+    [
+      "a workspace owner",
+      (userId) =>
+        client.query(
+          "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
+          [userId],
+        ),
+    ],
+  ];
+
+  test.each(people)("%s sees none of another's", async (_who, become) => {
+    const dm = await world.person({ linked: false });
+    const { sessionId } = await work.askedFor(dm, "look into it");
+    const other = await world.person({ linked: false });
+    await become(other.userId);
+    const seenBy = async (userId: string) =>
+      (
+        await db
+          .select({ id: schema.sessions.id })
+          .from(schema.sessions)
+          .where(
+            sessionVisibleTo(db, {
+              userId,
+              apiKeyId: null,
+              agentIds: [world.agentId],
+            }),
+          )
+      ).map(({ id }) => id);
+    expect(await seenBy(dm.userId)).toEqual([sessionId]);
+    expect(await seenBy(other.userId)).toEqual([]);
+  });
+});
 
 describe("[보안] work the talk opens stays its person's own", () => {
   test("where an answer it was told was given from the notes, whether or not they are there still", async () => {

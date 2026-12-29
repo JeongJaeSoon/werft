@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ApiClient, unwrap } from "@werft-ai/client";
-import type { Agent, ListOwnerlessAgentsResponse } from "@werft-ai/contracts";
+import type {
+  Agent,
+  ListAgentsWithoutManagerResponse,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
@@ -26,8 +29,8 @@ export const ownerlessAgentsQuery = (client: ApiClient) => ({
   queryKey: scopedKey(client, "ownerless-agents"),
   queryFn: () =>
     unwrap(
-      client.GET("/v1/ownerless-agents"),
-    ) as Promise<ListOwnerlessAgentsResponse>,
+      client.GET("/v1/agents-without-manager"),
+    ) as Promise<ListAgentsWithoutManagerResponse>,
   retry: false as const,
 });
 
@@ -35,11 +38,11 @@ export const ownerlessAgentsQuery = (client: ApiClient) => ({
 export function useOwnerlessAttention(): Attention {
   const { t } = useI18n();
   const { client } = useWerft();
-  const names = useHasPermission("agent.ownerless.manage");
+  const names = useHasPermission("agent.without_manager.assign");
   const counts = useQuery({ ...agentCountsQuery(client), enabled: names });
   // A failed refetch keeps the old count, which may no longer hold.
   const count =
-    names && !counts.isError ? (counts.data?.counts.ownerless ?? 0) : 0;
+    names && !counts.isError ? (counts.data?.counts.without_manager ?? 0) : 0;
   return { count, label: t("agents.ownerless.alert", { count }) };
 }
 
@@ -47,10 +50,10 @@ export function useOwnerlessAttention(): Attention {
 export function OwnerlessBadge({
   agent,
 }: {
-  readonly agent: Pick<Agent, "ownerless">;
+  readonly agent: Pick<Agent, "without_manager">;
 }) {
   const { t } = useI18n();
-  if (!agent.ownerless) return null;
+  if (!agent.without_manager) return null;
   return <Badge variant="amber">{t("agent.ownerless.badge")}</Badge>;
 }
 
@@ -62,11 +65,11 @@ export function OwnerlessAlert({
   agent,
   onAdmins,
 }: {
-  readonly agent: Pick<Agent, "ownerless">;
+  readonly agent: Pick<Agent, "without_manager">;
   readonly onAdmins: () => void;
 }) {
   const { t } = useI18n();
-  if (!agent.ownerless) return null;
+  if (!agent.without_manager) return null;
   return (
     <Alert variant="amber" className="border-0">
       <AlertTitle>{t("agent.ownerless.title")}</AlertTitle>

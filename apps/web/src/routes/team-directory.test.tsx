@@ -37,7 +37,7 @@ const platform = team("플랫폼 팀", 4);
 const ALL = [support, docs, platform];
 const MINE = [
   { id: support.id, name: support.name, role: "member" as const },
-  { id: platform.id, name: platform.name, role: "lead" as const },
+  { id: platform.id, name: platform.name, role: "manager" as const },
 ];
 
 describe("teamDirectorySearch", () => {
@@ -60,7 +60,9 @@ describe("the team page's head", () => {
       ),
     ).toBeDefined();
     expect(
-      screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 오너가 합니다."),
+      screen.getByText(
+        "팀은 오너가 만듭니다. 사람을 넣고 빼는 일은 오너와 그 팀의 팀 관리자가 합니다.",
+      ),
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "관리에서 바꾸기" })).toBeNull();
   });
@@ -70,7 +72,7 @@ describe("the team page's head", () => {
       json(200, {
         items: [],
         next_cursor: null,
-        workspace_admins: [
+        owners: [
           { display_name: "Ada", primary_owner: true },
           { display_name: null, primary_owner: false },
         ],
@@ -96,7 +98,9 @@ describe("the team page's head", () => {
     expect(link.getAttribute("href")).toBe("/members/teams");
     expect(link.dataset.variant).toBe("outline");
     expect(
-      screen.queryByText("팀을 만들거나 사람을 넣고 빼는 일은 오너가 합니다."),
+      screen.queryByText(
+        "팀은 오너가 만듭니다. 사람을 넣고 빼는 일은 오너와 그 팀의 팀 관리자가 합니다.",
+      ),
     ).toBeNull();
   });
 
@@ -139,7 +143,7 @@ describe("the team page", () => {
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: [],
+      managers: [],
       needs_input_count: 0,
       parked_wait_count: 0,
       slack_action: null,
@@ -149,7 +153,7 @@ describe("the team page", () => {
       channels: [],
     },
   });
-  const full = (userId: string, name: string, role: "lead" | "member") => ({
+  const full = (userId: string, name: string, role: "manager" | "member") => ({
     user_id: userId,
     email: `${name}@example.com`,
     display_name: name,
@@ -161,11 +165,12 @@ describe("the team page", () => {
   const DETAILS: Record<string, unknown> = {
     [platform.id]: {
       ...platform,
+      actions: ["team.channel.manage"],
       // By name from the server, so a member can come before a lead.
       members: [
         full(OTHER, "이서준", "member"),
-        { ...full(LEAD, "박하린", "lead"), photo_url: "/photo?v=1" },
-        full(USER_ID, "김도현", "lead"),
+        { ...full(LEAD, "박하린", "manager"), photo_url: "/photo?v=1" },
+        full(USER_ID, "김도현", "manager"),
         full(crypto.randomUUID(), "최유나", "member"),
       ],
     },
@@ -196,9 +201,9 @@ describe("the team page", () => {
     display_name: name,
   });
   const LISTED: TeamListItem[] = [
-    { ...support, leads: [] },
-    { ...docs, leads: [] },
-    { ...platform, leads: [lead(LEAD, "박하린"), lead(USER_ID, "김도현")] },
+    { ...support, managers: [] },
+    { ...docs, managers: [] },
+    { ...platform, managers: [lead(LEAD, "박하린"), lead(USER_ID, "김도현")] },
   ];
 
   function open(path: string, who = memberMe()) {
@@ -264,7 +269,7 @@ describe("the team page", () => {
           items: [
             {
               ...docs,
-              leads: [{ user_id: OTHER, display_name: null }],
+              managers: [{ user_id: OTHER, display_name: null }],
             },
           ],
           next_cursor: null,

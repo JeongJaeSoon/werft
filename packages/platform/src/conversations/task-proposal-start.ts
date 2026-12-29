@@ -821,7 +821,6 @@ export async function startTaskProposal(
         request: spawn,
         decision: {
           ...decision,
-          access: undefined,
           effective_scopes: [],
           decision_id: crypto.randomUUID(),
           outcome: "deny",

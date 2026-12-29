@@ -27,7 +27,7 @@ function gate() {
   return { names, asked };
 }
 
-const scopes = [...scopesForRole("admin")];
+const scopes = [...scopesForRole("owner")];
 
 describe("whose channel names a caller is told", () => {
   test("those the namer names to the person; one it withholds or cannot say is left out", async () => {
@@ -37,7 +37,7 @@ describe("whose channel names a caller is told", () => {
         kind: "user",
         id: PERSON,
         workspace_id: WORKSPACE,
-        role: "admin",
+        role: "owner",
         scopes,
       },
       { kind: "web" },
@@ -88,7 +88,7 @@ describe("what a person wrote in Slack, as the reader of a turn sees it", () => 
     "<@U0KNOWN> and <@U0GONE>: <#C0OPEN|> then <#C0PRIVATE|hiring>, <https://example.com/a|the plan>";
   const personOf = (id: string) =>
     callerFor(
-      { kind: "user", id, workspace_id: WORKSPACE, role: "admin", scopes },
+      { kind: "user", id, workspace_id: WORKSPACE, role: "owner", scopes },
       { kind: "web" },
       "r",
     );

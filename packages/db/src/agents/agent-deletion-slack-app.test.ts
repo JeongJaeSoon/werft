@@ -78,7 +78,7 @@ beforeEach(async () => {
 });
 
 async function deleteAgent() {
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const deleted = await createPostgresAgentStore(db).archive({
     principal: admin,
     workspaceId,

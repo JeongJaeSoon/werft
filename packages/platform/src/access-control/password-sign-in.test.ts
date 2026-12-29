@@ -43,9 +43,9 @@ function rules(passwordLogin: PasswordLogin, emergencyUserId: string | null) {
     read: async () =>
       ({
         passwordLogin,
-        emergencyAdmin:
-          emergencyUserId === null ? null : { userId: emergencyUserId },
-      }) as LoginSettingsRecord,
+        emergencyLogin: { userId: emergencyUserId, email: null, ready: true },
+        enabledProviders: 1,
+      }) satisfies LoginSettingsRecord,
   };
 }
 
@@ -114,7 +114,7 @@ describe("passwordClosedTo", () => {
     expect(await passwordClosedTo(loginSettings, null, direct)).toBe(true);
   });
 
-  test("emergency only with no emergency admin: closed to an unknown account too", async () => {
+  test("emergency only with no primary owner: closed to an unknown account too", async () => {
     expect(
       await passwordClosedTo(rules("emergency_only", null), null, direct),
     ).toBe(true);

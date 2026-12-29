@@ -135,7 +135,7 @@ let homeAsks: AskedRequest | null;
 
 beforeEach(() => {
   calls = [];
-  role = "admin";
+  role = "owner";
   answerError = null;
   continueError = null;
   sessionNow = { admission_state: "active" };
@@ -300,8 +300,7 @@ function deps(): SlackInteractionDeps {
     agents: {
       agentOf: async () => AGENT,
       agentOfRelease: async () => null,
-      isAdmin: async () => false,
-      isInside: async () => true,
+      relationTo: async () => "team_viewer",
     },
     decisions: {
       record: async (entry) => {

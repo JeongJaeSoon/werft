@@ -35,7 +35,7 @@ export const frozenSessionSchema = z
     }),
     revision: revisionSchema.meta({
       description:
-        "Send as `expected_revision` to `POST /v1/admin/sessions/{id}/terminate`.",
+        "Send as `expected_revision` to `POST /v1/workspace/sessions/{id}/terminate`.",
     }),
     created_at: timestampSchema,
     frozen_at: timestampSchema,

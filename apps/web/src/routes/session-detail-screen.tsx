@@ -50,9 +50,9 @@ import { useSessionWatching } from "./session-watching.tsx";
 import { loadError, sessionSearch, useUnavailable } from "./sessions.tsx";
 
 const SESSION_REFUSALS = {
-  admin_terminated: "session.adminStop.refused",
+  terminated: "session.adminStop.refused",
   agent_deleted: "session.agentDeleted",
-  restricted_by_admin: "guard.restricted",
+  restricted_by_policy: "guard.restricted",
   share_view_only: "session.viewOnly.send",
 } as const;
 

@@ -22,7 +22,7 @@ import {
 } from "@werft-ai/ui";
 import { type FormEvent, type RefObject, useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
-import { useRole } from "../../auth/guard.tsx";
+import { useHasPermission, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { toApiCard } from "../../components/agent-card-form.tsx";
 import {
@@ -100,6 +100,7 @@ export function AgentInstructions({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const ownSize = useHasPermission("workspace.manage");
   const manages = useManagesAgent();
   const shown = shownVersion(detail);
   const current = shown?.card.agents_md ?? "";
@@ -159,7 +160,7 @@ export function AgentInstructions({
     text === null || !base
       ? 0
       : instructionsLimit(
-          role,
+          ownSize,
           text,
           requestBody(detail, base, text, !unpublished),
         );

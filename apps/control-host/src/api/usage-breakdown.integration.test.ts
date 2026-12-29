@@ -123,7 +123,7 @@ integration("usage breakdown on PostgreSQL", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "owner" || who === "admin" ? "admin" : "member",
+        role: who === "owner" || who === "admin" ? "owner" : "member",
       });
       // Inside the test agents, so a member's start is taken.
       await joinFixtureTeam(db, workspaceId, id);
@@ -199,14 +199,14 @@ integration("usage breakdown on PostgreSQL", () => {
     const created = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
       {
         limits: roomy,
-        principal: user(who, who === "owner" ? "admin" : "member"),
+        principal: user(who, who === "owner" ? "owner" : "member"),
         idempotencyKey: crypto.randomUUID(),
         payloadHash: crypto.randomUUID(),
         agentReleaseId: agent
           ? (releaseOf[agent] as string)
           : await releaseIn(
               db,
-              user(who, who === "owner" ? "admin" : "member").ownerId,
+              user(who, who === "owner" ? "owner" : "member").ownerId,
             ),
         model: TEST_MODEL,
         repository: "none",
@@ -342,7 +342,7 @@ integration("usage breakdown on PostgreSQL", () => {
     await session("alice", "2010-05-03T00:00:00Z", agentX, 9, [
       { model: opus, input: 9, output: 9, costUsd: 9 },
     ]);
-    const owner = user("owner", "admin");
+    const owner = user("owner", "owner");
     const period = {
       scope: "installation",
       since: "2010-05-01",
@@ -470,7 +470,7 @@ integration("usage breakdown on PostgreSQL", () => {
 
   test("a period without sessions answers no rows and zero totals", async () => {
     for (const by of ["model", "agent"]) {
-      const empty = await breakdown(user("owner", "admin"), {
+      const empty = await breakdown(user("owner", "owner"), {
         scope: "installation",
         since: "1999-01-01",
         until: "1999-01-02",
@@ -600,7 +600,7 @@ integration("usage breakdown on PostgreSQL", () => {
       0.002,
     );
     const period = { since: "2011-06-01", until: "2011-06-03" };
-    const owner = user("owner", "admin");
+    const owner = user("owner", "owner");
     const whole = await breakdown(owner, {
       scope: "installation",
       ...period,
@@ -658,9 +658,9 @@ integration("usage breakdown on PostgreSQL", () => {
     expect(bobs.rows.map(talk)).toEqual([
       ["Checkout fixer", 0, 0, 1, 10_000, true, 10_000, 0, 0],
     ]);
-    // An owner reads the whole installation as the owner does.
+    // Another owner reads the whole installation alike.
     expect(
-      await breakdown(user("admin", "admin"), {
+      await breakdown(user("admin", "owner"), {
         scope: "installation",
         ...period,
         by: "agent",
@@ -668,7 +668,7 @@ integration("usage breakdown on PostgreSQL", () => {
     ).toEqual(whole);
   });
 
-  test("scope=installation is the signed-in owner's and owners' alone", async () => {
+  test("scope=installation is the signed-in owners' alone", async () => {
     const query = usageBreakdownQuerySchema.parse({
       scope: "installation",
       since: "2005-01-01",
@@ -677,7 +677,7 @@ integration("usage breakdown on PostgreSQL", () => {
     });
     for (const [label, caller] of [
       ["member", user("alice", "member")],
-      ["member claiming owner", user("alice", "admin")],
+      ["member claiming owner", user("alice", "owner")],
     ] as const) {
       const error = await service()
         .getUsageBreakdown(caller, query)
@@ -728,7 +728,7 @@ integration("usage breakdown on PostgreSQL", () => {
       .insert(agentAdmins)
       .values({ workspaceId, agentId: agentY, userId: ids.alice });
 
-    const owner = user("owner", "admin");
+    const owner = user("owner", "owner");
     const whole = await breakdown(owner, {
       scope: "installation",
       ...period,
@@ -767,7 +767,7 @@ integration("usage breakdown on PostgreSQL", () => {
         micro(row.cost_usd),
         row.cost_complete,
       ]);
-    for (const caller of [owner, user("admin", "admin")]) {
+    for (const caller of [owner, user("admin", "owner")]) {
       const all = await people(caller, period);
       expect(rows(all)).toEqual([
         ["alice", 2, 350_000, true],

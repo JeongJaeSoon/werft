@@ -63,7 +63,7 @@ import {
 type Refusal = (typeof SESSION_CARRY_REFUSALS)[number];
 
 const REFUSALS = {
-  admin_terminated: "session.adminStop.refused",
+  terminated: "session.adminStop.refused",
   execution_revoked: "sessionCarry.refused.revoked",
   source_deleted: "sessionCarry.refused.sourceDeleted",
   awaiting_takeover: "sessionCarry.refused.requesterGone",
@@ -79,7 +79,7 @@ const REFUSALS = {
 
 /** Nothing the reader does lifts these, so they are given no button. */
 const NEVER: ReadonlySet<Refusal | null> = new Set<Refusal>([
-  "admin_terminated",
+  "terminated",
   "handed_work",
   "preview",
   "private_channel",
