@@ -285,6 +285,12 @@ export type PlatformMcpServer = {
    * not be shown whole is refused with nobody asked.
    */
   asks?: readonly string[];
+  /**
+   * The server asks a person itself before it runs a write. A call of `asks`
+   * its person allowed goes out saying so from the first, so the server does
+   * not turn it down and use their allow up.
+   */
+  confirms?: boolean;
 };
 
 /**

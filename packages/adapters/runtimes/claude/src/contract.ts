@@ -244,6 +244,7 @@ function mcpConfig(
             ? { platform: true }
             : { files: { workspaceRoot } }),
           ...(s.asks === undefined ? {} : { asks: s.asks }),
+          ...(s.confirms === true ? { confirms: true } : {}),
         }),
       ]),
     ),
@@ -527,6 +528,8 @@ class ClaudeContractRun implements AgentRun {
   private readonly unaskedCalls = new Map<string, number>();
   /** Calls whose event went out and that a person was asked about. */
   private readonly askedCalls = new Set<string>();
+  /** Calls of `askedEachCall` a person allowed, till they go out. */
+  private readonly allowedCalls = new Set<string>();
   private readonly emitted = new Set<string>();
   private readonly answered = new Set<string>();
   /** Notes handed to the engine whose call has not settled yet: tool by call id. */
@@ -545,6 +548,7 @@ class ClaudeContractRun implements AgentRun {
     this.driver = start({
       onPermission: (request) => this.ask(request),
       onMcpAsk: (ask) => this.askForServer(ask),
+      takeAllowed: (toolUseId) => this.allowedCalls.delete(toolUseId),
       noteSettled: (toolUseId, delivered) => {
         const tool = this.notes.get(toolUseId);
         if (tool === undefined) return;
@@ -842,6 +846,9 @@ class ClaudeContractRun implements AgentRun {
     const decision = decisionOf(answer, request.input, { offered, shown });
     if (decision.behavior === "allow" && decision.note !== undefined) {
       this.notes.set(request.toolUseId, request.tool);
+    }
+    if (decision.behavior === "allow" && oneCall) {
+      this.allowedCalls.add(request.toolUseId);
     }
     if (
       decision.behavior === "allow" &&

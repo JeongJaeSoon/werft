@@ -973,6 +973,50 @@ describe("claudeContractRun", () => {
     script.end();
   });
 
+  test("[보안] a call is told of as its person's allow once, only of a tool asked about before each call, and never where nobody answered", async () => {
+    const script = scriptedDriver();
+    let hooks: RuntimeHooks | undefined;
+    const tool = "mcp__notes__keep";
+    const run = claudeContractRun(
+      (given) => {
+        hooks = given;
+        return script.start(given);
+      },
+      { askedEachCall: [tool] },
+    );
+    const events = run.events()[Symbol.asyncIterator]();
+    const allow = { kind: "selected", optionKind: "allow_once" } as const;
+    const nobody = { kind: "cancelled", reason: "refused" } as const;
+    const taken: unknown[] = [];
+    for (const [id, of, answer] of [
+      ["toolu_a", tool, allow],
+      ["toolu_b", tool, nobody],
+      ["toolu_c", "mcp__notes__look", allow],
+    ] as const) {
+      script.push(toolUseFrame(id));
+      await collect(events, 2);
+      const decision = hooks?.onPermission({
+        held: true,
+        input: { text: "Hello" },
+        requestId: id,
+        signal: new AbortController().signal,
+        tool: of,
+        toolUseId: id,
+      });
+      const { localId, inputHash } = requestOf((await collect(events, 1))[0]);
+      expect(hooks?.takeAllowed?.(id)).toBe(false);
+      await run.answer({ localId, inputHash, ...answer });
+      await decision;
+      taken.push([hooks?.takeAllowed?.(id), hooks?.takeAllowed?.(id)]);
+    }
+    expect(taken).toEqual([
+      [true, false],
+      [false, false],
+      [false, false],
+    ]);
+    script.end();
+  });
+
   test("asks nobody about a call whose arguments could not be checked for secrets, and does not run it", async () => {
     const script = scriptedDriver();
     let onPermission: RuntimeHooks["onPermission"] | undefined;

@@ -711,7 +711,7 @@ describe("claimFingerprint", () => {
     expect(asking.bundle.mcpServers[0]?.asks).toEqual([
       "mcp__github__submit_review",
     ]);
-    for (const mark of ["trusted", "asks"]) {
+    for (const mark of ["trusted", "asks", "confirms"]) {
       expect(Object.keys(plain.bundle.mcpServers[0] ?? {})).not.toContain(mark);
     }
     expect(claude.fingerprint(marked)).toEqual(claude.fingerprint(plain));
@@ -728,6 +728,7 @@ describe("claimFingerprint", () => {
           "http://egress-proxy:3129/mcp/files/docs",
           "http://egress-proxy:3129/mcp/files/sheets",
         ],
+        confirms: true,
       }),
     ]);
     const named = profileOf({ name: GOOGLE_DRIVE_MCP.name });

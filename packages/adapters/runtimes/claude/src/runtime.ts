@@ -297,6 +297,7 @@ export class ClaudeSdkRuntime {
     if (hooks.onMcpAsk !== undefined) {
       askThrough(launched.mcpServers, {
         ask: hooks.onMcpAsk,
+        takeAllowed: hooks.takeAllowed,
         ...(config.responseLanguage === undefined
           ? {}
           : { language: config.responseLanguage }),

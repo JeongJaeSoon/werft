@@ -142,6 +142,8 @@ export type RemoteMcpServer = {
    * the engine is told so of them whatever the server says, in every mode.
    */
   asks?: readonly string[];
+  /** `PlatformMcpServer.confirms`. */
+  confirms?: boolean;
   /** How long the engine's handshake waits for a platform server's own. */
   handshakeWaitMs?: number;
   /**
@@ -320,8 +322,12 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
             { signal: extra.signal, timeout: CALL_TIMEOUT_MS },
           )) as CallToolResult;
         };
+        // Turned down once, the call would have used its person's allow up.
+        const allowed =
+          server.confirms === true &&
+          host?.takeAllowed?.(toolUseIdOf(request.params._meta) ?? "") === true;
         let result: CallToolResult;
-        if (host !== undefined && asks.has(url)) {
+        if (host !== undefined && (asks.has(url) || allowed)) {
           result = await asking(host);
         } else {
           try {
