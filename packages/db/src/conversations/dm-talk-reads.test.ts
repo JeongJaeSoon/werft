@@ -232,6 +232,18 @@ describe("a DM read as one talk", () => {
     expect((await talkOf(dm)).items[1]).toMatchObject({ open: false });
   });
 
+  test("waits for no answer in work that takes none, its first message deleted", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "look into it");
+    await asks(db, asked.sessionId, QUESTION);
+    expect((await talkOf(dm)).items[1]).toMatchObject({ open: true });
+    await client.query(
+      "UPDATE sessions SET source_deleted_at = now() WHERE id = $1",
+      [asked.sessionId],
+    );
+    expect((await talkOf(dm)).items[1]).toMatchObject({ open: false });
+  });
+
   test("leaves what the work asks about a message of the thread to the thread", async () => {
     const dm = await world.person({ linked: false });
     const asked = await askedFor(dm, "look into it");
@@ -452,6 +464,37 @@ describe("[보안] a DM's talk and threads", () => {
     });
     const answer = (await talkOf(dm)).items.at(-1);
     expect(answer).toMatchObject({ kind: "answer", text: null });
+    expect(answer).not.toHaveProperty("sent_files");
+  });
+
+  test("[보안] keep back the files of a thread whose first message is deleted in Slack", async () => {
+    const dm = await world.person();
+    await dm.writeInSlack("so the DM is known");
+    const first = await dm.writeOnWeb("look into it");
+    const { ts } = await dm.mirrored(first.receipt.inputId);
+    await dm.askedForWork(first.turnId);
+    await work.effects(dm).spawn(first.turnId);
+    const [thread] = await work.threadsOf(dm);
+    const sessionId = thread?.session_id ?? "";
+    const more = await dm.writeOnWeb("and the third?");
+    await dm.askedForWork(more.turnId, sessionId);
+    await work.effects(dm).route(more.turnId);
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: world.workspaceId,
+      teamId: world.teamId,
+      channelId: dm.channelId,
+      ts,
+      at: new Date(),
+    });
+    await ended(sessionId, 2, "Found three.");
+    await handedOver(sessionId, 2, "out/three.csv");
+    const answer = (await talkOf(dm)).items.find(
+      (item) => item.kind === "answer" && item.turn_id === "2",
+    );
+    expect(answer).toMatchObject({
+      text: "Found three.",
+      files_withheld: "session_request",
+    });
     expect(answer).not.toHaveProperty("sent_files");
   });
 });

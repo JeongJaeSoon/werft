@@ -116,11 +116,13 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | A conversation asked to be hidden was hidden | The person who asked | The screen at the conversation's address |
 | A conversation asked to be hidden stays visible | The person who asked | The conversation is still there |
 | Someone asked to hide a conversation | Every owner but the one who asked | **Sessions > Hidden conversations** |
+| An owner scheduled the deletion of a conversation | The primary owner, unless they scheduled it themselves | **Sessions > Hidden conversations** |
+| The primary owner cancelled a scheduled conversation deletion | The owner who scheduled it | **Sessions > Hidden conversations** |
 | A scheduled conversation deletion was called off by the server | The primary owner | The banner at the top of the console (14 days), **Sessions > Hidden conversations** |
 | A new version has Slack apps to approve | People who can approve them (owners, agent managers) | **Agents > Slack app approvals** |
 
 - Members cannot turn these notices off. Revoking your own key sends none.
-- A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an owner gets of a request has only who asked and the reason they chose. Once the conversation is hidden, an owner decides not to hide it, or the person withdraws the request, the notice already sent changes to say so and loses its link. The notice of deletions called off has only how many. Bringing a conversation back or deleting it sends none.
+- A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an owner gets of a request has only who asked and the reason they chose. Once the conversation is hidden, an owner decides not to hide it, or the person withdraws the request, the notice already sent changes to say so and loses its link. So does the notice of a scheduled deletion, once it is cancelled or its time has passed. The notice of deletions called off has only how many. Bringing a conversation back or deleting it sends none.
 - They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
 - A notice of a key or a sign-in method names the key or the sign-in service at most. It never contains the key's value or the reason it was revoked.
 - A notice of a new owner has only the names of the new owner and of whoever changed the role or sent the invite. An invite is told when the person joins, not when it is sent. Enabling a suspended owner again sends none.

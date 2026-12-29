@@ -3,7 +3,11 @@ import type { KeysAtHand, SecretBox, SecretSlot } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { webAddresses, writtenWebAddresses } from "../schema.ts";
-import { createSecretInTx, openSecretStamped } from "../secrets/index.ts";
+import {
+  createSecretInTx,
+  openSecretStamped,
+  secretTransaction,
+} from "../secrets/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
 
@@ -41,6 +45,18 @@ export async function keepWebAddressKey(
     throw new Error("web addresses are kept with a key that is gone");
   }
 }
+
+/** A transaction that can make the key; without `box` it throws. */
+export const keepingWebAddressKey =
+  (db: Database, box: WebAddressBox) =>
+  async <T>(
+    work: (tx: Database, keepKey: () => Promise<void>) => Promise<T>,
+  ): Promise<T> => {
+    if (box == null) throw new Error("no box to keep a key in");
+    return secretTransaction(db, box, (tx, keys) =>
+      work(tx, () => keepWebAddressKey(tx, keys)),
+    );
+  };
 
 /** Makes digests with the key; whoever reads the rows alone can check no guess. */
 export type WebAddressDigester = {

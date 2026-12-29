@@ -1,6 +1,7 @@
 import type {
   WebReadCaller,
   WebReadPage,
+  WebReadServiceDeps,
   WebReadStore,
 } from "@werft-ai/platform";
 import {
@@ -17,15 +18,35 @@ import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns, webReadGrants } from "../schema.ts";
+import { keepOwnRefusal } from "./egress-denials.ts";
 import { findForEntryRules, publicWebReadOf } from "./egress-forward.ts";
 import { egressStopped, lastHandedTurn } from "./egress-turn.ts";
 import { attemptHoldsConditions } from "./fence.ts";
+import type { SignalTelling } from "./signal-windows.ts";
 import type { WebAddressBox } from "./web-address-key.ts";
 import {
   keepGivenToTool,
   keepMetAddresses,
   sessionMetAddress,
 } from "./web-addresses.ts";
+
+/** Keeps a refused web read on its session's list, which only it writes. */
+export const keepWebReadRefusal = (
+  db: Database,
+  { caller, reason, ...refusal }: Parameters<WebReadServiceDeps["refused"]>[0],
+  notices: SignalTelling["notices"],
+  logger?: SignalTelling["logger"],
+) =>
+  keepOwnRefusal(
+    db,
+    {
+      ...caller,
+      ...refusal,
+      method: "GET",
+      ...(reason === "not_listed" ? {} : { reason }),
+    },
+    { notices, logger },
+  );
 
 /** From the API's word to the proxy's question, which follows it at once. */
 const GRANT_TTL: SQL = sql`interval '30 seconds'`;

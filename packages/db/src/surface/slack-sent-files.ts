@@ -157,7 +157,7 @@ export function createPostgresSentFiles(
     return {
       ...of,
       files: files.map(fileOf),
-      held: await sentFilesHeld(db, { linkId, turn: of.turn }),
+      held: await sentFilesHeld(db, { ...of, linkId }),
       turnState: (UNFINISHED_TURN_STATUSES as readonly string[]).includes(
         turn.status,
       )
@@ -426,13 +426,14 @@ export const createPostgresHandedFiles = (
 
   async handed(sessionId, fileId) {
     const [row] = rowsOf<{
+      turn: number;
       path: string;
       bytes: number;
       key: string;
       version: string | null;
     }>(
       await db.execute(sql`
-        SELECT f.path, f.bytes::float8 AS bytes, f.object_key AS key,
+        SELECT f.turn_sequence AS turn, f.path, f.bytes::float8 AS bytes, f.object_key AS key,
           f.object_version AS version
         FROM session_sent_files f
         JOIN turns t ON t.session_id = f.session_id
@@ -444,6 +445,7 @@ export const createPostgresHandedFiles = (
     return row === undefined
       ? null
       : {
+          turn: row.turn,
           path: row.path,
           bytes: row.bytes,
           object: { key: row.key, version: row.version },

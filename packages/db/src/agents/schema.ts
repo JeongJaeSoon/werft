@@ -244,7 +244,7 @@ export const agents = pgTable(
       sql`${table.kind} IN (${sql.raw(sqlList(AGENT_KIND_VALUES))})`,
     ),
     check(
-      "agents_managing_team_check",
+      "agents_managing_team_id_check",
       sql`(${table.kind} = 'assistant') = (${table.managingTeamId} IS NULL)`,
     ),
     // It works with its person's own accounts and hands the rest to an agent.

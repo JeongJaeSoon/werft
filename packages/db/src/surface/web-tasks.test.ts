@@ -239,6 +239,8 @@ describe("work a web message of the talk asks for", () => {
       expect(direct.map(({ inputId }) => inputId).sort()).toEqual(
         [sent.receipt.inputId, receipt.inputId].sort(),
       );
+      // Not as one only read, whose deletion leaves the file.
+      expect(direct.some(({ read }) => read)).toBe(false);
     });
 
     test("[보안] but not an answer made from another channel", async () => {

@@ -15,6 +15,7 @@ import {
   type DmTalkMessage,
   type DmTalkReadStore,
   IN_FLIGHT_STATUSES,
+  type TurnRecord,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
@@ -41,10 +42,11 @@ import {
   sessionCleanedUp,
   sessionNeedsInput,
   sessionStanding,
+  takesAnswers,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { sessionAnswerLate } from "../surface/index.ts";
+import { sessionAnswerLate, withoutWithheldFiles } from "../surface/index.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import {
   dmPerson,
@@ -167,11 +169,11 @@ type Answers = Map<
   string,
   Pick<
     Extract<DmTalkItem, { kind: "answer" }>,
-    "text" | "sent_files" | "slack_late"
+    "text" | "sent_files" | "files_withheld" | "slack_late"
   >
 >;
 
-/** What each turn answered, and the files with it; no word of either for one whose own source Slack deleted. */
+/** What each turn answered, and the files with it that people are given; no word of either for one whose own source Slack deleted. */
 async function answersOf(
   db: Database,
   workspaceId: string,
@@ -198,9 +200,28 @@ async function answersOf(
         sql`, `,
       )})`),
   );
-  const filesOfTurn = await handedFilesOf(db, [
-    ...new Set(rows.map((row) => row.session_id)),
-  ]);
+  const sessionIds = [...new Set(rows.map((row) => row.session_id))];
+  const filesOfTurn = await handedFilesOf(db, sessionIds);
+  const files = new Map<
+    string,
+    Pick<TurnRecord, "sent_files" | "files_withheld">
+  >();
+  for (const sessionId of sessionIds) {
+    const handed = rows.flatMap((row) => {
+      const sent_files = filesOfTurn(row.session_id, row.sequence);
+      return row.session_id !== sessionId ||
+        row.deleted ||
+        sent_files.length === 0
+        ? []
+        : [{ turn_id: String(row.sequence), sent_files }];
+    });
+    for (const { turn_id, ...given } of await withoutWithheldFiles<
+      Pick<TurnRecord, "turn_id" | "sent_files" | "files_withheld">
+    >(db, sessionId, handed)) {
+      const sequence = Number(turn_id);
+      files.set(turnName({ session_id: sessionId, sequence }), given);
+    }
+  }
   const said = await finalAnswers(
     db,
     rows.flatMap((row) =>
@@ -210,12 +231,11 @@ async function answersOf(
   return new Map(
     rows.map((row) => {
       if (row.deleted) return [turnName(row), { text: null }];
-      const sent_files = filesOfTurn(row.session_id, row.sequence);
       return [
         turnName(row),
         {
           text: said.get(Number(row.id)) ?? null,
-          ...(sent_files.length > 0 && { sent_files }),
+          ...files.get(turnName(row)),
           ...(row.late && { slack_late: true as const }),
         },
       ];
@@ -352,7 +372,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               ${microsOf(sql`p.created_at`)}, jsonb_build_object('kind', 'request',
                 'session_id', t.session_id, 'sequence', t.sequence,
                 'at', p.created_at, 'request_id', p.request_id, 'asks', p.kind,
-                'open', EXISTS ${actionableOfSession(db, undefined, sql`pending_requests.request_id = p.request_id`)})
+                'open', ${takesAnswers()}
+                  AND EXISTS ${actionableOfSession(db, undefined, sql`pending_requests.request_id = p.request_id`)})
             ${fromSessions("sessions")}
             JOIN work ON work.session_id = ${sessionAlias("sessions")}.id
             JOIN turns t ON t.session_id = work.session_id

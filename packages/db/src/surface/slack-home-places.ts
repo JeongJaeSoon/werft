@@ -17,13 +17,16 @@ import {
   pendingRequests,
   sessions,
   threadPersonalSessions,
+  turns,
 } from "../schema.ts";
 import {
+  answerableRequest,
   sessionCleanedUp,
   sessionNeedsInput,
   surfacePromptOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { judgedTurnsOf } from "./withheld-files.ts";
 
 /** Where a request's card stands in Slack, for a press made elsewhere. */
 export type SlackCardPlace = {
@@ -222,7 +225,10 @@ export function createPostgresSlackHomePlaces(db: Database) {
       }));
     },
 
-    /** What a request asks, as its card does; null for one that is not there. */
+    /**
+     * What a request asks, as its card does; null for one that is not there.
+     * One that is over says no more of its tool than `displayOf` does.
+     */
     async askedOf(request: {
       sessionId: string;
       requestId: string;
@@ -231,17 +237,36 @@ export function createPostgresSlackHomePlaces(db: Database) {
         .select({
           payload: pendingRequests.payload,
           expiresAt: pendingRequests.expiresAt,
+          turn: turns.sequence,
+          open: sql<boolean>`EXISTS (${answerableRequest(
+            db,
+            sql`${request.requestId}`,
+            sql`${request.sessionId}::uuid`,
+          )})`,
         })
         .from(pendingRequests)
+        .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
         .where(
           and(
             eq(pendingRequests.requestId, request.requestId),
             eq(pendingRequests.sessionId, request.sessionId),
           ),
         );
-      return row === undefined
-        ? null
-        : surfacePromptOf(db, { ...request, ...row });
+      if (row === undefined) return null;
+      const { turn, open, expiresAt } = row;
+      const payload = row.payload as { kind?: unknown; tool?: unknown };
+      if (payload.kind === "permission" && !open) {
+        const held = await judgedTurnsOf(db, request.sessionId);
+        if (held.all !== null || held.turns.has(turn)) {
+          const { kind, tool } = payload;
+          return surfacePromptOf(db, {
+            ...request,
+            payload: { kind, tool, input: {} },
+            expiresAt,
+          });
+        }
+      }
+      return surfacePromptOf(db, { ...request, payload, expiresAt });
     },
 
     /** Each session's open thread, where it has one. */

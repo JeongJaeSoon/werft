@@ -412,6 +412,88 @@ test("handed work whose conversation is gone is still hidden by its own session"
   expect(hidden.outcome).toBe("hidden");
 });
 
+test("a booked deletion is said to be told to the primary owner only while the app is connected and knows their account", async () => {
+  const { workspaceId } = world;
+  const told = () => store.tellsPrimaryOwner(workspaceId);
+  const linked = (status: "active" | "revoked") =>
+    db.execute(sql`
+      UPDATE linked_accounts SET status = ${status},
+        revoked_at = ${status === "revoked" ? sql`now()` : sql`NULL`},
+        revoked_reason = ${status === "revoked" ? "unlinked" : null}
+      WHERE user_id = ${idOf(world.primaryOwner)}::uuid`);
+  expect(await told()).toBe(true);
+  await linked("revoked");
+  expect(await told()).toBe(false);
+  await linked("active");
+  expect(await told()).toBe(true);
+  await db.execute(sql`
+    DELETE FROM slack_apps WHERE workspace_id = ${workspaceId}::uuid`);
+  expect(await told()).toBe(false);
+});
+
+test("[보안] a deletion another owner books is told to the primary owner, and one the primary owner calls off to who booked it, by its id alone", async () => {
+  const dm = await hidingDm(db, world);
+  const hidden = await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: dm.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+  const { hiddenId } = hidden;
+  await db.execute(sql`DELETE FROM slack_member_notices`);
+  const book = (by: Caller, sessionCount: number) =>
+    store.scheduleDeletion({
+      ...actIn(world, by),
+      hiddenId,
+      reason: "requested",
+      sessionCount,
+      proof: { kind: "password", passwordHash: "argon2id$placeholder" },
+    });
+  const cancel = (by: Caller) =>
+    store.cancelDeletion({ ...actIn(world, by), hiddenId });
+  const nobody = async () => {
+    expect(await told()).toEqual({});
+  };
+
+  // The primary owner's own, from booking to cancelling, tells nobody.
+  expect(await book(world.primaryOwner, 1)).toEqual({ outcome: "done" });
+  expect(await cancel(world.primaryOwner)).toEqual({ outcome: "done" });
+  await nobody();
+
+  const scheduled = [
+    "conversation_deletion_scheduled",
+    {
+      agent_id: world.agentId,
+      agent_name: await agentName(world.agentId),
+      place: "dm",
+      short_id: dm.sessionId.slice(0, 8),
+      hidden_id: hiddenId,
+      booker_name: "Hider",
+      requester_name: "Asker",
+      reason: "requested",
+      delete_after: expect.any(String),
+    },
+  ];
+  expect(await book(world.admin, 0)).toEqual({ outcome: "done" });
+  expect(await told()).toEqual({ Owner: [scheduled] });
+  // Their own second thoughts are no news to them.
+  expect(await cancel(world.admin)).toEqual({ outcome: "done" });
+  expect(await told()).toEqual({ Owner: [scheduled] });
+
+  expect(await book(world.admin, 0)).toEqual({ outcome: "done" });
+  expect(await cancel(world.primaryOwner)).toEqual({ outcome: "done" });
+  expect(await told()).toEqual({
+    Owner: [scheduled, scheduled],
+    Hider: [
+      [
+        "conversation_deletion_cancelled",
+        { hidden_id: hiddenId, short_id: dm.sessionId.slice(0, 8) },
+      ],
+    ],
+  });
+});
+
 test("the primary owner alone is told once of the booked deletions let go", async () => {
   for (let one = 0; one < 2; one += 1) {
     const { sessionId } = await hidingThread(db, world, ts());
@@ -581,6 +663,130 @@ test.each(["hidden", "refused", "cancelled"] as const)(
     }
     await dueNow();
     expect(await overs()).toEqual([]);
+  },
+);
+
+/** A conversation whose deletion another owner booked, and its booking again. */
+const deletionBooked = async () => {
+  const dm = await hidingDm(db, world);
+  const act = () => actIn(world, world.admin);
+  const hidden = await store.hide({
+    ...act(),
+    ref: { by: "id", id: dm.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+  const { hiddenId } = hidden;
+  const book = async () => {
+    const booked = await store.scheduleDeletion({
+      ...act(),
+      hiddenId,
+      reason: "requested",
+      sessionCount: 0,
+      proof: { kind: "password", passwordHash: "argon2id$placeholder" },
+    });
+    expect(booked).toEqual({ outcome: "done" });
+  };
+  await book();
+  return {
+    hiddenId,
+    book,
+    cancel: () => store.cancelDeletion({ ...act(), hiddenId }),
+    shortId: dm.sessionId.slice(0, 8),
+  };
+};
+const deletionIs = (hiddenId: string, state: "deleting" | "deleted") =>
+  db.execute(sql`
+    UPDATE hidden_conversations SET state = ${state},
+      deleted_at = ${state === "deleted" ? sql`now()` : sql`NULL`}
+    WHERE id = ${hiddenId}::uuid`);
+
+test("the message on a booked deletion says so once it is cancelled, though it is booked anew", async () => {
+  const { book, cancel, shortId } = await deletionBooked();
+  await sendAsk();
+  expect(await overs()).toEqual([]);
+  expect(await cancel()).toEqual({ outcome: "done" });
+  await Bun.sleep(5);
+  await book();
+  // The new booking's own message asks for what still stands.
+  await sendAsk();
+  const taken = await overs();
+  expect(taken).toMatchObject([
+    {
+      kind: "conversation_deletion_scheduled",
+      channelId: "D0ADMIN",
+      attempts: 1,
+      settled: { state: "cancelled", short_id: shortId },
+    },
+  ]);
+  for (const over of taken) {
+    await createPostgresMemberNoticeStore(db).settleOver(over, null);
+  }
+  await dueNow();
+  expect(await overs()).toEqual([]);
+});
+
+test.each(["deleting", "deleted"] as const)(
+  "the message on a booked deletion says its time came once it is %s",
+  async (state) => {
+    const { hiddenId, shortId } = await deletionBooked();
+    await sendAsk();
+    await deletionIs(hiddenId, state);
+    expect(await overs()).toMatchObject([
+      { settled: { state: "begun", short_id: shortId } },
+    ]);
+  },
+);
+
+test("the message on a booked deletion stands while a restore has only put it off", async () => {
+  const { hiddenId } = await deletionBooked();
+  await sendAsk();
+  await db.execute(sql`
+    UPDATE hidden_conversations SET delete_after = now() + interval '8 days'
+    WHERE id = ${hiddenId}::uuid`);
+  expect(await overs()).toEqual([]);
+});
+
+test("a booking cancelled before its message goes out is not sent", async () => {
+  const { cancel } = await deletionBooked();
+  expect(await cancel()).toEqual({ outcome: "done" });
+  await sendAsk();
+  const rows = rowsOf<{ status: string; error_code: string }>(
+    await db.execute(sql`
+      SELECT status, error_code FROM slack_member_notices
+      WHERE workspace_id = ${world.workspaceId}::uuid
+        AND kind = 'conversation_deletion_scheduled'`),
+  );
+  expect(rows).toEqual([{ status: "skipped", error_code: "already_settled" }]);
+});
+
+test.each([
+  [
+    "not the primary owner any more",
+    () =>
+      db.execute(sql`
+        UPDATE workspaces SET primary_owner_user_id = ${idOf(world.admin)}::uuid
+        WHERE id = ${world.workspaceId}::uuid`),
+  ],
+  [
+    // The message stands with the account it was sent to.
+    "at another account",
+    () =>
+      db.execute(sql`
+        UPDATE linked_accounts SET external_user_id = 'U0MOVED'
+        WHERE user_id = ${idOf(world.primaryOwner)}::uuid`),
+  ],
+])(
+  "[보안] who is %s is not told what became of a booked deletion",
+  async (_, change) => {
+    const { cancel } = await deletionBooked();
+    await sendAsk();
+    await change();
+    expect(await cancel()).toEqual({ outcome: "done" });
+    expect(await overs()).toMatchObject([
+      { kind: "conversation_deletion_scheduled", settled: null },
+    ]);
   },
 );
 

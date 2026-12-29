@@ -70,3 +70,4 @@ export {
   ThreadsHead,
   type ThreadTalk,
 } from "./talk-threads.tsx";
+export { WithheldFiles } from "./turn-words.tsx";

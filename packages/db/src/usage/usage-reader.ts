@@ -66,6 +66,7 @@ import {
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { withoutWithheldNames } from "../surface/index.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import { agentCostsOf } from "./agent-costs.ts";
@@ -744,7 +745,7 @@ async function usageAchievements(
             costPerAchievementUsd: row.cost_per_achievement_usd,
             unknownPrice: unknownPriceOf(row, unknown),
           })),
-        recent: recent.map(recentAchievement),
+        recent: (await withoutWithheldNames(tx, recent)).map(recentAchievement),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },

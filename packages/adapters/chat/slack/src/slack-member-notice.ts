@@ -4,6 +4,7 @@ import type {
   MemberNoticeClaim,
   MemberNoticeOver,
   MemberNoticeSettle,
+  MemberNoticeSettled,
   MemberNoticeStore,
 } from "@werft-ai/platform";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
@@ -12,8 +13,13 @@ import {
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
-import { HIDE_ASK_OVER, HIDING_WORDS } from "./slack-hiding-notice.ts";
+import {
+  DELETION_OVER,
+  HIDE_ASK_OVER,
+  HIDING_WORDS,
+} from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { slackDate } from "./slack-prompt-expiry.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
   classifySlackSendResult,
@@ -29,6 +35,8 @@ const APPROVALS_PATH = "/agents/slack-approvals";
 export type NoticeWords = {
   title: string;
   body: string;
+  /** A time right after `body`, in the reader's own zone, and what follows it. */
+  until?: { at: string; after: string };
   link: string;
   path: string;
 };
@@ -382,9 +390,17 @@ export function slackMemberNoticeMessage(
 
 /** The same message once what it asks for is settled: with nothing to open. */
 export const slackMemberNoticeOverMessage = (
-  over: Pick<MemberNoticeOver, "workspaceName" | "locale" | "settled">,
+  over: Pick<MemberNoticeOver, "workspaceName" | "locale"> &
+    MemberNoticeSettled,
   consoleOrigin: string | null,
-) => messageOf(over, HIDE_ASK_OVER[over.locale](over.settled), consoleOrigin);
+) =>
+  messageOf(
+    over,
+    over.kind === "conversation_hide_asked"
+      ? HIDE_ASK_OVER[over.locale](over.settled)
+      : DELETION_OVER[over.locale](over.settled),
+    consoleOrigin,
+  );
 
 function messageOf(
   {
@@ -394,19 +410,32 @@ function messageOf(
   words: Pick<NoticeWords, "title" | "body"> & Partial<NoticeWords>,
   consoleOrigin: string | null,
 ): { text: string; blocks: unknown[] } {
-  const { title, body, link, path } = words;
+  const { title, body, until, link, path } = words;
   const part = (...elements: unknown[]) => ({
     type: "rich_text_section",
     elements,
   });
   return {
-    text: escapeMrkdwn(`${title}\n${body}`),
+    text: `${escapeMrkdwn(`${title}\n${body}`)}${until ? `${slackDate(until.at)}${until.after}` : ""}`,
     blocks: [
       {
         type: "rich_text",
         elements: [
           part({ type: "text", text: `${title}\n`, style: { bold: true } }),
-          part({ type: "text", text: body }),
+          part(
+            { type: "text", text: body },
+            ...(until
+              ? [
+                  {
+                    type: "date",
+                    timestamp: Math.floor(Date.parse(until.at) / 1000),
+                    format: "{date_short_pretty} {time}",
+                    fallback: until.at,
+                  },
+                  { type: "text", text: until.after },
+                ]
+              : []),
+          ),
           ...(consoleOrigin === null || path === undefined
             ? []
             : [

@@ -35,8 +35,8 @@ export type AssistantBudget = {
   save(
     tx: Database,
     workspaceId: string,
-    agentId: string,
-    usd: number,
+    of: { kind: "agent"; agentId: string },
+    limit: { costUsd: number },
   ): Promise<unknown>;
 };
 
@@ -123,9 +123,10 @@ export function createPostgresAssistantStore(
           .returning({ id: agents.id });
         if (inserted.length === 0) return { outcome: "already_on" };
         await keepKey();
-        const budgetUsd = budget.stored(input.monthlyBudgetUsd);
-        if (budgetUsd > 0) {
-          await budget.save(tx, workspaceId, agentId, budgetUsd);
+        const costUsd = budget.stored(input.monthlyBudgetUsd);
+        if (costUsd > 0) {
+          const of = { kind: "agent", agentId } as const;
+          await budget.save(tx, workspaceId, of, { costUsd });
         }
         await tx.insert(agentVersions).values({
           id: randomUUID(),
@@ -149,7 +150,7 @@ export function createPostgresAssistantStore(
           result: {
             assistant: true,
             usage: { scope: input.usage.scope, team_ids: teamIds },
-            monthly_budget_usd: budgetUsd,
+            monthly_budget_usd: costUsd,
           },
         });
         return { outcome: "turned_on", agentId };

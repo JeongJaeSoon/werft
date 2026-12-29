@@ -107,7 +107,9 @@ const answered = (
   minute: number,
   text: string | null,
   sent_files?: Answered["sent_files"],
-  over: Partial<Pick<Answered, "status" | "slack_late">> = {},
+  over: Partial<
+    Pick<Answered, "status" | "slack_late" | "files_withheld">
+  > = {},
 ): DmTalkItem =>
   readDmTalkResponseSchema.parse({
     ...EMPTY,
@@ -248,6 +250,28 @@ describe("나와 에이전트의 대화", () => {
           ?.textContent?.includes(late),
       ),
     ).toEqual([true, false, true]);
+  });
+
+  test("답의 파일을 가렸으면 말이 없는 답에도 그 까닭을 적는다", async () => {
+    const work = thread("매출 정리");
+    const withheld = answered(work, 3, null, undefined, {
+      files_withheld: "session_request",
+    });
+    const plain = answered(work, 4, "다 했습니다.");
+    renderAt(
+      `/dm/${AGENT.id}`,
+      talkServer(
+        [said("매출을 정리해 주세요", 1, work), withheld, plain],
+        [work],
+      ),
+    );
+    await feed();
+    await screen.findByText("다 했습니다.");
+    const told = ({ id }: DmTalkItem) =>
+      document
+        .getElementById(`talk-${id}`)
+        ?.textContent?.includes("Slack에서 삭제되어");
+    expect([told(withheld), told(plain)]).toEqual([true, false]);
   });
 
   test("일이 만든 파일은 스레드를 열지 않아도 답 아래에서 받고, 준비하는 동안은 다시 읽는다", async () => {

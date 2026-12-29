@@ -61,6 +61,7 @@ export * from "./sessions/schema-web-reads.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-app-questions.ts";
 export * from "./surface/schema-code-channels.ts";
+export * from "./surface/schema-file-origins.ts";
 export * from "./surface/schema-install-states.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-member-notices.ts";

@@ -18,6 +18,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   bootGeneration,
   budgetExceeded,
+  type ChangedOutput,
   type CheckpointChanges,
   type CheckpointStateInput,
   type CheckpointStateResult,
@@ -573,13 +574,14 @@ export async function advanceCheckpointPointer(
     turnRowId: number | null;
     now: Date;
     versionsHeld: boolean;
-    transcriptBytes?: number;
+    transcriptBytes?: number | undefined;
     runtime?: RuntimeFingerprint;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
-    outputsDigest?: string | null;
+    outputsDigest?: string | null | undefined;
+    changedOutputs?: readonly ChangedOutput[] | undefined;
     remoteBaseCommit?: string | undefined;
     changes?: CheckpointChanges | undefined;
   },
@@ -619,6 +621,7 @@ export async function advanceCheckpointPointer(
     outputsRecorded: input.outputs !== undefined,
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
+    changedOutputs: input.changedOutputs ? [...input.changedOutputs] : null,
     remoteBaseCommit: input.remoteBaseCommit ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
@@ -2559,15 +2562,12 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
             versionsHeld: input.checkpointVersionsHeld === true,
-            ...(input.checkpointTranscriptBytes === undefined
-              ? {}
-              : { transcriptBytes: input.checkpointTranscriptBytes }),
+            transcriptBytes: input.checkpointTranscriptBytes,
             ...(input.checkpointOutputs === undefined
               ? {}
               : { outputs: input.checkpointOutputs }),
-            ...(input.checkpointOutputsDigest === undefined
-              ? {}
-              : { outputsDigest: input.checkpointOutputsDigest }),
+            outputsDigest: input.checkpointOutputsDigest,
+            changedOutputs: input.checkpointChangedOutputs,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
             ...(input.checkpointRuntime === undefined
               ? {}
@@ -2865,15 +2865,12 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: target.turnRowId,
           now,
           versionsHeld: input.checkpointVersionsHeld === true,
-          ...(input.checkpointTranscriptBytes === undefined
-            ? {}
-            : { transcriptBytes: input.checkpointTranscriptBytes }),
+          transcriptBytes: input.checkpointTranscriptBytes,
           ...(input.checkpointOutputs === undefined
             ? {}
             : { outputs: input.checkpointOutputs }),
-          ...(input.checkpointOutputsDigest === undefined
-            ? {}
-            : { outputsDigest: input.checkpointOutputsDigest }),
+          outputsDigest: input.checkpointOutputsDigest,
+          changedOutputs: input.checkpointChangedOutputs,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
           ...(input.checkpointRuntime === undefined
             ? {}

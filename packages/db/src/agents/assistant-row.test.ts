@@ -73,10 +73,10 @@ test("a workspace has one assistant, and a new one only after it is deleted", as
 
 test("only the assistant is without a managing team", async () => {
   expect(await refusal(insert("agent", null))).toBe(
-    "agents_managing_team_check",
+    "agents_managing_team_id_check",
   );
   expect(await refusal(insert("assistant", teamId))).toBe(
-    "agents_managing_team_check",
+    "agents_managing_team_id_check",
   );
 });
 

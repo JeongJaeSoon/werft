@@ -55,11 +55,11 @@ export function SharedChannels({
     shared_channel_files: workspace?.settings.shared_channel_files ?? false,
   };
   const save = useMutation<unknown, ApiError, Partial<SharedChannelsSetting>>({
-    mutationFn: (changed) =>
+    mutationFn: (body) =>
       unwrap(
         client.POST("/v1/workspaces/{id}/shared-channels", {
           params: { path: { id: workspace?.id ?? "" } },
-          body: { ...stored, ...changed },
+          body,
         }),
       ),
     onMutate: () => onOutcome(null),

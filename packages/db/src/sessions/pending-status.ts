@@ -51,6 +51,16 @@ export function askerIsLive(at: Date | typeof DB_NOW) {
   );
 }
 
+/** A turn already carried on is no group a late answer can still close. */
+export async function groupCarriedOn(tx: Database, turnRowId: number) {
+  const [carried] = await tx
+    .select({ one: sql`1` })
+    .from(turnContinuations)
+    .where(eq(turnContinuations.parkedTurnId, turnRowId))
+    .limit(1);
+  return carried !== undefined;
+}
+
 // One instant for a whole statement: a status and a count read in the same
 // SELECT must not straddle an expiry or a lease end.
 const STATEMENT_NOW = sql<Date>`statement_timestamp()`;
@@ -386,9 +396,17 @@ export function answerableRequest(
         sql`${pendingRequests.requestId} = ${requestId}`,
         sql`${pendingRequests.sessionId} = ${sessionId}`,
         answerable(STATEMENT_NOW),
+        takesAnswers(),
       ),
     );
 }
+
+/**
+ * The session's requests still take answers: once the message that started
+ * it is deleted each is refused, even while its worker stops. The statement
+ * joins the request's session.
+ */
+export const takesAnswers = () => isNull(sessions.sourceDeletedAt);
 
 /**
  * The same, for any request of the parked turn the outer statement names. A

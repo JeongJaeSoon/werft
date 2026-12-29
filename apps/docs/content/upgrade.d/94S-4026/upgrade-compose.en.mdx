@@ -26,6 +26,7 @@ If anyone would no longer manage an agent they manage now, migrate fails with th
 - **If you go back and upgrade again, the people you made team members become team managers again.** The second upgrade moves everyone by the same rule as the first. Make them team members once more in each team.
 - Custom roles and their assignments decide the same in the earlier release. Groups that were merged or turned into roles are not split again.
 - **Sessions of the `Unassigned agents` team's agents that are shared with "Responsible team" become shared with that team by name.** Who still sees them is under going back in [the section on every team following the same rules](#모든-팀이-같은-규칙을-따르는-릴리스).
+- **If you turned the assistant on, delete it in the console before you stop the servers.** While it is there, the SQL below stops and changes nothing. If that happens, start this release's servers again and delete the assistant ([Release that brings the Werft Assistant](#werft-비서를-켤-수-있는-릴리스)).
 - The last `DELETE` makes the migration run when you upgrade again. If you leave it out, the roles are not moved.
 
 ```sql
@@ -33,6 +34,14 @@ BEGIN;
 SET LOCAL lock_timeout = '30s';
 LOCK TABLE users, memberships, invites, member_teams, member_team_members
   IN SHARE ROW EXCLUSIVE MODE;
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM agents AS a
+    WHERE to_jsonb(a) ->> 'kind' = 'assistant' AND a.deleted_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'delete the assistant before going back';
+  END IF;
+END $$;
 
 DROP TRIGGER setup_link_epoch_on_membership_change ON memberships;
 DROP TRIGGER setup_link_epoch_on_membership_delete ON memberships;

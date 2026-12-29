@@ -2,7 +2,7 @@ ALTER TABLE "agents" ALTER COLUMN "managing_team_id" DROP NOT NULL;--> statement
 ALTER TABLE "agents" ADD COLUMN "kind" text DEFAULT 'agent' NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "agents_one_assistant_idx" ON "agents" USING btree ("workspace_id") WHERE "agents"."kind" = 'assistant' AND "agents"."deleted_at" IS NULL;--> statement-breakpoint
 ALTER TABLE "agents" ADD CONSTRAINT "agents_kind_check" CHECK ("agents"."kind" IN ('agent','assistant'));--> statement-breakpoint
-ALTER TABLE "agents" ADD CONSTRAINT "agents_managing_team_check" CHECK (("agents"."kind" = 'assistant') = ("agents"."managing_team_id" IS NULL));--> statement-breakpoint
+ALTER TABLE "agents" ADD CONSTRAINT "agents_managing_team_id_check" CHECK (("agents"."kind" = 'assistant') = ("agents"."managing_team_id" IS NULL));--> statement-breakpoint
 CREATE FUNCTION agents_keep_kind() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -84,37 +84,8 @@ BEGIN
   RETURN NULL;
 END;
 $$;--> statement-breakpoint
-CREATE OR REPLACE FUNCTION agent_team_periods_follow() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-  changed_at timestamptz;
-BEGIN
-  IF TG_OP = 'INSERT' THEN
-    -- The assistant has no team, so no period of one.
-    IF NEW."managing_team_id" IS NULL THEN
-      RETURN NULL;
-    END IF;
-    INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
-    VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", '-infinity');
-    RETURN NULL;
-  END IF;
-  -- The clock, not the transaction's start: a session made while this waited
-  -- for the agent's row was still made for the team it leaves. Never at or
-  -- before the period it ends, should the clock have gone back.
-  SELECT greatest(clock_timestamp(), "started_at" + interval '1 microsecond') INTO changed_at
-  FROM "public"."agent_team_periods"
-  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
-  INSERT INTO "public"."agent_team_changes" ("agent_id", "workspace_id", "from_team_id", "to_team_id", "changed_at")
-  VALUES (NEW."id", NEW."workspace_id", OLD."managing_team_id", NEW."managing_team_id", changed_at)
-  ON CONFLICT ("agent_id") DO UPDATE SET
-    "from_team_id" = excluded."from_team_id", "to_team_id" = excluded."to_team_id",
-    "changed_at" = excluded."changed_at", "record" = NULL,
-    "connections_reviewed_at" = NULL, "repositories_reviewed_at" = NULL,
-    "routines_reviewed_at" = NULL, "keys_reviewed_at" = NULL;
-  UPDATE "public"."agent_team_periods" SET "ended_at" = changed_at
-  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
-  INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
-  VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", changed_at);
-  RETURN NULL;
-END;
-$$;
+-- The assistant has no team, so no period of one. The trigger says so, not the
+-- function, which a migration run again after going back writes anew.
+DROP TRIGGER agents_team_period_insert ON "agents";--> statement-breakpoint
+CREATE TRIGGER agents_team_period_insert AFTER INSERT ON "agents"
+FOR EACH ROW WHEN (NEW."managing_team_id" IS NOT NULL) EXECUTE FUNCTION agent_team_periods_follow();

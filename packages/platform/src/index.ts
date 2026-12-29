@@ -47,6 +47,10 @@ export * from "./workers/runtime-config-of-spec.ts";
 export { createGate, type GateTurn } from "./checkpoints/bundle-throttle.ts";
 export * from "./checkpoints/checkpoint-collector.ts";
 export * from "./checkpoints/checkpoint-fork.ts";
+export type {
+  SessionOutputBodyResult,
+  SessionOutputsResult,
+} from "./checkpoints/checkpoint-outputs.ts";
 export * from "./checkpoints/checkpoint-service.ts";
 export * from "./checkpoints/durability.ts";
 export * from "./limits/budget-accounts.ts";
@@ -327,6 +331,7 @@ export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
 export * from "./checkpoints/ports/checkpoint-verifier.ts";
 export * from "./checkpoints/ports/session-fork-store.ts";
+export * from "./checkpoints/ports/withheld-files.ts";
 export * from "./extensions/ports/extension-bundle-store.ts";
 export * from "./extensions/ports/skill-default-install-store.ts";
 export * from "./extensions/ports/skill-git-source-store.ts";

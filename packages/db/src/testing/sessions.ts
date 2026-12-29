@@ -6,6 +6,7 @@ import { asc, eq } from "drizzle-orm";
 import {
   createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresSessionUnitOfWork as createProductUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -104,18 +105,16 @@ export async function sendInput(
   sessionId: string,
   message: string,
 ): Promise<void> {
-  const appended = await createPostgresSessionUnitOfWork(
-    db,
-    undefined,
-    testBox,
-  ).appendInputAtomic({
-    principal,
-    sessionId,
-    idempotencyKey: crypto.randomUUID(),
-    payloadHash: crypto.randomUUID(),
-    message,
-    limits: LIMITS,
-  });
+  const appended = await createProductUnitOfWork(db, testBox).appendInputAtomic(
+    {
+      principal,
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message,
+      limits: LIMITS,
+    },
+  );
   if (appended.outcome !== "accepted") throw new Error(appended.outcome);
 }
 

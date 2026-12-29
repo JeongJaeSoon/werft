@@ -26,6 +26,7 @@ migrate는 올린 뒤에 에이전트를 관리하지 못하게 되는 사람이
 - **되돌렸다가 다시 올리면 팀 멤버로 낮춰 둔 사람도 다시 팀 관리자가 된다.** 처음 올릴 때와 같은 규칙으로 옮기기 때문이다. 다시 올린 뒤에 팀마다 한 번 더 낮춘다.
 - 권한 설정에서 만든 역할과 할당은 앞선 판에서도 같은 판정을 낸다. 합치거나 바꾼 그룹이 다시 나뉘지는 않는다.
 - **`Unassigned agents` 팀의 에이전트에서 "담당 팀"에 공유한 세션은 그 팀을 고른 공유로 바뀐다.** 누가 계속 보는지는 [모든 팀이 같은 규칙을 따르는 절](#모든-팀이-같은-규칙을-따르는-릴리스)의 되돌리기에 있다.
+- **비서를 켰으면 서버를 내리기 전에 콘솔에서 비서를 삭제한다.** 비서가 남아 있으면 아래 SQL이 아무것도 바꾸지 않고 멈춘다. 이때는 이 판의 서버를 다시 띄워 비서를 삭제한다([Werft 비서를 켤 수 있는 릴리스](#werft-비서를-켤-수-있는-릴리스)).
 - 마지막의 `DELETE`는 다시 올릴 때 migration이 돌게 한다. 빠뜨리고 다시 올리면 역할이 옮겨지지 않는다.
 
 ```sql
@@ -33,6 +34,14 @@ BEGIN;
 SET LOCAL lock_timeout = '30s';
 LOCK TABLE users, memberships, invites, member_teams, member_team_members
   IN SHARE ROW EXCLUSIVE MODE;
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM agents AS a
+    WHERE to_jsonb(a) ->> 'kind' = 'assistant' AND a.deleted_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'delete the assistant before going back';
+  END IF;
+END $$;
 
 DROP TRIGGER setup_link_epoch_on_membership_change ON memberships;
 DROP TRIGGER setup_link_epoch_on_membership_delete ON memberships;

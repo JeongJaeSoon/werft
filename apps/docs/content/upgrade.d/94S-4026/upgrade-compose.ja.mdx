@@ -26,6 +26,7 @@
 - **前の版に戻してからもう一度上げると、チームメンバーに変えた人も再びチーム管理者になります。** 最初に上げたときと同じ規則で移すためです。上げ直した後、チームごとにもう一度変えます。
 - 権限設定で作ったロールと割り当ては、前の版でも同じ判定になります。まとめたり置き換えたりしたグループが元に分かれることはありません。
 - **`Unassigned agents` チームのエージェントで「担当チーム」に共有したセッションは、そのチームを選んだ共有に変わります。** 引き続き見られる人は、[すべてのチームが同じルールに従う節](#모든-팀이-같은-규칙을-따르는-릴리스)の戻し方にあります。
+- **アシスタントをオンにした場合は、サーバーを停止する前にコンソールでアシスタントを削除します。** アシスタントが残っていると、下の SQL は何も変えずに止まります。そのときはこの版のサーバーをもう一度起動し、アシスタントを削除します（[Werft アシスタントを使えるようになるリリース](#werft-비서를-켤-수-있는-릴리스)）。
 - 最後の `DELETE` は、もう一度上げるときに migration を動かすためのものです。省いて上げ直すと、ロールは移りません。
 
 ```sql
@@ -33,6 +34,14 @@ BEGIN;
 SET LOCAL lock_timeout = '30s';
 LOCK TABLE users, memberships, invites, member_teams, member_team_members
   IN SHARE ROW EXCLUSIVE MODE;
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM agents AS a
+    WHERE to_jsonb(a) ->> 'kind' = 'assistant' AND a.deleted_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'delete the assistant before going back';
+  END IF;
+END $$;
 
 DROP TRIGGER setup_link_epoch_on_membership_change ON memberships;
 DROP TRIGGER setup_link_epoch_on_membership_delete ON memberships;

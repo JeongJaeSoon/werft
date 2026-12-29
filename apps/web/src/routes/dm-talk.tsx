@@ -11,6 +11,7 @@ import {
   ThreadLine,
   ThreadLines,
   ThreadList,
+  WithheldFiles,
 } from "@werft-ai/react/blocks";
 import {
   AgentFace,
@@ -214,6 +215,7 @@ const silent = (item: DmTalkItem) =>
   (item.kind === "answer" &&
     item.text === null &&
     item.sent_files === undefined &&
+    item.files_withheld === undefined &&
     item.status === "completed");
 
 /**
@@ -470,6 +472,9 @@ export function TalkFeed({
         {answer.status === "completed" ? null : (
           <UnfinishedLine status={answer.status} />
         )}
+        {answer.files_withheld ? (
+          <WithheldFiles why={answer.files_withheld} />
+        ) : null}
         {answer.slack_late ? <SlackLateLine /> : null}
       </>
     );

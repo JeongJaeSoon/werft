@@ -1,4 +1,7 @@
-import { egressDenialMethodSchema } from "@werft-ai/contracts";
+import {
+  egressDenialMethodSchema,
+  type SessionAchievement,
+} from "@werft-ai/contracts";
 import type {
   AgentStore,
   ApiConnectionRequestStore,
@@ -7,7 +10,6 @@ import type {
   SecretBox,
   SessionReader,
   TurnRecord,
-  WebReadServiceDeps,
 } from "@werft-ai/platform";
 import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "./access-control/managing-team-change.ts";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
@@ -24,6 +26,7 @@ import {
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
 import { createPostgresAssistantStore as createAssistantStoreWith } from "./agents/assistant-store.ts";
+import { createCheckpointHistorySource as createCheckpointHistoryWith } from "./checkpoints/checkpoint-history.ts";
 import {
   conversationTurnEnded,
   recordTurnMemoryFolders,
@@ -94,7 +97,6 @@ import {
   stopRoutinesOfTeam,
 } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
-import { secretTransaction } from "./secrets/secret-values.ts";
 import {
   createPostgresAchievementJudgments as createAchievementJudgmentsWith,
   createPostgresJudgmentEgress as createJudgmentEgressWith,
@@ -158,8 +160,9 @@ import {
 } from "./sessions/team-change-requests.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
-import { keepWebAddressKey } from "./sessions/web-address-key.ts";
+import { keepingWebAddressKey } from "./sessions/web-address-key.ts";
 import { dropWrittenAddressesOfAssistant } from "./sessions/web-addresses.ts";
+import { keepWebReadRefusal as keepWebReadRefusalWith } from "./sessions/web-read.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -210,6 +213,15 @@ import {
   slackWaitNotices,
   tellNoWaitInDm,
 } from "./surface/wait-notices.ts";
+import {
+  judgedTurnsOf,
+  saveBlockTold,
+  withheldChanges,
+  withoutWithheldCalls,
+  withoutWithheldFiles,
+  withoutWithheldNames,
+  withoutWithheldPushFiles,
+} from "./surface/withheld-files.ts";
 import {
   cancelSessionWaits,
   createPostgresConversationWaitStore as createConversationWaitStoreWith,
@@ -267,7 +279,6 @@ export { agentDoorOf, nameAssistants } from "./agents/assistant.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
 export { applyDeletionRecords } from "./apply-deletion-records.ts";
-export * from "./checkpoints/checkpoint-history.ts";
 export {
   listSlotHoldingWorkerSessions,
   listUnreleasedLaunchImages,
@@ -606,10 +617,7 @@ const continuationSources = {
   notices: slackSessionThreadNotices,
 };
 
-/**
- * The acceptance of a session's input: a parked turn it wakes keeps its
- * sources. A web address a person sends the assistant takes the box.
- */
+/** The acceptance of a session's input: a parked turn it wakes keeps its sources. */
 export const createPostgresSessionUnitOfWork = (
   db: Database,
   box?: SecretBox,
@@ -628,18 +636,11 @@ export const createPostgresSessionUnitOfWork = (
 export const createSessionUnitOfWorkWithoutSurface = (
   db: Database,
   participation?: Parameters<typeof createSessionUnitOfWorkWith>[1],
-  box?: SecretBox,
 ) =>
-  createSessionUnitOfWorkWith(
-    db,
-    participation,
-    {
-      continuedSources: async () => null,
-      notices: slackSessionThreadNotices,
-    },
-    undefined,
-    box,
-  );
+  createSessionUnitOfWorkWith(db, participation, {
+    continuedSources: async () => null,
+    notices: slackSessionThreadNotices,
+  });
 
 /** The pending store: an approval no one can give tells the thread. */
 export const createPostgresWorkerPendingStore = (
@@ -729,20 +730,18 @@ export const createPostgresSessionReader = (
       withUnsentFiles,
       withMessageFiles,
       withSentFiles,
+      withoutWithheldFiles,
     ]) {
       found = await read(db, sessionId, found);
     }
+    found = await withPersonRoutine(db, ownerId, sessionId, found);
     const seen = await withoutUnseenWords(db, sessionId, found, readBy);
     const messages = seen.map(({ message }) => message);
     const named = await agentsNamedIn(db, sessionId, messages, readBy);
-    const asked = seen.map((turn) => ({
-      ...turn,
-      message: named(turn.message),
-    }));
     return withStartingRoutines(
       db,
       ownerId,
-      await withPersonRoutine(db, ownerId, sessionId, asked),
+      seen.map((turn) => ({ ...turn, message: named(turn.message) })),
       sources,
     );
   };
@@ -764,12 +763,16 @@ export const createPostgresSessionReader = (
     },
     async readEvents(ownerId, sessionId, query, readBy) {
       const page = await reader.readEvents(ownerId, sessionId, query);
-      return (
-        page && {
-          ...page,
-          items: await withoutUnseenCalls(db, sessionId, page.items, readBy),
-        }
-      );
+      if (!page) return page;
+      const items = await withoutWithheldCalls(db, sessionId, page.items);
+      return {
+        ...page,
+        items: await withoutUnseenCalls(db, sessionId, items, readBy),
+      };
+    },
+    async getReceipt(ownerId, receiptId) {
+      const receipt = await reader.getReceipt(ownerId, receiptId);
+      return receipt && withoutWithheldPushFiles(db, receipt);
     },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
@@ -778,8 +781,13 @@ export const createPostgresSessionReader = (
       const held = await emergencyStopHolds(db, session.id);
       const stop = await sessionAgentStopOf(db, session.id);
       const binding = await emergencyStopBindingOf(db, session.id);
+      const cause = session.durability.checkpoint_pending_cause;
       return {
         ...(held ? actionsWhileHeld(session) : session),
+        durability: {
+          ...session.durability,
+          checkpoint_pending_cause: await saveBlockTold(db, session.id, cause),
+        },
         emergency_stop_binding_id: binding?.id ?? null,
         emergency_stop_channel_only: binding?.only ?? null,
         stoppedPlace: binding?.place ?? null,
@@ -1006,26 +1014,6 @@ export const createPostgresApiConnectionRequests = (
   },
 });
 
-/** Keeps a refused web read on its session's list, which only it writes. */
-export const keepWebReadRefusal = (
-  db: Database,
-  { reason, ...refusal }: Parameters<WebReadServiceDeps["refused"]>[0],
-  logger?: SignalTelling["logger"],
-) =>
-  keepOwnRefusal(
-    db,
-    {
-      ...refusal.caller,
-      turnId: refusal.turnId,
-      host: refusal.host,
-      port: refusal.port,
-      credentialRoute: refusal.credentialRoute,
-      method: "GET",
-      ...(reason === "not_listed" ? {} : { reason }),
-    },
-    { notices: slackSessionThreadNotices, logger },
-  );
-
 /** The agents' memory, judging who reads a turn's answers by its Slack channels. */
 export const createPostgresMemoryStore = (
   db: Database,
@@ -1217,13 +1205,48 @@ export const createPostgresSessionPurge = (
 export const createPostgresPendingRequests = (db: Database, box?: SecretBox) =>
   createPendingRequestsWith(
     db,
-    { ...continuationSources, ...stopsHandedOn },
+    {
+      ...continuationSources,
+      ...stopsHandedOn,
+      withheldTurns: judgedTurnsOf,
+    },
     box,
   );
 
-/** The achievement judgments: a session with a deleted source is not judged. */
-export const createPostgresAchievementJudgments = (db: Database) =>
-  createAchievementJudgmentsWith(db, sessionSources);
+/** A session's checkpoints, which name no file that nobody is given. */
+export const createCheckpointHistorySource = (db: Database) =>
+  createCheckpointHistoryWith(db, withheldChanges);
+
+/**
+ * The achievement judgments: a session with a deleted source is not judged,
+ * and a file that nobody is given is not named.
+ */
+export const createPostgresAchievementJudgments = (
+  db: Database,
+): ReturnType<typeof createAchievementJudgmentsWith> => {
+  const store = createAchievementJudgmentsWith(db, sessionSources);
+  const named = async (items: readonly SessionAchievement[]) =>
+    (await withoutWithheldNames(db, items)).map((item) =>
+      item.title === null
+        ? { ...item, evidence_id: null, payload: null }
+        : item,
+    );
+  return {
+    ...store,
+    async list(ownerId, sessionId, viewer) {
+      const listed = await store.list(ownerId, sessionId, viewer);
+      return listed && { ...listed, items: await named(listed.items) };
+    },
+    async review(input) {
+      const result = await store.review(input);
+      if (result.outcome !== "reviewed") return result;
+      const [achievement = result.achievement] = await named([
+        result.achievement,
+      ]);
+      return { ...result, achievement };
+    },
+  };
+};
 
 /** The judge's calls, of the sessions that are judged alone. */
 export const createPostgresJudgmentEgress = (db: Database) =>
@@ -1287,23 +1310,15 @@ export const settleDeadUnknownBudget = (
 export const createPostgresAssistantStore = (db: Database, box?: SecretBox) =>
   createAssistantStoreWith(
     db,
-    {
-      stored: toStoredCost,
-      save: (tx, workspaceId, agentId, costUsd) =>
-        saveBudgetLimit(
-          tx,
-          workspaceId,
-          { kind: "agent", agentId },
-          { costUsd },
-        ),
-    },
-    async (work) => {
-      if (box === undefined) throw new Error("no box to keep a key in");
-      return secretTransaction(db, box, (tx, keys) =>
-        work(tx, () => keepWebAddressKey(tx, keys)),
-      );
-    },
+    { stored: toStoredCost, save: saveBudgetLimit },
+    keepingWebAddressKey(db, box),
   );
+
+export const keepWebReadRefusal = (
+  db: Database,
+  refusal: Parameters<typeof keepWebReadRefusalWith>[1],
+  logger?: SignalTelling["logger"],
+) => keepWebReadRefusalWith(db, refusal, slackSessionThreadNotices, logger);
 
 export {
   credentialLifetimesSection,
@@ -1476,6 +1491,7 @@ export * from "./surface/unjoined-bindings.ts";
 export { createPostgresUnsureAnswerStore } from "./surface/unsure-answers.ts";
 export * from "./surface/web-tasks.ts";
 export * from "./surface/welcome-due.ts";
+export { createWithheldFilesReader } from "./surface/withheld-files.ts";
 export * from "./usage/agent-usage.ts";
 export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";
 export * from "./usage/metrics-reader.ts";

@@ -786,6 +786,55 @@ describe("going back by the guide's SQL", () => {
     expect((await w.roles())["workspace: primary"]).toBe("owner");
   }, 60_000);
 
+  const assistant = async (w: Awaited<ReturnType<typeof before>>) => {
+    const id = randomUUID();
+    await w.client.query(
+      "INSERT INTO agents (id, workspace_id, managing_team_id, kind, slug, name, github_enabled, packages_enabled, docker_policy) VALUES ($1, $2, NULL, 'assistant', 'assistant', 'assistant', false, false, 'blocked')",
+      [id, w.ws],
+    );
+    return id;
+  };
+
+  test("stops and changes nothing while the assistant is there, and goes back once it is deleted", async () => {
+    const w = await before();
+    const schema = await w.catalog();
+    await w.up();
+    const id = await assistant(w);
+    const [upgraded, roles] = [await w.catalog(), await w.roles()];
+    await expect(w.client.exec(wayBackFromRoles())).rejects.toThrow(
+      "delete the assistant before going back",
+    );
+    await w.client.exec("ROLLBACK");
+    expect(await w.catalog()).toEqual(upgraded);
+    expect(await w.roles()).toEqual(roles);
+
+    await w.client.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [id, w.people.primary],
+    );
+    await w.client.exec(wayBackFromRoles());
+    expect(await w.catalog()).toEqual(schema);
+  }, 60_000);
+
+  test("once upgraded again the assistant can be turned on, and an agent still needs its team", async () => {
+    const w = await before();
+    await w.up();
+    await w.client.exec(wayBackFromRoles());
+    await w.up();
+    const id = await assistant(w);
+    const { rows } = await w.client.query(
+      "SELECT 1 FROM agent_team_periods WHERE agent_id = $1",
+      [id],
+    );
+    expect(rows).toEqual([]);
+    await expect(
+      w.client.query(
+        "INSERT INTO agents (id, workspace_id, slug, name) VALUES (gen_random_uuid(), $1, 'none', 'none')",
+        [w.ws],
+      ),
+    ).rejects.toThrow("agents_managing_team_id_check");
+  }, 60_000);
+
   // The previous release's answer to which sessions every member may see.
   const FORMER_OPEN = `
     SELECT s.id FROM sessions s
