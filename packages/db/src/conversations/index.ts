@@ -18,6 +18,7 @@ export {
   type StoppedScope,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopConversationTurnsOfPerson,
   stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
@@ -99,6 +100,7 @@ export {
   postEngaged,
   turnAskedTs,
 } from "./engagements.ts";
+export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
@@ -108,6 +110,7 @@ export {
   CANCELLED_TRY,
   cancelFollowUpsOfTopics,
   dropFollowUpsOfAgent,
+  dropFollowUpsOfPerson,
   dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
   endedByRestartOf,

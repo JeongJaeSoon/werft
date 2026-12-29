@@ -17,7 +17,6 @@ import {
   consumePasswordReset,
   countLiveAdmins,
   createWebSession,
-  findLiveMembership,
   findUserForLogin,
   issuePasswordReset,
   issueSetupLink,
@@ -33,6 +32,7 @@ import {
   revokeOtherLoginSessions,
   revokeWebSession,
 } from "./login-sessions.ts";
+import { findLiveMembership } from "./member-blocks.ts";
 import { newAdminsToldTo } from "./new-admins.ts";
 import {
   noticesEndedByOthers,

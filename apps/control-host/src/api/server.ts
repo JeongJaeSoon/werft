@@ -1209,6 +1209,7 @@ const workspaceMcp = createWorkspaceMcpService({
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
+setInterval(() => void workspaceMcp.revokeDue(), 60_000).unref();
 const apiKeys = createApiKeyService({
   authorization,
   store: createPostgresWorkspaceKeyStore(db),
@@ -1746,8 +1747,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access, authorization),
-    credentialFor: workspaceMcp.credentialFor,
+    ...wireMcpEgress(db, logger, access, authorization, workspaceMcp),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,
   },

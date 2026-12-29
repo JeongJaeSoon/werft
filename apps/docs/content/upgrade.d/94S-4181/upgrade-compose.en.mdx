@@ -1,0 +1,10 @@
+#### Release that cleans up a member's personal things when they are disabled [#멤버를-비활성화하면-개인-자리를-정리하는-릴리스]
+
+Disabling a member now ends their personal connections and the work they had under way, and asks the services they had connected to revoke the tokens. A person whose Slack account is deactivated is disabled in Werft too, within 1 hour at the latest. No new Slack permission is needed and the app does not have to be installed again. Nothing has to be done when you upgrade, but know these first.
+
+- **If the Slack app is installed, members linked to an account that Slack already deactivated are disabled within 1 hour after the upgrade too.** If someone left Slack but still needs Werft, re-enable them on the **Members** screen after the upgrade. They are not turned off again for the same deactivation. [Members whose Slack account was deactivated](/members#slack-deactivated) says what is cut off.
+- **The personal memory, view marks and profile photo of a member disabled for 90 days are deleted.** Personal memory is what agents remember for that person alone. For members disabled before this release, the 90 days count from the day you upgrade, so nothing is deleted on that day. To keep it, re-enable them before then.
+- Personal connections and waiting work left over from members disabled before this release are cleaned up after the upgrade too. Running it again changes nothing.
+- When the Slack account of the last owner who can log in is deactivated, their login is blocked and a password does not get them in either. The server operator then creates a reset token with the [recovery command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and setting a new password with it ends the block. A token created before the block does not. With two or more owners who can log in, another owner can lift it on screen.
+
+You can roll back to `vPREVIOUS`. The new tables and columns stay, and ended connections and deleted memory do not come back. After a rollback a blocked owner can log in again, and services are not asked about tokens still waiting to be revoked until you upgrade again.

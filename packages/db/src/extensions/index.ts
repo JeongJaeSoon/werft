@@ -40,6 +40,7 @@ export {
   connectionWaitNow,
   connectionWaitsToJudge,
   endConnectionWait,
+  endConnectionWaitsOfPerson,
   endOldConnectionWaits,
   insertConnectionWait,
   judgedConnectionWait,

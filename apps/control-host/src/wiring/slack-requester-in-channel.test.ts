@@ -21,16 +21,22 @@ type Scene = {
   answer: Answer;
   kind?: "public_channel" | "private_channel" | null;
   outcome?: "allow" | "deny";
+  /** Slack turned their account off. */
+  deleted?: boolean;
 };
 
-function parts({ answer, kind = "private_channel", outcome }: Scene) {
+function parts({ answer, kind = "private_channel", outcome, deleted }: Scene) {
   const asked: unknown[] = [];
   const started: string[] = [];
   const told: unknown[] = [];
   const parts = {
     secrets: () => ({ get: async () => crypto.randomUUID() }),
     botApi: {
-      userInfo: async (_token: string, id: string) => ({ id, team_id: TEAM }),
+      userInfo: async (_token: string, id: string) => ({
+        id,
+        team_id: TEAM,
+        ...(deleted === undefined ? {} : { deleted }),
+      }),
       threadReplies: async () => ({
         messages: [{ ts: TS, user: "U0MINJI", text: "내 일정 알려 줘" }],
         nextCursor: null,
@@ -161,6 +167,19 @@ describe("the person work goes on for", () => {
     expect((await judged).status).toBe("allowed");
     expect(asked).toEqual([]);
   });
+
+  test.each([
+    [true, "dropped"],
+    [false, "allowed"],
+  ] as const)(
+    "whose Slack account is off (%s) is %s, in a direct message too",
+    async (deleted, status) => {
+      for (const channel of ["C0ROOM", "D0ASKED"]) {
+        const { judged } = judging({ answer: "member", deleted }, channel);
+        expect((await judged).status).toBe(status);
+      }
+    },
+  );
 
   test("is refused by the policy whatever channel they are in", async () => {
     const { judged } = judging({ answer: "member", outcome: "deny" });

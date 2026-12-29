@@ -88,9 +88,12 @@ export function judgesSlackRequester(deps: {
       ask.slackAppId,
     );
     if (botToken === null) return { status: "dropped" };
+    const user = await deps.botApi.userInfo(botToken, ask.requesterSlackUserId);
+    // An account Slack turned off writes nothing, so no work goes on as its.
+    if (user.deleted === true) return { status: "dropped" };
     const judged = await authorizeSlackInput(deps, {
       event: { appId: ask.appId, teamId: ask.teamId, agentId: ask.agentId },
-      user: await deps.botApi.userInfo(botToken, ask.requesterSlackUserId),
+      user,
       action: "session.submit",
       channel: { id: ask.channelId, dm: ask.channelId.startsWith("D") },
       resource:

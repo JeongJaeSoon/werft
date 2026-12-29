@@ -161,6 +161,24 @@ export async function endConnectionWait(
     );
 }
 
+/** Ends those of work a person asked for in the workspace, taken up too. */
+export async function endConnectionWaitsOfPerson(
+  tx: Database,
+  person: { workspaceId: string; userId: string },
+): Promise<void> {
+  await tx
+    .update(waits)
+    .set({ state: "ended" })
+    .where(
+      and(
+        eq(waits.requesterUserId, person.userId),
+        inArray(waits.state, ["waiting", "going_on"]),
+        sql`${waits.serverId} IN (SELECT sv.id FROM workspace_mcp_servers sv
+          WHERE sv.workspace_id = ${person.workspaceId}::uuid)`,
+      ),
+    );
+}
+
 /**
  * How the work of wait `id` stands, as its `state`: one that ended as the
  * work's other was taken up went on with that one. Null for no such wait.

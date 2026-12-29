@@ -2,6 +2,7 @@ import {
   FROZEN_SESSION_LIST_LIMIT,
   type ListDepartedRequesterSessionsResponse,
   type ListFrozenSessionsResponse,
+  type MemberDeparture,
   type MemberView,
 } from "@werft-ai/contracts";
 import { memberView } from "./invite-service.ts";
@@ -24,7 +25,7 @@ const REFUSALS = {
   last_owner: () =>
     new SessionServiceError(
       "LAST_OWNER",
-      "The workspace must keep at least one live owner",
+      "The workspace must keep at least one owner who can sign in",
     ),
   emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
@@ -117,6 +118,62 @@ export function createMemberService(deps: {
     enableMember: access("membership", false),
     disableUser: access("account", true),
     enableUser: access("account", false),
+
+    /** What the team is left with to see to, before the member is disabled. */
+    async getDeparture(
+      caller: Caller,
+      userId: string,
+    ): Promise<MemberDeparture> {
+      await requirePermitted(authorization, caller, "member.manage", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      const left = await store.departureOf(
+        caller.ownerId,
+        userId.toLowerCase(),
+      );
+      if (left === null) throw NOT_FOUND();
+      return {
+        agents_without_manager: left.agentsWithoutManager,
+        pending_invites: left.pendingInvites,
+      };
+    },
+
+    /** Lets a member whose sign-ins were blocked sign in again. */
+    async unblockMember(
+      caller: Caller,
+      userId: string,
+    ): Promise<{ member: MemberView; receipt_id: string | null }> {
+      const receiptId = newId();
+      const { actor, decision } = await managingWrite(authorization, caller);
+      const done = accepted(
+        await store.unblock({ decision, actor, userId, receiptId }),
+      );
+      return {
+        member: memberView(done.member),
+        receipt_id: done.outcome === "changed" ? done.receiptId : null,
+      };
+    },
+
+    /** The caller cut off at the service a token Werft could not revoke. */
+    async confirmTokenRevoked(
+      caller: Caller,
+      userId: string,
+      revocationId: string,
+    ): Promise<{ receipt_id: string }> {
+      const receiptId = newId();
+      const { actor, decision } = await managingWrite(authorization, caller);
+      accepted(
+        await store.confirmTokenRevoked({
+          decision,
+          actor,
+          userId,
+          revocationId,
+          receiptId,
+        }),
+      );
+      return { receipt_id: receiptId };
+    },
 
     async listFrozenSessions(
       caller: Caller,
