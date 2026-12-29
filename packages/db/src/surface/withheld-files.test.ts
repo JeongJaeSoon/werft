@@ -139,6 +139,19 @@ const uploaded = async (of: { turn: number } | { input: string }) => {
   return id;
 };
 
+/** A file the checkpoint says it changed. */
+const change = (
+  revision: number,
+  path: string,
+  before?: string,
+  of = sessionId,
+) =>
+  lay(sql`
+    INSERT INTO checkpoint_file_changes (session_id, revision, position,
+      path, previous_path, additions, deletions, "binary", untracked)
+    VALUES (${of}::uuid, ${revision}, 0, ${path}, ${before ?? null}, 2, 3,
+      false, false)`);
+
 const deleted = (ts: string) =>
   createPostgresSlackSourceMarkStore(db).markDeleted({
     workspaceId: stage.workspaceId,
@@ -361,6 +374,43 @@ describe("[보안] a deleted request takes its files from everyone", () => {
     expect(files.output("out/a.md")).toBe("later_request");
   });
 
+  test("what another changed of its file and then renamed is of it, and what one of before the paths were kept may hold", async () => {
+    await lay(sql`DELETE FROM checkpoints
+      WHERE session_id = ${sessionId}::uuid`);
+    await checkpoint(sessionId, 0, 1, []);
+    await checkpoint(sessionId, 1, 2, ["out/b.md=1"]);
+    await checkpoint(sessionId, 2, 3, ["out/b.md=2"]);
+    await checkpoint(sessionId, 3, 3, ["out/renamed.md=2"]);
+    await deleted(SECOND_TS);
+    expect((await withheld()).output("out/renamed.md")).toBe("later_request");
+    const of = { turn: 3 };
+    expect((await withheld()).output("out/other.md", of)).toBeNull();
+    await lay(sql`UPDATE checkpoints SET changed_outputs = NULL
+      WHERE session_id = ${sessionId}::uuid AND revision = 2`);
+    expect((await withheld()).output("out/other.md", of)).toBe("later_request");
+  });
+
+  test("of files sent with it alone the reason is said, and the worker gets none", async () => {
+    await lay(sql`UPDATE checkpoints
+      SET changed_files = 0, changed_outputs = '[]'
+      WHERE session_id = ${sessionId}::uuid`);
+    const files = createPostgresSessionFiles(db);
+    const [second, third] = [
+      await uploaded({ turn: 2 }),
+      await uploaded({ turn: 3 }),
+    ];
+    const ofWorker = async () =>
+      (await files.upToTurn(sessionId, 3)).map(({ id }) => id).sort();
+    expect(await ofWorker()).toEqual([second, third].sort());
+    expect((await withheld()).unnamed).toEqual([]);
+    await deleted(SECOND_TS);
+    expect((await withheld()).unnamed).toEqual(["later_request"]);
+    expect(await ofWorker()).toEqual([third]);
+    await deleted(FIRST_TS);
+    expect(await ofWorker()).toEqual([]);
+    expect(await files.reader(sessionId, third)).toBeNull();
+  });
+
   test("nothing is removed", async () => {
     await sent(1, "out/a.md");
     await uploaded({ turn: 1 });
@@ -461,12 +511,10 @@ describe("[보안] a deleted request's files are withheld in", () => {
       state: "purged",
     });
     const files = await withheld(copy);
-    expect([files.output("out/a.md"), files.unnamed]).toEqual([null, []]);
-    await lay(sql`UPDATE sessions SET source_deleted_at = now()
-      WHERE id = ${sessionId}::uuid`);
-    const since = await withheld(copy);
-    expect(since.output("out/a.md")).toBe("copied_request");
-    expect(since.unnamed).toEqual(["copied_request"]);
+    expect(files.output("out/a.md")).toBe("source_emptied");
+    expect(files.unnamed).toEqual([]);
+    await change(1, "src/a.ts", undefined, copy);
+    expect((await withheld(copy)).unnamed).toEqual(["source_emptied"]);
   });
 
   test("a copy of the session, and a copy of that", async () => {
@@ -689,18 +737,11 @@ describe("[보안] every read of a session's files leaves them out", () => {
     expect(await held()).toBe("gone");
   });
 
-  const change = (revision: number, path: string, before?: string) =>
-    lay(sql`
-      INSERT INTO checkpoint_file_changes (session_id, revision, position,
-        path, previous_path, additions, deletions, "binary", untracked)
-      VALUES (${sessionId}::uuid, ${revision}, 0, ${path}, ${before ?? null},
-        2, 3, false, false)`);
-  const listed = async () =>
+  const listed = async (of = sessionId) =>
     (
-      await createCheckpointHistorySource(db).listCheckpoints(
-        sessionId as never,
-        { limit: 10 },
-      )
+      await createCheckpointHistorySource(db).listCheckpoints(of as never, {
+        limit: 10,
+      })
     )?.items.map(({ changes }) => changes?.files.map(({ path }) => path));
 
   test("the names of files nobody can tell from its own", async () => {
@@ -1022,6 +1063,7 @@ describe("the judgment itself", () => {
     })),
     emptied: false,
     origins: [],
+    uploads: [],
     handed: null,
     copied: null,
     ...over,

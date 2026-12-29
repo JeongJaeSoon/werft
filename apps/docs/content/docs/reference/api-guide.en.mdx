@@ -540,6 +540,6 @@ scripts/local.sh down
 - Compare the file's `sha256` with the list to know you got all of it.
 - If a download breaks off, start it again from the beginning.
 - `409 CHECKPOINT_UNAVAILABLE`: there is no saved state to read.
-- When a request is [deleted in Slack](/integrations/slack-data#근거가-된-글이-지워지면), its files are not in `items` and downloading one answers `404`. `withheld` says why: `session_request` for the message that started the session, `later_request` for a later request, `copied_request` for a request in the session this one was copied from. It is `null` when no file is withheld.
+- When a request is [deleted in Slack](/integrations/slack-data#근거가-된-글이-지워지면), its files are not in `items` and downloading one answers `404`. `withheld` says why: `session_request` for the message that started the session, `later_request` for a later request, `copied_request` for a request in the session this one was copied from. `source_emptied` means the original session was emptied, so it is not known which request the files belong to. It is `null` when no file is withheld.
 
 To get only the files the agent handed over with its answer, read `sent_files` on the [turn](/reference/http-api/messages-and-turns/getSessionTurn). For an item whose `state` is `ready`, call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) with its `id`. Files a person attached to the message are in `files` on the same turn, and download the same way. To upload files, see [Send a message](/messages/send#attachments).

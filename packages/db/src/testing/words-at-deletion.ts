@@ -110,8 +110,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   session_achievements:
     "owner_id agent_release_id -title link -evidence_id -payload -review_note",
   session_cleanups: "state share_scope slack_notice deferred_reason",
-  // On the sessions that go on from it: the places of its messages.
-  session_file_origins: "team_id channel_id ts",
+  // On the sessions that go on from it: the places of its messages, and a
+  // digest of each file attached to them.
+  session_file_origins: "team_id channel_id ts file_id file_sha256",
   session_forks:
     "owner_id request_key source_manifest_ref source_manifest_sha256 source_manifest_version status failure_reason copied -first_input origin",
   session_links:

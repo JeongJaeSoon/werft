@@ -271,26 +271,34 @@ describe("session outputs", () => {
     expect(row("notes.md").textContent).toContain("12 lines");
   });
 
-  test("[보안] says once why files are given to nobody, names none and counts none", async () => {
-    renderAt(
-      `/sessions/${SESSION_ID}`,
-      routes(() =>
-        json(200, { ...outputs, items: [], withheld: "later_request" }),
-      ),
-    );
-    const panel = await openOutputs();
-    expect(
-      await within(panel).findAllByText("요청한 글이 Slack에서 삭제됨"),
-    ).toHaveLength(1);
-    expect(panel.textContent).toContain(
+  test.each([
+    [
+      "later_request",
+      "요청한 글이 Slack에서 삭제됨",
       "만든 파일과 웹에서 건넨 파일은 서버에 남아 있습니다.",
-    );
-    expect(panel.textContent).not.toContain("아직 결과물이 없습니다.");
-    expect(within(panel).queryAllByRole("link")).toHaveLength(0);
-    expect(
-      screen.getByRole("tab", { name: /^결과물/ }).textContent,
-    ).not.toMatch(/[1-9]/);
-  });
+    ],
+    [
+      "source_emptied",
+      "원래 세션이 비워져 가져온 파일을 열 수 없음",
+      "파일은 서버에 남아 있습니다.",
+    ],
+  ])(
+    "[보안] says once why files are given to nobody (%s), names none and counts none",
+    async (withheld, why, kept) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        routes(() => json(200, { ...outputs, items: [], withheld })),
+      );
+      const panel = await openOutputs();
+      expect(await within(panel).findAllByText(why)).toHaveLength(1);
+      expect(panel.textContent).toContain(kept);
+      expect(panel.textContent).not.toContain("아직 결과물이 없습니다.");
+      expect(within(panel).queryAllByRole("link")).toHaveLength(0);
+      expect(
+        screen.getByRole("tab", { name: /^결과물/ }).textContent,
+      ).not.toMatch(/[1-9]/);
+    },
+  );
 
   test("shows no files section while the session has no outputs", async () => {
     const { api } = renderAt(

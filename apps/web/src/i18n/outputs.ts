@@ -27,8 +27,11 @@ export const outputsKo = {
     "복제하기 전 세션에서 요청한 글이 Slack에서 삭제됨",
   "session.outputs.withheld.copied_request.files":
     "그 요청과 관련됐을 수 있는 파일은 이 세션에서도 이름을 표시하지 않고, 아무도 내려받을 수 없습니다. 만든 파일은 서버에 남아 있습니다.",
-  "session.outputs.withheld.name":
-    "이름을 표시하지 않는 파일(관련된 요청이 Slack에서 삭제됨)",
+  "session.outputs.withheld.source_emptied":
+    "원래 세션이 비워져 가져온 파일을 열 수 없음",
+  "session.outputs.withheld.source_emptied.files":
+    "어디에서 왔는지 확인할 수 없는 파일은 이름을 표시하지 않고, 아무도 내려받을 수 없습니다. 파일은 서버에 남아 있습니다.",
+  "session.outputs.withheld.name": "이름을 표시하지 않는 파일",
   "session.achievements.title": "성과",
   "session.achievements.description":
     "워크스페이스 성과 규칙으로 판정한 것입니다. PR·리뷰가 근거인 성과는 바로 집계되고, 결과 파일이나 대화가 근거인 성과는 확인해야 집계됩니다.",
@@ -154,8 +157,11 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "複製元のセッションの依頼メッセージが Slack で削除済み",
   "session.outputs.withheld.copied_request.files":
     "その依頼に関連する可能性があるファイルは、このセッションでも名前を表示せず、誰もダウンロードできません。作成したファイルはサーバーに残っています。",
-  "session.outputs.withheld.name":
-    "名前を表示しないファイル(関連する依頼が Slack で削除済み)",
+  "session.outputs.withheld.source_emptied":
+    "元のセッションが空になり、引き継いだファイルを開けません",
+  "session.outputs.withheld.source_emptied.files":
+    "どこから来たのか確認できないファイルは名前を表示せず、誰もダウンロードできません。ファイルはサーバーに残っています。",
+  "session.outputs.withheld.name": "名前を表示しないファイル",
   "session.achievements.title": "成果",
   "session.achievements.description":
     "ワークスペースの成果ルールで判定したものです。PR・レビューが根拠の成果はすぐに集計され、結果ファイルや会話が根拠の成果は確認すると集計されます。",
@@ -285,8 +291,11 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "A request in the session this one was copied from was deleted in Slack",
   "session.outputs.withheld.copied_request.files":
     "Files that may belong to that request are not named here either, and no one can download them. The files made are still on the server.",
-  "session.outputs.withheld.name":
-    "File whose name is not shown (a related request was deleted in Slack)",
+  "session.outputs.withheld.source_emptied":
+    "The original session was emptied, so the files it brought cannot be opened",
+  "session.outputs.withheld.source_emptied.files":
+    "Files whose origin can no longer be confirmed are not named, and no one can download them. They are still on the server.",
+  "session.outputs.withheld.name": "File whose name is not shown",
   "session.achievements.title": "Achievements",
   "session.achievements.description":
     "Judged by the workspace's achievement rules. Achievements from pull requests and reviews count at once; those from result files or the conversation count once confirmed.",

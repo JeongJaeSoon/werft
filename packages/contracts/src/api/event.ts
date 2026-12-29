@@ -495,7 +495,7 @@ const sseEnvelopeSchema = z.object({
   }),
   files_withheld: z.enum(FILES_WITHHELD_VALUES).optional().meta({
     description:
-      "Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.",
+      "Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.",
   }),
   occurred_at: timestampSchema.meta({
     description:

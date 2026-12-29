@@ -283,7 +283,7 @@ export const turnSummarySchema = z.object({
   }),
   files_withheld: z.enum(FILES_WITHHELD_VALUES).optional().meta({
     description:
-      "Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves a file out because the request it came of was deleted in Slack, as `withheld` of `GET /v1/sessions/{id}/outputs` tells which. Absent otherwise, and from a server before the field.",
+      "Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves out a file that is given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why. Absent otherwise, and from a server before the field.",
   }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:

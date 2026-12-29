@@ -84,7 +84,9 @@ export function ToolCalls({
                 {t(
                   call.withheld === "files"
                     ? "session.toolWordsWithheld"
-                    : "session.sourceDeleted",
+                    : call.withheld === "emptied"
+                      ? "session.toolWordsWithheld.sourceEmptied"
+                      : "session.sourceDeleted",
                 )}
               </Text>
             ) : (

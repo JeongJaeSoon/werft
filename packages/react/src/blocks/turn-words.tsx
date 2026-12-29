@@ -76,7 +76,11 @@ export function UnreadFiles({ turn }: { readonly turn: TurnSummary }) {
           data-slot="session-withheld-files"
           className="min-w-0 text-caption text-muted-foreground"
         >
-          {t("session.withheldFiles")}
+          {t(
+            turn.files_withheld === "source_emptied"
+              ? "session.withheldFiles.sourceEmptied"
+              : "session.withheldFiles",
+          )}
         </p>
       ) : null}
       {unread === undefined ? null : <Unread files={unread} />}

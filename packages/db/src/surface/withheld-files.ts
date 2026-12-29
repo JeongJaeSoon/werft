@@ -1,6 +1,7 @@
 import {
   eventToolCall,
   type FilesWithheld,
+  type ReceiptRead,
   type SessionEventPayload,
   type SseEvent,
   saidOfWithheld,
@@ -47,7 +48,7 @@ type Judged = {
 };
 
 const whyOfTurn = (own: JudgedTurns, turn: number): FilesWithheld | null =>
-  own.all ? "session_request" : own.turns.has(turn) ? "later_request" : null;
+  own.all ?? (own.turns.has(turn) ? "later_request" : null);
 
 /** Null when no file of the session is withheld, as of most. */
 async function judged(db: Database, sessionId: string): Promise<Judged | null> {
@@ -55,7 +56,9 @@ async function judged(db: Database, sessionId: string): Promise<Judged | null> {
   if (session === null) return null;
   const deleted = await deletedIn(db, session);
   const own = judgeTurns(session, deleted);
-  if (own.turns.size === 0 && !own.all && session.copied === null) return null;
+  if (own.turns.size === 0 && own.all === null && session.copied === null) {
+    return null;
+  }
   const revisions = await revisionsOf(db, session);
   const held = heldOutputs(session, deleted, revisions);
   return { session, deleted, revisions, own, held };
@@ -71,7 +74,9 @@ type ChangesHeld = {
 /**
  * A revision that may be a deleted request's names no file, and in the others
  * each path one of those changed is left out, and what it was renamed to
- * since. Where one of those names not all it changed, no other names any.
+ * since. Where one of those names not all it changed, no other names any. Of a
+ * copy whose source is emptied, nothing says which names it brought, but for
+ * those in out/.
  */
 async function changesHeld(
   db: Database,
@@ -84,11 +89,12 @@ async function changesHeld(
     held: () => why,
     why: named ? [why] : [],
   });
-  if (ownTurns.all) return every("session_request");
+  if (ownTurns.all !== null) return every(ownTurns.all);
   const paths = new Map<string, FilesWithheld>();
   const chain: string[] = [];
   let through = Number.POSITIVE_INFINITY;
   let told = false;
+  let emptied = false;
   let at: SessionRequests | null = session;
   while (at !== null) {
     const { id, copied, origins }: SessionRequests = at;
@@ -97,19 +103,23 @@ async function changesHeld(
     if (
       origins.some(
         ({ scope, place }) =>
-          scope === "copied" && (place === null || deleted(place)),
+          scope === "copied" && place !== null && deleted(place),
       )
     ) {
       return every("copied_request");
     }
     const { all, turns } = judgeTurns(at, deleted, told);
+    if (all === "source_emptied") {
+      emptied = true;
+      break;
+    }
     const upTo = through;
     const made = (revisions.get(id) ?? []).filter(
       ({ revision }) =>
         revision <= upTo && (copied === null || revision !== FORK_REVISION),
     );
-    const marked = all ? made : revisionsOfTurns(made, turns);
-    if (all && marked.length === 0) return every(why);
+    const marked = all === null ? revisionsOfTurns(made, turns) : made;
+    if (all !== null && marked.length === 0) return every(why);
     chain.unshift(id);
     if (marked.length > 0) {
       const rows = rowsOf<{ named: boolean; paths: string[] }>(
@@ -131,8 +141,12 @@ async function changesHeld(
         if (!paths.has(path)) paths.set(path, why);
       }
     }
-    if (all || copied === null) break;
-    told = origins.some(({ scope }) => scope === "known");
+    if (all !== null || copied === null) break;
+    emptied =
+      !told &&
+      origins.some(({ scope, place }) => scope === "copied" && place === null);
+    if (emptied) break;
+    told ||= origins.some(({ scope }) => scope === "known");
     through = copied.through;
     at = copied.from;
   }
@@ -151,16 +165,19 @@ async function changesHeld(
       if (why !== undefined && !paths.has(path)) paths.set(path, why);
     }
   }
-  const whyOf = (path: string) => paths.get(path) ?? outputWithheld(held, path);
+  const whyOf = (path: string) =>
+    paths.get(path) ??
+    outputWithheld(held, path) ??
+    (emptied && !path.startsWith("out/") ? "source_emptied" : null);
   const listed =
-    paths.size + held.paths.size + held.unnamed.length === 0
+    !emptied && paths.size + held.paths.size + held.unnamed.length === 0
       ? []
       : rowsOf<{ path: string }>(
           await db.execute(sql`
             SELECT DISTINCT p.path FROM checkpoint_file_changes f
             CROSS JOIN LATERAL (VALUES (f.path), (f.previous_path)) p(path)
             WHERE f.session_id = ${session.id}::uuid AND p.path IS NOT NULL
-              AND (p.path LIKE 'out/%'
+              AND (${emptied} OR p.path LIKE 'out/%'
                 OR p.path = ANY(${array(paths.keys(), "text")}))`),
         );
   return {
@@ -222,23 +239,27 @@ export const createWithheldFilesReader = (
   },
 });
 
-const judgedTurnsOf = async (
+/** The turns whose files go: every one of the session's when `all` is set. */
+export const judgedTurnsOf = async (
   db: Database,
   sessionId: string,
 ): Promise<JudgedTurns> => {
   const session = await requestsOf(db, sessionId);
   return session === null
-    ? { all: false, turns: new Set() }
+    ? { all: null, turns: new Set() }
     : judgeTurns(session, await deletedIn(db, session));
 };
 
-/** Whether a turn's own files stand: those of its message and of its answer. */
+/**
+ * Whether the files that came with a turn stand, for its worker. Those of a
+ * session that goes on from an emptied one do: they came with its own words.
+ */
 export async function standingTurns(
   db: Database,
   sessionId: string,
 ): Promise<(sequence: SQL) => SQL> {
   const { all, turns } = await judgedTurnsOf(db, sessionId);
-  if (all) return () => sql`false`;
+  if (all === "session_request") return () => sql`false`;
   return (sequence) => sql`${sequence} <> ALL(${array(turns, "int")})`;
 }
 
@@ -305,6 +326,33 @@ export async function withoutWithheldNames<
   );
 }
 
+/**
+ * A receipt without the files a refused push named, of a turn whose files go,
+ * or of one it does not tell in a session with such a turn.
+ */
+export async function withoutWithheldPushFiles(
+  db: Database,
+  receipt: ReceiptRead,
+): Promise<ReceiptRead> {
+  const { target_ref: target, result } = receipt;
+  if (
+    !("session_id" in target) ||
+    typeof target.session_id !== "string" ||
+    typeof result !== "object" ||
+    result === null ||
+    !("files" in result)
+  ) {
+    return receipt;
+  }
+  const own = await judgedTurnsOf(db, target.session_id);
+  const goes =
+    own.all !== null ||
+    (target.turn_id === null
+      ? own.turns.size > 0
+      : own.turns.has(Number(target.turn_id)));
+  return goes ? { ...receipt, result: { ...result, files: [] } } : receipt;
+}
+
 /** What of the session's checkpoint history names no file (`changesHeld`). */
 export async function withheldChanges(
   db: Database,
@@ -325,7 +373,7 @@ export async function saveBlockTold<
   const found = await judged(db, sessionId);
   if (found === null) return block;
   const { own } = found;
-  return own.all ||
+  return own.all !== null ||
     own.turns.size > 0 ||
     (await changesHeld(db, found)).held(block.path) !== null
     ? { ...block, path: null }
@@ -337,6 +385,10 @@ function withoutToolWords({ event, data }: SseEvent): object | null {
   const shown = data.data as Record<string, unknown>;
   if (event === "system") {
     return unrestoredPathsOf(shown) === null ? null : { ...shown, paths: [] };
+  }
+  // What the agent asked in words stays, like what it said.
+  if (event === "question") {
+    return shown.kind === "permission" ? { ...shown, input: {} } : null;
   }
   if (
     event !== "assistant" &&
@@ -374,7 +426,7 @@ export async function withoutWithheldCalls(
   );
   if (bare.size === 0) return items;
   const own = await judgedTurnsOf(db, sessionId);
-  if (!own.all && own.turns.size === 0) return items;
+  if (own.all === null && own.turns.size === 0) return items;
   return items.map((item) => {
     const why = whyOfTurn(own, Number(item.data.turn_id));
     if (why === null || !bare.has(item)) return item;

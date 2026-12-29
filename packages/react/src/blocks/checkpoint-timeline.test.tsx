@@ -338,32 +338,36 @@ describe("상세 카드", () => {
     expect(view.container.textContent).not.toContain("외 2개");
   });
 
-  test("[보안] 이름을 표시하지 않는 파일은 까닭과 수를 말하고, 더 있는 파일로 세지 않는다", async () => {
-    const { rows } = renderTimeline({
-      "": page([
-        checkpoint(1, {
-          changes: changes([file("a.ts")], {
-            files_changed: 3,
-            more_files: 2,
-            withheld: { reason: "later_request", files: 2 },
+  test.each([
+    ["later_request", "관련된 요청의 글이 Slack에서 삭제되어"],
+    ["source_emptied", "원래 세션이 비워져"],
+  ] as const)(
+    "[보안] 이름을 표시하지 않는 파일은 까닭(%s)과 수를 말하고, 더 있는 파일로 세지 않는다",
+    async (reason, said) => {
+      const { rows } = renderTimeline({
+        "": page([
+          checkpoint(1, {
+            changes: changes([file("a.ts")], {
+              files_changed: 3,
+              more_files: 2,
+              withheld: { reason, files: 2 },
+            }),
           }),
-        }),
-      ]),
-    });
-    await waitFor(() => expect(rows().length).toBe(1));
-    act(() => rows()[0]?.querySelector("button")?.focus());
-    const card = await waitFor(() => {
-      const open = document.querySelector("[data-slot=checkpoint-card]");
-      expect(open).toBeTruthy();
-      return open;
-    });
-    expect(
-      card?.querySelector("[data-slot=checkpoint-withheld]")?.textContent,
-    ).toBe(
-      "관련된 요청의 글이 Slack에서 삭제되어 파일 2개의 이름을 표시하지 않습니다.",
-    );
-    expect(card?.querySelector("[data-slot=checkpoint-more]")).toBeNull();
-  });
+        ]),
+      });
+      await waitFor(() => expect(rows().length).toBe(1));
+      act(() => rows()[0]?.querySelector("button")?.focus());
+      const card = await waitFor(() => {
+        const open = document.querySelector("[data-slot=checkpoint-card]");
+        expect(open).toBeTruthy();
+        return open;
+      });
+      expect(
+        card?.querySelector("[data-slot=checkpoint-withheld]")?.textContent,
+      ).toBe(`${said} 파일 2개의 이름을 표시하지 않습니다.`);
+      expect(card?.querySelector("[data-slot=checkpoint-more]")).toBeNull();
+    },
+  );
 
   test("누르면 열린 채 남고 다시 누르면 닫힌다", async () => {
     const { rows } = renderTimeline({ "": page([sevenFiles]) });

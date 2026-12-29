@@ -20,6 +20,8 @@ export const checkpointsKo = {
   "session.checkpoints.others": "외 {count}개",
   "session.checkpoints.withheld":
     "관련된 요청의 글이 Slack에서 삭제되어 파일 {count}개의 이름을 표시하지 않습니다.",
+  "session.checkpoints.sourceEmptied":
+    "원래 세션이 비워져 파일 {count}개의 이름을 표시하지 않습니다.",
 } as const;
 
 export const checkpointsEn: Record<keyof typeof checkpointsKo, string> = {
@@ -44,6 +46,8 @@ export const checkpointsEn: Record<keyof typeof checkpointsKo, string> = {
   "session.checkpoints.others": "{count} more",
   "session.checkpoints.withheld":
     "Files not named because a related request was deleted in Slack: {count}",
+  "session.checkpoints.sourceEmptied":
+    "Files not named because the original session was emptied: {count}",
 };
 
 export const checkpointsJa: Record<keyof typeof checkpointsKo, string> = {
@@ -68,4 +72,6 @@ export const checkpointsJa: Record<keyof typeof checkpointsKo, string> = {
   "session.checkpoints.others": "ほか {count} 件",
   "session.checkpoints.withheld":
     "関連する依頼のメッセージが Slack で削除されたため、ファイル {count} 件の名前は表示しません。",
+  "session.checkpoints.sourceEmptied":
+    "元のセッションが空になったため、ファイル {count} 件の名前は表示しません。",
 };

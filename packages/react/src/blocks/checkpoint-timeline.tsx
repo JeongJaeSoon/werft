@@ -573,7 +573,12 @@ function CheckpointCard({
               data-slot="checkpoint-withheld"
               className="text-muted-foreground"
             >
-              {t("session.checkpoints.withheld", { count: withheld })}
+              {t(
+                changes?.withheld?.reason === "source_emptied"
+                  ? "session.checkpoints.sourceEmptied"
+                  : "session.checkpoints.withheld",
+                { count: withheld },
+              )}
             </li>
           ) : null}
         </ul>

@@ -47,7 +47,7 @@ export const checkpointChangesSchema = z.object({
     .optional()
     .meta({
       description:
-        "How many of `more_files` are left out because the request they came of was deleted in Slack, and which one, as `withheld` of `GET /v1/sessions/{id}/outputs` tells them apart. Null when none is. Absent from a server older than the field.",
+        "How many of `more_files` are left out because they are given to nobody, and why, as `withheld` of `GET /v1/sessions/{id}/outputs` says. Null when none is. Absent from a server older than the field.",
     }),
 });
 

@@ -390,8 +390,13 @@ test("[보안] a copy of a copy, and work handed on, after each before them is g
   await cleanedUp(sessionId);
   await cleanedUp(copy);
   await cleanedUp(receiver);
-  // The two between are empty now: their files went with them.
-  expect(await judged()).toEqual(NONE);
+  // The two between are empty now, and say so of themselves alone.
+  expect(await judged()).toEqual([
+    "source_emptied",
+    null,
+    "source_emptied",
+    null,
+  ]);
   await markDeleted(ts);
   expect(await why(second)).toBe("copied_request");
   expect(await why(next)).toBe("session_request");
@@ -442,6 +447,8 @@ test("what is kept for a copy says no word, no name and nobody", async () => {
   expect(Object.keys(rows[0] ?? {}).sort()).toEqual(
     [
       "channel_id",
+      "file_id",
+      "file_sha256",
       "id",
       "outputs",
       "scope",

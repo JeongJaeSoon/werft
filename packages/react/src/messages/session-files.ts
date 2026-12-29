@@ -32,6 +32,10 @@ export const sessionFilesKo = {
   "session.slack.nameUntold": "@이름을 알 수 없는 사람",
   "session.withheldFiles":
     "관련된 요청의 글이 Slack에서 삭제되어 이 메시지나 답의 파일을 표시하지 않습니다.",
+  "session.withheldFiles.sourceEmptied":
+    "원래 세션이 비워져 이 메시지나 답의 파일을 열 수 없습니다.",
+  "session.toolWordsWithheld.sourceEmptied":
+    "원래 세션이 비워져 도구가 다룬 파일 이름과 내용을 표시하지 않습니다.",
   "session.unreadFiles.title": "읽지 못한 파일",
   "session.unreadFiles.unnamed": "이름 없는 파일",
   "session.unreadFile.no_permission":
@@ -96,6 +100,10 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "session.slack.nameUntold": "@someone whose name is unknown",
   "session.withheldFiles":
     "A related request was deleted in Slack, so files of this message or its answer are not shown.",
+  "session.withheldFiles.sourceEmptied":
+    "The original session was emptied, so files of this message or its answer cannot be opened.",
+  "session.toolWordsWithheld.sourceEmptied":
+    "The original session was emptied, so the names and contents of the files the tool handled are not shown.",
   "session.unreadFiles.title": "Files it could not read",
   "session.unreadFiles.unnamed": "File without a name",
   "session.unreadFile.no_permission":
@@ -162,6 +170,10 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "session.slack.nameUntold": "@名前がわからない人",
   "session.withheldFiles":
     "関連する依頼のメッセージが Slack で削除されたため、このメッセージや回答のファイルは表示しません。",
+  "session.withheldFiles.sourceEmptied":
+    "元のセッションが空になったため、このメッセージや回答のファイルは開けません。",
+  "session.toolWordsWithheld.sourceEmptied":
+    "元のセッションが空になったため、ツールが扱ったファイルの名前と内容は表示しません。",
   "session.unreadFiles.title": "読めなかったファイル",
   "session.unreadFiles.unnamed": "名前のないファイル",
   "session.unreadFile.no_permission":

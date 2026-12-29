@@ -44,6 +44,9 @@ type Origin = {
   place: Place | null;
   scope: (typeof FILE_ORIGIN_SCOPES)[number];
   outputs: readonly number[] | null;
+  /** Of `given` and `sent`: the file, and what was in it. */
+  fileId: string | null;
+  sha256: string | null;
 };
 
 /** What a session was asked, and what those it goes on from were. */
@@ -51,10 +54,18 @@ export type SessionRequests = {
   id: string;
   workspaceId: string | null;
   turns: readonly (TurnLink & { places: readonly Place[] })[];
-  /** Purged after a message of its was deleted; which one, nobody knows. */
+  /**
+   * Its content is purged, and it may have been asked in Slack: by which
+   * messages, only what is kept of them elsewhere says.
+   */
   emptied: boolean;
-  /** Kept of the session it came from (`session_file_origins`). */
+  /**
+   * Kept of the session it came from, and of the files attached to messages
+   * (`session_file_origins`).
+   */
   origins: readonly Origin[];
+  /** What was in the files sent from the console, by the turn they went to. */
+  uploads: readonly { turn: number; sha256: string }[];
   handed: {
     by: SessionRequests | null;
     turn: number;
@@ -115,9 +126,33 @@ const originsOf = async (db: Database, sessionId: string) =>
   rowsOf<Origin>(
     await db.execute(sql`
       SELECT ${placeOf(sql`o.team_id`, sql`o.channel_id`, sql`o.ts`)} AS place,
-        o.scope, o.outputs
+        o.scope, o.outputs, o.file_id AS "fileId", o.file_sha256 AS sha256
       FROM session_file_origins o WHERE o.session_id = ${sessionId}::uuid`),
   );
+
+// An empty file is like any other empty one: it tells nothing of either.
+const uploadsOf = async (db: Database, sessionId: string) =>
+  rowsOf<SessionRequests["uploads"][number]>(
+    await db.execute(sql`
+      SELECT m.turn_sequence AS turn, m.sha256 FROM message_files m
+      WHERE m.session_id = ${sessionId}::uuid AND m.bytes > 0`),
+  );
+
+// Session `s` with its content purged, or partly so by a purge cut short: its
+// checkpoints go first, and a turn with sources is left with a set that lists
+// none. One whose every turn was asked on the web or by the API, from no
+// message, had none to be deleted.
+const emptiedSession = sql`(EXISTS (
+    SELECT 1 FROM session_cleanups c
+    WHERE c.session_id = s.id AND (c.state = 'purged'
+      OR (c.state = 'purging' AND (
+        (s.checkpoint_revision IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM checkpoints k WHERE k.session_id = s.id))
+        OR EXISTS (SELECT 1 ${fromTurns("t")} WHERE t.session_id = s.id
+          AND t.sources = '{"direct":[],"inherited":[],"overflow":true}')))))
+  AND (s.source_deleted_at IS NOT NULL
+    OR EXISTS (SELECT 1 ${fromTurns("t")} WHERE t.session_id = s.id
+      AND (t.channel IN ('web', 'api') AND t.sources IS NULL) IS NOT TRUE)))`;
 
 export async function requestsOf(
   db: Database,
@@ -136,9 +171,7 @@ export async function requestsOf(
     await db.execute(sql`
       SELECT s.workspace_id, s.forked_from_session_id AS source_id,
         s.forked_from_revision AS source_revision,
-        (s.source_deleted_at IS NOT NULL AND EXISTS (
-          SELECT 1 FROM session_cleanups c
-          WHERE c.session_id = s.id AND c.state = 'purged')) AS emptied,
+        ${emptiedSession} AS emptied,
         h.id IS NOT NULL AS handed,
         h.giver_session_id AS giver_id, h.giver_turn_sequence AS giver_turn,
         ${placeOf(
@@ -159,6 +192,7 @@ export async function requestsOf(
     turns: await turnsOf(db, sessionId),
     emptied: session.emptied,
     origins: await originsOf(db, sessionId),
+    uploads: await uploadsOf(db, sessionId),
     handed: session.handed
       ? {
           by: giver_id === null ? null : await requestsOf(db, giver_id),
@@ -247,13 +281,22 @@ export function turnsOfDeleted(
 }
 
 export type JudgedTurns = {
-  /** Every file of the session, for the message that started it. */
-  all: boolean;
+  /**
+   * Why every file of the session is withheld: the message that started it
+   * was deleted, or nothing says any more whether it was.
+   */
+  all: "session_request" | "source_emptied" | null;
   turns: ReadonlySet<number>;
 };
 
+/** What was kept of the deleted messages, and of those nobody knows. */
 const kept = (session: SessionRequests, deleted: Deleted) =>
-  session.origins.filter(({ place }) => place === null || deleted(place));
+  session.origins.filter(({ place }) => place !== null && deleted(place));
+const lost = (
+  session: SessionRequests,
+  scope: Origin["scope"],
+): readonly Origin[] =>
+  session.origins.filter((one) => one.place === null && one.scope === scope);
 const knownHere = (session: SessionRequests) =>
   session.origins.some(({ scope }) => scope === "known");
 
@@ -268,16 +311,28 @@ export function judgeTurns(
   const giver =
     handed?.by == null
       ? null
-      : judgeTurns(handed.by, deleted, knownHere(session));
+      : judgeTurns(handed.by, deleted, told || knownHere(session));
   const given = handed?.turn ?? 0;
   if (
-    (session.emptied && !told) ||
     scopes.has("handed") ||
     (handed?.place != null && deleted(handed.place)) ||
-    giver?.all ||
+    giver?.all === "session_request" ||
     giver?.turns.has(given)
   ) {
-    return { all: true, turns: new Set() };
+    return { all: "session_request", turns: new Set() };
+  }
+  // The messages it was handed on for may be named on its own turns too.
+  const named =
+    (session.turns[0]?.places.length ?? 0) > 0 &&
+    session.turns.every(({ known, places }) => known || places.length > 0);
+  if (
+    !told &&
+    (session.emptied ||
+      ((giver?.all === "source_emptied" ||
+        lost(session, "handed").length > 0) &&
+        !named))
+  ) {
+    return { all: "source_emptied", turns: new Set() };
   }
   const own = session.turns.filter(({ places }) => places.some(deleted));
   const turns = turnsOfDeleted(
@@ -286,7 +341,7 @@ export function judgeTurns(
     scopes.has("handed_later") ||
       [...(giver?.turns ?? [])].some((turn) => turn > given),
   );
-  return { all: turns.has(1), turns };
+  return { all: turns.has(1) ? "session_request" : null, turns };
 }
 
 /** The revisions, each with the first turn that may have worked on it. */
@@ -358,40 +413,97 @@ export type HeldOutputs = {
   /** The paths, with the first turn that may have written what is there. */
   paths: ReadonlyMap<string, { why: FilesWithheld; since: number }>;
   /** What was in them, which stays theirs under any other name. */
-  contents: ReadonlySet<string>;
+  contents: ReadonlyMap<string, FilesWithheld>;
   /** The revisions that wrote them. */
   written: readonly { ago: number; revision: number; since: number }[];
   unnamed: readonly Unnamed[];
+  /**
+   * Set where what a copy was given is not on record, and may be anyone's:
+   * how many copies ago that was, and the paths known to be written since.
+   */
+  brought: { ago: number; since: ReadonlySet<string> } | null;
 };
 
 const NO_OUTPUTS: HeldOutputs = {
   everything: null,
   paths: new Map(),
-  contents: new Set(),
+  contents: new Map(),
   written: [],
   unnamed: [],
+  brought: null,
 };
 const everything = (why: FilesWithheld): HeldOutputs => ({
   ...NO_OUTPUTS,
   everything: why,
 });
 
-const heldAt = (held: HeldOutputs, { path, sha256 }: ChangedOutput): boolean =>
-  held.everything !== null ||
-  held.paths.has(path) ||
-  (sha256 !== null && held.contents.has(sha256)) ||
-  held.unnamed.some(({ within }) => within.every((took) => took.has(path)));
+/** Why the output of a revision is one of them; null when it is not. */
+const heldWhy = (
+  held: HeldOutputs,
+  { path, sha256 }: ChangedOutput,
+): FilesWithheld | null =>
+  held.everything ??
+  held.paths.get(path)?.why ??
+  (sha256 === null ? undefined : held.contents.get(sha256)) ??
+  (held.unnamed.some(({ within }) => within.every((took) => took.has(path)))
+    ? "later_request"
+    : held.brought !== null && !held.brought.since.has(path)
+      ? "source_emptied"
+      : null);
 
 /** The first checkpoint of a copy, which holds what it was copied with. */
 const takenBy = (session: SessionRequests, revisions: Revisions) =>
   revisions.get(session.id)?.find(({ revision }) => revision === FORK_REVISION)
     ?.outputs ?? null;
 
+/** The same reason, as a copy of the session has it. */
+const asCopied = (why: FilesWithheld): FilesWithheld =>
+  why === "source_emptied" ? why : "copied_request";
+
+/** Of the files attached to messages: what was in those that go, and stay. */
+type Attached = {
+  /** With the first turn that had it. */
+  gone: ReadonlyMap<string, number>;
+  stands: ReadonlySet<string>;
+};
+
+/** Of the session's messages, and of those it was copied from. */
+function attachedOf(
+  session: SessionRequests,
+  deleted: Deleted,
+  told = false,
+): Attached {
+  const from = session.copied?.from
+    ? attachedOf(session.copied.from, deleted, told || knownHere(session))
+    : null;
+  const gone = new Map([...(from?.gone.keys() ?? [])].map((sha) => [sha, 0]));
+  const stands = new Set(from?.stands);
+  const goes = (sha256: string, since: number) =>
+    gone.set(sha256, Math.min(since, gone.get(sha256) ?? since));
+  for (const { scope, place, sha256 } of session.origins) {
+    if (sha256 === null || place === null) continue;
+    if (deleted(place)) {
+      goes(
+        sha256,
+        session.turns.find(({ places }) => places.includes(place))?.sequence ??
+          0,
+      );
+    } else if (scope === "given") stands.add(sha256);
+  }
+  const { all, turns } = judgeTurns(session, deleted, told);
+  for (const { turn, sha256 } of session.uploads) {
+    if (all === "session_request" || turns.has(turn)) goes(sha256, turn);
+    else stands.add(sha256);
+  }
+  return { gone, stands };
+}
+
 /** What a copy was given of files a deleted request made. */
 function takenOf(
   session: SessionRequests,
   deleted: Deleted,
   revisions: Revisions,
+  told: boolean,
 ): HeldOutputs {
   const { copied } = session;
   if (copied === null) return NO_OUTPUTS;
@@ -403,51 +515,71 @@ function takenOf(
           deleted,
           revisions,
           copied.through,
-          knownHere(session),
+          told || knownHere(session),
         );
   const origins = kept(session, deleted).filter(
     ({ scope }) => scope === "copied",
   );
-  const every =
-    from.everything !== null || origins.some(({ outputs }) => outputs === null);
+  const unknown = told ? [] : lost(session, "copied");
+  const covers = (rows: readonly Origin[], index: number) =>
+    rows.some(({ outputs }) => outputs === null || outputs.includes(index));
   const taken = takenBy(session, revisions);
   const written = from.written.map((one) => ({
     ...one,
     ago: one.ago + 1,
     since: 0,
   }));
-  const at = { why: "copied_request", since: 0 } as const;
   if (taken === null) {
     // Nothing says what it took.
-    return every
-      ? everything("copied_request")
-      : {
-          ...from,
-          paths: new Map([...from.paths].map(([path]) => [path, at])),
-          written,
-          unnamed: from.unnamed.map((one) => ({
-            ...one,
-            ago: one.ago + 1,
-            since: 0,
-          })),
-        };
+    const all = from.everything === null ? null : asCopied(from.everything);
+    if (all === "copied_request" || origins.length > 0) {
+      return everything("copied_request");
+    }
+    const paths = [...from.paths].map(
+      ([path, { why }]) => [path, { why: asCopied(why), since: 0 }] as const,
+    );
+    return {
+      ...from,
+      everything: null,
+      paths: new Map(paths),
+      written,
+      unnamed: from.unnamed.map((one) => ({
+        ...one,
+        ago: one.ago + 1,
+        since: 0,
+      })),
+      brought:
+        all !== null || unknown.length > 0
+          ? { ago: 0, since: new Set() }
+          : from.brought && { ...from.brought, ago: from.brought.ago + 1 },
+    };
   }
-  const places = new Set(origins.flatMap(({ outputs }) => outputs ?? []));
   const sure = { ...from, unnamed: [] };
-  const gone = taken.filter(
-    (output, index) => every || places.has(index) || heldAt(sure, output),
-  );
+  const gone = new Map<ChangedOutput, FilesWithheld>();
+  taken.forEach((output, index) => {
+    const before = heldWhy(sure, output);
+    const why = covers(origins, index)
+      ? "copied_request"
+      : before !== null
+        ? asCopied(before)
+        : covers(unknown, index)
+          ? "source_emptied"
+          : null;
+    if (why !== null) gone.set(output, why);
+  });
   const stands = new Set(
-    taken
-      .filter((output) => !gone.includes(output))
-      .map(({ sha256 }) => sha256),
+    taken.filter((output) => !gone.has(output)).map(({ sha256 }) => sha256),
   );
   return {
     everything: null,
-    paths: new Map(gone.map(({ path }) => [path, at])),
-    contents: new Set(
-      gone.flatMap(({ sha256 }) =>
-        sha256 === null || stands.has(sha256) ? [] : [sha256],
+    paths: new Map(
+      [...gone].map(([{ path }, why]) => [path, { why, since: 0 }]),
+    ),
+    contents: new Map(
+      [...gone].flatMap(([{ sha256 }, why]) =>
+        sha256 === null || stands.has(sha256)
+          ? []
+          : [[sha256, why === "source_emptied" ? why : "later_request"]],
       ),
     ),
     written,
@@ -457,6 +589,7 @@ function takenOf(
       since: 0,
       within: [...one.within, new Set(taken.map(({ path }) => path))],
     })),
+    brought: null,
   };
 }
 
@@ -474,14 +607,17 @@ export function heldOutputs(
   told = false,
 ): HeldOutputs {
   const { all, turns } = judgeTurns(session, deleted, told);
-  if (all) return everything("session_request");
-  const taken = takenOf(session, deleted, revisions);
+  if (all !== null) return everything(all);
+  const taken = takenOf(session, deleted, revisions, told);
   if (taken.everything !== null) return taken;
+  const attached = attachedOf(session, deleted, told);
   const paths = new Map(taken.paths);
-  const contents = new Set(taken.contents);
+  const contents = new Map(taken.contents);
   const written = [...taken.written];
   const unnamed = [...taken.unnamed];
-  const others = new Set<string>();
+  const since = new Set(taken.brought?.since);
+  const others = new Set(attached.stands);
+  for (const sha256 of others) contents.delete(sha256);
   // What a copy was given is no turn's of its own.
   const own = spansOf(
     (revisions.get(session.id) ?? []).filter(
@@ -504,19 +640,34 @@ export function heldOutputs(
       }
       continue;
     }
+    for (const [sha256, turn] of attached.gone) {
+      if (turn <= to && !others.has(sha256) && !contents.has(sha256)) {
+        contents.set(sha256, "later_request");
+      }
+    }
     for (const { path, sha256 } of outputs) {
-      const moved = sha256 !== null && contents.has(sha256);
-      if (!theirs && !moved && !paths.has(path)) {
+      since.add(path);
+      const moved = sha256 === null ? undefined : contents.get(sha256);
+      if (!theirs && moved === undefined && !paths.has(path)) {
         if (sha256 !== null) others.add(sha256);
         continue;
       }
-      if (!paths.has(path)) {
-        paths.set(path, { why: "later_request", since: from });
+      const emptied = (moved ?? paths.get(path)?.why) === "source_emptied";
+      const why = !theirs && emptied ? "source_emptied" : "later_request";
+      if (!paths.has(path)) paths.set(path, { why, since: from });
+      if (sha256 !== null && !others.has(sha256) && moved === undefined) {
+        contents.set(sha256, why);
       }
-      if (sha256 !== null && !others.has(sha256)) contents.add(sha256);
     }
   }
-  return { everything: null, paths, contents, written, unnamed };
+  return {
+    everything: null,
+    paths,
+    contents,
+    written,
+    unnamed,
+    brought: taken.brought && { ...taken.brought, since },
+  };
 }
 
 /**
@@ -559,7 +710,14 @@ export function outputWithheld(
           (at.ago === ago ? at.revision >= revision : at.ago < ago && took);
     if (its) return why(ago);
   }
-  return null;
+  const { brought } = held;
+  if (brought === null) return null;
+  const given =
+    at === null
+      ? !brought.since.has(path)
+      : at.ago > brought.ago ||
+        (at.ago === brought.ago && at.revision === FORK_REVISION);
+  return given ? "source_emptied" : null;
 }
 
 type NewOrigin = {
@@ -567,6 +725,9 @@ type NewOrigin = {
   place: Place | null;
   scope: Origin["scope"];
   outputs?: number[] | null;
+  /** The file, and what was in it. */
+  file_id?: string | null;
+  file_sha256?: string | null;
 };
 
 async function writeOrigins(
@@ -581,12 +742,12 @@ async function writeOrigins(
   });
   await db.execute(sql`
     INSERT INTO session_file_origins AS o (session_id, workspace_id, team_id,
-      channel_id, ts, scope, outputs)
-    SELECT r.session_id, ${workspaceId}::uuid, r.team_id, r.channel_id, r.ts,
-      r.scope, r.outputs
+      channel_id, ts, scope, outputs, file_id, file_sha256)
+    SELECT DISTINCT r.session_id, ${workspaceId}::uuid, r.team_id,
+      r.channel_id, r.ts, r.scope, r.outputs, r.file_id, r.file_sha256
     FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
       AS r(session_id uuid, team_id text, channel_id text, ts text, scope text,
-        outputs int[])
+        outputs int[], file_id text, file_sha256 text)
     ON CONFLICT ON CONSTRAINT session_file_origins_uniq DO UPDATE
       SET outputs = CASE WHEN o.outputs IS NULL OR EXCLUDED.outputs IS NULL
         THEN NULL
@@ -604,21 +765,29 @@ export async function keepFileOrigins(
   db: Database,
   sessionId: string,
 ): Promise<void> {
-  const next = rowsOf<{ id: string; through: number | null; turn: number }>(
+  const next = rowsOf<{
+    id: string;
+    through: number | null;
+    turn: number;
+    told: boolean;
+  }>(
     await db.execute(sql`
-      SELECT s.id::text, s.forked_from_revision AS through, 0 AS turn
-      ${fromSessions("s")} WHERE s.forked_from_session_id = ${sessionId}::uuid
-      UNION ALL
-      SELECT h.receiver_session_id::text, NULL, h.giver_turn_sequence
-      FROM agent_handoffs h WHERE h.giver_session_id = ${sessionId}::uuid
-        AND h.receiver_session_id IS NOT NULL`),
+      SELECT n.*, EXISTS (SELECT 1 FROM session_file_origins o
+        WHERE o.session_id = n.id::uuid AND o.scope = 'known') AS told
+      FROM (
+        SELECT s.id::text, s.forked_from_revision AS through, 0 AS turn
+        ${fromSessions("s")} WHERE s.forked_from_session_id = ${sessionId}::uuid
+        UNION ALL
+        SELECT h.receiver_session_id::text, NULL, h.giver_turn_sequence
+        FROM agent_handoffs h WHERE h.giver_session_id = ${sessionId}::uuid
+          AND h.receiver_session_id IS NOT NULL) n`),
   );
   if (next.length === 0) return;
   const session = await requestsOf(db, sessionId);
   if (session === null || session.workspaceId === null) return;
   const revisions = await revisionsOf(db, session);
   const places = [null, ...placesIn(session)];
-  for (const { id, through, turn } of next) {
+  for (const { id, through, turn, told } of next) {
     const taken =
       through === null
         ? null
@@ -628,23 +797,27 @@ export async function keepFileOrigins(
           );
     const origins = places.flatMap((place): NewOrigin[] => {
       const deleted = (one: Place) => one === place;
+      // What nobody knows is written once, as of no message.
+      const says = (why: FilesWithheld | null) =>
+        why !== null && (place === null || why !== "source_emptied");
       if (through === null) {
-        const { all, turns } = judgeTurns(session, deleted);
+        const { all, turns } = judgeTurns(session, deleted, told);
         const scope =
-          all || turns.has(turn)
+          turns.has(turn) || says(all)
             ? "handed"
             : [...turns].some((later) => later > turn)
               ? "handed_later"
               : null;
         return scope === null ? [] : [{ session_id: id, place, scope }];
       }
-      const held = heldOutputs(session, deleted, revisions, through);
+      const held = heldOutputs(session, deleted, revisions, through, told);
       const outputs = taken?.flatMap((output, index) =>
-        heldAt(held, output) ? [index] : [],
+        says(heldWhy(held, output)) ? [index] : [],
       );
       const none =
         outputs === undefined
-          ? held.everything === null &&
+          ? !says(held.everything) &&
+            (place !== null || held.brought === null) &&
             held.paths.size + held.unnamed.length === 0
           : outputs.length === 0;
       return none
@@ -660,9 +833,104 @@ export async function keepFileOrigins(
     });
     await writeOrigins(db, session.workspaceId, [
       ...origins,
+      ...(through === null ? [] : attachedTo(session, id, told)),
       { session_id: id, place: null, scope: "known" },
     ]);
   }
+}
+
+/** What was in the files of the session's messages, as a copy of it keeps it. */
+const attachedTo = (
+  session: SessionRequests,
+  copy: string,
+  told: boolean,
+): NewOrigin[] => [
+  ...session.origins
+    .filter(({ sha256 }) => sha256 !== null)
+    .map(({ place, scope, fileId, sha256 }) => ({
+      session_id: copy,
+      place,
+      scope,
+      file_id: fileId,
+      file_sha256: sha256,
+    })),
+  ...placesIn(session).flatMap((place) => {
+    const { all, turns } = judgeTurns(session, (one) => one === place, told);
+    return session.uploads
+      .filter(({ turn }) => all === "session_request" || turns.has(turn))
+      .map(({ sha256 }) => ({
+        session_id: copy,
+        place,
+        scope: "sent" as const,
+        file_sha256: sha256,
+      }));
+  }),
+];
+
+/**
+ * The messages the session was asked by that the file is attached to, and
+ * that no `given` row is kept for yet.
+ */
+async function unnotedGivers(
+  db: Database,
+  sessionId: string,
+  fileId: string,
+): Promise<Place[]> {
+  const asked = new Set(
+    (await turnsOf(db, sessionId)).flatMap(({ places }) => places),
+  );
+  return rowsOf<{ place: Place }>(
+    await db.execute(sql`
+      SELECT DISTINCT ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)}
+        AS place
+      ${fromSessions("s")}
+      JOIN slack_post_authors p ON p.workspace_id = s.workspace_id
+        AND ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)}
+          IN (SELECT jsonb_array_elements_text(
+            ${JSON.stringify([...asked])}::jsonb))
+      WHERE s.id = ${sessionId}::uuid
+        AND p.files @> jsonb_build_array(
+          jsonb_build_object('id', ${fileId}::text))
+        AND NOT EXISTS (SELECT 1 FROM session_file_origins o
+          WHERE o.session_id = s.id AND o.scope = 'given'
+            AND o.file_id = ${fileId}
+            AND (o.team_id, o.channel_id, o.ts)
+              = (p.team_id, p.channel_id, p.ts))`),
+  ).map(({ place }) => place);
+}
+
+/** Whether what is in the file is still to be noted (`noteGiven`). */
+export const givenUnnoted = async (
+  db: Database,
+  sessionId: string,
+  fileId: string,
+): Promise<boolean> => (await unnotedGivers(db, sessionId, fileId)).length > 0;
+
+/** Keeps what was in a file attached to messages the session was asked by. */
+export async function noteGiven(
+  db: Database,
+  sessionId: string,
+  file: { id: string; sha256: string },
+): Promise<void> {
+  const places = await unnotedGivers(db, sessionId, file.id);
+  if (places.length === 0) return;
+  const [session] = rowsOf<{ workspace_id: string }>(
+    await db.execute(sql`
+      SELECT s.workspace_id ${fromSessions("s")}
+      WHERE s.id = ${sessionId}::uuid AND s.workspace_id IS NOT NULL`),
+  );
+  if (session === undefined) return;
+  await writeOrigins(
+    db,
+    session.workspace_id,
+    places.map((place) => ({
+      session_id: sessionId,
+      place,
+      scope: "given",
+      file_id: file.id,
+      file_sha256: file.sha256,
+    })),
+  );
 }
 
 const firstOfCopy = async (db: Database, sessionId: string) =>

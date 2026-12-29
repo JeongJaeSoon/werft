@@ -871,9 +871,9 @@ export const hiddenConversationsJa: Record<
     "ここから生まれたセッションの内容とファイル",
   "hiddenConversations.lostSessionsToo":
     "この会話から生まれたセッションは、自分が閲覧できないものも一緒に削除します。",
-  "hiddenConversations.copied": "ほかの会話やメモリーに書き写された内容",
+  "hiddenConversations.copied": "ほかの会話やメモリに書き写された内容",
   "hiddenConversations.copiedHint":
-    "エージェントがこの会話の内容をほかの会話の返信やメモリーに書き写していた場合、その文章は残ります。",
+    "エージェントがこの会話の内容をほかの会話の返信やメモリに書き写していた場合、その文章は残ります。",
   "hiddenConversations.copiesStay": "一緒に非表示にしなかった複製セッション",
   "hiddenConversations.copiesStayHint":
     "ある場合はそのまま残ります。引き継いだ内容とファイルは、そのセッションに表示され続けます。",

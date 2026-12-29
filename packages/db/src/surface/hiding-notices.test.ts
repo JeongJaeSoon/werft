@@ -761,17 +761,34 @@ test("a booking cancelled before its message goes out is not sent", async () => 
   expect(rows).toEqual([{ status: "skipped", error_code: "already_settled" }]);
 });
 
-test("[보안] who is not the primary owner any more is not told what became of a booked deletion", async () => {
-  const { cancel } = await deletionBooked();
-  await sendAsk();
-  await db.execute(sql`
-    UPDATE workspaces SET primary_owner_user_id = ${idOf(world.admin)}::uuid
-    WHERE id = ${world.workspaceId}::uuid`);
-  expect(await cancel()).toEqual({ outcome: "done" });
-  expect(await overs()).toMatchObject([
-    { kind: "conversation_deletion_scheduled", settled: null },
-  ]);
-});
+test.each([
+  [
+    "not the primary owner any more",
+    () =>
+      db.execute(sql`
+        UPDATE workspaces SET primary_owner_user_id = ${idOf(world.admin)}::uuid
+        WHERE id = ${world.workspaceId}::uuid`),
+  ],
+  [
+    // The message stands with the account it was sent to.
+    "at another account",
+    () =>
+      db.execute(sql`
+        UPDATE linked_accounts SET external_user_id = 'U0MOVED'
+        WHERE user_id = ${idOf(world.primaryOwner)}::uuid`),
+  ],
+])(
+  "[보안] who is %s is not told what became of a booked deletion",
+  async (_, change) => {
+    const { cancel } = await deletionBooked();
+    await sendAsk();
+    await change();
+    expect(await cancel()).toEqual({ outcome: "done" });
+    expect(await overs()).toMatchObject([
+      { kind: "conversation_deletion_scheduled", settled: null },
+    ]);
+  },
+);
 
 test("an edit whose pass died, or that has to wait, is taken again once it is due", async () => {
   await settleAs.refused(await askSent());

@@ -209,11 +209,13 @@ import {
   tellNoWaitInDm,
 } from "./surface/wait-notices.ts";
 import {
+  judgedTurnsOf,
   saveBlockTold,
   withheldChanges,
   withoutWithheldCalls,
   withoutWithheldFiles,
   withoutWithheldNames,
+  withoutWithheldPushFiles,
 } from "./surface/withheld-files.ts";
 import {
   cancelSessionWaits,
@@ -750,6 +752,10 @@ export const createPostgresSessionReader = (
         items: await withoutUnseenCalls(db, sessionId, items, readBy),
       };
     },
+    async getReceipt(ownerId, receiptId) {
+      const receipt = await reader.getReceipt(ownerId, receiptId);
+      return receipt && withoutWithheldPushFiles(db, receipt);
+    },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
       if (!session) return session;
@@ -1173,7 +1179,11 @@ export const createPostgresSessionPurge = (
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
-  createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
+  createPendingRequestsWith(db, {
+    ...continuationSources,
+    ...stopsHandedOn,
+    withheldTurns: judgedTurnsOf,
+  });
 
 /** A session's checkpoints, which name no file that nobody is given. */
 export const createCheckpointHistorySource = (db: Database) =>
