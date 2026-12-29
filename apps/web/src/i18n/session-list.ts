@@ -141,6 +141,16 @@ export const sessionListKo = {
     "나만 보는 세션은 넓힐 수 없습니다. 팀과 이어가려면 새 팀 세션을 엽니다.",
   "session.shareChange.conflict":
     "그사이 누가 보나가 바뀌었습니다. 창을 닫고 지금 값을 확인한 뒤 다시 하세요.",
+  "session.shareChange.teamInChannelHint":
+    "고른 팀에 있는 사람 가운데 지금 채널에 있는 사람만 봅니다.",
+  "session.shareChange.peopleInChannelHint":
+    "고른 사람 가운데 지금 채널에 있는 사람만 봅니다.",
+  "session.shareChange.channelLater":
+    "지금 채널이 비공개라서 ‘채널을 따름’은 고를 수 없습니다. 채널이 다시 공개되면 고를 수 있습니다.",
+  "session.shareChange.channelFixed":
+    "이 세션은 채널을 따릅니다. 채널이 비공개인 동안에는 이 에이전트를 쓸 수 있는 채널 멤버가 보며, 볼 사람을 바꿀 수 없습니다. 채널이 공개되면 바꿀 수 있습니다.",
+  "session.shareChange.channelRefused":
+    "채널이 비공개라서 저장하지 못했습니다. 창을 닫고 지금 값을 확인한 뒤 다시 하세요.",
 };
 
 export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
@@ -292,6 +302,16 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "A session only you see cannot be widened. To carry on with your team, open a new team session.",
   "session.shareChange.conflict":
     "Who can see it changed meanwhile. Close this, check the current value and try again.",
+  "session.shareChange.teamInChannelHint":
+    "Of the people in the chosen teams, only those in the channel now can see it.",
+  "session.shareChange.peopleInChannelHint":
+    "Of the chosen people, only those in the channel now can see it.",
+  "session.shareChange.channelLater":
+    "The channel is private now, so “Follows the channel” cannot be chosen. You can choose it once the channel is public again.",
+  "session.shareChange.channelFixed":
+    "This session follows the channel. While the channel is private, channel members who can use this agent see it, and you cannot change who does. You can once the channel is public.",
+  "session.shareChange.channelRefused":
+    "Not saved, because the channel is private. Close this, check the current value and try again.",
 };
 
 export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
@@ -444,4 +464,14 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "自分だけのセッションは広げられません。チームと続けるには新しいチームのセッションを開きます。",
   "session.shareChange.conflict":
     "その間に表示できる人が変わりました。閉じて現在の値を確認し、もう一度行ってください。",
+  "session.shareChange.teamInChannelHint":
+    "選んだチームの人のうち、今チャンネルにいる人だけが見られます。",
+  "session.shareChange.peopleInChannelHint":
+    "選んだ人のうち、今チャンネルにいる人だけが見られます。",
+  "session.shareChange.channelLater":
+    "今はチャンネルが非公開のため、「チャンネルに従う」は選べません。チャンネルが再び公開になると選べます。",
+  "session.shareChange.channelFixed":
+    "このセッションはチャンネルに従います。チャンネルが非公開の間は、このエージェントを使えるチャンネルメンバーが見られ、見られる人は変更できません。チャンネルが公開になると変更できます。",
+  "session.shareChange.channelRefused":
+    "チャンネルが非公開のため保存できませんでした。閉じて現在の値を確認し、もう一度行ってください。",
 };
