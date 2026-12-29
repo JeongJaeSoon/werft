@@ -142,7 +142,12 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   session_pushes: { actor: "record" },
   session_share_targets: { user_id: "asked", added_by: "record" },
   session_shares: { updated_by: "record" },
-  session_stops: { by_user_id: "record", asked_by: "record" },
+  // Anybody's words take on what a person stopped (session-rest.ts).
+  session_stops: {
+    by_user_id: "record",
+    asked_by: "record",
+    held_by: "record",
+  },
   // One seen by its person alone is frozen until they are enabled again; a
   // shared one goes on.
   sessions: {
