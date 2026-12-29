@@ -253,6 +253,7 @@ integration("usage series on PostgreSQL", () => {
         conversation_cost_usd: "0",
         conversation_cost_complete: true,
         unknown_price: { call_count: 0, token_count: 0 },
+        conversation_unknown_price: { call_count: 0, token_count: 0 },
       });
       expect(totals(days)).toEqual({
         session_count: whole.session_count,
