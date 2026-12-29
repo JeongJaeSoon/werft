@@ -55,6 +55,8 @@ export type ChannelScopePlan = {
   moves: ChannelScopeMove[];
   /** Narrowed to their creator: kept private, never widened to the channel. */
   keptPrivate: string[];
+  /** Shared with the people or team chosen, who stay so whatever the kind. */
+  keptChosen: string[];
   unchanged: string[];
   skipped: { sessionId: string; reason: ChannelSessionSkip }[];
 };

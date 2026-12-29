@@ -108,6 +108,12 @@ describe("[Stop] on a progress message", () => {
       "sessionStoppedQueued",
     ],
     [
+      "a stop of the running turn alone",
+      { ...STOPPED, turnAlone: true } as Stopped,
+      "work_stopped",
+      "turnStopped",
+    ],
+    [
       "a stop others' input outlives",
       { ...STOPPED, othersWait: true } as Stopped,
       "work_stopped",

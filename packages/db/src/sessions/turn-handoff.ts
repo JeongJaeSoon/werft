@@ -58,6 +58,11 @@ export type HandoffSources = InputSources &
       turn: { sessionId: string; sequence: number },
       held: { attemptId: string; through: number },
     ) => Promise<string | null>;
+    /** What the session handed on that was stopped since its last turn. */
+    stoppedHandoffs: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
+    ) => Promise<string | null>;
     /** Which language to answer the turn in, where that needs saying. */
     askedLanguage: (
       tx: Database,
@@ -221,6 +226,7 @@ export async function prepareTurnHandoff(
       ? saveBlockLine(block)
       : null,
     await takenAlongLine(tx, turn, session.workspaceId, sources),
+    await sources.stoppedHandoffs(tx, turn),
     await deniedLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
@@ -235,10 +241,8 @@ export async function prepareTurnHandoff(
     {
       session,
       turn,
-      prepended:
-        !redelivery && delivered.record?.prependSkipReason === null
-          ? delivered.record.prependedTurn
-          : null,
+      prepended: delivered.putFirst,
+      quoted: delivered.quoted,
     },
     sources,
   );

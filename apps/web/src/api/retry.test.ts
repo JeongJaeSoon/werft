@@ -116,6 +116,8 @@ function respond(answer: Answer, method: Method): () => Response {
 /** The asks the client makes, the server giving its last answer again. */
 function expectedAsks(method: Method, answers: Answer[]) {
   const safe = method === "GET" || method === "HEAD";
+  // One without a code of Werft's.
+  const front = (status: number) => status === 429 || status >= 500;
   let asks = 0;
   let answer: Answer;
   for (;;) {
@@ -123,7 +125,8 @@ function expectedAsks(method: Method, answers: Answer[]) {
     asks++;
     const again =
       answer.kind === "dropped" ||
-      (answer.kind === "gateway" && !answer.retryAfter);
+      (answer.kind === "gateway" && !answer.retryAfter) ||
+      (answer.kind === "status" && front(answer.status));
     if (!safe || !again || asks > DELAYS.length) break;
   }
   const outcome =
@@ -177,7 +180,7 @@ describe("asking again after a gateway failure", () => {
     expect(READ_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0)).toBeLessThan(5_000);
   });
 
-  test("a GET or HEAD is asked again only after a gateway status without Retry-After or a dropped connection, once per wait; any other method is sent once", async () => {
+  test("a GET or HEAD is asked again only after a 5xx or 429 without a code or a Retry-After, or a dropped connection, once per wait; any other method is sent once", async () => {
     const examples: [Method, Answer[]][] = [
       ...([502, 503, 504] as const).map((status): [Method, Answer[]] => [
         "GET",
@@ -185,7 +188,7 @@ describe("asking again after a gateway failure", () => {
       ]),
       ["GET", [{ kind: "dropped" }, { kind: "ok" }]],
       ["HEAD", [gatewayAnswer(502), { kind: "ok" }]],
-      ...[500, 404, 429].map((status): [Method, Answer[]] => [
+      ...[500, 429, 520, 404].map((status): [Method, Answer[]] => [
         "GET",
         [{ kind: "status", status }, { kind: "ok" }],
       ]),
@@ -193,6 +196,7 @@ describe("asking again after a gateway failure", () => {
         (method): [Method, Answer[]][] => [
           [method, [gatewayAnswer(502), { kind: "ok" }]],
           [method, [{ kind: "dropped" }, { kind: "ok" }]],
+          [method, [{ kind: "status", status: 429 }, { kind: "ok" }]],
         ],
       ),
     ];
@@ -241,6 +245,58 @@ describe("asking again after a gateway failure", () => {
     const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
     expect(methods).toHaveLength(DELAYS.length + 1);
     expect(error).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+  });
+
+  test.each([
+    [500, "INTERNAL_ERROR"],
+    [429, "RATE_LIMITED"],
+    [403, "FORBIDDEN"],
+  ])("a %i with the API's code %s is shown at once", async (status, code) => {
+    const { client, methods } = server(
+      () => apiError(status, code, "said", false),
+      ok,
+    );
+    const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
+    expect(methods).toEqual(["GET"]);
+    expect(error).toMatchObject({ status, code });
+  });
+
+  test("a read that a 429 without a code told to wait waits for as long", async () => {
+    const limited = (seconds: string) => () =>
+      new Response("slow down", {
+        status: 429,
+        headers: { "retry-after": seconds },
+      });
+    const { client, methods } = server(limited("4"), ok);
+    const started = Date.now();
+    expect(await unwrap(client.GET("/v1/auth/me"))).toEqual(me());
+    expect(methods).toEqual(["GET", "GET"]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(3_950);
+
+    const long = server(limited("61"), ok);
+    const error = await unwrap(long.client.GET("/v1/auth/me")).catch((e) => e);
+    expect(long.methods).toEqual(["GET"]);
+    expect(error).toMatchObject({ status: 429, retryAfterMs: 61_000 });
+  }, 10_000);
+
+  test("reads that fail together are not asked again together", async () => {
+    const asked: number[] = [];
+    const began = performance.now();
+    const client = createApiClient({
+      baseUrl: "https://console.test",
+      fetch: (async () => {
+        asked.push(performance.now() - began);
+        return asked.length <= 12 ? gateway(500)() : ok();
+      }) as unknown as typeof globalThis.fetch,
+      readRetryDelaysMs: [200],
+    });
+    await Promise.all(
+      Array.from({ length: 12 }, () => unwrap(client.GET("/v1/auth/me"))),
+    );
+    const again = asked.slice(12);
+    expect(again).toHaveLength(12);
+    expect(Math.min(...again)).toBeGreaterThanOrEqual(195);
+    expect(Math.max(...again) - Math.min(...again)).toBeGreaterThan(40);
   });
 
   test("an empty gateway answer says the server is unavailable too", async () => {
@@ -451,13 +507,16 @@ describe("asking again after a gateway failure", () => {
     ).catch((e) => e);
     expect(retriedByClient(gatewayError)).toBe(true);
     expect(retriedByClient(dropError)).toBe(false);
-    expect(
+    const of = async (answer: () => Response) =>
       retriedByClient(
-        await unwrap(server(gateway(500)).client.GET("/v1/auth/me")).catch(
-          (e) => e,
-        ),
-      ),
-    ).toBe(false);
+        await unwrap(server(answer).client.GET("/v1/auth/me")).catch((e) => e),
+      );
+    expect(await of(gateway(500))).toBe(true);
+    expect(await of(gateway(429))).toBe(true);
+    expect(await of(gateway(404))).toBe(false);
+    expect(await of(() => apiError(500, "INTERNAL_ERROR", "down", true))).toBe(
+      false,
+    );
   });
 
   test("an answer the API wrote keeps its code", async () => {

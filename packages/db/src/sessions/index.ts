@@ -67,7 +67,6 @@ export {
 } from "./cut-turn-retry.ts";
 export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
-export { sessionRests } from "./denial-rest.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -194,6 +193,8 @@ export {
   SESSIONS_RESOURCE,
 } from "./postgres-unit-of-work.ts";
 export {
+  fillEmptyParents,
+  isChosen,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
@@ -260,6 +261,7 @@ export {
 } from "./repository-inputs.ts";
 export {
   approvalPlaceOf,
+  repeatKeptShares,
   requesterOfPlace,
   requesterRootOf,
   rootOf,
@@ -378,6 +380,12 @@ export {
   toldSession,
   workspaceOfSession,
 } from "./session-projections.ts";
+export {
+  handedInVain,
+  heldWithTurn,
+  sessionRests,
+  takesSetAside,
+} from "./session-rest.ts";
 export {
   idleSince,
   idleWorkerCondition,

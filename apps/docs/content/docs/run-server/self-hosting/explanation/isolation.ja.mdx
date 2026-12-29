@@ -262,7 +262,7 @@ worker は claim 時に `HOME` tmpfs へ `0600` 権限のユーザー設定の�
 - **Gradle の `plugins.gradle.org` と Gradle wrapper の `services.gradle.org`**: 公開パッケージレジストリに含まれません。
 許可リストに GitHub owner がある場合、claim の `packages.github` には owner 名のみが入り（token なし）、worker が `.npmrc` に `replace-registry-host=always`、`@<owner>:registry=<relay>/packages/github-npm/` を、`.bundle/config` に `https://rubygems.pkg.github.com/<owner>/` mirror を追記します（Bundler は小文字キーを読むため `Gemfile` の `source` も小文字 owner を使用。リポジトリ `.npmrc` の `@<owner>:registry=https://npm.pkg.github.com` は削除が必要）。Go は `GOPROXY` に `direct` を置かず `GONOSUMDB`・`GOPRIVATE`・`GONOSUMCHECK` も未設定のため全モジュールが checksum DB 検証を通ります。
 
-proxy は lockfile を検査しないため、セッションでは frozen インストール（`npm ci`、`bundle install --deployment` または `BUNDLE_FROZEN=true`、`go mod download` と `-mod=readonly`）を使います。リポジトリ `.npmrc` の優先順位は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)を参照してください。
+proxy は lockfile を検査しないため、セッションでは frozen インストール（`npm ci`、`bundle install --deployment` または `BUNDLE_FROZEN=true`、`go mod download` と `-mod=readonly`）を使います。リポジトリ `.npmrc` の優先順位は[イメージを自分でビルドする](/run-server/self-hosting/build-images)を参照してください。
 
 <a id="격리-계약-지문과-stale-교체" />
 ### 隔離契約フィンガープリントと stale 交代
@@ -394,4 +394,4 @@ GitHub をオンにしたエージェントのセッションは、共有セッ�
 
 GitHub をオフにしたエージェントのセッションには仮の値がなく、`api.github.com` は許可するアドレスの規則だけに従います。行がなければ `gh --version`・`gh help` のようなオフラインコマンドのみ動作し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。ワークスペースオーナーが[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、これらのセッションは自身の token で GitHub API を直接呼べるようになり、この呼び出しはプラットフォームの push ポリシー、検査、記録を通りません。これらのセッションに GitHub へ書き込ませないためには、`api.github.com:443` を許可するアドレスに入れないでください。`gh` は worker Dockerfile がソースからビルドし、バージョンは `GH_VERSION` とソースの sha256 で固定され手動更新します。
 
-ツールが使うパッケージ runtime の追加は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)に従います。
+ツールが使うパッケージ runtime の追加は[イメージを自分でビルドする](/run-server/self-hosting/build-images)に従います。

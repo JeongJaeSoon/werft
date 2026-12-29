@@ -11,6 +11,8 @@ export const READ_RETRY_DELAYS_MS: readonly number[] = [300, 1_000, 2_000];
  * not recovering in a moment, so the answer goes to the screen.
  */
 const RETRY_AFTER_MAX_MS = 3_000;
+/** The same for a 429, whose wait is exact: it says when the next is taken. */
+const RATE_LIMIT_MAX_MS = 60_000;
 
 /** What openapi-fetch calls: one Request, no init. */
 type Fetch = (request: Request) => Promise<Response>;
@@ -18,6 +20,11 @@ type Fetch = (request: Request) => Promise<Response>;
 const SAFE_METHODS = new Set(["GET", "HEAD"]);
 // What a proxy or load balancer answers while the API restarts behind it.
 const GATEWAY_STATUSES = new Set([502, 503, 504]);
+const RATE_LIMITED = 429;
+
+/** Whether a read met something in front of the API: no code of Werft's is in it. */
+const inFrontOfApi = (status: number, coded: boolean) =>
+  !coded && (status === RATE_LIMITED || status >= 500);
 
 /**
  * Whether the client already asked again before this error reached the
@@ -26,7 +33,11 @@ const GATEWAY_STATUSES = new Set([502, 503, 504]);
  * body was read, after the fetch had answered.
  */
 export function retriedByClient(error: unknown): boolean {
-  return error instanceof ApiError && GATEWAY_STATUSES.has(error.status);
+  return (
+    error instanceof ApiError &&
+    (GATEWAY_STATUSES.has(error.status) ||
+      inFrontOfApi(error.status, error.code !== "UNKNOWN"))
+  );
 }
 
 // Who the caller is and what they may see do not change by asking again.
@@ -42,14 +53,16 @@ export function worthAsking(failures: number, error: unknown): boolean {
 }
 
 /**
- * A fetch that asks again when a GET or HEAD meets a gateway status or a
- * dropped connection. A write is asked again only when it carries an
+ * A fetch that asks again when a GET or HEAD meets a gateway status, a 5xx or
+ * 429 that no code of Werft's is in, or a dropped connection. Each wait is
+ * drawn out by up to as much again, so reads that failed together are not
+ * asked again together. A write is asked again only when it carries an
  * Idempotency-Key, so the server answers a repeat with the first result, and
  * only after an answer with Retry-After: the server refused it before doing
  * it. Any other write is sent once. An event stream keeps its own reconnect.
  * An answer with Retry-After is waited out, at least as long as the server
- * said; one asking for more than RETRY_AFTER_MAX_MS, or a value that cannot
- * be read, is left to the caller.
+ * said; one asking for more than RETRY_AFTER_MAX_MS (RATE_LIMIT_MAX_MS for a
+ * 429), or a value that cannot be read, is left to the caller.
  */
 export function retryingFetch(
   fetch: Fetch,
@@ -71,27 +84,40 @@ export function retryingFetch(
         response = await fetch(request.clone());
       } catch (cause) {
         if (last || !safe || request.signal.aborted) throw cause;
-        await wait(retries[attempt] ?? 0, request.signal);
+        await wait(spread(retries[attempt] ?? 0), request.signal);
         continue;
       }
-      if (!GATEWAY_STATUSES.has(response.status)) return response;
+      const { status } = response;
+      const gateway = GATEWAY_STATUSES.has(status);
+      if (!gateway) {
+        if (!safe || !inFrontOfApi(status, false)) return response;
+        if (typeof (await saidIn(response))?.code === "string") return response;
+      }
       const hinted = response.headers.has("retry-after");
       const retryAfterMs = hinted ? readRetryAfter(response) : undefined;
       if (
         last ||
         (!safe && !hinted) ||
         (hinted &&
-          (retryAfterMs === undefined || retryAfterMs > RETRY_AFTER_MAX_MS))
+          (retryAfterMs === undefined ||
+            retryAfterMs >
+              (status === RATE_LIMITED
+                ? RATE_LIMIT_MAX_MS
+                : RETRY_AFTER_MAX_MS)))
       )
-        return withErrorCode(response);
+        return gateway ? withErrorCode(response) : response;
       await response.body?.cancel();
+      const delay = retries[attempt] ?? 0;
       await wait(
-        Math.max(retries[attempt] ?? 0, retryAfterMs ?? 0),
+        Math.max(delay, retryAfterMs ?? 0) + spread(delay) - delay,
         request.signal,
       );
     }
   };
 }
+
+/** The wait, and up to as much again. */
+const spread = (ms: number) => ms * (1 + Math.random());
 
 /** Retry-After in ms, from its seconds or its HTTP-date form; none if unreadable. */
 function readRetryAfter(response: Response): number | undefined {
@@ -110,16 +136,24 @@ function readRetryAfter(response: Response): number | undefined {
  */
 export const KEY_SERVICE_UNUSABLE = "KEY_SERVICE_UNUSABLE";
 
+/** The error the API wrote in the answer; none for a page of a gateway's. */
+async function saidIn(
+  response: Response,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    return JSON.parse(await response.clone().text())?.error;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A gateway's own page has no API error code and would read as UNKNOWN; it
  * reads as BACKEND_UNAVAILABLE, so a screen says to try again shortly. An
  * answer the API wrote keeps its code, but for the key service's.
  */
 async function withErrorCode(response: Response): Promise<Response> {
-  let said: Record<string, unknown> | undefined;
-  try {
-    said = JSON.parse(await response.clone().text())?.error;
-  } catch {}
+  const said = await saidIn(response);
   const byKeyService =
     (said?.details as { reason_code?: unknown } | null | undefined)
       ?.reason_code === "key_service";

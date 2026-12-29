@@ -89,7 +89,10 @@ export async function recordEgressAccess(
       id: randomUUID(),
       workspaceId: found.workspaceId,
       agentId: found.agentId,
-      sessionId: found.sessionId,
+      // Held before the row's foreign keys hold the attempt: a lease's end
+      // takes the session first too, and the other order deadlocks with it.
+      sessionId: sql`(SELECT s.id FROM ${sessions} s
+        WHERE s.id = ${found.sessionId}::uuid FOR KEY SHARE)`,
       attemptId: input.attemptId,
       turnId: found.turnId,
       route: input.route,
@@ -207,7 +210,11 @@ export function addEgressAccessBatch(
           workerCredentials.tokenHash,
           batch.tallies.map((tally) => tally.tokenHash),
         ),
-      );
+      )
+      // As in recordEgressAccess, and in the order an emergency stop takes
+      // several sessions.
+      .orderBy(sessions.id)
+      .for("key share", { of: sessions });
     const byHash = new Map(
       tokens.map((token) => [hex(token.tokenHash), token]),
     );
