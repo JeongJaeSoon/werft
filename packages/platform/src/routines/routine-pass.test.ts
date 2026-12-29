@@ -1120,6 +1120,25 @@ describe("a routine that updates a repository's packages", () => {
     expect([world.noticed, world.opened]).toEqual([[], []]);
     expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 2 });
   });
+
+  test.each(["unchanged", "channel_guests"] as const)(
+    "a run ended by %s while it waits in line leaves the line",
+    async (reason) => {
+      const { world, pass } = updating();
+      world.updates = [() => "lib 1.0.6 -> 1.0.8"];
+      world.ahead = true;
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      expect(world.tries).toMatchObject([{ state: "running", queued: true }]);
+      if (reason === "unchanged") world.updates = [reason];
+      else world.block = reason;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(world.runs).toMatchObject([{ state: "skipped", reason }]);
+      expect(world.tries).toMatchObject([
+        { state: "no_decision", queued: false, endReason: "stale" },
+      ]);
+      expect(world.opened).toEqual([]);
+    },
+  );
 });
 
 describe("runRoutinePass", () => {

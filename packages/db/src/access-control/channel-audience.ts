@@ -30,7 +30,7 @@ export function openToChannel(db: Database, place: SQL): SQL {
   const rule = sql`(${codeChannelOpenTo(sql`sessions.id`, [])} AND ${usable}
     AND ((${shareScope} IN ('workspace', 'private_channel') AND ${ofTheChannel})
       OR (${shareScope} = 'workspace' AND CASE
-        WHEN sessions.parent_conversation_id IS NULL THEN ${openToWorkspace(true)}
+        WHEN sessions.parent_conversation_id IS NULL THEN ${openToWorkspace}
         ELSE ${inPublicChannel} END)))`;
   return andOfGiver(rule, rule);
 }

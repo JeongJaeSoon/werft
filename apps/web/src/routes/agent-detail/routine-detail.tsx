@@ -473,7 +473,8 @@ function RoutineView({
       }
       description={
         <>
-          {t("agent.routines.detail.readOnly")} ·{" "}
+          {!routine.updates_repository_id &&
+            `${t("agent.routines.detail.readOnly")} · `}
           {t("agent.routines.detail.nextRun")}{" "}
           {routine.next_run_at === null ? (
             t("agent.routines.next.none")

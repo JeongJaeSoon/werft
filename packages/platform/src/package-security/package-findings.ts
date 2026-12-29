@@ -43,7 +43,8 @@ const REGISTRY_OF = Object.fromEntries(
 const mayBeTaken = ({ name, version }: { name: string; version: string }) =>
   name.length <= 512 &&
   version.length <= 256 &&
-  [name, version].every((text) => text.isWellFormed() && !/\p{Cc}/u.test(text));
+  !/[\p{Cc}\p{Cs}]/u.test(name) &&
+  !/[\p{Cc}\p{Cs}]/u.test(version);
 
 const PASSED = new Set(["success", "neutral", "skipped"]);
 

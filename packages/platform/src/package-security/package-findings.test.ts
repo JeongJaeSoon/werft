@@ -5,6 +5,7 @@ import {
   writeAdvisoryList,
 } from "@werft-ai/system/package-advisories";
 import type { GitHubCommitCi } from "../action/ports/github-api.ts";
+import type { GitHubLockfileReadGate } from "../github/ports/github-gate.ts";
 import { checksOf, createPackageFindings } from "./package-findings.ts";
 import type { PackageFindingsStore } from "./ports/package-findings-store.ts";
 import type { RepositoryLockedVersion } from "./ports/package-records.ts";
@@ -120,13 +121,21 @@ const WORKSPACE = crypto.randomUUID();
 const repositoryOf = (
   repositoryId: string,
   versions: RepositoryLockedVersion[] = [],
-): Unchecked => ({ workspaceId: WORKSPACE, repositoryId, versions });
+): Unchecked => ({
+  workspaceId: WORKSPACE,
+  repositoryId,
+  commitSha: `head of ${repositoryId}`,
+  versions,
+});
 
 function harness(
   locked: RepositoryLockedVersion[] | null,
   taken: PackageVersion[] = [],
   repositories: Unchecked[] = [],
+  /** By repository, the lockfile its default branch has; null, unreadable. */
+  lockfiles: Record<string, string | null> = {},
 ) {
+  const saved: Record<string, unknown> = {};
   const calls: Calls = {
     notices: [],
     alerts: [],
@@ -144,7 +153,14 @@ function harness(
     trackRepositories: async () => failing("track"),
     claimLockfileReads: async () => {
       failing("lockfiles");
-      return [];
+      return Object.keys(lockfiles).map((repositoryId) => ({
+        workspaceId: WORKSPACE,
+        repositoryId,
+        commitSha: null,
+      }));
+    },
+    saveLockfiles: async ({ repositoryId }, { versions, whole }) => {
+      saved[repositoryId] = { versions, whole };
     },
     claimChecksReads: async () => {
       failing("checks");
@@ -187,7 +203,23 @@ function harness(
   const findings = createPackageFindings({
     store: store as unknown as PackageFindingsStore,
     gate: {
-      lockfileRead: async () => null,
+      lockfileRead: async ({ repositoryId }) =>
+        ({
+          getRepository: async () => ({ id: 1, defaultBranch: "main" }),
+          getBranchHead: async () => ({ commitSha: "head" }),
+          history: {
+            files: async () => [
+              { path: "package-lock.json", sha: "blob", size: 1 },
+            ],
+          },
+          readBlob: async () => {
+            const text = lockfiles[repositoryId];
+            if (text == null) throw new Error("not read");
+            return new TextEncoder().encode(text);
+          },
+        }) as unknown as Awaited<
+          ReturnType<GitHubLockfileReadGate["lockfileRead"]>
+        >,
       pullRequestChecksRead: async () => null,
     },
     advisories: async () => advisories,
@@ -195,6 +227,7 @@ function harness(
   });
   return {
     calls,
+    saved,
     down,
     findings,
     noList: () => {
@@ -235,6 +268,40 @@ describe("what follows from a session taking packages", () => {
     noList();
     await findings.tookPackages("s", [npm("foo-utils", "1.0.6")]);
     expect(calls.alerts).toHaveLength(1);
+  });
+});
+
+describe("the lockfiles of repositories", () => {
+  const lockfile = (packages: Record<string, string>) =>
+    JSON.stringify({
+      lockfileVersion: 3,
+      packages: Object.fromEntries(
+        Object.entries(packages).map(([name, version]) => [
+          `node_modules/${name}`,
+          { version },
+        ]),
+      ),
+    });
+
+  test("are kept with what a registry could serve, each saying whether all was read, but for one that could not be", async () => {
+    const { calls, saved, findings } = harness([], [], [], {
+      down: null,
+      odd: lockfile({
+        fine: "1.0.0",
+        "nul\u0000": "1.0.0",
+        "half\ud800": "1.0.0",
+        ["n".repeat(513)]: "1.0.0",
+        long: `1.0.0-${"v".repeat(256)}`,
+      }),
+      broken: "{",
+    });
+    // A session's versions are told of though a lockfile was not read.
+    await findings.tookPackages("s", TOOK);
+    expect(saved).toEqual({
+      odd: { versions: [["npm", "fine", "1.0.0"]], whole: true },
+      broken: { versions: [], whole: false },
+    });
+    expect(calls.notices).toEqual(["example-lib"]);
   });
 });
 

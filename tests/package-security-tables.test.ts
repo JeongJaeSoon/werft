@@ -113,6 +113,7 @@ const COLUMNS = {
       repositoryId: "of the catalog",
       commitSha: "of the default branch",
       versions: "public packages in its lockfiles",
+      whole: "whether every lockfile was read",
       readAt: "time",
       triedAt: "time",
       checkedSha256: "of the list they were last judged by",

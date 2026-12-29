@@ -253,6 +253,18 @@ describe("the repositories with updates", () => {
     expect(JSON.stringify(rows)).not.toContain("/pull/7");
   });
 
+  test("hold and count nothing that only another repository's sessions took", async () => {
+    const other = await packagesRepository(db, `other-${randomUUID()}`);
+    await take(await session(true), "ours");
+    await take(await session(true, other), "theirs");
+    await take(await session(false, other), "theirs");
+    await lockfiles(["ours", "theirs"]);
+    expect(await store.updates(reader())).toMatchObject({
+      repositories: [{ repositoryId, packages: [vulnerable("ours")] }],
+      hiddenSessionCount: 0,
+    });
+  });
+
   test("are of the reader's workspace, and not there before the lockfiles were read", async () => {
     await take(await session(true), "lib");
     await findings.trackRepositories();

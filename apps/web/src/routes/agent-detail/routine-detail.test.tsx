@@ -257,6 +257,8 @@ describe("루틴 한 줄의 쪽", () => {
     );
     const runs = await screen.findByRole("table", { name: "회차 기록" });
     const rows = await bodyRows(runs, 2);
+    // It opens a pull request, so it does not only read.
+    expect(screen.queryByText(/읽기만 합니다/)).toBeNull();
     expect(rows[0]?.textContent).toContain(
       "채널에 게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못했습니다",
     );
