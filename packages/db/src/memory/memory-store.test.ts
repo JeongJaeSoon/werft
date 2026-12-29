@@ -39,6 +39,7 @@ import {
   sessionPinSqlValues,
 } from "../testing/spec-pins.ts";
 import { refusalKey } from "./folder.ts";
+import { memoryFoldersOf } from "./index.ts";
 
 const token = fakeSecret("github-pat");
 const PLACE = { team_id: "T1", channel_id: "C1", ts: "1700000000.000100" };
@@ -706,6 +707,54 @@ describe("an agent's memory folder in the database", () => {
         scope,
       ),
     ).toBeNull();
+  });
+
+  test("what is handed is the same whether or not a folder that is not read holds a note", async () => {
+    const other = await teamPerson(db, workspaceId);
+    const handed = async (elsewhere: boolean) => {
+      const { agentId, sessionId, turn } = await agentWithSession("read_write");
+      await memory.harvest(await turn(), [put("rooms.md", "the 3rd floor\n")]);
+      if (elsewhere) {
+        const folders = await memoryFoldersOf(db, { workspaceId, agentId }, [
+          { kind: "person", userId: other },
+          { kind: "channel", slackTeamId: "T1", channelId: "C0OTHER" },
+        ]);
+        expect(folders).toHaveLength(2);
+        for (const { id } of folders) {
+          const path = `deploys-${id}.md`;
+          await memory.harvest(await turn(), [put(path, "- Tuesdays\n")]);
+          await client.query(
+            "UPDATE memory_documents SET folder_id = $1 WHERE agent_id = $2 AND path = $3",
+            [id, agentId, path],
+          );
+        }
+      }
+      const next = await turn();
+      await client.query(
+        "INSERT INTO queue_messages (session_id, turn_id, kind, payload) SELECT session_id, id, 'message', '{}' FROM turns WHERE session_id = $1 AND sequence = $2",
+        [sessionId, next.turn],
+      );
+      const { turnId, scope } = await conversationTurnOf(db, {
+        workspaceId,
+        agentId,
+        userId: asker,
+      });
+      const talk = await memory.conversationFolders(turnId, scope);
+      return [await memory.mountFolders(sessionId, next.attemptId), talk].map(
+        (folders) => ({
+          directories: folders?.directories,
+          index: folders?.index,
+          files: folders?.files.map(({ directory, path, body }) => ({
+            directory,
+            path,
+            body,
+          })),
+        }),
+      );
+    };
+    const none = await handed(false);
+    expect(none.map(({ files }) => files?.length)).toEqual([1, 1]);
+    expect(await handed(true)).toEqual(none);
   });
 
   test("an instruction pattern holds a file out of the folder until a person lets it in", async () => {

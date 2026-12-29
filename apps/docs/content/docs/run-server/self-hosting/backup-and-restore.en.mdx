@@ -128,7 +128,7 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 
 The commands print how many records they downloaded and uploaded. When the two numbers match, run the migrations and start the API.
 
-An installation with [moved model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) backs up and restores with the checkout of the release that moved them, or a later one. The scripts of a release that moves no calls, such as `v0.7.0`, do not copy the files under `model-call-archive/`, so the restored installation cannot read the moved days.
+An installation with [moved model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) backs up and restores with the checkout of the release that moved them, or a later one. The `backup.sh` of a release that moves no calls, such as `v0.7.0`, does take every file under `model-call-archive/`. Its `restore.sh`, however, neither writes the new versions of the files it puts back into the database nor holds them, so the restored installation cannot read the moved days.
 
 Revoking an API key, removing a member, and deleting a connection leave no record. If they happened after the backup, a restore returns them to their state at the time of the backup and they can be used again. Check them after the restore, and revoke, remove, or delete them again where needed.
 

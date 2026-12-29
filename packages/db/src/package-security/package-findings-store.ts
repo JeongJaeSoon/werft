@@ -337,26 +337,26 @@ async function raiseAlert(
       .onConflictDoNothing()
       .returning({ id: packageAlerts.id });
     if (alert === undefined) continue;
-    const told = rowsOf<{ user_id: string; admin: boolean }>(
+    const told = rowsOf<{ user_id: string; owner: boolean }>(
       await tx.execute(sql`
-        SELECT m.user_id, m.admin FROM (
+        SELECT m.user_id, m.owner FROM (
           SELECT ${memberships.userId} AS user_id,
             ${memberships.role} IN (${sqlLiterals(rolesHolding("workspace.manage"))}) AS owner
           FROM ${memberships}
           WHERE ${memberships.workspaceId} = ${workspaceId}
             AND ${memberships.disabledAt} IS NULL
         ) m
-        WHERE m.admin OR m.user_id IN (
+        WHERE m.owner OR m.user_id IN (
           SELECT ${sessions.createdByUserId} ${took}
             AND ${sessions.ownerId} = ${workspaceId})
         ORDER BY m.user_id`),
     );
-    for (const { user_id: userId, admin } of told) {
+    for (const { user_id: userId, owner } of told) {
       await tell(tx, {
         workspaceId,
         userId,
         sourceKey: `package_alert:${alert.id}`,
-        kind: admin ? "malicious_package_found" : "malicious_package_taken",
+        kind: owner ? "malicious_package_found" : "malicious_package_taken",
         facts: { name: of.name, version: of.version },
       });
     }

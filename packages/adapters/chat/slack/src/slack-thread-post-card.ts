@@ -2,13 +2,11 @@ import {
   isRecord,
   SLACK_INTERACTION_ACTIONS,
   type SlackOwnAccountWord,
+  slackAccountUsedLine,
   slackOwnAccountText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import {
-  THREAD_POST_REQUEST_TOOL,
-  type ThreadPostHold,
-} from "@werft-ai/platform";
+import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { holdsUnseen, showsHidden } from "@werft-ai/system";
 import { slackShowsNothing } from "./outbox-delivery.ts";
 import { ownAccountWordAt } from "./slack-account-ask.ts";
@@ -27,15 +25,8 @@ import {
 
 /** The longest answer the card carries whole, as Slack is sent it. */
 export const THREAD_POST_CARD_TEXT_MAX = 12_000;
-// A message holds 50 blocks, and the card's own are six.
+// A message holds 50 blocks, and the card's own are six and that line.
 const ANSWER_BLOCKS_MAX = 40;
-
-const WHY: Readonly<Record<ThreadPostHold, SlackOwnAccountWord>> = {
-  guest: "holdGuest",
-  admin: "holdAdmin",
-  chosen: "holdAll",
-  sensitive: "holdWhy",
-};
 
 /**
  * The post as the thread would show it; "long" when the card cannot hold it
@@ -80,7 +71,8 @@ export function slackThreadPostCard(
     locale: UserLocale;
     /** Where an allow posts it. */
     threadTs: string;
-    hold: ThreadPostHold;
+    /** Whose accounts the post was made with, as its last line will say. */
+    used: { slackUserId: string; servers: readonly string[] };
     linkUrl?: string;
     guard: SlackTextGuard;
   },
@@ -97,8 +89,16 @@ export function slackThreadPostCard(
   const answer = answerBlocks(prompt.input, options.guard);
   const shown = Array.isArray(answer);
   const divider = { type: "divider" };
+  const small = (text: string) => ({
+    type: "context",
+    elements: [{ type: "mrkdwn", text }],
+  });
+  const used =
+    options.used.servers.length === 0
+      ? []
+      : [small(slackAccountUsedLine(options.locale, options.used))];
   const post = shown
-    ? [divider, ...answer, divider]
+    ? [divider, ...answer, ...used, divider]
     : answer === "long"
       ? [{ type: "section", text: { type: "mrkdwn", text: say("holdLong") } }]
       : [];
@@ -125,19 +125,15 @@ export function slackThreadPostCard(
           },
         ]),
   ];
-  const why = say(WHY[options.hold]);
   return {
-    text: `${say("holdQ")}\n${why}`,
+    text: say("holdQ"),
     blocks: [
       {
         type: "section",
-        text: { type: "mrkdwn", text: `*${say("holdQ")}*\n${why}` },
+        text: { type: "mrkdwn", text: `*${say("holdQ")}*` },
       },
       ...post,
-      {
-        type: "context",
-        elements: [{ type: "mrkdwn", text: say("seen") }],
-      },
+      small(say("seen")),
       ...(buttons.length === 0 ? [] : [{ type: "actions", elements: buttons }]),
     ],
   };

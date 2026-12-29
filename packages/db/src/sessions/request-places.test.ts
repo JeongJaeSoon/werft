@@ -228,11 +228,9 @@ describe("approvalPlaceOf", () => {
       ] as const) {
         const place = placeOf(session, kind, auth);
         expect(place).toBe("scheduled");
-        expect(approverRule(place)).toMatchObject({
-          requester: false,
-          agentAdmins: true,
-          managers: false,
-        });
+        const rule = approverRule(place);
+        expect(rule).toMatchObject({ requester: false, agent: "team_member" });
+        expect(rule.workspace).toBeUndefined();
       }
     }
   });

@@ -34,7 +34,7 @@ async function admin(workspaceId: string) {
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId: id, role: "admin" });
+    .values({ workspaceId, userId: id, role: "owner" });
   return id;
 }
 
@@ -75,15 +75,17 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     payload: { type, parent_tool_use_id: parent },
     neutral: { text },
   });
-  await db
-    .insert(schema.events)
-    .values([
-      said("assistant", "the answer"),
-      said("assistant", "a subagent's words", "toolu_1"),
-      said("tool_result", "a tool's output"),
-      said("assistant", ""),
-      said("assistant", "and its end"),
-    ]);
+  await db.insert(schema.events).values([
+    said("assistant", "the answer"),
+    said("assistant", "a subagent's words", "toolu_1"),
+    said("tool_result", "a tool's output"),
+    said("assistant", ""),
+    said("assistant", "and its "),
+    {
+      ...said("assistant", "end"),
+      payload: { type: "assistant", continues: true },
+    },
+  ]);
   // Its turn has the same number and must stay out of the first one's read.
   const other = await session(workspaceId, "slack", "derived");
   await db
@@ -466,7 +468,7 @@ test("audit reads hide Slack text only once the primary owner turns it on, with 
       workspaceId,
       actorUserId: userId,
       principal: callerFor(
-        userPrincipal(userId, workspaceId, "admin"),
+        userPrincipal(userId, workspaceId, "owner"),
         { kind: "web" },
         randomUUID(),
       ),

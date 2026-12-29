@@ -601,7 +601,7 @@ describe("a notice's days", () => {
     test("a session with no thread is told on the console's list as ever", async () => {
       const sessionId = await idleSession(40 * DAY);
       const [agent] = await db.select().from(schema.agents);
-      const admin = await person(db, agent?.workspaceId ?? "", "admin");
+      const admin = await person(db, agent?.workspaceId ?? "", "owner");
       await db.update(schema.agents).set({
         status: "paused",
         emergencyStoppedAt: new Date(),

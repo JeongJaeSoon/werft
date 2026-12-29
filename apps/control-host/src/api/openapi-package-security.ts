@@ -100,7 +100,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "get",
-    path: "/v1/admin/package-security/updates",
+    path: "/v1/workspace/package-security/updates",
     operationId: "listRepositoryUpdates",
     summary: "The repositories whose packages have security updates",
     description:
@@ -122,11 +122,11 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "get",
-    path: "/v1/admin/package-security/update",
+    path: "/v1/workspace/package-security/update",
     operationId: "getRepositoryUpdate",
     summary: "One repository's security updates and who can make them",
     description:
-      "Owners. The row `GET /v1/admin/package-security/updates` lists; 404 for one it would not list. `agents` are those the caller may use whose settings name the repository, the one that last worked in it first.",
+      "Owners. The row `GET /v1/workspace/package-security/updates` lists; 404 for one it would not list. `agents` are those the caller may use whose settings name the repository, the one that last worked in it first.",
     query: "RepositoryUpdateQuery",
     success: {
       status: 200,
@@ -142,11 +142,11 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "post",
-    path: "/v1/admin/package-security/update-sessions",
+    path: "/v1/workspace/package-security/update-sessions",
     operationId: "startRepositoryUpdate",
     summary: "Have an agent update a repository's vulnerable packages",
     description:
-      "Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/admin/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
+      "Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/workspace/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
     body: "StartRepositoryUpdateRequest",
     success: {
       status: 200,
@@ -173,7 +173,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "get",
-    path: "/v1/admin/package-security/alerts",
+    path: "/v1/workspace/package-security/alerts",
     operationId: "listPackageAlerts",
     summary: "Packages taken that are now known to be malicious",
     description: `Owners. Every version a session of the workspace took that was found to be malicious afterwards, the latest found first, until an owner resolves it. Whoever's session took it, its name, version and times are told: \`created_at\` is when it was found to be. ${WHOSE} It changes nothing.`,
@@ -202,11 +202,11 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "post",
-    path: "/v1/admin/package-security/alerts/{id}/resolution",
+    path: "/v1/workspace/package-security/alerts/{id}/resolution",
     operationId: "resolvePackageAlert",
     summary: "Resolve an alert about a malicious package",
     description:
-      "Owners, signed in. The alert leaves `GET /v1/admin/package-security/alerts` for every owner and is not raised again for that version. Writes a `resolve_package_alert` receipt. 404 for one that is not there or was resolved.",
+      "Owners, signed in. The alert leaves `GET /v1/workspace/package-security/alerts` for every owner and is not raised again for that version. Writes a `resolve_package_alert` receipt. 404 for one that is not there or was resolved.",
     success: { status: 204, description: "The alert is resolved." },
     errors: [401, 403, 404, 503],
     idempotent: false,
@@ -214,7 +214,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "get",
-    path: "/v1/admin/package-security/blocks",
+    path: "/v1/workspace/package-security/blocks",
     operationId: "listPackageBlocks",
     summary: "The package versions sessions were refused",
     description:
@@ -231,10 +231,10 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "get",
-    path: "/v1/admin/package-security/block",
+    path: "/v1/workspace/package-security/block",
     operationId: "getPackageBlock",
     summary: "One refused package version and the sessions refused it",
-    description: `Owners. The row \`GET /v1/admin/package-security/blocks\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
+    description: `Owners. The row \`GET /v1/workspace/package-security/blocks\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
     query: "PackageBlockQuery",
     success: {
       status: 200,
@@ -247,7 +247,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "get",
-    path: "/v1/admin/package-security/installs",
+    path: "/v1/workspace/package-security/installs",
     operationId: "listPackageInstalls",
     summary: "The package versions sessions took",
     description:
@@ -264,10 +264,10 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "get",
-    path: "/v1/admin/package-security/install",
+    path: "/v1/workspace/package-security/install",
     operationId: "getPackageInstall",
     summary: "One package version taken and the sessions that took it",
-    description: `Owners. The row \`GET /v1/admin/package-security/installs\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
+    description: `Owners. The row \`GET /v1/workspace/package-security/installs\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
     query: "PackageInstallQuery",
     success: {
       status: 200,
@@ -280,11 +280,11 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "post",
-    path: "/v1/admin/package-security/allowances",
+    path: "/v1/workspace/package-security/allowances",
     operationId: "allowPackage",
     summary: "Let a refused package version in",
     description:
-      "Owners, signed in. From now on the workspace's sessions can take a version `GET /v1/admin/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`, or for 7 days without one. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.",
+      "Owners, signed in. From now on the workspace's sessions can take a version `GET /v1/workspace/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`, or for 7 days without one. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.",
     body: "AllowPackageRequest",
     success: {
       status: 200,
@@ -303,7 +303,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
   {
     ...COMMON,
     method: "delete",
-    path: "/v1/admin/package-security/allowances/{id}",
+    path: "/v1/workspace/package-security/allowances/{id}",
     operationId: "endPackageAllowance",
     summary: "Refuse a package version again",
     description:

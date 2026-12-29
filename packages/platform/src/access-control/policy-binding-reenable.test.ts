@@ -60,7 +60,7 @@ const ROLES: Record<Person, WorkspaceRole> = {
   member: "member",
   left: "member",
   elsewhere: "member",
-  admin: "admin",
+  admin: "owner",
   unsure: "member",
 };
 const IN_CHANNEL: Record<string, readonly string[]> = {

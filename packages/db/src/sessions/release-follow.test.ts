@@ -522,7 +522,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     // A release's row is never rewritten: another one holds what differs.
     const relA =
       Object.keys(held).length === 0 ? made : await activated(made, {}, held);
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     // A server of the workspace, which every session of its agents takes at
     // its start, and again at each turn boundary.
     if (servers.wiki) {
@@ -597,14 +597,14 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
    * The configs offered on the model the earlier release ran, tokens apart:
    * the one kept, once, with no server or tool of the claim that offers it.
    * It is also offered with the github tools of earlier versions, which are
-   * left out here: none of those lists has close_other_pull_request.
+   * left out here: none of those lists has read_merge_status.
    */
   const earlierOf = (offered: RuntimeConfig[], ran: RuntimeConfig) =>
     offered
       .filter(
         ({ model, tools }) =>
           model === ran.model &&
-          (tools.includes("mcp__github__close_other_pull_request") ||
+          (tools.includes("mcp__github__read_merge_status") ||
             !tools.some((tool) => tool.startsWith("mcp__github__"))),
       )
       .map(tokenless);
@@ -1151,7 +1151,7 @@ describe("a session that cannot run its agent's active release", () => {
       workspaceId,
       spec: { tools: ["Read", "Edit"] },
     });
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     const sessionId = await queued(db, {
       principal: by,
       agentReleaseId: relA,
@@ -1192,7 +1192,7 @@ describe("a session that cannot run its agent's active release", () => {
       },
       /** Another member, on the fixture team a caller limit can name. */
       teamMember: async () => {
-        const other = await person(db, workspaceId, "admin");
+        const other = await person(db, workspaceId, "owner");
         await joinFixtureTeam(db, workspaceId, other.actor?.userId ?? "");
         return { other, teamId: await fixtureTeam(db, workspaceId) };
       },

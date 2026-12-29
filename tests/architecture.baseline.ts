@@ -147,7 +147,6 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/identity.ts -> packages/db/src/sessions/receipt-writes.ts",
     "packages/db/src/access-control/invites.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/access-control/invites.ts -> packages/db/src/sessions/receipt-writes.ts",
-    "packages/db/src/access-control/invites.ts -> packages/platform/src/sessions/ports/session-unit-of-work.ts",
     "packages/db/src/access-control/linked-accounts.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/access-control/linked-accounts.ts -> packages/db/src/sessions/receipt-writes.ts",
     "packages/db/src/access-control/linked-accounts.ts -> packages/db/src/surface/schema.ts",

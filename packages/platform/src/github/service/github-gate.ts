@@ -335,12 +335,17 @@ export function createGitHubGate(deps: {
         extra: Record<string, unknown> = {},
         judged: GitHubSessionContext | null = context,
       ): Promise<never> => {
-        const receiptId = await receipt(
-          "failed",
-          { reason_code: reason, ...extra },
-          reason,
-          operation,
-        );
+        const doneWithout =
+          work.optional === true &&
+          (reason === "feature_off" || reason === "over_workspace_ceiling");
+        const receiptId = doneWithout
+          ? null
+          : await receipt(
+              "failed",
+              { reason_code: reason, ...extra },
+              reason,
+              operation,
+            );
         const { off_in: offIn } = extra;
         throw new GitHubGateError(
           reason,

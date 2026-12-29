@@ -22,7 +22,7 @@ grep '^event:' events.txt | sort | uniq -c
 | `event` | 内側 `data` の内容 |
 | --- | --- |
 | `system` | エンジンの起動・設定通知 |
-| `assistant` | モデルの応答（`text`）と思考（`thinking`） |
+| `assistant` | モデルの応答（`text`）と思考（`thinking`）。とても長い応答は複数のイベントに分かれ、2 つ目からは `continues: true` が付きます |
 | `tool_use` | 呼び出したツールと入力（`tool_call.id`・`name`・`input`） |
 | `tool_result` | ツール出力（`tool_result.tool_call_id`・`text`、失敗時 `is_error: true`） |
 | `question` | 権限リクエスト・質問の発生（[承認待ちと再開](/sessions/waiting-and-resume)） |
@@ -36,10 +36,12 @@ grep '^event:' events.txt | sort | uniq -c
 
 ```bash
 awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' events.txt \
-  | jq -r '.data.text // empty'
+  | jq -j '.data | select(.text) | (if .continues then "" else "\n" end) + .text'
 awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
+
+`continues: true` の `text` は、直前の `text` に改行や空白を入れずにそのままつなげます。
 
 ターンの終了はイベントではなくターンの `status` で判定し（[メッセージを送る](/messages/send)）、依頼の達成は `assistant` と `tool_result` の内容で確認します。
 

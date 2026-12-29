@@ -190,7 +190,7 @@ for (const [path, send] of Object.entries(paths)) {
       await db
         .insert(workspaces)
         .values({ id: workspaceId, slug: workspaceId, name: "Offboarding" });
-      const admin = acting(await person(db, workspaceId, "admin"));
+      const admin = acting(await person(db, workspaceId, "owner"));
       const leaver = idOf(await person(db, workspaceId, "member"));
       expect(
         (await gateway.nextInput(w.principal, w.scope)).input?.turn_id,

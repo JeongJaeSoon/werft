@@ -19,7 +19,7 @@ import { type ApiOperationId, buildOpenApiDocument } from "./openapi.ts";
 const NAMED_TO_THOSE_TOLD = {
   "the workspace's owners alone may call it": [
     "applyCredentialLifetimes",
-    "assignOwnerlessAgentAdmin",
+    "assignAgentManager",
     "auditReadConversation",
     "completeSlackInstall",
     "createAchievementRule",
@@ -55,7 +55,7 @@ const NAMED_TO_THOSE_TOLD = {
     "listFrozenSessions",
     "listHiddenConversations",
     "listMembers",
-    "listOwnerlessAgents",
+    "listAgentsWithoutManager",
     "listPackageAlerts",
     "listRepositoryUpdates",
     "listSessionCleanups",
@@ -83,7 +83,7 @@ const NAMED_TO_THOSE_TOLD = {
     "getRoutine",
     "getUsageAgentCosts",
     "getUsagePeople",
-    "listAdministeredAgents",
+    "listAssignedAgents",
     "listAgentBudgetAlerts",
     "listApiKeys",
     "listRepositoryDockerNotices",

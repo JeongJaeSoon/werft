@@ -120,6 +120,7 @@ function server(
         receipt_id: RECEIPT,
       }),
     },
+    followReviews: async () => {},
     githubWork: {
       dispatch: answer({
         receipt_id: RECEIPT,
@@ -129,6 +130,38 @@ function server(
         },
       }),
       hasBranch: answer(true),
+      mergeStatus: answer({
+        note: "Data",
+        repository_id: "app",
+        number: 7,
+        url: "https://github.com/acme/app/pull/7",
+        head_sha: "a".repeat(40),
+        base: "main",
+        can_merge: "no" as const,
+        blockers: [
+          { kind: "approvals" as const, count: 1, what: "1 more approval." },
+        ],
+        unknown: [],
+        meaning: "Not yet.",
+      }),
+      readCiLog: answer({
+        note: "Data",
+        repository_id: "app",
+        run_id: 42,
+        content: "log" as const,
+        job: {
+          id: 4,
+          name: "test",
+          status: "completed",
+          conclusion: "failure",
+        },
+        failed_job_ids: [4],
+        from_line: 1,
+        to_line: 1,
+        total_lines: 1,
+        earlier_before_line: null,
+        text: "1 test failed",
+      }),
       rerun: answer({ receipt_id: RECEIPT }),
       review: answer({
         receipt_id: RECEIPT,
@@ -204,6 +237,8 @@ const ARGUMENTS: Record<GitHubMcpTool, unknown> = {
   },
   dispatch_workflow: { workflow: "ci.yml", ref: "main" },
   rerun_workflow: { run_id: 42 },
+  read_ci_log: { run_id: 42 },
+  read_merge_status: { number: 7 },
   submit_review: {
     number: 7,
     commit_id: "a".repeat(40),

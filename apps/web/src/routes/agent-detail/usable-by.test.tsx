@@ -97,6 +97,7 @@ describe("권한 탭의 에이전트 멤버", () => {
   test("관리 권한이 없으면 칸이 없고 읽지도 않는다", async () => {
     const { api } = renderAt(TAB, {
       ...routes(),
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });

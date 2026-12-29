@@ -11,7 +11,7 @@ const createApiApp = recordRouteErrors(
   "routes/package-security/package-security.test.ts",
 );
 
-const BASE = "/v1/admin/package-security";
+const BASE = "/v1/workspace/package-security";
 const headers = { Authorization: bearerFor(crypto.randomUUID()) };
 const VERSION = { registry: "npm", name: "@example/lib", version: "1.0.7" };
 const REFUSED = { ...VERSION, reason: "known_malware" };

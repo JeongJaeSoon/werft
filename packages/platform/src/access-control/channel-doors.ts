@@ -1,7 +1,9 @@
-import type { AuthorizationSurface } from "@werft-ai/contracts";
+import type { AuthorizationSurface, Principal } from "@werft-ai/contracts";
 import type {
   GuestDoor,
   PrivateChannelPlace,
+  SessionOrigin,
+  SessionViewerIdentity,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import { personInPlace } from "../surface/ports/person-in-place.ts";
@@ -29,8 +31,38 @@ type Seen = { seen: string[]; pending: boolean; waiting: string[] };
 /** What a person's doors come to, as a viewer of sessions or conversations. */
 export type Doors = Seen & { guest?: GuestDoor };
 
-const same = (a: string | undefined, b: string) =>
-  a !== undefined && a.toLowerCase() === b.toLowerCase();
+export const same = (a: string | null | undefined, b: string | null) =>
+  !!a && b !== null && a.toLowerCase() === b.toLowerCase();
+
+/** A personal key looks as its creator; an agent key is no member and looks as itself. */
+export function viewerOf(reading: {
+  principal: Principal;
+  keyCreator?: { userId: string };
+  keyAgentId?: string;
+}): SessionViewerIdentity {
+  const { principal } = reading;
+  if (principal.kind === "user")
+    return { userId: principal.id, apiKeyId: null, keyAgentId: null };
+  if (principal.kind === "api_key") {
+    return {
+      userId: reading.keyCreator?.userId ?? null,
+      apiKeyId: principal.id,
+      keyAgentId: reading.keyAgentId ?? null,
+    };
+  }
+  // An allowed bot looks as its agent, as that agent's key does.
+  return {
+    userId: null,
+    apiKeyId: null,
+    keyAgentId: reading.keyAgentId ?? null,
+  };
+}
+
+/** Whose session it is: the person it was made for, or the key of one no person is behind. */
+export const holds = (origin: SessionOrigin, viewer: SessionViewerIdentity) =>
+  origin.creatorUserId === null
+    ? same(origin.creatorApiKeyId, viewer.apiKeyId)
+    : same(origin.creatorUserId, viewer.userId);
 
 const nobody = (): Seen => ({ seen: [], pending: false, waiting: [] });
 

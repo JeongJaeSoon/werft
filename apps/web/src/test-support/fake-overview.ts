@@ -40,7 +40,7 @@ const member = (user_id: string) => ({
   user_id,
   email: "someone@example.com",
   display_name: "Someone",
-  role: "admin" as const,
+  role: "owner" as const,
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 });
@@ -65,11 +65,11 @@ export const settledAdmin = {
     json(200, {
       counts: {
         all: 1,
-        administered: 1,
+        assigned: 1,
         active: 1,
         draft: 0,
         inactive: 0,
-        ownerless: 0,
+        without_manager: 0,
         slack_installed: 1,
       },
     }),

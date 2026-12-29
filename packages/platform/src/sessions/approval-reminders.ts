@@ -1,9 +1,9 @@
-import type { UserId } from "@werft-ai/contracts";
-import { approverRule } from "../access-control/index.ts";
-import type {
-  ApprovalPlace,
-  ApproverCandidate,
-} from "./ports/session-share-store.ts";
+import { relationHolds, type UserId } from "@werft-ai/contracts";
+import {
+  type ApproverCandidate,
+  approverRule,
+} from "../access-control/index.ts";
+import type { ApprovalPlace } from "./ports/session-share-store.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -83,7 +83,7 @@ export type ApprovalReminderRecipient = {
 };
 
 /** Work of one person's own: nobody else is called to it, whoever asks. */
-const isPersonal = (place: ApprovalPlace) => !approverRule(place).agentAdmins;
+const isPersonal = (place: ApprovalPlace) => !approverRule(place).agent;
 
 /**
  * Who the stage is told to, among the people who may answer the request
@@ -109,7 +109,7 @@ export function reminderRecipients(
     as:
       person.userId.toLowerCase() === requester
         ? ("requester" as const)
-        : person.agentAdmin
+        : relationHolds("agent", person.agentRelation, "team_member")
           ? ("agent_admin" as const)
           : null,
   }));

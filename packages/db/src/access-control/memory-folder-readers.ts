@@ -12,13 +12,13 @@ import {
   users,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { uuidIn, uuidOrNull } from "./conversation-visibility.ts";
 import {
   agentUsable,
   insideAgent,
   liveMember,
-  workspaceManager,
-} from "./administers.ts";
-import { uuidIn, uuidOrNull } from "./conversation-visibility.ts";
+  workspaceAdmin,
+} from "./relations.ts";
 
 /** Who asks, as a session's viewer is known; a person may be a column. */
 type Viewer = {
@@ -48,7 +48,7 @@ const heldFor = (db: Database, viewer: Viewer, folder: SQL): SQL => {
   const workspaceId = sql`${folder}.workspace_id`;
   return sql`(CASE ${folder}.kind
     WHEN 'person' THEN ${folder}.user_id = ${userId}::uuid
-    WHEN 'team' THEN ${workspaceManager(db, workspaceId, userId)}
+    WHEN 'team' THEN ${workspaceAdmin(db, workspaceId, userId)}
       OR (${managing} AND ${insideAgent(db, workspaceId, userId, sql`${folder}.agent_id`)})
       OR (${liveMember(db, workspaceId, userId)} AND EXISTS (SELECT 1 FROM ${memberTeams} ft
         JOIN ${memberTeamMembers} fm ON fm.team_id = ft.id AND fm.removed_at IS NULL

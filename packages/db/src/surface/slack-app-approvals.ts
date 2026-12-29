@@ -4,7 +4,7 @@ import type {
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { administersAsLiveMember } from "../access-control/index.ts";
+import { hasAgentRelation, liveMember } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -52,7 +52,16 @@ export function createPostgresSlackAppApprovalStore(
         notDeleted(agents),
         administeredBy === null
           ? undefined
-          : administersAsLiveMember(db, workspaceId, administeredBy, agents.id),
+          : and(
+              liveMember(db, workspaceId, administeredBy),
+              hasAgentRelation(
+                db,
+                workspaceId,
+                administeredBy,
+                agents.id,
+                "manager",
+              ),
+            ),
       );
       const rows = await db
         .select({

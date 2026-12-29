@@ -43,7 +43,7 @@ beforeEach(async () => {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
 });
 
 afterEach(async () => {
@@ -189,7 +189,7 @@ describe("keys that exist are not changed until an owner applies the lifetime to
       personal_key_max_days: 1,
       agent_key_max_days: 1,
       operator_key_max_days: 1,
-      org_admin_key_max_days: 1,
+      workspace_key_max_days: 1,
       web_session_max_days: 1,
     });
     expect(await expiries()).toEqual(before);

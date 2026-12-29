@@ -47,13 +47,15 @@ describe("every stored setting has one definition", () => {
     );
   });
 
-  // Who changed a row and when is no setting.
+  // Who changed a row and when is no setting; nor who signs in while passwords
+  // are closed, which goes with the primary owner.
   const BOOKKEEPING = new Set([
     "id",
     "workspace_id",
     "revision",
     "updated_at",
     "updated_by",
+    "emergency_admin_user_id",
   ]);
   const TABLES: PgTable[] = [
     githubPackagesSettings,

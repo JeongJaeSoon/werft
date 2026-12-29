@@ -97,7 +97,7 @@ beforeAll(async () => {
     await person(db, workspaceId, "member"),
     await person(db, workspaceId, "member"),
   ];
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   people = { maker, mate, newcomer, outsider, admin };
   await joinFixtureTeam(db, workspaceId, idOf(maker));
   await joinFixtureTeam(db, workspaceId, idOf(mate));

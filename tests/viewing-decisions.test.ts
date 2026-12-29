@@ -122,38 +122,38 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/receipts/{id}": [
     [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
   ],
-  "/v1/admin/session-cleanups": [
+  "/v1/workspace/session-cleanups": [
     [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/package-security/updates": [
+  "/v1/workspace/package-security/updates": [
     [`${DB}/package-security/repository-updates.ts`, "shownTo("],
   ],
-  "/v1/admin/package-security/update": [
+  "/v1/workspace/package-security/update": [
     [`${DB}/package-security/repository-updates.ts`, "shownTo("],
   ],
-  "/v1/admin/package-security/alerts": [
+  "/v1/workspace/package-security/alerts": [
     [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/package-security/block": [
+  "/v1/workspace/package-security/block": [
     [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/package-security/install": [
+  "/v1/workspace/package-security/install": [
     [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/sessions":
-    "session.admin_list: who made each session and its state, no title",
-  "/v1/admin/conversation-hiding-preview": [
+  "/v1/workspace/sessions":
+    "session.workspace_list: who made each session and its state, no title",
+  "/v1/workspace/conversation-hiding-preview": [
     [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/hidden-conversations": [
+  "/v1/workspace/hidden-conversations": [
     [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/hidden-conversations/{id}": [
+  "/v1/workspace/hidden-conversations/{id}": [
     [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
   ],
   "/v1/audit/events":
     "audit_log.read: the record of who opened what, a turn by its number, no content",
-  "/v1/admin/frozen-sessions":
+  "/v1/workspace/frozen-sessions":
     "member.manage: a frozen private session waits for an owner, no title",
   "/v1/agents/{id}/memory/files": [
     [`${DB}/memory/file-rows.ts`, "memoryFileReadBy("],

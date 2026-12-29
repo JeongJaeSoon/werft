@@ -99,9 +99,7 @@ const agents: AgentAuthority = {
   async agentOf() {
     return AGENT;
   },
-  async isAdmin() {
-    return false;
-  },
+  relationTo: async () => null,
   async usageOf() {
     return { allowed: true, basis: "public", teamId: null };
   },
@@ -924,8 +922,8 @@ describe("recovery decisions through the session service", () => {
       kind: "user",
       id: USERS.nonmember,
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     "r",

@@ -40,21 +40,21 @@ const waiting = (id: string) => ({
 });
 const FIRST = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
 const AGENT_COUNTS = "GET /v1/agents/counts";
-const ownerlessAgents = (ownerless: number) => () =>
+const agentsWithoutManager = (withoutManager: number) => () =>
   json(200, {
     counts: {
-      all: ownerless,
-      administered: 0,
-      active: ownerless,
+      all: withoutManager,
+      assigned: 0,
+      active: withoutManager,
       draft: 0,
       inactive: 0,
-      ownerless,
+      without_manager: withoutManager,
       slack_installed: 0,
     },
   });
 /** The agents row with its badge, as it is heard. */
-const agentsRow = (ownerless: number) => ({
-  name: `에이전트 관리 관리자가 없는 에이전트 ${ownerless}개`,
+const agentsRow = (withoutManager: number) => ({
+  name: `에이전트 관리 관리자가 없는 에이전트 ${withoutManager}개`,
 });
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
@@ -111,7 +111,7 @@ describe("app shell", () => {
   ];
   for (const [role, signedInAs, expected] of [
     ["owner", me(), ADMIN_ROWS],
-    ["admin", me(undefined, "admin"), ADMIN_ROWS],
+    ["admin", me(undefined, "owner"), ADMIN_ROWS],
     ["member", memberMe(), MEMBER_ROWS],
   ] as const) {
     test(`the owner side an ${role} sees`, async () => {
@@ -254,7 +254,7 @@ describe("app shell", () => {
   test("the sidebar foot is the person's row alone: no bell, the avatar shows", async () => {
     renderAt("/", {
       ...signedIn,
-      [AGENT_COUNTS]: ownerlessAgents(1),
+      [AGENT_COUNTS]: agentsWithoutManager(1),
     });
     // What waits is on the row it is about, not on a bell.
     await screen.findByRole("link", agentsRow(1));
@@ -280,7 +280,7 @@ describe("app shell", () => {
   test("the avatar shows the given name of a Korean name", async () => {
     renderAt("/", {
       "GET /v1/auth/me": () => {
-        const signedInAs = me(undefined, "admin");
+        const signedInAs = me(undefined, "owner");
         return json(200, {
           ...signedInAs,
           user: { ...signedInAs.user, display_name: "정서윤" },
@@ -656,7 +656,7 @@ describe("app shell", () => {
       {
         ...signedIn,
         ...settingsWaiting,
-        [AGENT_COUNTS]: ownerlessAgents(2),
+        [AGENT_COUNTS]: agentsWithoutManager(2),
         [WAITING_SESSIONS]: () =>
           json(200, { items: [waiting(FIRST)], next_cursor: null }),
       },
@@ -686,7 +686,7 @@ describe("app shell", () => {
       {
         "GET /v1/auth/me": () => json(200, memberMe()),
         ...settingsWaiting,
-        [AGENT_COUNTS]: ownerlessAgents(2),
+        [AGENT_COUNTS]: agentsWithoutManager(2),
       },
       "ko",
       "warn",
@@ -728,7 +728,7 @@ describe("app shell", () => {
   });
 
   test("a count that fails to read again takes its badge away", async () => {
-    let answer = ownerlessAgents(1);
+    let answer = agentsWithoutManager(1);
     const { services } = renderAt("/", {
       ...signedIn,
       [AGENT_COUNTS]: () => answer(),
@@ -1131,7 +1131,7 @@ describe("folding the sidebar", () => {
     localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
     renderAt("/", {
       ...signedIn,
-      [AGENT_COUNTS]: ownerlessAgents(1),
+      [AGENT_COUNTS]: agentsWithoutManager(1),
     });
     const agents = await screen.findByRole("link", agentsRow(1));
     const sidebar = appSidebar();
@@ -1168,7 +1168,7 @@ describe("my teams in the account menu", () => {
     names.map((name, index) => ({
       id: crypto.randomUUID(),
       name,
-      role: index === 1 ? "lead" : "member",
+      role: index === 1 ? "manager" : "member",
     }));
   const withTeams = (items: readonly { id: string }[]) => ({
     ...signedIn,
@@ -1420,7 +1420,7 @@ describe("focus after a page change", () => {
           return json(200, {
             user_id: me().user?.id,
             workspace_id: me().workspace?.id,
-            role: "admin",
+            role: "owner",
             scopes: me().scopes,
             expires_at: "2026-10-12T00:00:00.000Z",
           });
@@ -1460,9 +1460,7 @@ describe("focus after a page change", () => {
         providers: [GOOGLE],
       }));
       await screen.findByRole("region", { name: "SSO 로그인" });
-      expect(
-        screen.getByRole("button", { name: "프라이머리 오너 로그인" }),
-      ).toBeDefined();
+      expect(screen.getByRole("button", { name: "비상 로그인" })).toBeDefined();
       expect(screen.queryByRole("textbox", { name: "이메일" }) === null).toBe(
         true,
       );
@@ -1632,7 +1630,7 @@ describe("who the cache belongs to", () => {
   test("every key a screen caches leads with who is signed in and the workspace", async () => {
     const { history, services } = renderAt("/", {
       ...signedIn,
-      [AGENT_COUNTS]: ownerlessAgents(1),
+      [AGENT_COUNTS]: agentsWithoutManager(1),
     });
     await screen.findByRole("link", agentsRow(1));
     // Unrouted reads fail, but their keys are cached all the same.
@@ -1665,7 +1663,7 @@ describe("who the cache belongs to", () => {
       // Mate's own count never arrives, so only a leftover could show one.
       [AGENT_COUNTS]: () =>
         who === "owner"
-          ? ownerlessAgents(1)()
+          ? agentsWithoutManager(1)()
           : new Promise<Response>(() => {}),
     });
     await screen.findByRole("link", agentsRow(1));
@@ -1708,7 +1706,7 @@ describe("who the cache belongs to", () => {
         who = null;
         return new Response(null, { status: 204 });
       },
-      [AGENT_COUNTS]: () => ownerlessAgents(who === "owner" ? 1 : 0)(),
+      [AGENT_COUNTS]: () => agentsWithoutManager(who === "owner" ? 1 : 0)(),
     });
     await screen.findByRole("link", agentsRow(1));
     const user = await setupUser();

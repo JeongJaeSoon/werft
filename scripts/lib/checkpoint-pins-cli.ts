@@ -6,7 +6,10 @@
  *   bun run scripts/lib/checkpoint-pins-cli.ts capture <backup>/objects
  *   bun run scripts/lib/checkpoint-pins-cli.ts repin <backup>/objects [<recorded-dir>]
  *   bun run scripts/lib/checkpoint-pins-cli.ts restart-cleanups
- *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]]
+ *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]
+ *
+ * --read names the file verify-rows.ts kept its reads in: what it holds and
+ * the store lists as it did is not read again.
  *
  * Environment: DATABASE_URL, S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID,
  * AWS_SECRET_ACCESS_KEY, and AWS_ENDPOINT_URL unless the store is AWS S3
@@ -69,11 +72,11 @@ import {
   type SessionRow,
   sealedMatchesCandidates,
   sessionClaim,
-  sha256Hex,
   UNRESTORABLE_SESSIONS_SQL,
   unrestorableRows,
 } from "./checkpoint-pins.ts";
 import { s3SettingsFromEnv } from "./object-store-cli.ts";
+import { listVersions, ReadObjects, severalAtOnce } from "./read-objects.ts";
 
 const EXIT_VERIFY_FAILED = 5;
 
@@ -83,7 +86,14 @@ function env(name: string): string {
   return value;
 }
 
-const [command, objectsDir, imageName, ...extra] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+// Last and on its own, whatever the other options are.
+const readAt = argv[0] === "plans" ? argv.indexOf("--read") : -1;
+const readFileName = readAt < 0 ? undefined : argv[readAt + 1];
+if (readFileName !== undefined && readAt === argv.length - 2) {
+  argv.splice(readAt);
+}
+const [command, objectsDir, imageName, ...extra] = argv;
 // Only a run against an image can say whether the image set that stays can
 // restore a checkpoint, so only that run is recorded.
 const record = extra.length === 1 && extra[0] === "--record";
@@ -103,7 +113,7 @@ if (
   )
 ) {
   console.error(
-    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]]",
+    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]",
   );
   process.exit(2);
 }
@@ -461,11 +471,22 @@ async function plans(
       });
     }
   };
-  for (const pointer of pointers) {
+  const read =
+    readFileName === undefined
+      ? ReadObjects.none()
+      : await ReadObjects.open(readFileName, () =>
+          listVersions(client, bucket),
+        );
+  const judged = await severalAtOnce("plans", pointers, async (pointer) => {
+    const lines: string[] = [];
+    const fail = (message: string) => {
+      failed += 1;
+      lines.push(`FAIL ${message}`);
+    };
     const tag = `${pointer.id}@${pointer.revision} plan`;
     if (pointer.manifest_ref === null || pointer.manifest_version === null) {
       fail(`${tag}: pointer has no versioned checkpoints row`);
-      continue;
+      return lines;
     }
     const failPlan = (
       message: string,
@@ -498,12 +519,12 @@ async function plans(
         `${tag}: no manifest at ${pointer.manifest_ref} at all`,
         "error",
       );
-      continue;
+      return lines;
     }
     const claimError = claimErrors.get(pointer.id);
     if (claimError !== undefined) {
       failPlan(`${tag}: no claim for the target image: ${claimError}`, "error");
-      continue;
+      return lines;
     }
     let runtime: RuntimeFingerprint;
     try {
@@ -514,7 +535,7 @@ async function plans(
       );
     } catch (error) {
       failPlan(`${tag}: ${(error as Error).message}`, "error");
-      continue;
+      return lines;
     }
     const alternates =
       imageRuntime === undefined
@@ -528,6 +549,33 @@ async function plans(
             ),
           ];
     const offered = candidatesDigest(runtime, alternates);
+    const pass = (versions: number) => {
+      lines.push(
+        `PASS ${tag}: ready under locked${image === undefined ? "" : ` for image ${image.name}`}, ${versions} versions read back and held`,
+      );
+      note(
+        pointer.id,
+        pointer.revision,
+        pointer.manifest_sha256,
+        "ok",
+        null,
+        offered,
+      );
+      return lines;
+    };
+    const question = JSON.stringify([
+      "plan",
+      pointer.id,
+      pointer.revision,
+      pointer.manifest_ref,
+      pointer.manifest_sha256,
+      pointer.manifest_version,
+      runtime,
+      alternates,
+      restorable,
+    ]);
+    const before = read.passed(question);
+    if (before !== undefined) return pass(before);
     const result = await service.getRestorePlan({
       runtime,
       ...(alternates.length === 0
@@ -544,11 +592,11 @@ async function plans(
       if (result.mismatches.some(({ field }) => field !== "profileSha256")) {
         fail(message);
       } else failPlan(message, "mismatch", offered);
-      continue;
+      return lines;
     }
     if (result.status !== "ready" || manifestBytes === undefined) {
       failPlan(`${tag}: ${JSON.stringify(result)}`, "error", offered);
-      continue;
+      return lines;
     }
     const { plan } = result;
     const problems: string[] = [];
@@ -562,22 +610,23 @@ async function plans(
       claudeCheckpointCodec.decode(manifestBytes),
       manifestBytes,
     );
-    problems.push(...(await planProblems(objects, pinned)));
-    for (const problem of problems) fail(`${tag}: ${problem}`);
+    problems.push(...(await planProblems(objects, pinned, read)));
     if (problems.length === 0) {
-      console.log(
-        `PASS ${tag}: ready under locked${image === undefined ? "" : ` for image ${image.name}`}, ${pinned.length} versions read back and held`,
-      );
+      read.addPassed(question, pinned);
+      return pass(pinned.length);
     }
+    for (const problem of problems) fail(`${tag}: ${problem}`);
     note(
       pointer.id,
       pointer.revision,
       pointer.manifest_sha256,
-      problems.length === 0 ? "ok" : "error",
-      problems.length === 0 ? null : problems.join("; "),
+      "error",
+      problems.join("; "),
       offered,
     );
-  }
+    return lines;
+  });
+  for (const line of judged.flat()) console.log(line);
   // The checkpoints a restore may fall back to, which no plan is asked for:
   // each must carry a digest the target image offers for its session.
   // Like the pointers, the rows of a session no restore brings back are not read.
@@ -624,27 +673,29 @@ async function plans(
     console.error("plans: warning — no session has a checkpoint pointer");
   }
   // What was archived is read by the version its row names.
-  for (const row of await readArchiveRows()) {
-    if (row.sessionId !== null && unrestorable.has(row.sessionId)) continue;
-    const tag = `archive ${row.objectKey}`;
-    const bytes = await objects.get(row.objectKey, row.versionId);
-    if (
-      bytes === undefined ||
-      bytes.byteLength !== row.bytes ||
-      sha256Hex(bytes) !== row.sha256
-    ) {
-      fail(
-        `${tag}: ${row.objectKey} version ${row.versionId} does not read back`,
-      );
-      continue;
-    }
-    const head = await objects.head(row.objectKey, row.versionId);
-    if (head?.held !== true) {
-      fail(`${tag}: ${row.objectKey} version ${row.versionId} is not held`);
-      continue;
-    }
-    console.log(`PASS ${tag}: read back and held`);
+  const archives = (await readArchiveRows()).filter(
+    (row) => row.sessionId === null || !unrestorable.has(row.sessionId),
+  );
+  const archived = await severalAtOnce("archives", archives, (row) =>
+    planProblems(
+      objects,
+      [
+        {
+          bytes: row.bytes,
+          key: row.objectKey,
+          sha256: row.sha256,
+          version: row.versionId,
+        },
+      ],
+      read,
+    ),
+  );
+  for (const [index, problems] of archived.entries()) {
+    const tag = `archive ${archives[index]?.objectKey}`;
+    for (const problem of problems) fail(`${tag}: ${problem}`);
+    if (problems.length === 0) console.log(`PASS ${tag}: read back and held`);
   }
+  if (readFileName !== undefined) await read.save(readFileName);
   return failed;
 }
 

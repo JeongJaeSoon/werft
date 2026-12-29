@@ -16,7 +16,7 @@ import { createSettingsDocumentService } from "./settings-document-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
-  admin: "019a0000-0000-7000-8000-0000000000c2",
+  owner: "019a0000-0000-7000-8000-0000000000c2",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
@@ -35,7 +35,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -72,7 +72,7 @@ function service(result: SettingsImportResult) {
   };
   const settings = createSettingsDocumentService({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     store,
@@ -124,7 +124,7 @@ describe("settings document service", () => {
       outcome: "applied",
       receipt_ids: [RECEIPT],
     });
-    const answered = await settings.import(caller("admin"), DOCUMENT, {
+    const answered = await settings.import(caller("owner"), DOCUMENT, {
       dryRun: false,
     });
     expect(answered).toEqual({
@@ -138,7 +138,7 @@ describe("settings document service", () => {
     const [entries, options] = asked[0] ?? [];
     expect(entries).toEqual(ENTRIES);
     expect(options?.dryRun).toBe(false);
-    expect(options?.actor?.userId).toBe(USERS.admin);
+    expect(options?.actor?.userId).toBe(USERS.owner);
     expect(rereads()).toBe(1);
   });
 
@@ -151,7 +151,7 @@ describe("settings document service", () => {
     });
     expect(
       await refusal(
-        conflict.settings.import(caller("admin"), DOCUMENT, { dryRun: false }),
+        conflict.settings.import(caller("owner"), DOCUMENT, { dryRun: false }),
       ),
     ).toEqual({
       code: "REVISION_CONFLICT",
@@ -167,7 +167,7 @@ describe("settings document service", () => {
     ]) {
       const bad = await refusal(
         conflict.settings.import(
-          caller("admin"),
+          caller("owner"),
           {
             ...DOCUMENT,
             connections: {
@@ -203,7 +203,7 @@ describe("settings document service", () => {
     };
     for (const dryRun of [true, false]) {
       expect(
-        await refusal(settings.import(caller("admin"), document, { dryRun })),
+        await refusal(settings.import(caller("owner"), document, { dryRun })),
       ).toEqual({
         code: "BAD_REQUEST",
         details: { reason_code: "invalid_document" },
@@ -218,7 +218,7 @@ describe("settings document service", () => {
     expect(
       (
         await refusal(
-          settings.import(caller("admin"), DOCUMENT, { dryRun: false }),
+          settings.import(caller("owner"), DOCUMENT, { dryRun: false }),
         )
       ).code,
     ).toBe("FORBIDDEN");
@@ -256,7 +256,7 @@ describe("an added repository's network", () => {
       [];
     const settings = createSettingsDocumentService({
       authorization: createAuthorizationPolicy({
-        agents: { agentOf: async () => null, isAdmin: async () => false },
+        agents: { agentOf: async () => null, relationTo: async () => null },
         decisions: { record: async () => {} },
       }),
       store: {
@@ -283,7 +283,7 @@ describe("an added repository's network", () => {
 
   test("only what the import adds is judged, before it writes, and written with its network", async () => {
     const { settings, looked, asked } = judged({ network: "private" });
-    await settings.import(caller("admin"), REPOSITORIES, { dryRun: false });
+    await settings.import(caller("owner"), REPOSITORIES, { dryRun: false });
     expect(looked).toEqual(["https://ghe.corp/org/app.git"]);
     expect(asked.map((options) => options.dryRun)).toEqual([true, false]);
     expect(asked[1]?.repositoryNetworks).toEqual(new Map([["ghe", "private"]]));
@@ -315,7 +315,7 @@ describe("an added repository's network", () => {
       const { settings, asked } = judged(answer);
       expect(
         await refusal(
-          settings.import(caller("admin"), REPOSITORIES, { dryRun: false }),
+          settings.import(caller("owner"), REPOSITORIES, { dryRun: false }),
         ),
       ).toEqual({ code, details });
       expect(asked.map((options) => options.dryRun)).toEqual([true]);

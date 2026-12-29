@@ -15,7 +15,7 @@ import { roleHolds } from "./permission-policy.ts";
  * change made by a live owner, the actor of any change to an owner is another
  * live owner, so the target is never the last one. Only two owners demoting or
  * disabling each other at once get there, and the write sees that under its
- * row locks (`last_admin`); a constraint trigger refuses the same at commit.
+ * row locks (`last_owner`); a constraint trigger refuses the same at commit.
  */
 
 export function managesMembers(role: string): boolean {
@@ -32,8 +32,8 @@ export type MemberActor = { userId: string; role: WorkspaceRole };
 export function passwordResetIssueDenial(
   actor: MemberActor,
   targetUserId: string,
-): "admin_required" | "self_protected" | null {
-  if (!managesMembers(actor.role)) return "admin_required";
+): "owner_required" | "self_protected" | null {
+  if (!managesMembers(actor.role)) return "owner_required";
   // A stolen session must not issue a link that replaces its own password.
   if (actor.userId === targetUserId) return "self_protected";
   return null;
@@ -111,7 +111,7 @@ export function memberActions(
     memberVerdict(actor, target, { kind: "change_role", role });
   return {
     change_role: {
-      admin: changeTo("admin"),
+      owner: changeTo("owner"),
       member: changeTo("member"),
     },
     disable: memberVerdict(actor, target, { kind: "disable" }),

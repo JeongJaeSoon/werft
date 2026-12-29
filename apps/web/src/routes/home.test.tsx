@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MemberView, SettingsConnection } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -47,7 +48,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "admin",
+  role: "owner",
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };
@@ -449,11 +450,11 @@ describe("bootstrap checklist", () => {
           json(200, {
             counts: {
               all: 1,
-              administered: 1,
+              assigned: 1,
               active: 0,
               draft: 1,
               inactive: 0,
-              ownerless: 0,
+              without_manager: 0,
               slack_installed: 1,
             },
           }),
@@ -476,11 +477,11 @@ describe("bootstrap checklist", () => {
           json(200, {
             counts: {
               all: 1,
-              administered: 1,
+              assigned: 1,
               active: 0,
               draft: 1,
               inactive: 0,
-              ownerless: 0,
+              without_manager: 0,
             },
           }),
       }),
@@ -630,8 +631,8 @@ describe("bootstrap checklist", () => {
       "GET /v1/members": forbidden,
       "GET /v1/invites": forbidden,
       "GET /v1/agents": forbidden,
-      "GET /v1/administered-agents": () =>
-        json(200, { items: [agentServer().detail().agent] }),
+      "GET /v1/assigned-agents": () =>
+        assignedAgents([agentServer().detail().agent]),
       "GET /v1/overview": () => json(200, overview()),
       ...noSessions,
     });

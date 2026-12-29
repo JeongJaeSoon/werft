@@ -170,7 +170,7 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
         { id: elsewhere, slug: "elsewhere", name: "Elsewhere" },
       ]);
       const person = async (
-        role: "admin" | "member",
+        role: "owner" | "member",
         workspaceId = WORKSPACE,
       ) => {
         const id = crypto.randomUUID();
@@ -193,9 +193,9 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
         );
         return Object.assign(caller, { userId: id });
       };
-      const admin = await person("admin");
+      const admin = await person("owner");
       const member = await person("member");
-      const stranger = await person("admin", elsewhere);
+      const stranger = await person("owner", elsewhere);
       const stops = createWorkspaceEmergencyStopService({
         authorization: createAuthorizationPolicy({
           identity: createDatabaseIdentityReader(db),
@@ -322,7 +322,7 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
       await db
         .insert(workspaces)
         .values({ id: WORKSPACE, slug: "workspace-stop", name: "Stop" });
-      const person = async (role: "admin" | "member") => {
+      const person = async (role: "owner" | "member") => {
         const id = crypto.randomUUID();
         await db.insert(users).values({
           id,
@@ -345,7 +345,7 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
         );
         return Object.assign(caller, { userId: id });
       };
-      const admin = await person("admin");
+      const admin = await person("owner");
       // A member who administers an agent, not the workspace.
       const agentAdmin = await person("member");
       const agentId = crypto.randomUUID();
@@ -360,12 +360,12 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
         .insert(agentAdmins)
         .values({ workspaceId: WORKSPACE, agentId, userId: agentAdmin.userId });
       // Owners both, one signed off as a user and one as a member.
-      const disabledUser = await person("admin");
+      const disabledUser = await person("owner");
       await db
         .update(users)
         .set({ disabledAt: new Date() })
         .where(eq(users.id, disabledUser.userId));
-      const disabledMember = await person("admin");
+      const disabledMember = await person("owner");
       await db
         .update(memberships)
         .set({ disabledAt: new Date() })

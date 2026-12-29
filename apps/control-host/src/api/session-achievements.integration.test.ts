@@ -99,7 +99,7 @@ integration("a session's achievement reviews on PostgreSQL", () => {
       .insert(workspaces)
       .values({ id: workspaceId, slug: "acme", name: "Acme" });
     await insertBuiltinAchievementTypes(db, workspaceId);
-    for (const role of ["admin", "member"] as const) {
+    for (const role of ["owner", "member"] as const) {
       const id = crypto.randomUUID();
       people[role] = id;
       await db.insert(users).values({
@@ -109,14 +109,14 @@ integration("a session's achievement reviews on PostgreSQL", () => {
       });
       await db.insert(memberships).values({ workspaceId, userId: id, role });
     }
-    const ownerId = people.admin ?? "";
+    const ownerId = people.owner ?? "";
     const owner: TeamActor = {
       principal: callerFor(
         {
           kind: "user",
           id: ownerId,
           workspace_id: workspaceId,
-          role: "admin",
+          role: "owner",
           scopes: ["sessions:read"],
         },
         { kind: "web" },
@@ -233,7 +233,7 @@ integration("a session's achievement reviews on PostgreSQL", () => {
     method: string,
     path: string,
     body?: unknown,
-    role: WorkspaceRole = "admin",
+    role: WorkspaceRole = "owner",
   ) {
     const token = generateWebSessionToken();
     webSessions.set(Buffer.from(hashWebSessionToken(token)).toString("hex"), {
@@ -295,7 +295,7 @@ integration("a session's achievement reviews on PostgreSQL", () => {
     const body = reviewAchievementResponseSchema.parse(await confirmed.json());
     expect(body.achievement).toMatchObject({
       review_state: "confirmed",
-      reviewed_by: people.admin,
+      reviewed_by: people.owner,
       review_note: "Read the file",
     });
     const [receipt] = await db

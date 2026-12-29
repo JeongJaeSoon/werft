@@ -1,6 +1,6 @@
 #### 패키지 보안 화면이 생기는 릴리스
 
-이 릴리스부터 어드민이 에이전트가 설치한 패키지의 [보안 업데이트와 차단한 버전](/run-server/self-hosting/explanation/isolation#vulnerable-packages)을 콘솔에서 본다. 올릴 때 꼭 할 일은 없다.
+이 릴리스부터 워크스페이스 오너가 에이전트가 설치한 패키지의 [보안 업데이트와 차단한 버전](/run-server/self-hosting/explanation/isolation#vulnerable-packages)을 콘솔에서 본다. 올릴 때 꼭 할 일은 없다.
 
 - **api와 egress proxy를 web보다 먼저 올린다.** 콘솔을 따로 서비스하는 설치에만 해당한다. egress proxy가 앞선 판인 동안에는 허용한 버전도 계속 막힌다.
 - 이미 연결한 저장소는 올린 뒤 몇 분 안에 lockfile을 처음 읽는다. 그 전까지 보안 업데이트에 나오지 않는다.

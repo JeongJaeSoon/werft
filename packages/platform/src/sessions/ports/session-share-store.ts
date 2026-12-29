@@ -7,9 +7,12 @@ import type {
   SessionShareScope,
   SessionShareView,
   SessionStatus,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal, SessionReachAct } from "../../access-control/index.ts";
+import type {
+  ApproverCandidate,
+  Principal,
+  SessionReachAct,
+} from "../../access-control/index.ts";
 
 /**
  * Who is looking at a session. A key no person stands behind (a service
@@ -93,13 +96,6 @@ export type RequestPlace = {
   channels: readonly PrivateChannelPlace[];
 };
 
-/** A live member of the workspace whom the approver table may name. */
-export type ApproverCandidate = {
-  userId: string;
-  role: WorkspaceRole;
-  agentAdmin: boolean;
-};
-
 /** Who made a session. A null user is a key's session. */
 export type SessionOrigin = {
   creatorUserId: string | null;
@@ -121,6 +117,8 @@ export type SessionShare = {
    * the "Unassigned agents" team of migration 0243 (`holds_unassigned`).
    */
   audienceLimited: boolean;
+  /** As the contract's `audience_teams`. */
+  audienceTeams?: string[];
   /** As the contract's `audience`. */
   audience?: SessionShareView["audience"];
 };

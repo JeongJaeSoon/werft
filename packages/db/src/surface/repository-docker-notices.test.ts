@@ -86,7 +86,7 @@ async function fixture(db: Database) {
   await fixtureSessionThread(db, sessionId);
   async function person(
     slackId: string | null,
-    role: "admin" | "member" = "member",
+    role: "owner" | "member" = "member",
     adminOf?: string,
   ) {
     const id = crypto.randomUUID();
@@ -169,7 +169,7 @@ describe("the first repository Docker notice", () => {
   });
 
   test("only agent managers hear while any are active, once across sessions", async () => {
-    const manager = await f.person("U0MANAGER", "admin");
+    const manager = await f.person("U0MANAGER", "owner");
     const owner = await f.person("U0OWNER", "member", f.agentId);
     await f.person("U0OTHER");
     await f.announce();
@@ -181,7 +181,7 @@ describe("the first repository Docker notice", () => {
     expect(await f.rows()).toHaveLength(1);
   });
   test("without an agent manager only workspace owners hear", async () => {
-    const manager = await f.person("U0MANAGER", "admin");
+    const manager = await f.person("U0MANAGER", "owner");
     await f.person("U0OTHER");
     await f.announce();
     expect(await f.sent()).toEqual(["U0MANAGER"]);
@@ -195,12 +195,12 @@ describe("the first repository Docker notice", () => {
     expect(f.warnings).toEqual([
       "No Slack recipient for repository Docker notice",
     ]);
-    expect(await f.web(await f.person(null, "admin"))).toHaveLength(1);
+    expect(await f.web(await f.person(null, "owner"))).toHaveLength(1);
     expect(await db.select().from(schema.events)).toHaveLength(1);
   });
   test("a disabled agent manager does not prevent fallback", async () => {
     const owner = await f.person("U0OWNER", "member", f.agentId);
-    await f.person("U0MANAGER", "admin");
+    await f.person("U0MANAGER", "owner");
     await db
       .update(schema.memberships)
       .set({ disabledAt: new Date() })
@@ -226,7 +226,7 @@ describe("the first repository Docker notice", () => {
     expect(await f.claim()).toEqual([]);
   });
   test("a new agent manager cancels a queued fallback before delivery", async () => {
-    await f.person("U0MANAGER", "admin");
+    await f.person("U0MANAGER", "owner");
     await f.announce();
     expect(await f.sent()).toEqual(["U0MANAGER"]);
     await f.person("U0OWNER", "member", f.agentId);
@@ -245,7 +245,7 @@ describe("the first repository Docker notice", () => {
   });
   test("an agent manager without Slack sees the console notice and no fallback DM goes out", async () => {
     const owner = await f.person(null, "member", f.agentId);
-    await f.person("U0MANAGER", "admin");
+    await f.person("U0MANAGER", "owner");
     await f.announce();
     expect(await f.sent()).toEqual([]);
     expect(await f.web(owner)).toHaveLength(1);
@@ -302,11 +302,11 @@ describe("the first repository Docker notice", () => {
   });
   test("a manager of two workspaces sees only the asked workspace's notices", async () => {
     const other = await fixture(db);
-    const manager = await f.person(null, "admin");
+    const manager = await f.person(null, "owner");
     await db.insert(schema.memberships).values({
       userId: manager,
       workspaceId: other.workspaceId,
-      role: "admin",
+      role: "owner",
     });
     await other.announce();
     expect(await f.web(manager)).toEqual([]);

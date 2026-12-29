@@ -61,14 +61,5 @@ export function createPostgresThreadPersonalSessionStore(
         postMode: row.postMode,
       };
     },
-
-    async stricten(sessionId) {
-      const changed = await db
-        .update(rows)
-        .set({ postMode: "review" })
-        .where(eq(rows.sessionId, sessionId))
-        .returning({ sessionId: rows.sessionId });
-      return changed.length === 1;
-    },
   };
 }

@@ -66,6 +66,11 @@ export type GitHubWork = {
   actor?: ReceiptActor | null;
   /** An agent's GitHub tool call: its request id, for the receipts. */
   requestId?: string | null;
+  /**
+   * A read its caller does without where the agent's switch for it is off:
+   * nobody asked for it by name, so that refusal leaves no receipt.
+   */
+  optional?: true;
 };
 
 /** A failed call to GitHub, by whether asking again can mend it. */

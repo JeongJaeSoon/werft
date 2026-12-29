@@ -95,7 +95,7 @@ describe("the branch head read over the real policy", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "admin" ? "admin" : "member",
+        role: who === "admin" ? "owner" : "member",
       });
     }
     const managingTeamId = await fixtureTeam(db, workspaceId);
@@ -116,7 +116,7 @@ describe("the branch head read over the real policy", () => {
   });
 
   test("an owner and the agent's manager read its repository's head", async () => {
-    for (const caller of [user("admin", "admin"), user("adminOfA", "member")]) {
+    for (const caller of [user("admin", "owner"), user("adminOfA", "member")]) {
       reads.length = 0;
       expect(await heads.getSlackInstructionsHead(caller, agents.a)).toEqual({
         state: "read",
@@ -130,7 +130,7 @@ describe("the branch head read over the real policy", () => {
   test("an agent this workspace does not have is NOT_FOUND, even for an owner", async () => {
     reads.length = 0;
     const missing = await heads
-      .getSlackInstructionsHead(user("admin", "admin"), crypto.randomUUID())
+      .getSlackInstructionsHead(user("admin", "owner"), crypto.randomUUID())
       .catch((error: unknown) => error);
     expect((missing as SessionServiceError).code).toBe("NOT_FOUND");
     expect(reads).toEqual([]);

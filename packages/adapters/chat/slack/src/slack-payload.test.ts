@@ -621,13 +621,7 @@ describe("Slack payload fixtures: cards", () => {
   });
 
   test("the MCP account question its requester alone sees, in every language", () => {
-    const kinds: McpAskCardKind[] = [
-      "open",
-      "guest",
-      "unknown",
-      "admin",
-      "connect",
-    ];
+    const kinds: McpAskCardKind[] = ["open", "connect"];
     expectFixture(
       "mcp-ask-card",
       Object.fromEntries(

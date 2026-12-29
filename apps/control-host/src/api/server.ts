@@ -104,7 +104,6 @@ import {
   createConversationRuntimeTurns,
   createExtensionBundleService,
   createGitHubAppService,
-  createGitHubMcpServer,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
@@ -159,12 +158,12 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
-  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
   wireGitHubGate,
   wireGitHubManifestConverter,
+  wireGitHubMcp,
   wireGitHubRegistry,
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
@@ -341,7 +340,6 @@ import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
-import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
@@ -460,6 +458,7 @@ import { startTelemetryIngest } from "./tracing-startup.ts";
 import { refuseUnseenAgents } from "./unseen-agents.ts";
 import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
+import { registerWorkspaceRoutesOn } from "./workspace-routes-wiring.ts";
 
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
@@ -735,6 +734,7 @@ const agents = createAgentService({
     logger,
   }),
   extensions: extensionDeps,
+  relationTo: createDatabaseAgentAuthority(db).relationTo,
   fleet: createPostgresSessionFleet(db),
 });
 const archive = archivedObjectSource(checkpointStorage);
@@ -1465,11 +1465,12 @@ const repositoryAttachments = createRepositoryAttachmentService({
   context: githubGateStore,
   catalog,
 });
-const githubMcp = createGitHubMcpServer({
+const githubMcp = wireGitHubMcp({
+  db,
+  logger,
   store: githubMcpStore,
   tools,
   authorization,
-  ...githubMcpLogs(logger),
   services: (bound) => ({
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
@@ -1986,9 +1987,7 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
-  scheduleDeletion: conversationConsole.scheduleDeletion,
-  bookedDeletions: conversationConsole.bookedDeletions,
-  releasedDeletions: conversationConsole.releasedDeletions,
+  ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
   providers: providerLogin,

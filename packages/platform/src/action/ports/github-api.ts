@@ -66,6 +66,8 @@ export type GitHubPullRequestReview = {
   /** GitHub's word for it: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED`. */
   state: string;
   submittedAt: Date;
+  /** Whether it says anything as a whole, apart from its comments on lines. */
+  hasBody: boolean;
 };
 
 /** What a person may do in a repository, by every way they were given it. */
@@ -121,6 +123,35 @@ export type GitHubWorkflowJob = {
   name: string;
   status: string | null;
   conclusion: string | null;
+};
+
+/**
+ * What GitHub says a pull request has, and what its base branch asks for, by
+ * rulesets and branch protection together. A null is what it did not say.
+ */
+export type GitHubMergeConditions = {
+  /** Null when GitHub asks for no review, too. */
+  reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+  /** The latest review of each person who may write there. */
+  reviews: { approvals: number; changesRequestedBy: string[] } | null;
+  /** `more`: it has conversations that were not read. */
+  conversations: { unresolved: number; more: boolean } | null;
+  /** By how many commits the head is behind the base branch. */
+  behindBy: number | null;
+  required: {
+    approvals: number;
+    /** An approval has to come from a code owner. */
+    codeOwner: boolean;
+    conversations: boolean;
+    checks: string[];
+    /**
+     * Whether the head has to be up to date. Null when a branch protection
+     * may ask for it, which GitHub does not show.
+     */
+    upToDate: boolean | null;
+    /** Types of rules that may hold a merge and are not read further. */
+    others: string[];
+  };
 };
 
 export type GitTreeEntry = {
@@ -193,6 +224,16 @@ export interface GitHubApi {
     rateLimit: GitHubRateLimit;
   }>;
   /**
+   * What pull request `number`, with `headSha` at its head, has and needs to
+   * be merged into branch `base`. One request each, never retried; needs
+   * `contents: read` and `pull_requests: read`.
+   */
+  getMergeConditions(
+    number: number,
+    base: string,
+    headSha: string,
+  ): Promise<GitHubMergeConditions>;
+  /**
    * Issue or pull request `number` as its repository's issue list holds it.
    * No redirect is followed: "transferred" for an issue moved out of a
    * repository that reads, "renamed" when the repository itself moved.
@@ -253,6 +294,8 @@ export interface GitHubApi {
     number: number,
     page: number,
   ): Promise<{ reviews: GitHubPullRequestReview[]; more: boolean }>;
+  /** Whether a review comments on any line. One request, as above. */
+  reviewHasComments(number: number, reviewId: number): Promise<boolean>;
   /**
    * The highest permission `login` has in the repository. GitHub names the
    * maintain role `write` and the triage role `read`. One request, as above.
@@ -289,6 +332,12 @@ export interface GitHubApi {
   upsertComment(
     number: number,
     marker: string | null,
+    body: string,
+  ): Promise<ForgeComment>;
+  /** Answers a review's comment on a line, in that comment's own thread. */
+  replyToReviewComment(
+    number: number,
+    commentId: number,
     body: string,
   ): Promise<ForgeComment>;
   /**

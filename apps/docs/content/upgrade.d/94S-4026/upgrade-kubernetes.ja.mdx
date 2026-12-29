@@ -1,0 +1,23 @@
+### ロールの名前とチームメンバーの権限が変わるリリース [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
+
+[手順 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)でコントロールプレーンの `helm upgrade` を実行する直前に、`api`、`slack`、`scheduler` を止めます。理由、変わること、戻し方は[単一サーバーアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)にあります。`slack.enabled: false` の環境では slack を除きます。
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
+```
+
+その `helm upgrade` が、三つを values の数で再び起動します。`api.autoscaling.enabled: true` の環境では、replica が 0 の api を HorizontalPodAutoscaler が増やさないため、`helm upgrade` が終わったら `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>` で起動します。
+
+- **止めたままにしません。** その間、Web と Slack は応答しません。コントロールプレーンの values ファイルまで用意してから止め、すぐに上げます。api が 1 分を超えて不在になると、実行中のセッションの worker が終了し、そのターンが切れます。進行中の会話の返答はそれより前に切れることもあるため、使う人が少ない時間に行います。
+- **古い api を残したまま上げません。** 新しい api に替わる間、古い api に届いたリクエストは拒否され、Web から送ったメッセージの最初の試行が失敗することがあります。
+- **Helm 4 が `.spec.replicas` の競合（`conflict occurred while applying object`）で止まったら**、同じコマンドに `--force-conflicts` を付けてすぐに実行し直します。手で変えた数を Helm が取り戻します。下の `helm rollback` も同じです。
+
+前の版に戻すときは、まず[アップグレード前の検査](#3-검사-결과와-예외)の `upgrade-check.ts` を実行してからサーバーをすべて止め、[同じ節の戻す SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)を `way-back.sql` に保存して DB の所有者 role で実行し、そのあとで[戻します](#되돌리기)。SQL を省いて `helm rollback` だけを行うと、誰もワークスペースを管理できません。
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler deploy/werft-reconciler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler,reconciler)'   # expect no pods
+psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f way-back.sql
+helm -n werft rollback werft <revision> --wait --timeout 10m
+```

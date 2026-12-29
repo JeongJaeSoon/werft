@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -124,19 +125,18 @@ describe("만들다가 끊긴 에이전트의 Slack 앱", () => {
   test("오너가 아닌 에이전트 관리자에게는 누가 다시 만드는지만 알린다", async () => {
     open(() => cutShort, {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          users: [
-            {
-              user_id: USER_ID,
-              email: "owner@example.com",
-              display_name: "Owner",
-              created_by: USER_ID,
-              created_at: AT,
-            },
-          ],
-          teams: [],
-        }),
+      ...agentAdminReads(PATH, () => ({
+        users: [
+          {
+            user_id: USER_ID,
+            email: "owner@example.com",
+            display_name: "Owner",
+            created_by: USER_ID,
+            created_at: AT,
+          },
+        ],
+        teams: [],
+      })),
     });
     const app = await section();
     await within(app).findByText(

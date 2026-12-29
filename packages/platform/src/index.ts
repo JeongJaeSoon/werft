@@ -85,7 +85,12 @@ export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
 export * from "./access-control/console-session.ts";
+export { createReadingPolicy } from "./access-control/one-read.ts";
 export * from "./access-control/password-sign-in.ts";
+export {
+  type StoredPermissionPolicy,
+  storedPermissionPolicy,
+} from "./access-control/former-permission-policy.ts";
 export * from "./access-control/permission-policy.ts";
 export * from "./access-control/permission-service.ts";
 export * from "./access-control/ports/permission-store.ts";
@@ -142,6 +147,7 @@ export * from "./surface/ports/code-channel-store.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";
+export * from "./surface/asked-language.ts";
 export * from "./surface/own-account-work.ts";
 export * from "./surface/ports/account-ask-pass-store.ts";
 export * from "./surface/surface-binding-service.ts";
@@ -292,6 +298,7 @@ export * from "./waits/ports/session-restart-store.ts";
 export * from "./waits/ports/wait-arm-store.ts";
 export * from "./waits/ports/wait-author-store.ts";
 export * from "./waits/ports/wait-list-store.ts";
+export * from "./waits/follow-reviews.ts";
 export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";
@@ -624,7 +631,6 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
-export * from "./extensions/mcp/post-mode.ts";
 export {
   mcpServerNeed,
   workspaceMcpServerShapeProblem,

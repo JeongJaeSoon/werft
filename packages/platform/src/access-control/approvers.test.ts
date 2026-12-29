@@ -3,7 +3,6 @@ import type { WorkspaceRole } from "@werft-ai/contracts";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import type {
   ApprovalPlace,
-  ApproverCandidate,
   RequestPlace,
 } from "../sessions/ports/session-share-store.ts";
 import type {
@@ -12,6 +11,7 @@ import type {
   ChannelMembership,
 } from "../surface/ports/channel-member-checkable.ts";
 import {
+  type ApproverCandidate,
   anyApprover,
   approval,
   approverRule,
@@ -30,7 +30,7 @@ const PEOPLE = {
 type Who = keyof typeof PEOPLE;
 const ROLES: Record<Who, WorkspaceRole> = {
   requester: "member",
-  manager: "admin",
+  manager: "owner",
   agentAdmin: "member",
   other: "member",
 };
@@ -90,7 +90,7 @@ const answers = (
     {
       userId: PEOPLE[who],
       role: ROLES[who],
-      isAgentAdmin: async () => who === "agentAdmin",
+      relationToAgent: async () => (who === "agentAdmin" ? "manager" : null),
     },
     channelMembers,
   );
@@ -98,7 +98,7 @@ const answers = (
 const candidate = (who: Who): ApproverCandidate => ({
   userId: PEOPLE[who],
   role: ROLES[who],
-  agentAdmin: who === "agentAdmin",
+  agentRelation: who === "agentAdmin" ? "manager" : null,
 });
 
 describe("who answers a tool permission or question, by where it was asked", () => {
@@ -180,7 +180,8 @@ describe("who answers a tool permission or question, by where it was asked", () 
           {
             userId: PEOPLE[who],
             role: ROLES[who],
-            isAgentAdmin: async () => who === "agentAdmin",
+            relationToAgent: async () =>
+              who === "agentAdmin" ? "manager" : null,
           },
           undefined,
         ),
@@ -201,9 +202,9 @@ describe("who answers a tool permission or question, by where it was asked", () 
     const person = {
       userId: PEOPLE.other,
       role: "member" as const,
-      isAgentAdmin: async () => {
+      relationToAgent: async () => {
         asked += 1;
-        return true;
+        return "manager" as const;
       },
     };
     expect(await approves(placeAt("dm"), person, everyoneIn)).toBe(false);
@@ -235,7 +236,7 @@ describe("work moved to a code channel", () => {
       {
         userId: PEOPLE[who],
         role: ROLES[who],
-        isAgentAdmin: async () => who === "agentAdmin",
+        relationToAgent: async () => (who === "agentAdmin" ? "manager" : null),
       },
       says(of),
     );
@@ -511,11 +512,23 @@ describe("whether anyone may answer, before the turn waits", () => {
     ).toBe(true);
   });
 
+  test("in a public channel, someone of the agent's team answers and someone of the holding team does not", async () => {
+    const as = (agentRelation: ApproverCandidate["agentRelation"]) =>
+      anyApprover(
+        placeAt("public_channel"),
+        [{ userId: PEOPLE.other, role: "member", agentRelation }],
+        everyoneIn,
+      );
+    expect(await as("manager")).toBe(true);
+    expect(await as("team_member")).toBe(true);
+    expect(await as("team_viewer")).toBe(false);
+  });
+
   test("an unknown settles it: Slack is not asked about the batches after", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({
       userId: `019a0000-0000-7000-8000-0000000002${String(i).padStart(2, "0")}`,
-      role: "admin" as const,
-      agentAdmin: false,
+      role: "owner" as const,
+      agentRelation: null,
     }));
     const asked: string[] = [];
     const slow: ChannelMemberCheckable = {
@@ -534,8 +547,8 @@ describe("whether anyone may answer, before the turn waits", () => {
   test("more than one batch: an unknown early and nothing after still waits; a yes late is found", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({
       userId: `019a0000-0000-7000-8000-0000000001${String(i).padStart(2, "0")}`,
-      role: "admin" as const,
-      agentAdmin: false,
+      role: "owner" as const,
+      agentRelation: null,
     }));
     const first = many[0]?.userId;
     const last = many.at(-1)?.userId;

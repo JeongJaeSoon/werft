@@ -76,11 +76,11 @@ export const agentNewKo = {
     "에이전트를 만들었습니다. 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 설정이 만들어집니다.",
   "agents.flow.team": "담당 팀",
   "agents.flow.teamHint":
-    "이 팀의 사람 모두가 에이전트를 관리합니다. 활성 멤버가 없는 팀은 고를 수 없습니다.",
+    "이 팀의 팀 관리자가 에이전트를 관리합니다. 활성 팀 관리자가 없는 팀은 고를 수 없습니다.",
   "agents.flow.teamRequired": "담당 팀을 고르세요.",
   "agents.flow.teamLocked": "만든 뒤에는 권한 탭에서 바꿉니다.",
   "agents.flow.noTeam":
-    "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 오너에게 팀에 넣어 달라고 요청하세요.",
+    "속한 팀이 없어 에이전트를 만들 수 없습니다. 오너나 팀 관리자에게 팀에 넣어 달라고 요청하세요.",
   "agents.flow.noTeamAdmin":
     "팀이 없어 에이전트를 만들 수 없습니다. 팀 화면에서 먼저 팀을 만드세요.",
   "agents.flow.toTeams": "팀으로",
@@ -167,11 +167,11 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
     "Agent created. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first settings.",
   "agents.flow.team": "Responsible team",
   "agents.flow.teamHint":
-    "Every member of this team manages the agent. A team with no active member can't be picked.",
+    "This team's managers manage the agent. A team with no active team manager can't be picked.",
   "agents.flow.teamRequired": "Pick a responsible team.",
   "agents.flow.teamLocked": "Once made, change it on the Access tab.",
   "agents.flow.noTeam":
-    "You are in no team, so you cannot make an agent. Ask a workspace owner to add you to a team.",
+    "You are in no team, so you cannot make an agent. Ask an owner or a team manager to add you to a team.",
   "agents.flow.noTeamAdmin":
     "There are no teams, so no agent can be made. Make a team on the Teams screen first.",
   "agents.flow.toTeams": "Go to Teams",
@@ -257,11 +257,11 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
     "エージェントを作成しました。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初の設定が作成されます。",
   "agents.flow.team": "担当チーム",
   "agents.flow.teamHint":
-    "このチームの人全員がエージェントを管理します。有効なメンバーがいないチームは選べません。",
+    "このチームのチーム管理者がエージェントを管理します。有効なチーム管理者がいないチームは選べません。",
   "agents.flow.teamRequired": "担当チームを選んでください。",
   "agents.flow.teamLocked": "作成後は権限タブで変更します。",
   "agents.flow.noTeam":
-    "所属するチームがないため、エージェントを作成できません。ワークスペースオーナーにチームへの追加を依頼してください。",
+    "所属するチームがないため、エージェントを作成できません。オーナーかチーム管理者にチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":
     "チームがないため、エージェントを作成できません。先にチーム画面でチームを作成してください。",
   "agents.flow.toTeams": "チームへ",

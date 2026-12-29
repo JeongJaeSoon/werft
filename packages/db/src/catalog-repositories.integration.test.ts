@@ -107,7 +107,7 @@ integration("catalog repositories on PostgreSQL", () => {
     });
     // Picked for that agent: the right to manage it is read again.
     const pick = { agentId };
-    const owner = { ...(await person(workspaceId, "admin")), ...pick };
+    const owner = { ...(await person(workspaceId, "owner")), ...pick };
     const member = { ...(await person(workspaceId, "member")), ...pick };
     const outsider = { ...(await person(workspaceId, null)), ...pick };
 
@@ -506,7 +506,7 @@ integration("catalog repositories on PostgreSQL", () => {
       "use-c",
     );
 
-    const { userId } = await person(workspaceId, "admin");
+    const { userId } = await person(workspaceId, "owner");
     const using = await store.agentsUsing(workspaceId, userId);
     expect(using.get("use-a")).toEqual({
       author: [both, reviewer],

@@ -67,7 +67,7 @@ const keyStore = {
       workspaceId: WORKSPACE,
       kind: "personal" as const,
       createdByUserId: OWNER,
-      creatorRole: "admin" as const,
+      creatorRole: "owner" as const,
       scopes: [
         "sessions:read" as const,
         "sessions:write" as const,
@@ -82,7 +82,8 @@ const agentAuthority: AgentAuthority = {
     resource.kind === "agent" && resource.id !== UNKNOWN_AGENT
       ? resource.id
       : null,
-  isAdmin: async (_workspace, _agent, userId) => userId === AGENT_ADMIN,
+  relationTo: async (_workspace, _agent, userId) =>
+    userId === AGENT_ADMIN ? "manager" : null,
 };
 
 const secrets = createMemorySecretStore();
@@ -209,7 +210,7 @@ function appWith(
 }
 
 const call = appWith(true);
-const owner = () => cookieFor("admin", { userId: OWNER });
+const owner = () => cookieFor("owner", { userId: OWNER });
 const admin = () => cookieFor("member", { userId: AGENT_ADMIN });
 const startPath = (agentId: string) =>
   `/v1/agents/${agentId}/slack/install/start`;
@@ -269,8 +270,8 @@ const setup = (async () => {
       kind: "user",
       id: OWNER,
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     crypto.randomUUID(),
@@ -386,7 +387,7 @@ describe("starting an install", () => {
       "REVISION_CONFLICT",
     ]);
     const noToken = await call(startPath(OTHER_AGENT), {
-      cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
+      cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
     });
     expect([noToken.status, code(noToken.json)]).toMatchObject([
       409,
@@ -661,7 +662,7 @@ describe("completing an install", () => {
 
     const elsewhere = approve(await start(SECOND_AGENT, owner()));
     const workspace = await refusal(
-      cookieFor("admin", { workspaceId: OTHER_WORKSPACE, userId: OWNER }),
+      cookieFor("owner", { workspaceId: OTHER_WORKSPACE, userId: OWNER }),
       { agent_id: SECOND_AGENT, ...elsewhere },
     );
 

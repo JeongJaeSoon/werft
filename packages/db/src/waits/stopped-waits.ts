@@ -62,6 +62,9 @@ export function createPostgresStoppedWaitStore(
             AND (w.end_reason IN ('expired', 'asker_gone', 'needs_person')
               OR (w.state = 'held'
                 AND w.held_reason NOT IN ('work_stopped', 'emergency_stopped')))
+            -- One no person asked for that ran out with nothing left undone.
+            AND NOT (w.follows_reviews AND w.end_reason IS NOT DISTINCT FROM 'expired'
+              AND w.told_at IS DISTINCT FROM w.ended_at)
             AND (w.asker_seen_at IS NULL OR w.asker_seen_at < ${STOPPED_AT})
             AND ${sessionVisibleTo(db, viewer)}
             AND NOT ${sessionCleanedUp(sessions.id)}

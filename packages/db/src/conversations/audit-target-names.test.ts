@@ -100,10 +100,10 @@ beforeAll(async () => {
     { id: other, slug: "other", name: "Other" },
   ]);
   for (const [userId, workspaceId, role, displayName] of [
-    [manager, acme, "admin", "Mina"],
+    [manager, acme, "owner", "Mina"],
     [member, acme, "member", "Jun"],
-    [stranger, other, "admin", "Stranger"],
-    [both, acme, "admin", "Bora"],
+    [stranger, other, "owner", "Stranger"],
+    [both, acme, "owner", "Bora"],
   ] as const) {
     await db.insert(users).values({
       id: userId,
@@ -114,7 +114,7 @@ beforeAll(async () => {
   }
   await db
     .insert(memberships)
-    .values({ workspaceId: other, userId: both, role: "admin" });
+    .values({ workspaceId: other, userId: both, role: "owner" });
   for (const [name, id, workspaceId] of [
     ["Alpha", agent.alpha, acme],
     ["Beta", agent.beta, acme],

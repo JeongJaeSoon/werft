@@ -5,7 +5,9 @@
 //   bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>
 //
 // set-primary-owner names a live owner the primary owner, for when the one
-// there is cannot hand it on. The previous one stays an owner.
+// there is cannot hand it on. The previous one stays an owner. While password
+// sign-in is closed the primary owner is the one who signs in with one: whoever
+// has none is given a one-time token to set it, printed here and nowhere else.
 //
 // bootstrap-owner issues the one-time link that makes the first owner, for that
 // address alone, while the install has no live owner (first install, or every
@@ -17,7 +19,11 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { emailSchema, normalizeEmail } from "@werft-ai/contracts";
+import {
+  emailSchema,
+  normalizeEmail,
+  PASSWORD_RESET_TTL_MINUTES,
+} from "@werft-ai/contracts";
 import {
   DatabaseIdentityStore,
   type OperatorPrimaryOwnerResult,
@@ -35,7 +41,12 @@ import {
   stderrLogger,
 } from "@werft-ai/observability";
 import { type IdentityStore, messageOf } from "@werft-ai/platform";
-import { issueSetupToken, setupLinkPath } from "../api/auth.ts";
+import {
+  generatePasswordResetToken,
+  hashWebSessionToken,
+  issueSetupToken,
+  setupLinkPath,
+} from "../api/auth.ts";
 import { consoleOriginFrom } from "../api/slack-config.ts";
 import { withJobDatabase } from "../job-database.ts";
 import { readArgs, withUsage } from "./cli-args.ts";
@@ -248,6 +259,7 @@ async function runSetPrimaryOwner(
     printError("DATABASE_URL is required");
     return 1;
   }
+  const token = generatePasswordResetToken();
   try {
     const result = await withDatabase(
       "set-primary-owner",
@@ -256,7 +268,16 @@ async function runSetPrimaryOwner(
       ({ db }) =>
         setPrimaryOwner(args, {
           set: (email) =>
-            setPrimaryOwnerAsOperator(db, { email, receiptId: randomUUID() }),
+            setPrimaryOwnerAsOperator(db, {
+              email,
+              receiptId: randomUUID(),
+              link: {
+                id: randomUUID(),
+                tokenHash: hashWebSessionToken(token),
+                ttlMs: PASSWORD_RESET_TTL_MINUTES * 60_000,
+                receiptId: randomUUID(),
+              },
+            }),
           audit: auditLogger(),
         }),
     );
@@ -269,6 +290,12 @@ async function runSetPrimaryOwner(
     console.log(
       `${result.outcome} user_id=${result.userId} workspace_id=${result.workspaceId}`,
     );
+    if (result.passwordLinkExpiresAt !== null) {
+      console.log(
+        `Password sign-in is closed and they have no password. Set one with this token before ${result.passwordLinkExpiresAt.toISOString()} (POST /v1/auth/password-reset {"token","password"}):`,
+      );
+      console.log(token);
+    }
     return 0;
   } catch (error) {
     printError(messageOf(error));
@@ -285,7 +312,7 @@ export async function runAdmin(
   if (argv[0] === "close-session") {
     printError(
       removedCommand(
-        "The session goes on. A workspace owner ends it with Owner stop in the console's session list, or POST /v1/admin/sessions/{session_id}/terminate. One the owner cannot see is stopped with POST /v1/admin/sessions/{session_id}/execution-revocation.",
+        "The session goes on. A workspace owner ends it with Owner stop in the console's session list, or POST /v1/workspace/sessions/{session_id}/terminate. One the owner cannot see is stopped with POST /v1/workspace/sessions/{session_id}/execution-revocation.",
       ),
     );
     return 2;

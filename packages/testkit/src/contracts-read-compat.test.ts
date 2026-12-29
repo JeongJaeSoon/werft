@@ -300,7 +300,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: ["Kim"],
+      managers: ["Kim"],
       needs_input_count: 1,
       running_count: 2,
       parked_wait_count: 0,

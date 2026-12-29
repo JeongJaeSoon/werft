@@ -705,7 +705,7 @@ describe("sessions list", () => {
           "GET /v1/auth/me": () =>
             json(200, {
               ...admin,
-              permissions: [...admin.permissions, "session.admin_list"],
+              permissions: [...admin.permissions, "session.workspace_list"],
             }),
           "GET /v1/sessions": sessionPages(20),
           "GET /v1/sessions/counts": () =>
@@ -1615,7 +1615,7 @@ describe("sessions list", () => {
     renderAt("/sessions?relation=shared", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": (request) =>
-        new URL(request.url).searchParams.get("relation") === "administered"
+        new URL(request.url).searchParams.get("relation") === "assigned"
           ? new Promise<Response>((resolve) => {
               answer = () =>
                 resolve(
@@ -1628,7 +1628,7 @@ describe("sessions list", () => {
           : json(200, { items: [summary(OTHER_ID)], next_cursor: null }),
     });
     await screen.findByRole("link", { name: opener(OTHER_ID) });
-    await pickRelation(user, "관리하는 에이전트");
+    await pickRelation(user, "맡은 에이전트");
     await waitFor(() => expect(answer).toBeDefined());
     const kept = screen.getByRole("link", { name: opener(OTHER_ID) });
     expect(kept.closest("[aria-busy=true]")).not.toBeNull();
@@ -1762,7 +1762,7 @@ describe("sessions list", () => {
       "볼 수 있는 모든 것",
       "내가 시작한 것",
       "공유받음",
-      "관리하는 에이전트",
+      "맡은 에이전트",
     ]);
 
     await pickRelation(user, "공유받음");
@@ -2459,7 +2459,7 @@ describe("sessions list", () => {
       "/",
       {
         "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/agents/administered": () =>
+        "GET /v1/assigned-agents": () =>
           json(200, { items: [], next_cursor: null }),
       },
       "en",
@@ -6406,16 +6406,12 @@ describe("session runtime", () => {
     });
     await screen.findByRole("article", { name: "Bash 도구 사용" });
     expect(answers()).toEqual([]);
-    // Over the requests, once.
-    expect(
-      screen.getAllByText("sessions:approve 권한이 있어야 할 수 있습니다."),
-    ).toHaveLength(1);
     expect(
       screen.queryByText("나는 이 세션의 요청에 답할 수 있습니다."),
     ).toBeNull();
     const restart = screen.getByRole("button", {
       name: "새로 시작",
-      description: "sessions:control 권한이 있어야 할 수 있습니다.",
+      description: "워크스페이스의 멤버만 할 수 있습니다.",
     });
     expect(restart.getAttribute("aria-disabled")).toBe("true");
     // The composer's button is the send it cannot press, not a stop.
@@ -6426,9 +6422,10 @@ describe("session runtime", () => {
         .getByRole("textbox", { name: "다음 지시" })
         .hasAttribute("disabled"),
     ).toBe(true);
+    // Over the requests and by the composer.
     expect(
-      screen.getByText("sessions:write 권한이 있어야 할 수 있습니다."),
-    ).toBeTruthy();
+      screen.getAllByText("워크스페이스의 멤버만 할 수 있습니다.").length,
+    ).toBeGreaterThanOrEqual(2);
   });
 
   test("someone who only sees the session through its share sees the request without its answers and why (94S-798)", async () => {

@@ -1,5 +1,4 @@
 import {
-  CONVERSATION_READ_LIST_LIMIT,
   type ConversationTurnRequesterKind,
   GITHUB_CI_RUNS_MAX,
   type SlackChannelSharing,
@@ -13,11 +12,14 @@ import {
 } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
 import type { SharedChannelUse } from "../access-control/index.ts";
-import { readablePullRequestText } from "../action/index.ts";
+import {
+  ciJobOf,
+  ciLogTail,
+  readablePullRequestText,
+} from "../action/index.ts";
 import {
   GITHUB_PAGE_ITEMS,
   type GitHubApi,
-  type GitHubWorkflowJob,
   type GitTreeEntry,
 } from "../action/ports/github-api.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
@@ -28,6 +30,7 @@ import {
   GitHubGateError,
   GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
+import { linesOf, repositoryLineWindow } from "../read-lines.ts";
 import {
   type ChannelSharingNowDeps,
   channelSharingNow,
@@ -45,13 +48,9 @@ import type {
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
 import {
-  LogTail,
-  linesOf,
-  logLines,
   type PrivateRepositoryInChannel,
   repositoryFileIsText,
   repositoryFileReadWhole,
-  repositoryLineWindow,
   repositoryPathBlocked,
   repositoryReadAudience,
 } from "./repository-read-rules.ts";
@@ -614,23 +613,11 @@ export function createConversationRepositoryReads(deps: {
     // First, so a CI read that is off asks GitHub nothing.
     const open = await opened(turn, sharing, repository, "ci_log");
     if ("refused" in open) return open;
-    // The token reads its one repository: another's run is not found there.
-    const jobs: GitHubWorkflowJob[] = [];
-    for (let page = 1; ; page += 1) {
-      const listed = await open.api.listWorkflowRunJobs(runId, page);
-      jobs.push(...listed.jobs.filter((job) => job.runId === runId));
-      if (
-        listed.jobs.length < GITHUB_PAGE_ITEMS ||
-        page * GITHUB_PAGE_ITEMS >= listed.total
-      ) {
-        break;
-      }
-    }
-    const failed = jobs.filter((job) => job.conclusion === "failure");
-    const job =
-      args.job_id === undefined
-        ? failed[0]
-        : jobs.find((one) => one.id === args.job_id);
+    const { job, jobs, failedJobIds } = await ciJobOf(
+      open.api,
+      runId,
+      args.job_id,
+    );
     if (args.job_id !== undefined && job === undefined) {
       return { refused: "not_found" };
     }
@@ -641,12 +628,6 @@ export function createConversationRepositoryReads(deps: {
       number: runId,
       commit: null,
     };
-    const shownJob = (of: GitHubWorkflowJob) => ({
-      id: of.id,
-      name: truncatePost(maskSecrets(of.name), PULL_REQUEST_TITLE_CHARS),
-      status: of.status,
-      conclusion: of.conclusion,
-    });
     if (job === undefined) {
       return {
         text: fittedReadResult(
@@ -657,27 +638,20 @@ export function createConversationRepositoryReads(deps: {
             content: "no_failed_job",
           },
           "jobs",
-          jobs.slice(0, CONVERSATION_READ_LIST_LIMIT).map(shownJob),
+          jobs,
           dropLast,
         ),
         place,
       };
     }
-    const tail = new LogTail(args.before_line);
-    for await (const line of logLines(
-      await open.api.readJobLog(job.id, signal),
-    )) {
-      tail.push(line);
-    }
+    const tail = await ciLogTail(open.api, job.id, args.before_line, signal);
     return {
       text: tail.page({
         read: "ci_log",
         repository,
         run_id: runId,
-        job: shownJob(job),
-        failed_job_ids: failed
-          .slice(0, CONVERSATION_READ_LIST_LIMIT)
-          .map((one) => one.id),
+        job,
+        failed_job_ids: failedJobIds,
       }),
       place,
     };

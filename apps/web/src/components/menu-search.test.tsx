@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import {
   workAgent,
@@ -83,7 +84,7 @@ function searchRoutes({
   sessionsAnswer?: () => Response;
 } = {}) {
   const asked: string[] = [];
-  const read = { administered: false };
+  const read = { assigned: false };
   const answer = (rows: readonly unknown[], request: Request) => {
     const url = new URL(request.url);
     if (url.searchParams.has("q")) asked.push(`${url.pathname}${url.search}`);
@@ -96,13 +97,13 @@ function searchRoutes({
     read,
     routes: {
       "GET /v1/auth/me": () => json(200, account),
-      "GET /v1/administered-agents": () => {
-        read.administered = true;
+      "GET /v1/assigned-agents": () => {
+        read.assigned = true;
         // The administered list is plain agents: no list-only `activation` or `summary`.
         const items = administered.map(
           ({ activation: _, summary: __, ...agent }) => agent,
         );
-        return json(200, { items });
+        return assignedAgents(items);
       },
       [`GET /v1/sessions/${fix.id}`]: () => json(200, workSessionDetail(fix)),
       "GET /v1/agents": (request: Request) =>
@@ -146,7 +147,7 @@ function liveRoutes({
   failAgents?: boolean;
 } = {}) {
   const asked: string[] = [];
-  const read = { administered: 0 };
+  const read = { assigned: 0 };
   const rowsFor = <Row,>(
     request: Request,
     all: readonly Row[],
@@ -167,8 +168,8 @@ function liveRoutes({
     read,
     routes: {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/administered-agents": () => {
-        read.administered += 1;
+      "GET /v1/assigned-agents": () => {
+        read.assigned += 1;
         return json(200, { items: [] });
       },
       "GET /v1/agents": (request: Request) =>
@@ -339,7 +340,7 @@ describe("menu search: agents and sessions", () => {
     const { history } = renderAt("/", served.routes);
     await ready();
     const user = await openByRow();
-    await waitFor(() => expect(served.read.administered).toBe(true));
+    await waitFor(() => expect(served.read.assigned).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 50));
     await user.type(input() as HTMLInputElement, "배포");
     await screen.findByRole("option", { name: /배포 알림/ });
@@ -549,12 +550,13 @@ describe("menu search: a server that answers as the real one", () => {
     await ready();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(asked).toEqual([]);
-    expect(read.administered).toBe(0);
+    expect(read.assigned).toBe(0);
     await openByRow();
     await waitFor(() =>
       expect([...asked].sort()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
     );
-    await waitFor(() => expect(read.administered).toBe(1));
+    // An owner manages every agent: there is no list of some to read.
+    expect(read.assigned).toBe(0);
   });
 
   test("words typed after others were answered list no agent of the older words: a screen's name and Enter open the screen", async () => {
@@ -869,7 +871,7 @@ describe("menu search", () => {
       const self = me();
       const admin: AuthMeResponse = {
         ...self,
-        permissions: [...self.permissions, "session.admin_list"],
+        permissions: [...self.permissions, "session.workspace_list"],
       };
       renderAt("/", { "GET /v1/auth/me": () => json(200, admin) }, locale);
       const user = await setupUser();

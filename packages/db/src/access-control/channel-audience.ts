@@ -1,9 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases } from "../schema.ts";
-import { agentUsable } from "./administers.ts";
 import { codeChannelOpenTo } from "./code-channel-door.ts";
 import { channelKindOf } from "./conversation-visibility.ts";
+import { agentUsable } from "./relations.ts";
 import { andOfGiver, inPublicChannel, shareScope } from "./session-shares.ts";
 import { openToWorkspace } from "./session-team.ts";
 

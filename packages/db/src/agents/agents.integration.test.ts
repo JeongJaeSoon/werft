@@ -163,7 +163,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     return workspaceId;
   }
 
-  async function person(workspaceId: string, role: "admin" | "member") {
+  async function person(workspaceId: string, role: "owner" | "member") {
     const userId = randomUUID();
     await db.insert(users).values({
       id: userId,
@@ -213,6 +213,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId,
+      role: "manager",
       teamId,
       userId: keeper.actor?.userId ?? "",
     });
@@ -277,7 +278,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("pages walk created_at, id newest first through ties and microseconds, and only the last page has no next_cursor", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const tie = "2026-01-01 00:00:00.000001+00";
     const seeded = await seedAgents(workspaceId, [
@@ -317,7 +318,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
     // Exactly limit agents: one full page, nothing after it.
     const exact = await workspace();
-    const exactOwner = await person(exact, "admin");
+    const exactOwner = await person(exact, "owner");
     await seedAgents(exact, [tie, tie, tie]);
     expect(await walk(agentsService, exactOwner, 3)).toEqual([
       { ids: await idsInOrder(exact), next_cursor: null },
@@ -326,7 +327,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("more than the old 500 cap are all listed, and no cursor reads the first 50", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     await seedAgents(
       workspaceId,
@@ -347,7 +348,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("agents created during a walk never duplicate or hide the ones that were there", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const before = await seedAgents(
       workspaceId,
@@ -379,8 +380,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
   test("a cursor only positions: another workspace's cursor shows nothing of that workspace, and a forged one is refused", async () => {
     const mine = await workspace();
     const theirs = await workspace();
-    const me = await person(mine, "admin");
-    const them = await person(theirs, "admin");
+    const me = await person(mine, "owner");
+    const them = await person(theirs, "owner");
     const member = await person(theirs, "member");
     const agentsService = service();
     await seedAgents(mine, ["2026-01-01 00:00:00+00"]);
@@ -428,7 +429,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("q keeps names or slugs containing it, ids keeps those named, and both page by the same cursor", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const ids = await seedAgents(
       workspaceId,
@@ -473,9 +474,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     ).toEqual([fourth, first]);
   });
 
-  test("counts are the list read to its end and the agents the caller administers now, as /v1/administered-agents lists them", async () => {
+  test("counts are the list read to its end and the agents the caller administers now, as /v1/assigned-agents lists them", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const userId = owner.actor?.userId ?? "";
     const agentsService = service();
     const seeded = await seedAgents(
@@ -503,6 +504,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
+        role: "manager",
         teamId,
         userId,
         removedAt: state.removed ? new Date() : null,
@@ -523,11 +525,11 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(await agentsService.countAgents(owner)).toEqual({
       counts: {
         all: 6,
-        administered: 2,
+        assigned: 2,
         active: 0,
         draft: 6,
         inactive: 0,
-        ownerless: 4,
+        without_manager: 4,
         slack_installed: 0,
         awaiting_budget: 0,
       },
@@ -539,18 +541,21 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(await agentsService.countAgents(owner)).toEqual({
       counts: {
         all: 6,
-        administered: 2,
+        assigned: 2,
         active: 0,
         draft: 5,
         inactive: 1,
-        ownerless: 3,
+        without_manager: 3,
         slack_installed: 0,
         awaiting_budget: 0,
       },
     });
     expect(
       (
-        await agentsService.listAgents(owner, { limit: 50, ownerless: "true" })
+        await agentsService.listAgents(owner, {
+          limit: 50,
+          without_manager: "true",
+        })
       ).items
         .map((agent) => agent.id)
         .sort(),
@@ -565,13 +570,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       200,
     );
     // Created at the same moment: newest first falls back to id, descending.
-    expect(listed.map((agent) => agent.id)).toEqual(
+    expect(listed.map(({ agent }) => agent.id)).toEqual(
       [direct ?? "", viaTeam ?? ""].sort().reverse(),
     );
 
     // A disabled member administers nothing, as the owner list says. A second
     // owner keeps the workspace a live one.
-    await person(workspaceId, "admin");
+    await person(workspaceId, "owner");
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })
@@ -581,11 +586,11 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       await createPostgresAgentStore(db).count(workspaceId, { userId }),
     ).toEqual({
       all: 0,
-      administered: 0,
+      assigned: 0,
       active: 0,
       draft: 0,
       inactive: 0,
-      ownerless: 0,
+      without_manager: 0,
       slack_installed: 0,
       awaiting_budget: 0,
     });
@@ -595,11 +600,11 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(await agentsService.countAgents(member)).toEqual({
       counts: {
         all: 0,
-        administered: 0,
+        assigned: 0,
         active: 0,
         draft: 0,
         inactive: 0,
-        ownerless: 0,
+        without_manager: 0,
         slack_installed: 0,
         awaiting_budget: 0,
       },
@@ -611,7 +616,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("activation is the counts bucket each listed agent is in, while a draft's status stays active", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     async function releasedAgent() {
       const created = await newAgent(agentsService, owner);
@@ -668,7 +673,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a page's summaries say what reading each agent and its owners one by one says", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
 
     // A draft with a newer draft.
@@ -702,7 +707,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     await agentsService.updateAgent(owner, released.agent.id, {
       card: cardWith("v2"),
     });
-    await newAgent(agentsService, await person(await workspace(), "admin"));
+    await newAgent(agentsService, await person(await workspace(), "owner"));
 
     const page = await agentsService.listAgents(owner, {
       ...PAGE,
@@ -725,7 +730,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         settings_label: null,
         settings_model: null,
         draft_model: cardWith(longest).model,
-        admins: ["admin", "재무팀"],
+        managers: ["owner", "재무팀"],
         needs_input_count: 0,
         running_count: 0,
         parked_wait_count: 0,
@@ -748,7 +753,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         settings_model: release.settings.runtime_config_snapshot
           .model as string,
         draft_model: null,
-        admins: ["admin"],
+        managers: ["owner"],
         needs_input_count: 0,
         running_count: 0,
         parked_wait_count: 0,
@@ -786,7 +791,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a summary carries the start of agents_md over a legacy instructions", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, {
       ...cardWith("옛 지시"),
@@ -804,7 +809,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a summary names the Slack step its agent's tab asks for first, and none when nothing is left", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const newId = async () => (await newAgent(agentsService, owner)).agent.id;
 
@@ -1027,7 +1032,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a summary lists GitHub while the agent's switch is on and its settings name a repository", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const newId = async () => (await newAgent(agentsService, owner)).agent.id;
     async function settings(agentId: string, repositories: string[]) {
@@ -1071,7 +1076,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a card counts the agent's waiting and working sessions the caller can list, in a fixed number of statements", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const member = await person(workspaceId, "member");
     const ownerId = owner.actor?.userId ?? "";
     const memberId = member.actor?.userId ?? "";
@@ -1290,7 +1295,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("packages_enabled: a new agent starts off; a switch is the row's, one update_agent receipt names it, and no version is made", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await agentsService.createAgent(owner, {
       slug: `agent-${randomUUID().slice(0, 8)}`,
@@ -1332,7 +1337,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("security_level: a new agent is standard; a change is the row's, one update_agent receipt names it before and after, and the release stays", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = createAgentService({
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
@@ -1360,7 +1365,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const elsewhere = await workspace();
     const stranger = await newAgent(
       service(),
-      await person(elsewhere, "admin"),
+      await person(elsewhere, "owner"),
     );
     const levelsOf = async () =>
       (
@@ -1418,7 +1423,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("security_level: a save queued behind one that lowers the agent is judged by the lowered row, so it does not raise it back to a level not prepared", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const created = await newAgent(service(), owner);
     await db
       .update(agents)
@@ -1483,7 +1488,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("security_level: the database refuses a level outside the three", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const created = await newAgent(service(), owner);
     expect(
       await refusal(
@@ -1497,7 +1502,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("packages_enabled: a running session of an agent deleted or paused with the switch on is off from its next request; an active one keeps it", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     async function switchedOnWithSession() {
       const created = await newAgent(agentsService, owner);
@@ -1566,7 +1571,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a description is the row's: set, changed and cleared without a version, and a card without a role still summarises", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const operations = async () =>
       (
@@ -1637,7 +1642,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("an owner creates an agent, adds versions, releases and activates one", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
 
     const created = await newAgent(agentsService, owner);
@@ -1735,8 +1740,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("release creation and activation are separate audit rows with their own actors", async () => {
     const workspaceId = await workspace();
-    const author = await person(workspaceId, "admin");
-    const approver = await person(workspaceId, "admin");
+    const author = await person(workspaceId, "owner");
+    const approver = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, author);
     const version = created.versions[0];
@@ -1817,7 +1822,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a release is labelled by the Seoul second it was made, a tie numbered, and says when it went live and was replaced", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, cardWith("l1"));
     const v1 = created.versions[0];
@@ -1933,7 +1938,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("releases made at the same time answer with the distinct labels they keep", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, cardWith("t0"));
     const versionIds: string[] = [];
@@ -1965,7 +1970,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("of ten concurrent activations one wins and nine see REVISION_CONFLICT", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, cardWith("c0"));
     const releaseIds: string[] = [];
@@ -2027,7 +2032,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a release refuses to resolve once its connection or its model is gone", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const created = await newAgent(service(), owner);
     const version = created.versions[0];
     if (!version) throw new Error("no version");
@@ -2064,7 +2069,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("an agent id in upper case releases and activates the same release", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const created = await newAgent(service(), owner);
     const version = created.versions[0];
     if (!version) throw new Error("no version");
@@ -2087,7 +2092,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a card asking for more than the runtime installs is released on the runtime's tools; an unknown connection is not", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const created = await newAgent(
       service(),
       owner,
@@ -2120,7 +2125,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("another agent's version or release is not found, and the database refuses the pairing too", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const a = await newAgent(agentsService, owner, cardWith("a"));
     const b = await newAgent(agentsService, owner, cardWith("b"));
@@ -2171,7 +2176,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       ),
     ).toMatch(/agent_releases_version_fk/);
 
-    const elsewhere = await person(await workspace(), "admin");
+    const elsewhere = await person(await workspace(), "owner");
     expect(await codeOf(agentsService.getAgent(elsewhere, a.agent.id))).toBe(
       "NOT_FOUND",
     );
@@ -2180,7 +2185,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("versions and releases cannot be rewritten in place", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner);
     const version = created.versions[0];
@@ -2215,7 +2220,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a session keeps the release it was pinned to when the agent is activated anew", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, cardWith("p1"));
     const v1 = created.versions[0];
@@ -2277,7 +2282,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a policy change is a new release; a pinned session keeps the policy it started with", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     // Only MCP entries still decide the release; built-in ones are not read.
     const withPolicy = (search: "ask" | "deny") =>
@@ -2357,7 +2362,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a release stored before tool policies still reads, verifies and activates", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, cardWith("legacy"));
     const v1 = created.versions[0];
@@ -2415,7 +2420,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a card stored with a tone reads without it and its release still verifies", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, cardWith("v1"));
     // What a card written before 94S-761 holds, hashed tone included.
@@ -2478,7 +2483,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("a card stored with the retired tool fields reads without them and its release still verifies", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const agentsService = service();
     const created = await newAgent(agentsService, owner, cardWith("v1"));
     const base = cardWith("with tools");
@@ -2547,7 +2552,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("members and API keys cannot manage agents; a slug is taken once", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const member = await person(workspaceId, "member");
     const agentsService = service();
     const created = await newAgent(agentsService, owner);
@@ -2592,9 +2597,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
   test("an owner offboarded after the decision cannot write", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     // A second owner, so the workspace keeps a live one.
-    await person(workspaceId, "admin");
+    await person(workspaceId, "owner");
     const store = createPostgresAgentStore(db);
     await db
       .update(memberships)
