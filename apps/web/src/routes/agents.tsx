@@ -95,11 +95,15 @@ import {
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
-/** How many the whole list shows: the server's count leaves the assistant out. */
+/**
+ * How many rows the whole list shows: the server's count leaves the assistant
+ * out. One not turned on has its row only over agents; with none, the list is
+ * the empty state.
+ */
 const listedCount = (
   counts: CountAgentsResponse["counts"],
   assistant: ReturnType<typeof useListedAssistant>,
-) => counts.all + (assistant ? 1 : 0);
+) => counts.all + (assistant || (assistant === null && counts.all > 0) ? 1 : 0);
 
 /**
  * Every agent, the ones waiting for a manager, for those who name one, and the
@@ -332,6 +336,9 @@ function AgentList({
   const canAssign = useHasPermission("agent.without_manager.assign");
   const setsAssistant = useHasPermission("workspace.manage");
   const assistant = useListedAssistant();
+  const wholeList = scope === "all" && picked === null && query.trim() === "";
+  // It stands before the first agent, on no page of the API's list.
+  const heading = wholeList ? assistant : undefined;
   return (
     <div className="flex flex-col gap-4">
       {canAssign &&
@@ -487,17 +494,13 @@ function AgentList({
               paged={isPaged(listed)}
               picked={picked}
               onClear={clear}
-              assistant={
-                scope === "all" &&
-                from === 1 &&
-                picked === null &&
-                query.trim() === ""
-                  ? assistant
-                  : undefined
-              }
+              assistant={listed.start === 1 ? heading : undefined}
             />
             <CursorListFailure list={pages} />
-            <ListPagination list={listed} />
+            <ListPagination
+              list={listed}
+              lead={heading === undefined ? 0 : 1}
+            />
           </div>
         )
       ) : assigned.isPending || (ids.length > 0 && summaries.isPending) ? (

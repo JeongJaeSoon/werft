@@ -635,10 +635,35 @@ describe("에이전트 목록", () => {
       expect(sum()).toBe("$138.00");
     });
 
-    test("켜지 않았으면 수와 합계는 에이전트만의 것이다", async () => {
+    test("켜지 않았어도 켜러 가는 줄이 보이면 전체의 수에 들고, 합계는 에이전트만의 것이다", async () => {
       renderAt("/agents", routes(null));
+      await waitFor(() => expect(wholeList()).toBe("전체 5"));
       await waitFor(() => expect(sum()).toBe("$132.75"));
-      expect(wholeList()).toBe("전체 4");
+      expect(rows()).toBe(5);
+      expect(
+        screen.getByRole("button", { name: /^전체/ }).textContent,
+      ).toContain("5");
+      fireEvent.change(screen.getByRole("combobox", { name: "예산" }), {
+        target: { value: "0" },
+      });
+      await waitFor(() => expect(rows()).toBe(4));
+    });
+
+    test("켜지 않았고 에이전트도 없으면 줄이 없으니 전체는 0이다", async () => {
+      renderAt("/agents", routes(null, []));
+      await screen.findByRole("link", { name: "비서 설정" });
+      expect(wholeList()).toBe("전체 0");
+    });
+
+    test("비서의 줄이 없는 멤버에게는 전체의 수에도 없다", async () => {
+      renderAt("/agents", {
+        ...routes(fakeAssistant()),
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      });
+      await waitFor(() => expect(rows()).toBe(4));
+      expect(
+        screen.getByRole("button", { name: /^전체/ }).textContent,
+      ).toContain("4");
     });
 
     test("예산으로 거르면 비서는 예산이 0이어도 줄과 합계에서 빠지고, 고르기의 수에도 없다", async () => {
@@ -1169,12 +1194,14 @@ describe("에이전트 목록", () => {
         }),
     });
     await screen.findByRole("table");
+    // The seven and the assistant.
+    await screen.findByRole("button", { name: "전체 8" });
     const tabs = screen.getByRole("group", { name: "보여 줄 에이전트" });
     expect(
       within(tabs)
         .getAllByRole("button")
         .map((tab) => tab.textContent),
-    ).toEqual(["전체 7", "맡은 에이전트 2"]);
+    ).toEqual(["전체 8", "맡은 에이전트 2"]);
     expect(screen.queryByRole("list", { name: "세션 요약" })).toBeNull();
     expect(document.body.textContent).not.toContain("예상 비용");
     // Nothing on this screen reads the sessions' counts any more.
@@ -1281,7 +1308,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "GET /v1/assigned-agents": () => assignedAgents([server.detail().agent]),
     });
     expect(
-      (await screen.findByRole("button", { name: "전체 2" })).getAttribute(
+      (await screen.findByRole("button", { name: "전체 3" })).getAttribute(
         "aria-pressed",
       ),
     ).toBe("true");
@@ -1321,7 +1348,7 @@ describe("에이전트 목록 탭과 검색", () => {
       },
       "GET /v1/assigned-agents": () => assignedAgents([other]),
     });
-    const all = await screen.findByRole("button", { name: "전체 2" });
+    const all = await screen.findByRole("button", { name: "전체 3" });
     const search = screen.getByRole("searchbox", {
       name: "이름으로 찾기",
     });
@@ -1342,7 +1369,7 @@ describe("에이전트 목록 탭과 검색", () => {
       true,
     );
     expect(screen.getByRole("link", { name: "다른 에이전트" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "전체 2" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
     expect(
       listReads(api).map((c) => new URLSearchParams(c.search).get("q")),
     ).toEqual([null, "REFUND"]);
@@ -1429,7 +1456,7 @@ describe("에이전트 목록 탭과 검색", () => {
       ),
     ).toEqual([null, support.id]);
     // The tab counts stay the server's, which know no team.
-    expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
+    expect(await screen.findByRole("button", { name: "전체 4" })).toBeDefined();
 
     await showList(user, "맡은 에이전트 2");
     await screen.findByRole("link", { name: "지원 담당" });
@@ -1772,20 +1799,26 @@ describe("에이전트 목록 페이지", () => {
     });
     await screen.findByRole("link", { name: "에이전트 10" });
     expect(listedNames()).toEqual(range(1, 10));
-    expect(screen.getByText("55개 가운데 1–10")).toBeDefined();
+    // The assistant's row stands before them, on this page only.
+    const assistantRow = () =>
+      document.querySelector("[data-slot=assistant-row]") !== null;
+    expect(await screen.findByText("56개 가운데 1–11")).toBeDefined();
+    expect(assistantRow()).toBe(true);
     expect(screen.getAllByText("이 쪽 비용 합계").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "에이전트 20" });
     expect(listedNames()).toEqual(range(11, 20));
     expect(history.location.search).toBe("?from=11");
-    expect(screen.getByText("55개 가운데 11–20")).toBeDefined();
+    expect(screen.getByText("56개 가운데 12–21")).toBeDefined();
+    expect(assistantRow()).toBe(false);
 
     for (const last of [30, 40, 50, 55]) {
       await user.click(screen.getByRole("button", { name: "다음" }));
       await screen.findByRole("link", { name: `에이전트 ${last}` });
     }
     expect(listedNames()).toEqual(range(51, 55));
+    expect(screen.getByText("56개 가운데 52–56")).toBeDefined();
     expect(history.location.search).toBe("?from=51");
 
     await user.click(screen.getByRole("button", { name: "이전" }));
