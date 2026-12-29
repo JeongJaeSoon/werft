@@ -154,7 +154,7 @@ export const checkOfReceipt = (network: WorkspaceMcpNetwork) => ({
   ...(network === "private" ? { acknowledged_private: true } : {}),
 });
 
-export const DISCONNECTED = {
+const DISCONNECTED = {
   state: "none" as const,
   reauthReason: null,
   pendingFlowId: null,
@@ -178,3 +178,21 @@ const { toolList: _kept, ...replaced } = DISCONNECTED;
  * before stays, for the next read to say what changed.
  */
 export const RECONNECTED = { ...replaced, state: "active" as const };
+
+/**
+ * The connection's columns once it is taken out. An agent's keeps the list it
+ * had, shown nowhere: who connects it again need not be one who may turn tools
+ * on, and with nothing to compare every new one would open.
+ */
+export const takenOut = (
+  connection: Pick<
+    typeof workspaceMcpConnections.$inferSelect,
+    "subject" | "generation" | "toolList"
+  >,
+) => ({
+  ...DISCONNECTED,
+  ...(connection.subject.startsWith("agent:")
+    ? { toolList: connection.toolList }
+    : {}),
+  generation: connection.generation + 1,
+});

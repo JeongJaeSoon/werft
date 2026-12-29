@@ -685,6 +685,20 @@ describe("워크스페이스 MCP 서버의 바뀐 도구", () => {
     );
   });
 
+  test("a new tool the rules already let through is named, not said to be off", async () => {
+    const { off: _off, ...listed } = offTool("look", "new");
+    const read = server({ tools: [search, { ...listed, allowed: true }] });
+    renderAt(PAGE, {
+      ...routes([server()]),
+      [`POST ${TOOLS}/refresh`]: () =>
+        json(200, { ...read, tool_changes: { ...NONE, added: ["look"] } }),
+    });
+    const { connection, user } = await opened();
+    await user.click(again());
+    await within(connection).findByText("도구 1개가 바뀌었습니다");
+    expect(changedLines(connection)).toEqual(["새 도구 1개: look"]);
+  });
+
   test("tools still off are named for whoever comes later, with no reading of their own", async () => {
     renderAt(PAGE, routes([server({ tools: CHANGED })]));
     const { connection } = await opened();

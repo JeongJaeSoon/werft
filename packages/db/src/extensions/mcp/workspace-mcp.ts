@@ -53,7 +53,6 @@ import {
 import {
   checkOfReceipt,
   connectionFor,
-  DISCONNECTED,
   heldConnection,
   heldServer,
   listedColumns,
@@ -61,6 +60,7 @@ import {
   RECONNECTED,
   signsInWith,
   subjectOfReceipt,
+  takenOut,
   writeReceipt,
 } from "./workspace-mcp-rows.ts";
 import {
@@ -517,7 +517,7 @@ export function createPostgresWorkspaceMcpStore(
           if (own || (row.authKind ?? server.authKind) !== "oauth") continue;
           await tx
             .update(workspaceMcpConnections)
-            .set({ ...DISCONNECTED, generation: row.generation + 1 })
+            .set(takenOut(row))
             .where(connectionOf(server.id, row.subject));
         }
         await writeReceipt(
@@ -852,10 +852,11 @@ export function createPostgresWorkspaceMcpStore(
           [...PERSON_PURPOSES, "mcp_bearer_token"],
           ref,
         );
-        const generation = connection.generation + 1;
+        const out = takenOut(connection);
+        const { generation } = out;
         await tx
           .update(workspaceMcpConnections)
-          .set({ ...DISCONNECTED, generation })
+          .set(out)
           .where(connectionOf(server.id, ref));
         await writeReceipt(
           tx,
@@ -1368,7 +1369,7 @@ export function createPostgresWorkspaceMcpStore(
           if (row.subject === SUBJECT) {
             await tx
               .update(workspaceMcpConnections)
-              .set({ ...DISCONNECTED, generation: row.generation + 1 })
+              .set(takenOut(row))
               .where(where);
           } else {
             await tx.delete(workspaceMcpConnections).where(where);

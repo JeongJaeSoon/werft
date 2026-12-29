@@ -442,11 +442,11 @@ describe("the tools a server lists to each account", () => {
           (await at.service.list(at.admin)).items[0]?.tools_unread,
       };
     },
-    async agent(at: World) {
+    async agent(at: World, first: unknown[] = [read("search")]) {
       const { admin, agentId, server } = at;
       const connect = (token: string) =>
         at.service.putAgentBearerToken(admin, agentId, server.id, { token });
-      let own = at.account(read("search"));
+      let own = at.account(...first);
       await connect(own);
       return {
         subject: `agent:${agentId}`,
@@ -689,6 +689,62 @@ describe("the tools a server lists to each account", () => {
         await own.refresh();
         expect(await own.unread()).toBeUndefined();
       });
+    });
+  }
+
+  for (const [byDefault, first] of [
+    ["allow_all", ["search", "look", "create"]],
+    // What writes needs an owner's word, on a first connection too.
+    ["read_only", ["search", "look"]],
+  ] as const) {
+    test(`${byDefault}: an agent first connected after the tools changed goes by the default for those alone, on each screen as it stands`, async () => {
+      const at = await world();
+      await rule(at, byDefault);
+      const shared = await PLACES.workspace(at);
+      const now = [read("search"), read("look"), write("create")];
+      shared.list(...now);
+      const agents = await PLACES.agent(at, now);
+      const offOnTab = async () =>
+        (await at.agentTab.list(at.admin, at.agentId)).items[0]?.tools
+          .filter(({ off }) => off !== undefined)
+          .map(({ name }) => name);
+      const offInSettings = async () =>
+        (await at.service.list(at.admin)).items[0]?.tools
+          .filter(({ off }) => off !== undefined)
+          .map(({ name }) => name);
+      expect(await callable(at, agents)).toEqual([...first]);
+      expect(await offOnTab()).toEqual([]);
+      // The workspace's own list is as it was read.
+      expect(await callable(at, shared)).toEqual(["search"]);
+
+      expect((await shared.refresh())?.added).toEqual(["look", "create"]);
+      expect(await callable(at, agents)).toEqual([...first]);
+      expect(await offOnTab()).toEqual([]);
+      expect(await offInSettings()).toEqual([]);
+
+      agents.list(...now, read("later"));
+      expect((await agents.refresh())?.added).toEqual(["later"]);
+      expect(await callable(at, agents)).toEqual([...first]);
+      expect(await offOnTab()).toEqual(["later"]);
+    });
+  }
+
+  for (const place of ["workspace", "agent"] as const) {
+    test(`disconnecting the ${place}'s connection and connecting it again turns no new tool on`, async () => {
+      const at = await world();
+      await rule(at, "allow_all");
+      const own = await PLACES[place](at);
+      await (place === "workspace"
+        ? at.service.disconnect(at.admin, at.server.id)
+        : at.service.disconnectAgent(at.admin, at.agentId, at.server.id));
+      if (place === "agent") {
+        expect(await listOf(at, agentOf(at.agentId))).toBe(null);
+      }
+      expect(await callable(at, own)).toEqual(
+        place === "workspace" ? ["search"] : [],
+      );
+      await own.reconnect(read("search"), read("look"));
+      expect(await callable(at, own)).toEqual(["search"]);
     });
   }
 

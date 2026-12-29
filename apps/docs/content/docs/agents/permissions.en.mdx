@@ -376,7 +376,8 @@ When a server adds a tool, removes one or changes one between reading and writin
 | Removed | Only its name is shown |
 
 - **Who turns a tool on**: for the workspace's and agents' connections, a workspace owner does on the server's screen. An agent manager can read the tools again and see what changed on the agent's **Connections** tab. You turn on a tool only your own account has under **My account › Linked accounts**, unless an owner blocked it or the server's default does not allow it.
-- **First connection**: every tool found by the first read follows the server's default. When you reconnect or switch accounts, the new list is compared with the one before.
+- **First connection**: tools found by the first read follow the server's default, so on a server that allows reading only, a tool that writes stays off here too. When you reconnect or switch accounts, the new list is compared with the one before. Disconnecting a personal connection deletes its list, so the next connection counts as the first again.
+- **An agent first connected after the tools changed**: the tools it is given then follow the default, even ones the workspace's connection has not read yet, and reading the tools again for the workspace does not turn them off. A tool that appears later starts off for this agent too.
 - **Tools another account already has**: when a tool that the workspace's or another agent's connection already has appears on one more connection, it follows the access already set for that tool.
 - **If the list cannot be read to the end**: the earlier list stays and no tool is turned off.
 - **Running sessions**: they do not stop. A tool that is off is refused from the next call.
