@@ -256,7 +256,6 @@ export type AgentGitHubSettingsRow = {
   repositories: unknown;
   features: unknown;
   actionsAllow: unknown;
-  startRepositoryId: string | null;
   /** Null on a row saved before the column; reads as `allow`. */
   pushAttached: string | null;
   revision: number;

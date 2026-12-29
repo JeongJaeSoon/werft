@@ -30,7 +30,6 @@ const detail = {
   agent: {
     id: AGENT_ID,
     name: "결제 봇",
-    settings_version_no: 1,
     settings_label: null,
     settings_is_active: true,
   },

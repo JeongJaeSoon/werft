@@ -95,8 +95,6 @@ Long work waits only behind short work that is waiting. With a slot free and no 
 
 A long turn already running is not cut. While short work keeps coming, long work waits; it is not dropped. When a long session competes for its slot again at the end of a turn, waiting short work takes it ahead of other long work. A short session whose next turn is in line keeps its slot while only long work waits. A worker left idle with no next turn, and a turn waiting on a person's answer, give their slot to long work too.
 
-`queue_long_session_sec` is no longer read. Its saved value stays and is removed two releases on. The old key `queue_long_share_percent` is removed, and a `PATCH /v1/installation-config` that names it gets `400 BAD_REQUEST`.
-
 While every slot is taken, a slot is made in this order.
 
 1. A worker that idles with no next turn is stopped.
@@ -152,8 +150,6 @@ The work goes on by itself, with no person, in a new `queued` turn of the same o
 - The turn that carries on must run the long turn time again before it is asked again.
 
 A checkpoint holds only the conversation, the commits and the files git does not ignore. When a turn that yielded goes on in another worker, files `.gitignore` leaves out (`node_modules`, build caches), files outside the workspace (`/tmp`, caches under the home directory) and the processes that were running are not there.
-
-`turn_yield_after_sec` is no longer read. Its saved value stays and is removed two releases on.
 
 These rules keep a yield from losing work.
 

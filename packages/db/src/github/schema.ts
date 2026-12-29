@@ -250,9 +250,8 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
   // The repositories agent sessions may reach. Null allows none. `revision`
   // covers it.
   repositoryCeiling: jsonb("repository_ceiling").$type<unknown>(),
-  // contract: no code reads or writes `pull_request` or
-  // `pull_request_revision` since the release after v0.6.6, their last user.
-  // A later release drops them.
+  // contract: nothing reads or writes these two. The release after the first
+  // one to retire them can drop them.
   pullRequest: jsonb("pull_request").$type<unknown>(),
   pullRequestRevision: integer("pull_request_revision").notNull().default(0),
   oauthClientSecretSet: boolean("oauth_client_secret_set")
@@ -274,6 +273,7 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
     .notNull()
     .defaultNow(),
 });
+retireColumns(githubWorkspaceSettings, "pullRequest", "pullRequestRevision");
 
 /**
  * The connection each catalog repository's work uses, per role. A row is not deleted when its connection is: the
@@ -414,7 +414,8 @@ export const agentGitHubSettings = pgTable(
     pushApproval: boolean("push_approval").notNull().default(false),
     features: jsonb().$type<GitHubFeatures>().notNull(),
     actionsAllow: jsonb("actions_allow").$type<unknown[]>().notNull(),
-    // A session named no repository starts on this one.
+    // Retired. A save clears what an older one left, for the check below; the
+    // column can go once no running version does that.
     startRepositoryId: text("start_repository_id"),
     // `allow` | `ask` | `deny` for a push to an attached repository. Null on
     // a row saved before the column, which reads as `ask`; no column default,
@@ -454,7 +455,7 @@ export const agentGitHubSettings = pgTable(
     ),
   ],
 );
-retireColumns(agentGitHubSettings, "pushApproval");
+retireColumns(agentGitHubSettings, "pushApproval", "startRepositoryId");
 
 /** A value in `secret_values`, under the row's own `<kind>:<id>`. */
 export type SettingsCredentialSource = "stored";

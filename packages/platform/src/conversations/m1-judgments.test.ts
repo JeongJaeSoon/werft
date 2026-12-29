@@ -89,7 +89,7 @@ const judgeOf = (
   ) => Promise<M1Judgment>,
   caughtUp: (subject: M1Subject) => Promise<M1CatchUp> = async () => ({
     outcome: "not_caught_up",
-    reason: "no_active_release",
+    reason: "no_active_settings",
   }),
 ): M1Judge & {
   subjects: M1Subject[];
@@ -455,7 +455,7 @@ describe("createM1BatchJudge's catch-up", () => {
         async (): Promise<M1CatchUp> =>
           outcome === "closed"
             ? { outcome }
-            : { outcome, reason: "no_active_release" },
+            : { outcome, reason: "no_active_settings" },
       );
       const { recorded, lines, dropped, store } = batchStore();
       const result = await createM1BatchJudge({ judge, store }).catchUp(

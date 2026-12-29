@@ -470,7 +470,6 @@ integration("session list relations, search and counts on PostgreSQL", () => {
     expect(page.items[0]?.agent).toEqual({
       id: agentX,
       name: "Checkout fixer",
-      settings_version_no: 3,
       settings_label: "2026-10-30_14:30:28",
       settings_is_active: false,
       settings_unapplied_reason: null,
@@ -551,7 +550,6 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       agent: {
         id: agentX,
         name: "Checkout fixer",
-        settings_version_no: 3,
         settings_label: "2026-10-30_14:30:28",
         settings_is_active: false,
       },
@@ -563,7 +561,6 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       agent: {
         id: agentY,
         name: "Docs writer",
-        settings_version_no: 1,
         settings_label: "2026-10-30_00:00:00",
         settings_is_active: false,
       },

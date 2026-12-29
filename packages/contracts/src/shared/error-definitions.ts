@@ -55,6 +55,7 @@ export const API_ERROR_DEFINITIONS: Readonly<
   AGENT_NOT_ACTIVE: row("conflict", 409),
   AGENT_HAS_MANAGER: row("conflict", 409),
   AGENT_NOT_RUNNABLE: row("conflict", 409),
+  AGENT_SETTINGS_UNAVAILABLE: row("conflict", 409),
   ALREADY_EXISTS: row("conflict", 409),
   BACKEND_UNAVAILABLE: row("unavailable", 503, true),
   BAD_REQUEST: row("invalid_request", 400),
@@ -71,7 +72,6 @@ export const API_ERROR_DEFINITIONS: Readonly<
   // Only the Slack channel search's own cursor; session events would answer 410.
   CURSOR_EXPIRED: row("invalid_request", 400),
   DECISION_MODEL_REQUIRED: row("conflict", 409),
-  ENDPOINT_RETIRED: row("not_found", 410),
   FORBIDDEN: row("forbidden", 403),
   GITHUB_APP_CONFLICT: row("conflict", 409),
   GITHUB_LINK_NOT_CONFIGURED: row("conflict", 409),
@@ -117,7 +117,6 @@ export const API_ERROR_DEFINITIONS: Readonly<
   PUSH_SOURCE_MISSING: row("conflict", 409),
   RATE_LIMITED: row("limited", 429, true),
   RECOVERY_REQUIRED: row("conflict", 409),
-  RELEASE_SPEC_UNAVAILABLE: row("conflict", 409),
   REQUEST_EXPIRED: row("conflict", 409),
   REQUEST_STALE: row("conflict", 409),
   REQUEST_TIMEOUT: row("unavailable", 408, true),
