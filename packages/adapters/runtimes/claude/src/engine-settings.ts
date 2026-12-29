@@ -77,12 +77,10 @@ export function modeSettings(input: {
         : resourceAllowRules(input.resourceServer)),
     ],
   };
-  const permissions = rules.allow.length === 0 ? {} : { permissions: rules };
-  if (input.permissionMode === "auto") {
-    return {
-      ...permissions,
-      autoMode: platformAutoMode(input.trusted, rules.allow),
-    };
-  }
-  return permissions;
+  return {
+    permissions: rules,
+    ...(input.permissionMode === "auto"
+      ? { autoMode: platformAutoMode(input.trusted, rules.allow) }
+      : {}),
+  };
 }
