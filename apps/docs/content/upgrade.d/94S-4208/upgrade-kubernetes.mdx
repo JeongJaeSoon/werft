@@ -4,7 +4,9 @@
 
 올리기 전에 values에서 둘 중 하나를 한다.
 
-- **끈다**(권장): `worker.vm.docker.enabled: false`. docker 세션을 띄우는 기능이 아직 없어 세션이 도는 모습은 달라지지 않는다. 쓰던 전용 namespace는 거부 규칙과 함께 남고, 이제 `docker` 칸이 있는 Pod를 모두 거부한다.
+- **끈다**(권장): `worker.vm.docker.enabled: false`. docker 세션을 띄우는 기능이 아직 없어 세션이 도는 모습은 달라지지 않는다. 할 일의 차례는 설치하는 방법에 따라 다르다.
+  - **`helm upgrade`로 올리는 설치**: 값을 바꾸고 올린다. 쓰던 전용 namespace는 거부 규칙과 함께 남고, 이제 `docker` 칸이 있는 Pod를 모두 거부한다.
+  - **클러스터를 읽지 않는 설치**(GitOps, `helm template`): 끄기 전에 그 namespace를 비우고 지운다. 그다음 값을 바꾸고 올린다. namespace 이름은 `worker.vm.docker.namespace.name`이고, 비워 두었으면 `<release namespace>-docker`다.
 - **이미지를 적는다**: `worker.vm.docker.image`에 `docker:<판>-dind` 이미지를 digest로 고정해 적는다. 그 이미지의 취약점 검사와 판올림은 운영자가 맡는다.
 
 켠 적이 없는 설치와 이미지를 이미 적은 설치는 할 일이 없다. `vPREVIOUS`로 되돌릴 수 있다. 자세한 설정은 [docker 세션 자리](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)에 있다.

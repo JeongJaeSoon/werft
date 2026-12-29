@@ -4,7 +4,9 @@
 
 上げる前に、values で次のどちらかを行います。
 
-- **無効にする**（推奨）: `worker.vm.docker.enabled: false`。docker セッションを起動する機能はまだないため、セッションの動きは変わりません。使っていた専用の namespace は拒否ルールとともに残り、`docker` コンテナのある Pod をすべて拒否するようになります。
+- **無効にする**（推奨）: `worker.vm.docker.enabled: false`。docker セッションを起動する機能はまだないため、セッションの動きは変わりません。作業の順序は設置の方法によって変わります。
+  - **`helm upgrade` で上げる設置**: 値を変えて上げます。使っていた専用の namespace は拒否ルールとともに残り、`docker` コンテナのある Pod をすべて拒否するようになります。
+  - **クラスターを読まない設置**（GitOps、`helm template`）: 無効にする前に、その namespace を空にして削除します。その後で値を変えて上げます。namespace の名前は `worker.vm.docker.namespace.name` で、空なら `<release namespace>-docker` です。
 - **イメージを書く**: `worker.vm.docker.image` に `docker:<版>-dind` イメージを digest で固定して書きます。そのイメージの脆弱性検査とバージョンの更新は運用者が行います。
 
 有効にしたことのない設置と、すでにイメージを書いている設置は、作業はありません。`vPREVIOUS` に戻せます。設定の詳細は [docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)にあります。

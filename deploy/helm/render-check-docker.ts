@@ -802,7 +802,7 @@ export async function checkWorkerDocker(
     [
       "on without an image",
       [...workers, ...vm, "--set", "worker.vm.docker.enabled=true"],
-      "Set worker.vm.docker.enabled=false, or name your own image",
+      "first empties the docker namespace and deletes it), or name your own image",
     ],
     [
       "a docker image by tag",

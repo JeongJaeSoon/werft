@@ -435,7 +435,7 @@ runs privileged. The chart names none of its own while no session runs docker.
 {{- define "ap.dockerImage" -}}
 {{- $image := dig "docker" "image" "" (default dict .Values.worker.vm) | default "" | toString | trim -}}
 {{- if not $image -}}
-{{- fail "worker.vm.docker.enabled needs worker.vm.docker.image: the chart no longer brings an image, because no session runs Docker on this version yet. Nothing was changed. Set worker.vm.docker.enabled=false, or name your own image by digest, <image>@sha256:<64 hex digits>" -}}
+{{- fail "worker.vm.docker.enabled needs worker.vm.docker.image: the chart no longer brings an image, because no session runs Docker on this version yet. Nothing was changed. Set worker.vm.docker.enabled=false (an install that does not read the cluster, such as GitOps or helm template, first empties the docker namespace and deletes it), or name your own image by digest, <image>@sha256:<64 hex digits>" -}}
 {{- end -}}
 {{- if not (regexMatch "^[^@[:space:]]+@sha256:[a-f0-9]{64}$" $image) -}}
 {{- fail (printf "worker.vm.docker.image must name an image by digest, <image>@sha256:<64 hex digits> (got %q)" $image) -}}

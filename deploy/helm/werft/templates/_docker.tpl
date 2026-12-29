@@ -26,8 +26,9 @@ is never left without them.
 # Every Pod in a docker namespace, whoever makes it: the highest level's VM
 # only, with the worker labels (so the worker NetworkPolicy holds it), nothing
 # of the node's, the worker's ServiceAccount without a token, privileged only
-# in the slot named docker, which runs the chart's image and start script as
-# the scheduler makes it, and the worker slot as the scheduler makes it.
+# in the slot named docker, which runs worker.vm.docker.image and the chart's
+# start script as the scheduler makes it, and the worker slot as the scheduler
+# makes it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

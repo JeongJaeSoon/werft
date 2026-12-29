@@ -4,7 +4,9 @@ Only installs with `worker.vm.docker.enabled: true` and no `worker.vm.docker.ima
 
 Before you upgrade, do one of these in your values.
 
-- **Turn it off** (recommended): `worker.vm.docker.enabled: false`. Launching docker sessions is not available yet, so sessions run as before. The dedicated namespace stays with its refusal rules, which now refuse every Pod with a `docker` container.
+- **Turn it off** (recommended): `worker.vm.docker.enabled: false`. Launching docker sessions is not available yet, so sessions run as before. What to do first depends on how you install.
+  - **Installs upgraded with `helm upgrade`**: change the value and upgrade. The dedicated namespace stays with its refusal rules, which now refuse every Pod with a `docker` container.
+  - **Installs that do not read the cluster** (GitOps, `helm template`): empty that namespace and delete it before you turn docker off. Then change the value and upgrade. Its name is `worker.vm.docker.namespace.name`, or `<release namespace>-docker` when that is empty.
 - **Name an image**: put a `docker:<version>-dind` image in `worker.vm.docker.image`, pinned by digest. Scanning that image for vulnerabilities and moving it to a new version are up to you.
 
 Installs that never turned this on, and installs that already name an image, have nothing to do. You can roll back to `vPREVIOUS`. The settings are described in [Docker sessions](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택).
