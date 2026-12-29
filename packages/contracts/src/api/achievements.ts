@@ -378,7 +378,11 @@ export const sessionAchievementSchema = z
     rule_id: z.uuid(),
     rule_family_id: z.uuid(),
     type_id: z.uuid(),
-    title: z.string().min(1),
+    /**
+     * Null, as the evidence and its payload are, for a file nobody is given
+     * since its request was deleted in Slack.
+     */
+    title: z.string().min(1).nullable(),
     link: z.string().min(1),
     evidence_kind: achievementEvidenceKindSchema,
     /** Null for `conversation`. */

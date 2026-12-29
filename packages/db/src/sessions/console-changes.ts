@@ -11,7 +11,11 @@ import type { Database } from "../queries.ts";
 import { attempts, pendingRequests, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sourceKept } from "./pending-requests.ts";
-import { actionableOfSession, answerable } from "./pending-status.ts";
+import {
+  actionableOfSession,
+  answerable,
+  takesAnswers,
+} from "./pending-status.ts";
 import { sessionFilter } from "./session-fleet.ts";
 
 type ConsoleSources = Parameters<typeof sessionFilter>[1] &
@@ -47,6 +51,7 @@ export function createPostgresConsoleChanges(
         and(
           eq(pendingRequests.sessionId, sessions.id),
           answerable(DB_NOW),
+          takesAnswers(),
           sourceKept(sources),
         ),
       )

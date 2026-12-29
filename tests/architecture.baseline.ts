@@ -668,6 +668,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/asking-session.ts",
   "packages/db/src/testing/checkpoints.ts",
   "packages/db/src/testing/conversation-records.ts",
+  "packages/db/src/testing/conversation-words.ts",
   "packages/db/src/testing/decision-model.ts",
   "packages/db/src/testing/egress-entry.ts",
   "packages/db/src/testing/empty-admin-team.ts",

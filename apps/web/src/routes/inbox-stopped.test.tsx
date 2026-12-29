@@ -142,7 +142,7 @@ test("whoever sets budgets sees what the stopped work's agent spent of its budge
     within(panel)
       .getByRole("link", { name: "예산 바꾸기" })
       .getAttribute("href"),
-  ).toBe(`/agents/${AGENT_ID}?tab=settings#set-budget`);
+  ).toBe(`/agents/${AGENT_ID}?tab=budget`);
 });
 
 test("anyone else is told whom to ask, and no amount is read for them", async () => {

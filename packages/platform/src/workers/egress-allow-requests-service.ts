@@ -22,6 +22,7 @@ import {
   requirePermittedOnceConfirmed,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { viewerFor } from "../sessions/index.ts";
 import {
   type EgressDestinationService,
   egressHostOf,
@@ -169,6 +170,7 @@ export function createEgressAllowRequestService(
       }
       // A manager is allowed whatever the id names.
       const made = await store.create({
+        ...(await viewerFor(authorization, caller)),
         principal: caller,
         actorUserId: userId,
         workspaceId: caller.ownerId,
@@ -199,6 +201,7 @@ export function createEgressAllowRequestService(
       });
       personOf(caller);
       const page = await store.list({
+        ...(await viewerFor(authorization, caller)),
         workspaceId: caller.ownerId,
         agentId,
         presentTeamOnly: await readsPresentTeamOnly(
@@ -220,6 +223,7 @@ export function createEgressAllowRequestService(
     ): Promise<ListEgressAllowRequestsResponse> {
       const change = await manager(caller);
       const page = await store.list({
+        ...(await viewerFor(authorization, caller)),
         workspaceId: change.workspaceId,
         state: query.state,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
@@ -244,6 +248,7 @@ export function createEgressAllowRequestService(
         if (!UUID.test(rawId)) throw NOT_FOUND();
         const returned = await store.return({
           ...change,
+          ...(await viewerFor(authorization, caller)),
           id,
           reason: body.reason,
         });
@@ -277,6 +282,7 @@ export function createEgressAllowRequestService(
       );
       const allowed = await store.allow({
         ...change,
+        ...(await viewerFor(authorization, caller)),
         id,
         scope: body.scope,
         network,

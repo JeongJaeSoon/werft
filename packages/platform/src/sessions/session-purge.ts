@@ -1,3 +1,4 @@
+import type { UploadsPurge } from "../checkpoints/index.ts";
 import type {
   SessionPurge,
   SessionPurgeObjects,
@@ -19,6 +20,7 @@ export type SessionPurgeRun = {
   objects: number;
   archiveObjects: number;
   objectsNotCounted: number;
+  uploads: number;
 };
 
 /**
@@ -27,6 +29,8 @@ export type SessionPurgeRun = {
  * objects that fails leaves every row, so what counts the stored bytes still
  * counts them, and the run that takes the claim over starts with the objects
  * again. A session that fails is heard by `onFailure` and the run goes on.
+ * Last go the uploads of the messages and sessions that are gone, which no
+ * session's own objects are.
  *
  * `objects` is what lets go of a session's objects: null for a deployment
  * with no object store, and answering null where the store holds nothing.
@@ -38,6 +42,7 @@ export async function purgeDeletedSessions(input: {
     purgeSession(
       sessionId: string,
     ): Promise<{ archiveObjects: number; objects: number } | null>;
+    purgeUploads(options: UploadsPurge): Promise<number>;
   } | null;
   onFailure?: (error: unknown) => void;
 }): Promise<SessionPurgeRun> {
@@ -53,6 +58,7 @@ export async function purgeDeletedSessions(input: {
     objects: 0,
     archiveObjects: 0,
     objectsNotCounted: 0,
+    uploads: 0,
   };
   const failed = (error: unknown) => {
     run.failed += 1;
@@ -83,6 +89,15 @@ export async function purgeDeletedSessions(input: {
     } catch (error) {
       failed(error);
     }
+  }
+  try {
+    run.uploads =
+      (await input.objects?.purgeUploads({
+        dryRun: false,
+        deletedOnly: true,
+      })) ?? 0;
+  } catch (error) {
+    failed(error);
   }
   return run;
 }

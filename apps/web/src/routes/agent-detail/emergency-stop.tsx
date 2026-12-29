@@ -8,11 +8,8 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
-  DangerZoneRow,
   Fold,
   formatTableDateTime,
-  RowAction,
-  SettingRow,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, type RefObject, useState } from "react";
@@ -44,7 +41,7 @@ export function emergencyStopLine(
       });
 }
 
-/** Under the agent's header on every tab while the stop holds. */
+/** Under the agent's header on every page while the stop holds. */
 export function EmergencyStopBanner({
   agent,
   canAct,
@@ -90,69 +87,31 @@ export function EmergencyStopBanner({
   );
 }
 
-/** The first row of the danger zone: stop the agent, or turn it on again. */
-export function EmergencyStopRow({
+/** On the overview, where the agent's state is: stops it at once. */
+export function EmergencyStopButton({
   agent,
-  canResume,
   landing,
   onDone,
 }: {
   readonly agent: Agent;
-  /** Fewer people turn it on again than stop it. */
-  readonly canResume: boolean;
-  /** Where the focus goes once the write turns the row into the other one. */
+  /** Where the focus goes once the stop takes the button away. */
   readonly landing: RefObject<HTMLElement | null>;
   readonly onDone: (message: string) => void;
 }) {
-  const { t, locale } = useI18n();
-  const [kind, setKind] = useState<Kind | null>(null);
-  const stop = agent.emergency_stop;
-  const dialog = (
-    <EmergencyStopDialog
-      agent={agent}
-      kind={kind}
-      landing={landing}
-      onClose={() => setKind(null)}
-      onDone={onDone}
-    />
-  );
-  if (stop) {
-    return (
-      <>
-        <SettingRow
-          stackOnPhone
-          title={t("agent.estop.status")}
-          description={
-            <span className="[overflow-wrap:anywhere]">
-              {emergencyStopLine(t, locale, stop)}
-            </span>
-          }
-          actions={
-            canResume ? (
-              <RowAction
-                variant="outline"
-                className="border-border-strong"
-                onClick={() => setKind("resume")}
-              >
-                {t("agent.estop.resumeAction")}
-              </RowAction>
-            ) : undefined
-          }
-        />
-        {dialog}
-      </>
-    );
-  }
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <DangerZoneRow
-        stackOnPhone
-        title={t("agent.estop.row")}
-        description={t("agent.estop.rowHint")}
-        actionLabel={t("agent.estop.action")}
-        onAction={() => setKind("stop")}
+      <Button type="button" variant="danger" onClick={() => setOpen(true)}>
+        {t("agent.estop.action")}
+      </Button>
+      <EmergencyStopDialog
+        agent={agent}
+        kind={open ? "stop" : null}
+        landing={landing}
+        onClose={() => setOpen(false)}
+        onDone={onDone}
       />
-      {dialog}
     </>
   );
 }

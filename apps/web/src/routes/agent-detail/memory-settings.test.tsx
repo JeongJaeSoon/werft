@@ -52,7 +52,7 @@ function memoryTab(
   return { ...rest, server, sent };
 }
 
-describe("에이전트 기억 탭의 기억 설정", () => {
+describe("에이전트 기억 쪽의 기억 설정", () => {
   test("a pick is saved at once; one above the workspace's range is not sent, and says why on the button", async () => {
     const { sent } = memoryTab("off", "read_only");
     const user = await setupUser();

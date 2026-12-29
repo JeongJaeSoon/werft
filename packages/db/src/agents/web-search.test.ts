@@ -22,6 +22,7 @@ let db: Database;
 const ws = crypto.randomUUID();
 const other = crypto.randomUUID();
 const adminId = crypto.randomUUID();
+const keeperId = crypto.randomUUID();
 let agentId: string;
 let otherAgentId: string;
 
@@ -80,7 +81,6 @@ beforeEach(async () => {
     { id: other, slug: "other", name: "other", settings: {} },
   ]);
   // A second owner, so the first can be demoted: a workspace keeps one.
-  const keeperId = crypto.randomUUID();
   await db.insert(users).values([
     { id: adminId, email: "admin@example.com", displayName: "admin" },
     { id: keeperId, email: "keeper@example.com", displayName: "keeper" },
@@ -177,7 +177,7 @@ describe("the workspace's web search switch and domain list", () => {
         .where(eq(workspaces.id, id))
     )[0]?.settings;
 
-  test("merges into the settings, keeping every other key, stores a null list, and leaves a receipt with before and after", async () => {
+  test("merges what is sent into the settings, keeping every other key, stores a null list, and leaves a receipt with what changed before and after", async () => {
     const store = createPostgresWebSearchSetting(db);
     const domains = { kind: "allow" as const, domains: ["docs.example.com"] };
     expect(
@@ -185,8 +185,7 @@ describe("the workspace's web search switch and domain list", () => {
         workspaceId: ws,
         actorUserId: adminId,
         principal: principal(),
-        enabled: false,
-        domains,
+        change: { web_search: false, web_search_domains: domains },
       }),
     ).toBeTruthy();
     expect(await settingsOf(ws)).toEqual({
@@ -194,12 +193,21 @@ describe("the workspace's web search switch and domain list", () => {
       web_fetch_preflight: true,
       web_search_domains: domains,
     });
+    const switched = await store.setWebSearch({
+      workspaceId: ws,
+      actorUserId: keeperId,
+      principal: principal(),
+      change: { web_search: true },
+    });
+    expect(switched?.setting).toEqual({
+      web_search: true,
+      web_search_domains: domains,
+    });
     await store.setWebSearch({
       workspaceId: ws,
       actorUserId: adminId,
       principal: principal(),
-      enabled: true,
-      domains: null,
+      change: { web_search_domains: null },
     });
     expect(await settingsOf(ws)).toEqual({
       web_search: true,
@@ -213,9 +221,8 @@ describe("the workspace's web search switch and domain list", () => {
         web_search_domains_before: null,
         web_search_domains_after: domains,
       },
+      { web_search_before: false, web_search_after: true },
       {
-        web_search_before: false,
-        web_search_after: true,
         web_search_domains_before: domains,
         web_search_domains_after: null,
       },
@@ -230,8 +237,7 @@ describe("the workspace's web search switch and domain list", () => {
         workspaceId: ws,
         actorUserId: adminId,
         principal: principal(),
-        enabled: false,
-        domains: null,
+        change: { web_search: false },
       }),
     ).toBeNull();
     expect(await settingsOf(ws)).toEqual({

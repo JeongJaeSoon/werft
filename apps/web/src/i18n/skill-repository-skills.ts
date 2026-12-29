@@ -1,7 +1,7 @@
 export const skillRepositorySkillsKo = {
   "skills.repos.skills.title": "스킬",
   "skills.repos.skills.description":
-    "스위치를 켜면 그 스킬의 모든 파일을 받아 자동 검사를 돌리고, 통과한 버전만 저장해 에이전트 설정 화면에 보입니다. 검사에 막힌 내용은 저장하지 않으며, 사람이 눌러 통과시키는 길은 없습니다. 원본이 고쳐지면 다음 확인이 다시 검사합니다.",
+    "스위치를 켜면 그 스킬의 모든 파일을 받아 자동 검사를 돌리고, 통과한 버전만 저장해 에이전트의 스킬 화면에 보입니다. 검사에 막힌 내용은 저장하지 않으며, 사람이 눌러 통과시키는 길은 없습니다. 원본이 고쳐지면 다음 확인이 다시 검사합니다.",
   "skills.repos.skills.empty":
     "이 저장소에서 SKILL.md가 든 디렉터리를 찾지 못했습니다.",
   "skills.repos.skills.column.skill": "스킬",
@@ -26,7 +26,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.status.awaiting_approval": "승인 대기",
   "skills.repos.status.withdrawn": "회수됨",
   "skills.repos.switch.onKept":
-    "{name} 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보입니다. 새 내용을 검사하면 그 결과가 표의 이 행에 보입니다.",
+    "{name} 스킬을 켰습니다. 현재 버전이 에이전트의 스킬 화면에 보입니다. 새 내용을 검사하면 그 결과가 표의 이 행에 보입니다.",
   "skills.repos.switch.onHeld":
     "{name} 스킬을 켰습니다. 현재 버전을 계속 씁니다. 마지막 검사는 통과하지 못했고, 이유는 표에 보입니다.",
   "skills.repos.switch.onTurnedOff":
@@ -117,13 +117,13 @@ export const skillRepositorySkillsKo = {
   "skills.repos.issue.bundle_too_large": "스킬 전체가 너무 큽니다.",
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
-    "{name} 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+    "{name} 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
   "skills.repos.switch.onAwaiting":
-    "{name} 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트 설정 화면에 보입니다.",
+    "{name} 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트의 스킬 화면에 보입니다.",
   "skills.repos.switch.onAwaitingRefused":
     "{name} 스킬을 켰습니다. 승인 대기에 오른 버전은 지금은 승인할 수 없습니다. 아래 승인 대기에 이유가 보입니다.",
   "skills.repos.switch.onWithPending":
-    "{name} 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보이고, 새 버전은 아래 승인 대기에서 승인을 기다립니다.",
+    "{name} 스킬을 켰습니다. 현재 버전이 에이전트의 스킬 화면에 보이고, 새 버전은 아래 승인 대기에서 승인을 기다립니다.",
   "skills.repos.switch.onFailed":
     "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
   "skills.repos.switch.onChecking":
@@ -141,10 +141,10 @@ export const skillRepositorySkillsKo = {
   "skills.repos.switch.changed":
     "그사이 {name} 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
   "skills.repos.switch.detached":
-    "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 {count}개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
+    "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 {count}개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
   "skills.repos.offDialog.title": "스킬 끄기",
   "skills.repos.offDialog.consequence":
-    "끄면 이 스킬은 에이전트 설정 화면에서 숨겨지고, 새 세션은 이 스킬 없이 시작합니다. 에이전트가 필수로 지정했어도 세션은 거절되지 않고 스킬만 빠집니다. 이미 시작한 세션도 다음 턴부터 이 스킬 없이 돕니다. 버전과 에이전트의 지정은 지워지지 않고, 다시 켜면 이어집니다.",
+    "끄면 이 스킬은 에이전트의 스킬 화면에서 숨겨지고, 새 세션은 이 스킬 없이 시작합니다. 에이전트가 필수로 지정했어도 세션은 거절되지 않고 스킬만 빠집니다. 이미 시작한 세션도 다음 턴부터 이 스킬 없이 돕니다. 버전과 에이전트의 지정은 지워지지 않고, 다시 켜면 이어집니다.",
   "skills.repos.offDialog.confirm": "끄기",
   "skills.repos.onDialog.title": "스킬 켜기",
   "skills.repos.onDialog.consequence":
@@ -192,7 +192,7 @@ export const skillRepositorySkillsKo = {
 export const skillRepositorySkillsEn = {
   "skills.repos.skills.title": "Skills",
   "skills.repos.skills.description":
-    "Switching a skill on fetches all its files and runs the automatic check; only a version that passes is stored and shown in agent settings. Content the check blocks is not stored, and no person can wave it through. Once the source is fixed, the next check runs again.",
+    "Switching a skill on fetches all its files and runs the automatic check; only a version that passes is stored and shown on the agents' Skills pages. Content the check blocks is not stored, and no person can wave it through. Once the source is fixed, the next check runs again.",
   "skills.repos.skills.empty":
     "No directory holding SKILL.md was found in this repository.",
   "skills.repos.skills.column.skill": "Skill",
@@ -217,7 +217,7 @@ export const skillRepositorySkillsEn = {
   "skills.repos.status.awaiting_approval": "Awaiting approval",
   "skills.repos.status.withdrawn": "Withdrawn",
   "skills.repos.switch.onKept":
-    "{name} is switched on. Its current version shows in agent settings. When its new content is checked, the result shows in its row.",
+    "{name} is switched on. Its current version shows on the agents' Skills pages. When its new content is checked, the result shows in its row.",
   "skills.repos.switch.onHeld":
     "{name} is switched on. Its current version stays in use. The last check did not pass; the table shows why.",
   "skills.repos.switch.onTurnedOff":
@@ -313,13 +313,13 @@ export const skillRepositorySkillsEn = {
   "skills.repos.issue.bundle_too_large": "The skill is too large as a whole.",
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
-    "{name} is switched on. It passed the automatic check and shows in agent settings.",
+    "{name} is switched on. It passed the automatic check and shows on the agents' Skills pages.",
   "skills.repos.switch.onAwaiting":
-    "{name} is switched on. A version passed the automatic check and is awaiting approval; approved under Awaiting approval below, it shows in agent settings.",
+    "{name} is switched on. A version passed the automatic check and is awaiting approval; approved under Awaiting approval below, it shows on the agents' Skills pages.",
   "skills.repos.switch.onAwaitingRefused":
     "{name} is switched on. Its version awaiting approval cannot be approved now; Awaiting approval below shows why.",
   "skills.repos.switch.onWithPending":
-    "{name} is switched on. Its current version shows in agent settings, and a new version waits for approval under Awaiting approval below.",
+    "{name} is switched on. Its current version shows on the agents' Skills pages, and a new version waits for approval under Awaiting approval below.",
   "skills.repos.switch.onFailed":
     "{name} is switched on but has no version to use. The table shows why. The switch stays on.",
   "skills.repos.switch.onChecking":
@@ -337,10 +337,10 @@ export const skillRepositorySkillsEn = {
   "skills.repos.switch.changed":
     "{name} changed meanwhile, so its switch was not changed. Check the row as it is now and choose again.",
   "skills.repos.switch.detached":
-    "The skill moved here from a path gone from the repository, and was taken from the agents that had it (agents: {count}). To keep them using it, give it to each again on its Settings tab.",
+    "The skill moved here from a path gone from the repository, and was taken from the agents that had it (agents: {count}). To keep them using it, give it to each again on its Skills page.",
   "skills.repos.offDialog.title": "Switch the skill off",
   "skills.repos.offDialog.consequence":
-    "Off, the skill is hidden from agent settings and a new session starts without it. Where an agent requires it, the session is not refused: it only leaves the skill out. A session that already started goes on without it from its next turn. Its versions and the agents' attachments stay, and switching it on again takes up where it was.",
+    "Off, the skill is hidden from the agents' Skills pages and a new session starts without it. Where an agent requires it, the session is not refused: it only leaves the skill out. A session that already started goes on without it from its next turn. Its versions and the agents' attachments stay, and switching it on again takes up where it was.",
   "skills.repos.offDialog.confirm": "Switch off",
   "skills.repos.onDialog.title": "Switch skill on",
   "skills.repos.onDialog.consequence":
@@ -388,7 +388,7 @@ export const skillRepositorySkillsEn = {
 export const skillRepositorySkillsJa = {
   "skills.repos.skills.title": "スキル",
   "skills.repos.skills.description":
-    "スイッチをオンにすると、そのスキルの全ファイルを取得して自動検査を行い、通ったバージョンだけを保存してエージェントの設定画面に表示します。検査で止められた内容は保存されず、人が操作して通す方法はありません。元のリポジトリが修正されると、次の確認でもう一度検査します。",
+    "スイッチをオンにすると、そのスキルの全ファイルを取得して自動検査を行い、通ったバージョンだけを保存してエージェントのスキル画面に表示します。検査で止められた内容は保存されず、人が操作して通す方法はありません。元のリポジトリが修正されると、次の確認でもう一度検査します。",
   "skills.repos.skills.empty":
     "このリポジトリに SKILL.md を含むディレクトリは見つかりませんでした。",
   "skills.repos.skills.column.skill": "スキル",
@@ -413,7 +413,7 @@ export const skillRepositorySkillsJa = {
   "skills.repos.status.awaiting_approval": "承認待ち",
   "skills.repos.status.withdrawn": "回収済み",
   "skills.repos.switch.onKept":
-    "{name} スキルをオンにしました。現在のバージョンがエージェントの設定画面に表示されます。新しい内容を検査すると、その結果が表のこの行に表示されます。",
+    "{name} スキルをオンにしました。現在のバージョンがエージェントのスキル画面に表示されます。新しい内容を検査すると、その結果が表のこの行に表示されます。",
   "skills.repos.switch.onHeld":
     "{name} スキルをオンにしました。現在のバージョンを引き続き使います。最後の検査は通らず、理由は表に表示されます。",
   "skills.repos.switch.onTurnedOff":
@@ -509,13 +509,13 @@ export const skillRepositorySkillsJa = {
   "skills.repos.issue.bundle_too_large": "スキル全体が大きすぎます。",
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
-    "{name} スキルをオンにしました。自動検査を通り、エージェントの設定画面に表示されます。",
+    "{name} スキルをオンにしました。自動検査を通り、エージェントのスキル画面に表示されます。",
   "skills.repos.switch.onAwaiting":
-    "{name} スキルをオンにしました。自動検査を通ったバージョンが承認待ちになりました。下の承認待ちで承認すると、エージェントの設定画面に表示されます。",
+    "{name} スキルをオンにしました。自動検査を通ったバージョンが承認待ちになりました。下の承認待ちで承認すると、エージェントのスキル画面に表示されます。",
   "skills.repos.switch.onAwaitingRefused":
     "{name} スキルをオンにしました。承認待ちのバージョンは今は承認できません。理由は下の承認待ちに表示されます。",
   "skills.repos.switch.onWithPending":
-    "{name} スキルをオンにしました。現在のバージョンがエージェントの設定画面に表示され、新しいバージョンは下の承認待ちで承認を待っています。",
+    "{name} スキルをオンにしました。現在のバージョンがエージェントのスキル画面に表示され、新しいバージョンは下の承認待ちで承認を待っています。",
   "skills.repos.switch.onFailed":
     "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままです。",
   "skills.repos.switch.onChecking":
@@ -533,10 +533,10 @@ export const skillRepositorySkillsJa = {
   "skills.repos.switch.changed":
     "その間に {name} スキルが変わったため、スイッチは変えていません。今の行を確かめてから、もう一度選びます。",
   "skills.repos.switch.detached":
-    "元のリポジトリから消えたパスのスキルをこのパスに移し、このスキルを使っていたエージェント {count} 個から割り当てを外しました。引き続き使わせるには、各エージェントの設定タブで割り当て直します。",
+    "元のリポジトリから消えたパスのスキルをこのパスに移し、このスキルを使っていたエージェント {count} 個から割り当てを外しました。引き続き使わせるには、各エージェントのスキルで割り当て直します。",
   "skills.repos.offDialog.title": "スキルをオフにする",
   "skills.repos.offDialog.consequence":
-    "オフにすると、このスキルはエージェントの設定画面から隠れ、新しいセッションはこのスキルなしで始まります。エージェントが必須に指定していても、セッションは拒否されず、スキルだけが外れます。すでに始まったセッションも、次のターンからこのスキルなしで動きます。バージョンとエージェントの指定は消えず、もう一度オンにすると元の状態から続きます。",
+    "オフにすると、このスキルはエージェントのスキル画面から隠れ、新しいセッションはこのスキルなしで始まります。エージェントが必須に指定していても、セッションは拒否されず、スキルだけが外れます。すでに始まったセッションも、次のターンからこのスキルなしで動きます。バージョンとエージェントの指定は消えず、もう一度オンにすると元の状態から続きます。",
   "skills.repos.offDialog.confirm": "オフにする",
   "skills.repos.onDialog.title": "スキルをオンにする",
   "skills.repos.onDialog.consequence":

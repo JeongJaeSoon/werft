@@ -2,9 +2,10 @@ name: main failure
 
 # A push run of CI or Images that fails on main is seen only by whoever opens
 # the commit list: its pull request is already merged, and main-push-run.yml
-# looks for runs that are missing, not for red ones. This opens an issue, or
-# appends to the open one, naming the commit, its pull request and the failed
-# jobs. NetworkPolicy and the daily suite runs get separate issues.
+# looks for runs that are missing, not for red ones. This keeps one issue
+# (upsert-ci-issue.sh) naming the commit, its pull request and the failed jobs,
+# and closes it once each of those jobs has passed on main again. NetworkPolicy
+# and the daily suite runs get separate issues.
 #
 # The daily suite runs are read on a clock instead. daily-suites.yml starts them
 # with GITHUB_TOKEN, and GitHub starts no workflow for an event that token
@@ -29,15 +30,15 @@ permissions:
 
 jobs:
   report:
-    # Main push failures and scheduled NetworkPolicy failures. A skipped job
-    # takes no runner, so a green run costs nothing here. A person's cancel or a
-    # job timeout leaves a CI push run `cancelled`, and a job may have failed
-    # before that: such a run is read too, and reported only for a job that
-    # failed before the cancellation, not for the gates it fails.
+    # Main's push runs and the scheduled NetworkPolicy runs, the green ones too:
+    # they clear what failed before. A person's cancel or a job timeout leaves a
+    # CI push run `cancelled`, and a job may have failed before that: such a run
+    # is read too, and reported only for a job that failed before the
+    # cancellation, not for the gates it fails.
     if: >-
       (github.event.workflow_run.event == 'push'
         || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))
-      && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
+      && contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -58,22 +59,9 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           EVENT: ${{ github.event.workflow_run.event }}
-        run: |
-          rc=0
-          .github/scripts/main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md || rc=$?
-          if [ "$rc" = 3 ]; then
-            echo "Cancelled with no failed job: nothing to report."
-            exit 0
-          fi
-          [ "$rc" = 0 ] || exit "$rc"
-          if [ "$EVENT" = schedule ]; then
-            { echo '<!-- ci-k8s-netpol-failure -->'; sed '1d' body.md; } >netpol.md
-            .github/scripts/upsert-ci-issue.sh ci-k8s-netpol-failure \
-              "CI: K8s NetworkPolicy failed (nightly)" netpol.md
-          else
-            .github/scripts/upsert-ci-issue.sh ci-main-failure \
-              "CI: a push run on main failed" body.md
-          fi
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: .github/scripts/main-run-issue.sh "$RUN_ID" "$RUN_ATTEMPT"
 
   daily-suites:
     if: github.event_name != 'workflow_run'
@@ -89,7 +77,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Report each daily suite run that did not pass
+      - name: Bring the daily suites' issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

@@ -9,7 +9,7 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
-| Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Owners set it; owners and the agent's managers can view it |
+| Agent monthly budget | **Manage agents** › agent name › **Budget** (`/agents/<agent id>?tab=budget`) | Owners set it; owners and the agent's managers can view it |
 | Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Owners only |
 | Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; owners see the whole workspace too |
 | Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's managers also see the agents they manage; owners see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
@@ -43,7 +43,7 @@ When the agent cannot answer because its budget is short, used up or held by oth
 
 ### Set the budget
 
-1. As an owner, open **Agents**, select the agent, and go to **Monthly budget** on the **Settings** tab.
+1. As an owner, open **Agents**, select the agent, and go to its **Budget** page.
 2. Enter an amount in **Monthly budget (USD)**.
 3. Click **Save** in that section.
 

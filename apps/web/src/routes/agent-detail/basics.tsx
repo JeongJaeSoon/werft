@@ -161,58 +161,28 @@ function useSaveSetting(agentId: string) {
   return { save, outcome, clear: () => setOutcome(null) };
 }
 
-/** What the agent is and which models it runs; each setting saves by itself. */
-export function AgentBasics({
-  detail,
-  manages,
-}: {
-  readonly detail: AgentDetail;
-  readonly manages: boolean;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const { agent } = detail;
-  const [copyFailed, setCopyFailed] = useState(false);
-  const { save, outcome, clear } = useSaveSetting(agent.id);
-  const catalog = useQuery({ ...connectionsQuery(client), enabled: manages });
-  const card = savedCard(detail);
-  const connection = savedConnection(detail);
-  const said = (setting: Setting) => (
+/** Said under the setting it is of. */
+const saidOf =
+  (outcome: ReturnType<typeof useSaveSetting>["outcome"]) =>
+  (setting: Setting) => (
     // Mounted before it has words, so they are announced without moving focus.
     <div aria-live="polite" className="empty:hidden">
       {outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null}
     </div>
   );
-  // The choice being saved shows until the answer; a refusal puts the saved
-  // one back.
-  const select = (
-    setting: TextSetting,
-    label: string,
-    value: string,
-    options: readonly { value: string; label: string }[],
-  ) =>
-    manages ? (
-      <NativeSelect
-        aria-label={label}
-        className="max-w-full sm:max-w-sm"
-        value={
-          save.isPending && save.variables.setting === setting
-            ? save.variables.value
-            : value
-        }
-        aria-disabled={save.isPending || undefined}
-        onChange={(event) => {
-          if (!save.isPending)
-            save.mutate({ setting, value: event.target.value });
-        }}
-      >
-        {options.map((option) => (
-          <NativeSelectOption key={option.value} value={option.value}>
-            {option.label}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    ) : null;
+
+interface SettingsProps {
+  readonly detail: AgentDetail;
+  readonly manages: boolean;
+}
+
+/** What the agent is called and looks like; each setting saves by itself. */
+export function AgentBasics({ detail, manages }: SettingsProps) {
+  const { t } = useI18n();
+  const { agent } = detail;
+  const [copyFailed, setCopyFailed] = useState(false);
+  const { save, outcome, clear } = useSaveSetting(agent.id);
+  const said = saidOf(outcome);
   const text = (
     setting: "name" | "description",
     label: string,
@@ -245,24 +215,10 @@ export function AgentBasics({
       }
     />
   );
-  const models = card
-    ? modelChoices(catalog.data?.items, connection, card.model)
-    : [];
-  const current = models.find((option) => option.current);
-  const judging = card?.judgment_model ?? "";
-  const judges = modelOptions(
-    catalog.data?.items.find((item) => item.id === connection),
-    judging,
-  );
-  const unlisted = (option: { offered: boolean } | undefined) =>
-    catalog.isSuccess && option?.offered === false;
-  const uncataloged = (model: string) =>
-    catalog.isSuccess ? t("agentCard.modelUncataloged", { model }) : model;
 
   return (
     <SettingsSection
       title={t("agent.basic.title")}
-      description={t("agent.basic.intro")}
       rows={
         <>
           {text("name", t("agents.name"), agent.name)}
@@ -304,94 +260,155 @@ export function AgentBasics({
             t("agents.description"),
             agent.description ?? "",
           )}
-          {card ? (
-            <>
-              <SettingRow
-                title={t("agentCard.model")}
-                meta={
-                  <>
-                    {manages ? null : current?.label}
-                    {catalog.error ? (
-                      <FieldError>
-                        {t("agentCard.modelsFailed", {
-                          reason: t(errorKey((catalog.error as ApiError).code)),
-                        })}
-                      </FieldError>
-                    ) : null}
-                    {catalog.data?.items.length === 0 ? (
-                      <FieldError>{t("agentCard.connectionNone")}</FieldError>
-                    ) : null}
-                    {unlisted(current) ? (
-                      <Warning>
-                        {t("agentCard.modelUncatalogedWarning")}
-                      </Warning>
-                    ) : null}
-                    {said("model")}
-                  </>
-                }
-                stackOnPhone={manages}
-                control={select(
-                  "model",
-                  t("agentCard.model"),
-                  modelKey(connection, card.model),
-                  models.map(({ value, label, offered }) => ({
-                    value,
-                    label: offered ? label : uncataloged(label),
-                  })),
-                )}
-              />
-              <SettingRow
-                title={t("agentCard.judgmentModel")}
-                description={t("agent.basic.judgmentHint")}
-                meta={
-                  <>
-                    {manages ? null : judging || t("agent.basic.judgmentSame")}
-                    {unlisted(judges.find(({ model }) => model === judging)) ? (
-                      <Warning>
-                        {t("agentCard.judgmentModelUncatalogedWarning")}
-                      </Warning>
-                    ) : null}
-                    {said("judgmentModel")}
-                  </>
-                }
-                stackOnPhone={manages}
-                control={select(
-                  "judgmentModel",
-                  t("agentCard.judgmentModel"),
-                  judging,
-                  [
-                    { value: "", label: t("agent.basic.judgmentSame") },
-                    ...judges.map(({ model, offered }) => ({
-                      value: model,
-                      label: offered ? model : uncataloged(model),
-                    })),
-                  ],
-                )}
-              />
-              <SettingRow
-                title={t("agentCard.language")}
-                description={t("agentCard.language.hint")}
-                meta={
-                  <>
-                    {manages ? null : languageLabel(t, card.language)}
-                    {said("language")}
-                  </>
-                }
-                stackOnPhone={manages}
-                control={select(
-                  "language",
-                  t("agentCard.language"),
-                  card.language,
-                  AGENT_CARD_LANGUAGE_VALUES.map((value) => ({
-                    value,
-                    label: languageLabel(t, value),
-                  })),
-                )}
-              />
-            </>
-          ) : null}
           <DmSetting agent={agent} manages={manages} />
         </>
+      }
+    />
+  );
+}
+
+/** Which models the agent runs and what it answers in. */
+export function AgentModel({ detail, manages }: SettingsProps) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const { save, outcome } = useSaveSetting(detail.agent.id);
+  const catalog = useQuery({ ...connectionsQuery(client), enabled: manages });
+  const card = savedCard(detail);
+  const connection = savedConnection(detail);
+  const said = saidOf(outcome);
+  // The choice being saved shows until the answer; a refusal puts the saved
+  // one back.
+  const select = (
+    setting: TextSetting,
+    label: string,
+    value: string,
+    options: readonly { value: string; label: string }[],
+  ) =>
+    manages ? (
+      <NativeSelect
+        aria-label={label}
+        className="max-w-full sm:max-w-sm"
+        value={
+          save.isPending && save.variables.setting === setting
+            ? save.variables.value
+            : value
+        }
+        aria-disabled={save.isPending || undefined}
+        onChange={(event) => {
+          if (!save.isPending)
+            save.mutate({ setting, value: event.target.value });
+        }}
+      >
+        {options.map((option) => (
+          <NativeSelectOption key={option.value} value={option.value}>
+            {option.label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    ) : null;
+  const models = card
+    ? modelChoices(catalog.data?.items, connection, card.model)
+    : [];
+  const current = models.find((option) => option.current);
+  const judging = card?.judgment_model ?? "";
+  const judges = modelOptions(
+    catalog.data?.items.find((item) => item.id === connection),
+    judging,
+  );
+  const unlisted = (option: { offered: boolean } | undefined) =>
+    catalog.isSuccess && option?.offered === false;
+  const uncataloged = (model: string) =>
+    catalog.isSuccess ? t("agentCard.modelUncataloged", { model }) : model;
+
+  return (
+    <SettingsSection
+      title={t("agent.model.title")}
+      description={t("agent.basic.intro")}
+      rows={
+        card ? (
+          <>
+            <SettingRow
+              title={t("agentCard.model")}
+              meta={
+                <>
+                  {manages ? null : current?.label}
+                  {catalog.error ? (
+                    <FieldError>
+                      {t("agentCard.modelsFailed", {
+                        reason: t(errorKey((catalog.error as ApiError).code)),
+                      })}
+                    </FieldError>
+                  ) : null}
+                  {catalog.data?.items.length === 0 ? (
+                    <FieldError>{t("agentCard.connectionNone")}</FieldError>
+                  ) : null}
+                  {unlisted(current) ? (
+                    <Warning>{t("agentCard.modelUncatalogedWarning")}</Warning>
+                  ) : null}
+                  {said("model")}
+                </>
+              }
+              stackOnPhone={manages}
+              control={select(
+                "model",
+                t("agentCard.model"),
+                modelKey(connection, card.model),
+                models.map(({ value, label, offered }) => ({
+                  value,
+                  label: offered ? label : uncataloged(label),
+                })),
+              )}
+            />
+            <SettingRow
+              title={t("agentCard.judgmentModel")}
+              description={t("agent.basic.judgmentHint")}
+              meta={
+                <>
+                  {manages ? null : judging || t("agent.basic.judgmentSame")}
+                  {unlisted(judges.find(({ model }) => model === judging)) ? (
+                    <Warning>
+                      {t("agentCard.judgmentModelUncatalogedWarning")}
+                    </Warning>
+                  ) : null}
+                  {said("judgmentModel")}
+                </>
+              }
+              stackOnPhone={manages}
+              control={select(
+                "judgmentModel",
+                t("agentCard.judgmentModel"),
+                judging,
+                [
+                  { value: "", label: t("agent.basic.judgmentSame") },
+                  ...judges.map(({ model, offered }) => ({
+                    value: model,
+                    label: offered ? model : uncataloged(model),
+                  })),
+                ],
+              )}
+            />
+            <SettingRow
+              title={t("agentCard.language")}
+              description={t("agentCard.language.hint")}
+              meta={
+                <>
+                  {manages ? null : languageLabel(t, card.language)}
+                  {said("language")}
+                </>
+              }
+              stackOnPhone={manages}
+              control={select(
+                "language",
+                t("agentCard.language"),
+                card.language,
+                AGENT_CARD_LANGUAGE_VALUES.map((value) => ({
+                  value,
+                  label: languageLabel(t, value),
+                })),
+              )}
+            />
+          </>
+        ) : null
       }
     >
       <HeldSettings detail={detail} manages={manages} />

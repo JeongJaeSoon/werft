@@ -65,17 +65,16 @@ jobs:
           retention-days: 14
 
   # A job of its own, not a last step: a job timeout cancels every step left
-  # in that job, so only another job still sees a gate that hung. One open
-  # issue per signal: repeats append to it. Only a run of main opens one: a
-  # pull request's red check already says it, and a run of a branch is a person
-  # who is watching it. A cancelled run says nothing about main, except a
-  # cancelled nightly, which nobody cancels but a hung gate.
-  report-failure:
+  # in that job, so only another job still sees a gate that hung. A green
+  # run closes the issue. Only a run of main counts: a pull request's red check
+  # already says it, and a run of a branch is a person who is watching it. A
+  # cancelled run says nothing about main, except a cancelled nightly, which
+  # nobody cancels but a hung gate.
+  report:
     needs: d2-gate
     if: >-
       always() && github.ref == 'refs/heads/main' &&
-      (needs.d2-gate.result == 'failure' ||
-      (needs.d2-gate.result == 'cancelled' && github.event_name == 'schedule'))
+      (needs.d2-gate.result != 'cancelled' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -84,7 +83,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Open or update the D2 gate failure issue
+      - name: Bring the issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -95,7 +94,7 @@ jobs:
             echo "<!-- ci-d2-gate-failure -->"
             echo "The D2 gate ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
             echo
-            echo "The run's summary page has each test's result and the criteria table; the \`d2-gate-record\` artifact has the build, compose and suite logs. Reproduce with \`scripts/d2-gate/run.sh\`. Close this issue once the failure is understood; the next failure opens a new one."
+            echo "The run's summary page has each test's result and the criteria table; the \`d2-gate-record\` artifact has the build, compose and suite logs. Reproduce with \`scripts/d2-gate/run.sh\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-d2-gate-failure \
+          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-d2-gate-failure \
             "CI: D2 gate failed" body.md

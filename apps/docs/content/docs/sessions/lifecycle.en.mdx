@@ -204,16 +204,16 @@ The totals for cost, seats, and achievements count everything, so they include s
 
 ## Conversation log [#conversation-log]
 
-Conversations in channels and DMs are on the agent's **Conversation log** tab. The list is grouped by day, and each row gives the first part of the message, who asked, when, where, and the outcome. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **Settings** tab is visible to all and editable by workspace owners and the agent's managers. Workspace owners, the agent's managers and the people in its managing team open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
+Conversations in channels and DMs are on the agent's **Conversation log** page. The list is grouped by day, and each row gives the first part of the message, who asked, when, where, and the outcome. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **General** page is visible to all and editable by workspace owners and the agent's managers. Workspace owners, the agent's managers and the people in its managing team open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
 
 ## Watching [#follow-ups]
 
-The **Watching** section on the agent's **Conversation log** tab lists two kinds of items. You see only those from conversations you can view.
+The **Watching** tab on the agent's **Routines** page lists two kinds of items. You see only those from conversations you can view.
 
 - **Waits**: A session waits for the CI, a review, or the merge of a pull request. The server has the session carry on once it happens. See [Wait for a pull request and carry on](/sessions/waiting-and-resume#waits) for how to set one and when it stops.
 - **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. When the time comes, the agent wakes once, reads the thread again, and replies if there is something to say. The cost of that turn comes out of the agent's budget. See [below](#reminder-ends) for when a reminder ends without waking it. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
 
-1. Open the agent's **Conversation log** tab and go to the **Watching** section. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
+1. Open the **Watching** tab on the agent's **Routines** page. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
 2. Expand a wait to see its pull request, the agent's note, and what has come in.
 3. Expand **Ended** to see how and when each item ended.
 4. To stop an open item, click **Turn off** on its row. Only that agent's managers, the team members of its responsible team and additional teams, workspace owners (`routine.pause`), and the Werft user who originally asked can turn one off.

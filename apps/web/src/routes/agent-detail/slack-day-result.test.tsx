@@ -165,7 +165,7 @@ describe("first day result", () => {
     expect(puts[0]?.body).toEqual({ enabled: false });
     expect(
       await screen.findByText(
-        "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
+        "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
       ),
     ).toBeTruthy();
   });
@@ -251,7 +251,7 @@ describe("first day result", () => {
     expect(cards()).toHaveLength(1);
     expect(
       screen.queryByText(
-        "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
+        "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
       ),
     ).toBeNull();
   });

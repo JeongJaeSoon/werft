@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   brandedSessionIdSchema,
   TURN_FILE_HELD_VALUES,
@@ -38,6 +38,7 @@ function stage(
   const calls: string[] = [];
   const warned: unknown[] = [];
   const noted: (string | null)[] = [];
+  const given: string[] = [];
   const { thread } = options;
   let has = options.has ?? (() => thread === undefined);
   const opened: unknown[] = [];
@@ -77,6 +78,10 @@ function stage(
           ? { ...OWNER, held: options.held ?? null }
           : null,
       kept: async () => new Set(["F1"]),
+      givenUnnoted: async () => given.length === 0,
+      noteGiven: async (_session, { sha256 }) => {
+        given.push(sha256);
+      },
       noteUnread: async (_session, _file, reason) => {
         if (options.noteFails) throw new Error("storage");
         noted.push(reason);
@@ -109,6 +114,7 @@ function stage(
               bytes: 8,
               sha256: "a".repeat(64),
               stored: marked,
+              turn: 1,
             }
           : null,
       markStored: async () => {
@@ -141,7 +147,7 @@ function stage(
     },
     logger: { warn: (...said: unknown[]) => warned.push(said) } as never,
   });
-  return { files, stored, streamed, calls, warned, noted, opened };
+  return { files, stored, streamed, calls, warned, noted, given, opened };
 }
 
 describe("a file attached to a session's message", () => {
@@ -153,6 +159,26 @@ describe("a file attached to a session's message", () => {
     expect([...stored.keys()]).toEqual([key]);
     expect(await files.store(SESSION, "F1")).toEqual(answer);
     expect(calls).toHaveLength(2);
+  });
+
+  test("[보안] has what is in it noted once, also when it was kept before, and not when it is empty", async () => {
+    const digest = (text: string) =>
+      createHash("sha256").update(text).digest("hex");
+    const read = stage();
+    await read.files.store(SESSION, "F1");
+    await read.files.store(SESSION, "F1");
+    expect([read.given, read.streamed]).toEqual([[digest("log line")], []]);
+
+    const before = stage();
+    before.stored.set(`${sessionFilesPrefix(SESSION)}F1.txt`, new Uint8Array());
+    await before.files.store(SESSION, "F1");
+    await before.files.store(SESSION, "F1");
+    expect(before.given).toEqual([digest("uploaded")]);
+    expect(before.streamed).toHaveLength(1);
+
+    const empty = stage({ body: "" });
+    await empty.files.store(SESSION, "F1");
+    expect(empty.given).toEqual([]);
   });
 
   test("[보안] from the console is copied once under the session's own prefix, and Slack is not asked", async () => {

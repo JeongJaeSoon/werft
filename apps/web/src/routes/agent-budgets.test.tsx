@@ -112,7 +112,7 @@ describe("에이전트 예산 탭", () => {
       within(budgets)
         .getByRole("link", { name: "문서 지기" })
         .getAttribute("href"),
-    ).toBe(`/agents/${ok.agent_id}?tab=settings#set-budget`);
+    ).toBe(`/agents/${ok.agent_id}?tab=budget`);
     // The state is a pill, only where something has stopped.
     expect(
       [...budgets.querySelectorAll('[data-slot="badge"]')].map(
