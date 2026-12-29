@@ -52,13 +52,12 @@ import {
 } from "@werft-ai/runtime-core";
 import {
   type AttachedKnown,
-  attachedCommits,
   attachedKnown,
+  basesToFetch,
   captureLeavingAttached,
   claimedCommits,
-  NOTHING_RESTORED,
+  leftToAttached,
   placeAttached,
-  withClaimed,
 } from "./attached-commits.ts";
 import {
   claimExpectations,
@@ -91,12 +90,9 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   attachMoved,
-  goneBases,
   type LeftToRemote,
-  ownCommits,
   type RemoteBaseOptions,
   type RemoteCommits,
-  remoteBases,
   restoredRemote,
   type storedChain,
 } from "./light-checkpoint.ts";
@@ -444,12 +440,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       history: { began, lost: lostSubmodules },
       ...(cloned ? { remote: { commits: [cloned] } } : {}),
       ...(claim.workspace_restore && {
-        attached: await attachedKnown({
-          root: this.#options.workspaceRoot,
-          given,
-          claimed: claimedCommits(claim),
+        attached: await attachedKnown(
+          this.#options.workspaceRoot,
+          { given, claimed: claimedCommits(claim) },
           signal,
-        }),
+        ),
       }),
     };
     return {
@@ -613,21 +608,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // Asked before the restore, or the attach that follows it, sets any.
     const claimed = claimedCommits(claim);
     const remote = this.#options.remoteBase;
-    const [firstBase, ...moreBases] = light
-      ? remoteBases(remote, claim, light)
-      : [];
-    const named = firstBase && ([firstBase, ...moreBases] as const);
+    const asked = await basesToFetch(remote, claim, light, signal);
+    const { gone, own, remotes } = asked;
     // A base commit its repository no longer has: that history cannot be
     // restored, so the session's work goes onto the branch as it is now.
-    const gone = await goneBases(claim, named ?? [], signal);
-    const remotes =
-      firstBase &&
-      ([
-        withClaimed(claim, firstBase),
-        ...moreBases.map((base) => withClaimed(claim, base)),
-      ] as const);
-    const still = (commits: readonly string[]) =>
-      commits.filter((commit) => !gone.includes(commit));
     const replaced = gone.length > 0;
     signal.throwIfAborted();
     const seal = claim.workspace_reuse;
@@ -692,16 +676,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       makeRoom: () => Promise<void>,
     ): Promise<T> => (stale && !replaced ? besideTree(step, makeRoom) : step());
     let onto: ReadonlyMap<string, string> = new Map();
-    if (replaced && remote && light && named) {
+    if (replaced && remote && light) {
       if (stale) await download(null);
       await remote.clone(claim.workspace, signal).catch(notCloned);
       onto = await attachMoved(remote, claim, light, gone, signal);
-      // What the other repositories, or this one, still have of it.
-      const left = named
-        .map(({ access, commits }) => ({ access, commits: still(commits) }))
-        .filter(({ commits }) => commits.length > 0)
-        .map((base) => withClaimed(claim, base));
-      await fetchRemoteBases(left, join(workspaceRoot, ".git"), signal);
+      await fetchRemoteBases(asked.left(), join(workspaceRoot, ".git"), signal);
     } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
     let spool =
@@ -809,7 +788,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       const cloned = replaced
         ? this.#options.instructionsCommit?.()
         : undefined;
-      const own = still(light ? ownCommits(light) : []);
       const known =
         tree === undefined || current === undefined || repository === null
           ? { commits: [...own, ...(cloned ? [cloned] : [])] }
@@ -834,15 +812,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         runtime,
         store,
         remote: known,
-        attached: await attachedKnown({
-          root: workspaceRoot,
-          light,
-          gone,
-          onto,
-          given,
-          claimed,
+        attached: await attachedKnown(
+          workspaceRoot,
+          { given, claimed, light, gone, onto },
           signal,
-        }),
+        ),
         history: {
           merged: light?.merged,
           restored: tree?.staged.head,
@@ -1566,13 +1540,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           ...(light && { writeIndex: true, writeStash: true }),
           ...extra,
         });
-      const { given, ...left } = await attachedCommits({
-        root: this.#options.workspaceRoot,
-        claim: bound.claim,
-        known: bound.attached,
-        signal: new AbortController().signal,
-      });
-      bound.attached = { ...(bound.attached ?? NOTHING_RESTORED), given };
+      const left = await leftToAttached(this.#options.workspaceRoot, bound);
       captured = await timer.time("git", () =>
         captureLeavingAttached(capture, {
           remote: light ? bound.remote : undefined,

@@ -4,7 +4,14 @@ import type {
   CheckpointRemoteBase,
 } from "@werft-ai/runtime-core";
 import { localGit } from "./checkpoint-restore.ts";
-import { captureOntoChain, overLimit } from "./light-checkpoint.ts";
+import {
+  captureOntoChain,
+  goneBases,
+  overLimit,
+  ownCommits,
+  type RemoteBaseOptions,
+  remoteBases,
+} from "./light-checkpoint.ts";
 import type { RemoteBase } from "./remote-base.ts";
 import { check } from "./workspace.ts";
 
@@ -32,7 +39,7 @@ export type AttachedKnown = {
   work: readonly string[];
 };
 
-export const NOTHING_RESTORED: AttachedKnown = {
+const NOTHING_RESTORED: AttachedKnown = {
   named: [],
   given: undefined,
   claimed: {},
@@ -63,16 +70,16 @@ async function workOf(root: string, signal: AbortSignal): Promise<string[]> {
  * `AttachedKnown` once a workspace is back at `root`: `gone` are the commits of
  * `light` the remotes lost, and `onto` what stands in for them.
  */
-export async function attachedKnown(input: {
-  root: string;
-  light?: CheckpointRemoteBase | undefined;
-  gone?: readonly string[];
-  onto?: ReadonlyMap<string, string>;
-  given: CommitsById | undefined;
-  claimed: CommitsById;
-  signal: AbortSignal;
-}): Promise<AttachedKnown> {
-  const { root, light, gone = [], onto, given, claimed, signal } = input;
+export async function attachedKnown(
+  root: string,
+  input: Pick<AttachedKnown, "given" | "claimed"> & {
+    light?: CheckpointRemoteBase | undefined;
+    gone?: readonly string[];
+    onto?: ReadonlyMap<string, string>;
+  },
+  signal: AbortSignal,
+): Promise<AttachedKnown> {
+  const { light, gone = [], onto, given, claimed } = input;
   return {
     named: (light?.attached ?? []).map(({ repositoryId, commits }) => ({
       repositoryId,
@@ -106,7 +113,7 @@ export type DoubtedTip = {
  *
  * `given` is for the next worker to know the same by.
  */
-export async function attachedCommits(input: {
+async function attachedCommits(input: {
   root: string;
   claim: Claimed;
   known: AttachedKnown | undefined;
@@ -167,6 +174,23 @@ export async function attachedCommits(input: {
   return { attached, doubted, given: Object.fromEntries(given) };
 }
 
+/** `attachedCommits` for `bound`, which keeps its `given` for the next one. */
+export async function leftToAttached(
+  root: string,
+  bound: { claim: Claimed; attached?: AttachedKnown },
+) {
+  const { claim, attached: known } = bound;
+  const signal = new AbortController().signal;
+  const { given, ...left } = await attachedCommits({
+    root,
+    claim,
+    known,
+    signal,
+  });
+  bound.attached = { ...(known ?? NOTHING_RESTORED), given };
+  return left;
+}
+
 /**
  * `captureOntoChain`, which stores what the `doubted` tips hold for as long as
  * that fits. Past that they are left out too, and named as `merged`, so a
@@ -212,10 +236,39 @@ export async function captureLeavingAttached(
 }
 
 /**
+ * What a restore of `light` takes from the repositories: `remotes` where they
+ * have all of it. Otherwise `gone` is what they have no more, `left` answers
+ * what they still have, and `own` is what is left of the session's own one.
+ */
+export async function basesToFetch(
+  options: RemoteBaseOptions | undefined,
+  claim: Claimed,
+  light: CheckpointRemoteBase | undefined,
+  signal: AbortSignal,
+) {
+  const bases = light ? remoteBases(options, claim, light) : [];
+  const gone = await goneBases(claim, bases, signal);
+  const still = (commits: readonly string[]) =>
+    commits.filter((commit) => !gone.includes(commit));
+  const [first, ...more] = bases.map((base) => withClaimed(claim, base));
+  return {
+    gone,
+    own: still(light ? ownCommits(light) : []),
+    remotes: first && ([first, ...more] as const),
+    // Not before `attachMoved`, which has the claim name what it attached.
+    left: () =>
+      bases
+        .map(({ access, commits }) => ({ access, commits: still(commits) }))
+        .filter(({ commits }) => commits.length > 0)
+        .map((base) => withClaimed(claim, base)),
+  };
+}
+
+/**
  * What the restore fetches of one repository: `commits`, and the one the claim
  * names of an attached one, which `placeAttached` puts in place.
  */
-export function withClaimed(
+function withClaimed(
   { workspace }: Claimed,
   { access, commits }: RemoteBase,
 ): RemoteBase {

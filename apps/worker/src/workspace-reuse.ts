@@ -278,13 +278,11 @@ export async function resumeSealedVolume(
         head,
         signal,
       }),
-      attached: await attachedKnown({
+      attached: await attachedKnown(
         root,
-        light,
-        given,
-        claimed: claimedCommits(claim),
+        { light, given, claimed: claimedCommits(claim) },
         signal,
-      }),
+      ),
       history: {
         merged: light?.merged,
         restored: head,
