@@ -100,6 +100,14 @@ export async function unshownByDm(
       AND d.status = 'pending' AND d.attempts = 0`);
 }
 
+/**
+ * Whether update `row` of a progress message still waits for the one before
+ * it. A person's stop is shown at once: only a Retry-After holds it.
+ */
+export const waitsAfter = (row: string, earlier: string) =>
+  sql.raw(`(${earlier}.next_attempt_at > now() AND NOT (
+    ${earlier}.status = 'sent' AND ${row}.dedupe_key LIKE 'progress:%:stopped:%'))`);
+
 /** A row working on which threw, spelled as slack_outbox_row_error_idx is. */
 export const isRowError = (row: SQL) =>
   sql`${row}.error_code = ${sqlLiterals([SURFACE_ROW_ERROR_CODE])}`;

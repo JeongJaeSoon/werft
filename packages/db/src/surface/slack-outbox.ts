@@ -215,6 +215,7 @@ import {
   rowsBehindInThread,
   triesSettled,
   unshownByDm,
+  waitsAfter,
 } from "./slack-outbox-due.ts";
 import {
   ANSWER_LANDS_BY,
@@ -280,11 +281,6 @@ export class SlackOutboxDmThreadError extends Error {
 const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
 // The progress message's row for work the server closed, with nobody asking.
 const CLOSED_UNASKED = `:closed:[0-9]+:abandoned${PROGRESS_STATE_TAIL}`;
-// Whether update `row` of a progress message still waits for the one before
-// it. A person's stop is shown at once: only a Retry-After holds it.
-const waitsAfter = (row: string, earlier: string) =>
-  sql.raw(`(${earlier}.next_attempt_at > now() AND NOT (
-    ${earlier}.status = 'sent' AND ${row}.dedupe_key LIKE 'progress:%:stopped:%'))`);
 
 // The sessions domain's tables a builder statement here joins, and their
 // columns.
