@@ -66,7 +66,8 @@ export const agentSettingsKo = {
   "agent.draft.done": "이제 이 설정을 씁니다.",
   "agent.card.copied": "복사했습니다",
   "agent.card.copyFailed": "복사하지 못했습니다. 직접 선택해 복사하세요.",
-  "agent.readOnly": "보기만 할 수 있습니다.",
+  "agent.readOnly":
+    "보기만 할 수 있습니다. 설정은 에이전트 관리자와 오너만 바꿀 수 있습니다.",
   "agent.readOnly.ask": "바꾸려면 에이전트 관리자에게 부탁하세요: {names}",
   "agentCard.connection": "모델 연결",
   "agentCard.connectionPick": "연결을 고르세요",
@@ -156,7 +157,8 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.done": "These settings are now in use.",
   "agent.card.copied": "Copied",
   "agent.card.copyFailed": "Could not copy. Select it and copy it yourself.",
-  "agent.readOnly": "You can only view this.",
+  "agent.readOnly":
+    "You can only view this. Only its managers and workspace owners can change the settings.",
   "agent.readOnly.ask": "To change it, ask the agent's managers: {names}",
   "agentCard.connection": "Model connection",
   "agentCard.connectionPick": "Choose a connection",
@@ -244,7 +246,8 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.card.copied": "コピーしました",
   "agent.card.copyFailed":
     "コピーできませんでした。選択して手動でコピーしてください。",
-  "agent.readOnly": "閲覧のみできます。",
+  "agent.readOnly":
+    "閲覧のみできます。設定を変更できるのはエージェント管理者とオーナーだけです。",
   "agent.readOnly.ask": "変更はエージェント管理者に依頼してください: {names}",
   "agentCard.connection": "モデル接続",
   "agentCard.connectionPick": "接続を選んでください",

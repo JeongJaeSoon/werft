@@ -149,6 +149,7 @@ describe("agent waits", () => {
         },
         baseline: { last_review: 7 },
         note: "fix what the checks say",
+        followsReviews: false,
         state: "waiting",
         askedBy: { kind: "user", id: asker },
         toldAt: null,

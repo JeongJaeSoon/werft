@@ -99,7 +99,7 @@ async function get(
 }
 
 const listed = async () => {
-  const response = await get({ Cookie: cookieFor("admin") });
+  const response = await get({ Cookie: cookieFor("owner") });
   expect(response.status).toBe(200);
   return slackOverduePurgesSchema.parse(response.json).items;
 };
@@ -138,7 +138,7 @@ describe("GET /v1/workspaces/{id}/slack/overdue-purges", () => {
     ],
     [
       "another workspace",
-      () => ({ Cookie: cookieFor("admin") }),
+      () => ({ Cookie: cookieFor("owner") }),
       OTHER_WORKSPACE,
       404,
     ],

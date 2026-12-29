@@ -109,7 +109,7 @@ test("a stop's news is due first in a thread last shown at work", async () => {
       'progress:' || l.id, 'sent', '1.1', '1.1'
     FROM session_links l JOIN slack_apps a ON a.agent_id = l.agent_id`);
   const stopped = await createPostgresAgentEmergencyStopStore(db).stop({
-    principal: await person(db, at.workspaceId, "admin"),
+    principal: await person(db, at.workspaceId, "owner"),
     workspaceId: at.workspaceId,
     agentId: at.agentId,
     reason: "a drill",

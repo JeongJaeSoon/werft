@@ -154,7 +154,7 @@ export async function tellOfHiding(
       kind: hiding.askers.includes(userId)
         ? "conversation_hide_done"
         : "conversation_hidden_yours",
-      facts: { ...talk, restored_by: found.seen ? "admin" : "primary_owner" },
+      facts: { ...talk, restored_by: found.seen ? "owner" : "primary_owner" },
     });
   }
 }
@@ -195,7 +195,7 @@ export async function tellOfRequest(
     await tx.execute(sql`
       SELECT m.user_id::text AS user_id, r.display_name AS requester_name
       FROM memberships m JOIN users r ON r.id = ${askerId}::uuid
-      WHERE m.workspace_id = ${workspaceId}::uuid AND m.role = 'admin'
+      WHERE m.workspace_id = ${workspaceId}::uuid AND m.role = 'owner'
         AND m.disabled_at IS NULL AND m.user_id <> r.id`),
   );
   for (const { user_id, requester_name } of admins) {

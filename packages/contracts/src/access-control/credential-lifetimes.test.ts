@@ -66,7 +66,7 @@ describe("the lifetimes an owner may save", () => {
       personal_key_max_days: 365,
       agent_key_max_days: 365,
       operator_key_max_days: 365,
-      org_admin_key_max_days: 90,
+      workspace_key_max_days: 90,
     });
     expect(
       credentialLifetimesSchema.parse(CREDENTIAL_LIFETIME_DEFAULT_DAYS),
@@ -84,12 +84,12 @@ describe("the lifetimes an owner may save", () => {
     ]) {
       expect(save({ [kind]: null }), kind).toBe(true);
     }
-    expect(save({ org_admin_key_max_days: null })).toBe(false);
-    expect(save({ org_admin_key_max_days: 365 })).toBe(true);
+    expect(save({ workspace_key_max_days: null })).toBe(false);
+    expect(save({ workspace_key_max_days: 365 })).toBe(true);
     expect(
       credentialLifetimesSchema.safeParse({
         ...CREDENTIAL_LIFETIME_DEFAULT_DAYS,
-        org_admin_key_max_days: null,
+        workspace_key_max_days: null,
       }).success,
     ).toBe(false);
   });

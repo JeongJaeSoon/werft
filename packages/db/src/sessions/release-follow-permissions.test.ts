@@ -110,7 +110,7 @@ async function sessionOfWorkspace(
     .values({ agentId, workspaceId })
     .onConflictDoNothing();
   await options.before?.({ workspaceId, agentId });
-  const by = await person(db, workspaceId, "admin");
+  const by = await person(db, workspaceId, "owner");
   const sessionId = await queuedSession(db, {
     principal: by,
     agentReleaseId: releaseId,

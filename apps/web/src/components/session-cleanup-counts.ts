@@ -13,12 +13,12 @@ export function useCleanupCounts():
   | ListSessionCleanupsResponse["counts"]
   | undefined {
   const { client } = useWerft();
-  const lists = useHasPermission("session.admin_list");
+  const lists = useHasPermission("session.workspace_list");
   const read = useQuery({
     queryKey: scopedKey(client, "session-cleanups", "counts"),
     queryFn: () =>
       unwrap(
-        client.GET("/v1/admin/session-cleanups", {
+        client.GET("/v1/workspace/session-cleanups", {
           params: { query: { state: "deleted", limit: 1 } },
         }),
       ) as Promise<ListSessionCleanupsResponse>,

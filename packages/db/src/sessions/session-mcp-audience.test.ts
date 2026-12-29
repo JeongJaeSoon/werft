@@ -895,7 +895,7 @@ describe("what a call's receipt says of the turn", () => {
     await turn(1, { ...asked(insider), requesterAuth: auth });
     expect((await state()).recoveredBy).toBeUndefined();
     await turn(1, { status: "outcome_unknown" });
-    const presser = idOf(await person(db, world.workspaceId, "admin"));
+    const presser = idOf(await person(db, world.workspaceId, "owner"));
     const by = {
       principal: { kind: "user" as const, id: presser },
       actor_user_id: presser,

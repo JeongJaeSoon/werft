@@ -198,7 +198,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("register stores a row and a register_extension receipt; the same content again adds neither", async () => {
     const { service } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const first = await register(service, owner);
     expect(first.review).toBe("pending");
     expect(first.registeredBy).toBe(owner.actor?.userId ?? "");
@@ -230,7 +230,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("a refusal record is one failed receipt naming the rules and files, and stores no version", async () => {
     const { store } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     await store.recordRefusal({
       receiptId: randomUUID(),
       workspaceId,
@@ -268,7 +268,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("two registrations of the same content at once leave one row and one receipt", async () => {
     const { service } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const results = await Promise.all(
       [0, 1, 2, 3].map(() =>
         service.register({
@@ -297,8 +297,8 @@ integration("extension bundles on PostgreSQL", () => {
   test("a review changes the state and leaves the digest as it was", async () => {
     const { service, store } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
-    const admin = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
+    const admin = await person(workspaceId, "owner");
     const bundle = await register(service, owner);
     const approved = await service.review({
       principal: admin,
@@ -337,9 +337,9 @@ integration("extension bundles on PostgreSQL", () => {
     const { service, objects } = build();
     const workspaceId = await workspace();
     const otherId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const member = await person(workspaceId, "member");
-    const other = await person(otherId, "admin");
+    const other = await person(otherId, "owner");
     const bundle = await register(service, owner);
     expect(objects.keys()).toHaveLength(1);
 
@@ -379,8 +379,8 @@ integration("extension bundles on PostgreSQL", () => {
     const { service, store, objects } = build();
     const a = await workspace();
     const b = await workspace();
-    const ownerA = await person(a, "admin");
-    const ownerB = await person(b, "admin");
+    const ownerA = await person(a, "owner");
+    const ownerB = await person(b, "owner");
     const inA = await register(service, ownerA);
     expect(await service.read(b, inA.digest)).toBeNull();
     expect(await store.find(b, inA.id)).toBeNull();
@@ -397,7 +397,7 @@ integration("extension bundles on PostgreSQL", () => {
     const { service } = build();
     const workspaceId = await workspace();
     const other = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const bundle = await register(service, owner);
     await approve(bundle);
     const agentId = randomUUID();
@@ -473,7 +473,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("attach offers a version to a scope, replaces it by name, and detach takes back only the version named", async () => {
     const { service } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const v1 = await register(service, owner);
     const v2 = await register(
       service,
@@ -574,7 +574,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("attaches of one name at once all record and leave a single row", async () => {
     const { service } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const versions = [await register(service, owner)];
     for (let i = 0; i < 3; i++) {
       versions.push(
@@ -611,7 +611,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("a member cannot attach; nothing is written", async () => {
     const { service } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const member = await person(workspaceId, "member");
     const bundle = await register(service, owner);
     const result = await service.recordAttachment({
@@ -627,7 +627,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("the table refuses a second version of one name in a scope, and a scope that names the wrong agent", async () => {
     const { service } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const userId = owner.actor?.userId ?? "";
     const v1 = await register(service, owner);
     const v2 = await register(service, owner, [
@@ -687,7 +687,7 @@ integration("extension bundles on PostgreSQL", () => {
   test("a session keeps the bundles resolved at create: a later attachment change does not move them, and a replay answers the same", async () => {
     const { service } = build();
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const bundle = await register(service, owner);
     const uow = createPostgresSessionUnitOfWork(db);
     const resolved = [
@@ -772,7 +772,7 @@ integration("extension bundles on PostgreSQL", () => {
 
   test("the table refuses what the service never writes", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const userId = owner.actor?.userId ?? "";
     const row = {
       id: randomUUID(),
@@ -874,7 +874,7 @@ integration("extension bundles on PostgreSQL", () => {
         }),
       ),
     ).toBe("accepted");
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     expect(
       await refusal(
         approveRow(waiting, { reviewedBy: owner.actor?.userId, current: true }),
@@ -912,7 +912,7 @@ integration("extension bundles on PostgreSQL", () => {
     test("each new content of a name is its next version; a bundle's slug is not a skill name", async () => {
       const { service } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
       const v1 = bundleOf(await registerSkill(service, owner, "research"));
       const v2 = bundleOf(
         await registerSkill(service, owner, "research", "Again.\n"),
@@ -948,8 +948,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("the registrant reviews only as the one manager, and the receipt says so", async () => {
       const { service } = build();
       const shared = await workspace();
-      const owner = await person(shared, "admin");
-      const admin = await person(shared, "admin");
+      const owner = await person(shared, "owner");
+      const admin = await person(shared, "owner");
       const mine = bundleOf(await registerSkill(service, owner, "research"));
       expect(
         await service.review({
@@ -967,7 +967,7 @@ integration("extension bundles on PostgreSQL", () => {
       ).toMatchObject({ outcome: "reviewed", selfReview: false });
 
       const alone = await workspace();
-      const only = await person(alone, "admin");
+      const only = await person(alone, "owner");
       await person(alone, "member");
       const solo = bundleOf(await registerSkill(service, only, "research"));
       expect(
@@ -987,7 +987,7 @@ integration("extension bundles on PostgreSQL", () => {
     test("only an approved, unarchived version is attached; forbidding needs neither", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
       const pending = bundleOf(await registerSkill(service, owner, "research"));
       const attach = (mode: "required" | "forbidden") =>
         service.recordAttachment({
@@ -1035,7 +1035,7 @@ integration("extension bundles on PostgreSQL", () => {
     test("an agent's own manager attaches to that agent, not to another or the workspace", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
       const member = await person(workspaceId, "member");
       const version = bundleOf(await registerSkill(service, owner, "research"));
       await approve(version);
@@ -1069,8 +1069,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("archive refuses an attached version, one a live session runs, and the registrant while another manager can", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
-      const admin = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "owner");
       const archive = (bundleId: string, by: Caller = admin) =>
         store.archive({
           receiptId: randomUUID(),
@@ -1201,8 +1201,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("approving a higher version makes it current, a lower one does not; rejecting the current one falls back", async () => {
       const { service } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
-      const admin = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "owner");
       const [v1, v2, v3] = [
         bundleOf(await registerSkill(service, owner, "research", "one\n")),
         bundleOf(await registerSkill(service, owner, "research", "two\n")),
@@ -1245,8 +1245,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("revert steps the current version down one approved version at a time, skipping the archived", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
-      const admin = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "owner");
       const member = await person(workspaceId, "member");
       const versions = [];
       for (const body of ["one\n", "two\n", "three\n", "four\n"]) {
@@ -1336,8 +1336,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("approving a version supersedes the older ones awaiting review, and a superseded one can still be approved", async () => {
       const { service } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
-      const admin = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "owner");
       const [v1, v2, v3] = [
         bundleOf(await registerSkill(service, owner, "research", "one\n")),
         bundleOf(await registerSkill(service, owner, "research", "two\n")),
@@ -1392,8 +1392,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("revert still picks only an approved version, never a superseded one", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
-      const admin = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "owner");
       const [v1, , v3] = [
         bundleOf(await registerSkill(service, owner, "research", "one\n")),
         bundleOf(await registerSkill(service, owner, "research", "two\n")),
@@ -1432,8 +1432,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("a revert supersedes a version still awaiting review below the one it makes current", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
-      const admin = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "owner");
       const [v1, v2, v3] = [
         bundleOf(await registerSkill(service, owner, "research", "one\n")),
         bundleOf(await registerSkill(service, owner, "research", "two\n")),
@@ -1473,8 +1473,8 @@ integration("extension bundles on PostgreSQL", () => {
     test("a following attachment lists the current version, or none while there is none; detach takes it back", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
-      const admin = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "owner");
       const pending = bundleOf(await registerSkill(service, owner, "research"));
       const follow = (
         kind: "attach" | "detach",
@@ -1570,7 +1570,7 @@ integration("extension bundles on PostgreSQL", () => {
     test("the table keeps one current version per name, and only an approved, unarchived one", async () => {
       const { service } = build();
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "admin");
+      const owner = await person(workspaceId, "owner");
       const v1 = bundleOf(await registerSkill(service, owner, "research"));
       const v2 = bundleOf(
         await registerSkill(service, owner, "research", "two\n"),

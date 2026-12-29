@@ -209,17 +209,6 @@ describe("personal sessions attached to a Slack thread", () => {
     );
   });
 
-  test("stricten turns allow into review, and finds no session not attached", async () => {
-    const { first, second, attached } = await world();
-
-    await store().attach(attached(first, randomUUID()));
-
-    expect(await store().stricten(first)).toBe(true);
-    expect((await store().forSession(first))?.postMode).toBe("review");
-    expect(await store().stricten(second)).toBe(false);
-    expect(await store().forSession(second)).toBeNull();
-  });
-
   test("the session's delete takes its attachment", async () => {
     const { first, attached } = await world();
     await store().attach(attached(first, randomUUID()));

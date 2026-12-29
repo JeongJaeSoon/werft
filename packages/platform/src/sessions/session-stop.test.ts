@@ -217,7 +217,7 @@ describe("createSessionStop", () => {
         runningTurnId: "3",
         closed: false,
       },
-      { authorization: policy("deny", "restricted_by_admin") },
+      { authorization: policy("deny", "restricted_by_policy") },
     );
     expect(await run.result).toEqual({ outcome: "restricted" });
     expect(run.calls).toEqual([]);

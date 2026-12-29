@@ -133,7 +133,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```sh
 # Actor: owner.
 ap_as owner
-ap_web PATCH "/v1/members/$MID" '{"role":"admin"}'
+ap_web PATCH "/v1/members/$MID" '{"role":"owner"}'
 ap_web POST "/v1/members/$MID/disable" '{"reason":"verify"}'
 ap_web POST "/v1/members/$MID/enable" '{}'
 ap_web PATCH "/v1/members/$MID" '{"role":"member"}'
@@ -174,7 +174,7 @@ ap_as owner
 ap_web GET /v1/connections
 CARD='{"role":"verify helper","instructions":"Answer briefly.","language":"ko","model":"claude-sonnet-5","capabilities":{"tools":["Read"],"mcp":null,"forbidden":[]},"rules":[]}'
 # Every new agent names a managing team (400 without one) that has an active
-# member (409 LAST_AGENT_ADMIN on an empty one), so the owner joins it first.
+# member (409 LAST_AGENT_MANAGER on an empty one), so the owner joins it first.
 TEAM=$(ap_web POST /v1/teams '{"name":"verify"}' | head -1 | jq -r .team.id)
 ME=$(ap_web GET /v1/auth/me | head -1 | jq -r .user.id)
 ap_web POST "/v1/teams/$TEAM/members" "$(jq -nc --arg u "$ME" '{user_id:$u}')"
@@ -191,9 +191,9 @@ printf 'SETTINGS=%s\n' "$SETTINGS"
 ap_web POST "/v1/agents/$AID/activate" "$(jq -nc --arg s "$SETTINGS" '{settings_id:$s,expected_revision:-1}')"
 ap_web GET "/v1/agents/$AID"
 ap_web GET /v1/agents
-ap_web GET /v1/administered-agents
-ap_web POST "/v1/agents/$AID/admins" "$(jq -nc --arg t "$TID" '{team_id:$t}')"
-ap_web GET "/v1/agents/$AID/admins"
+ap_web GET /v1/assigned-agents
+ap_web POST "/v1/agents/$AID/additional-teams" "$(jq -nc --arg t "$TID" '{team_id:$t}')"
+ap_web GET "/v1/agents/$AID/managers"
 ```
 
 기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. settings 200 `settings.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `teams.ts`와 contracts의 access-control 스키마.
@@ -292,13 +292,13 @@ ap_as owner
 ap_get '/v1/sessions?relation=started&q=Verify%20list%20target&status=idle'
 ap_web GET '/v1/sessions/counts?relation=started&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=shared&q=Verify%20list%20target'
-ap_get '/v1/sessions?relation=administered&q=Verify%20list%20target'
+ap_get '/v1/sessions?relation=assigned&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=all&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=invalid'
 ap_get '/v1/sessions?status=closed'
 ```
 
-기대: 첫 목록 200 `items` 한 개, `next_cursor:null`; id=SID. counts 200 `total:1`, `counts.idle:1`, `queued/running/needs_input/failed/stopped:0`. shared는 자기 세션을 빼므로 빈 items. administered는 자신이 관리하는 AID의 세션을 포함한다. all도 포함. 잘못된 relation/status는 400. API q는 제목 대소문자 무시 부분 일치·ID prefix이며 최대 200자. 다른 사람의 private 세션은 목록·counts로 넓혀 볼 수 없다([access-control.md](access-control.md) e).
+기대: 첫 목록 200 `items` 한 개, `next_cursor:null`; id=SID. counts 200 `total:1`, `counts.idle:1`, `queued/running/needs_input/failed/stopped:0`. shared는 자기 세션을 빼므로 빈 items. assigned는 자신이 관리하는 AID의 세션을 포함한다. all도 포함. 잘못된 relation/status는 400. API q는 제목 대소문자 무시 부분 일치·ID prefix이며 최대 200자. 다른 사람의 private 세션은 목록·counts로 넓혀 볼 수 없다([access-control.md](access-control.md) e).
 
 `channel`·`created_by`는 query가 아니다. 응답 필드다. 목록의 `agent`·`created_by`·`channel`·`model`·`repository`를 detail과 비교한다. `created_by`는 최초 시작한 사람이고 legacy·발급자 없는 key는 null일 수 있다. 소스: `packages/contracts/src/api/session.ts`, `packages/db/src/session-relations.integration.test.ts`.
 
@@ -323,7 +323,7 @@ ap_web GET '/v1/sessions/counts?relation=shared&q=Verify%20renamed%20target'
 ap_as owner
 ap_web POST "/v1/sessions/$SID/share" "$(jq -nc --arg t "$TID" '{scope:"team",team_ids:[$t]}')"
 ap_web POST "/v1/sessions/$SID/share" '{"scope":"workspace"}'
-ap_web GET /v1/admin/sessions
+ap_web GET /v1/workspace/sessions
 ap_web POST "/v1/sessions/$SID/audit-read" '{"justification_category":"other","justification":"verify audit read","justification_reference":"verify"}'
 ```
 
@@ -491,7 +491,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({switches:document.querySelectorAll("main [role=switch]").length,links:[...document.querySelectorAll("[data-slot=app-sidebar] nav a")].map(x=>x.innerText)})'
 ```
 
-기대: 연동 목록 Slack “연결 안 됨”, GitHub “오너가 사용자 연결을 켜야 합니다”(“연결” 비활성), Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 관리 팀에 속했으므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. owner는 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
+기대: 연동 목록 Slack “연결 안 됨”, GitHub “오너가 사용자 연결을 켜야 합니다”(“연결” 비활성), Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. owner는 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
 
 언어·테마 구역에서 한국어·日本語·English와 테마를 고른다. member가 `/settings/workspace`를 열면 권한 없음 안내만 보인다. owner로 다시 로그인한다.
 
@@ -644,7 +644,7 @@ node "$B" "$RUN" open /sessions
 ```sh
 # Actor: owner.
 ap_as owner
-ap_web DELETE "/v1/agents/$AID/admins/teams/$TID"
+ap_web DELETE "/v1/agents/$AID/additional-teams/$TID"
 ap_web DELETE "/v1/agents/$AID"
 ap_web GET /v1/agents
 ap_web DELETE "/v1/teams/$TID/members/$MID"

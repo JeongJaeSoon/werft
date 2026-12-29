@@ -71,9 +71,9 @@ async function workspaceAdmin(workspaceId: string) {
     passwordHash: "argon2id$placeholder",
     displayName: "member",
   });
-  await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+  await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
   return callerFor(
-    userPrincipal(userId, workspaceId, "admin"),
+    userPrincipal(userId, workspaceId, "owner"),
     { kind: "web" },
     crypto.randomUUID(),
   );

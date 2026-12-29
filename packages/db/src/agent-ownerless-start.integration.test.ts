@@ -108,7 +108,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     const ws = randomUUID();
     const slug = `ws-${ws.slice(0, 8)}`;
     await db.insert(workspaces).values({ id: ws, slug, name: slug });
-    const owner = await person(ws, "admin");
+    const owner = await person(ws, "owner");
     const keeper = await person(ws);
     return { ws, owner, keeper, ...(await agentIn(ws, owner, keeper)) };
   }
@@ -251,7 +251,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       ownerId: w.ws,
       workspaceId: w.ws,
       kind,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
       createdByUserId: creatorId,
       agentId: kind === "agent" ? w.agentId : null,
     });
@@ -261,7 +261,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
         id,
         owner_id: w.ws,
         workspace_id: w.ws,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "api" },
       randomUUID(),

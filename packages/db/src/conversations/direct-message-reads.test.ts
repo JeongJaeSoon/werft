@@ -1378,8 +1378,7 @@ describe("the DM read service on these rows", () => {
       },
       agents: {
         agentOf: async () => null,
-        isAdmin: async () => false,
-        isInside: async () => false,
+        relationTo: async () => null,
         usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
       },
       conversations: createPostgresConversationAccess(db, {

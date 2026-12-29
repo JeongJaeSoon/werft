@@ -363,7 +363,7 @@ export const sessionsKo = {
   "session.events.newer": "새 메시지",
   "inbox.why.started": "내가 시작한 세션",
   "inbox.why.shared": "공유받은 세션",
-  "inbox.why.administered": "내가 관리하는 에이전트",
+  "inbox.why.assigned": "내가 맡은 에이전트",
 
   "session.event.kind.status": "상태",
   "session.event.kind.system": "시스템",
@@ -822,7 +822,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.events.newer": "New messages",
   "inbox.why.started": "Session you started",
   "inbox.why.shared": "Shared with you",
-  "inbox.why.administered": "An agent you manage",
+  "inbox.why.assigned": "An agent you look after",
 
   "session.event.kind.status": "Status",
   "session.event.kind.system": "System",
@@ -1407,5 +1407,5 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.events.newer": "新しいメッセージ",
   "inbox.why.started": "自分が開始したセッション",
   "inbox.why.shared": "共有されたセッション",
-  "inbox.why.administered": "担当エージェント",
+  "inbox.why.assigned": "担当エージェント",
 };

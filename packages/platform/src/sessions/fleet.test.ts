@@ -28,7 +28,7 @@ const viewer: SessionViewer = {
 
 /**
  * Allows session.approve on every request but those in `refused`, and
- * session.admin_list unless `admin` is false.
+ * session.workspace_list unless `admin` is false.
  */
 function answering(refused: string[] = [], admin = true) {
   const asked: (string | undefined)[] = [];
@@ -37,7 +37,7 @@ function answering(refused: string[] = [], admin = true) {
       const id = request.resource.pending_request_id;
       if (request.action === "session.approve") asked.push(id);
       const allowed =
-        request.action === "session.admin_list"
+        request.action === "session.workspace_list"
           ? admin
           : id === undefined || !refused.includes(id);
       return {

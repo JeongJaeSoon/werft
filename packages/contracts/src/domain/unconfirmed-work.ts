@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import type { ApiName } from "./api-name.ts";
 import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 
 /**
@@ -69,7 +70,7 @@ export const ENDING_TELLS = {
 
 type EndingNotice = {
   cause: EndingCause;
-  as: EndingAskedAs;
+  as: EndingAskedAs | ApiName<EndingAskedAs>;
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
   session: { title: string | null } | null;

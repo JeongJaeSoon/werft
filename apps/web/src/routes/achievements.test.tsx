@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -527,10 +528,8 @@ describe("성과", () => {
         `/achievements?agent_id=${AGENT}`,
         {
           "GET /v1/auth/me": () => json(200, memberMe()),
-          "GET /v1/administered-agents": () =>
-            json(200, {
-              items: [{ ...agentServer().detail().agent, id: AGENT }],
-            }),
+          "GET /v1/assigned-agents": () =>
+            assignedAgents([{ ...agentServer().detail().agent, id: AGENT }]),
           ...routes,
         },
         locale,

@@ -34,23 +34,27 @@ export const LOGIN_RECOVERY_EXIT = {
   unexpected: 1,
   usage: 2,
   not_found: 3,
+  not_primary_owner: 4,
 } as const;
 
 const USAGE = `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
        bun run apps/control-host/src/cli/login-recovery.ts reset-password --email <owner's address>
-  status           the providers, whether passwords are open to everyone, and the primary owner
+  status           the providers, whether passwords are open to everyone, and who signs in with one
+                   while they are closed
   enable-password  opens password sign-in to everyone again
   disable-provider turns the provider(s) off and ends the sessions made through them; if passwords
                    were closed and no provider is left on, opens them in the same transaction
-  reset-password   prints a one-time token for a live owner (60 minutes). Setting a password with it
-                   (POST /v1/auth/password-reset {"token","password"}) makes that owner the
-                   emergency admin; a token nobody uses changes nothing
+  reset-password   prints a one-time token for a live owner (60 minutes), to set a password with
+                   (POST /v1/auth/password-reset {"token","password"}). While passwords are closed
+                   it is for the primary owner alone, who signs in with one: name them first with
+                   main.ts admin set-primary-owner --email <address>
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout. reset-password's line carries the token; keep it out of logs.
 Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usage;
-            3 no such provider, or no live owner with that address`;
+            3 no such provider, or no live owner with that address;
+            4 passwords are closed and that owner is not the primary owner`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -108,7 +112,7 @@ async function run(
   command: LoginRecoveryCommand,
   db: Database,
 ): Promise<{ exit: number; line: Record<string, unknown> }> {
-  const { ok, not_found } = LOGIN_RECOVERY_EXIT;
+  const { ok, not_found, not_primary_owner } = LOGIN_RECOVERY_EXIT;
   switch (command.command) {
     case "status": {
       const settings = await createPostgresLoginSettingsStore(db).read();
@@ -127,10 +131,10 @@ async function run(
         line: {
           outcome: "ok",
           password_login: settings.passwordLogin,
-          emergency_admin: settings.emergencyAdmin && {
-            email: settings.emergencyAdmin.email,
-            // False: they could not sign in with a password now.
-            eligible: settings.emergencyAdmin.eligible,
+          emergency_login: {
+            email: settings.emergencyLogin.email,
+            // False: the primary owner has no password to sign in with.
+            ready: settings.emergencyLogin.ready,
           },
           providers,
         },
@@ -169,6 +173,15 @@ async function run(
       });
       if (issued.outcome === "not_found") {
         return { exit: not_found, line: { outcome: "not_found" } };
+      }
+      if (issued.outcome === "not_primary_owner") {
+        return {
+          exit: not_primary_owner,
+          line: {
+            outcome: "not_primary_owner",
+            next: `admin set-primary-owner --email ${command.email}`,
+          },
+        };
       }
       return {
         exit: ok,

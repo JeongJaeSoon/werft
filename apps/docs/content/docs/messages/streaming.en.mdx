@@ -22,7 +22,7 @@ Each SSE frame carries `event:`, `data:` (JSON with `schema_version`, `session_i
 | `event` | Inner `data` payload |
 | --- | --- |
 | `system` | Engine startup and runtime notices |
-| `assistant` | Model text (`text`) and thinking (`thinking`) |
+| `assistant` | Model text (`text`) and thinking (`thinking`). A very long text comes as several events, and every one after the first has `continues: true` |
 | `tool_use` | Tool call (`tool_call.id`, `name`, `input`) |
 | `tool_result` | Tool output (`tool_result.tool_call_id`, `text`, `is_error: true` on failure) |
 | `question` | Permission request or question ([Waiting for approval and resuming](/sessions/waiting-and-resume)) |
@@ -36,10 +36,12 @@ Ignore inner fields not listed above (`message`, `session_id`, etc.)—they depe
 
 ```bash
 awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' events.txt \
-  | jq -r '.data.text // empty'
+  | jq -j '.data | select(.text) | (if .continues then "" else "\n" end) + .text'
 awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
+
+Join a `text` with `continues: true` straight onto the `text` before it, with no line break or space between them.
 
 Judge whether a turn ended from the turn `status` ([Send a message](/messages/send)), and whether the task succeeded from `assistant` and `tool_result` content.
 

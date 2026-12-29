@@ -298,7 +298,6 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "github_installation_snapshots",
     "github_packages_settings",
     "github_workspace_settings",
-    "grants",
     "key_custody",
     "login_providers",
     "look_around_marks",
@@ -566,6 +565,17 @@ export function migrationSafetyProblems(folder: string): string[] {
           "i",
         ),
       );
+      // An api started before the migration has statements on the table parsed
+      // for its open connections, and PostgreSQL refuses one whose result changed.
+      if (
+        alter?.[1] &&
+        !created.has(alter[1]) &&
+        /\bALTER COLUMN \S+ (SET DATA )?TYPE\b/i.test(alter[2] ?? "")
+      ) {
+        problems.push(
+          `${file}: changing a column type rewrites ${alter[1]} under an exclusive lock, and fails requests of the servers still running; add a new column`,
+        );
+      }
       if (alter?.[1] && alter[2] !== undefined && existingGrowing(alter[1])) {
         const [, table, action] = alter;
         const addsColumn = ADDS_COLUMN.test(action);
@@ -592,11 +602,6 @@ export function migrationSafetyProblems(folder: string): string[] {
         if (addsColumn && INLINE_INDEX_OR_KEY.test(unquoted)) {
           problems.push(
             `${file}: a UNIQUE, PRIMARY KEY or REFERENCES clause on a new column locks ${table} while it builds or checks; add the column, then the index or constraint the safe way`,
-          );
-        }
-        if (/\bALTER COLUMN \S+ (SET DATA )?TYPE\b/i.test(action)) {
-          problems.push(
-            `${file}: changing a column type rewrites ${table} under an exclusive lock`,
           );
         }
         if (/\bSET NOT NULL\b/i.test(action)) {

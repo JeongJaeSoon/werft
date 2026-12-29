@@ -13,7 +13,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { dbNow } from "../db-clock.ts";
-import { createPostgresStoppedWaitStore } from "../index.ts";
+import { createPostgresStoppedWaitStore, runWaitWakes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -29,7 +29,9 @@ import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
   askedPush,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
+  waitPastEnd,
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
@@ -147,6 +149,29 @@ test("the stops are listed with what stopped, longest stopped first; no other ho
 });
 
 // Keeps the inbox from naming an agent the session list does not name.
+test("one no person asked for is listed once its date passes only with something left undone", async () => {
+  const past = async (note: string | null) => {
+    const id = await armedWait(db, world, {
+      target: {
+        kind: "pr_review",
+        repositoryId: "acme/api",
+        pullRequestNumber: note === null ? 21 : 22,
+      },
+      followsReviews: true,
+      note,
+    });
+    await waitPastEnd(db, id);
+    return id;
+  };
+  await past(null);
+  const asked = await past("translate the review");
+  const { ended } = await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
+    throw error;
+  });
+  expect(ended).toBe(2);
+  expect(await ids()).toEqual([asked]);
+});
+
 test("a stop of an agent the asker may no longer use is told without its name or id", async () => {
   await hold(await waitOn(1), "budget");
   await db
@@ -170,7 +195,7 @@ test("a stop of an agent the asker may no longer use is told without its name or
 test("only the person who asked is told, in their workspace and of a session they still see", async () => {
   const id = await waitOn(1);
   await hold(id, "same_failure");
-  const admin = await person(db, world.workspaceId, "admin");
+  const admin = await person(db, world.workspaceId, "owner");
   expect(await ids(admin)).toEqual([]);
   const other = randomUUID() as WorkspaceId;
   expect(await ids(world.asker, { workspaceId: other })).toEqual([]);
@@ -218,7 +243,7 @@ test("a wait whose session has a Slack thread is told there and not here, a mute
 test("opening it takes it out, for the person who asked alone; a later stop lists it again", async () => {
   const id = await waitOn(1);
   await hold(id, "budget");
-  const admin = await person(db, world.workspaceId, "admin");
+  const admin = await person(db, world.workspaceId, "owner");
   expect(await see(id, admin)).toBe(false);
   expect(await see(id, world.asker, randomUUID() as WorkspaceId)).toBe(false);
   expect(await see(randomUUID() as WaitId)).toBe(false);

@@ -2796,7 +2796,7 @@ integration("parked pending requests on PostgreSQL", () => {
       .insert(agentUsage)
       .values({ agentId: release.agentId, workspaceId })
       .onConflictDoNothing();
-    const starter = await person(store, workspaceId, "admin");
+    const starter = await person(store, workspaceId, "owner");
     await joinFixtureTeam(store, workspaceId, starter.actor?.userId ?? "");
     const accepted = await createPostgresSessionUnitOfWork(
       db,
@@ -2849,7 +2849,7 @@ integration("parked pending requests on PostgreSQL", () => {
       })
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
 
-    const giver = await person(store, workspaceId, "admin");
+    const giver = await person(store, workspaceId, "owner");
     expect(
       await createPendingRequestService({
         authorization,

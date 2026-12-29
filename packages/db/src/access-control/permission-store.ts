@@ -2,6 +2,7 @@ import {
   type AuthorizationAction,
   type PermissionPolicy,
   type PermissionPolicySnapshot,
+  type ReplaceWorkspacePermissionsRequest,
   workspaceRoleSchema,
 } from "@werft-ai/contracts";
 import {
@@ -13,6 +14,7 @@ import {
   requirePermissionRevision,
   roleHolds,
   SessionServiceError,
+  storedPermissionPolicy,
   validatePermissionPolicy,
 } from "@werft-ai/platform";
 import {
@@ -103,12 +105,31 @@ async function latest(
     .orderBy(desc(policies.revision))
     .limit(2);
   return {
-    current: current ?? {
-      revision: 0,
-      policy: emptyPermissionPolicy(workspaceId),
+    current: {
+      revision: current?.revision ?? 0,
+      policy: current
+        ? validatePermissionPolicy(current.policy, workspaceId)
+        : emptyPermissionPolicy(workspaceId),
     },
-    previous: previous?.policy ?? null,
+    previous: previous
+      ? validatePermissionPolicy(previous.policy, workspaceId)
+      : null,
   };
+}
+
+/**
+ * Whether the policy names the team in an assignment. A write that depends on
+ * a "no" holds the team's row for update, which `replace` below waits for.
+ */
+export async function teamHasAssignment(
+  db: Database,
+  workspaceId: string,
+  teamId: string,
+): Promise<boolean> {
+  const { current } = await latest(db, workspaceId);
+  return current.policy.assignments.some(
+    ({ target }) => target.kind === "team" && target.id === teamId,
+  );
 }
 
 function liveTeams(workspaceId: string) {
@@ -117,6 +138,61 @@ function liveTeams(workspaceId: string) {
     isNull(memberTeams.archivedAt),
     eq(memberTeams.holdsUnassigned, false),
   );
+}
+
+/** Whom an assignment to the team of the outer query reaches now. */
+function activePeople(db: Database) {
+  return sql<string[]>`array(${db
+    .select({ id: memberTeamMembers.userId })
+    .from(memberTeamMembers)
+    .innerJoin(users, eq(users.id, memberTeamMembers.userId))
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, memberTeamMembers.workspaceId),
+        eq(memberships.userId, memberTeamMembers.userId),
+      ),
+    )
+    .where(
+      and(
+        eq(memberTeamMembers.teamId, memberTeams.id),
+        isNull(memberTeamMembers.removedAt),
+        isNull(memberships.disabledAt),
+        isNull(users.disabledAt),
+      ),
+    )
+    .orderBy(asc(users.displayName), asc(users.id))})`;
+}
+
+/** The people changed since the reviewer read them, so the review is void. */
+async function requireShownTeams(
+  tx: Database,
+  workspaceId: string,
+  shown: NonNullable<ReplaceWorkspacePermissionsRequest["shown_teams"]>,
+) {
+  if (!shown.length) return;
+  const now = await tx
+    .select({ id: memberTeams.id, people: activePeople(tx) })
+    .from(memberTeams)
+    .where(
+      and(
+        liveTeams(workspaceId),
+        inArray(
+          memberTeams.id,
+          shown.map((team) => team.team_id),
+        ),
+      ),
+    );
+  const people = new Map(now.map((team) => [team.id, new Set(team.people)]));
+  for (const { team_id, member_ids } of shown) {
+    const active = people.get(team_id);
+    const seen = new Set(member_ids);
+    if (active?.size !== seen.size || [...seen].some((id) => !active.has(id)))
+      throw new SessionServiceError(
+        "REVISION_CONFLICT",
+        "The people of a team have changed. Review who is in it before saving.",
+      );
+  }
 }
 
 function teamsOf(db: Database, workspaceId: string, userId: string) {
@@ -198,7 +274,11 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         .orderBy(asc(users.displayName), asc(users.id));
       const people = everyone.filter((person) => person.live);
       const teams = await db
-        .select({ id: memberTeams.id, name: memberTeams.name })
+        .select({
+          id: memberTeams.id,
+          name: memberTeams.name,
+          member_ids: activePeople(db),
+        })
         .from(memberTeams)
         .where(liveTeams(workspaceId))
         .orderBy(asc(memberTeams.name), asc(memberTeams.id));
@@ -248,17 +328,16 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
     replace(actor, next) {
       const { workspaceId, userId } = actor;
       return db.transaction(async (tx) => {
-        const people = [userId];
-        const teams: string[] = [];
+        const named = { user: [userId], team: [] as string[] };
         for (const { target } of next.policy.assignments)
-          (target.kind === "user" ? people : teams).push(target.id);
+          named[target.kind].push(target.id);
         const local = await tx
           .select({ id: memberships.userId })
           .from(memberships)
           .where(
             and(
               eq(memberships.workspaceId, workspaceId),
-              inArray(memberships.userId, people),
+              inArray(memberships.userId, named.user),
             ),
           );
         const members = await lockPeople(
@@ -278,14 +357,18 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
           workspaceId,
           "no key update",
         );
+        // Also waits out a team manager changing the people of a team it names.
         const live = await tx
           .select({ id: memberTeams.id })
           .from(memberTeams)
-          .where(and(liveTeams(workspaceId), inArray(memberTeams.id, teams)))
+          .where(
+            and(liveTeams(workspaceId), inArray(memberTeams.id, named.team)),
+          )
           .orderBy(asc(memberTeams.id))
           .for("share");
         const { current, previous } = await latest(tx, workspaceId);
         requirePermissionRevision(current.revision, next.revision);
+        await requireShownTeams(tx, workspaceId, next.shown_teams ?? []);
         const { policy, changes } = previewPermissionPolicy(
           current.policy,
           next.policy,
@@ -298,9 +381,12 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         );
         if (!changes.length) return current;
         const revision = current.revision + 1;
-        await tx
-          .insert(policies)
-          .values({ workspaceId, revision, policy, changedBy: userId });
+        await tx.insert(policies).values({
+          workspaceId,
+          revision,
+          policy: storedPermissionPolicy(policy),
+          changedBy: userId,
+        });
         await writeSucceededReceipt(tx, actor.principal, {
           workspaceId,
           operation: "set_workspace_permissions",

@@ -176,6 +176,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 - 문장 꼴은 `순서는 A, B, C이다.`이다. 항목은 괄호 밖의 쉼표로 나눈다. 괄호 안의 쉼표는 그 항목이 무엇을 담는지 적는 데 쓴다.
 - 항목마다 이름 규칙(`NAMES`)에서 처음 맞는 것이 그 부분이다. `migrate`; `egress proxy`·`egress-proxy` → egress-proxy; `control-host`·`api` → control-host; `worker`; `web` 순서로 본다.
 - 문장이 둘을 모두 이름 대면 앞의 것을 먼저 올린다. 문장이 없거나 둘 가운데 하나만 이름 대면 proxy를 먼저 올린다. 어느 쪽인지는 `== upgrade order: …` 줄로 로그에 남는다.
+- 옛 판에 없는 migration 가운데 `-- upgrade: stop api, slack and scheduler first`라는 줄이 든 것이 있으면, 옛 `api`·`slack`·`scheduler`를 내린 뒤에 migrate를 돌리고 이어 간다. 옛 서버의 턴 2와 일시 정지는 내리기 전에 보고, 새 proxy의 턴은 새 `api`가 뜬 뒤에 본다. 그 migration이 릴리스에 실리면 다음 판부터는 옛 판에도 있으므로, 새 스키마 위의 옛 서버를 저절로 다시 시험한다. 그 줄은 지우지 않아도 된다.
 - run이 끝나면 실제로 올린 순서(`$COMPAT_OUT/applied`)를 그 문장과 대조한다. 문장이 이름 댄 control-host나 proxy를 run이 올리지 않았으면 실패다.
 
 ### 시험 파일 선택 관찰 (`select-observe`)

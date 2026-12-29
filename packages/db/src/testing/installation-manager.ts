@@ -16,6 +16,6 @@ export async function insertInstallationManager(
     .onConflictDoNothing();
   await db
     .insert(memberships)
-    .values({ workspaceId, userId, role: "admin" })
+    .values({ workspaceId, userId, role: "owner" })
     .onConflictDoNothing();
 }

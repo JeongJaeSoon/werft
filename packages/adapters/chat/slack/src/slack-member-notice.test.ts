@@ -51,27 +51,27 @@ const UNLINKED: MemberNotice = {
 };
 const ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "role_change" },
 };
 const INVITED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "invite" },
 };
 const OWN_INVITE: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "own_invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "own_invite" },
 };
 const RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "operator" },
+  facts: { owner_name: "민호", by_name: null, via: "operator" },
 };
 const YOU_ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "you_by_role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "you_by_role_change" },
 };
 const YOU_RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "you_by_operator" },
+  facts: { owner_name: "민호", by_name: null, via: "you_by_operator" },
 };
 
 const message = (
@@ -183,7 +183,7 @@ describe("what a notice says", () => {
     [
       {
         kind: "conversation_hide_done",
-        facts: { ...HAD, restored_by: "admin" },
+        facts: { ...HAD, restored_by: "owner" },
       },
       "ko",
       "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 오너가 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
@@ -368,6 +368,18 @@ describe("what a notice says", () => {
       expect(message(notice, locale).text).toBe(text);
     },
   );
+
+  test("one queued before the roles were renamed still says whom to ask", () => {
+    const queued = (restored_by: string) =>
+      message(
+        {
+          kind: "conversation_hidden_yours",
+          facts: { ...HAD, restored_by },
+        } as MemberNotice,
+        "en",
+      ).text;
+    expect(queued("admin")).toBe(queued("owner"));
+  });
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };

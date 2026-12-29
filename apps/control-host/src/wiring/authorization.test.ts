@@ -227,7 +227,7 @@ describe("the api and slack roles' one authorization policy", () => {
       await allowGuests(db, workspaceId, true);
       await holdFixtureTeam(db, workspaceId);
       asked = await queuedSession(db, {
-        principal: await joined(db, workspaceId, "admin"),
+        principal: await joined(db, workspaceId, "owner"),
         agentReleaseId: releaseId,
       });
       await db.insert(schema.sessionShares).values({
@@ -258,7 +258,7 @@ describe("the api and slack roles' one authorization policy", () => {
       const caller = await joined(
         db,
         workspaceId,
-        standing === "workspace owner" ? "admin" : "member",
+        standing === "workspace owner" ? "owner" : "member",
       );
       const userId = idOf(caller);
       await joinFixtureTeam(db, workspaceId, userId);

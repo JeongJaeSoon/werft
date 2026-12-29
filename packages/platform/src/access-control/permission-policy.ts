@@ -6,22 +6,19 @@ import {
   type PermissionPolicy,
   type PermissionPreview,
   type PermissionSource,
-  permissionPolicySchema,
+  relationHolds,
   scopesForRole,
   WORKSPACE_ROLE_VALUES,
-  type WorkspacePermissionRule,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { parseDocument, stringify } from "yaml";
 import {
-  AGENT_ADMIN_ACTIONS,
-  AGENT_INSIDE_ACTIONS,
-  judgedAction,
-  MANAGEMENT_ROLES,
+  needsOf,
   OUT_OF_SHARE_ACTIONS,
-  PRIMARY_OWNER_ACTIONS,
   scopeOf,
+  workspaceRelation,
 } from "./action-rules.ts";
+import { nameKey, readPolicyShape } from "./former-permission-policy.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
 // A grant may replace only a workspace role check. Scope, visibility,
@@ -43,10 +40,22 @@ export type RoleAction = Exclude<
   (typeof ASSIGNABLE)[number]
 >;
 
+function workspaceHolds(
+  role: string,
+  action: AuthorizationAction,
+  primaryOwner: boolean,
+): boolean {
+  const needed = needsOf(action)?.workspace;
+  return (
+    needed !== undefined &&
+    relationHolds("workspace", workspaceRelation(role, primaryOwner), needed)
+  );
+}
+
 /** Workspace defaults. A scope is necessary but does not prove resource access. */
 export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
   const scope = scopeOf(action);
-  const roles = MANAGEMENT_ROLES[action];
+  const needs = needsOf(action);
   return {
     action,
     roles: scope
@@ -55,20 +64,21 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
         )
       : action === "workspace.read"
         ? [...WORKSPACE_ROLE_VALUES]
-        : [...(roles ?? [])],
+        : WORKSPACE_ROLE_VALUES.filter((role) =>
+            workspaceHolds(role, action, true),
+          ),
     scope: scope ?? null,
-    agent_admin: AGENT_ADMIN_ACTIONS.has(action),
-    agent_inside: AGENT_INSIDE_ACTIONS.has(action),
-    primary_owner: PRIMARY_OWNER_ACTIONS.has(action),
+    agent_manager: needs?.agent !== undefined,
+    team_manager: needs?.agent !== undefined || needs?.team !== undefined,
+    team_member:
+      (needs?.agent !== undefined &&
+        relationHolds("agent", "team_member", needs.agent)) ||
+      (needs?.team !== undefined &&
+        relationHolds("team", "member", needs.team)),
+    primary_owner: needs?.workspace === "primary_owner",
     outside_share: OUT_OF_SHARE_ACTIONS.has(action),
     assignable: ASSIGNABLE_ACTIONS.has(action),
-    check: !judgedAction(action)
-      ? "unavailable"
-      : scope
-        ? "scope"
-        : roles
-          ? "role"
-          : "resource",
+    check: scope ? "scope" : needs ? "role" : "resource",
   } as const;
 });
 
@@ -77,7 +87,6 @@ export function emptyPermissionPolicy(workspaceId: string): PermissionPolicy {
     version: 1,
     workspace_id: workspaceId,
     roles: [],
-    groups: [],
     assignments: [],
   };
 }
@@ -121,34 +130,26 @@ function unique<T extends string>(values: T[]): Set<T> {
 const targetKey = ({ target }: PermissionAssignment) =>
   `${target.kind}:${target.id}`;
 
-/** Validate imports and edits alike. The store checks live targets again under lock. */
+/**
+ * Validate imports, edits and what is saved alike, of today's shape or the one
+ * with groups. The store checks live targets again under lock.
+ */
 export function validatePermissionPolicy(
   input: unknown,
   workspaceId: string,
 ): PermissionPolicy {
-  const parsed = permissionPolicySchema.safeParse(
+  const read = readPolicyShape(
     typeof input === "string" ? readDocument(input) : input,
   );
-  if (!parsed.success) invalid("invalid_schema");
-  const policy = parsed.data;
+  if ("fault" in read) invalid(read.fault);
+  const { policy } = read;
   if (policy.workspace_id !== workspaceId) invalid("wrong_workspace");
-  const groups = unique(policy.groups.map((group) => group.id));
   const roles = unique(policy.roles.map((role) => role.id));
   unique(policy.assignments.map(targetKey));
-  for (const list of [policy.roles, policy.groups]) {
-    unique(list.map((entry) => entry.name.normalize("NFKC").toLowerCase()));
-  }
-  for (const entry of [
-    ...policy.groups,
-    ...policy.roles,
-    ...policy.assignments,
-  ]) {
+  unique(policy.roles.map((role) => nameKey(role.name)));
+  for (const entry of [...policy.roles, ...policy.assignments]) {
     for (const action of unique(entry.permissions.map((p) => p.action))) {
       if (!ASSIGNABLE_ACTIONS.has(action)) invalid("not_assignable");
-    }
-    if ("groups" in entry) {
-      for (const id of unique(entry.groups))
-        if (!groups.has(id)) invalid("unknown_group");
     }
     if ("roles" in entry) {
       for (const id of unique(entry.roles))
@@ -203,7 +204,7 @@ export function previewPermissionPolicy(
       );
   }
   const changes: PermissionPreview["changes"] = [];
-  for (const section of ["groups", "roles", "assignments"] as const) {
+  for (const section of ["roles", "assignments"] as const) {
     const index = (doc: PermissionPolicy) =>
       new Map(
         doc[section].map(
@@ -235,36 +236,22 @@ export function permissionSources(
   teamIds: ReadonlySet<string>,
   primaryOwner: boolean,
 ): PermissionSource[] {
+  // By kind, so that another kind of target does not compile without its own.
+  const reached: Record<
+    PermissionAssignment["target"]["kind"],
+    ReadonlySet<string>
+  > = { user: new Set([userId]), team: teamIds };
   const roles = new Map(policy.roles.map((role) => [role.id, role]));
-  const groups = new Map(policy.groups.map((group) => [group.id, group]));
   const sources: PermissionSource[] = [];
-  for (const {
-    target,
-    permissions,
-    roles: assignedRoles,
-    groups: assignedGroups,
-  } of policy.assignments) {
-    if (target.kind === "user" ? target.id !== userId : !teamIds.has(target.id))
-      continue;
-    function add(
-      rules: WorkspacePermissionRule[],
-      groupIds: string[],
-      role_id: string | null,
-    ) {
-      for (const rule of rules)
-        sources.push({ ...rule, target, role_id, group_id: null });
-      for (const group_id of groupIds) {
-        const group = groups.get(group_id);
-        if (!group) invalid("unknown_group");
-        for (const rule of group.permissions)
-          sources.push({ ...rule, target, role_id, group_id });
-      }
-    }
-    add(permissions, assignedGroups, null);
-    for (const roleId of assignedRoles) {
-      const role = roles.get(roleId);
+  for (const { target, permissions, roles: given } of policy.assignments) {
+    if (!reached[target.kind].has(target.id)) continue;
+    for (const rule of permissions)
+      sources.push({ ...rule, target, role_id: null });
+    for (const role_id of given) {
+      const role = roles.get(role_id);
       if (!role) invalid("unknown_role");
-      add(role.permissions, role.groups, roleId);
+      for (const rule of role.permissions)
+        sources.push({ ...rule, target, role_id });
     }
   }
   return primaryOwner
@@ -299,11 +286,12 @@ export function holdsWorkspacePermission(
   sources: readonly PermissionSource[],
   primaryOwner = false,
 ): boolean {
-  if (PRIMARY_OWNER_ACTIONS.has(action) && !primaryOwner) return false;
-  const roles = MANAGEMENT_ROLES[action];
-  if (!roles) return false;
+  // A scope's permission is no workspace right, however it was assigned.
+  if (needsOf(action) === undefined) return false;
   const effect = permissionEffect(action, sources);
-  return effect === null ? roles.includes(role) : effect === "allow";
+  return effect === null
+    ? workspaceHolds(role, action, primaryOwner)
+    : effect === "allow";
 }
 
 /**

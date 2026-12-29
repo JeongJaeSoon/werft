@@ -222,13 +222,13 @@ async function agentInSlack(
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "admin" });
+    .values({ workspaceId, userId: ownerId, role: "owner" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -251,6 +251,7 @@ async function agentInSlack(
     workspaceId,
     teamId,
     userId: ownerId,
+    role: "manager",
   });
   const created = await agentsService.createAgent(owner, {
     slug: "notes",
@@ -396,7 +397,6 @@ async function setAgentBudget(
     workspaceId: of.workspaceId,
     agentId: of.agentId,
     principal: of.owner,
-    agentAdmins: false,
     receiptId: randomUUID(),
     limit: { costUsd },
   });

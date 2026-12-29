@@ -87,7 +87,7 @@ const card = agentCardRequestSchema.parse({
   capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
 });
 
-async function person(workspaceId: string, role: "admin" | "member") {
+async function person(workspaceId: string, role: "owner" | "member") {
   const id = crypto.randomUUID();
   await db.insert(users).values({
     id,
@@ -136,7 +136,7 @@ async function world(installed: Installed = EVERYTHING) {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "w" });
-  const admin = await person(workspaceId, "admin");
+  const admin = await person(workspaceId, "owner");
   const teamId = crypto.randomUUID();
   await db
     .insert(memberTeams)
@@ -144,6 +144,7 @@ async function world(installed: Installed = EVERYTHING) {
   await db.insert(memberTeamMembers).values({
     id: crypto.randomUUID(),
     workspaceId,
+    role: "manager",
     teamId,
     userId: userIdOf(admin),
   });

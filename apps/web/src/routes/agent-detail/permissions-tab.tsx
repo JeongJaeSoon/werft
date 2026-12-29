@@ -1,10 +1,7 @@
 import type { AgentDetail } from "@werft-ai/contracts";
 import { RowList, SettingsSection, Text } from "@werft-ai/ui";
 import { AgentAdmins } from "../../components/agent-admins.tsx";
-import {
-  ManagingTeamRow,
-  NoActiveMemberNotice,
-} from "../../components/managing-team.tsx";
+import { ManagingTeamRow } from "../../components/managing-team.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -54,7 +51,6 @@ export function PermissionsTab({
               <UsableByRows agentId={agent.id} read={usage} notify={notify} />
             ) : null}
           </RowList>
-          <NoActiveMemberNotice teamId={agent.managing_team_id} />
           {manages ? (
             <Text variant="meta">{t("managingTeam.audience")}</Text>
           ) : null}
@@ -63,7 +59,6 @@ export function PermissionsTab({
       <TabSection anchor="acc-admins">
         <AgentAdmins
           agentId={agent.id}
-          managingTeamId={agent.managing_team_id}
           notify={notify}
           onOutcome={outcomeAt("admins")}
         />

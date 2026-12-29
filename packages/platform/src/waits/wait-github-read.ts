@@ -85,6 +85,8 @@ export type WaitReading =
    * it waits on first is still on its way.
    */
   | { kind: "unread"; againInMs: number }
+  /** The pull request was merged or closed, and no person waits for more. */
+  | { kind: "over" }
   /** The push it waits on first did not go through. */
   | { kind: "push_failed"; pushIntentId: string; facts: WaitFacts }
   /** The agent, not a session, was refused the read: it waits in vain. */
@@ -270,10 +272,15 @@ export function createWaitGitHubReader(deps: {
       : "not_repository_writer";
   }
 
+  /**
+   * The first review after `baseline` by a person who may write, passing one
+   * that says nothing, as a bare approval, where no person waits for it.
+   */
   async function readReviews(
     target: OnPullRequest,
     baseline: WaitBaseline,
     spend: Spend,
+    unasked: boolean,
   ): Promise<WaitAnswer> {
     const number = target.pullRequestNumber;
     const grant = await granted(target, "pull_request_read");
@@ -285,9 +292,17 @@ export function createWaitGitHubReader(deps: {
         review_id: review.id,
         review_state: review.state,
         author: review.author?.login ?? null,
+        submitted_at: review.submittedAt.getTime(),
       };
       const reviewId = String(review.id);
       const reason = await ignoredFor(grant, review.author, spend);
+      if (reason === null && unasked && !review.hasBody) {
+        await spend(grant, 1);
+        if (!(await grant.api.reviewHasComments(number, review.id))) {
+          seen = baselineOf(review);
+          continue;
+        }
+      }
       if (reason === null) {
         return {
           kind: "happened",
@@ -392,8 +407,23 @@ export function createWaitGitHubReader(deps: {
       throw new Error(`a wait for ${target.kind} names a commit`);
     }
     return target.kind === "pr_review"
-      ? readReviews(target, baseline, spend)
+      ? readReviews(target, baseline, spend, false)
       : readMerge(target, spend);
+  }
+
+  /** The reviews no person waits for: none is, once the pull request is over. */
+  async function readUnasked(
+    target: PullRequestWaitTarget,
+    baseline: WaitBaseline,
+    spend: Spend,
+  ): Promise<WaitAnswer | { kind: "over" }> {
+    if (target.commitSha !== undefined) {
+      throw new Error(`a wait for ${target.kind} names a commit`);
+    }
+    const merge = await readMerge(target, spend);
+    return merge.kind === "happened"
+      ? { kind: "over" }
+      : readReviews(target, baseline, spend, true);
   }
 
   /**
@@ -421,15 +451,18 @@ export function createWaitGitHubReader(deps: {
     /**
      * Reads for a wait already armed, within the hourly share the outcome
      * refresher spends from. Nothing is refused for the share: a read it has
-     * no room for comes later.
+     * no room for comes later. `unasked`: a wait for reviews the server armed
+     * by itself, and no person asked for.
      */
     async read(
       target: PullRequestWaitTarget,
       baseline: WaitBaseline,
+      unasked = false,
     ): Promise<WaitReading> {
       let unit: string | null = null;
+      const readBy = unasked ? readUnasked : readAs;
       try {
-        return await readAs(target, baseline, async (grant, requests) => {
+        return await readBy(target, baseline, async (grant, requests) => {
           unit = await grant.unit();
           if (!(await deps.quota.spend(unit, requests))) {
             throw new GitHubUnavailableError("The hourly share is spent");

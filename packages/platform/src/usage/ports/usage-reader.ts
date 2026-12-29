@@ -119,7 +119,7 @@ export type UnknownPriceUsageRecord = {
 };
 
 /**
- * The calls marked as set to nothing by the operator (`admin_zeroed`) among
+ * The calls marked as set to nothing by the operator (`unbilled`) among
  * the sessions' calls their token count adds up; a conversation call keeps
  * its mark but is not counted. Each model is the one the request named,
  * most tokens first.

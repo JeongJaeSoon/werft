@@ -357,7 +357,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       budgetZeroLine: async (_proposal, by) =>
         budgetZeroNotice(
           by.actor_user_id === PRESSER
-            ? { role: "member", admins: ["Seoyun"], more_admins: 0 }
+            ? { role: "member", owners: ["Seoyun"], more_owners: 0 }
             : null,
         ),
       async putUpStartPost(_press, of) {
@@ -557,7 +557,7 @@ describe("a press of a proposal's [Start]", () => {
     expect(told).toEqual([]);
   });
 
-  test("one that would change something is asked for a pull request, before the starter's words; one that only reads is not", async () => {
+  test("one that would change something is told that the change is asked for, before the starter's words; one that only reads is not", async () => {
     proposal.draft.changes = true;
     const words = { text: "no pull request, please", ts: SOURCE };
     expect(await run(press(), words)).toBe("started");
@@ -569,10 +569,7 @@ describe("a press of a proposal's [Start]", () => {
     expect([said, rest]).toEqual([`${STARTER_WORDS_LABEL}\n${words.text}`, []]);
     for (const told of [
       "do not wait to be asked again",
-      "push it and open the pull request.",
-      "Never merge any.",
-      "Open none when a person wants none, when you may not push there, or when you have no tool that opens one",
-      "it is only in this session's workspace, which no person can open or push from",
+      "end as your instructions say a change ends",
     ]) {
       expect(CHANGES_LINE).toContain(told);
     }
@@ -601,20 +598,6 @@ describe("a press of a proposal's [Start]", () => {
       expect(message).not.toMatch(/pull request|branch|push/i);
     },
   );
-
-  test("one that would change an open pull request is sent to that one's branch, and to a new one only where it cannot be", async () => {
-    proposal.draft.changes = true;
-    proposal.draft.goal = "mend the failing checks of pull request #12";
-    expect(await run()).toBe("started");
-    const message = opened[0]?.opening.message ?? "";
-    for (const told of [
-      "to change a pull request that is already open, such as to mend its failing checks, open no other: push your commits to that pull request's own branch.",
-      "one somebody else opened only when a person asked for it or the task above names it as the one to change.",
-      "Where that branch does not take your push, open a new pull request instead, and say in it and in your answer why, and which one it is for.",
-    ]) {
-      expect(message).toContain(told);
-    }
-  });
 
   test.each([
     ["야간 빌드가 계속 실패해요. 원인을 찾아볼까요?", "Korean"],
@@ -947,7 +930,7 @@ describe("a press of a proposal's [Start]", () => {
     expect(told).toEqual([
       {
         message: "agentBudgetZeroMember",
-        admins: { admins: ["Seoyun"], more_admins: 0 },
+        admins: { owners: ["Seoyun"], more_owners: 0 },
       },
     ]);
     expect(dropped).toHaveLength(1);

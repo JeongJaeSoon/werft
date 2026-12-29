@@ -81,15 +81,15 @@ integration("the Slack guest setting on PostgreSQL", () => {
         setting.setSlackGuestEnabled({ workspaceId: id, actorUserId, enabled });
 
       expect(await set(await joined(workspaceId, "member"), true)).toBe(false);
-      expect(await set(await joined(workspaceId, "admin", true), true)).toBe(
+      expect(await set(await joined(workspaceId, "owner", true), true)).toBe(
         false,
       );
       expect(await setting.enabled(workspaceId)).toBe(false);
 
-      const admin = await joined(workspaceId, "admin");
+      const admin = await joined(workspaceId, "owner");
       expect(await set(admin, true)).toBe(true);
       expect(await setting.enabled(workspaceId)).toBe(true);
-      const owner = await joined(workspaceId, "admin");
+      const owner = await joined(workspaceId, "owner");
       expect(await set(owner, false)).toBe(true);
       expect(await setting.enabled(workspaceId)).toBe(false);
 
@@ -134,11 +134,11 @@ integration("the Slack guest setting on PostgreSQL", () => {
 
     expect(await set(await joined(workspaceId, "member"), false)).toBeNull();
     expect(
-      await set(await joined(workspaceId, "admin", true), false),
+      await set(await joined(workspaceId, "owner", true), false),
     ).toBeNull();
     expect(await stored()).toEqual({ slack_guest_enabled: true });
 
-    const admin = await joined(workspaceId, "admin");
+    const admin = await joined(workspaceId, "owner");
     const receiptId = await set(admin, false);
     expect(receiptId).toEqual(expect.any(String));
     expect(await stored()).toEqual({
@@ -162,7 +162,7 @@ integration("the Slack guest setting on PostgreSQL", () => {
       result: { web_fetch_preflight: false },
     });
 
-    const owner = await joined(workspaceId, "admin");
+    const owner = await joined(workspaceId, "owner");
     expect(await set(owner, true)).toEqual(expect.any(String));
     expect((await stored())?.web_fetch_preflight).toBe(true);
     // An owner of one workspace is no one in another, and nothing is recorded.

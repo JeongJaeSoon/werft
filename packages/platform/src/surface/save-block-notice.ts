@@ -24,7 +24,7 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
     },
     submodule_remote_silent: {
       why: "{it}의 원격이 답하지 않아서, 안의 커밋이 원격에도 있는지 확인하지 못했어요.",
-      todo: "계속 이러면 워크스페이스 오너에게 그 원격의 주소와 네트워크 접근을 확인해 달라고 해 주세요.",
+      todo: "계속 이러면 워크스페이스 어드민에게 그 원격의 주소와 네트워크 접근을 확인해 달라고 해 주세요.",
     },
     submodule_remote_barred: {
       why: "{it}의 원격에 지금은 확인할 수 없어서, 안의 커밋이 원격에도 있는지 알 수 없어요.",
@@ -98,7 +98,7 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
     },
     submodule_remote_silent: {
       why: "{it} のリモートが応答せず、中のコミットがリモートにもあるか確認できませんでした。",
-      todo: "続くようなら、ワークスペースオーナーにそのリモートのアドレスとネットワークアクセスを確認するよう頼んでください。",
+      todo: "続くようなら、ワークスペースの管理者にそのリモートのアドレスとネットワークアクセスを確認するよう頼んでください。",
     },
     submodule_remote_barred: {
       why: "{it} のリモートに今は確認できないため、中のコミットがリモートにもあるか分かりません。",
@@ -172,7 +172,7 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
     },
     submodule_remote_silent: {
       why: "The remote of {it} did not answer, so I couldn't check whether it has the commits in it.",
-      todo: "If this goes on, ask a workspace owner to check that remote's address and network access.",
+      todo: "If this goes on, ask a workspace admin to check that remote's address and network access.",
     },
     submodule_remote_barred: {
       why: "The remote of {it} can't be asked right now, so I can't tell whether it has the commits in it.",

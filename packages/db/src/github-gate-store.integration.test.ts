@@ -77,7 +77,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       [userId, `${userId}@example.invalid`],
     );
     await pool.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [workspaceId, userId],
     );
     return { workspaceId, userId };
@@ -467,7 +467,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       [keeperId, `${keeperId}@example.invalid`],
     );
     await pool.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [workspaceId, keeperId],
     );
     const store = createPostgresGitHubSettingsStore(db);
@@ -486,7 +486,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     );
     expect(await put()).toEqual({ outcome: "actor_inactive" });
     await pool.query(
-      "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+      "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
       [workspaceId, userId],
     );
     await pool.query("UPDATE users SET disabled_at = now() WHERE id = $1", [

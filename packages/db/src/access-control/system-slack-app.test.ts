@@ -39,7 +39,7 @@ beforeEach(async () => {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   agentId = randomUUID();
   await fixtureAgent(db, {
     id: agentId,

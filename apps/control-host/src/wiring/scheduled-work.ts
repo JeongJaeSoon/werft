@@ -138,7 +138,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
 
     /** Whether the person may stop a look back someone else asked for. */
     manages: (caller: Caller, agentId: string) =>
-      wouldAllow(authorization, caller, "routine.manage", {
+      wouldAllow(authorization, caller, "routine.pause", {
         kind: "agent",
         id: agentId,
       }),

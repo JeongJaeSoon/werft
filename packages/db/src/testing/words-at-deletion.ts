@@ -231,7 +231,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   achievement_types: "key name",
   agent_activation_events: "release_id previous_release_id actor",
   agent_caller_limits:
-    "target_kind channel_id tools_deny repositories mcp_servers credentials_deny",
+    "target_kind channel_id tools_deny repositories mcp_servers",
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
@@ -247,8 +247,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
-  grants:
-    "actor_id service_principal_id actions resource_id audience_id scopes",
   skill_default_installs: "name",
   skill_git_sources:
     "name repository path ref last_check check_again auto_approve",

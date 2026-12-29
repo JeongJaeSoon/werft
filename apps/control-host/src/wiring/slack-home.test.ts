@@ -102,7 +102,7 @@ const at = (person: Person) => ({
 const confirmed = ({ userId }: Person) => ({
   kind: "confirmed" as const,
   userId,
-  role: userId === admin.userId ? ("admin" as const) : ("member" as const),
+  role: userId === admin.userId ? ("owner" as const) : ("member" as const),
 });
 const workOf = (person: Person, home = homeWith()) =>
   home.work(confirmed(person), at(person));
@@ -322,7 +322,7 @@ beforeAll(async () => {
   gone = await stage.member();
   admin = await stage.member();
   await client.query(
-    "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+    "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
     [admin.userId],
   );
   await client.query(

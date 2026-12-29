@@ -24,7 +24,6 @@ const SWITCHES = {
   public_web_read: "publicWebRead.title",
   new_agent_packages: "newAgentPackages.label",
   web_fetch_preflight: "workspace.webFetchLabel",
-  personal_mcp_review_all: "workspace.personalReviewLabel",
   channel_search: "workspace.channelSearchLabel",
   shared_channel_calls: "settingsTransfer.name.shared_channel_calls",
   shared_channel_tools: "settingsTransfer.name.shared_channel_tools",
@@ -75,7 +74,7 @@ const LIFETIMES = {
   personal_key_max_days: "credentialLifetimes.kind.personal_key_max_days",
   agent_key_max_days: "credentialLifetimes.kind.agent_key_max_days",
   operator_key_max_days: "settingsTransfer.name.operator_key_max_days",
-  org_admin_key_max_days: "credentialLifetimes.kind.org_admin_key_max_days",
+  workspace_key_max_days: "credentialLifetimes.kind.workspace_key_max_days",
 } as const satisfies Record<string, MessageKey>;
 
 const OTHERS = {

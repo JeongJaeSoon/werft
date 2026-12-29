@@ -6,6 +6,7 @@ import {
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   CARD_DONE_WHEN,
+  EARLIER_CHANGES_LINE,
   PROPOSED_TASK_LINE,
   proposedHead,
   readPlacesBlock,
@@ -87,14 +88,16 @@ function proposalWords(
       goal: brief.goal,
       ...(brief.doneWhen !== null && { doneWhen: brief.doneWhen }),
     };
-    for (const notes of NOTES) {
-      const words = wordsAfter(
-        message,
-        proposedHead(asked, notes),
-        STARTER_WORDS_LABEL,
-        proposal,
-      );
-      if (words !== undefined) return { personMessage: words, brief };
+    for (const changesLine of [undefined, EARLIER_CHANGES_LINE]) {
+      for (const notes of NOTES) {
+        const words = wordsAfter(
+          message,
+          proposedHead(asked, notes, changesLine),
+          STARTER_WORDS_LABEL,
+          proposal,
+        );
+        if (words !== undefined) return { personMessage: words, brief };
+      }
     }
   }
   // Only a session's first turn was ever written so.

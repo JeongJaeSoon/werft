@@ -8,6 +8,7 @@ import type {
   PullRequestWritable,
   RepositoryReadable,
   Reviewable,
+  ReviewCommentRepliable,
   ReviewReadable,
   WorkflowLogReadable,
   WorkflowRunnable,
@@ -23,6 +24,7 @@ type Sum = RepositoryReadable &
   PullRequestWritable &
   PullRequestMergeable &
   Commentable &
+  ReviewCommentRepliable &
   Reviewable &
   ReviewReadable &
   WorkflowRunnable &

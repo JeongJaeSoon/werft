@@ -34,7 +34,7 @@ function stopsOf() {
     return { outcome: "accepted", response: {} };
   };
   const authorization = createAuthorizationPolicy({
-    agents: { agentOf: async () => null, isAdmin: async () => false },
+    agents: { agentOf: async () => null, relationTo: async () => null },
     sessions: {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: STARTER, creatorApiKeyId: null }),

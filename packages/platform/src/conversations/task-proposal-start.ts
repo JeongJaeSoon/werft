@@ -137,10 +137,15 @@ export const PROPOSED_TASK_LINE =
 
 /**
  * What the task's first turn says after the draft of a proposal that would
- * change something. Said here and nowhere else, whatever end the draft names;
- * the starter's own words come after it and win.
+ * change something, whatever end the draft names; the starter's own words
+ * come after it and win. How a change ends is the session's instructions'
+ * to say, as for every other session.
  */
 export const CHANGES_LINE =
+  "Whoever started this knew that it changes something: the change is asked for, so do not wait to be asked again. Changes to a repository's files end as your instructions say a change ends, whether or not the end above says so.";
+
+/** The same as earlier releases wrote it, which their tasks' first turns still hold. */
+export const EARLIER_CHANGES_LINE =
   "Changes this makes to a repository's files end in a pull request that people can look at, whether or not the end above says so. You are asked for that here, so do not wait to be asked again: commit them on a branch of their own, push it and open the pull request. When the task is to change a pull request that is already open, such as to mend its failing checks, open no other: push your commits to that pull request's own branch. Do so to one somebody else opened only when a person asked for it or the task above names it as the one to change. Where that branch does not take your push, open a new pull request instead, and say in it and in your answer why, and which one it is for. Never merge any. The thread is told by itself, with the link, once the pull request is open. Open none when a person wants none, when you may not push there, or when you have no tool that opens one: then show in your answer what you changed, and say that it is only in this session's workspace, which no person can open or push from, and what a person can do for you to open one.";
 
 /**
@@ -173,9 +178,10 @@ export const NO_PROPOSAL_NOTES: ProposalNotes = {
 export function proposedHead(
   brief: { goal: string; doneWhen?: string },
   { changes, repository, language }: ProposalNotes,
+  changesLine = CHANGES_LINE,
 ): string {
   const notes = [
-    ...(repository ? (changes ? [CHANGES_LINE] : []) : [RESULT_FILES_LINE]),
+    ...(repository ? (changes ? [changesLine] : []) : [RESULT_FILES_LINE]),
     ...(language === null
       ? []
       : [
@@ -815,7 +821,6 @@ export async function startTaskProposal(
         request: spawn,
         decision: {
           ...decision,
-          access: undefined,
           effective_scopes: [],
           decision_id: crypto.randomUUID(),
           outcome: "deny",

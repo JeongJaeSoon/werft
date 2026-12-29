@@ -56,7 +56,7 @@ const method = (
 const added = (
   { facts }: Extract<MemberNotice, { kind: "admin_added" }>,
   words: Record<typeof facts.via, (name: string, by: string | null) => string>,
-) => words[facts.via](facts.admin_name, facts.by_name);
+) => words[facts.via](facts.owner_name, facts.by_name);
 
 /** Whether the new owner is the person the notice goes to. */
 const ofReader = ({

@@ -86,12 +86,12 @@ beforeEach(async () => {
     .where(eq(schema.agentReleases.id, releaseId));
   if (!release) throw new Error("no release");
   agentId = release.agentId;
-  // Published: before that only its managers and the managers may use it.
+  // Published: before that only its managers and the owners may use it.
   await db
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(agents.id, agentId));
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   member = await person(db, workspaceId, "member");
   // An agent keeps an owner: one stays in its team when the others leave.
   const keeper = await person(db, workspaceId, "member");
@@ -897,8 +897,8 @@ type Taking = {
 const takings: Record<string, () => Promise<Taking>> = {
   "a role lowered to member": async () => {
     const [bare, staffed] = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ];
     const [lost, kept] = [await running(bare), await running(staffed)];
     await inTeam(staffed);
@@ -970,7 +970,7 @@ const takings: Record<string, () => Promise<Taking>> = {
           receiptId: randomUUID(),
           agentId,
           teamId,
-          keep: { admin_user_ids: [idOf(named)] },
+          keep: { manager_user_ids: [idOf(named)] },
         });
         expect(set.outcome).toBe("set");
       },

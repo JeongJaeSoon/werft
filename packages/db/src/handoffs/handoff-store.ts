@@ -40,6 +40,7 @@ import {
 import { createHandoffConfirmationStore } from "./handoff-confirmations.ts";
 import {
   ANSWERED,
+  checkedAnswer,
   endedWork,
   endUnanswered,
   type HandoffEndParts,
@@ -179,13 +180,18 @@ export function createPostgresHandoffStore(
   }
 
   /** Each in a transaction of its own: one that fails keeps no other back. */
-  async function eachOf(
+  const eachOf = (
     ids: HandoffId[],
     step: (tx: Database, id: HandoffId) => Promise<void>,
+  ) => oneByOne(ids, (id) => db.transaction((tx) => step(tx, id)));
+
+  async function oneByOne(
+    ids: HandoffId[],
+    run: (id: HandoffId) => Promise<void>,
   ): Promise<HandoffId[]> {
     for (const id of ids) {
       try {
-        await db.transaction((tx) => step(tx, id));
+        await run(id);
       } catch (error) {
         parts.onError(id, error);
       }
@@ -429,9 +435,10 @@ export function createPostgresHandoffStore(
     },
 
     settleEnded: async (limit) =>
-      eachOf(await endedWork(db, parts.goesOn, limit), (tx, id) =>
-        settleHandoff(tx, parts, id),
-      ),
+      oneByOne(await endedWork(db, parts.goesOn, limit), async (id) => {
+        const checked = await checkedAnswer(db, id);
+        await db.transaction((tx) => settleHandoff(tx, parts, id, checked));
+      }),
 
     endUnanswered: async ({ limit, afterMs }) =>
       eachOf(await unanswered(db, limit, afterMs), (tx, id) =>

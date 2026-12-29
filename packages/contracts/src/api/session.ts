@@ -642,7 +642,7 @@ export const sessionSummarySchema = z.object({
   }),
   agent_hidden: z.boolean().default(false).meta({
     description:
-      "True when the session has an agent the caller may not use (for a Slack guest, one they are neither a manager of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
+      "True when the session has an agent the caller may not use (for a Slack guest, one they are neither a manager of nor in the managing team or an additional team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
   }),
   created_by: personSchema.nullable().default(null).meta({
     description:
@@ -734,14 +734,14 @@ export const sessionSummarySchema = z.object({
     description:
       "A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field.",
   }),
-  admin_termination: z
+  termination: z
     .object({ at: timestampSchema, reason: z.string().min(1) })
     .strict()
     .nullable()
     .optional()
     .meta({
       description:
-        "When an owner stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an owner stopped before the field. Absent from a server older than the field.",
+        "When an owner stopped the session through `POST /v1/workspace/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `terminated`): its requester goes on in a new session. Null otherwise, and for a session an owner stopped before the field. Absent from a server older than the field.",
     }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
@@ -753,7 +753,7 @@ export const sessionSummarySchema = z.object({
   }),
   cost_usd: costUsdSchema.optional().meta({
     description:
-      "What the session has cost so far. Told to whoever started it, its agent's managers and managing team, and workspace owners; absent for anyone else, and from a server older than the field.",
+      "What the session has cost so far. Told to whoever started it, its agent's managers, managing team and additional teams, and workspace owners; absent for anyone else, and from a server older than the field.",
   }),
   asked_person: z.boolean().optional().meta({
     description:
@@ -1005,11 +1005,11 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   durability: sessionDurabilitySchema,
   egress_denials_readable: z.boolean().optional().meta({
     description:
-      "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an owner of the workspace or a manager of the session's agent. Absent from a server older than the field.",
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an owner of the workspace or a manager of the session's agent, or one of the people in that agent's managing team and additional teams. Absent from a server older than the field.",
   }),
   egress_accesses_readable: z.boolean().optional().meta({
     description:
-      "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an owner of the workspace or a manager of the session's agent. Absent from a server older than the field.",
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an owner of the workspace or a manager of the session's agent, or one of the people in that agent's managing team and additional teams. Absent from a server older than the field.",
   }),
   progress: sessionProgressSchema.nullable().optional().meta({
     description:
@@ -1025,7 +1025,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   launch_records_readable: z.boolean().optional().meta({
     description:
-      "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an owner of the workspace or a manager of the session's agent. Absent from a server older than the field.",
+      "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an owner of the workspace or a manager of the session's agent, or one of the people in that agent's managing team and additional teams. Absent from a server older than the field.",
   }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:
@@ -1087,7 +1087,7 @@ export const SESSION_RELATION_VALUES = [
   "all",
   "started",
   "shared",
-  "administered",
+  "assigned",
 ] as const;
 export const sessionRelationSchema = z.enum(SESSION_RELATION_VALUES);
 export const listSessionsResponseSchema = pageSchema(sessionSummarySchema);

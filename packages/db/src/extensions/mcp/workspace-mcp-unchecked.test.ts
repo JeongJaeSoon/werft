@@ -86,7 +86,7 @@ describe("an unchecked workspace MCP server", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    return { ws, admin: await person(db, ws, "admin") };
+    return { ws, admin: await person(db, ws, "owner") };
   }
 
   /** The rows an import writes. */

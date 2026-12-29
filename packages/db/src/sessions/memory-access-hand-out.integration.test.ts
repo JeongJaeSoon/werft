@@ -168,6 +168,7 @@ function gatewayAt(
             channelsAnsweredNow: async () => [],
             readByMembersOnly: async () => false,
             threadPosts: async () => null,
+            askedLanguage: async () => null,
             routineOn: async () => false,
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
@@ -558,7 +559,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     await db.insert(schema.memberships).values({
       workspaceId: worker.workspaceId,
       userId: adminId,
-      role: "admin",
+      role: "owner",
     });
     const setCeiling = (access: MemoryAccess) =>
       createPostgresMemoryAccessStore(db).setCeiling({
@@ -2444,7 +2445,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       await turnAskedBy(
         worker.sessionId,
         2,
-        onTheWeb(idOf(await person(db, worker.workspaceId, "admin"))),
+        onTheWeb(idOf(await person(db, worker.workspaceId, "owner"))),
       );
       const seeded = await everyFolder(worker, "C0NONE");
       const written = await allRevisions();

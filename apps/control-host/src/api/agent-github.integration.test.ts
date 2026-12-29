@@ -363,6 +363,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       workspaceId,
       teamId,
       userId: adminId,
+      role: "manager",
     });
 
     const ceiling = await send(

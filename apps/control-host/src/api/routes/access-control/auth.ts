@@ -52,7 +52,6 @@ import {
   type LinkProof,
   type LoginMethodStore,
   type LoginSettingsStore,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   type PermissionReader,
   PRIMARY_OWNER,
@@ -60,6 +59,7 @@ import {
   passwordLoginAccepted,
   passwordResetIssueDenial,
   permissionEffect,
+  RELATION_ACTIONS,
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
@@ -223,8 +223,8 @@ export function permissionsOf(
   primaryOwner: boolean,
   sources: readonly PermissionSource[] = [],
 ): AuthorizationAction[] {
-  return (Object.keys(MANAGEMENT_ROLES) as AuthorizationAction[]).filter(
-    (action) => holdsWorkspacePermission(role, action, sources, primaryOwner),
+  return [...RELATION_ACTIONS].filter((action) =>
+    holdsWorkspacePermission(role, action, sources, primaryOwner),
   );
 }
 
@@ -345,7 +345,7 @@ export function registerPublicAuthRoutes(
       {
         user_id: user.id,
         workspace: workspaceView(workspace),
-        role: "admin",
+        role: "owner",
       },
       201,
     );
@@ -860,12 +860,13 @@ export function registerPublicAuthRoutes(
     context: Context,
     answer: Answer & {
       action: ReauthAction;
+      passwordHash?: string | undefined;
       confirmationId: string;
       timed: boolean;
     },
     session: ResolvedWebSession,
   ) => {
-    const { identity, action, confirmationId, timed } = answer;
+    const { identity, action, passwordHash, confirmationId, timed } = answer;
     const requestId = context.get("requestId");
     const caller = callerOf(session, requestId);
     // Asked again: the power may have gone while they signed in.
@@ -896,6 +897,7 @@ export function registerPublicAuthRoutes(
       who: session,
       caller,
       action,
+      passwordHash,
       proof,
       requestId,
     });
@@ -1206,12 +1208,12 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         { reason_code: "last_login_method" },
       );
     }
-    if (result.outcome === "emergency_admin") {
+    if (result.outcome === "emergency_login") {
       throw new SessionServiceError(
         "REVISION_CONFLICT",
-        "The emergency admin keeps their password; name another owner first",
+        "While password sign-in is closed, you are the one who can still sign in with a password; open password sign-in first",
         undefined,
-        { reason_code: "emergency_admin" },
+        { reason_code: "emergency_login" },
       );
     }
     deps.logger?.info("Login method unlinked", {
@@ -1288,7 +1290,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       { userId: principal.id, role: principal.role },
       params.userId,
     );
-    if (denial === "admin_required") {
+    if (denial === "owner_required") {
       throw new SessionServiceError(
         "FORBIDDEN",
         "Only an owner can issue a password reset link",
@@ -1402,11 +1404,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      const { given, ...notices } = await readPersonalNotices(
-        deps,
-        session,
+      const permissions = permissionsOf(principal.role, primaryOwner, sources);
+      const { given, ...notices } = await readPersonalNotices(deps, session, {
         primaryOwner,
-      );
+        teams: permissions.includes("team.manage"),
+      });
       const { subject } = context.get("caller");
       // The same: the reads it explains are each refused on their own.
       const slackAccount = await deps.authorization
@@ -1444,7 +1446,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           login_session_id: session.sessionId as WebSessionId,
         },
         workspace: workspaceView(workspace),
-        ...(principal.role === "admin" && {
+        ...(principal.role === "owner" && {
           workspace_primary_owner:
             workspace.primaryOwnerUserId && workspace.primaryOwnerName
               ? {
@@ -1454,7 +1456,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
               : null,
         }),
         scopes,
-        permissions: permissionsOf(principal.role, primaryOwner, sources),
+        permissions,
         ...(restricted.length > 0 ? { restricted } : {}),
         session_defaults: {
           share_scope: session.newSessionShareScope ?? "workspace",

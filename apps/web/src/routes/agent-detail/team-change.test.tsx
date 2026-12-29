@@ -71,12 +71,10 @@ const PREVIEW: ManagingTeamChangePreview = {
   connections: own,
   routines_on: 2,
   waiting_requests: 3,
-  admins: {
-    users: [],
-    teams: [
-      { team_id: crypto.randomUUID(), name: "고객지원 팀", member_count: 2 },
-    ],
-  },
+  managers: [],
+  additional_teams: [
+    { team_id: crypto.randomUUID(), name: "고객지원 팀", member_count: 2 },
+  ],
   api_keys: [
     {
       id: KEY_ID,
@@ -197,8 +195,8 @@ describe("담당 팀을 바꾸는 확인 창", () => {
           address_ids: [],
           mcp_server_ids: [SERVER.server_id],
           repository_ids: ["acme/payments"],
-          admin_user_ids: [],
-          admin_team_ids: [],
+          manager_user_ids: [],
+          additional_team_ids: [],
           api_key_ids: [KEY_ID],
         },
       }),
@@ -239,7 +237,7 @@ const REVIEW: ManagingTeamReview = {
   changed_at: AT,
   cut: own,
   paused_routine_count: 2,
-  removed_admins: ["이준우", "고객지원 팀"],
+  removed_managers: ["이준우", "고객지원 팀"],
   revoked_api_key_count: 2,
   cancelled_request_count: 1,
   earlier_api_key_count: 1,

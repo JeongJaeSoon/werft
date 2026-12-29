@@ -138,6 +138,7 @@ test("a session's read says how many members read it and the agent stop that pau
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
+    role: "manager",
     teamId: agent?.team as string,
     userId: admin,
   });

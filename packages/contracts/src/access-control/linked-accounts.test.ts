@@ -17,7 +17,7 @@ describe("LINK_MESSAGES", () => {
     expect(withChevron).toEqual([]);
   });
 
-  test("people who cannot link are sent to an owner, not an owner", () => {
+  test("people who cannot link are sent to a workspace owner", () => {
     expect(LINK_MESSAGES.signInRequired).toBe(
       "웹에 로그인한 뒤 다시 열어 주세요. 계정이 없으면 오너에게 초대를 요청하세요",
     );

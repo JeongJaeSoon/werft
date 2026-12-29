@@ -90,15 +90,15 @@ integration("the installation's GitHub webhook settings", () => {
       passwordHash: "x",
       displayName: "owner person",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     const audit = (): SecretAudit => ({
       principal: callerFor(
         {
           kind: "user",
           id: userId,
           workspace_id: workspaceId,
-          role: "admin",
-          scopes: [...scopesForRole("admin")],
+          role: "owner",
+          scopes: [...scopesForRole("owner")],
         },
         { kind: "web" },
         randomUUID(),

@@ -76,7 +76,7 @@ export function viewOf(key: WorkspaceKey): ApiKeyView {
     revoked_at: key.revokedAt?.toISOString() ?? null,
     last_used_at: key.lastUsedAt?.toISOString() ?? null,
     lifetime_applied_at: key.lifetimeAppliedAt?.toISOString() ?? null,
-    ...(key.adminRevocation && { admin_revocation: key.adminRevocation }),
+    ...(key.adminRevocation && { revoked_by_other: key.adminRevocation }),
   };
 }
 

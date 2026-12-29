@@ -1,7 +1,7 @@
 import type { UserLocale } from "../access-control/auth.ts";
 
 // No runtime import, zod included: the web console takes these as values
-// through @werft-ai/core's root entry, which ships no schema library.
+// through @werft-ai/react/components.
 
 /**
  * True while `installedIsolation` never gives `docker`. Its test turns red once

@@ -183,6 +183,8 @@ RESTORED_APPLIED="$(psql_in "$INTO" -Atc "SELECT hash || ' ' || created_at FROM 
 [ "$RESTORED_APPLIED" = "$(jq -r '.schema.applied[] | "\(.hash) \(.when)"' "$MANIFEST")" ] \
   || die "restored drizzle journal differs from manifest.json schema.applied"
 log "restore: db.sql applied ($(psql_in "$INTO" -Atc "SELECT count(*) FROM sessions") sessions, $(psql_in "$INTO" -Atc "SELECT count(*) FROM checkpoints") checkpoints)"
+# The backup names the addresses of the source's containers.
+forget_addresses psql_in "$INTO"
 
 # --- objects -----------------------------------------------------------------
 # Every object gets a new VersionId here, and the checkpoints name the old

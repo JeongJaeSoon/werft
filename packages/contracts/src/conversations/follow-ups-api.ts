@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiName } from "../domain/api-name.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -29,7 +30,9 @@ export const followUpItemSchema = z
     id: followUpIdSchema,
     state: z.enum(FOLLOW_UP_STATE_VALUES),
     /** Why a `cancelled` or `dropped` one ended, or a `held` one waits; null for any other. */
-    end_reason: z.enum(FOLLOW_UP_END_REASON_VALUES).nullable(),
+    end_reason: z
+      .enum(FOLLOW_UP_END_REASON_VALUES.map((stored) => apiName(stored)))
+      .nullable(),
     due_at: timestampSchema,
     created_at: timestampSchema,
     ended_at: timestampSchema.nullable(),

@@ -136,7 +136,7 @@ export async function sessionLifecycle(client: PGlite) {
     .insert(agentUsage)
     .values({ agentId: release.agentId, workspaceId })
     .onConflictDoNothing();
-  const admin = await person(setup, workspaceId, "admin");
+  const admin = await person(setup, workspaceId, "owner");
   await joinFixtureTeam(setup, workspaceId, idOf(admin));
   if (!admin.actor) throw new Error("the owner names no one");
   const principal: Caller = {
@@ -472,6 +472,7 @@ export async function sessionLifecycle(client: PGlite) {
         channelsAnsweredNow: async () => [],
         readByMembersOnly: async () => false,
         threadPosts: async () => null,
+        askedLanguage: async () => null,
         notices: slackSessionThreadNotices,
         stoppedOutside: surface.stoppedOutside,
         routineRunTokensDue: async () => () => false,

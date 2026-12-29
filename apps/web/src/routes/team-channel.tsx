@@ -14,8 +14,8 @@ import { FormDialog } from "./settings-entries.tsx";
 
 /**
  * The Slack channel where the agents this team manages announce themselves.
- * Everyone who reads the team sees it; `canSet` (a manager, or a member of
- * the team) adds the way to change it.
+ * Everyone who reads the team sees it; `canSet` (the server's
+ * `team.channel.manage`) adds the way to change it.
  */
 export function TeamChannel({
   team,
@@ -95,7 +95,9 @@ export function TeamChannel({
         title={t("teams.channel.change")}
         description={t("teams.channel.hint")}
         error={
-          set.error ? refusalText(t, set.error, "team.manage", role) : null
+          set.error
+            ? refusalText(t, set.error, "team.channel.manage", role)
+            : null
         }
         submitLabel={t("settings.save")}
         pendingLabel={t("settings.saving")}

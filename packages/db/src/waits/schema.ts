@@ -17,6 +17,7 @@ import {
 import { WAIT_FAILURE_SHAPES_KEPT } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -77,6 +78,10 @@ export const agentWaits = pgTable(
     slackThreadKey: text("slack_thread_key"),
     baseline: jsonb().$type<Record<string, number>>().notNull().default({}),
     note: text(),
+    // Armed by the server on a pull request the session opened: it goes on
+    // from review to review until that one is over. With no note, no person
+    // asked for the review it waits for now.
+    followsReviews: boolean("follows_reviews").notNull().default(false),
     state: text().$type<WaitState>().notNull(),
     // The person who asked first; a chain of woken turns never changes it.
     askedByKind: text("asked_by_kind").$type<"user" | "slack_user">().notNull(),

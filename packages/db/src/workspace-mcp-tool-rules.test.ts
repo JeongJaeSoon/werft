@@ -55,8 +55,8 @@ const owner = () =>
       kind: "user",
       id: admin,
       workspace_id: workspaceId,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     randomUUID(),
@@ -153,7 +153,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client) as unknown as Database;
   await client.query(
-    "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'argon2id$placeholder', 'admin')",
+    "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'argon2id$placeholder', 'owner')",
     [admin, `${admin}@example.invalid`],
   );
   release = await makeFixtureRelease(db, { workspaceId });
@@ -165,7 +165,7 @@ beforeAll(async () => {
       )
     ).rows[0]?.agent_id ?? "";
   await client.query(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [workspaceId, admin],
   );
   // As a server from before the tool rules reads.

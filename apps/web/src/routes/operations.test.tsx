@@ -259,7 +259,7 @@ function toolCalls(name: string) {
 
 // The fake API answers by path; the call log says which period was asked.
 // The cost tab reads /v1/usage/summary for the calls the cost leaves out;
-// this one has no `admin_zeroed`, as an older API's has not.
+// this one has no `unbilled`, as an older API's has not.
 const SUMMARY = {
   scope: "installation",
   period: {
@@ -2535,7 +2535,7 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
     "GET /v1/usage/summary": () =>
       json(200, {
         ...SUMMARY,
-        admin_zeroed: {
+        unbilled: {
           call_count: 3,
           token_count: 3_300_000,
           models: [

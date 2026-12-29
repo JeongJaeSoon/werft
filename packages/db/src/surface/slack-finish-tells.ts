@@ -3,7 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { ownTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { marksAsTheyStand } from "./slack-request-marks.ts";
+import { FOLLOWING, marksAsTheyStand } from "./slack-request-marks.ts";
 
 /** A person to be told that the work of a message ended, or that it did not. */
 export type SlackFinishTell = {
@@ -150,7 +150,9 @@ export function createPostgresSlackFinishTells(db: Database) {
                   AND o.sources_turn BETWEEN coalesce(w.asked_sequence, 1)
                     AND last.sequence END
             ORDER BY o.seq DESC LIMIT 1) answer ON true
-          WHERE w.final AND w.wanted IS NOT NULL
+          -- Told once, as the work is done: a review it goes on with later
+          -- finds nobody to tell.
+          WHERE (w.final OR w.state = '${FOLLOWING}') AND w.wanted IS NOT NULL
             AND (w.wanted <> ${DONE} OR last.sequence IS NULL
               OR last.ended_at IS NULL
               OR answer.sources_turn = last.sequence

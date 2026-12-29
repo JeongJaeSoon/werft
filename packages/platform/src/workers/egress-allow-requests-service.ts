@@ -32,8 +32,8 @@ import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
 import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
 
 // Requests to allow an address an agent was refused. The agent's managers ask
-// from the console, only for an address the agent was refused; owners and
-// owners allow (through the allowed addresses' own judgment) or return them.
+// from the console, only for an address the agent was refused; owners
+// allow (through the allowed addresses' own judgment) or return them.
 // Nothing here opens a connection: an allowed address is a row the egress
 // proxy asks about.
 
@@ -186,7 +186,7 @@ export function createEgressAllowRequestService(
       return { outcome: created.outcome, request: created.request };
     },
 
-    /** What one agent asked, every state: the agent's managers and managers. */
+    /** What one agent asked, every state: the agent's team and the workspace's owners. */
     async listOfAgent(
       caller: Caller,
       rawAgentId: string,

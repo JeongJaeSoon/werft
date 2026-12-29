@@ -104,7 +104,7 @@ integration("agent access on PostgreSQL", () => {
 
   async function team(
     workspaceId: string,
-    members: { caller: Caller; role?: "lead" | "member" }[],
+    members: { caller: Caller; role?: "manager" | "member" }[],
   ) {
     const teamId = randomUUID();
     await db
@@ -265,14 +265,14 @@ integration("agent access on PostgreSQL", () => {
   // Every subject of the design's table, plus a member holding the session.
   async function cast() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
+    const owner = await person(ws, "owner");
     const lead = await person(ws);
     const member = await person(ws);
     const admin = await person(ws);
     const outsider = await person(ws);
     const holder = await person(ws);
     const managing = await team(ws, [
-      { caller: lead, role: "lead" },
+      { caller: lead, role: "manager" },
       { caller: member },
     ]);
     const { agentId, releaseId } = await agent(ws, managing);
@@ -431,7 +431,7 @@ integration("agent access on PostgreSQL", () => {
         "ok",
       );
     }
-    expect(await reaches(c.ws, c.id, viewer(c.owner), "admin")).toBe("ok");
+    expect(await reaches(c.ws, c.id, viewer(c.owner), "owner")).toBe("ok");
     // A session with no agent is not limited.
     const plain = await session(c.ws, c.holder, null);
     expect(await sees(c.ws, plain, viewer(c.outsider))).toBe(true);
@@ -505,7 +505,7 @@ integration("agent access on PostgreSQL", () => {
       expect(await reaches(c.ws, c.id, viewer(c.outsider), "member")).toBe(
         "not_found",
       );
-      expect(await reaches(c.ws, c.id, viewer(c.owner), "admin")).toBe("ok");
+      expect(await reaches(c.ws, c.id, viewer(c.owner), "owner")).toBe("ok");
       expect(await reaches(c.ws, c.id, viewer(c.admin), "member")).toBe("ok");
     }
   });

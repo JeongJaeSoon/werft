@@ -147,7 +147,7 @@ describe("살펴볼 것", () => {
     token_count: 10,
     unknown_price: { call_count: unpriced, token_count: unpriced * 10 },
     ...(zeroed && {
-      admin_zeroed: {
+      unbilled: {
         call_count: zeroed.reduce((sum, calls) => sum + calls, 0),
         token_count: 1_100_000,
         models: zeroed.map((calls, i) => ({

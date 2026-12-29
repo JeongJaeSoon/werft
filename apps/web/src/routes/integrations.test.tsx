@@ -83,7 +83,7 @@ describe("탭의 구역 목차", () => {
         connections: connected ? [githubConnection()] : [],
       }),
   });
-  const admin = () => json(200, me(undefined, "admin"));
+  const admin = () => json(200, me(undefined, "owner"));
   const member = () => json(200, memberMe());
 
   const SLACK_ALL = [
@@ -210,7 +210,7 @@ describe("설정 사이드바의 연동 항목", () => {
 
   test("오너에게도 항목이 있다", async () => {
     renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
     });
     expect(
       (await sidebar())

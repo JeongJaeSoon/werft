@@ -441,7 +441,9 @@ export type ConversationUnsolicitedTurnIssue =
   | { outcome: "source_deleted" }
   | { outcome: "rollout_off" }
   // The channel has no live binding of the agent's to answer through.
-  | { outcome: "no_binding" };
+  | { outcome: "no_binding" }
+  // A person handed the post to an agent since: that one answers it.
+  | { outcome: "handed" };
 
 export type ConversationMentionTurnIssue =
   | ConversationTurnPermitIssue
