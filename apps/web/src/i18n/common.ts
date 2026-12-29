@@ -23,7 +23,7 @@ export const commonKo = {
   "nav.label": "주요 메뉴",
   "nav.home": "현황",
   "nav.inbox": "수신함",
-  "nav.members": "구성원·팀",
+  "nav.members": "멤버·팀",
   "nav.linkedAccounts": "연동 계정",
   "nav.loginMethods": "로그인 수단",
   "nav.loginSessions": "로그인한 기기",
@@ -37,8 +37,8 @@ export const commonKo = {
   "operations.recent": "최근 {days}일",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
-  "role.admin": "어드민",
-  "role.member": "구성원",
+  "role.admin": "오너",
+  "role.member": "멤버",
 
   "status.loading.title": "불러오는 중입니다",
   "status.checkingLogin.title": "로그인 상태를 확인하는 중입니다",
@@ -50,12 +50,11 @@ export const commonKo = {
   "status.loginRequired.body": "로그인하면 열려던 화면으로 돌아갑니다.",
   "status.loginRequired.action": "로그인 화면으로",
   "status.forbidden.title": "이 화면을 볼 권한이 없습니다",
-  "status.forbidden.body":
-    "필요하면 워크스페이스 어드민에게 권한을 요청하세요.",
-  "status.bootstrapRequired.title": "아직 어드민이 없습니다",
+  "status.forbidden.body": "필요하면 워크스페이스 오너에게 권한을 요청하세요.",
+  "status.bootstrapRequired.title": "아직 오너가 없습니다",
   "status.bootstrapRequired.body":
-    "운영자가 setup-link 명령으로 만든 일회용 설정 링크로 첫 어드민을 만드세요.",
-  "status.bootstrapRequired.action": "첫 어드민 만들기",
+    "운영자가 setup-link 명령으로 만든 일회용 설정 링크로 첫 오너를 만드세요.",
+  "status.bootstrapRequired.action": "첫 오너 만들기",
   "status.error.title": "문제가 생겼습니다",
 
   "field.slugFormat":
@@ -63,13 +62,13 @@ export const commonKo = {
 
   "guard.missingScope": "{scope} 권한이 있어야 할 수 있습니다.",
   "guard.restricted":
-    "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+    "워크스페이스 오너가 이 일을 할 권한을 제한했습니다. 필요하면 오너에게 문의하세요.",
   "guard.checking": "권한을 확인하는 중입니다.",
   "guard.missingPermission": "{permission} 권한이 있어야 할 수 있습니다.",
   "guard.missingPermissionAs":
     "{permission} 권한이 있어야 할 수 있습니다. 지금 역할: {role}.",
 
-  "permission.member.manage": "구성원 관리",
+  "permission.member.manage": "멤버 관리",
   "permission.team.manage": "팀 관리",
   "permission.agent.create": "에이전트 만들기",
   "permission.agent.manage": "에이전트 관리",
@@ -130,7 +129,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "operations.recent": "Last {days} days",
   "operations.usageEmpty": "No sessions started in this period.",
 
-  "role.admin": "Admin",
+  "role.admin": "Owner",
   "role.member": "Member",
 
   "status.loading.title": "Loading",
@@ -144,11 +143,11 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
     "After you log in, you go back to the page you were opening.",
   "status.loginRequired.action": "Log in",
   "status.forbidden.title": "You do not have access to this page",
-  "status.forbidden.body": "If you need access, ask a workspace admin.",
-  "status.bootstrapRequired.title": "There is no admin yet",
+  "status.forbidden.body": "If you need access, ask a workspace owner.",
+  "status.bootstrapRequired.title": "There is no owner yet",
   "status.bootstrapRequired.body":
-    "Create the first admin from the one-time setup link an operator makes with the setup-link command.",
-  "status.bootstrapRequired.action": "Create the first admin",
+    "Create the first owner from the one-time setup link an operator makes with the setup-link command.",
+  "status.bootstrapRequired.action": "Create the first owner",
   "status.error.title": "Something went wrong",
 
   "field.slugFormat":
@@ -156,7 +155,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
 
   "guard.missingScope": "You need the {scope} permission for this.",
   "guard.restricted":
-    "A workspace admin restricted your permission to do this. Ask an admin if you need it.",
+    "A workspace owner restricted your permission to do this. Ask an owner if you need it.",
   "guard.checking": "Checking permissions.",
   "guard.missingPermission": "You need the {permission} permission for this.",
   "guard.missingPermissionAs":
@@ -167,8 +166,8 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.agent.create": "agent creation",
   "permission.agent.manage": "agent management",
   "permission.agent.budget.manage": "setting agent budgets",
-  "permission.agent.admin.manage": "agent admin assignment",
-  "permission.agent.ownerless.manage": "naming admins of agents without one",
+  "permission.agent.admin.manage": "agent manager assignment",
+  "permission.agent.ownerless.manage": "naming managers of agents without one",
   "permission.api_key.manage": "agent key",
   "permission.api_key.manage_own": "personal key",
   "permission.audit_retention.manage": "audit retention",
@@ -225,7 +224,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.recent": "直近{days}日",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.admin": "管理者",
+  "role.admin": "オーナー",
   "role.member": "メンバー",
 
   "status.loading.title": "読み込み中です",
@@ -240,11 +239,11 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "status.loginRequired.action": "ログイン画面へ",
   "status.forbidden.title": "このページを表示する権限がありません",
   "status.forbidden.body":
-    "必要な場合は、ワークスペースの管理者に権限を依頼してください。",
-  "status.bootstrapRequired.title": "管理者がまだいません",
+    "必要な場合は、ワークスペースオーナーに権限を依頼してください。",
+  "status.bootstrapRequired.title": "オーナーがまだいません",
   "status.bootstrapRequired.body":
-    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初の管理者を作成してください。",
-  "status.bootstrapRequired.action": "最初の管理者を作成",
+    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初のオーナーを作成してください。",
+  "status.bootstrapRequired.action": "最初のオーナーを作成",
   "status.error.title": "問題が発生しました",
 
   "field.slugFormat":
@@ -252,7 +251,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
 
   "guard.missingScope": "この操作には {scope} の権限が必要です。",
   "guard.restricted":
-    "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください。",
+    "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください。",
   "guard.checking": "権限を確認しています。",
   "guard.missingPermission": "この操作には「{permission}」の権限が必要です。",
   "guard.missingPermissionAs":

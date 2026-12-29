@@ -45,7 +45,7 @@ test("with the day it lifts on, a budget notice names that day in place of the 1
       "2027-02-01",
     ),
   ).toBe(
-    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Pacific/Pago_Pago), or sooner when a workspace admin raises the limit",
+    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Pacific/Pago_Pago), or sooner when a workspace owner raises the limit",
   );
   expect(
     inBudgetTimeZone(

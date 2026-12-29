@@ -14,7 +14,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const AT = "2026-12-16T05:00:00.000Z";
 const REASON = "고객 명단을 스레드에 올림";
 
-/** An admin as the server's role table gives one: it may list every session. */
+/** An owner as the server's role table gives one: it may list every session. */
 function adminMe(): AuthMeResponse {
   const who = me();
   return { ...who, permissions: [...who.permissions, "session.admin_list"] };
@@ -66,7 +66,7 @@ function listRoutes(who: AuthMeResponse, items: readonly SessionSummary[]) {
   };
 }
 
-describe("세션 목록: 어드민 종료 단추", () => {
+describe("세션 목록: 오너 종료 단추", () => {
   test("열린 줄 끝에 제목, 제목이 없으면 세션 ID로 이름 붙은 단추를 둔다", async () => {
     const titled = summary({ title: "배포 점검" });
     const untitled = summary({ title: null });
@@ -85,16 +85,16 @@ describe("세션 목록: 어드민 종료 단추", () => {
       listRoutes(adminMe(), [titled, untitled, closed, stopped]).routes,
     );
     expect(
-      await screen.findByRole("button", { name: "어드민 종료: 배포 점검" }),
+      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
     ).toBeDefined();
     expect(
-      screen.getByRole("button", { name: `어드민 종료: ${untitled.id}` }),
+      screen.getByRole("button", { name: `오너 종료: ${untitled.id}` }),
     ).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "어드민 종료: 닫힌 세션" }),
+      screen.queryByRole("button", { name: "오너 종료: 닫힌 세션" }),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "어드민 종료: 요청자가 멈춘 세션" }),
+      screen.queryByRole("button", { name: "오너 종료: 요청자가 멈춘 세션" }),
     ).toBeNull();
   });
 
@@ -103,7 +103,7 @@ describe("세션 목록: 어드민 종료 단추", () => {
     renderAt("/sessions", listRoutes(memberMe(), [titled]).routes);
     await screen.findByRole("link", { name: "세션 열기: 배포 점검" });
     expect(
-      screen.queryByRole("button", { name: "어드민 종료: 배포 점검" }),
+      screen.queryByRole("button", { name: "오너 종료: 배포 점검" }),
     ).toBeNull();
   });
 
@@ -113,14 +113,14 @@ describe("세션 목록: 어드민 종료 단추", () => {
     const { routes, bodies } = listRoutes(adminMe(), [titled]);
     renderAt("/sessions", routes);
     await user.click(
-      await screen.findByRole("button", { name: "어드민 종료: 배포 점검" }),
+      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
     );
     const dialog = await screen.findByRole("alertdialog", {
-      name: "어드민 종료: 배포 점검",
+      name: "오너 종료: 배포 점검",
     });
     expect(dialog.textContent).toContain("요청자는 멈춘 세션을 재개할 수 없고");
     expect(dialog.textContent).toContain("1,000자까지");
-    const confirm = within(dialog).getByRole("button", { name: "어드민 종료" });
+    const confirm = within(dialog).getByRole("button", { name: "오너 종료" });
     await user.click(confirm);
     expect(await within(dialog).findByText("이유를 입력하세요.")).toBeDefined();
     expect(bodies).toEqual([]);
@@ -138,29 +138,27 @@ describe("세션 목록: 어드민 종료 단추", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  test("the admin stop dialog previews the session's notice as the reason is typed", async () => {
+  test("the owner stop dialog previews the session's notice as the reason is typed", async () => {
     const user = await setupUser();
     const titled = summary({ title: "배포 점검" });
     renderAt("/sessions", listRoutes(adminMe(), [titled]).routes);
     await user.click(
-      await screen.findByRole("button", { name: "어드민 종료: 배포 점검" }),
+      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
     );
     const dialog = await screen.findByRole("alertdialog");
     const preview = () =>
       dialog.querySelector("[data-slot=admin-stop-preview]")?.textContent;
     expect(preview()).toBe(
-      "세션 요청자에게 보이는 글어드민이 이 세션을 멈췄습니다. 이유: …",
+      "세션 요청자에게 보이는 글오너가 이 세션을 멈췄습니다. 이유: …",
     );
     await user.type(within(dialog).getByLabelText("이유"), REASON);
-    expect(preview()).toContain(
-      `어드민이 이 세션을 멈췄습니다. 이유: ${REASON}`,
-    );
+    expect(preview()).toContain(`오너가 이 세션을 멈췄습니다. 이유: ${REASON}`);
     // Three lines: what it does, how to go on, who may do it.
     const lines = dialog.querySelectorAll(
       "[data-slot=dialog-description] > span > span",
     );
     expect(lines).toHaveLength(3);
-    expect(lines[2]?.textContent).toBe("워크스페이스 어드민만 할 수 있습니다.");
+    expect(lines[2]?.textContent).toBe("워크스페이스 오너만 할 수 있습니다.");
   });
 
   test("세션을 다 볼 수 있어도 세션을 제어할 권한이 없으면 단추가 없다", async () => {
@@ -174,9 +172,7 @@ describe("세션 목록: 어드민 종료 단추", () => {
       ).routes,
     );
     await screen.findByRole("link", { name: "세션 열기: 배포 점검" });
-    expect(screen.queryAllByRole("button", { name: /^어드민 종료/ })).toEqual(
-      [],
-    );
+    expect(screen.queryAllByRole("button", { name: /^오너 종료/ })).toEqual([]);
   });
 
   test("이유가 1,000자를 넘으면 문구가 뜨고 보내지 않으며, 1,000자까지는 보낸다", async () => {
@@ -185,13 +181,13 @@ describe("세션 목록: 어드민 종료 단추", () => {
     const { routes, bodies } = listRoutes(adminMe(), [titled]);
     renderAt("/sessions", routes);
     await user.click(
-      await screen.findByRole("button", { name: "어드민 종료: 배포 점검" }),
+      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
     );
     const dialog = await screen.findByRole("alertdialog", {
-      name: "어드민 종료: 배포 점검",
+      name: "오너 종료: 배포 점검",
     });
     const field = within(dialog).getByLabelText("이유");
-    const confirm = within(dialog).getByRole("button", { name: "어드민 종료" });
+    const confirm = within(dialog).getByRole("button", { name: "오너 종료" });
     await user.click(field);
     await user.paste("가".repeat(1001));
     await user.click(confirm);
@@ -210,7 +206,7 @@ describe("세션 목록: 어드민 종료 단추", () => {
     });
   });
 
-  test("어드민이 멈춘 줄은 상태 칸에 '어드민 종료'를 적고 단추를 다시 두지 않는다", async () => {
+  test("오너가 멈춘 줄은 상태 칸에 '오너 종료'를 적고 단추를 다시 두지 않는다", async () => {
     const stopped = summary({
       title: "멈춘 세션",
       admission_state: "stopped",
@@ -223,7 +219,7 @@ describe("세션 목록: 어드민 종료 단추", () => {
     });
     const row = link.closest("tr") as HTMLElement;
     // The status cell and the phone's line under the title.
-    expect(within(row).getAllByText("어드민 종료")).toHaveLength(2);
+    expect(within(row).getAllByText("오너 종료")).toHaveLength(2);
     expect(within(row).queryByRole("button")).toBeNull();
   });
 });
@@ -285,14 +281,14 @@ function detailRoutes(session: SessionDetail) {
       apiError(
         403,
         "FORBIDDEN",
-        "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
+        "An owner terminated this session, so it cannot be resumed; start a new session to carry on",
         false,
         { reason_code: "admin_terminated" },
       ),
   };
 }
 
-describe("세션 상세: 어드민이 종료한 세션", () => {
+describe("세션 상세: 오너가 종료한 세션", () => {
   test("까닭과 때를 보이고, 재개 없이 새 세션만 두며 글 칸을 끈다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
@@ -302,10 +298,10 @@ describe("세션 상세: 어드민이 종료한 세션", () => {
       }),
     );
     const notice = await screen.findByText(
-      `어드민이 이 세션을 멈췄습니다. 이유: ${REASON}`,
+      `오너가 이 세션을 멈췄습니다. 이유: ${REASON}`,
     );
     const alert = notice.closest('[role="status"]') as HTMLElement;
-    expect(alert.textContent).toContain("어드민 종료 · ");
+    expect(alert.textContent).toContain("오너 종료 · ");
     const fresh = await within(alert).findByRole("button", {
       name: "이 에이전트와 새 세션",
     });
@@ -337,7 +333,7 @@ describe("세션 상세: 어드민이 종료한 세션", () => {
     expect(composer.hasAttribute("disabled")).toBe(true);
     expect(
       screen.getByText(
-        "어드민이 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+        "오너가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
       ),
     ).toBeDefined();
   });
@@ -351,7 +347,7 @@ describe("세션 상세: 어드민이 종료한 세션", () => {
         admin_termination: { at: new Date().toISOString(), reason: REASON },
       }),
     );
-    await screen.findByText(/^어드민 종료 · 오늘 \d{2}:\d{2}$/);
+    await screen.findByText(/^오너 종료 · 오늘 \d{2}:\d{2}$/);
     expect(
       screen.getByRole("heading", { level: 1 }).closest("header")?.textContent,
     ).toContain("멈춤");
@@ -365,10 +361,10 @@ describe("세션 상세: 어드민이 종료한 세션", () => {
     expect(
       await screen.findByRole("button", { name: "다시 시작" }),
     ).toBeDefined();
-    expect(screen.queryByText(/어드민이 이 세션을 멈췄습니다/)).toBeNull();
+    expect(screen.queryByText(/오너가 이 세션을 멈췄습니다/)).toBeNull();
   });
 
-  test("본 뒤에 어드민이 멈춰 재개가 거절되면 새 세션을 시작하라고 말한다", async () => {
+  test("본 뒤에 오너가 멈춰 재개가 거절되면 새 세션을 시작하라고 말한다", async () => {
     const user = await setupUser();
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
@@ -377,7 +373,7 @@ describe("세션 상세: 어드민이 종료한 세션", () => {
     await user.click(await screen.findByRole("button", { name: "다시 시작" }));
     expect(
       await screen.findByText(
-        "어드민이 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+        "오너가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
       ),
     ).toBeDefined();
   });

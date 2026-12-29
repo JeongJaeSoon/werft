@@ -29,9 +29,9 @@ export const requestsKo = {
   "request.confirm.reach.user":
     "늘 허용하면 이 계정을 쓰는 모든 세션에 적용됩니다.",
   "request.confirm.who.workspace":
-    "늘 허용은 워크스페이스 어드민만 할 수 있습니다.",
+    "늘 허용은 워크스페이스 오너만 할 수 있습니다.",
   "request.confirm.who.agent":
-    "늘 허용은 에이전트 관리자와 워크스페이스 어드민만 할 수 있습니다.",
+    "늘 허용은 에이전트 관리자와 워크스페이스 오너만 할 수 있습니다.",
   "request.confirm.who.user": "늘 허용은 이 계정의 본인만 할 수 있습니다.",
   "request.confirm.days":
     "{days}일 뒤에 끝나며, 이 기간은 Google의 규칙입니다.",
@@ -80,9 +80,9 @@ export const requestsEn: Readonly<Record<RequestsKey, string>> = {
     "Always allowing applies to every session of this agent.",
   "request.confirm.reach.user":
     "Always allowing applies to every session that uses this account.",
-  "request.confirm.who.workspace": "Only a workspace admin can always allow.",
+  "request.confirm.who.workspace": "Only a workspace owner can always allow.",
   "request.confirm.who.agent":
-    "Only an agent admin or a workspace admin can always allow.",
+    "Only an agent manager or a workspace owner can always allow.",
   "request.confirm.who.user":
     "Only the person this account belongs to can always allow.",
   "request.confirm.days": "It lasts {days} days, which is Google's rule.",
@@ -132,9 +132,9 @@ export const requestsJa: Readonly<Record<RequestsKey, string>> = {
   "request.confirm.reach.user":
     "常に許可すると、このアカウントを使うすべてのセッションに適用されます。",
   "request.confirm.who.workspace":
-    "常に許可できるのはワークスペースの管理者だけです。",
+    "常に許可できるのはワークスペースオーナーだけです。",
   "request.confirm.who.agent":
-    "常に許可できるのはエージェント管理者とワークスペースの管理者だけです。",
+    "常に許可できるのはエージェント管理者とワークスペースオーナーだけです。",
   "request.confirm.who.user":
     "常に許可できるのはこのアカウントの本人だけです。",
   "request.confirm.days": "{days}日後に終わり、この期間はGoogleの規則です。",

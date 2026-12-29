@@ -1131,13 +1131,13 @@ describe("the agent's one-to-one conversations", () => {
           );
         }
     expect(seen).toEqual([
-      "on → on by admin: saved, on, receipts +0, turn queued",
+      "on → on by owner: saved, on, receipts +0, turn queued",
       "on → on by member: outranked, on, receipts +0, turn queued",
-      "on → off by admin: saved, off, receipts +1, turn ended",
+      "on → off by owner: saved, off, receipts +1, turn ended",
       "on → off by member: outranked, on, receipts +0, turn queued",
-      "off → on by admin: saved, on, receipts +1, turn queued",
+      "off → on by owner: saved, on, receipts +1, turn queued",
       "off → on by member: outranked, off, receipts +0, turn queued",
-      "off → off by admin: saved, off, receipts +0, turn queued",
+      "off → off by owner: saved, off, receipts +0, turn queued",
       "off → off by member: outranked, off, receipts +0, turn queued",
     ]);
   });

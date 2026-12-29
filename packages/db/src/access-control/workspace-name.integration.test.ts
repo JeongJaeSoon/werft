@@ -30,7 +30,7 @@ integration("workspace renames on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  test("of admins renaming at once from the same name, one wins and the rest are told", async () => {
+  test("of owners renaming at once from the same name, one wins and the rest are told", async () => {
     const workspaceId = randomUUID();
     await db
       .insert(workspaces)

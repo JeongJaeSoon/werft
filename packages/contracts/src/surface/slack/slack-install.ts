@@ -55,7 +55,7 @@ export const startSlackInstallResponseSchema = z
 
 /**
  * What the console's callback page read from Slack's redirect: `code` when
- * the admin approved, `error` (e.g. `access_denied`) when not. `agent_id` is
+ * the owner approved, `error` (e.g. `access_denied`) when not. `agent_id` is
  * the agent the callback page is for.
  */
 export const completeSlackInstallRequestSchema = z

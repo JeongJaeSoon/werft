@@ -43,7 +43,7 @@ import { StatusDot, type StatusDotStatus } from "../primitives/status-dot.tsx";
 /*
  * The sidebar in the five shapes the console draws it in, with the rows of
  * the design prototype in its order, so each row's place can be measured
- * against it: the admin side and the work side, each open and folded, and
+ * against it: the owner side and the work side, each open and folded, and
  * the settings list. Each stands in a box as tall as the window it was
  * measured in.
  */
@@ -58,7 +58,7 @@ const ADMIN_ROWS: readonly (readonly [string, LucideIcon])[] = [
   ["세션 관리", List],
   ["사용량", Gauge],
   ["성과", Trophy],
-  ["구성원·팀", Users],
+  ["멤버·팀", Users],
   ["워크스페이스 설정", Settings],
 ];
 
@@ -203,7 +203,7 @@ function Shell({
           {foot}
           <AppNavItem
             icon={<Avatar initials="서윤" />}
-            end={<span className="text-subtle-foreground">어드민</span>}
+            end={<span className="text-subtle-foreground">오너</span>}
             asChild={true}
           >
             <a href="/account">정서윤</a>

@@ -302,7 +302,7 @@ describe("the home timeline's events", () => {
     apiKeyId: null,
     agentIds: [],
   };
-  // The widest reader: in the private channel, and the agent's admin.
+  // The widest reader: in the private channel, and the agent's manager.
   const admin: SessionViewer = {
     userId: keeper,
     apiKeyId: null,
@@ -379,7 +379,7 @@ describe("the home timeline's events", () => {
     ]);
   });
 
-  test("an admin in the private channel reads no event of a private channel or a DM", async () => {
+  test("an owner in the private channel reads no event of a private channel or a DM", async () => {
     const hidden = [
       session.private,
       session.dm,
@@ -428,7 +428,7 @@ describe("the home timeline's events", () => {
     }
   });
 
-  test("a channel reply shows to every agent's reader or to the agent's live admin alone", async () => {
+  test("a channel reply shows to every agent's reader or to the agent's live owner alone", async () => {
     expect(await replies(keeper, false)).toEqual([reply.open]);
     expect(await replies(reader, false)).toEqual([]);
     expect(await replies(reader, true)).toEqual([reply.open]);
@@ -536,7 +536,7 @@ describe("the home timeline's events", () => {
     ];
 
     expect(await titles(member)).toEqual(["open work"]);
-    // The agent's admin sees the private session, and no one a private channel's.
+    // The agent's manager sees the private session, and no one a private channel's.
     expect((await titles(admin)).sort()).toEqual([
       "open work",
       "private session",

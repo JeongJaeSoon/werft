@@ -20,7 +20,7 @@ export const agentListKo = {
   "agents.team.showAll": "모든 팀 보기",
   "agents.slackActionShort": "Slack 조치 필요",
   "agents.listWithheld":
-    "전체 에이전트 목록은 어드민만 봅니다. 새 에이전트를 만들면 아래 '내가 관리하는 에이전트'에 나옵니다.",
+    "전체 에이전트 목록은 오너만 봅니다. 새 에이전트를 만들면 아래 '내가 관리하는 에이전트'에 나옵니다.",
   "agent.notFound.title": "에이전트를 찾을 수 없습니다",
   "agent.notFound.body":
     "삭제되었거나, 주소가 틀렸거나, 볼 수 없는 에이전트입니다.",
@@ -63,7 +63,7 @@ export const agentListKo = {
 export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.title": "Manage agents",
   "agents.new": "New agent",
-  "agents.intro": "An agent's admins answer what its sessions ask.",
+  "agents.intro": "An agent's managers answer what its sessions ask.",
   "agents.column.name": "Agent",
   "agents.column.description": "About",
   "agents.column.now": "Now",
@@ -83,7 +83,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.team.showAll": "Show all teams",
   "agents.slackActionShort": "Slack needs attention",
   "agents.listWithheld":
-    "Only admins can see the full agent list. Agents you create appear under 'Agents I manage' below.",
+    "Only owners can see the full agent list. Agents you create appear under 'Agents I manage' below.",
   "agent.notFound.title": "Agent not found",
   "agent.notFound.body":
     "It was deleted, the address is wrong, or you cannot see it.",
@@ -115,19 +115,19 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.status.on": "On",
   "agents.status.paused": "Paused",
   "agents.status.archived": "Archived",
-  "agents.ownerless.alert": "{count} agents have no admin",
+  "agents.ownerless.alert": "{count} agents have no manager",
   "agents.ownerless.alertText":
-    "Having no admin does not block their runs. Name an admin for each one.",
+    "Having no manager does not block their runs. Name a manager for each one.",
   "agents.ownerless.show": "Show them",
-  "agents.ownerless.assign": "Name admins",
-  "agents.tabs.ownerless": "No admin",
+  "agents.ownerless.assign": "Name managers",
+  "agents.tabs.ownerless": "No manager",
 };
 
 export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.title": "エージェント管理",
   "agents.new": "新規エージェント",
   "agents.listWithheld":
-    "すべてのエージェントの一覧を見られるのは管理者のみです。新しく作成したエージェントは、下の「管理しているエージェント」に表示されます。",
+    "すべてのエージェントの一覧を見られるのはオーナーのみです。新しく作成したエージェントは、下の「管理しているエージェント」に表示されます。",
   "agent.notFound.title": "エージェントが見つかりません",
   "agent.notFound.body":
     "削除されたか、アドレスが間違っているか、閲覧できないエージェントです。",

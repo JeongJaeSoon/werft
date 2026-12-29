@@ -67,7 +67,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
   closed_reason: z
     .enum([
@@ -80,7 +80,7 @@ const pendingRequestBase = {
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
@@ -201,7 +201,7 @@ export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's managers and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:
@@ -255,7 +255,7 @@ export const stoppedWaitItemSchema = z.object({
 });
 export const endingNoticeItemSchema = z.object({
   id: z.guid(),
-  // Null for an admin who cannot see the session now.
+  // Null for an owner who cannot see the session now.
   session_id: sessionIdSchema.nullable(),
   // Null when the caller cannot see the session now.
   session: z.object({ title: z.string().nullable() }).nullable(),
@@ -265,7 +265,7 @@ export const endingNoticeItemSchema = z.object({
   // Only `closed` ended the session (ENDING_CAUSE_VALUES).
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,
-  // For an admin who cannot see the session; else empty.
+  // For an owner who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
   // Of `saves_failing` in a session the caller sees: whether a push to GitHub
   // can keep the work. Absent from an older server.

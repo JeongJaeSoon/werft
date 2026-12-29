@@ -49,7 +49,7 @@ const posts = "한 번에 읽는 글(개)";
 const typedIn = (element: HTMLElement) => (element as HTMLInputElement).value;
 
 describe("how agents read Slack channels", () => {
-  test("an admin saves both numbers, and sees what the server then says", async () => {
+  test("an owner saves both numbers, and sees what the server then says", async () => {
     const saving = Promise.withResolvers<void>();
     let stored = {
       channel_history_days: 7,
@@ -131,7 +131,7 @@ describe("how agents read Slack channels", () => {
     expect((input as HTMLInputElement).disabled).toBe(true);
   });
 
-  test("[보안] an admin turns the search of public channels off, the numbers going as they are stored, and reads that installed apps need approval", async () => {
+  test("[보안] an owner turns the search of public channels off, the numbers going as they are stored, and reads that installed apps need approval", async () => {
     const saving = Promise.withResolvers<void>();
     let on = true;
     const { api } = renderAt(SLACK, {

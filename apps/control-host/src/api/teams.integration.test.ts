@@ -55,9 +55,9 @@ const catalog: SessionCatalog = { connections: {}, repositories: {} };
 const card = REVIEWER_CARD;
 
 // An owner puts a member in a team over HTTP,
-// names the team an agent's admin, and the member's hold on the agent
+// names the team an agent's manager, and the member's hold on the agent
 // follows the team from one request to the next.
-integration("teams as agent admins over HTTP on PostgreSQL", () => {
+integration("teams as agent managers over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -176,7 +176,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       card: { ...card, instructions },
     });
 
-  test("setup: an owner with an agent, an admin and a member", async () => {
+  test("setup: an owner with an agent, an owner and a member", async () => {
     const boot = await app.request("/v1/auth/bootstrap", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -199,7 +199,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     admin = await login("admin@example.com");
     member = await login("member@example.com");
     // The agent's managing team holds someone else, so the member stays
-    // outside. With no one in it, the agent would have no admin.
+    // outside. With no one in it, the agent would have no manager.
     const managing = await send("POST", "/v1/teams", owner, {
       name: "research",
     });
@@ -248,14 +248,14 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     expect(await myTeams(member)).toEqual([]);
   });
 
-  test("an owner makes a team, adds the member at once and names the team the agent's admin", async () => {
+  test("an owner makes a team, adds the member at once and names the team the agent's manager", async () => {
     const created = await send("POST", "/v1/teams", owner, {
-      name: "research admins",
+      name: "research owners",
     });
     expect(created.status).toBe(201);
     teamId = teamChangeResponseSchema.parse(await created.json()).team.id;
     const duplicate = await send("POST", "/v1/teams", admin, {
-      name: "research admins",
+      name: "research owners",
     });
     expect(duplicate.status).toBe(409);
 
@@ -273,7 +273,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       operation: "add_team_member",
       status: "succeeded",
       targetRef: { user_id: memberId, workspace_id: workspaceId },
-      result: { team_id: teamId, team_name: "research admins" },
+      result: { team_id: teamId, team_name: "research owners" },
     });
     expect(notice?.actor).toMatchObject({ actor_user_id: ownerId });
 
@@ -282,7 +282,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     );
     expect(detail.members.map((m) => m.user_id)).toEqual([memberId]);
     expect(await myTeams(member)).toEqual([
-      { id: teamId, name: "research admins", role: "member" },
+      { id: teamId, name: "research owners", role: "member" },
     ]);
     expect(await myTeams(admin)).toEqual([]);
     // The member reads their own team whole, read only; any other team by
@@ -322,7 +322,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       200,
     );
 
-    // Still nothing on the agent until the team is named its admin.
+    // Still nothing on the agent until the team is named its owner.
     expect((await editCard("v2")).status).toBe(403);
     const named = await send("POST", `/v1/agents/${agentId}/admins`, owner, {
       team_id: teamId,
@@ -330,7 +330,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     expect(named.status).toBe(200);
     expect(
       agentAdminChangeResponseSchema.parse(await named.json()).admins.teams,
-    ).toMatchObject([{ team_id: teamId, name: "research admins" }]);
+    ).toMatchObject([{ team_id: teamId, name: "research owners" }]);
   });
 
   test("the team's member administers the agent, and sees it as theirs", async () => {
@@ -542,7 +542,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     return listTeamsResponseSchema.parse(await response.json()).items;
   };
 
-  test("every member reads each team's active leads by name alone, an admin the same list", async () => {
+  test("every member reads each team's active leads by name alone, an owner the same list", async () => {
     const emails = {
       first: "lead-first@example.com",
       second: "lead-second@example.com",
@@ -616,7 +616,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     }
   });
 
-  test("a member's four team writes are 403 FORBIDDEN and change nothing; an admin's four pass", async () => {
+  test("a member's four team writes are 403 FORBIDDEN and change nothing; an owner's four pass", async () => {
     const created = await send("POST", "/v1/teams", owner, {
       name: "write target",
     });
@@ -647,12 +647,12 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     expect((await send("GET", `/v1/teams/${target}`, owner)).status).toBe(200);
 
     expect(
-      (await send("POST", "/v1/teams", admin, { name: "admin made" })).status,
+      (await send("POST", "/v1/teams", admin, { name: "owner made" })).status,
     ).toBe(201);
     expect(
       (
         await send("PATCH", `/v1/teams/${target}`, admin, {
-          name: "admin renamed",
+          name: "owner renamed",
         })
       ).status,
     ).toBe(200);

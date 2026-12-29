@@ -323,8 +323,8 @@ export async function lockAgentUsage(
 }
 
 /**
- * The requester's own admin row of the agent, share-locked, and unless it is
- * there, the teams the agent lists as admins, read without a lock.
+ * The requester's own manager row of the agent, share-locked, and unless it is
+ * there, the teams the agent lists as owners, read without a lock.
  */
 async function lockDirectAdmin(
   tx: Database,
@@ -384,7 +384,7 @@ async function lockLiveTeams(
 }
 
 /**
- * Those of `teamIds` the agent still lists as admins, share-locked: a team
+ * Those of `teamIds` the agent still lists as owners, share-locked: a team
  * removed from the agent since lockDirectAdmin read it is not lent any more.
  */
 async function lockLending(
@@ -426,9 +426,9 @@ function lockMemberRoles(tx: Database, teamIds: string[], userId: string) {
 }
 
 /**
- * The admin rows of an agent whose row the caller holds, in the documented
- * order: the requester's own admin row, the admin teams and the managing team
- * that are live (id order), then the admin teams still lent. With `direct`
+ * The manager rows of an agent whose row the caller holds, in the documented
+ * order: the requester's own manager row, the additional teams and the managing team
+ * that are live (id order), then the additional teams still lent. With `direct`
  * nothing after it is read.
  */
 async function lockAdminReach(
@@ -459,8 +459,8 @@ async function lockAdminReach(
 /**
  * Whether the requester may feed a preview session of `agentId` now: a
  * person signed in themselves (no key, no Slack link) who manages the agent,
- * as a workspace admin or one of its admins (`administers`). The
- * admin rows are share-locked here in the documented order, so a demotion
+ * as a workspace owner or one of its owners (`administers`). The
+ * manager rows are share-locked here in the documented order, so a demotion
  * that commits after this either waits for the write or is seen by it.
  */
 export async function lockPreviewManager(
@@ -482,7 +482,7 @@ export async function lockPreviewManager(
   return lockAdministers(tx, workspaceId, agentId, userId);
 }
 
-// `administers` over the admin rows, share-locked in the documented order.
+// `administers` over the manager rows, share-locked in the documented order.
 async function lockAdministers(
   tx: Database,
   workspaceId: string,
@@ -521,7 +521,7 @@ async function lockAdministers(
 /**
  * `lockPreviewManager` for a write that has not judged the requester's use of
  * the agent yet (a resume, an answer): the use rows are taken first so the
- * admin rows read are held. The caller took `lockRequester` before the
+ * manager rows read are held. The caller took `lockRequester` before the
  * session row.
  */
 export async function lockPreviewFeed(
@@ -579,7 +579,7 @@ export const holdsSession = (
  * whether the requester still answers it by the approver table, where its
  * turn was asked. Whether they are in a private channel is the policy's
  * call, made just before for this person: Slack cannot be asked under the
- * lock. Seeing the session is not asked: an agent's admin answers without.
+ * lock. Seeing the session is not asked: an agent's manager answers without.
  */
 export async function lockApprover(
   tx: Database,
@@ -768,7 +768,7 @@ export async function lockSessionReach(
         );
 
   const inside =
-    // A deleted team has no one inside, a workspace admin neither.
+    // A deleted team has no one inside, a workspace owner neither.
     openedTo !== null &&
     liveTeams.has(openedTo) &&
     ((present && same(agentId, requester.keyAgentId)) ||
@@ -776,7 +776,7 @@ export async function lockSessionReach(
       directAdmin ||
       [...lending].some((id) => memberOf.has(id)) ||
       memberOf.has(openedTo)) &&
-    // Over the rows held above: an unpublished agent lets in only its admins.
+    // Over the rows held above: an unpublished agent lets in only its owners.
     (published ||
       !present ||
       agentId === null ||

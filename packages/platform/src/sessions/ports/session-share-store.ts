@@ -192,7 +192,7 @@ export interface SessionShareStore {
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
-  /** Whether an admin hid it with its conversation. Read now, never cached. */
+  /** Whether an owner hid it with its conversation. Read now, never cached. */
   hiddenByAdmin(sessionId: string): Promise<boolean>;
   /**
    * Whether the session's requester was disabled and the frozen list may
@@ -284,8 +284,8 @@ export interface SessionShareStore {
     turnId: string,
   ): Promise<RequestPlace | null>;
   /**
-   * The live members who are the workspace's admins, the agent's
-   * admins, or the requester: everyone the table could name, a page at a
+   * The live members who are the workspace's owners, the agent's
+   * managers, or the requester: everyone the table could name, a page at a
    * time, the requester first. Each is in one page only.
    */
   approverCandidatePages(

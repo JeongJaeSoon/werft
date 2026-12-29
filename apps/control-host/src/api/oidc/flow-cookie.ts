@@ -8,7 +8,7 @@ const FORMAT_VERSION = 1;
 
 /**
  * What a flow may end in. `login` signs someone in; the others (an invite
- * sign-up, linking to a signed-in account, an admin's test sign-in, signing
+ * sign-up, linking to a signed-in account, an owner's test sign-in, signing
  * in again to do one thing) carry more than this and are checked again by
  * the callback that handles them.
  */
@@ -47,7 +47,7 @@ export type LoginFlow = {
   /** Milliseconds since the epoch, on this server's clock. */
   startedAt: number;
   /**
-   * A `test` flow: the admin who started it, their session, and the stored
+   * A `test` flow: the owner who started it, their session, and the stored
    * secret it tries (the row and its version: a slot emptied and filled
    * again counts from 1 on another row).
    */

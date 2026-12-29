@@ -5,7 +5,7 @@ import { rowsOf } from "../statement-rows.ts";
 
 /**
  * What the receipt that gave somebody `role` adds to its `result` when that
- * made them an admin: the only thing a notice of it is read from, so a receipt
+ * made them an owner: the only thing a notice of it is read from, so a receipt
  * that left their role as it was adds none. `byUserId` is null for the
  * server's operator.
  */
@@ -27,10 +27,10 @@ function makesAdmin() {
 }
 
 /**
- * Of receipt `r`: each admin told of the admin it made, and what they are
- * told. That is everyone who is an admin now, whether or not they can be
+ * Of receipt `r`: each owner told of the owner it made, and what they are
+ * told. That is everyone who is an owner now, whether or not they can be
  * reached, but whoever did it (changed the role, or joined by an invite) and
- * those made an admin after it.
+ * those made an owner after it.
  */
 export function newAdminTold() {
   return sql`
@@ -62,7 +62,7 @@ export function newAdminTold() {
           AND later.result #>> '{new_admin,user_id}' = m.user_id::text)`;
 }
 
-/** The admins made after `since` that this person is told of, newest first. */
+/** The owners made after `since` that this person is told of, newest first. */
 export async function newAdminsToldTo(
   db: Database,
   workspaceId: string,

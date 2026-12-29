@@ -6,7 +6,7 @@ import { rowsOf } from "../statement-rows.ts";
 import type { StoredPausedReason } from "./schema.ts";
 
 // Routines that post in a channel stop when another organization comes to
-// share it: an admin of the agent reads what each says there, and turns on
+// share it: a manager of the agent reads what each says there, and turns on
 // the ones they want.
 
 /** Why a routine is paused, as it is stored (`ROUTINE_PAUSED_REASON_VALUES`). */

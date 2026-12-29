@@ -140,7 +140,7 @@ export async function lockSessionWriting(
   return viewed.size > 0 ? "view_only" : "ok";
 }
 
-// Shut to a reason, except that the admin's end passes it on a frozen
+// Shut to a reason, except that the owner's end passes it on a frozen
 // session, as the policy does.
 async function behindDoor(
   tx: Database,

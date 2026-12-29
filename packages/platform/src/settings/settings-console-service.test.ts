@@ -216,7 +216,7 @@ const NEW_CONNECTION = {
 };
 
 describe("settings console service", () => {
-  test("connections are a signed-in admin's", async () => {
+  test("connections are a signed-in owner's", async () => {
     const { settings, writes } = service();
     for (const who of [caller("member"), apiKey]) {
       expect((await refusal(settings.listConnections(who))).code).toBe(
@@ -535,7 +535,7 @@ describe("settings console service", () => {
   });
 
   test.each(["enableConnection", "retryConnection"] as const)(
-    "%s is a signed-in admin's, writes through the store and rereads",
+    "%s is a signed-in owner's, writes through the store and rereads",
     async (act) => {
       const { settings, writes, rereads } = service();
       for (const who of [caller("member"), apiKey]) {
@@ -680,7 +680,7 @@ describe("the connection kinds", () => {
 describe("what disabling a connection would leave without a model", () => {
   const rows = { connection: [connectionRow("console")] };
 
-  test("only a signed-in admin asks, and a refusal reads nothing", async () => {
+  test("only a signed-in owner asks, and a refusal reads nothing", async () => {
     const { settings, uses } = service({ rows });
     for (const who of [caller("member"), apiKey]) {
       expect(
@@ -715,7 +715,7 @@ describe("what disabling a connection would leave without a model", () => {
 });
 
 describe("a connection's models", () => {
-  test("only a signed-in admin sets them", async () => {
+  test("only a signed-in owner sets them", async () => {
     const { settings, writes } = service({
       rows: { connection: [connectionRow("console")] },
     });
@@ -800,7 +800,7 @@ describe("reading a connection's models from its provider", () => {
     }),
   });
 
-  test("only a signed-in admin asks, and nothing is sent for anyone else", async () => {
+  test("only a signed-in owner asks, and nothing is sent for anyone else", async () => {
     const { settings, sent } = service({
       rows: { connection: [connectionRow("console")] },
       resolved: { console: resolved() },
@@ -1110,7 +1110,7 @@ describe("a repository's own GitHub App key", () => {
     ],
   };
 
-  test("an admin replaces it with an RSA private key, which reaches the store and not the answer", async () => {
+  test("an owner replaces it with an RSA private key, which reaches the store and not the answer", async () => {
     const { settings, writes } = service({ rows });
     const changed = await settings.setCredential(
       caller("admin"),
@@ -1215,7 +1215,7 @@ describe("a new connection's network", () => {
     expect(writes).toEqual([]);
   });
 
-  test("an endpoint on the internal network is refused until an admin acknowledges it", async () => {
+  test("an endpoint on the internal network is refused until an owner acknowledges it", async () => {
     const { settings, writes, registered, decided } = service(
       judging({ network: "private" }),
     );
@@ -1230,7 +1230,7 @@ describe("a new connection's network", () => {
       expect(unacknowledged.details).toEqual({
         reason_code: "private_address_unacknowledged",
       });
-      // The warning the admin acknowledges: what is sent to this server.
+      // The warning the owner acknowledges: what is sent to this server.
       expect(unacknowledged.message).toContain("whole conversation");
       expect(unacknowledged.message).toContain("acknowledge_private");
     }

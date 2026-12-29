@@ -20,7 +20,7 @@ type NamedAdmins = NonNullable<Agent["awaiting_budget"]>;
 // Stands in for an agent not read yet; nothing is asked about it.
 const NO_AGENT = { id: "", managing_team_id: "" };
 
-/** The admins to ask, two by name and the rest counted; "" for none. */
+/** The owners to ask, two by name and the rest counted; "" for none. */
 export function adminNames(
   t: Translate,
   locale: Locale,
@@ -45,11 +45,11 @@ export const budgetZeroRefusal = (t: Translate) =>
 
 /**
  * Why an agent with a monthly budget of 0 does not run, in the words of who
- * is reading: a workspace admin sets it, the agent's own admin and anyone
+ * is reading: a workspace owner sets it, the agent's own manager and anyone
  * else ask one. Null while it has a budget, and until it is read which of
  * those two is reading: a caller that blocks on the budget looks at
  * `awaiting_budget`, not at this. When that cannot be read, the words are
- * anyone else's, which hold for the agent's admin too.
+ * anyone else's, which hold for the agent's manager too.
  */
 export function useBudgetZeroReason(
   agent: Agent | null | undefined,
@@ -58,7 +58,7 @@ export function useBudgetZeroReason(
   const sets = useHasPermission("agent.budget.manage");
   const awaiting = agent?.awaiting_budget ?? null;
   const own = useAgentAdmin(agent ?? NO_AGENT, awaiting !== null && !sets);
-  // An API key signed in is no one's admin, so nothing is waited for.
+  // An API key signed in is no one's owner, so nothing is waited for.
   const person = Boolean(useMe()?.user);
   if (awaiting === null) return null;
   if (sets) return t("budgetZero.admin");
@@ -119,7 +119,7 @@ export function useBudgetZeroOnSession(id: string): {
   };
 }
 
-/** To an agent's monthly budget, which its own admin may only look at. */
+/** To an agent's monthly budget, which its own manager may only look at. */
 export function AgentBudgetLink({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const sets = useHasPermission("agent.budget.manage");

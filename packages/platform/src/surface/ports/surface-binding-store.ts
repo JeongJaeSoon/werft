@@ -104,13 +104,13 @@ export type SurfaceBindingRecord = {
   memoryWritePolicy: MemoryWritePolicy;
   /**
    * Whether the channel's MCP calls may use the agent's own account: as an
-   * admin set the channel, or as the agent's "every public channel" says of a
+   * owner set the channel, or as the agent's "every public channel" says of a
    * public channel no one set. Never where another organization shares it.
    */
   agentAccount: boolean;
   /**
    * When a guest in the channel paused `agentAccount`; null while not. Only
-   * an admin's turn-on ends it.
+   * an owner's turn-on ends it.
    */
   agentAccountGuestPausedAt: Date | null;
   status: SurfaceBindingStatus;
@@ -129,7 +129,7 @@ export type SurfaceBindingRecord = {
    */
   sharingObservedAt?: Date | null;
   /**
-   * While another organization shares the channel: whether an agent's admin
+   * While another organization shares the channel: whether an agent's manager
    * turned on connected tools and posting files there, and whether the
    * workspace lets agents be called there. Absent where a store does not read
    * them.
@@ -624,7 +624,7 @@ export interface UnjoinedBindings {
 // the whole.
 
 /**
- * A person's or an admin's settings for bindings: set, stop, turn on again,
+ * A person's or an owner's settings for bindings: set, stop, turn on again,
  * take off, list and decide.
  */
 export type SurfaceBindingAdmin = Pick<

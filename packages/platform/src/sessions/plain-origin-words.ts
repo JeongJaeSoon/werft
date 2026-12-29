@@ -6,5 +6,5 @@ export const PLAIN_ORIGIN_WORDS: Record<OriginRefusal, string> = {
   session_source_deleted:
     "A message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
   emergency_stopped:
-    "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
+    "An owner emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
 };

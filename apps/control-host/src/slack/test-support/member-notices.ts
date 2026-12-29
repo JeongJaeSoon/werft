@@ -1,5 +1,5 @@
 // Test fixtures only: a workspace whose own Slack app is installed at a fake
-// Slack, with two linked admins to tell things to.
+// Slack, with two linked owners to tell things to.
 import { randomBytes, randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
 import {
@@ -172,7 +172,7 @@ export function memberNoticeWorld() {
           requestId: randomUUID(),
         });
       },
-      /** `from` makes `to`, a member until then, an admin. */
+      /** `from` makes `to`, a member until then, an owner. */
       makeAdmin: async (
         allow: (by: {
           workspaceId: string;
@@ -206,7 +206,7 @@ export function memberNoticeWorld() {
           receiptId: randomUUID(),
         });
       },
-      /** The receipt an admin's revoke of the new owner's key leaves. */
+      /** The receipt an owner's revoke of the new owner's key leaves. */
       revokeKey: () =>
         db.insert(receipts).values({
           id: randomUUID(),

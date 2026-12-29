@@ -543,7 +543,7 @@ describe("whose photo each reader is given, over the real policy and stores", ()
     await client.close();
   });
 
-  test("an admin: everyone of the workspace, in the member list and in a team", async () => {
+  test("an owner: everyone of the workspace, in the member list and in a team", async () => {
     const members = await read("admin", "/v1/members");
     expect(members.photosOf).toEqual([
       "admin",

@@ -320,7 +320,7 @@ export const AUTHORIZATION_REASON_VALUES = [
   // autonomous runs, so this is always a refusal.
   "no_requester",
   "role",
-  // A workspace admin denied the act to this person in the permission policy,
+  // A workspace owner denied the act to this person in the permission policy,
   // whatever their role holds.
   RESTRICTED_BY_ADMIN_REASON,
   "surface_ceiling",
@@ -328,10 +328,10 @@ export const AUTHORIZATION_REASON_VALUES = [
   // ones of the message pressed: judged before the policy, kept as its deny.
   "surface_mismatch",
   // Asked for in a Slack channel another organization shares, where the
-  // workspace's admins let no agent be called. Kept as the policy's deny too.
+  // workspace's owners let no agent be called. Kept as the policy's deny too.
   "shared_channel_off",
   "agent_ceiling",
-  // A private agent used by someone outside its teams, admins and managers.
+  // A private agent used by someone outside its teams, owners and managers.
   // A start is answered as a missing release instead.
   "agent_private",
   "caller_limited",
@@ -371,12 +371,12 @@ export const AUTHORIZATION_REASON_VALUES = [
   // Input, control, recovery or a rename by someone the session's share lets
   // only read it.
   "share_view_only",
-  // A session hidden with its conversation by an admin. Answered as
-  // not_found; one who could have seen it is told that an admin hid it.
+  // A session hidden with its conversation by an owner. Answered as
+  // not_found; one who could have seen it is told that an owner hid it.
   "conversation_hidden",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
-  // admin stays; the emergency admin stays an enabled admin; the primary
+  // owner stays; the primary owner stays an enabled owner; the primary
   // owner stays one too; a key holds no scope its issuer lacks.
   "self_protected",
   "last_admin",
@@ -556,7 +556,7 @@ export const authorizationResourceSchema = z
      */
     session_act: z.enum(["interrupt", "stop", "control"]).optional(),
     /**
-     * The `session.control` is an admin ending the session with a reason, and
+     * The `session.control` is an owner ending the session with a reason, and
      * not a pause, an interrupt or a resume.
      */
     admin_end: z.literal(true).optional(),

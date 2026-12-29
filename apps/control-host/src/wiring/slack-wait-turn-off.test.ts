@@ -73,7 +73,7 @@ const turner = () =>
     botApi: {
       userInfo: async (_token: string, id: string) => ({ id, team_id: "T1" }),
     },
-    // What an agent's admin does is never decided for in Slack.
+    // What an agent's manager does is never decided for in Slack.
     authorization: {
       authorize: async ({ action }: { action: string }) => {
         if (action === unread) {

@@ -31,7 +31,7 @@ export type SessionStopResult =
   | { outcome: "not_permitted" }
   /** The caller may only view the session now, and did not start it. */
   | { outcome: "view_only" }
-  /** A workspace admin denied the caller this in the permission policy. */
+  /** A workspace owner denied the caller this in the permission policy. */
   | { outcome: "restricted" }
   | { outcome: "closed" };
 

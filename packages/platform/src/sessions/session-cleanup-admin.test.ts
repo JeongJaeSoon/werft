@@ -38,7 +38,7 @@ function person(role: WorkspaceRole) {
   );
 }
 
-// A key holding every scope, made by an admin: still no role of its own.
+// A key holding every scope, made by an owner: still no role of its own.
 const adminsKey = callerFor(
   {
     kind: "api_key",
@@ -104,13 +104,13 @@ const codeOf = (promise: Promise<unknown>) =>
     (error: { code: string }) => error.code,
   );
 
-describe("the admin's list of the unused-session cleanup", () => {
-  test("is an admin's alone, and answers the contract's shape", async () => {
+describe("the owner's list of the unused-session cleanup", () => {
+  test("is an owner's alone, and answers the contract's shape", async () => {
     const { cleanups, viewers } = service({ outcome: "not_found" });
     const query = { state: "deleted", limit: 50 } as const;
     const admin = person("admin");
     const listed = await cleanups.list(admin, query);
-    // Read as that admin, whose role opens no title.
+    // Read as that owner, whose role opens no title.
     expect(viewers).toEqual([admin.actor?.userId as string]);
     expect(listSessionCleanupsResponseSchema.parse(listed)).toEqual(listed);
     expect(listed.items[0]).toMatchObject({
@@ -128,7 +128,7 @@ describe("the admin's list of the unused-session cleanup", () => {
 });
 
 describe("the restore of a session the cleanup hid", () => {
-  test("is a signed-in admin's, who is named with the receipt", async () => {
+  test("is a signed-in owner's, who is named with the receipt", async () => {
     const restoredAt = new Date("2026-11-10T09:00:00.000Z");
     const { cleanups, asked } = service({ outcome: "restored", restoredAt });
     const admin = person("admin");

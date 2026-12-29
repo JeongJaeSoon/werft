@@ -546,7 +546,7 @@ test("the new team reads amounts and counts, never a session it may not see", as
     limits: {} as never,
   });
   const query = { scope: "agent", agent_id: agentId, ...PERIOD } as never;
-  // The list is the workspace admins' alone, each session with what it cost in
+  // The list is the workspace owners' alone, each session with what it cost in
   // the team's time; `own` is no one else's to see.
   const listed = async (teamId?: string) => {
     const got = await reader().usageSessions(of(teamId), {

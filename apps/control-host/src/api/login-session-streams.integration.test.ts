@@ -412,8 +412,8 @@ for (const engine of ENGINES) {
       await endsAtOnce(oldest, newest, login);
     });
 
-    test("recovering the admin closes the workspace's streams at once and not another workspace's", async () => {
-      // No live admin: the state recovery is for.
+    test("recovering the owner closes the workspace's streams at once and not another workspace's", async () => {
+      // No live owner: the state recovery is for.
       const adas = await signIn(await person("ada"));
       const elsewhere = randomUUID();
       await db.insert(workspaces).values({

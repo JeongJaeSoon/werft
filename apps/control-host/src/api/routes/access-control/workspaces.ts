@@ -93,7 +93,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can rename the workspace",
+        "Only an owner can rename the workspace",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -224,7 +224,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the Slack guest setting",
+        "Only an owner can change the Slack guest setting",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -269,7 +269,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the WebFetch host check",
+        "Only an owner can change the WebFetch host check",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -311,7 +311,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change web search",
+        "Only an owner can change web search",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -354,7 +354,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change public web read",
+        "Only an owner can change public web read",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -396,7 +396,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change what new agents start with",
+        "Only an owner can change what new agents start with",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -438,7 +438,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the workspace's first steps",
+        "Only an owner can change the workspace's first steps",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -480,7 +480,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change how agents read Slack channels",
+        "Only an owner can change how agents read Slack channels",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -522,7 +522,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change what agents do in shared Slack channels",
+        "Only an owner can change what agents do in shared Slack channels",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -564,7 +564,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the review of personal connection results",
+        "Only an owner can change the review of personal connection results",
         undefined,
         { reason_code: decision.reason_code },
       );

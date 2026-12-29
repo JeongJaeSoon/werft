@@ -359,7 +359,7 @@ describe("a session that is not judged", () => {
     }
   });
 
-  test("counts nothing while an admin hides it", async () => {
+  test("counts nothing while an owner hides it", async () => {
     const it = await countable();
     await hide(it);
     expect(await judged(it.sessionId)).toEqual([{ status: "skipped" }]);

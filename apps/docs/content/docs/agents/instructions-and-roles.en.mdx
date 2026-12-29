@@ -54,7 +54,7 @@ The **reply language** is the one chosen on the card, then the one named in the 
 
 You do not pick **tools**. Saved settings include every built-in tool ([Permissions](/agents/permissions)). Set MCP servers and tool permissions under [workspace MCP servers](/agents/permissions#workspace-mcp-servers), and turn them off for an agent on its **Connections** tab.
 
-The **agent instructions** say who the agent is, its role and tone, the work it takes on and what it must not do. Over 256 KiB of UTF-8 is refused with `400`. The request body may be up to 320 KiB for a workspace admin and 64 KiB for a member; past that it is `413`. Only a signed-in console session can save them: an API key is refused with `403 web_session_required`.
+The **agent instructions** say who the agent is, its role and tone, the work it takes on and what it must not do. Over 256 KiB of UTF-8 is refused with `400`. The request body may be up to 320 KiB for a workspace owner and 64 KiB for a member; past that it is `413`. Only a signed-in console session can save them: an API key is refused with `403 web_session_required`.
 
 When a save goes through but something needs a look, it is in the response's `warnings`.
 
@@ -93,7 +93,7 @@ You edit cards only in the console, in the agent's settings. API keys and script
 Edit them in the **Agent instructions** section of the agent's **Settings** tab. Add `?tab=instructions` to the address to open it directly. Only people who manage the agent can edit; everyone else can read.
 
 1. Click **Edit**. It starts from instructions that were saved but are not in use yet, or from the current ones if there are none.
-2. Change the text. Below the field you see its size and how much you can save, in bytes. A workspace admin can save 262,144 bytes. For an agent admin who is a member, the whole request has to fit in 65,536 bytes, so the card's other fields take up part of it. Past the limit you cannot save, and you see how many bytes to remove.
+2. Change the text. Below the field you see its size and how much you can save, in bytes. A workspace owner can save 262,144 bytes. For an agent manager who is a member, the whole request has to fit in 65,536 bytes, so the card's other fields take up part of it. Past the limit you cannot save, and you see how many bytes to remove.
 3. Click **Save**. A published agent uses the new instructions right away. Before publishing, they are only saved.
 
 You get a warning when the instructions are long or have lines that look like a secret. They are saved even with a secret in them, so take it out, put it in the connection settings and save again. The instructions can come out to anyone the agent talks with, and they stay in the session record. That can include people who cannot see them in the console, Slack members who have not linked a Werft account, and people from outside in a shared channel.
@@ -103,4 +103,4 @@ Earlier instructions are in **Change history**, where the **Agent instructions**
 ## Next steps
 
 - [Configure model connections](/run-server/self-hosting/model-connections): Connections and model lists agents choose from
-- [Permissions](/agents/permissions): Tool permission modes, workspace MCP servers, and agent administrators
+- [Permissions](/agents/permissions): Tool permission modes, workspace MCP servers, and agent managers

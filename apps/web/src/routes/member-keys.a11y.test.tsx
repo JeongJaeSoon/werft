@@ -43,7 +43,7 @@ const say = (
     (_, name: string) => values[name] ?? `{${name}}`,
   );
 
-describe("구성원 개인 API 키 접근성", () => {
+describe("멤버 개인 API 키 접근성", () => {
   test("표, 줄의 버튼, 확인 대화상자와 이유 칸의 이름이 ko·en·ja 그 언어로 붙는다", async () => {
     const user = await setupUser();
     for (const locale of ["ko", "en", "ja"] as const) {

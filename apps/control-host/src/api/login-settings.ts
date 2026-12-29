@@ -33,7 +33,7 @@ const REFUSED: Record<Refusal, string> = {
   locks_out_actor:
     "You would not get back in: sign in once with a provider that is on first, so it is connected to your account",
   not_eligible:
-    "The emergency admin must be an admin who is on and has a password",
+    "The emergency admin must be an owner who is on and has a password",
 };
 
 const refused = (reason: Refusal) =>
@@ -53,10 +53,10 @@ const viewOf = (record: LoginSettingsRecord): LoginSettingsView => ({
 });
 
 /**
- * The admins' password switch and emergency admin, and how long a sign-in
+ * The owners' password switch and emergency admin, and how long a sign-in
  * and each kind of API key may live, put on the keys that have no expiry
- * when an admin applies it. Every method re-checks the caller; the
- * store refuses a change that would leave nobody, or the admin asking, a way
+ * when an owner applies it. Every method re-checks the caller; the
+ * store refuses a change that would leave nobody, or the owner asking, a way
  * in.
  */
 export function createLoginSettingsAdmin(deps: {

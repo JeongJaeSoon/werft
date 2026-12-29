@@ -159,9 +159,9 @@ export function registerPublicInviteRoutes(
     const { password } = body;
     const existing = peek.existingUser;
     // Before the password is looked at, and for everyone, the emergency
-    // admin included (hence nobody's id): closed is closed whoever the
+    // owner included (hence nobody's id): closed is closed whoever the
     // invite is for and whatever was typed, so the answer, the lockout and
-    // the time taken say neither who the emergency admin is nor whether the
+    // the time taken say neither who the primary owner is nor whether the
     // password was right. The store decides again under its lock.
     if (await passwordClosedTo(deps.loginSettings, null)) {
       throw passwordClosed();

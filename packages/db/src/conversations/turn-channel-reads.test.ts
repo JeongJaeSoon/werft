@@ -311,7 +311,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
     expect(await teamOf(install, randomUUID())).toBeNull();
   });
 
-  test("a channel is read as far back and as many posts at a time as the admin set", async () => {
+  test("a channel is read as far back and as many posts at a time as the owner set", async () => {
     const settings = (value: object) =>
       db
         .update(workspaces)

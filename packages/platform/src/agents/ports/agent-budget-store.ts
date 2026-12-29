@@ -82,7 +82,7 @@ export interface AgentBudgetStore {
   /**
    * With `expectedRevision` (null: no row was read), only that revision is
    * replaced. The acting person's right is read again under the agent's lock:
-   * by their role, or as the agent's admin when `agentAdmins`.
+   * by their role, or as the agent's manager when `agentAdmins`.
    */
   set(input: {
     workspaceId: string;

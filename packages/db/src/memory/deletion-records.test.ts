@@ -58,7 +58,7 @@ describe("deletions of agent memory and a database restored from an older backup
       "INSERT INTO users (id, email, display_name) VALUES ($1, 'person@example.invalid', 'person')",
       [userId],
     );
-    // A workspace admin is told of every team's files.
+    // A workspace owner is told of every team's files.
     await client.query(
       "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
       [workspaceId, userId],

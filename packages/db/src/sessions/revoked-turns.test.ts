@@ -86,14 +86,14 @@ beforeEach(async () => {
     .where(eq(schema.agentReleases.id, releaseId));
   if (!release) throw new Error("no release");
   agentId = release.agentId;
-  // Published: before that only its admins and the managers may use it.
+  // Published: before that only its managers and the managers may use it.
   await db
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(agents.id, agentId));
   admin = await person(db, workspaceId, "admin");
   member = await person(db, workspaceId, "member");
-  // An agent keeps an admin: one stays in its team when the others leave.
+  // An agent keeps an owner: one stays in its team when the others leave.
   const keeper = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(keeper));
   await use("workspace");
@@ -653,7 +653,7 @@ test("the turn of a person the share named stops once it does not, unless they a
   }
   await expectRunning(theirs);
   told();
-  // Shared with those inside the agent: a workspace admin is, the member not.
+  // Shared with those inside the agent: a workspace owner is, the member not.
   for (const sessionId of [theirs, managers]) {
     expect((await share(sessionId, "workspace")).outcome).toBe("changed");
     expect(told()).toBe(true);
@@ -925,7 +925,7 @@ const takings: Record<string, () => Promise<Taking>> = {
       },
     };
   },
-  "an agent admin removed": async () => {
+  "an agent manager removed": async () => {
     const staffed = await person(db, workspaceId, "member");
     const [lost, kept] = [await running(member), await running(staffed)];
     await inTeam(staffed);

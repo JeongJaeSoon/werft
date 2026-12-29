@@ -37,8 +37,8 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 
 // Requests to allow a refused address, over the real policy and stores: an
-// agent's admins ask only for what that agent was refused, the same address
-// shares one open request, and owners and admins allow it through the
+// agent's managers ask only for what that agent was refused, the same address
+// shares one open request, and owners allow it through the
 // allowed addresses' own judgment in one transaction, or return it.
 
 let pool: PGlite;
@@ -279,7 +279,7 @@ const ask = (
 ) => requests.create(who, agentId, { host, port });
 
 describe("asking to allow a refused address", () => {
-  test("an agent's admin asks from the console: a new request with that agent's ask and its recorded refusals", async () => {
+  test("an agent's manager asks from the console: a new request with that agent's ask and its recorded refusals", async () => {
     const made = await requests.create(agentAdmin(), agentsOf.a1, {
       host: "API.example.com",
       port: 443,
@@ -431,7 +431,7 @@ describe("asking to allow a refused address", () => {
     expect(read?.agents[0]).not.toHaveProperty("denied_methods");
   });
 
-  test("[보안] an API key and the API surface are refused, so are a member who does not manage the agent and an agent's admin on another agent", async () => {
+  test("[보안] an API key and the API surface are refused, so are a member who does not manage the agent and an agent's manager on another agent", async () => {
     expect((await refusal(ask(adminKey(), agentsOf.a1))).code).toBe(
       "FORBIDDEN",
     );
@@ -447,7 +447,7 @@ describe("asking to allow a refused address", () => {
     expect(await states()).toEqual([]);
   });
 
-  test("[보안] another workspace's agent is no agent of this one, even to an admin", async () => {
+  test("[보안] another workspace's agent is no agent of this one, even to an owner", async () => {
     expect(
       await refusal(ask(admin(), agentsOf.b1, "only-b.example.com")),
     ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
@@ -463,7 +463,7 @@ describe("asking to allow a refused address", () => {
     const second = await ask(admin(), agentsOf.a2);
     expect(second.outcome).toBe("joined");
     expect(second.request.id).toBe(first.request.id);
-    // The answer to one agent's admin carries that agent's ask alone.
+    // The answer to one agent's manager carries that agent's ask alone.
     expect(second.request.agents.map((one) => one.agent_id)).toEqual([
       agentsOf.a2,
     ]);
@@ -605,7 +605,7 @@ describe("asking to allow a refused address", () => {
 describe("deciding a request", () => {
   const allowAll = { decision: "allow" as const, scope: "workspace" as const };
 
-  test("[보안] a member is refused, an agent's admin among them, and so are an API key and the API surface", async () => {
+  test("[보안] a member is refused, an agent's manager among them, and so are an API key and the API surface", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
     for (const who of [member(), agentAdmin()]) {
       expect(
@@ -632,7 +632,7 @@ describe("deciding a request", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("an admin allows it for the whole workspace: one row with no agent, the request closed, both receipts", async () => {
+  test("an owner allows it for the whole workspace: one row with no agent, the request closed, both receipts", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
     const decided = await requests.decide(admin(), request.id, allowAll);
     expect(decided).toMatchObject({
@@ -956,7 +956,7 @@ describe("deciding a request", () => {
 });
 
 describe("returning every open request", () => {
-  test("[PM][보안] a member is refused, an agent's admin among them", async () => {
+  test("[PM][보안] a member is refused, an agent's manager among them", async () => {
     await ask(agentAdmin(), agentsOf.a1);
     for (const who of [member(), agentAdmin()]) {
       expect((await refusal(requests.returnOpen(who, "no"))).code).toBe(
@@ -999,7 +999,7 @@ describe("returning every open request", () => {
 });
 
 describe("reading requests", () => {
-  test("an agent's admin reads that agent's requests with that agent's ask alone; another agent's is refused", async () => {
+  test("an agent's manager reads that agent's requests with that agent's ask alone; another agent's is refused", async () => {
     await ask(agentAdmin(), agentsOf.a1);
     await ask(admin(), agentsOf.a2);
     const mine = await requests.listOfAgent(agentAdmin(), agentsOf.a1, {
@@ -1048,7 +1048,7 @@ describe("reading requests", () => {
     expect(seen).toEqual(["api.example.com:443", "docs.example.com:8443"]);
   });
 
-  test("[VL1] an agent's admin reads only the requests that agent asked", async () => {
+  test("[VL1] an agent's manager reads only the requests that agent asked", async () => {
     await ask(agentAdmin(), agentsOf.a1, "docs.example.com", 8443);
     await ask(admin(), agentsOf.a2);
     const mine = await requests.listOfAgent(agentAdmin(), agentsOf.a1, {
@@ -1076,7 +1076,7 @@ describe("reading requests", () => {
     expect(listed.items[0]?.last_returned).toBeNull();
   });
 
-  test("[PM N1] an agent's admin sees last_returned only for a request that agent asked; a workspace admin sees every one", async () => {
+  test("[PM N1] an agent's manager sees last_returned only for a request that agent asked; a workspace owner sees every one", async () => {
     const theirs = await ask(admin(), agentsOf.a2);
     const returned = await requests.decide(admin(), theirs.request.id, {
       decision: "return",
@@ -1192,7 +1192,7 @@ describe("when the agent goes to another managing team", () => {
     ]);
   });
 
-  test("[보안] the new team reads and asks only from its own time; a workspace admin reads every request", async () => {
+  test("[보안] the new team reads and asks only from its own time; a workspace owner reads every request", async () => {
     const before = await ask(agentAdmin(), agentsOf.a1);
     await requests.decide(admin(), before.request.id, {
       decision: "return",
@@ -1273,7 +1273,7 @@ describe("when the agent goes to another managing team", () => {
         "already_requested",
       );
 
-      // The former ask is an admin's to read, closed; the other agent's
+      // The former ask is an owner's to read, closed; the other agent's
       // stands, and so does one for an address not asked for again.
       const open = await requests.list(admin(), { state: "open", limit: 50 });
       expect(

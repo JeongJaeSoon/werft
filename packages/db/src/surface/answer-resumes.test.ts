@@ -833,7 +833,7 @@ describe("an unasked answer Slack never confirmed", () => {
   });
 });
 
-/** An admin's stop, and the end of it, of one of the three kinds. */
+/** An owner's stop, and the end of it, of one of the three kinds. */
 type Stop = { stop(): Promise<unknown>; end(): Promise<unknown> };
 
 /** What a stop is asked of; each kind reads its own part. */
@@ -1011,7 +1011,7 @@ const routes = () => createPostgresConversationRoutes(db, taskSecret());
 describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
   let halt: { stop(): Promise<void>; end(): Promise<void> };
 
-  /** The stop of `target`, by an admin of its workspace. */
+  /** The stop of `target`, by an owner of its workspace. */
   async function haltOf(
     target: StopTarget,
     of: string = kind,

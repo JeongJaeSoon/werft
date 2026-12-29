@@ -35,8 +35,8 @@ export function overviewQuery(client: ApiClient, now: number) {
 }
 
 /**
- * Whose overview this is: a workspace admin's is of every agent, an agent
- * admin's of the agents they administer, and nobody else has one.
+ * Whose overview this is: a workspace owner's is of every agent, an agent
+ * manager's of the agents they administer, and nobody else has one.
  */
 export function useOverviewReader() {
   const { client } = useWerft();
@@ -63,8 +63,8 @@ export interface AgentMonth
 }
 
 /**
- * The agents' budgets: every agent's in one list for a workspace admin, and
- * those of the `named` agents for an agent admin, who may read no others.
+ * The agents' budgets: every agent's in one list for a workspace owner, and
+ * those of the `named` agents for an agent manager, who may read no others.
  */
 export function useAgentMonths(
   everyAgent: boolean,

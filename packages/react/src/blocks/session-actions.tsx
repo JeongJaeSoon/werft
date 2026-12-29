@@ -1031,7 +1031,7 @@ const ACTIONS_BY_ADMISSION: Partial<
 function actionsFor(session: SessionDetailData): readonly ControlAction[] {
   const taken = session.available_actions;
   if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
-  // An admin's stop is not resumed or restarted: only a new session goes on.
+  // An owner's stop is not resumed or restarted: only a new session goes on.
   if (session.admin_termination) return [];
   return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
 }

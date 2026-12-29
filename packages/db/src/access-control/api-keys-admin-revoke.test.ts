@@ -111,7 +111,7 @@ async function ownList(userId: string) {
   return new Map(items.map((item) => [item.id, item]));
 }
 
-test("an admin reads only a member's personal keys that still work", async () => {
+test("an owner reads only a member's personal keys that still work", async () => {
   const agentId = crypto.randomUUID();
   await fixtureAgent(db, {
     id: agentId,
@@ -152,7 +152,7 @@ test("an admin reads only a member's personal keys that still work", async () =>
   ).toBeNull();
 });
 
-test("an admin's revoke ends that one key, records the reason once and shows it to its owner", async () => {
+test("an owner's revoke ends that one key, records the reason once and shows it to its owner", async () => {
   const revoked = await key(member);
   const kept = await key(member);
   const self = await key(member);
@@ -160,7 +160,7 @@ test("an admin's revoke ends that one key, records the reason once and shows it 
 
   expect((await revoke(revoked, { byAdmin })).outcome).toBe("revoked");
   expect((await revoke(revoked, { byAdmin })).outcome).toBe("already_revoked");
-  // A revoke that is not an admin's carries no reason.
+  // A revoke that is not an owner's carries no reason.
   expect((await revoke(self, {})).outcome).toBe("revoked");
 
   const listed = await ownList(member);
@@ -202,7 +202,7 @@ test("an admin's revoke ends that one key, records the reason once and shows it 
   expect(rows.get(self)?.key_revocation).toBeUndefined();
 });
 
-test("only the owner is told of the keys another admin revoked, newest first", async () => {
+test("only the owner is told of the keys another owner revoked, newest first", async () => {
   const past = new Date(Date.now() - 60_000);
   const told = async (userId: string, since = past, workspace = workspaceId) =>
     (await keysRevokedByAdmin(db, workspace, userId, since)).map(
@@ -214,7 +214,7 @@ test("only the owner is told of the keys another admin revoked, newest first", a
     });
   }
   await revoke(await key(member, { name: "own" }), {});
-  // An admin who used the member screen on their own key knows of it.
+  // An owner who used the member screen on their own key knows of it.
   await revoke(await key(admin, { name: "theirs" }), {
     byAdmin: { ownerUserId: admin, reason: "rotated" },
   });
@@ -226,7 +226,7 @@ test("only the owner is told of the keys another admin revoked, newest first", a
   expect(await told(member, past, crypto.randomUUID())).toEqual([]);
 });
 
-test("another admin revokes the primary owner's key too", async () => {
+test("another owner revokes the primary owner's key too", async () => {
   const primary = await person("admin");
   await db
     .update(workspaces)
@@ -270,7 +270,7 @@ test("a member's key of another workspace is not found to revoke", async () => {
   expect((await revoke(there, { byAdmin })).outcome).toBe("not_found");
 });
 
-test("an admin's revoke reaches no other key, and takes an admin", async () => {
+test("an owner's revoke reaches no other key, and takes an owner", async () => {
   const theirs = await key(other);
   const own = await key(member);
   const agentId = crypto.randomUUID();

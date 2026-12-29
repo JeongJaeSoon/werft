@@ -5,7 +5,7 @@ import { opaqueIdSchema, receiptIdSchema } from "../shared/index.ts";
 import { teamIdSchema } from "./teams.ts";
 
 // What a caller may do through an agent: rules stored per caller
-// target, edited by owners, admins and the agent's admins
+// target, edited by owners and the agent's managers
 // (`agent.usage.manage`). This contract carries the data and the edit and
 // decides nothing about a session; the platform's `caller-limit.ts` reads the
 // rules and enforces them.

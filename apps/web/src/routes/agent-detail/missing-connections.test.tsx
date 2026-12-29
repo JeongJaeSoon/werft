@@ -136,7 +136,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     ).toBe("/settings/workspace/integrations/github");
   });
 
-  test("어드민이 아닌 에이전트 관리자의 GitHub 줄은 설정 화면 링크 대신 어드민에게 요청하라고 한다", async () => {
+  test("오너가 아닌 에이전트 관리자의 GitHub 줄은 설정 화면 링크 대신 오너에게 요청하라고 한다", async () => {
     const who = memberMe();
     renderAt(DETAIL, {
       ...routes(),
@@ -150,7 +150,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     await waitFor(async () =>
       expect(await lines()).toEqual([
         "Slack이 아직 연결되지 않았습니다연결하기: Slack",
-        "GitHub가 아직 연결되지 않았습니다어드민에게 요청하세요.",
+        "GitHub가 아직 연결되지 않았습니다오너에게 요청하세요.",
       ]),
     );
   });
@@ -288,7 +288,7 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     },
   );
 
-  test("서버가 설정을 보여 주지 않는 구성원에게는 칸도 개요의 연결 구역도 없다", async () => {
+  test("서버가 설정을 보여 주지 않는 멤버에게는 칸도 개요의 연결 구역도 없다", async () => {
     const refused = () => apiError(404, "NOT_FOUND", "no such agent");
     const { api } = renderAt(DETAIL, {
       ...routes(),

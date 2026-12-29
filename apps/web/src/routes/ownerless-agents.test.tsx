@@ -124,7 +124,7 @@ async function openAssign(user: Awaited<ReturnType<typeof setupUser>>) {
 }
 
 describe("설정 › 관리자 없는 에이전트", () => {
-  test("어드민은 메뉴에서 열어 이유와 시작 시각을 읽고, 활성 구성원이 있는 팀을 정하면 그 에이전트가 목록에서 빠진다", async () => {
+  test("오너는 메뉴에서 열어 이유와 시작 시각을 읽고, 활성 멤버가 있는 팀을 정하면 그 에이전트가 목록에서 빠진다", async () => {
     const user = await setupUser();
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -197,7 +197,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     expect(
       await within(dialog).findByText(
-        /활성 구성원이 없는 팀은 관리자로 정할 수 없습니다/,
+        /활성 멤버가 없는 팀은 관리자로 정할 수 없습니다/,
       ),
     ).toBeDefined();
     // Behind the open dialog, still listed.
@@ -250,7 +250,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     ).toBeDefined();
   });
 
-  test("일반 구성원에게는 메뉴도 화면도 없고 목록을 묻지 않는다", async () => {
+  test("일반 멤버에게는 메뉴도 화면도 없고 목록을 묻지 않는다", async () => {
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...server(),

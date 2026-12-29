@@ -639,7 +639,7 @@ describe("웹 DM 화면", () => {
     expect(articles[3]?.textContent).toContain("두 번째 답");
   });
 
-  test("예산이 모자라 끝난 글에서 어드민에게만 예산을 바꾸는 링크를 보인다", async () => {
+  test("예산이 모자라 끝난 글에서 오너에게만 예산을 바꾸는 링크를 보인다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();
     const refused = message({
@@ -703,14 +703,14 @@ describe("웹 DM 화면", () => {
             }),
           ],
         }),
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요. 예산 보기",
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요. 예산 보기",
         true,
       ],
       [
         message({
           turns: [ended("budget", { refusal_reserve_cost_usd: "2.871234" })],
         }),
-        "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀립니다. 예산 보기",
+        "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀립니다. 예산 보기",
         true,
       ],
       [
@@ -737,7 +737,7 @@ describe("웹 DM 화면", () => {
             }),
           ],
         }),
-        "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀립니다.",
+        "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀립니다.",
         true,
       ],
       [
@@ -2803,12 +2803,12 @@ describe("웹 DM 입력창", () => {
       name: FIELD,
     })) as HTMLTextAreaElement;
     expect(field.disabled).toBe(true);
-    // Said once it is read whether the reader is the agent's admin.
+    // Said once it is read whether the reader is the agent's manager.
     await waitFor(() =>
       expect(
         document.querySelector("[data-status=budget-zero]")?.textContent,
       ).toBe(
-        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 2명)이 예산을 정하면 쓸 수 있습니다.",
+        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤, 박민수 외 2명)가 예산을 정하면 쓸 수 있습니다.",
       ),
     );
     expect(messages.querySelector("[data-dm=budget-zero]")?.textContent).toBe(

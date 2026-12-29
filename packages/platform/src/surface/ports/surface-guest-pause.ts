@@ -16,8 +16,8 @@ export type SurfaceAgentAccountState = {
 
 /**
  * The pause a guest puts on a channel's agent account. A pause is written
- * once and ends only when an admin of the agent turns that channel's account
- * on again; guests leaving never end it. Each step tells the agent's admins
+ * once and ends only when a manager of the agent turns that channel's account
+ * on again; guests leaving never end it. Each step tells the agent's managers
  * once per pause, and the pause itself the channel.
  */
 export interface SurfaceGuestPauseStore {
@@ -33,12 +33,12 @@ export interface SurfaceGuestPauseStore {
   /**
    * Pauses an account that is on and not paused, and in the same
    * transaction keeps a receipt and queues the channel's line and a direct
-   * message to each admin of the agent with a linked Slack account.
+   * message to each manager of the agent with a linked Slack account.
    * `not_on` when it is off, already paused, or the channel has no binding.
    */
   pause(channel: SurfaceGuestPauseChannel): Promise<"paused" | "not_on">;
   /**
-   * Tells each admin of the agent, once per pause, that every guest has
+   * Tells each manager of the agent, once per pause, that every guest has
    * left the paused channel. The pause stays. `not_paused` when it is not.
    */
   guestsLeft(channel: SurfaceGuestPauseChannel): Promise<"told" | "not_paused">;

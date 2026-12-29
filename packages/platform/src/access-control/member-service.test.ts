@@ -184,7 +184,7 @@ describe("member access", () => {
     });
   });
 
-  test("the store is asked as the acting admin, in the caller's workspace, with the reason", async () => {
+  test("the store is asked as the acting owner, in the caller's workspace, with the reason", async () => {
     const { service, calls } = serviceAnswering({
       outcome: "unchanged",
       member,
@@ -247,7 +247,7 @@ describe("member access", () => {
     }
   });
 
-  test("the emergency admin is turned off in neither scope: a conflict that names why", async () => {
+  test("the primary owner is turned off in neither scope: a conflict that names why", async () => {
     const { service } = serviceAnswering({ outcome: "emergency_admin" });
     for (const attempt of [
       () => service.disableMember(asAdmin(), MEMBER),
@@ -302,7 +302,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       { outcome: "last_admin" },
       error(
         "LAST_ADMIN",
-        "The workspace must keep at least one live admin",
+        "The workspace must keep at least one live owner",
         409,
       ),
     ],
@@ -311,7 +311,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       { outcome: "emergency_admin" },
       error(
         "REVISION_CONFLICT",
-        "This person is the emergency admin; name another admin first",
+        "This person is the primary owner; name another owner first",
         409,
         { reason_code: "emergency_admin" },
       ),

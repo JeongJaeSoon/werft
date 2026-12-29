@@ -322,7 +322,7 @@ const asPerson = (id: string) => ({
 const agentTurn = () => ({ kind: "agent", id: world.agentId });
 
 describe("a look-around run's turn", () => {
-  test("may call only the tools the server marked read-only, whatever an admin allowed, for as long as its worker lasts; a person's turn on a new worker may call the rest; an admin's block stays the admin's", async () => {
+  test("may call only the tools the server marked read-only, whatever an owner allowed, for as long as its worker lasts; a person's turn on a new worker may call the rest; an owner's block stays the owner's", async () => {
     const listedAt = new Date();
     await db
       .update(workspaceMcpServers)
@@ -357,7 +357,7 @@ describe("a look-around run's turn", () => {
         },
       })
       .where(eq(sessions.id, world.sessionId));
-    // An admin blocks a tool the session started with.
+    // An owner blocks a tool the session started with.
     await db
       .update(workspaceMcpServers)
       .set({ toolChoices: { create: "allow", delete: "block" } })

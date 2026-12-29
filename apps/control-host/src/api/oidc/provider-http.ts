@@ -26,7 +26,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
  * to a loopback host as well, for an installation whose console is itself on
  * loopback.
  *
- * `privateHosts` set: a narrower policy, for URLs a workspace admin rather
+ * `privateHosts` set: a narrower policy, for URLs a workspace owner rather
  * than the operator chose. Only those host:port entries may be plain http or
  * resolve to a private or loopback address; every other host must be https
  * and public. `plainHttp` is not read then.

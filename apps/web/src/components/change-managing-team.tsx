@@ -219,7 +219,7 @@ function ChangeForm({
     onSuccess: async (_answer, { team: to }) => {
       onClose();
       notify(t("managingTeam.saved", { to: to.name }));
-      // It touches the agent's connections, routines, keys, admins, requests
+      // It touches the agent's connections, routines, keys, owners, requests
       // and who sees them: every read on the screen but this form's own, which
       // is still closing and has nothing left to ask.
       await queryClient.invalidateQueries({

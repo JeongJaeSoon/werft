@@ -168,7 +168,7 @@ describe("who reads an agent's conversation turns", () => {
 // Who sees which turn, under the real policy: the tab is the agent's people's;
 // a turn in it is the conversation's own view.
 const USERS = {
-  // A workspace admin in no private channel, and no DM's person.
+  // A workspace owner in no private channel, and no DM's person.
   admin: randomUUID(),
   // A member who administers the agent, in no private channel.
   agentAdmin: randomUUID(),
@@ -176,7 +176,7 @@ const USERS = {
   team: randomUUID(),
   // A member who administers the agent and is in the private channel now.
   channelMember: randomUUID(),
-  // A workspace admin whose own DM it is.
+  // A workspace owner whose own DM it is.
   self: randomUUID(),
   // A member with no hand in the agent.
   other: randomUUID(),

@@ -327,7 +327,7 @@ describe("set-primary-owner", () => {
 describe("runAdmin set-primary-owner", () => {
   const argv = ["set-primary-owner", "--email", "nobody@example.com"];
 
-  test("moves the role of an owner without a password to the admin it names", async () => {
+  test("moves the role of an owner without a password to the owner it names", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema });
     const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
@@ -383,7 +383,7 @@ describe("runAdmin set-primary-owner", () => {
     }
   });
 
-  test("exits 3 when no live admin has the address, and 1 without a database", async () => {
+  test("exits 3 when no live owner has the address, and 1 without a database", async () => {
     const client = await migratedPGlite();
     const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
       work({ db: drizzle(client) as never, pool: undefined as never });

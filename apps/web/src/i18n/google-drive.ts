@@ -8,13 +8,13 @@ export const googleDriveKo = {
   "drive.workspace.none":
     "모든 에이전트가 함께 씁니다. 누가 봐도 되는 폴더만 공유하세요.",
   "drive.workspace.again":
-    "어드민이 다시 연결할 때까지 이 계정을 쓰던 채널에서 Drive를 쓰지 못합니다.",
+    "오너가 다시 연결할 때까지 이 계정을 쓰던 채널에서 Drive를 쓰지 못합니다.",
   "drive.agent": "그 에이전트만 볼 폴더가 있을 때 따로 연결합니다.",
   "drive.agent.pick":
     "계정은 에이전트의 연결 탭에서 연결합니다. 에이전트를 고르세요.",
-  "drive.person.ready": "구성원이 내 계정의 ‘연동 계정’에서 연결합니다.",
+  "drive.person.ready": "멤버가 내 계정의 ‘연동 계정’에서 연결합니다.",
   "drive.person.notReady":
-    "Google 로그인을 준비하면 구성원이 직접 연결할 수 있습니다.",
+    "Google 로그인을 준비하면 멤버가 직접 연결할 수 있습니다.",
   "drive.layerOff": "연결을 받지 않도록 껐습니다.",
   "drive.connect": "계정 연결",
   "drive.connect.workspace": "워크스페이스 계정 연결",
@@ -26,7 +26,7 @@ export const googleDriveKo = {
     "먼저 준비가 필요합니다. 회사에서 함께 쓰려고 만든 Google 계정으로 로그인합니다.",
   "drive.google.agent": "이 에이전트가 쓸 Google 계정으로 로그인합니다.",
   "drive.google.blocked":
-    "어드민이 MCP 서버 화면에서 Google 로그인을 먼저 준비해야 합니다.",
+    "오너가 MCP 서버 화면에서 Google 로그인을 먼저 준비해야 합니다.",
   "drive.key": "서비스 계정",
   "drive.key.body":
     "로그인하는 사람 없이, 이 계정에 공유한 폴더만 봅니다. 새 파일은 공유 드라이브에만 만들 수 있습니다.",
@@ -82,13 +82,13 @@ export const googleDriveKo = {
     "서비스 계정 · 공유받은 폴더만 봅니다. 에이전트 계정을 켠 채널과 그 채널의 루틴에서 씁니다.",
   "drive.agentAccount.again": "Google 계정의 연결이 끊겼습니다",
   "drive.agentAccount.againBody":
-    "에이전트 관리자나 어드민이 다시 연결할 때까지 에이전트 계정을 켠 채널과 그 채널의 루틴에서 Drive를 쓰지 못합니다.",
+    "에이전트 관리자나 오너가 다시 연결할 때까지 에이전트 계정을 켠 채널과 그 채널의 루틴에서 Drive를 쓰지 못합니다.",
   "drive.agentAccount.workspace": "워크스페이스 계정을 쓰는 중",
   "drive.agentAccount.workspaceBody":
     "이 에이전트만 볼 폴더가 있으면 계정을 따로 연결하세요.",
   "drive.agentAccount.none": "연결한 계정이 없습니다",
   "drive.agentAccount.noneBody":
-    "어드민이 워크스페이스 계정을 연결하거나, 이 에이전트의 계정을 따로 연결하세요.",
+    "오너가 워크스페이스 계정을 연결하거나, 이 에이전트의 계정을 따로 연결하세요.",
   "drive.agentAccount.disconnect":
     "저장한 로그인이나 키를 지우고, Google 로그인은 철회도 요청합니다. 워크스페이스 계정은 그대로입니다. 다시 쓰려면 계정을 다시 연결하세요.",
   "drive.signIn": "Google 로그인",
@@ -160,7 +160,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.workspace.none":
     "Every agent shares it. Share only folders that anyone here may see.",
   "drive.workspace.again":
-    "Channels that used this account cannot use Drive until an admin connects it again.",
+    "Channels that used this account cannot use Drive until an owner connects it again.",
   "drive.agent": "For folders only that agent should see.",
   "drive.agent.pick":
     "An agent's account is connected on its Connections tab. Pick an agent.",
@@ -179,7 +179,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
     "Needs setting up first. Then sign in with a Google account your company made to share.",
   "drive.google.agent": "Sign in with the Google account this agent will use.",
   "drive.google.blocked":
-    "An admin must first set up Google sign-in on the MCP servers page.",
+    "An owner must first set up Google sign-in on the MCP servers page.",
   "drive.key": "Service account",
   "drive.key.body":
     "Nobody signs in. It sees only the folders shared with it, and can create new files only in shared drives.",
@@ -191,7 +191,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.apis.open": "Turn on APIs",
   "drive.key.make": "Make a service account and download its JSON key",
   "drive.key.makeBody":
-    "If your company's policy blocks keys, ask your Google Cloud admin or use “Sign in with Google”.",
+    "If your company's policy blocks keys, ask your Google Cloud manager or use “Sign in with Google”.",
   "drive.key.open": "Open service accounts",
   "drive.key.upload": "Upload the key file",
   "drive.key.uploadBody": "It is never shown again once saved.",
@@ -235,13 +235,13 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
     "Service account · It sees only the folders shared with it. Used in channels with the agent account on, and in their routines.",
   "drive.agentAccount.again": "The Google account was disconnected",
   "drive.agentAccount.againBody":
-    "Channels with the agent account on, and their routines, cannot use Drive until an agent manager or an admin connects it again.",
+    "Channels with the agent account on, and their routines, cannot use Drive until an agent manager or an owner connects it again.",
   "drive.agentAccount.workspace": "Using the workspace account",
   "drive.agentAccount.workspaceBody":
     "Connect an account apart if a folder is for this agent alone to see.",
   "drive.agentAccount.none": "No account is connected",
   "drive.agentAccount.noneBody":
-    "An admin can connect the workspace account, or connect one for this agent.",
+    "An owner can connect the workspace account, or connect one for this agent.",
   "drive.agentAccount.disconnect":
     "Deletes the stored sign-in or key, and asks Google to revoke a sign-in. The workspace account stays as it is. Connect an account again to go on using it.",
   "drive.signIn": "Google sign-in",
@@ -314,7 +314,7 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.workspace.none":
     "すべてのエージェントが一緒に使います。誰が見てもよいフォルダだけを共有してください。",
   "drive.workspace.again":
-    "管理者がもう一度接続するまで、このアカウントを使っていたチャンネルではDriveを使えません。",
+    "オーナーがもう一度接続するまで、このアカウントを使っていたチャンネルではDriveを使えません。",
   "drive.agent": "専用のフォルダがあるときに接続します。",
   "drive.agent.pick":
     "アカウントはエージェントの接続タブで接続します。エージェントを選んでください。",
@@ -334,7 +334,7 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.google.agent":
     "このエージェントが使うGoogleアカウントでログインします。",
   "drive.google.blocked":
-    "先に管理者がMCPサーバー画面でGoogleログインを準備する必要があります。",
+    "先にオーナーがMCPサーバー画面でGoogleログインを準備する必要があります。",
   "drive.key": "サービスアカウント",
   "drive.key.body":
     "ログインする人はいません。このアカウントに共有したフォルダだけを見ます。新しいファイルは共有ドライブにだけ作れます。",
@@ -394,13 +394,13 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
     "サービスアカウント · 共有されたフォルダだけを見ます。エージェントアカウントをオンにしたチャンネルとそのルーティンで使います。",
   "drive.agentAccount.again": "Googleアカウントの接続が切れました",
   "drive.agentAccount.againBody":
-    "エージェント管理者か管理者がもう一度接続するまで、エージェントアカウントをオンにしたチャンネルとそのルーティンではDriveを使えません。",
+    "エージェント管理者かオーナーがもう一度接続するまで、エージェントアカウントをオンにしたチャンネルとそのルーティンではDriveを使えません。",
   "drive.agentAccount.workspace": "ワークスペースのアカウントを使用中",
   "drive.agentAccount.workspaceBody":
     "このエージェントだけが見るフォルダがあれば、アカウントを別に接続してください。",
   "drive.agentAccount.none": "接続したアカウントがありません",
   "drive.agentAccount.noneBody":
-    "管理者がワークスペースのアカウントを接続するか、このエージェントのアカウントを別に接続してください。",
+    "オーナーがワークスペースのアカウントを接続するか、このエージェントのアカウントを別に接続してください。",
   "drive.agentAccount.disconnect":
     "保存したログイン情報やキーを削除し、Googleログインには取り消しも依頼します。ワークスペースのアカウントはそのままです。また使うにはアカウントを接続し直してください。",
   "drive.signIn": "Googleログイン",

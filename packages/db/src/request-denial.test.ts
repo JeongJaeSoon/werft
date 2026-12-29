@@ -63,7 +63,7 @@ afterAll(() => client.close());
 
 beforeEach(async () => {
   const { actor, ...admin } = await newWorkspaceAdmin(db);
-  if (!actor) throw new Error("no admin");
+  if (!actor) throw new Error("no owner");
   // Signed in, so what they send counts as a person's.
   const webSessionId = webSessionIdSchema.parse(randomUUID());
   owner = { ...admin, actor: { ...actor, webSessionId } };

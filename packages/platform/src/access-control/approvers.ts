@@ -24,7 +24,7 @@ export type ApproverRule = {
    */
   requester: boolean;
   agentAdmins: boolean;
-  /** The workspace's admins. */
+  /** The workspace's owners. */
   managers: boolean;
   /** Each of the above only while a member of every channel the session is in. */
   inChannel: boolean;
@@ -211,7 +211,7 @@ export const approves = async (...asked: Parameters<typeof approval>) =>
   (await approval(...asked)) === "ok";
 
 /**
- * `approves` for each of `places`, for one person: each agent's admins and
+ * `approves` for each of `places`, for one person: each agent's managers and
  * each channel's members are asked once, however many requests wait there.
  * A judgement that fails is `refused`'s to answer, or to throw.
  */

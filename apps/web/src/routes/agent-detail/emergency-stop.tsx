@@ -24,8 +24,8 @@ type Stop = NonNullable<Agent["emergency_stop"]>;
 type Kind = "stop" | "resume";
 
 /**
- * The server's rule for both writes: workspace admins (by role) and the
- * agent's own admins. Anyone else is not offered them.
+ * The server's rule for both writes: workspace owners (by role) and the
+ * agent's own managers. Anyone else is not offered them.
  */
 export function useCanEmergencyStop(administers: boolean): boolean {
   return useHasPermission("agent.emergency_stop") || administers;
