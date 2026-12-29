@@ -42,6 +42,7 @@ import {
   useAttaching,
 } from "../components/index.ts";
 import { useMe } from "../me.ts";
+import { stopSentKey } from "../messages/session-control.ts";
 import {
   type RecoveryChoice,
   type SessionControl,
@@ -1361,10 +1362,7 @@ export function SessionComposer({
               { action: "interrupt", body: { target_turn_id: turnId } },
               {
                 onSuccess: () =>
-                  setNotice({
-                    kind: "notice",
-                    text: t("session.control.sent"),
-                  }),
+                  setNotice({ kind: "notice", text: t(stopSentKey(session)) }),
                 onError: (error) =>
                   setNotice({ kind: "error", text: refused(error) }),
               },

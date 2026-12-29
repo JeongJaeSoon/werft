@@ -4,6 +4,7 @@ import {
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
+  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AttemptRequesters,
@@ -27,7 +28,7 @@ import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { nextTurnOf } from "./next-turn.ts";
+import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
@@ -598,44 +599,86 @@ const CARRIED_FROM = sql`CASE
   THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
 
 /**
+ * Whether turn `asked` is one of those whose request is quoted to the turn that
+ * is told of the unsaved work after `after`, through `through` (`unsavedWork`).
+ */
+const quotedOf = (after: SQL, through: SQL) => sql`asked.sequence > ${after}
+          AND asked.sequence <= ${through}
+          AND asked.delivery_started_at IS NOT NULL
+          AND asked.status <> 'cancelled'
+          AND (asked.sent_by_person OR asked.from_person_message
+            OR asked.sequence = ${through})`;
+
+/**
  * The turns of the session `named` picks out, as rows of `own`, and the turns
  * whose input they carry. Three of them count a turn before: the agent's own
  * counts the last input before it that was not the agent's (`causeOfTurn`), one
  * that goes on from another (`carried_from`) counts that turn with all it was
- * delivered with, and one delivered with a cut-off turn's input first
- * (`cutOffInput`) counts that turn, whose own input it was given and not what
- * was put before it. So does one that took along what a rest had set aside
- * (`taken_along_by`). With `again`, one that takes a cut-off turn up again, by
- * a person's word or by itself, counts that turn too with all it was
- * delivered with.
+ * delivered with, and one delivered with cut-off turns' inputs first
+ * (put-first.ts) counts each of those turns, for its own input alone, one that
+ * is only told of too. So does one that took along what a rest had set aside
+ * (`taken_along_by`), and one told what was asked for in work that was not
+ * saved (`quoted_after`, `quoted_through`; `quoted` before it is written). With
+ * `again`, one of them that takes a cut-off turn up again, by a person's word or
+ * by itself, counts that turn too with all it was delivered with.
  */
-function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
+function countedSequences(
+  sessionId: string,
+  named: SQL,
+  again: boolean,
+  quoted: QuotedWork | null = null,
+): SQL {
   // `delivered`: the turn counts with what it was delivered with, not for its
-  // own input alone. Each step goes to a lower sequence, or to a turn that was
-  // set aside and took nothing along itself, so it ends.
+  // own input alone. `first`: it was cut off and handed over with the turn
+  // that counts, so what it had been handed first was too; one whose input was
+  // left out is only passed on the way to those. The input of one that took
+  // another up again is that other's, which counts wherever it does. Each step
+  // goes to a lower sequence, or to a turn that was set aside and took nothing
+  // along itself, so it ends.
   return sql`${turns.sequence} IN (
-    WITH RECURSIVE counted (sequence, delivered) AS (
-      SELECT own.sequence, true FROM turns own
-      WHERE own.session_id = ${sessionId} AND ${named}
+    WITH RECURSIVE counted (sequence, delivered, first, counts) AS (
+      SELECT own.sequence, true, false, true FROM turns own
+      WHERE own.session_id = ${sessionId} AND ${named}${
+        quoted === null
+          ? sql``
+          : sql`
       UNION
-      SELECT before.sequence, before.delivered
+      SELECT asked.sequence, false, false, true FROM turns asked
+      WHERE asked.session_id = ${sessionId}
+        AND ${quotedOf(sql`${quoted.after}::int`, sql`${quoted.through}::int`)}`
+      }
+      UNION
+      SELECT before.sequence, before.delivered, before.first, before.counts
       FROM counted
       JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
       CROSS JOIN LATERAL (
         SELECT t.prepended_turn AS sequence,
-          t.prepend_skip_reason IS NOT NULL AS delivered
-        WHERE counted.delivered
+          counted.delivered AND ${again}
+            AND coalesce(t.prepend_skip_reason, '') IN ('continuation', 'retry')
+            AS delivered,
+          counted.delivered OR counted.first AS first,
+          CASE WHEN t.prepend_skip_reason IN ('continuation', 'retry')
+            THEN counted.counts AND (NOT counted.delivered OR ${again})
+            ELSE coalesce(t.prepend_skip_reason, 'left_trace') = 'left_trace'
+            END AS counts
+        WHERE (counted.delivered OR counted.first
+            OR t.prepend_skip_reason IN ('continuation', 'retry'))
           AND t.prepended_turn < t.sequence
-          AND (t.prepend_skip_reason IS NULL OR (${again}
-            AND t.prepend_skip_reason IN ('continuation', 'retry')))
+          AND t.prepend_skip_reason
+            IS DISTINCT FROM ${TURN_EMERGENCY_STOPPED_REASON}
         UNION ALL
-        SELECT along.sequence, false FROM turns along
+        SELECT along.sequence, false, false, true FROM turns along
         WHERE counted.delivered AND along.session_id = t.session_id
           AND along.taken_along_by = t.sequence
         UNION ALL
-        SELECT source.sequence, true FROM turns source
-        WHERE source.session_id = t.session_id
+        SELECT asked.sequence, false, false, true FROM turns asked
+        WHERE counted.delivered AND asked.session_id = t.session_id
+          AND asked.sequence < t.sequence
+          AND ${quotedOf(sql`t.quoted_after`, sql`t.quoted_through`)}
+        UNION ALL
+        SELECT source.sequence, true, false, true FROM turns source
+        WHERE counted.counts AND source.session_id = t.session_id
           AND source.sequence < t.sequence
           AND source.sequence = ${CARRIED_FROM}
           AND lower(COALESCE(
@@ -647,12 +690,12 @@ function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
           WHERE asked.session_id = t.session_id
             AND asked.sequence < t.sequence
             AND asked.requester_kind IS DISTINCT FROM 'agent'
-          ORDER BY asked.sequence DESC LIMIT 1), true
-        WHERE t.requester_kind = 'agent'
+          ORDER BY asked.sequence DESC LIMIT 1), true, false, true
+        WHERE counted.counts AND t.requester_kind = 'agent'
           AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})
       ) before
     )
-    SELECT counted.sequence FROM counted)`;
+    SELECT counted.sequence FROM counted WHERE counted.counts)`;
 }
 
 /**
@@ -806,6 +849,7 @@ export async function turnsWithNext(
     sessionId,
     sequence,
     prepended: next.prepended,
+    quoted: next.quoted,
   });
   const taken = asked.filter((turn) => turn.sequence === sequence);
   if (taken.length === 0) return null;
@@ -976,8 +1020,13 @@ export async function turnAskedFromOutside(
 }
 
 /** The turns `countedSequences` picks out by `named`, with who asked for each. */
-const countedTurns = (db: Database, sessionId: string, named: SQL) =>
-  askedTurns(db, sessionId, countedSequences(sessionId, named, true));
+const countedTurns = (
+  db: Database,
+  sessionId: string,
+  named: SQL,
+  quoted: QuotedWork | null = null,
+) =>
+  askedTurns(db, sessionId, countedSequences(sessionId, named, true, quoted));
 
 /** The session's turns `which` holds for, in order, with who asked for each. */
 async function askedTurns(
@@ -1026,16 +1075,23 @@ async function askedTurns(
 /**
  * The turns whose requesters a turn answers to: its own and those it counts
  * with. `prepended` is the cut-off turn whose input it is about to be
- * delivered with, not written on it yet.
+ * delivered with, and `quoted` the work whose requests it is about to be told,
+ * neither written on it yet.
  */
 export const turnRequestersOf = (
   db: Database,
-  turn: { sessionId: string; sequence: number; prepended: number | null },
+  turn: {
+    sessionId: string;
+    sequence: number;
+    prepended: number | null;
+    quoted?: QuotedWork | null;
+  },
 ) =>
   countedTurns(
     db,
     turn.sessionId,
     sql`own.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
+    turn.quoted,
   );
 
 /** What Slack last told of these people, each kind once, as `storedRequester`. */
