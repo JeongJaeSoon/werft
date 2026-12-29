@@ -583,8 +583,6 @@ function GitHubSettings({
               body: {
                 expected_revision: read.settings_revision,
                 settings: withoutRetiredApproval(change.to(held)),
-                // Read by nothing now, but an API from before requires it.
-                start_repository_id: null,
                 // Left out when untouched: the server keeps the saved policy,
                 // or on a first save takes the active settings'. A retired
                 // value is written as what it does, so that dropping the

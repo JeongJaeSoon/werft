@@ -127,9 +127,7 @@ function renderInbox({
     id: SESSION_ID,
     title,
     status: "needs_input",
-    ...(agent
-      ? { agent: { id: "agt_1", name: agent, settings_version_no: 1 } }
-      : {}),
+    ...(agent ? { agent: { id: "agt_1", name: agent } } : {}),
     agent_hidden: agentHidden,
     ...(startedBy
       ? { created_by: { user_id: "usr_1", display_name: startedBy } }

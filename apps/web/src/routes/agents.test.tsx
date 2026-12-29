@@ -169,7 +169,6 @@ function previewSession() {
     agent: {
       id: AGENT_ID,
       name: "결제 담당",
-      settings_version_no: 1,
       settings_label: null,
       settings_is_active: false,
     },

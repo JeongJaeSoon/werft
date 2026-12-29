@@ -2,8 +2,7 @@ import type { Agent } from "@werft-ai/contracts";
 import { type SQLWrapper, sql } from "drizzle-orm";
 import { agentAdminTeams, agents, memberTeams } from "../schema.ts";
 import { characterOf } from "./agent-character.ts";
-
-type AgentRow = typeof agents.$inferSelect;
+import type { AgentRow } from "./live-columns.ts";
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
 export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
@@ -65,13 +64,11 @@ export function agentOf(
     awaiting_budget: awaiting,
     active_settings_id: row.activeReleaseId,
     activation_revision: row.activationRevision,
-    auto_model_migration: false,
     packages_enabled: row.packagesEnabled,
     security_level: row.securityLevel as Agent["security_level"],
     docker_policy: row.dockerPolicy as Agent["docker_policy"],
     agent_account_public_channels: row.agentAccountPublicChannels,
     dm_enabled: row.dmEnabled,
-    model_migration_failure: null,
     without_manager: ownerless,
     without_manager_since: row.ownerlessSince?.toISOString() ?? null,
     created_by: row.createdBy,

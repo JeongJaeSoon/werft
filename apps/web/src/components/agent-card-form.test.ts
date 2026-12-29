@@ -18,7 +18,6 @@ const connection = (id: string, models: string[]): ConnectionOption => ({
   kind: "anthropic",
   billing: "metered",
   models,
-  model_successors: {},
 });
 
 const CARD: AgentCard = {

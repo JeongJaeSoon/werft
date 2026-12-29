@@ -109,7 +109,11 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
-import { agentReleaseColumns, type ReleaseRow } from "./live-columns.ts";
+import {
+  agentColumns,
+  agentReleaseColumns,
+  type ReleaseRow,
+} from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
@@ -280,7 +284,7 @@ async function detailOf(
 ): Promise<AgentRecord | null> {
   const [row] = await db
     .select({
-      agent: agents,
+      agent: agentColumns,
       teamName: managingTeamName,
       audienceTeams,
       stopperName: emergencyStopperName,
@@ -501,7 +505,7 @@ export function createPostgresAgentStore(
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
       const rows = await db
         .select({
-          agent: agents,
+          agent: agentColumns,
           teamName: managingTeamName,
           audienceTeams,
           stopperName: emergencyStopperName,
@@ -589,7 +593,7 @@ export function createPostgresAgentStore(
       if (who.keyAgentId !== null && keyAgentId === null) return [];
       const rows = await db
         .select({
-          agent: agents,
+          agent: agentColumns,
           teamName: managingTeamName,
           audienceTeams,
           stopperName: emergencyStopperName,

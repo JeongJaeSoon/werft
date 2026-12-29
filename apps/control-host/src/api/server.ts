@@ -96,7 +96,6 @@ import {
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
-  createAgentPullRequestService,
   createAgentService,
   createAgentUsageService,
   createApiKeyService,
@@ -364,7 +363,6 @@ import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
-import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
@@ -1435,10 +1433,6 @@ const agentGitHub = createAgentGitHubService({
   pinned: { apps: githubAppStore, pins: githubPins },
 });
 const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
-const agentPullRequest = createAgentPullRequestService({
-  authorization,
-  agents: agentStore,
-});
 const pullRequestStore = createPostgresPullRequests(db);
 const pullRequestsFor = (authorization: AuthorizationPolicy) =>
   createPullRequestService({
@@ -2087,7 +2081,6 @@ const app = createApiApp({
     registerGitHubPackagesRoutes(router, githubPackages);
     registerAgentGitHubRoutes(router, agentGitHub);
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
-    registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
     registerTurnToolCallRoutes(router, {

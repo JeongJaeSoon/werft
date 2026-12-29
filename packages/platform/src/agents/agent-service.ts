@@ -1077,7 +1077,6 @@ export function createAgentService(deps: {
             billing:
               connection.provider.billing === "none" ? "none" : "metered",
             models: connectionModels(connection),
-            model_successors: {},
           })),
       };
     },

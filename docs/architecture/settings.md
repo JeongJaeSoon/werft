@@ -86,7 +86,6 @@
 | `github_packages_token` | `github_packages_settings` | `workspace.manage` | `next_call` | `set_github_packages_token` | × `secret` |
 | `github_oauth_client_secret` | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `secret` |
 | `github_user_link_app` | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `this_installation` |
-| `github_pull_request` | `github_workspace_settings` | `workspace.manage` | `now` | 없음 | × `retired` |
 | `github_webhook_address` | `github_webhook_settings` | `installation.settings.manage` | `now` | `update_github_webhook_settings` | × `this_installation` |
 | `web_session_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `personal_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |

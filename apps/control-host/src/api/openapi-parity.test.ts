@@ -21,7 +21,6 @@ import type {
   AgentIdentityService,
   AgentProactiveService,
   AgentPublicWebReadService,
-  AgentPullRequestService,
   AgentService,
   AgentUsageService,
   AgentWebSearchService,
@@ -132,7 +131,6 @@ import {
   registerWorkspaceRoutes,
   type WorkspaceRouteDeps,
 } from "./routes/access-control/workspaces.ts";
-import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
@@ -437,7 +435,6 @@ function apiApp() {
         {} as AgentWorkspaceMcpService,
         {} as WorkspaceMcpService,
       );
-      registerAgentPullRequestRoutes(router, {} as AgentPullRequestService);
       registerGitHubWorkRoutes(router, {} as GitHubWorkService);
       registerSessionAttributionRoutes(router, {} as SessionAttributionService);
       registerSessionOutcomeRoutes(router, {} as SessionOutcomeService);

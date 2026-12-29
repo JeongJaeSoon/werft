@@ -238,7 +238,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "`If-Match` names another version than the current one. Read it again and retry.",
   PRECONDITION_REQUIRED: "The write sent no `If-Match`.",
   ENDPOINT_RETIRED:
-    "The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it.",
+    "No longer returned: the routes that answered it are gone and answer 404.",
   DECISION_MODEL_REQUIRED:
     "The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until a workspace owner sets one up.",
   CREDENTIAL_UNBOUND:

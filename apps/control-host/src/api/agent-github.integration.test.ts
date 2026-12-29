@@ -416,7 +416,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       active_settings_id: firstRelease,
       github: null,
       settings_revision: null,
-      start_repository_id: null,
       legacy_defaults: {
         repositories: [],
         actions_allow: [],
@@ -554,7 +553,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const early = await put(cookies.admin, {
       expected_revision: 3,
       settings,
-      start_repository_id: null,
     });
     expect(early.status).toBe(409);
     expect(apiErrorResponseSchema.parse(await early.json()).error.code).toBe(
@@ -581,11 +579,9 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(unsetRead.options.repositories[0]?.available).toBe(true);
     expect((await ceilingOfWorkspace())?.repository_ceiling).toBeNull();
 
-    // A console from before still sends a start: accepted, and not kept.
     const first = await put(cookies.admin, {
       expected_revision: null,
       settings,
-      start_repository_id: "sample-app",
     });
     expect(first.status).toBe(200);
     const saved = putAgentGitHubSettingsResponseSchema.parse(
@@ -613,11 +609,9 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(read).toMatchObject({
       github: settings,
       settings_revision: 1,
-      start_repository_id: null,
     });
 
-    // The same values by the same person change nothing, sent without the
-    // field as the console no longer needs to.
+    // The same values by the same person change nothing.
     const same = await put(cookies.admin, {
       expected_revision: 1,
       settings,
@@ -638,12 +632,10 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       put(cookies.admin, {
         expected_revision: 1,
         settings: next,
-        start_repository_id: null,
       }),
       put(cookies.admin, {
         expected_revision: 1,
         settings: { ...settings, actions_allow: [] },
-        start_repository_id: null,
       }),
     ]);
     expect(raced.map((response) => response.status).sort()).toEqual([200, 409]);
@@ -681,7 +673,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const other = await put(cookies.other, {
       expected_revision: 2,
       settings,
-      start_repository_id: null,
     });
     expect(other.status).toBe(403);
 
@@ -693,7 +684,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         change: "settings",
         agent_settings_revision: 1,
         before: null,
-        after: { push_attached: "allow", start_repository_id: null },
+        after: { push_attached: "allow" },
       },
     });
     expect(receipt?.actor?.actor_user_id).toBe(adminId);
