@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AccessEndedBy } from "@werft-ai/contracts";
-import type {
-  AccessEffects,
-  AccessEnds,
-  MemberAccessNotice,
-} from "@werft-ai/platform";
+import type { AccessEnds, MemberAccessNotice } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -82,21 +78,6 @@ async function needed(tx: Database, person: Person, held: Held) {
   );
 }
 
-async function cutOffAsSystem(
-  tx: Database,
-  { workspaceId, userId }: Person,
-  parts: AccessCutParts,
-): Promise<Extract<AccessEffects, { disabled: true }>> {
-  return {
-    ...(await cutOff(tx, userId, workspaceId, null, parts)),
-    agentsLeftWithoutAdmin: await agentsEmptiedByDisable(
-      tx,
-      workspaceId,
-      userId,
-    ),
-  };
-}
-
 /** Disables the person as a manager's button does, with nobody acting. */
 async function disable(
   tx: Database,
@@ -104,24 +85,29 @@ async function disable(
   via: AccessEndedBy,
   parts: AccessEndsParts,
 ): Promise<void> {
+  const { workspaceId, userId } = person;
   await tx
     .update(memberships)
     .set(offVia(via))
     .where(
       and(
-        eq(memberships.workspaceId, person.workspaceId),
-        eq(memberships.userId, person.userId),
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
       ),
     );
-  const effects = await cutOffAsSystem(tx, person, parts);
+  const ended = await cutOff(tx, userId, workspaceId, null, parts);
+  const agents = await agentsEmptiedByDisable(tx, workspaceId, userId);
   await parts.writeReceipt(
     tx,
-    receiptOf(person, "disable_member", { via, ...cutResult(effects) }),
+    receiptOf(person, "disable_member", {
+      via,
+      ...cutResult({ ...ended, agentsLeftWithoutAdmin: agents }),
+    }),
   );
   await parts.tellOwners(tx, person, {
     how: "disabled",
-    invites: effects.revokedInviteIds.length,
-    agents: effects.agentsLeftWithoutAdmin.map(({ name }) => name),
+    invites: ended.revokedInviteIds.length,
+    agents: agents.map(({ name }) => name),
   });
 }
 
@@ -293,13 +279,16 @@ export function createPostgresAccessEnds(
         db.transaction(async (tx) => {
           const { target, live } = await hold(tx, person);
           if (!target || live(target)) return;
-          const effects = await cutOffAsSystem(tx, person, parts);
+          const { workspaceId, userId } = person;
+          const effects = await cutOff(tx, userId, workspaceId, null, parts);
           // The agents were named as the person was disabled.
           await parts.writeReceipt(
             tx,
-            receiptOf(person, "finish_disable_member", {
-              ...cutResult({ ...effects, agentsLeftWithoutAdmin: [] }),
-            }),
+            receiptOf(
+              person,
+              "finish_disable_member",
+              cutResult({ ...effects, agentsLeftWithoutAdmin: [] }),
+            ),
           );
           ended += 1;
         }),
