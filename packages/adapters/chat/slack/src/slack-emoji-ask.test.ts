@@ -554,3 +554,15 @@ describe("what the agent is told", () => {
     expect(Buffer.from(said).toString()).toBe(said);
   });
 });
+
+test.each(["slack-emoji-ask.ts", "slack-question-answer.ts"])(
+  "%s loads as the first module of a process",
+  async (file) => {
+    const loading = Bun.spawn(
+      [process.execPath, "-e", `await import("./${file}")`],
+      { cwd: import.meta.dir, stdout: "ignore", stderr: "pipe" },
+    );
+    expect(await new Response(loading.stderr).text()).toBe("");
+    expect(await loading.exited).toBe(0);
+  },
+);
