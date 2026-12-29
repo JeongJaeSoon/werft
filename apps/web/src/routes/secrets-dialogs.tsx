@@ -16,6 +16,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   RadioGroup,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
@@ -195,22 +196,17 @@ function SecretValue({
 
 type Problems = Readonly<Record<string, MessageKey>>;
 
-/** What is wrong with each field; the keyboard goes to the first one. */
+/** What is wrong with each field. */
 function useProblems() {
   const [problems, setProblems] = useState<Problems>({});
-  const fields = useRef<HTMLDivElement>(null);
   return {
     problems,
-    fields,
     /** Whether nothing is wrong. */
     settle: (found: Record<string, MessageKey | null>) => {
       const wrong = Object.entries(found).flatMap(([field, key]) =>
         key === null ? [] : [[field, key] as const],
       );
       setProblems(Object.fromEntries(wrong));
-      fields.current
-        ?.querySelector<HTMLElement>(`[name="${wrong[0]?.[0]}"]`)
-        ?.focus();
       return wrong.length === 0;
     },
     clear: (field: string) =>
@@ -255,7 +251,7 @@ function AddSecret({
 }) {
   const { t } = useI18n();
   const opens = useHasPermission("workspace.manage");
-  const { problems, fields, settle, clear } = useProblems();
+  const { problems, settle, clear } = useProblems();
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [header, setHeader] = useState(false);
@@ -311,6 +307,9 @@ function AddSecret({
       (overridden?.opens_hosts === true &&
         !withoutValue(overridden) &&
         overridden.hosts.some((host) => sameAddress(host, to))));
+  const opening = t(
+    opens && !blocked ? "secrets.form.opens" : "secrets.form.staysBlocked",
+  );
   return (
     <FormDialog
       open
@@ -344,7 +343,6 @@ function AddSecret({
       }}
     >
       <div
-        ref={fields}
         className="flex flex-col gap-4"
         onInput={(event) => clear((event.target as HTMLInputElement).name)}
       >
@@ -390,15 +388,15 @@ function AddSecret({
           />
           <FieldDescription>{t("secrets.form.addressHint")}</FieldDescription>
           {to === null ||
-          error !== null ||
           addresses === undefined ||
           (open && !blocked) ? null : (
-            <FieldDescription role="status">
-              {t(
-                opens && !blocked
-                  ? "secrets.form.opens"
-                  : "secrets.form.staysBlocked",
-              )}
+            // Taken back once refused, with its room kept.
+            <FieldDescription
+              role="status"
+              data-room={error === null ? undefined : opening}
+              className="data-room:after:invisible data-room:after:content-[attr(data-room)]"
+            >
+              {error === null ? opening : null}
             </FieldDescription>
           )}
           <FieldError>{problems.address && t(problems.address)}</FieldError>
@@ -468,7 +466,7 @@ function ChangeSecret({
   readonly onClose: () => void;
 }) {
   const { t, locale } = useI18n();
-  const { problems, fields, settle, clear } = useProblems();
+  const { problems, settle, clear } = useProblems();
   const name = secretName(secret);
   // An older API tells no field number, and a value goes nowhere without one.
   const numbered = secret.fields.flatMap(({ field_no, env_name }) =>
@@ -587,7 +585,6 @@ function ChangeSecret({
         ]}
       />
       <div
-        ref={fields}
         className="flex flex-col gap-4"
         onInput={(event) => clear((event.target as HTMLInputElement).name)}
       >
@@ -763,7 +760,7 @@ function DeleteSecret({
       fallbackFocus={fallbackFocus}
       onConfirm={() => send(null)}
     >
-      <FieldError>{error}</FieldError>
+      <RefusalNote>{error}</RefusalNote>
     </ConfirmDialog>
   );
 }

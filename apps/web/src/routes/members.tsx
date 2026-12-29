@@ -20,6 +20,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RefusalNote,
   RelativeTime,
   RowMenu,
   RowMenuItem,
@@ -463,13 +464,10 @@ function MemberTable({
   const reload = () =>
     queryClient.invalidateQueries({ queryKey: queryKeysOf(client).members });
   const fail = (error: ApiError, action: MemberAction) => {
-    // Confirmed in a dialog that has closed by now, or chosen from a menu: the
-    // person must read why it did not happen, so the error waits to be
-    // dismissed.
-    notify(memberRefusal(t, error, viewerRole, action), {
-      tone: "error",
-      persistent: true,
-    });
+    // These are confirmed in a dialog that has closed by now. Lifting a login
+    // block has none: it is said beside the row's menu.
+    if (action !== "unblock")
+      notify(memberRefusal(t, error, viewerRole, action), { tone: "error" });
     // A refusal means the rows' verdicts were stale: read them again.
     if (error.status === 403 || error.status === 409) void reload();
   };
@@ -804,6 +802,11 @@ function MemberTable({
           })}
         </MemberTableFrame>
       )}
+      {unblock.error ? (
+        <RefusalNote>
+          {memberRefusal(t, unblock.error, viewerRole, "unblock")}
+        </RefusalNote>
+      ) : null}
       <MemberActionDialog
         asked={asked}
         open={asking}

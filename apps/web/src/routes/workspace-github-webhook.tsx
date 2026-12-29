@@ -221,7 +221,6 @@ export function GitHubWebhookSetting({
           ? t("github.webhook.invalid")
           : refusalText(t, error, PERMISSION, role),
       );
-      inputRef.current?.focus();
     },
   });
 
@@ -305,7 +304,6 @@ export function GitHubWebhookSetting({
     if (busy || unchanged) return;
     if (invalid) {
       setShownError(t("github.webhook.invalid"));
-      inputRef.current?.focus();
       return;
     }
     save.mutate(base === "" ? null : base);
@@ -343,9 +341,7 @@ export function GitHubWebhookSetting({
         <div className="flex min-w-0 flex-col gap-1">
           <Text variant="meta">{t("github.webhook.preview")}</Text>
           {invalid ? (
-            shownError === null ? (
-              <Text variant="sub">{t("github.webhook.invalid")}</Text>
-            ) : null
+            <Text variant="sub">{t("github.webhook.invalid")}</Text>
           ) : base === "" ? (
             <Text variant="sub">{t("github.webhook.previewNone")}</Text>
           ) : (

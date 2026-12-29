@@ -1,6 +1,5 @@
 import { isApiError } from "@werft-ai/client";
 import type {
-  PendingRequest,
   SessionDetail as SessionDetailData,
   SessionShareView,
   SessionUsageResponse,
@@ -68,6 +67,7 @@ import {
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
+  useAnswering,
   usePendingRequests,
   useRecheckSessionReads,
   useRetryFailedReadsOnStatus,
@@ -83,6 +83,7 @@ import {
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
 import { focusLost } from "./focus-lost.ts";
+import { useLapseClock } from "./lapse-clock.ts";
 import { LaunchRecords } from "./launch-records.tsx";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
@@ -367,6 +368,7 @@ export function SessionDetail({
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
   const pending = usePendingRequests(id, readable);
+  const answering = useAnswering();
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
   const restarts = useSessionRestarts(id, readable);
@@ -598,7 +600,9 @@ export function SessionDetail({
       : undefined;
   const asksReader = goesOnFrom !== undefined || accounts.length > 0;
   const atBox = foot === "composer" && !saveNoted;
-  const joined = atBox && (requests.length > 0 || asksReader);
+  // An answered request stays in sight until its answer settles.
+  const requested = requests.length > 0 || answering.has(id);
+  const joined = atBox && (requested || asksReader);
   const waiting = pending.data ? (
     <PendingAnswers
       layout="composer"
@@ -979,7 +983,7 @@ export function SessionDetail({
             goOn={continueTurn({ answers: true })}
             accounts={accounts}
             alone={share.data?.scope === "private"}
-            joined={atBox && requests.length === 0}
+            joined={atBox && !requested}
           />
           {waiting}
           {saveNoted && foot !== null ? (
@@ -1257,29 +1261,6 @@ export function SessionDetail({
       </DetailPanelRoot>
     </PageFrame>
   );
-}
-
-const TIMER_MAX = 2 ** 31 - 1;
-
-/** Date.now(), read again when the soonest of these requests lapses. */
-function useLapseClock(
-  requests: readonly PendingRequest[] | undefined,
-): number {
-  const [now, setNow] = useState(Date.now);
-  const next = Math.min(
-    ...(requests ?? [])
-      .map((request) => Date.parse(request.expires_at))
-      .filter((at) => at > now),
-  );
-  useEffect(() => {
-    if (!Number.isFinite(next)) return;
-    const id = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(0, next - Date.now()), TIMER_MAX),
-    );
-    return () => clearTimeout(id);
-  }, [next]);
-  return now;
 }
 
 /** Names the chat's waiting requests, where focus lands once all are answered. */

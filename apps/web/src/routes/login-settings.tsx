@@ -27,6 +27,7 @@ import {
   FieldLabel,
   formatTimestamp,
   Input,
+  RefusalNote,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -186,11 +187,7 @@ export function PasswordLoginSettings() {
     settings.enabled_providers === 0
       ? t("loginProviders.access.reason.noProvider")
       : undefined;
-  const failure = dialogError ? (
-    <Alert variant="red" role="alert">
-      <AlertDescription>{dialogError}</AlertDescription>
-    </Alert>
-  ) : null;
+  const failure = <RefusalNote>{dialogError}</RefusalNote>;
   return (
     <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
@@ -267,14 +264,12 @@ export function PasswordLoginSettings() {
         busy={change.isPending}
         onConfirm={() => change.mutate({ password_login: "emergency_only" })}
       >
-        {failure ??
-          (created && !created.refused ? (
-            <Alert role="status">
-              <AlertDescription>
-                {t("loginMethods.create.done")}
-              </AlertDescription>
-            </Alert>
-          ) : null)}
+        {failure}
+        {created && !created.refused ? (
+          <Alert role="status">
+            <AlertDescription>{t("loginMethods.create.done")}</AlertDescription>
+          </Alert>
+        ) : null}
       </ConfirmDialog>
       <ConfirmDialog
         open={editing === "open"}
@@ -407,11 +402,7 @@ export function CredentialLifetimeSettings() {
     );
 
   const { lifetimes } = read.data;
-  const failure = dialogError ? (
-    <Alert variant="red" role="alert">
-      <AlertDescription>{dialogError}</AlertDescription>
-    </Alert>
-  ) : null;
+  const failure = <RefusalNote>{dialogError}</RefusalNote>;
   const kind = editing !== null && editing !== "apply" ? editing : null;
   const counts = preview.data;
   const moving = (counts?.personal?.count ?? 0) + (counts?.agent?.count ?? 0);

@@ -253,7 +253,7 @@ describe("에이전트 지침 구역", () => {
     expect(within(found).queryByRole("button", { name: /초안/ })).toBeNull();
     await user.type(field, "표로 답한다.");
     await user.click(within(found).getByRole("button", { name: "저장" }));
-    await within(found).findByText(
+    await screen.findByText(
       "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
     expect(patches).toEqual([
@@ -341,9 +341,7 @@ describe("에이전트 지침 구역", () => {
     const { found, field, user } = await openEditor();
     await user.type(field, "지침");
     await user.click(within(found).getByRole("button", { name: "저장" }));
-    expect(
-      await within(found).findByText(/card\.agents_md: too big/),
-    ).toBeDefined();
+    expect(await screen.findByText(/card\.agents_md: too big/)).toBeDefined();
     expect(
       (within(found).getByLabelText("지침 (Markdown)") as HTMLTextAreaElement)
         .value,

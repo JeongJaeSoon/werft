@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  RefusalNote,
   Link as TextLink,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
@@ -228,8 +229,6 @@ export function UnconfirmedTokensDialog({
         queryKey: queryKeysOf(client).members,
       });
     },
-    onError: (error) =>
-      notify(t(errorKey(error.code)), { tone: "error", persistent: true }),
   });
   return (
     <Dialog
@@ -273,6 +272,11 @@ export function UnconfirmedTokensDialog({
                 size="sm"
                 variant="outline"
                 disabled={confirm.isPending}
+                busy={
+                  confirm.isPending &&
+                  confirm.variables === token.id &&
+                  t("common.working")
+                }
                 aria-label={t("members.tokens.confirmFor", {
                   service: token.server_name,
                 })}
@@ -283,6 +287,9 @@ export function UnconfirmedTokensDialog({
             </li>
           ))}
         </ul>
+        {confirm.error ? (
+          <RefusalNote>{t(errorKey(confirm.error.code))}</RefusalNote>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

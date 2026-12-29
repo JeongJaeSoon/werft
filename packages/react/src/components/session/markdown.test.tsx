@@ -167,6 +167,17 @@ describe("Markdown", () => {
     );
   });
 
+  test("취소선은 물결 둘만 긋고, 시간 범위의 물결 하나는 글로 남는다", () => {
+    const { container } = render(
+      <Markdown text="회의는 14:00~15:00, 점검은 14:30~15:30, ~~저녁~~" />,
+    );
+    expect(container.querySelectorAll("del")).toHaveLength(1);
+    expect(container.querySelector("del")?.textContent).toBe("저녁");
+    expect(container.textContent).toBe(
+      "회의는 14:00~15:00, 점검은 14:30~15:30, 저녁",
+    );
+  });
+
   test("fold를 넘기지 않으면 아무리 길어도 접지 않는다", () => {
     const text = Array.from({ length: 60 }, () => "가".repeat(100)).join(
       "\n\n",

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
   ConfirmDialog,
-  FieldError,
+  RefusalNote,
   SettingRow,
   StatusText,
   Switch,
@@ -224,16 +225,11 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
             )}
             <Notes id={notesId} />
             {save.error ? (
-              <FieldError>
+              <RefusalNote>
                 {refusalText(t, save.error, "workspace.manage", role)}
-              </FieldError>
+              </RefusalNote>
             ) : null}
-            <output
-              aria-live="polite"
-              className={notice ? "text-control" : "sr-only"}
-            >
-              {notice}
-            </output>
+            <DoneNotice>{notice}</DoneNotice>
           </>
         }
         control={

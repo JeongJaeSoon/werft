@@ -22,6 +22,7 @@ import {
   formatRelativeTime,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   Sheet,
   SheetContent,
   Skeleton,
@@ -294,18 +295,15 @@ function ChangeForm({
       ) : (
         <Skeleton lines={4} label={t("teamChange.loading")} />
       )}
-      {change.error ? <FormError>{refusal(change.error)}</FormError> : null}
+      {change.error ? <RefusalNote>{refusal(change.error)}</RefusalNote> : null}
       <div data-window-foot className="flex flex-wrap gap-2">
         <Button
           type="submit"
           className="max-md:order-last"
           disabled={!preview.data || change.isPending}
+          busy={change.isPending && t("managingTeam.saving")}
         >
-          {change.isPending
-            ? t("managingTeam.saving")
-            : team
-              ? t("teamChange.submit")
-              : t("teamChange.submitEmpty")}
+          {team ? t("teamChange.submit") : t("teamChange.submitEmpty")}
         </Button>
         <Button
           type="button"

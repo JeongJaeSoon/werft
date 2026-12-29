@@ -21,7 +21,12 @@ import { messageOf } from "./message-of.ts";
  * the restore plan's, when the gateway gave one.
  */
 export class RestoreRefused extends CodedError<RestoreRefusalCode> {
-  constructor(code: RestoreRefusalCode, reason: string) {
+  constructor(
+    code: RestoreRefusalCode,
+    reason: string,
+    /** The attached repository a `REMOTE_BASE_REFUSED` is of. */
+    readonly attachedId?: string,
+  ) {
     super(code, restoreRefusedReason(code, reason));
   }
 }

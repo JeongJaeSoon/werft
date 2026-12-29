@@ -10,6 +10,7 @@ export {
   workspaceEnforceSchema,
 } from "./execution.ts";
 export * from "./ids.ts";
+export * from "./input-rules.ts";
 export * from "./message-text.ts";
 export * from "./named-person.ts";
 export * from "./provider-kind.ts";
