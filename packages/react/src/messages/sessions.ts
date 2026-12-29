@@ -157,6 +157,8 @@ export const sessionsKo = {
   "session.blocked.restoreFailed": "저장 지점에서 복원하지 못했습니다.",
   "session.blocked.remoteBaseRefused":
     "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
+  "session.blocked.attachedBaseRefused":
+    "이 세션에 붙인 저장소 {repository}에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
   "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
@@ -440,7 +442,7 @@ export const sessionsKo = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
-    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 지금 브랜치에 없어 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 옮기지 못해 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 커밋을 다 옮기지 못한 다른 브랜치 {branches}개, 옮기지 못한 stash {stashes}개입니다.",
   ...lostBranchesKo,
   "session.event.workspaceStartedOver":
     "마지막 작업 폴더가 남아 있지 않고 되살릴 저장 지점도 없어 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
@@ -607,6 +609,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The session could not be restored from its checkpoint.",
   "session.blocked.remoteBaseRefused":
     "The session could not be restored because its repository cannot be reached. The changed files are still in the checkpoint.",
+  "session.blocked.attachedBaseRefused":
+    "The session could not be restored because {repository}, a repository attached to it, cannot be reached. The changed files are still in the checkpoint.",
   "session.blocked.startupFailed": "The work environment could not start.",
   "session.blocked.retrying": "It will try again shortly.",
   "session.blocked.reopening":
@@ -901,7 +905,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.workspaceBaseMissing":
-    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not on the branch now, left as uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits that could not be moved, left as uncommitted changes: {commits}. Could not be moved in full: other branches {branches}, stash entries {stashes}.",
   ...lostBranchesEn,
   "session.event.workspaceStartedOver":
     "The last workspace is gone and there was no checkpoint to bring it back from, so the session started on a new one. Make earlier files again if they are needed.",
@@ -1066,6 +1070,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.restoreFailed": "保存ポイントから復元できませんでした。",
   "session.blocked.remoteBaseRefused":
     "リポジトリにアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
+  "session.blocked.attachedBaseRefused":
+    "このセッションに追加したリポジトリ {repository} にアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
   "session.blocked.startupFailed": "作業環境を起動できませんでした。",
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
@@ -1352,7 +1358,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
-    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、今のブランチにないため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、移せずに未コミットの変更になったコミット {commits} 件です。コミットをすべては移せなかった他のブランチは {branches} 件、移せなかった stash は {stashes} 件です。",
   ...lostBranchesJa,
   "session.event.workspaceStartedOver":
     "最後の作業スペースが残っておらず、戻せる保存ポイントもないため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",

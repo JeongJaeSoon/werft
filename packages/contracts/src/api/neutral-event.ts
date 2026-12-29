@@ -95,11 +95,11 @@ export type ReplacedBase = {
   kept: number;
   /** Files whose staged-only content is beside them. */
   staged: number;
-  /** Commits of the session's, which are uncommitted changes now. */
+  /** Commits that could not be moved, whose changes are uncommitted now. */
   commits: number;
-  /** Other local branches whose commits stay in the old checkpoint only. */
+  /** Other local branches with commits that could not be moved. */
   branches: number;
-  /** Stash entries that stay in the old checkpoint only. */
+  /** Stash entries that could not be moved. */
   stashes: number;
   /** Others' branches the session had merged, gone from the remote. */
   lost?: LostBranches | undefined;
