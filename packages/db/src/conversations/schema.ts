@@ -429,6 +429,11 @@ export const conversationTurns = pgTable(
     slackStatusResetAt: timestamp("slack_status_reset_at", {
       withTimezone: true,
     }),
+    // A web input's turn: what it decided is still to be done. The database
+    // sets it, whichever version writes the turn, and only a pass that does
+    // all of it clears it: a turn an earlier version's pass marked ended is
+    // found by it. Null for turns before the column.
+    webEffectsDue: boolean("web_effects_due").default(true),
     // Who holds the turn's thread status: its writer from the write until
     // it is queued, then a Slack role pass setting it back. One that died
     // holding it is passed over once the claim runs out.
@@ -492,6 +497,12 @@ export const conversationTurns = pgTable(
       .on(table.createdAt)
       .where(
         sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
+      ),
+    // Those marked ended with something of them still to be done.
+    index("conversation_turns_web_effects_due_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.webEffectsDue} AND ${table.slackStatusResetAt} IS NOT NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
       ),
     // Which turns a delete mark's place is in, as on turns.
     index("conversation_turns_sources_idx")
