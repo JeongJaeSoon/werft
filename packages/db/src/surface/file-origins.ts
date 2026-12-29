@@ -141,8 +141,9 @@ const uploadsOf = async (db: Database, sessionId: string) =>
 // Session `s` with its content purged, or partly so by a purge cut short: its
 // checkpoints go first, and a turn with sources is left with a set that lists
 // none. One whose every turn was asked on the web or by the API, from no
-// message, had none to be deleted.
-const emptiedSession = sql`(EXISTS (
+// message, had none to be deleted. Built on call: sessions/index.ts may still
+// be loading when a cycle reaches here.
+const emptiedSession = () => sql`(EXISTS (
     SELECT 1 FROM session_cleanups c
     WHERE c.session_id = s.id AND (c.state = 'purged'
       OR (c.state = 'purging' AND (
@@ -171,7 +172,7 @@ export async function requestsOf(
     await db.execute(sql`
       SELECT s.workspace_id, s.forked_from_session_id AS source_id,
         s.forked_from_revision AS source_revision,
-        ${emptiedSession} AS emptied,
+        ${emptiedSession()} AS emptied,
         h.id IS NOT NULL AS handed,
         h.giver_session_id AS giver_id, h.giver_turn_sequence AS giver_turn,
         ${placeOf(
