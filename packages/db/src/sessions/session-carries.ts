@@ -146,7 +146,6 @@ async function refusalOf(
       and(
         eq(agentReleases.id, source.agentReleaseId),
         isNull(memberTeams.archivedAt),
-        eq(memberTeams.holdsUnassigned, false),
       ),
     )
     .limit(1);

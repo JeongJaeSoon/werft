@@ -585,7 +585,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           // Of the team's managers, one stays, as the rule's trigger has it.
           if (
             input.role !== "manager" &&
-            (await hasOtherManager(tx, team.id, userId)) === false
+            !(await hasOtherManager(tx, team.id, userId))
           ) {
             return { outcome: "last_team_manager" };
           }
@@ -883,7 +883,7 @@ async function changeMember(
         return { outcome: "not_member" };
       }
       // Whoever comes to a team nobody manages manages it.
-      role = (await hasOtherManager(tx, team.id)) === false ? "manager" : asked;
+      role = (await hasOtherManager(tx, team.id)) ? asked : "manager";
       await tx.insert(memberTeamMembers).values({
         id: crypto.randomUUID(),
         workspaceId: actor.workspaceId,
@@ -913,7 +913,7 @@ async function changeMember(
       // Its last manager goes only with everyone else gone already.
       if (
         current.role === "manager" &&
-        (await hasOtherManager(tx, team.id, userId)) === false &&
+        !(await hasOtherManager(tx, team.id, userId)) &&
         (await hasOtherMember(tx, team.id, userId))
       ) {
         return { outcome: "last_team_manager" };

@@ -55,11 +55,7 @@ import {
   turns,
 } from "../schema.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "../testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -1523,12 +1519,6 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       set: shared("team"),
       reads: EVERYONE,
       writes: null,
-    },
-    {
-      where: "a session the whole workspace sees",
-      set: (w) => holdFixtureTeam(db, w.workspaceId),
-      reads: EVERYONE,
-      writes: "everyone",
     },
     // In Slack: the asker is always one of the managing team.
     {

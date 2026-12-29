@@ -87,6 +87,7 @@ test("the reason a control is withheld names those the server lets do it", async
     primaryOwner: [],
     owner: ["owner"],
     agentManager: ["owner", "agentManager", "teamManager"],
+    agentTeam: ["owner", "agentManager", "teamManager", "teamMember"],
     teamManager: ["owner", "teamManager"],
     team: ["owner", "teamManager", "teamMember"],
     member: MATRIX_ROLES.map(([role]) => role),

@@ -127,7 +127,7 @@ function setup(options: {
   const accepted: AcceptSessionInput[] = [];
   const policy = createAuthorizationPolicy({
     // The caller is on the agent's managing team.
-    agents: { ...noAgentAuthority, relationTo: async () => "team_viewer" },
+    agents: { ...noAgentAuthority, relationTo: async () => "team_member" },
   });
   const service = createSessionService({
     place: { observe: async () => {} },
