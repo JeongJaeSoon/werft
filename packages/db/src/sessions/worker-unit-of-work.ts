@@ -70,7 +70,6 @@ import {
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
-  transcriptLimitReachedEvent,
   verifyReleaseSpec,
   type WorkerBinding,
   type WorkerFence,
@@ -243,6 +242,7 @@ import {
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { sameEvent } from "./same-event.ts";
+import { recordPendingReason } from "./save-block-row.ts";
 import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
@@ -281,7 +281,12 @@ import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
-import { leavesAtBoundary, leavesIdle, stopHeard } from "./worker-change.ts";
+import {
+  leavesAtBoundary,
+  leavesIdle,
+  savesBeforeTurn,
+  stopHeard,
+} from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
   sessionSignInAgainOf,
@@ -289,7 +294,12 @@ import {
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
-import { startSucceeded, volumeIsStale, volumeOf } from "./workspace-volume.ts";
+import {
+  staleMarkFor,
+  startSucceeded,
+  volumeIsStale,
+  volumeOf,
+} from "./workspace-volume.ts";
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -666,7 +676,11 @@ export async function advanceCheckpointPointer(
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
-          ? { checkpointPendingReason: null, checkpointPendingAttemptId: null }
+          ? {
+              checkpointPendingReason: null,
+              checkpointPendingCause: null,
+              checkpointPendingAttemptId: null,
+            }
           : {}),
       })
       .where(fencedSession(input.fence))
@@ -925,6 +939,13 @@ export function runsHere(
 ): boolean {
   return placementRefusal(placementOf(session), runnable) === null;
 }
+
+/** Whether the session's model left its connection's list. */
+const modelRemoved = (
+  session: RunnableFields,
+  runnable: ClaimCatalog,
+): boolean =>
+  placementRefusal(placementOf(session), runnable) === "model_removed";
 
 /**
  * Whether this host runs the session's runtime as its stored spec names it,
@@ -1773,7 +1794,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             // Good for one claim: this worker writes to the volume from here.
             workspaceStamp: null,
-            workspaceAwayAttemptId: stale ? input.attemptId : null,
+            workspaceAwayAttemptId: staleMarkFor(stale, locked, input),
             ...UNSAVED_TOLD_CLEARED,
             updatedAt: input.now,
           })
@@ -2000,8 +2021,7 @@ export function createPostgresWorkerUnitOfWork(
         // next claim stops it with the reason, its queue kept.
         const modelGone =
           input.runnable !== undefined &&
-          placementRefusal(placementOf(fenced.session), input.runnable) ===
-            "model_removed";
+          modelRemoved(fenced.session, input.runnable);
 
         const head = await queueHead(tx, fence.sessionId);
         // Whoever held that row may have held it past this lease. Handing the
@@ -2063,6 +2083,16 @@ export function createPostgresWorkerUnitOfWork(
           OPEN_TURN_STATUSES.includes(turn.status);
         if (turn.status !== "queued" && !redelivery) return none;
         if ((draining || modelGone) && !redelivery) return none;
+        // A session that takes no new turn (`newTurnHeld`) still finishes
+        // the one this attempt already holds.
+        const held = newTurnHeld(fenced.session, overBudget);
+        // Ahead of every other way to go at this boundary: none of them
+        // waits for the save.
+        const saves =
+          redelivery || held
+            ? null
+            : await savesBeforeTurn(tx, notices, fenced, turn);
+        if (saves !== null) return { ...none, ...saves };
         // The turn carries a grant this attempt's claim never had: the
         // engine would ask again for what was already allowed. It goes, and
         // the next claim takes the grant.
@@ -2072,9 +2102,7 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { ...none, draining: true as const };
         }
-        // A session that takes no new turn (`newTurnHeld`) still finishes
-        // the one this attempt already holds.
-        if (newTurnHeld(fenced.session, overBudget) && !redelivery) return none;
+        if (held && !redelivery) return none;
         // Every slot taken and someone ahead of this session in line: the
         // worker goes, its slot with it, and the turn waits its place.
         const { attempt, session } = fenced;
@@ -2892,41 +2920,12 @@ export function createPostgresWorkerUnitOfWork(
           nextPendingReason(pendingReason, input.pendingReason) ===
             input.pendingReason
         ) {
-          // Announced when it is first recorded, not on every turn that
-          // reports it again.
-          if (
-            pendingReason !== input.pendingReason &&
-            (input.pendingReason === "transcript_too_large" ||
-              input.pendingReason === "transcript_part_too_large")
-          ) {
-            await recordEvent(tx, {
-              sessionId: fence.sessionId,
-              type: "system",
-              payload: transcriptLimitReachedEvent(input.pendingReason),
-              turnRowId: null,
-              attemptId: fence.attemptId,
-              now: input.now,
-            });
-          }
-          if (pendingReason !== input.pendingReason) {
-            await notices.enqueueCheckpointRefusalNotices(tx, input, {
-              sessionId: fence.sessionId,
-              pointerRevision: fenced.session.checkpointRevision ?? -1,
-            });
-          }
+          pendingReason = input.pendingReason;
+          const refused = { ...input, pendingReason };
           expectFenced(
-            await tx
-              .update(sessions)
-              .set({
-                checkpointPendingReason: input.pendingReason,
-                checkpointPendingAttemptId: fence.attemptId,
-                updatedAt: input.now,
-              })
-              .where(fencedSession(fence))
-              .returning({ id: sessions.id }),
+            await recordPendingReason(tx, notices, fenced, refused),
             "session pending reason",
           );
-          pendingReason = input.pendingReason;
         }
         return {
           outcome: "ok",
@@ -3052,7 +3051,7 @@ export function createPostgresWorkerUnitOfWork(
           const refused = await pauseRefusal(tx, fenced, pause);
           if (refused !== null) return refused;
         }
-        left = await leaveUnsaved(tx, notices, fenced, input);
+        left = await leaveUnsaved(tx, notices, fenced, input, modelRemoved);
         const [attempt] = await tx
           .update(attempts)
           .set({

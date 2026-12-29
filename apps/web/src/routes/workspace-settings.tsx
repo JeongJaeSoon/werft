@@ -59,10 +59,7 @@ export function WorkspaceSettingsScreen() {
       </Page>
     );
   return (
-    <Page
-      title={t("workspace.general")}
-      description={t("workspace.description")}
-    >
+    <Page title={t("workspace.general")}>
       <SectionNavLayout
         label={t("workspace.sections")}
         groups={[

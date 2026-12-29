@@ -409,7 +409,6 @@ function SlackCard({
           titleAs="h3"
           titleRef={tokenHeadingRef}
           title={t("workspace.tokenSection")}
-          description={t("workspace.tokenSectionHint")}
           box
         >
           <div className="flex flex-col items-start gap-3">
@@ -433,7 +432,6 @@ function SlackCard({
             titleAs="h3"
             titleRef={tokenHeadingRef}
             title={t("workspace.tokenSection")}
-            description={t("workspace.tokenSectionHint")}
             rows={
               token.isPending || deciding ? (
                 <RowListItem>
@@ -502,7 +500,6 @@ function SlackCard({
           ) : undefined
         }
         summary={status}
-        description={t("workspace.slackCardHint")}
       />
       {body}
     </section>

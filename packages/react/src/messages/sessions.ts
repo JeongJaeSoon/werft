@@ -21,6 +21,7 @@ import {
   repositoryConfigJa,
   repositoryConfigKo,
 } from "./repository-config.ts";
+import { saveBlockEn, saveBlockJa, saveBlockKo } from "./save-block.ts";
 import {
   sessionControlEn,
   sessionControlJa,
@@ -233,6 +234,8 @@ export const sessionsKo = {
   "session.pending.classifierBlocked": "자동 모드가 막은 도구 사용입니다",
   "session.pending.classifierUnavailable":
     "자동 모드가 판단하지 못한 도구 사용입니다",
+  "session.pending.classifierInARow": "{count}번 이어서 막혔습니다.",
+  "session.pending.classifierInAll": "모두 {count}번 막혔습니다.",
   "session.pending.classifierReason": "자동 모드가 든 이유: {reason}",
   "session.pending.classifierUnavailableReason":
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
@@ -449,6 +452,7 @@ export const sessionsKo = {
     "마지막 작업 폴더가 남아 있지 않고 저장 지점은 손상되어 되살리지 못했습니다. 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
   "session.event.workspaceStashNotRestored":
     "저장 지점에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
+  ...saveBlockKo,
   ...unsavedWorkKo,
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
@@ -690,6 +694,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.classifierBlocked": "Auto mode blocked this tool call",
   "session.pending.classifierUnavailable":
     "Auto mode could not judge this tool call",
+  "session.pending.classifierInARow": "{count} calls were blocked in a row.",
+  "session.pending.classifierInAll": "{count} calls were blocked in all.",
   "session.pending.classifierReason": "Auto mode's reason: {reason}",
   "session.pending.classifierUnavailableReason":
     "Auto mode's classifier was unavailable, so it gave no verdict.",
@@ -911,6 +917,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The last workspace is gone and its checkpoint is damaged and could not be brought back, so the session started on a new one. Make earlier files again if they are needed.",
   "session.event.workspaceStashNotRestored":
     "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
+  ...saveBlockEn,
   ...unsavedWorkEn,
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
@@ -1147,6 +1154,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "自動モードがブロックしたツールの使用です",
   "session.pending.classifierUnavailable":
     "自動モードが判断できなかったツールの使用です",
+  "session.pending.classifierInARow": "{count}回続けてブロックされました。",
+  "session.pending.classifierInAll": "合計{count}回ブロックされました。",
   "session.pending.classifierReason": "自動モードの理由: {reason}",
   "session.pending.classifierUnavailableReason":
     "自動モードの分類器が使えず、判定できませんでした。",
@@ -1363,6 +1372,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "最後の作業スペースが残っておらず、保存ポイントは破損していて戻せなかったため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
   "session.event.workspaceStashNotRestored":
     "保存ポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
+  ...saveBlockJa,
   ...unsavedWorkJa,
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",

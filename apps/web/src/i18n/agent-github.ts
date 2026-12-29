@@ -2,8 +2,6 @@
 // github.ts, which the workspace connection screen owns.
 export const agentGitHubKo = {
   "agentGitHub.section.github": "GitHub",
-  "agentGitHub.overviewHint":
-    "이 에이전트가 GitHub에서 쓰는 저장소와 기능입니다. 워크스페이스가 정한 상한 안에서 고릅니다. App과 설치는 워크스페이스의 앱 연동 > GitHub에서 관리합니다.",
   "agentGitHub.turnOn": "GitHub 켜기",
   "agentGitHub.disableRow": "GitHub 사용 끄기",
   "agentGitHub.addSubmit": "추가",
@@ -26,8 +24,7 @@ export const agentGitHubKo = {
   "agentGitHub.status.repositoriesLegacy": "저장소: 지금 설정대로",
   "agentGitHub.on": "켜짐",
   "agentGitHub.off": "꺼짐",
-  "agentGitHub.enabledHint":
-    "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 끝나지 않은 세션도 다음 GitHub 요청부터 거절됩니다. 바로 반영됩니다.",
+  "agentGitHub.enabledHint": "끄면 하던 세션의 GitHub 요청도 바로 거절됩니다.",
   "agentGitHub.disableTitle": "GitHub 사용을 끌까요?",
   "agentGitHub.disableBody":
     "끝나지 않은 세션도 다음 GitHub 요청부터 거절됩니다. clone, push, PR, 워크플로 실행이 모두 멈춥니다.",
@@ -40,7 +37,7 @@ export const agentGitHubKo = {
   "agentGitHub.legacy":
     "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 아래에서 하나라도 바꾸면 이후 세션부터 아래 설정을 씁니다.",
   "agentGitHub.repositoriesHint":
-    "워크스페이스의 GitHub App이 닿는 저장소 가운데 이 에이전트가 쓸 것을 켭니다. 바꾸면 바로 저장하고, 끈 저장소는 끝나지 않은 세션에서도 바로 쓸 수 없습니다.",
+    "끈 저장소는 하던 세션에서도 바로 쓸 수 없습니다.",
   "agentGitHub.repositoriesNone": "이 App이 닿는 저장소가 없습니다.",
   "agentGitHub.repositoriesNoneNext":
     "워크스페이스 GitHub 설정에서 App 설치를 확인하세요.",
@@ -64,12 +61,11 @@ export const agentGitHubKo = {
   "agentGitHub.repositoryReason.app_required":
     "PAT로 연결된 저장소라 권한을 좁힐 수 없습니다. GitHub App으로 옮겨야 고를 수 있습니다.",
   "agentGitHub.repositoriesFoot":
-    "목록에 없는 저장소는 GitHub에서 App 설치에 더하면 나타납니다.",
+    "목록에 없으면 GitHub에서 App 설치에 더하세요.",
   "agentGitHub.permissionsHint":
-    "워크스페이스가 앱 연동 > GitHub에서 연 기능 안에서 이 에이전트에게 켭니다. 병합, 리뷰 승인, workflow 실행은 꺼진 채로 시작하고, 브랜치 보호처럼 GitHub가 막는 것은 저장소 설정을 따릅니다. 바꾸면 바로 저장합니다. 켠 것은 새 세션과 다음 턴부터, 끈 것은 도는 턴에도 바로 적용합니다.",
+    "켠 것은 다음 턴부터, 끈 것은 바로 적용됩니다.",
   "agentGitHub.base": "PR 열고 고치기",
-  "agentGitHub.baseHint":
-    "세션의 셸(Bash)에서 git으로 push하고, 올린 브랜치로 PR을 열고, 코멘트를 답니다. Bash를 쓸 수 없으면 push도, PR 열기도, CI 결과 읽기도 하지 못합니다.",
+  "agentGitHub.baseHint": "브랜치를 push하고 PR을 열고 코멘트를 답니다.",
   "agentGitHub.baseState": "늘 켜짐",
   "agentGitHub.feature.review": "리뷰 승인",
   "agentGitHub.feature.reviewHint":
@@ -106,9 +102,8 @@ export const agentGitHubKo = {
   "agentGitHub.appPermissionNext":
     "GitHub App 설정에서 더한 뒤 설치를 다시 승인하세요.",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "워크스페이스에서 꺼져 있어 이 에이전트는 쓸 수 없습니다. 오너가 앱 연동 > GitHub에서 먼저 켜야 합니다.",
-  "agentGitHub.featureReason.no_reviewer_app":
-    "워크스페이스에 리뷰용 App이 없습니다. PR을 만드는 App은 자기 PR을 승인할 수 없습니다.",
+    "워크스페이스에서 꺼 두었습니다.",
+  "agentGitHub.featureReason.no_reviewer_app": "리뷰용 App이 없습니다.",
   "agentGitHub.featureReason.github_host_unsupported":
     "고른 저장소가 모두 GitHub Enterprise에 있어 기본 작업만 할 수 있습니다.",
   "agentGitHub.settingsLink": "앱 연동 > GitHub",
@@ -117,8 +112,7 @@ export const agentGitHubKo = {
     "리뷰용 App이 설치되지 않은 저장소: {repositories}. 그 저장소의 리뷰는 GitHub가 거절합니다.",
   "agentGitHub.workflowsActions":
     "두 workflow 스위치를 같이 켜면, 에이전트가 실행할 수 있는 workflow의 파일을 자기 브랜치에서 고칠 수 있습니다. 그 브랜치가 병합되면 고친 파일이 실행 대상이 됩니다.",
-  "agentGitHub.ceilingNote":
-    "워크스페이스 상한은 오너가 앱 연동 > GitHub에서 정합니다.",
+  "agentGitHub.ceilingNote": "고를 수 있는 범위는 워크스페이스가 정합니다.",
   "agentGitHub.allowlistHint":
     "이 목록의 workflow만 실행하거나 다시 실행합니다. 목록 밖의 실행은 거절합니다.",
   "agentGitHub.allowlistEmpty": "목록에 없는 workflow는 실행하지 않습니다.",
@@ -139,8 +133,7 @@ export const agentGitHubKo = {
   "agentGitHub.full": "목록은 32개까지입니다.",
   "agentGitHub.allowlistNote":
     "push나 pull_request로 자동 실행되는 workflow는 막지 않습니다. 저장소의 Actions 설정을 따릅니다. 목록에 넣는 workflow는 입력값으로 실행할 코드나 checkout ref를 고르지 않아야 합니다.",
-  "agentGitHub.activityHint":
-    "거절된 요청, 설정 변경, workflow 실행입니다. 볼 수 있는 세션의 기록만 보입니다.",
+  "agentGitHub.activityHint": "볼 수 있는 세션의 기록만 보입니다.",
   "agentGitHub.activityEmpty": "아직 GitHub 기록이 없습니다.",
   "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
@@ -210,8 +203,6 @@ export const agentGitHubKo = {
 
 export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.section.github": "GitHub",
-  "agentGitHub.overviewHint":
-    "The repositories and features this agent uses on GitHub, chosen within the workspace's ceiling. The Apps and installations are managed in the workspace's App integrations > GitHub.",
   "agentGitHub.turnOn": "Turn GitHub on",
   "agentGitHub.disableRow": "Turn off GitHub",
   "agentGitHub.addSubmit": "Add",
@@ -236,7 +227,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.on": "On",
   "agentGitHub.off": "Off",
   "agentGitHub.enabledHint":
-    "When off, this agent gets no new GitHub token. Running sessions are refused from their next GitHub request. Takes effect at once.",
+    "When off, GitHub requests of running sessions are refused at once too.",
   "agentGitHub.disableTitle": "Turn GitHub off?",
   "agentGitHub.disableBody":
     "Running sessions are refused from their next GitHub request. Clone, push, pull requests and workflow runs all stop.",
@@ -248,7 +239,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.legacy":
     "This agent has no saved GitHub settings yet. It runs on the current settings' GitHub values (every repository the workspace allows, if none). Changing any of the settings below makes later sessions use them.",
   "agentGitHub.repositoriesHint":
-    "Turn on the ones this agent may use, among those the workspace's GitHub App reaches. A change saves at once, and one you turn off is refused in running sessions too.",
+    "One you turn off is refused in running sessions at once too.",
   "agentGitHub.repositoriesNone": "The App reaches no repositories.",
   "agentGitHub.repositoriesNoneNext":
     "Check its installation in the workspace GitHub settings.",
@@ -272,12 +263,11 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.repositoryReason.app_required":
     "It connects with a PAT, which cannot be narrowed. Move it to a GitHub App to pick it.",
   "agentGitHub.repositoriesFoot":
-    "A repository missing here appears once you add it to the App's installation on GitHub.",
+    "Missing one? Add it to the App's installation on GitHub.",
   "agentGitHub.permissionsHint":
-    "Turned on for this agent, within what the workspace opens in App integrations > GitHub. Merging, approving reviews and running workflows start off, and what GitHub enforces, such as branch protection, follows the repository's settings. A change saves at once: what you turn on applies from new sessions and the next turn, what you turn off applies to a running turn too.",
+    "What you turn on applies from the next turn, what you turn off at once.",
   "agentGitHub.base": "Open and update PRs",
-  "agentGitHub.baseHint":
-    "Pushes with git in the session's shell (Bash), opens PRs from the branches it pushed, and comments. Without Bash it cannot push, open PRs or read CI results.",
+  "agentGitHub.baseHint": "Pushes branches, opens PRs and comments.",
   "agentGitHub.baseState": "Always on",
   "agentGitHub.feature.review": "Approve reviews",
   "agentGitHub.feature.reviewHint":
@@ -314,9 +304,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.appPermissionNext":
     "Add it in the GitHub App's settings, then approve the installation again.",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "Off for the workspace, so this agent cannot use it. An owner has to turn it on first in App integrations > GitHub.",
-  "agentGitHub.featureReason.no_reviewer_app":
-    "The workspace has no reviewer App. The App that writes pull requests cannot approve its own.",
+    "Turned off for the workspace.",
+  "agentGitHub.featureReason.no_reviewer_app": "There is no reviewer App.",
   "agentGitHub.featureReason.github_host_unsupported":
     "Every chosen repository is on GitHub Enterprise, which takes the default work only.",
   "agentGitHub.settingsLink": "App integrations > GitHub",
@@ -325,8 +314,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "The reviewer App is not installed on: {repositories}. GitHub refuses reviews there.",
   "agentGitHub.workflowsActions":
     "With both workflow switches on, the agent can change the file of a workflow it can run on its own branch. Once that branch is merged, the changed file is what runs.",
-  "agentGitHub.ceilingNote":
-    "Owners set the workspace ceiling in App integrations > GitHub.",
+  "agentGitHub.ceilingNote": "The workspace sets what can be chosen here.",
   "agentGitHub.allowlistHint":
     "Only workflows on this list run or rerun. Any other is refused.",
   "agentGitHub.allowlistEmpty": "No workflow outside the list runs.",
@@ -347,8 +335,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.full": "The list holds up to 32 entries.",
   "agentGitHub.allowlistNote":
     "Workflows that run on push or pull_request are not blocked; the repository's Actions settings decide. A workflow on this list must not let its inputs choose the code it runs or the ref it checks out.",
-  "agentGitHub.activityHint":
-    "Refused requests, setting changes and workflow runs. Only sessions you can see are shown.",
+  "agentGitHub.activityHint": "Only records of sessions you can see are shown.",
   "agentGitHub.activityEmpty": "No GitHub activity yet.",
   "agentGitHub.activity.set_agent_github.on": "GitHub turned on",
   "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
@@ -421,8 +408,6 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
 
 export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.section.github": "GitHub",
-  "agentGitHub.overviewHint":
-    "このエージェントが GitHub で使うリポジトリと機能です。ワークスペースが決めた上限の中で選びます。App とインストールはワークスペースの アプリ連携 > GitHub で管理します。",
   "agentGitHub.turnOn": "GitHub をオンにする",
   "agentGitHub.disableRow": "GitHub をオフにする",
   "agentGitHub.addSubmit": "追加",
@@ -446,7 +431,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.on": "オン",
   "agentGitHub.off": "オフ",
   "agentGitHub.enabledHint":
-    "オフにすると、このエージェントに新しい GitHub トークンを出しません。実行中のセッションも次の GitHub リクエストから拒否されます。すぐ反映されます。",
+    "オフにすると、実行中のセッションの GitHub リクエストもすぐ拒否されます。",
   "agentGitHub.disableTitle": "GitHub をオフにしますか?",
   "agentGitHub.disableBody":
     "実行中のセッションも次の GitHub リクエストから拒否されます。clone、push、PR、ワークフロー実行がすべて止まります。",
@@ -458,7 +443,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.legacy":
     "このエージェントにはまだ保存された GitHub の設定がありません。現在の設定の GitHub の値(なければワークスペースが許可するすべてのリポジトリ)で動きます。以下のどれかを変えると、以降のセッションは以下の設定を使います。",
   "agentGitHub.repositoriesHint":
-    "ワークスペースの GitHub App が届くリポジトリのうち、このエージェントが使うものをオンにします。変えるとすぐ保存され、オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。",
+    "オフにしたリポジトリは、実行中のセッションでもすぐ使えなくなります。",
   "agentGitHub.repositoriesNone": "この App が届くリポジトリがありません。",
   "agentGitHub.repositoriesNoneNext":
     "ワークスペースの GitHub 設定で App のインストールを確認してください。",
@@ -482,12 +467,11 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.repositoryReason.app_required":
     "PAT で接続されたリポジトリのため権限を絞れません。GitHub App に移すと選べます。",
   "agentGitHub.repositoriesFoot":
-    "一覧にないリポジトリは、GitHub で App のインストールに加えると表示されます。",
+    "一覧にない場合は、GitHub で App のインストールに加えてください。",
   "agentGitHub.permissionsHint":
-    "ワークスペースが アプリ連携 > GitHub で開いた機能の範囲で、このエージェントにオンにします。マージ、レビュー承認、ワークフローの実行はオフで始まり、ブランチ保護のように GitHub が止めるものはリポジトリの設定に従います。変えるとすぐ保存されます。オンにしたものは新しいセッションと次のターンから、オフにしたものは実行中のターンにもすぐ適用されます。",
+    "オンにしたものは次のターンから、オフにしたものはすぐに適用されます。",
   "agentGitHub.base": "PR の作成と更新",
-  "agentGitHub.baseHint":
-    "セッションのシェル（Bash）から git で push し、push したブランチから PR を開き、コメントします。Bash を使えないと、push も、PR を開くことも、CI 結果を読むこともできません。",
+  "agentGitHub.baseHint": "ブランチを push し、PR を開き、コメントします。",
   "agentGitHub.baseState": "常にオン",
   "agentGitHub.feature.review": "レビューの承認",
   "agentGitHub.feature.reviewHint":
@@ -524,9 +508,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.appPermissionNext":
     "GitHub App の設定で加えてから、インストールを承認し直してください。",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "ワークスペースでオフになっているため、このエージェントでは使えません。先にオーナーがアプリ連携 > GitHub でオンにする必要があります。",
-  "agentGitHub.featureReason.no_reviewer_app":
-    "ワークスペースにレビュー用 App がありません。PR を作る App は自分の PR を承認できません。",
+    "ワークスペースでオフになっています。",
+  "agentGitHub.featureReason.no_reviewer_app": "レビュー用 App がありません。",
   "agentGitHub.featureReason.github_host_unsupported":
     "選んだリポジトリがすべて GitHub Enterprise にあるため、基本の作業だけができます。",
   "agentGitHub.settingsLink": "アプリ連携 > GitHub",
@@ -535,8 +518,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "レビュー用 App がインストールされていないリポジトリ: {repositories}。そこでのレビューは GitHub が拒否します。",
   "agentGitHub.workflowsActions":
     "2 つのワークフローのスイッチを両方オンにすると、エージェントが実行できるワークフローのファイルを自分のブランチで変えられます。そのブランチがマージされると、変えたファイルが実行対象になります。",
-  "agentGitHub.ceilingNote":
-    "ワークスペースの上限はオーナーが アプリ連携 > GitHub で決めます。",
+  "agentGitHub.ceilingNote": "選べる範囲はワークスペースが決めます。",
   "agentGitHub.allowlistHint":
     "このリストのワークフローだけを実行・再実行します。リスト外の実行は拒否します。",
   "agentGitHub.allowlistEmpty": "リストにないワークフローは実行しません。",
@@ -557,8 +539,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.full": "リストは 32 件までです。",
   "agentGitHub.allowlistNote":
     "push や pull_request で自動実行されるワークフローは止めません。リポジトリの Actions 設定に従います。リストに入れるワークフローは、入力値で実行するコードや checkout する ref を選ばないものにしてください。",
-  "agentGitHub.activityHint":
-    "拒否されたリクエスト、設定の変更、ワークフローの実行です。見られるセッションの記録だけを表示します。",
+  "agentGitHub.activityHint": "見られるセッションの記録だけを表示します。",
   "agentGitHub.activityEmpty": "まだ GitHub の記録がありません。",
   "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",

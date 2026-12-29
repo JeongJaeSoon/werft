@@ -30,7 +30,6 @@ export function Preferences() {
       id={SECTION_ID}
       tabIndex={-1}
       title={t("nav.preferences")}
-      description={t("preferences.sectionHint")}
       rows={
         <>
           <ChoiceRow
@@ -44,7 +43,6 @@ export function Preferences() {
           />
           <ChoiceRow
             title={t("shell.theme")}
-            hint={t("preferences.themeHint")}
             value={theme}
             onChange={chooseTheme}
             options={THEMES}
@@ -73,7 +71,7 @@ function ChoiceRow<T extends string>({
   label,
 }: {
   readonly title: string;
-  readonly hint: string;
+  readonly hint?: string;
   readonly value: T;
   readonly onChange: (value: T) => void;
   readonly options: readonly T[];
@@ -85,11 +83,11 @@ function ChoiceRow<T extends string>({
       // Beside three choices a phone leaves the words no room.
       className="max-sm:flex max-sm:flex-col max-sm:content-start max-sm:gap-y-2 max-sm:[&>*]:self-start"
       title={title}
-      description={<span id={hintId}>{hint}</span>}
+      description={hint ? <span id={hintId}>{hint}</span> : null}
       actions={
         <SegmentedControl
           aria-label={title}
-          aria-describedby={hintId}
+          aria-describedby={hint ? hintId : undefined}
           value={value}
           onValueChange={(next) => onChange(next as T)}
         >

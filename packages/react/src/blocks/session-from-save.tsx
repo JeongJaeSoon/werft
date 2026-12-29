@@ -2,7 +2,9 @@ import {
   CHECK_ON_GITHUB,
   continuedFromSaveOf,
   type SessionDetail,
+  saveBlockOf,
   type UnconfirmedWork,
+  waitingMaySave,
 } from "@werft-ai/contracts";
 import {
   formatClockTime,
@@ -96,6 +98,132 @@ export function FromSaveNote({
           )}
         </p>
       )}
+    </Text>
+  );
+}
+
+const blockOf = ({ durability }: SessionDetail) =>
+  saveBlockOf(
+    durability.checkpoint_pending_reason,
+    durability.checkpoint_pending_cause ?? null,
+  );
+
+/**
+ * A running session whose workspace the worker could not checkpoint keeps
+ * its worker until a checkpoint lands (the Slack thread is told once). While
+ * a message waits for that, the agent takes no word on what to do about it:
+ * `WaitsForSaveNote` says so instead.
+ */
+export function CheckpointHeld({
+  session,
+}: {
+  readonly session: SessionDetail;
+}) {
+  const { t } = useBlockText();
+  const block =
+    session.admission_state === "active" &&
+    session.durability.next_turn_waits_for_save !== true
+      ? blockOf(session)
+      : null;
+  if (block === null) return null;
+  const { kind, path } = block;
+  const [named, unnamed] = kind.startsWith("submodule_")
+    ? ([
+        "session.saveBlock.it.submodule",
+        "session.saveBlock.it.submodule.unnamed",
+      ] as const)
+    : kind === "nested_repository"
+      ? ([
+          "session.saveBlock.it.repository",
+          "session.saveBlock.it.repository.unnamed",
+        ] as const)
+      : ([
+          "session.saveBlock.it.file",
+          "session.saveBlock.it.file.unnamed",
+        ] as const);
+  return (
+    <output
+      data-slot="session-checkpoint-held"
+      className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body"
+    >
+      {kind === "too_large"
+        ? t("session.checkpointHeld.tooLarge")
+        : `${t("session.checkpointHeld.failed")} ${t(
+            `session.saveBlock.${kind}`,
+            { it: path === null ? t(unnamed) : t(named, { name: path }) },
+          )}`}
+    </output>
+  );
+}
+
+/**
+ * Over the composer while a message waits until the work before it is saved.
+ * `restarts`: the viewer has the button that starts over without waiting.
+ */
+export function WaitsForSaveNote({
+  session,
+  restarts,
+}: {
+  readonly session: SessionDetail;
+  readonly restarts: boolean;
+}) {
+  const { t, locale } = useBlockText();
+  const restart = { restart: t("session.control.restart") };
+  const block = blockOf(session);
+  const may = waitingMaySave(block);
+  const lines = [
+    t(may ? "session.waitsForSave" : "session.waitsForSave.stuck"),
+    // While no save has failed, there is nothing to start over for.
+    ...(restarts && block !== null
+      ? [
+          t(
+            may
+              ? "session.waitsForSave.restart"
+              : "session.waitsForSave.stuck.restart",
+            restart,
+          ),
+        ]
+      : may
+        ? []
+        : [t("session.waitsForSave.stuck.reader")]),
+  ];
+  return (
+    <Text
+      as="div"
+      variant="meta"
+      role="status"
+      data-slot="session-waits-for-save"
+      className="px-1 pb-3 [overflow-wrap:anywhere]"
+    >
+      {lines.join(locale === "ja" ? "" : " ")}
+    </Text>
+  );
+}
+
+/**
+ * Whether starting over here gives up work that is not saved:
+ * `RestartLosesNote` says so, and only then the command asks for it.
+ */
+export const restartLoses = (session: SessionDetail): boolean =>
+  blockOf(session) !== null &&
+  session.available_actions?.includes("restart") === true;
+
+/** Beside the button that starts over: that it gives up work not saved. */
+export function RestartLosesNote({
+  session,
+}: {
+  readonly session: SessionDetail;
+}) {
+  const { t } = useBlockText();
+  if (!restartLoses(session)) return null;
+  return (
+    <Text
+      as="p"
+      variant="meta"
+      data-slot="session-restart-loses"
+      className="pb-3 [overflow-wrap:anywhere]"
+    >
+      {t("session.restartLoses")}
     </Text>
   );
 }

@@ -3,6 +3,7 @@ import { approvalInputHash } from "@werft-ai/runtime-core";
 import {
   CARRIED,
   ClassifierGrants,
+  classifierLimitOf,
   ELSEWHERE,
   TELL_PLAINLY,
 } from "./classifier-grants.ts";
@@ -189,4 +190,31 @@ describe("an allow carried from a parked turn", () => {
       );
     },
   );
+});
+
+describe("the engine's notice at a denial limit", () => {
+  const ASKS = "Please review the transcript before continuing.";
+
+  test.each([
+    ["3 consecutive actions were blocked.", "in_a_row", 3],
+    ["20 actions were blocked this session.", "in_all", 20],
+  ] as const)("%s is read apart from the reason", (notice, kind, count) => {
+    const reason = "Deletes files.\n\nNobody asked for it.";
+    expect(
+      classifierLimitOf(
+        `${notice} ${ASKS}\n\nLatest blocked action: ${reason}`,
+      ),
+    ).toEqual({ kind, count, reason });
+  });
+
+  test.each([
+    "Deletes files.",
+    `Three actions in a row were blocked. ${ASKS}\n\nLatest blocked action: x`,
+    "3 consecutive actions were blocked. Look again.\n\nLatest blocked action: x",
+    `3 consecutive actions were blocked. ${ASKS}`,
+    `3 consecutive actions were blocked. ${ASKS}\n\nLatest blocked action: `,
+    `It said: 3 consecutive actions were blocked. ${ASKS}\n\nLatest blocked action: x`,
+  ])("words it does not know are no notice: %s", (reason) => {
+    expect(classifierLimitOf(reason)).toBeUndefined();
+  });
 });

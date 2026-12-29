@@ -836,14 +836,16 @@ export type ReleaseInput = {
   drained?: boolean;
   /**
    * The last turn that ran, whose work the worker could not save and went
-   * without, and why, with the session's limits as they stand; null when
-   * those could not be read. Recorded only where the worker was sent away
-   * (`leaveUnsaved`); the release itself is made either way.
+   * without, and why, with the session's limits as they stand (null when
+   * those could not be read) and what this host runs. Recorded only where the
+   * worker was sent away (`leaveUnsaved`); the release itself is made either
+   * way.
    */
   unsaved?: {
     turnId: string;
     reason: CheckpointBlockReason;
     budget: SessionBudget | null;
+    runnable: ClaimCatalog;
   };
 };
 export type ReleaseResult =

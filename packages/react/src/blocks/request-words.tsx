@@ -2,6 +2,7 @@ import { type PendingRequest, runsCommand } from "@werft-ai/contracts";
 import { RequestCommand, VisibleText } from "@werft-ai/ui";
 import { Fragment, type ReactNode } from "react";
 import { descriptionOf } from "../components/session/call-view.tsx";
+import type { ClassifierNoteMessages } from "../components/session/classifier-note.tsx";
 import type { BlockText } from "./text.ts";
 
 /** Stands where the target goes, so its weight is its own in any language. */
@@ -105,3 +106,22 @@ export function waitedWords(t: BlockText, minutes: number): string {
         minutes: minutes % 60,
       });
 }
+
+/** Why auto mode refused a call; `over`: nobody can answer it any more. */
+export const classifierMessages = (
+  t: BlockText,
+  over = false,
+): ClassifierNoteMessages => ({
+  blocked: t("session.pending.classifierBlocked"),
+  unavailable: t("session.pending.classifierUnavailable"),
+  limit: ({ kind, count }) =>
+    t(
+      kind === "in_a_row"
+        ? "session.pending.classifierInARow"
+        : "session.pending.classifierInAll",
+      { count },
+    ),
+  reason: (reason) => t("session.pending.classifierReason", { reason }),
+  unavailableReason: t("session.pending.classifierUnavailableReason"),
+  once: over ? undefined : t("session.pending.classifierOnce"),
+});

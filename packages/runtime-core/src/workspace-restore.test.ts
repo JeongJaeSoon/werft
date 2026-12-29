@@ -447,6 +447,7 @@ describe("readWorkspaceFile", () => {
 
       expect(await read("out/secret")).toEqual({
         status: "refused",
+        found: "no_regular_file",
         reason:
           'untracked file "out/secret" is not under directories inside the workspace',
       });
@@ -457,6 +458,7 @@ describe("readWorkspaceFile", () => {
 
       expect(await read("pipe")).toEqual({
         status: "refused",
+        found: "no_regular_file",
         reason: 'untracked file "pipe" is not a regular file',
       });
     });
@@ -473,6 +475,7 @@ describe("readWorkspaceFile", () => {
     test("reports a file that vanished since it was listed", async () => {
       expect(await read("gone.txt")).toEqual({
         status: "refused",
+        found: "gone",
         reason: 'untracked file "gone.txt" is gone',
       });
     });
