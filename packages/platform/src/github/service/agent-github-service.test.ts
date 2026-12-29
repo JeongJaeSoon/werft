@@ -107,6 +107,7 @@ function serviceWith(input: {
       };
   const store: AgentGitHubStore = {
     settings: () => Promise.resolve(input.settings ?? null),
+    pushBlockReason: () => Promise.resolve(null),
     repositoryCeiling: () =>
       Promise.resolve(
         input.repositoryCeiling === undefined
@@ -628,6 +629,39 @@ describe("the agent GitHub tab's options", () => {
       (await serviceWith({ settings: rowWith("ask_once") }).get(caller, AGENT))
         .push_attached,
     ).toBe("deny");
+  });
+
+  test("push_block_reason: the retired approval is told as it is stored, a deny as its records tell, anything else not at all", async () => {
+    const reasonOf = async (
+      pushAttached: string | null,
+      settings: Partial<AgentGitHubSettingsRow> = {},
+    ) =>
+      (
+        await serviceWith({
+          settings: {
+            repositories: ["sample-app"],
+            features: { ...GITHUB_FEATURES_NONE },
+            actionsAllow: [],
+            pushAttached,
+            revision: 2,
+            updatedBy: crypto.randomUUID(),
+            ...settings,
+          },
+          store: { pushBlockReason: async () => "set_to_deny" },
+        }).get(caller, AGENT)
+      ).push_block_reason;
+    expect(await reasonOf("ask")).toBe("approval_retired");
+    expect(await reasonOf("deny")).toBe("set_to_deny");
+    expect(await reasonOf("allow")).toBeNull();
+    expect(await reasonOf(null)).toBeNull();
+    expect(await reasonOf("ask_once")).toBeNull();
+    expect(await reasonOf("deny", { repositories: "unreadable" })).toBeNull();
+
+    const pinned = await serviceWith({
+      github: { ...WITH_SETTINGS, push_approval: true } as AgentGitHub,
+    }).get(caller, AGENT);
+    expect(pinned.push_attached).toBe("deny");
+    expect(pinned.push_block_reason).toBe("approval_retired");
   });
 });
 

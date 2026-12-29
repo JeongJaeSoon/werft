@@ -1,21 +1,24 @@
 #!/bin/sh
-# What a published image does not ship: test sources, test helpers,
-# testkit and the demo-account tools.
+# What a published image does not ship: test sources, test helpers, testkit,
+# the demo-account tools, and what its own app never runs (unused, below).
 #
-#   image-prune.sh --list   <root>   print every such path under <root>
-#   image-prune.sh --delete <root>   remove them, then the workspace links in
-#                                    node_modules that pointed at them
+#   image-prune.sh --list   <root> <app>   print every such path under <root>
+#   image-prune.sh --delete <root> <app>   remove them, then the workspace links
+#                                          in node_modules that pointed at them
 #
 # The app Dockerfiles run --delete on a copy of the source tree (the `pruned`
 # stage); the `local` target of apps/control-host/Dockerfile copies back only
 # testkit and the demo tools it needs. images.yml's smoke runs --list inside
 # the built image and fails on any output. Only <root>/apps and <root>/packages
 # are searched for them: a dependency's own tests are not ours to remove. The
-# one thing taken out of node_modules is what makes fake secrets for tests.
+# one thing taken out of node_modules in every image is what makes fake secrets
+# for tests.
 set -eu
 
-mode="${1:?usage: image-prune.sh --list|--delete <root>}"
-root="${2:?usage: image-prune.sh --list|--delete <root>}"
+usage="usage: image-prune.sh --list|--delete <root> <app>"
+mode="${1:?$usage}"
+root="${2:?$usage}"
+app="${3:?$usage}"
 cd "$root"
 
 matches() {
@@ -51,6 +54,24 @@ fakes() {
   find node_modules -type f -path '*/@94soon/secret-filter/dist/fake.*'
 }
 
+# The other apps' source, and packages the install brings that nothing loads:
+# the tests' database and type declarations, which
+# scripts/third-party-notices.ts names too. The control host serves
+# apps/web/dist and answers from apps/docs/content.
+unused() {
+  case "$app" in
+    control-host)
+      find apps -mindepth 1 -maxdepth 1 ! -name control-host ! -name web ! -name docs
+      find apps/web -mindepth 1 -maxdepth 1 ! -name dist
+      find apps/docs -mindepth 1 -maxdepth 1 ! -name content
+      find node_modules -mindepth 1 -maxdepth 2 \
+        \( -path node_modules/@electric-sql/pglite -o -path node_modules/@types \
+        -o -path node_modules/bun-types \) -prune -print
+      ;;
+    worker) find apps -mindepth 1 -maxdepth 1 ! -name worker ;;
+  esac
+}
+
 # A workspace link whose target is gone (packages/testkit) after the delete.
 dangling() {
   [ -d node_modules ] || return 0
@@ -59,17 +80,19 @@ dangling() {
 
 case "$mode" in
   --list)
+    unused
     matches
     fakes
     dangling
     ;;
   --delete)
+    unused | while IFS= read -r path; do rm -rf -- "$path"; done
     matches | while IFS= read -r path; do rm -rf -- "$path"; done
     fakes | while IFS= read -r path; do rm -f -- "$path"; done
     dangling | while IFS= read -r link; do rm -f -- "$link"; done
     ;;
   *)
-    echo "usage: image-prune.sh --list|--delete <root>" >&2
+    echo "$usage" >&2
     exit 2
     ;;
 esac

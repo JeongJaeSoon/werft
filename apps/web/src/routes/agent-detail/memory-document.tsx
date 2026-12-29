@@ -73,6 +73,20 @@ const REFUSED: Readonly<Record<string, MessageKey>> = {
   deletion_record_unconfirmed: "agent.memory.held.eraseUnconfirmed",
 };
 
+/** The lines a refused save names, as `2, 5–30`; empty when it names none. */
+function secretLines({ details }: ApiError): string {
+  const { lines = [] } = (details ?? {}) as { lines?: readonly number[] };
+  const runs: [first: number, last: number][] = [];
+  for (const line of lines) {
+    const run = runs.at(-1);
+    if (run && line === run[1] + 1) run[1] = line;
+    else runs.push([line, line]);
+  }
+  return runs
+    .map(([first, last]) => (first === last ? first : `${first}–${last}`))
+    .join(", ");
+}
+
 /** Lines above the text itself: its name and description between two rules. */
 const headLines = (body: string) =>
   body.slice(0, body.length - withoutFrontMatter(body).length).split("\n")
@@ -569,7 +583,11 @@ function EditText({
         />
       ) : save.error ? (
         <FormError>
-          {reasonRefusal(t, save.error, REFUSED, "agent.manage", role)}
+          {secretLines(save.error) === ""
+            ? reasonRefusal(t, save.error, REFUSED, "agent.manage", role)
+            : t("agent.memory.files.refused.secretLines", {
+                lines: secretLines(save.error),
+              })}
         </FormError>
       ) : null}
       <Text variant="meta" id={hintId}>

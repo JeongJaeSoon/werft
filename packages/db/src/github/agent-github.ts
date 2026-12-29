@@ -46,6 +46,7 @@ import {
   workspaceRepositoryCeiling,
 } from "./github-settings.ts";
 import { agentGitHubSettingsColumns } from "./live-columns.ts";
+import { pushBlockReason } from "./push-block-reason.ts";
 
 const AGENT_OPERATIONS = [
   "set_agent_github",
@@ -349,6 +350,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
   const pinStore = createPostgresGitHubPinStore(db);
   return {
     settings: (agentId) => agentGitHubSettingsOf(db, agentId),
+    pushBlockReason: (workspaceId, agentId) =>
+      pushBlockReason(db, workspaceId, agentId),
     repositoryCeiling: (workspaceId) =>
       workspaceRepositoryCeiling(db, workspaceId),
 

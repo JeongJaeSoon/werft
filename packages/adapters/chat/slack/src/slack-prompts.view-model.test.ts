@@ -95,12 +95,6 @@ describe("the Slack permission card and its view model", () => {
       lines: ["Run a command", "Why · Check the tree"],
     },
     {
-      tool: "Write",
-      input: { file_path: "src/a.ts" },
-      context: {},
-      lines: ["Write a file", "Change · src/a.ts"],
-    },
-    {
       tool: "Bash",
       input: { command: "git status", description: "Check the tree" },
       context: { folder: "payments" },

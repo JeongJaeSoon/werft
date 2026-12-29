@@ -226,6 +226,181 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 <NextRelease />
 
+### `v0.8.0`으로 올리기 전에 할 일
+
+**이 판에서 되돌릴 때는 `helm rollback`만 하지 않고 [SQL을 먼저 돌린다](#v080에서-되돌리는-순서).** 아래 절의 "`v0.7.0`로 되돌릴 수 있다"도 이 순서를 지킨다는 뜻이다.
+
+해당하는 것만 한다. 백업은 모두 한다.
+
+1. **`v0.7.0`을 건너뛰고 올리는 설치**: [`v0.7.0` 절의 올리기 전](#v070으로-올리기-전에-할-일)과 [올린 뒤](#v070으로-올린-뒤에-할-일)에 할 일도 한다. 올리는 순서는 이 절을 따른다.
+2. **`Unassigned agents` 팀이 있는 설치**: [명단을 보고 맡을 사람을 정한다](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스). 그 팀의 에이전트를 맡을 팀이 따로 있으면 담당 팀을 바꾼다.
+3. **API 키로 도는 자동 작업**: [누가 만든 키를 쓰는지 본다](/run-server/self-hosting/upgrade-compose#agent-account-sessions).
+4. **API를 직접 부르는 프로그램, 서버 명령이나 `login-recovery.ts` 출력을 읽는 스크립트**: [변경 기록](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)의 `v0.8.0` "맞지 않는 변경"과 [지우는 이름의 표](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)를 보고 고친다.
+5. **복제한 세션**: [필요한 파일을 내려받는다](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스).
+6. **"옮기는 작업이 할 일"을 "실제로 옮김"으로 정한 설치**: [오래된 모델 호출을 먼저 세어 볼지 정한다](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스). `v0.7.0`보다 앞선 판에서 올리고 그 판으로 되돌릴 수 있으면 "세어 보기만 함"으로 둔다.
+7. **DB의 `application_name` 전체를 맞춰 보는 경보나 화면**: 끝에 `+moved-calls`가 붙으므로 앞부분만 보게 고친다.
+8. **콘솔 앞에 ingress나 proxy를 둔 설치**: [64MB 본문을 받게 한다](#웹-콘솔에서-파일을-주고받는-릴리스).
+9. **바깥으로 나가는 주소를 좁혔고 Google Drive를 쓸 설치**: [Google 주소를 연다](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스).
+10. **[백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)한다.**
+
+### `v0.8.0`으로 올리는 순서
+
+**`api`, `slack`, `scheduler`를 모두 내린 뒤에 migrate한다.**
+
+1. [1단계](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)의 egress proxy 교체까지 한다.
+2. 제어 영역의 `helm upgrade` 바로 앞에서 [셋을 0으로 줄이고](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) 바로 올린다. `api.autoscaling`을 켰으면 `helm upgrade` 뒤에 api를 직접 띄운다.
+3. [2단계](#2-최종-worker-교체)로 worker를 바꾼다.
+
+- 내린 동안 웹과 Slack은 답하지 않고 로그인할 수 없다. api가 1분 넘게 없으면 도는 턴이 끊기고, 대화의 답은 그 전에도 끊길 수 있다. 도는 턴이 없거나 적을 때 올린다.
+- `api.autoscaling`을 켠 설치는 `helm upgrade`가 끝난 뒤에 api를 띄우므로 api가 없는 시간이 약 5분이다. 시험한 설치에서 264초, 되돌렸다가 다시 올릴 때 268초였다.
+- migrate가 실패하면 원인을 고치고 같은 `helm upgrade`를 다시 실행한다. 멈춘 채로 앞선 판으로 되돌리지 않는다([migrate가 실패하는 때](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)).
+- **콘솔(web)을 따로 서비스하는 설치**: `api`와 egress proxy를 먼저 올리고 콘솔을 나중에 올린다. 새 콘솔은 앞선 `api`에서 공유 채널, 웹 검색, 채널 읽기 설정을 저장하지 못한다.
+
+### `v0.8.0`으로 올린 뒤에 할 일
+
+1. 열어 둔 콘솔을 새로 고친다.
+2. `werft-cut-turn-retry-since` Job의 로그를 보고, 재시도 시각을 적지 못했으면 [손으로 적는다](#확인).
+3. 팀마다 관리자로 둘 사람만 남기고 나머지를 [팀 멤버로 낮춘다](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
+4. 프라이머리 오너가 없는 워크스페이스는 `Unassigned agents` 팀의 [팀 관리자를 정한다](/run-server/self-hosting/upgrade-compose#올리기-전에-팀-관리자를-정한다).
+
+### `v0.8.0`에서 되돌리는 순서
+
+먼저 새 판이 떠 있는 동안 해당하는 것을 한다.
+
+1. 콘솔에서 [예약한 삭제를 확인한다](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스).
+2. [거절로 멈춘 대화](#거절하면-작업이-멈추는-릴리스)에 메시지를 보낸다.
+3. [파일이 붙은 기다리는 일](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스)을 끝낸다.
+4. [서비스 계정으로 연결한 Google Drive](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스)를 해제한다.
+5. 세션에서 남길 변경을 [commit해서 push한다](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스).
+6. 되돌아갈 revision을 [고르고](#되돌리기) 그 값으로 [`upgrade-check.ts`](#3-검사-결과와-예외)를 돌린다. api Pod가 필요하다.
+
+그다음 아래 순서로 한다. **SQL 없이 `helm rollback`만 하면 아무도 워크스페이스를 관리할 수 없다.**
+
+1. [서버를 모두 내린다](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
+2. [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)한다.
+3. [되돌리는 SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)을 DB 소유자 role로 돌린다.
+4. [`helm rollback`한다](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스). `api.autoscaling`을 켰으면 `--wait` 없이 되돌리고 바로 이어서 api를 직접 띄운다. 띄우지 않으면 웹과 Slack이 계속 답하지 않는다.
+
+### 멤버가 나가도 워크스페이스와 에이전트의 MCP 연결이 남는 릴리스
+
+이 릴리스부터 멤버를 비활성화하면 그 멤버의 개인 MCP 연결만 지우고, 워크스페이스와 에이전트에 붙인 연결은 남긴다. 올릴 때 꼭 할 일은 없다. 남은 연결을 끊는 법과 되돌릴 때 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스)을 본다.
+
+### 쓰지 않는 이름과 설정을 API에서 지우는 릴리스
+
+Werft API를 직접 부르는 프로그램이 있으면 올리기 전에 고친다. 바뀐 이름, 지운 필드와 주소, 되돌릴 때 달라지는 것은 [단일 서버 업그레이드의 같은 릴리스 절](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)에 있다.
+
+올린 뒤 열어 둔 콘솔을 새로 고친다. 새로 고치기 전에는 GitHub 설정 저장이 실패하고, 일부 에이전트의 Slack 탭이 오류 화면이 될 수 있다.
+
+chart는 이제 Codex 이미지와 `codexSandbox`, `slack.inputHoldSec`, `config.aws.secretsManagerEndpointUrl`을 따로 알아보지 않는다. values에 남아 있으면 지운다. Claude가 아닌 worker 이미지는 전처럼 거절한다.
+
+### 모든 팀이 같은 규칙을 따르는 릴리스
+
+제어 영역의 `helm upgrade`를 돌리기 전에 `Unassigned agents` 팀의 명단을 보고, [팀 관리자를 정한다](/run-server/self-hosting/upgrade-compose#올리기-전에-팀-관리자를-정한다). 활성 리드가 없으면 올릴 때 프라이머리 오너가 이 팀의 팀 관리자가 된다. 이 팀을 찾는 법, 팀 멤버가 새로 할 수 있게 되는 것, 공유한 세션을 보는 사람, 되돌리는 법은 [단일 서버 업그레이드의 같은 절](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)에 있다.
+
+### 지운 부탁의 파일을 가리는 릴리스
+
+**복제한 세션에서 필요한 파일은 올리기 전에 내려받아 둔다.** 원래 세션이 비워졌으면 올린 뒤에는 복제할 때 가져온 파일을 열 수 없다. 올린 뒤에는 Slack에서 지워진 부탁의 파일을 아무도 내려받을 수 없고, 지워지지 않은 부탁의 옛 파일이 함께 가려질 수 있다. 가려지는 것, 오너가 할 수 있게 되는 삭제, 되돌리기 전에 확인할 것은 [Compose 문서의 같은 절](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스)과 같다.
+
+### 거절하면 작업이 멈추는 릴리스
+
+올릴 때 할 일은 없다. `v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다). 되돌리기 전에, 거절로 멈춰 있는 대화에서 따로 둔 입력을 에이전트에게 전하려면 그 대화에 먼저 메시지를 보낸다. 되돌린 동안 보낸 메시지에는 따로 둔 입력이 실리지 않고, 다시 올린 뒤에도 전해지지 않는다([자세한 동작](/sessions/waiting-and-resume#denial)).
+
+### 오래된 모델 호출을 옮기는 릴리스
+
+**"옮기는 작업이 할 일"을 "실제로 옮김"으로 정한 설치만 올리기 전에 읽는다.** 이 릴리스부터 `session-archive` CronJob이 오래된 모델 호출도 checkpoint bucket으로 옮기고 DB에서 지운다. 먼저 세어 보거나 멈추는 법, 옮기지 않는 때, 바뀌는 DB 연결 이름, `v0.7.0`이나 `v0.6.21`로 되돌릴 때 보이는 것은 [Compose 문서의 같은 절](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스)과 같다.
+
+- 롤아웃 중에 CronJob이 돌아도 앞 판의 Pod가 하나라도 DB에 붙어 있으면 모델 호출을 옮기지 않는다.
+- `helm rollback`은 bucket을 다시 만들지 않는다. 되돌릴 때는 Compose 문서의 AWS S3 설치와 같다.
+- bucket의 `model-call-archive/`는 옮긴 호출의 유일한 사본이다. DB와 bucket을 따로 백업하면 이 자리도 함께 백업한다.
+
+### 막힌 주소와 허용 요청의 API 칸이 바뀌는 릴리스
+
+이 API를 읽는 프로그램이 있을 때만 할 일이 있다. `v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다).
+
+- **호환되지 않는 API 변경이 있다.** `GET /v1/workspace/egress-denials`와 `GET /v1/agents/{id}/egress-denials`의 줄, 허용 요청(`…/egress-allow-requests`)의 `agents`에서 `first_denied_at`은 `first_denied_on`, `last_denied_at`은 `last_denied_on`이 되고 값은 UTC 날짜(`YYYY-MM-DD`)다. 새로 남는 `request_egress_destination` receipt도 같다. 허용 요청의 `agents`에서는 두 칸이 답에 없을 수 있다. 이 값을 읽는 프로그램을 고친다.
+- **턴 수가 선택 칸이 된다.** 막힌 주소 목록의 `denied_turns`, 접속한 주소 목록(`GET /v1/workspace/egress-accesses`, `GET /v1/agents/{id}/egress-accesses`)의 `turns`, 허용 요청의 `recorded_denied_turns`는 답에 없을 수 있다. 새로 남는 `request_egress_destination` receipt에는 `recorded_denied_turns`가 없다. 이 값이 늘 있다고 보는 프로그램을 고친다.
+- 올리기 전에 받은 두 막힌 주소 목록의 `next_cursor`는 `400`으로 거절된다. 첫 쪽부터 다시 읽는다.
+- git과 공개 패키지 받기의 요청 수와 바이트는 api와 egress proxy가 모두 새 판이 된 뒤의 접속부터 센다. 그 전의 접속은 `GET /v1/workspace/egress-log`에서 `null`(알 수 없음)이다.
+
+### 역할의 이름과 팀 멤버의 권한이 바뀌는 릴리스
+
+[1단계](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)에서 제어 영역의 `helm upgrade`를 돌리기 바로 앞에 `api`, `slack`, `scheduler`를 내린다. 까닭과 바뀌는 것, 되돌리는 법은 [단일 서버 업그레이드의 같은 절](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)에 있다. `slack.enabled: false`인 설치는 slack을 뺀다.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
+```
+
+그 `helm upgrade`가 셋을 values의 수로 다시 띄운다. `api.autoscaling.enabled: true`인 설치는 replica가 0인 api를 HorizontalPodAutoscaler가 늘리지 않으므로, `helm upgrade`가 끝나면 `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>`로 직접 띄운다.
+
+- **내린 채로 두지 않는다.** 그동안 웹과 Slack은 답하지 않는다. 제어 영역의 values 파일까지 만들어 둔 뒤에 내리고 바로 올린다. api가 1분 넘게 없으면 돌던 세션의 worker가 끝나 그 턴이 끊긴다. 하던 대화의 답은 그 전에도 끊길 수 있으므로 쓰는 사람이 적을 때 한다.
+- **옛 api를 남긴 채 올리지 않는다.** 새 api로 바뀌는 동안 옛 api로 간 요청은 거절되고, 웹에서 보낸 말의 첫 시도가 실패할 수 있다.
+- **Helm 4에서 `.spec.replicas`의 충돌(`conflict occurred while applying object`)로 멈추면** 같은 명령에 `--force-conflicts`를 붙여 바로 다시 돌린다. 손으로 바꾼 수를 Helm이 되찾게 한다. 아래의 `helm rollback`도 같다.
+
+앞선 판으로 되돌릴 때는 [업그레이드 전 검사](#3-검사-결과와-예외)의 `upgrade-check.ts`를 먼저 돌린 뒤 서버를 모두 내리고, [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)하고, [같은 절의 되돌리는 SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)을 `way-back.sql`로 저장해 DB 소유자 role로 돌리고 나서 [되돌린다](#되돌리기). SQL을 빼고 `helm rollback`만 하면 아무도 워크스페이스를 관리할 수 없다. `slack.enabled: false`인 설치는 아래의 내리는 명령과 `rollout status`에서 slack을 뺀다.
+
+먼저 서버를 모두 내린다.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler deploy/werft-reconciler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler,reconciler)'   # expect no pods
+```
+
+여기서 [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)한다. 백업을 뜬 뒤에 SQL을 돌린다.
+
+```bash
+psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f way-back.sql
+```
+
+그다음 되돌린다. `api.autoscaling`을 켜지 않은 설치는 다음과 같다.
+
+```bash
+helm -n werft rollback werft <revision> --wait --timeout 10m
+```
+
+`api.autoscaling.enabled: true`인 설치는 `--wait` 없이 되돌리고 바로 이어서 api를 띄운다. api를 띄우지 않으면 웹과 Slack이 계속 답하지 않는다.
+
+```bash
+helm -n werft rollback werft <revision>
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```
+
+**`api.autoscaling`을 켠 설치에서 `--wait`를 붙여 되돌려 10분 뒤 실패했으면** 아래로 이어 간다. SQL은 이미 끝났으니 백업과 SQL은 다시 하지 않는다. `slack.enabled: false`인 설치는 여기의 `rollout status`에서도 slack을 뺀다.
+
+- `helm rollback`을 한 번 더 한다. api만 띄워도 앞선 판은 돌지만, 이력에는 되돌리기가 `failed`, 새 판이 `deployed`로 남아 다시 올릴 때 `deployed_values`가 새 판의 값을 읽는다. 한 번 더 하면 이력의 마지막이 `deployed`이고 되돌아간 판이 된다.
+- 두 번째 `helm rollback` 전에는 runtime을 `rollout status`로 기다리지 않는다. 10분이 이미 지나 있어 `exceeded its progress deadline`으로 바로 끝난다. `READY` 수로 본다.
+- runtime이 준비되기 전에 두 번째 `helm rollback`을 하는 것은 해 보지 않았다. 기다리는 줄을 빼지 않는다.
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+kubectl -n werft get deploy werft-api werft-conversation-runtime   # repeat until READY is full (about a minute for the runtime)
+helm -n werft rollback werft <revision>                            # the same revision as the first time, without --wait
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```
+
+### 웹 콘솔에서 파일을 주고받는 릴리스
+
+이 릴리스부터 콘솔의 글 쓰는 칸에 파일을 붙이고, 에이전트가 건넨 파일을 답 바로 아래에서 받는다. 올린 파일이 놓이는 곳과 되돌릴 때 볼 것은 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스)에 있다.
+
+- **콘솔 앞의 ingress가 64MB 본문을 받게 한다.** ingress-nginx의 기본값은 1MB이므로 `ingress.annotations`에 `nginx.ingress.kubernetes.io/proxy-body-size: 65m`을 더한다. 다른 controller도 본문 크기의 상한을 본다.
+- 올리는 동안에는 두 판의 API가 잠시 섞인다. 그때 파일을 붙이지 못했으면 다 올린 뒤에 다시 붙인다.
+- `v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다).
+
+### Google Drive를 연결하고 한국어·일본어 글꼴을 넣는 릴리스
+
+이 릴리스부터 [Google Drive](/integrations/google-drive)를 MCP 서버 목록에서 골라 연결한다. 올릴 때 꼭 할 일은 없다. 올리는 순서, 여는 주소, 커지는 worker 이미지, 되돌리기 전에 할 일은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스)을 본다.
+
+### 원격에 있는 이력을 checkpoint에 넣지 않는 릴리스
+
+`v0.7.0` 다음 판부터 저장소를 골라 연 세션은 그 저장소의 원격에서 받은 이력을 checkpoint에 넣지 않고 되살릴 때 저장소에서 다시 받는다. 도중에 붙인 저장소에서 브랜치를 만들어 일하면 그 저장소의 이력은 checkpoint에 들어간다. 설정할 것은 없다. DB migration 하나가 push 기록(`session_pushes`)에 열을 더하고 index를 만든다. 이력이 큰 저장소를 쓰면 `worker.workspace.quotaMb`에 그 이력만큼 여유를 둔다. 올리는 동안과 되돌릴 때, 그리고 받았던 커밋이 원격에서 사라졌을 때 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)을 본다.
+
 ### `v0.7.0`으로 올리기 전에 할 일
 
 해당하는 것만 한다. 첫 항목은 하지 않으면 올라가지 않는다. DB 소유자 암호는 Kubernetes 설치에서 할 일이 없다.

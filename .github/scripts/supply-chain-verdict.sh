@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # The release policy over the scans' result files
 # `supply-chain-verdict.sh <result dir> <warn|fail>
-#   [all|amd64|dependencies|docker-slot-<arch>]`.
+#   [all|amd64|dependencies]`.
 #
 # Reads each app on each arch, <app>-<arch> (image-scan.sh), and npm
-# (npm-audit.ts) from <result dir>/<name>.txt; `docker-slot-<arch>` reads that
-# one scan alone, of the dind image the chart pins (images.yml
-# docker-slot-scan): not an image Werft releases, so no other scope judges it
-# and no release waits on it. `found <n>`, a high or
+# (npm-audit.ts) from <result dir>/<name>.txt. `found <n>`, a high or
 # critical finding with a fix available, fails, except on a pull request whose
 # images were planned out: it changes no dependency, so an advisory published
 # since is not its own, and main's own runs and the daily issue report it. A
@@ -54,7 +51,6 @@ case "$scope" in
   all) scans=({control-host,worker,egress-proxy}-{amd64,arm64} npm) ;;
   amd64) scans=({control-host,worker,egress-proxy}-amd64 npm) ;;
   dependencies) scans=(npm) ;;
-  docker-slot-amd64 | docker-slot-arm64) scans=("$scope") ;;
   *) echo "::error::unknown scan scope"; exit 2 ;;
 esac
 unrelated=0

@@ -4,10 +4,13 @@ import {
   type AgentGitHubActivityResponse,
   type AgentGitHubFeatures,
   type AgentGitHubFeatureUnavailable,
+  type AgentGitHubPushBlock,
   type AgentGitHubRepositoryUnavailable,
   type AgentGitHubResponse,
   type AgentGitHubSettings,
+  type AgentGitHubSettingsRow,
   catalogIdOfRef,
+  type EffectiveGitHubPolicy,
   GITHUB_FEATURES_DEFAULT,
   type GitHubAppRole,
   githubEffectiveFeatures,
@@ -254,6 +257,24 @@ export function createAgentGitHubService(deps: {
       ? catalog.repositories[id]
       : undefined;
 
+  /** Why the policy blocks pushes; null when it does not, or no one can tell. */
+  async function pushBlockReason(
+    workspaceId: string,
+    agentId: string,
+    policy: EffectiveGitHubPolicy,
+    row: AgentGitHubSettingsRow | null,
+  ): Promise<AgentGitHubPushBlock | null> {
+    // Settings no one can read block pushes for a reason of their own.
+    if (policy.pushAttached !== "deny" || policy.settings === "invalid") {
+      return null;
+    }
+    // With no row, only a pin's retired approval switch blocks.
+    if (row === null || row.pushAttached === "ask") return "approval_retired";
+    return row.pushAttached === "deny"
+      ? store.pushBlockReason(workspaceId, agentId)
+      : null;
+  }
+
   const manage = (caller: Caller, agentId: string) =>
     requirePermitted(authorization, caller, "agent.manage", {
       kind: "agent",
@@ -435,6 +456,12 @@ export function createAgentGitHubService(deps: {
         // the column, allows; the retired `ask` or approval switch, or a value
         // this image cannot read, shows as `deny`.
         push_attached: policy.pushAttached,
+        push_block_reason: await pushBlockReason(
+          workspaceId,
+          agentId,
+          policy,
+          agentRow,
+        ),
         legacy_defaults: legacyDefaults,
         options: {
           repositories,

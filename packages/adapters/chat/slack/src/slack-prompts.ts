@@ -13,7 +13,6 @@ import {
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
   type SlackSaid,
-  shownCommand,
   slackCutOffWords,
   spelledOut,
   THREAD_POST_REQUEST_TOOL,
@@ -41,6 +40,12 @@ import {
   slackQuestionCard,
   slackSettledQuestion,
 } from "./slack-question-card.ts";
+import {
+  preformattedText,
+  readsWhole,
+  slackInputCut,
+  slackRequestInput,
+} from "./slack-request-input.ts";
 import {
   sessionRulesNotAsked,
   sessionRulesText,
@@ -128,9 +133,6 @@ type PromptCopy = {
   /** The form closed on a request this person cannot answer here. */
   unavailable: string;
   retry: string;
-  /** The folded raw input's title. */
-  rawInput: string;
-  details: string;
   /** How a settled card ended, decided in Slack or by no one. */
   settled: Record<SlackPromptResult, string>;
   /** How a settled card ended, decided on the web. */
@@ -190,8 +192,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     unavailable:
       "이 요청은 여기서 답할 수 없어요. 스레드의 안내를 확인해 주세요",
     retry: "잠시 뒤 다시 제출해 주세요",
-    rawInput: "입력 원본",
-    details: "자세히",
     settled: {
       allowed: "허용됨",
       allowedSession: "이 세션 동안 허용됨",
@@ -280,8 +280,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     unavailable:
       "このリクエストにはここで回答できません。スレッドの案内を確認してください",
     retry: "しばらくしてからもう一度送信してください",
-    rawInput: "入力の原文",
-    details: "詳細",
     settled: {
       allowed: "許可済み",
       allowedSession: "セッション中は許可",
@@ -372,8 +370,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     unavailable:
       "This request can't be answered here. See the note in the thread",
     retry: "Please submit again in a moment",
-    rawInput: "Raw input",
-    details: "Details",
     settled: {
       allowed: "Allowed",
       allowedSession: "Allowed for session",
@@ -427,11 +423,8 @@ export const BUTTON_TEXT_MAX = 75;
 const OPTION_TEXT_MAX = 75;
 const LABEL_MAX = 2000;
 const MODAL_TITLE_MAX = 24;
-const INPUT_PREVIEW_MAX = 2500;
 const OPTIONS_MAX = 100;
 const QUESTIONS_MAX = 10;
-const CONTAINER_TITLE_MAX = 150;
-const CONTAINER_BLOCKS_MAX = 10;
 const CONTEXT_TEXT_MAX = 3000;
 const BRANCH_MAX = 40;
 // The confirm dialog's 300 characters, less the longest sentence around the rule.
@@ -553,61 +546,6 @@ export function button(
     ...(style === undefined ? {} : { style }),
     ...(confirm === undefined ? {} : { confirm }),
   };
-}
-
-/**
- * The raw input as a person reads it: an object's fields one by one, a
- * string field's own line breaks kept rather than shown as `\n`. An input
- * with nothing to list (`{}`, `""`, `null`) shows as JSON, so the card says
- * the input was empty; null only when there is no JSON form at all.
- */
-function inputPreview(input: unknown, max = INPUT_PREVIEW_MAX): string | null {
-  if (input === undefined) return null;
-  let text: string;
-  try {
-    if (input === null) {
-      text = "null";
-    } else if (typeof input === "string") {
-      text = input;
-    } else if (typeof input === "object" && !Array.isArray(input)) {
-      text = Object.entries(input)
-        .map(([key, value]) => {
-          if (typeof value !== "string") {
-            return `${key}: ${JSON.stringify(value, null, 2) ?? String(value)}`;
-          }
-          return value.includes("\n")
-            ? `${key}:\n${value}`
-            : `${key}: ${value}`;
-        })
-        .join("\n");
-    } else {
-      text = JSON.stringify(input, null, 2) ?? "";
-    }
-    if (text === "") text = JSON.stringify(input) ?? "";
-  } catch {
-    return null;
-  }
-  return text === "" ? null : clip(spelledOut(text), max);
-}
-
-/**
- * All of an input, in pieces as long as a card's preview. Null when the card
- * would not show it as it is: the guard changes some of it, or it is longer
- * than one folded block holds.
- */
-function wholeInput(input: unknown, guard?: SlackTextGuard): string[] | null {
-  const text = [...(inputPreview(input, Number.POSITIVE_INFINITY) ?? "")];
-  const pieces: string[] = [];
-  for (let at = 0; at < text.length; at += INPUT_PREVIEW_MAX) {
-    pieces.push(text.slice(at, at + INPUT_PREVIEW_MAX).join(""));
-  }
-  const kept = guard === undefined ? undefined : keptBy(guard);
-  const asWritten = [...pieces, text.join("")].every(
-    (piece) => kept === undefined || kept(piece) === piece,
-  );
-  return asWritten && pieces.length > 0 && pieces.length <= CONTAINER_BLOCKS_MAX
-    ? pieces
-    : null;
 }
 
 /** The three characters Slack reads as controls in mrkdwn. */
@@ -824,29 +762,6 @@ function guardedDisplay(
   }
 }
 
-function preformatted(text: string) {
-  return {
-    type: "rich_text",
-    elements: [
-      {
-        type: "rich_text_preformatted",
-        elements: [{ type: "text", text }],
-      },
-    ],
-  };
-}
-
-/** Folded by default: what a person may open, never what they decide on. */
-function folded(title: string, texts: readonly string[]) {
-  return {
-    type: "container",
-    is_collapsible: true,
-    default_collapsed: true,
-    title: plain(title, CONTAINER_TITLE_MAX),
-    child_blocks: texts.map(preformatted),
-  };
-}
-
 const summaryLine = ({
   verb,
   target,
@@ -867,9 +782,10 @@ function shortBranch(branch: string): string {
 }
 
 /**
- * The card for a request: a fixed title, the request in plain words, the
- * raw input folded, its buttons, and when it expires. Model-written text
- * goes in a mrkdwn field in a question alone, escaped as a reply's is.
+ * The card for a request: a fixed title, the request in plain words, what
+ * decides what it does, the rest of its input folded, its buttons, and when it
+ * expires. Model-written text goes in a mrkdwn field in a question alone,
+ * escaped as a reply's is.
  */
 export type SlackPromptMessageOptions = {
   locale: UserLocale;
@@ -879,7 +795,7 @@ export type SlackPromptMessageOptions = {
   linkUrl?: string;
   /** The outbox guard over the card's text, in its conversation's scope. */
   guard?: SlackTextGuard;
-  /** Drawn in a window, which takes no folded block: the raw input lies open. */
+  /** Drawn in a window, which takes no folded block: all of the input lies open. */
   inWindow?: true;
 };
 
@@ -924,16 +840,18 @@ export function slackPromptMessage(
     options.linkUrl !== undefined && isSafeLink(options.linkUrl)
       ? options.linkUrl
       : null;
+  let metaLink = link;
   let line: string;
 
   {
     const toAgent = writesToAgent(asked.tool);
-    // An allow is for a text the person can read whole here.
-    const whole = toAgent ? wholeInput(asked.input, options.guard) : null;
+    const kept = options.guard === undefined ? null : keptBy(options.guard);
     // A post to the thread is allowed on the card that draws it as the thread
-    // will (`slackThreadPostCard`), or on the web; never here.
+    // will (`slackThreadPostCard`), or on the web; never here. An agent's text
+    // is allowed where the person can read it whole.
     const post = asked.tool === THREAD_POST_REQUEST_TOOL;
-    const allowable = !post && (!toAgent || whole !== null);
+    const allowable =
+      !post && (!toAgent || readsWhole(asked.input, kept ?? ((text) => text)));
     // A call auto mode refused is allowed once, never for the session. What
     // is written to an agent says itself how long its allow lasts.
     const offer =
@@ -951,24 +869,26 @@ export function slackPromptMessage(
       options.locale,
     );
     line = summaryLine(summary);
-    const preview = inputPreview(
-      options.guard === undefined
-        ? prompt.input
-        : guardedStrings(prompt.input, keptBy(options.guard), true),
+    const inWindow = options.inWindow === true;
+    const { target } = summary;
+    const input = slackRequestInput(
+      {
+        tool: asked.tool,
+        input:
+          kept === null
+            ? prompt.input
+            : guardedStrings(prompt.input, kept, true),
+      },
+      { target, inWindow, locale: options.locale },
     );
-    const open = options.inWindow === true && preview !== null;
-    // What the allow runs, whole and open: the line it stands for may be cut.
-    // In a window the input lies open below, the command in it.
-    const command = open ? null : shownCommand(prompt.tool, prompt.input);
+    // The whole command lies open below: the line it stands for may cut it.
     blocks.push(
-      ...summaryRows(summary, command === null ? line : summary.verb, plain),
+      ...summaryRows(summary, input.command ? summary.verb : line, plain),
+      ...input.first,
     );
-    if (command !== null) {
-      blocks.push(preformatted(clip(command.trim(), INPUT_PREVIEW_MAX)));
-    }
     // What lies open below needs no first lines of it here.
-    if (summary.excerpt !== null && !open) {
-      blocks.push(preformatted(summary.excerpt));
+    if (summary.excerpt !== null && !inWindow) {
+      blocks.push(preformattedText(summary.excerpt));
     }
     const { confirm } = prompt;
     if (confirm !== undefined) {
@@ -1000,17 +920,7 @@ export function slackPromptMessage(
         elements: [plain(copy.classifierOnce, CONTEXT_TEXT_MAX)],
       });
     }
-    if (preview !== null) {
-      const texts = whole ?? [preview];
-      blocks.push(
-        ...(open
-          ? [
-              { type: "context", elements: [plain(copy.rawInput)] },
-              ...texts.map(preformatted),
-            ]
-          : [folded(copy.rawInput, texts)]),
-      );
-    }
+    blocks.push(...input.rest);
     if (toAgent || !allowable) {
       blocks.push({
         type: "context",
@@ -1018,6 +928,13 @@ export function slackPromptMessage(
           plain(allowable ? copy.toAgent : copy.answerOnWeb, CONTEXT_TEXT_MAX),
         ],
       });
+    }
+    // What is written to an agent says itself where it is read whole.
+    if (input.cut && !toAgent) {
+      const at = { inWindow, link, locale: options.locale, value };
+      blocks.push(slackInputCut(at));
+      // One link to the web is enough.
+      if (inWindow) metaLink = null;
     }
     blocks.push({
       type: "actions",
@@ -1080,7 +997,7 @@ export function slackPromptMessage(
     }
   }
 
-  blocks.push(slackPromptMeta(prompt.expiresAt, link, options.locale));
+  blocks.push(slackPromptMeta(prompt.expiresAt, metaLink, options.locale));
   return {
     text: slackCardText({
       locale: options.locale,

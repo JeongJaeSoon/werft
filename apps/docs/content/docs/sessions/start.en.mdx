@@ -170,7 +170,7 @@ In the web console, only the creator of a session a person started sees a button
 
 Changing a session started in a Slack channel's thread to **Chosen teams**, **Chosen people** or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing who can see it back later does not reconnect the thread. Messages already posted stay in the channel.
 
-Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace owners (the primary owner can still read it through [Audit view](/run-server/self-hosting/users-and-keys#audit-view), which records a reason). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`.
+Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace owners (the primary owner can still read it through [Audit view](/audit#audit-view), which records a reason). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`.
 
 Who sees a session as its channel changes between private and public depends on whether viewers were chosen.
 

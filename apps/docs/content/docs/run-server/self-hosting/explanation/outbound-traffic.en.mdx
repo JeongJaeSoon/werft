@@ -53,7 +53,7 @@ When you add an address in the console, the default is **Read only** (`GET`, `HE
 
 When a workspace owner turns on [public web reading](/agents/network-access#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
 
-Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, sessions of an agent with GitHub off can call the GitHub API directly with their own token, and those calls do not go through Werft's push policy, checks or records. A session of an agent with GitHub on calls it with a [read-only GitHub App token](/integrations/github#session-github) even when you do not allow it, and a token of its own is removed on the way out.
+Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, sessions of an agent with GitHub off can call the GitHub API directly with their own token, and those calls do not go through Werft's push policy, checks or records. A session of an agent with GitHub on calls it with a [read-only GitHub App token](/integrations/github#session-github) even when you do not allow it, and a token of its own is removed on the way out. The GitHub API only reads while it is not an allowed address.
 
 ## Traffic the system passes through for the agent [#brokered]
 
@@ -146,6 +146,103 @@ When you narrow a firewall or security group, fill in the addresses your install
 | In | User browsers and API clients | api (`3000`) | Port of the entry point | Always |
 
 The security group of the egress proxy is where outbound agent (session) traffic passes. Image pulls do not pass it. If NetworkPolicy is off or the CNI does not enforce it, nothing forces a worker through the proxy. If you narrow it, addresses registered in the categories above must also be within that rule to be reached. The Helm chart's NetworkPolicy opens all TCP except the database and metrics ports, plus DNS, for the egress proxy (narrow it further with `networkPolicy.egressProxy`), opens only DNS, `443` and the database port for the slack Pod, and does not narrow the outbound paths of api, scheduler and reconciler.
+
+### An example NetworkPolicy that narrows where the servers connect [#server-network-policy]
+
+The example below lets the server Pods of a chart install (release and namespace named `werft`) connect only to the places it lists. Internal network ranges and the cloud metadata address (`169.254.0.0/16`) are closed except for the listed addresses. Replace the three `10.0.x.x/32` addresses with your own.
+
+```yaml
+# werft-egress.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: werft-server-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: werft
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: NotIn
+        values: [egress-proxy, slack, worker, conversation-runtime, worker-prepull]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: werft}
+    # PostgreSQL
+    - to: [{ipBlock: {cidr: 10.0.10.10/32}}]
+      ports: [{protocol: TCP, port: 5432}]
+    # Object store on an internal network
+    - to: [{ipBlock: {cidr: 10.0.20.10/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    # Kubernetes API server endpoint (kubectl get endpoints kubernetes -n default)
+    - to: [{ipBlock: {cidr: 10.0.0.1/32}}]
+      ports: [{protocol: TCP, port: 6443}]
+    # HTTPS to public addresses
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: werft-egress-proxy-internal
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: werft
+      app.kubernetes.io/component: egress-proxy
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: werft
+              app.kubernetes.io/component: api
+    # Object store on an internal network
+    - to: [{ipBlock: {cidr: 10.0.20.10/32}}]
+      ports: [{protocol: TCP, port: 443}]
+```
+
+The egress proxy already has a NetworkPolicy from the chart, and NetworkPolicies only add up what they allow, so close its way into internal networks with a chart value. The `werft-egress-proxy-internal` policy above reopens what it still needs after that.
+
+Add the values below to the `values-<installation>.yaml` the install already passes, so that they stay through the next [upgrade](/run-server/self-hosting/upgrade-kubernetes). Set `VERSION` to the chart version installed now, and if you pass other values files with this one (`worker.json` and the like), add them with `-f` in the same order.
+
+```yaml
+# add to values-<installation>.yaml
+networkPolicy:
+  egressProxy:
+    exceptCidrs: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+```
+
+```sh
+kubectl -n werft apply -f werft-egress.yaml
+helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
+  --namespace werft -f values-<installation>.yaml --timeout 10m
+```
+
+- For a model connection, MCP server, GitHub Enterprise Server or monitoring destination on an internal network, add its address and port to both policies. A public address on a port other than `443` goes into `werft-server-egress`.
+- If the object store is a public address such as AWS S3, `werft-server-egress` reaches it through the last rule and the egress proxy through the chart's policy, so drop the object store entries.
+- For an install that gets cloud credentials from node metadata or a `169.254.x.x` address (IAM roles and the like), this example closes that address. Behavior on a cloud has not been checked.
+- Where the slack Pod connects is set by the chart's policy (DNS, `443`, the database port); this example does not change it. Workers and the conversation runtime also keep the chart's policies.
+- Checked with kindnet, the default CNI of kind. With a CNI that does not select Pods and nodes by `ipBlock`, such as Cilium, write these with that CNI's own policy (see `networkPolicy.egressProxy.exceptCidrs` in [values](/run-server/self-hosting/reference/configuration)).
+
+A single-server (Compose) install has no setting that decides where each service connects. You can open only the addresses in the table above on a firewall or security group outside the server, but that rule covers the whole server, so narrowing api and the egress proxy separately is hard, and the host's own traffic such as image pulls has to be opened too. A firewall outside the server may not see requests to the cloud metadata address, so check the cloud's metadata settings separately. Filtering each container inside the host has not been checked.
 
 ## Where to read next [#next]
 
