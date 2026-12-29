@@ -118,14 +118,22 @@ export type TurnEventMessageKey =
   | "session.event.unsavedWorkDropped.neverSaved"
   | "session.event.unsavedWorkDropped.sessionLimit"
   | "session.event.unsavedWorkDropped.sessionLimit.neverSaved"
+  | "session.event.unsavedWorkDropped.modelRemoved"
+  | "session.event.unsavedWorkDropped.modelRemoved.neverSaved"
   | "session.event.unsavedWorkDropped.workerReplaced"
   | "session.event.unsavedWorkDropped.workerReplaced.neverSaved"
   | "session.event.unsavedWorkDropped.noRepository"
   | "session.event.unsavedWorkDropped.neverSaved.noRepository"
   | "session.event.unsavedWorkDropped.sessionLimit.noRepository"
   | "session.event.unsavedWorkDropped.sessionLimit.neverSaved.noRepository"
+  | "session.event.unsavedWorkDropped.modelRemoved.noRepository"
+  | "session.event.unsavedWorkDropped.modelRemoved.neverSaved.noRepository"
   | "session.event.unsavedWorkDropped.workerReplaced.noRepository"
   | "session.event.unsavedWorkDropped.workerReplaced.neverSaved.noRepository"
+  | "session.event.unsavedWorkDropped.serverStopped"
+  | "session.event.unsavedWorkDropped.serverStopped.neverSaved"
+  | "session.event.unsavedWorkDropped.serverStopped.noRepository"
+  | "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository"
   | "session.event.continuedFromSave"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
@@ -280,6 +288,17 @@ const UNSAVED_WORK_KEYS = {
         "session.event.unsavedWorkDropped.sessionLimit.neverSaved.noRepository",
     },
   },
+  model_removed: {
+    repository: {
+      saved: "session.event.unsavedWorkDropped.modelRemoved",
+      neverSaved: "session.event.unsavedWorkDropped.modelRemoved.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.modelRemoved.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.modelRemoved.neverSaved.noRepository",
+    },
+  },
   worker_replaced: {
     repository: {
       saved: "session.event.unsavedWorkDropped.workerReplaced",
@@ -289,6 +308,17 @@ const UNSAVED_WORK_KEYS = {
       saved: "session.event.unsavedWorkDropped.workerReplaced.noRepository",
       neverSaved:
         "session.event.unsavedWorkDropped.workerReplaced.neverSaved.noRepository",
+    },
+  },
+  server_stopped: {
+    repository: {
+      saved: "session.event.unsavedWorkDropped.serverStopped",
+      neverSaved: "session.event.unsavedWorkDropped.serverStopped.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.serverStopped.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository",
     },
   },
 } as const satisfies Record<

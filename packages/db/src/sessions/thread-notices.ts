@@ -2,6 +2,7 @@ import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  type SaveBlock,
   type SlackNoticeName,
   type StashLeftOut,
   stoppedBackgroundCommands,
@@ -199,8 +200,15 @@ export type SessionThreadNotices = {
       sessionId: string;
       tooLarge: boolean;
       pushable: boolean;
+      /** Why, where that is known. */
+      block: SaveBlock | null;
     },
   ): Promise<void>;
+  /** Has a thread that was told so told of another cause, once a stretch. */
+  tellSaveCause(
+    tx: Database,
+    input: FailingSaves & { sessionId: string; block: SaveBlock },
+  ): Promise<number>;
   /**
    * Has the thread told, once a stretch, that work which still cannot be
    * saved is given up. When that went out; null while it is still on its way,
@@ -209,8 +217,31 @@ export type SessionThreadNotices = {
    */
   tellSavesFailing(
     tx: Database,
-    input: FailingSaves & { sessionId: string; pushable: boolean },
+    input: FailingSaves & {
+      sessionId: string;
+      pushable: boolean;
+      block: SaveBlock | null;
+    },
   ): Promise<Date | null | "undelivered">;
+  /**
+   * Has the thread told, once a turn, that this one waits until the work
+   * before it is saved, which failed, and how a person starts over without it.
+   * `files`: what then becomes of the files that are not saved.
+   */
+  tellTurnWaitsForSave(
+    tx: Database,
+    input: {
+      sessionId: string;
+      turnSequence: number;
+      block: SaveBlock | null;
+      files: "kept" | "lost";
+    },
+  ): Promise<number>;
+  /** Has the thread told, once a turn, that it starts once that is saved. */
+  tellTurnAfterSave(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number },
+  ): Promise<number>;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(
     tx: Database,

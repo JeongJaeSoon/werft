@@ -111,6 +111,7 @@ const MENTION = [
   ["thread_muted", "muted"],
 ] as const satisfies Rule;
 const SAVE = [...SESSION, ["saved", "went_on"]] as const satisfies Rule;
+const START = [["start_over", "over"]] as const satisfies Rule;
 const RUN = [["run_over", "over"]] as const satisfies Rule;
 const ROUTINE = [
   ["routine_on", "went_on"],
@@ -174,9 +175,14 @@ export const STANDING_RULES = {
 
   "save.limit": SAVE,
   "save.failing": SAVE,
+  "save.turn_waits": [
+    ["saved", "went_on"],
+    ["start_over", "over"],
+  ],
+  "save.under_way": START,
   "ending.failing": SAVE,
 
-  startLate: [["start_over", "over"]],
+  startLate: START,
   mentionWaiting: MENTION,
   mentionLate: MENTION,
   mentionRetrying: MENTION,

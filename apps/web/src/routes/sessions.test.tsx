@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   ADMISSION_STATE_VALUES,
   type ListPendingRequestsResponse,
+  SAVE_BLOCK_KINDS,
   SESSION_STATUS_VALUES,
   type SessionDetail,
   type SessionSummary,
@@ -2498,7 +2499,7 @@ describe("session detail", () => {
     [
       "publish_failed",
       "active",
-      "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
+      "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 저장하지 못한 까닭은 확인하지 못했습니다. 계속 이러면 Werft를 운영하는 분에게 알려 주세요.",
     ],
     // Paused, the worker is gone: nothing is held.
     ["workspace_too_large", "paused", null],
@@ -2523,6 +2524,62 @@ describe("session detail", () => {
       }
     });
   }
+
+  const heldFor = async (checkpoint_pending_cause: unknown, locale?: "en") => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailWith({
+        durability: {
+          ...detail.durability,
+          checkpoint_pending_reason: "publish_failed",
+          checkpoint_pending_cause: checkpoint_pending_cause as never,
+        },
+      }),
+      ...(locale === undefined ? [] : [locale]),
+    );
+    const held = await waitFor(() => {
+      const found = document.querySelector(
+        '[data-slot="session-checkpoint-held"]',
+      );
+      if (found === null) throw new Error("no notice");
+      return found.textContent ?? "";
+    });
+    cleanup();
+    return held;
+  };
+
+  test.each([
+    [
+      { kind: "submodule_changed", path: "vendor/lib" },
+      "submodule vendor/lib 안에 커밋하지 않은 변경이 있습니다. 그 변경을 submodule의 원격 저장소에 올리거나 되돌려 달라고 에이전트에게 말하세요.",
+    ],
+    [
+      { kind: "submodule_unpushed", path: "vendor/lib" },
+      "submodule vendor/lib에 원격에 없는 커밋이나 stash가 있습니다.",
+    ],
+    [
+      { kind: "submodule_remote_silent", path: null },
+      "submodule 하나의 원격이 답하지 않아서, 안의 커밋이 원격에도 있는지 확인하지 못했습니다.",
+    ],
+    [
+      { kind: "a_later_kind", path: "a.txt" },
+      "저장하지 못한 까닭은 확인하지 못했습니다.",
+    ],
+  ])("a session whose saves fail for %p says so", async (cause, words) => {
+    const held = await heldFor(cause);
+    expect(held).toStartWith("작업 공간의 저장 지점을 남기지 못했습니다.");
+    expect(held).toContain(words);
+  });
+
+  test("each cause has words of its own", async () => {
+    const said = new Set<string>();
+    for (const kind of SAVE_BLOCK_KINDS) {
+      const held = await heldFor({ kind, path: "vendor/lib" }, "en");
+      expect(held).not.toMatch(/[{}]|session\./);
+      said.add(held);
+    }
+    expect(said.size).toBe(SAVE_BLOCK_KINDS.length);
+  });
 
   test("the held-checkpoint notice stands once, in the checkpoints section above its heading", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
@@ -6168,7 +6225,7 @@ describe("session runtime", () => {
     );
     expect(
       await screen.findByText(
-        "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
+        "새로 시작했습니다. 앞 대화는 이어받지 않고, 저장한 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
       ),
     ).toBeTruthy();
   });

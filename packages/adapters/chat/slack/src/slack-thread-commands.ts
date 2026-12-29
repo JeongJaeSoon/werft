@@ -535,6 +535,12 @@ async function restartOf(
   if (items.length > 0) {
     more.push({ message: "restartEnded", count: items.length });
   }
+  if (went.unsaved !== undefined) {
+    more.push({
+      message:
+        went.unsaved === "kept" ? "restartUnsavedKept" : "restartUnsavedLost",
+    });
+  }
   await sayInThread(deps, post, {
     notice: went.closed
       ? closedNotice(went.cancelled)

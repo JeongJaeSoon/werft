@@ -3935,7 +3935,7 @@ export interface paths {
         put?: never;
         /**
          * Start a new context on the same session
-         * @description Stops the session's work and has its next turn start with no memory of the conversation so far. The workspace stays as it is, uncommitted files included, and so do the session's thread, title, sharing and budget. Nothing is run again: send the next input when you want work done. First the queued input is cancelled (each input's receipt fails with `CONTROL_SUPERSEDED`) and the running turn, if any, is asked to stop, as an interrupt does; open questions and approvals of a parked turn are cancelled. What the session waited for ends with it (`end_reason` `restarted`): GET /v1/sessions/{id}/restarts lists it, to be armed again one by one. Then the session is marked: its worker leaves once the turn has ended and its last checkpoint is committed, and the next worker starts a new engine session without restoring the conversation. It keeps the checkout it finds on the workspace volume, and where the volume is gone it brings back the workspace of the last checkpoint, its untracked files included. A turn cut off before the restart can no longer be continued. The session's admission state does not change: a `paused` session stays paused and starts the new context when it is resumed. A request with an Idempotency-Key already used for a restart of this session answers what the first one did and marks nothing again. Unlike a recovery decision's `start_fresh`, this is the call of whoever may control the session, on a session that takes work.
+         * @description Stops the session's work and has its next turn start with no memory of the conversation so far. The workspace stays as it is, uncommitted files included, and so do the session's thread, title, sharing and budget. Nothing is run again: send the next input when you want work done. First the queued input is cancelled (each input's receipt fails with `CONTROL_SUPERSEDED`) and the running turn, if any, is asked to stop, as an interrupt does; open questions and approvals of a parked turn are cancelled. What the session waited for ends with it (`end_reason` `restarted`): GET /v1/sessions/{id}/restarts lists it, to be armed again one by one. Then the session is marked: its worker leaves once the turn has ended and its last checkpoint is committed, and the next worker starts a new engine session without restoring the conversation. It keeps the checkout it finds on the workspace volume, and where the volume is gone it brings back the workspace of the last checkpoint, its untracked files included. So does work that could not be saved (`durability.checkpoint_pending_reason`), unless `discard_unsaved=true` gives it up: then the workspace of the last checkpoint is written over the checkout, where there is one that can be read. A turn cut off before the restart can no longer be continued. The session's admission state does not change: a `paused` session stays paused and starts the new context when it is resumed. A request with an Idempotency-Key already used for a restart of this session answers what the first one did and marks nothing again. Unlike a recovery decision's `start_fresh`, this is the call of whoever may control the session, on a session that takes work.
          *
          *     **Scope:** `sessions:control` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -11294,6 +11294,13 @@ export interface components {
         ResumeSessionRequest: {
             expected_revision: number;
         };
+        RestartSessionQuery: {
+            /**
+             * @description `true` gives up work that could not be saved (`durability.checkpoint_pending_reason`): the next worker writes the workspace of the last checkpoint over the folder. Only where there is such a checkpoint; without one, or without this, the folder stays as it is. Tell whoever asks that what was done after the last save may be lost before you send it.
+             * @enum {string}
+             */
+            discard_unsaved?: "true" | "false";
+        };
         RestartSessionResponse: {
             /** @description A turn was running and was asked to stop. */
             interrupted: boolean;
@@ -13554,6 +13561,11 @@ export interface components {
             last_completed_turn_id: string | null;
             last_checkpointed_turn_id: string | null;
             checkpoint_pending_reason: string | null;
+            checkpoint_pending_cause?: {
+                kind: string;
+                path: string | null;
+            } | null;
+            next_turn_waits_for_save?: boolean;
             checkpoint_fallback_revision: number | null;
             context_reset_turn_id: string | null;
         };
@@ -56822,7 +56834,9 @@ export interface operations {
     };
     restartSession: {
         parameters: {
-            query?: never;
+            query?: {
+                discard_unsaved?: "true" | "false";
+            };
             header: {
                 /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
                 "Idempotency-Key": string;
@@ -56854,7 +56868,7 @@ export interface operations {
                     "application/json": components["schemas"]["RestartSessionResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

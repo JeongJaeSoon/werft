@@ -12,6 +12,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type {
   AgentUsageScope,
   NextInputResponse,
+  SaveCause,
   SessionShareScope,
 } from "@werft-ai/contracts";
 import { type Caller, callerFor, guestUse } from "@werft-ai/platform";
@@ -26,6 +27,7 @@ import { createPostgresSessionShareStore } from "../access-control/session-share
 import { createPostgresSlackGuestSetting } from "../access-control/workspace-settings.ts";
 import {
   createPostgresManagingTeamStore,
+  createPostgresSessionReader,
   createPostgresTurnInterrupts,
   createSessionUnitOfWorkWithoutSurface,
   interruptRevokedTurns,
@@ -37,6 +39,7 @@ import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
 import { allowOf, memberManageAllow } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
   claimLaunch,
   queuedSession,
@@ -44,6 +47,8 @@ import {
 } from "../testing/sessions.ts";
 import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { createPostgresAgentUsageStore } from "../usage/agent-usage.ts";
+import { attemptMayCallProvider } from "./attempt-may-call.ts";
+import { requestContextRestart } from "./context-restart.ts";
 
 // Every case starts from a turn that runs, takes something back through the
 // store that does so, and asks whether the turn is stopped.
@@ -131,10 +136,15 @@ async function running(by: Caller) {
   const { worker } = await claimLaunch(db, gateway, sessionId);
   const { input } = await gateway.nextInput(worker.principal, worker.scope);
   expect(input).not.toBeNull();
-  saves.set(sessionId, (reason) =>
+  saves.set(sessionId, (reason, cause) =>
     gateway.requestCheckpoint(worker.principal, {
       ...worker.scope,
-      preparation: { status: "rejected", reason, detail: "refused" },
+      preparation: {
+        status: "rejected",
+        reason,
+        detail: "refused",
+        ...(cause === undefined ? {} : { cause }),
+      },
     }),
   );
   ends.set(sessionId, (reason, turn = 1) =>
@@ -166,7 +176,10 @@ const polls = new Map<string, () => Promise<NextInputResponse>>();
 /** And says why it could not save. */
 const saves = new Map<
   string,
-  (reason: "publish_failed" | "workspace_too_large") => Promise<unknown>
+  (
+    reason: "publish_failed" | "workspace_too_large",
+    cause?: SaveCause,
+  ) => Promise<unknown>
 >();
 
 /** Puts someone else in the place of whoever started the session. */
@@ -320,8 +333,37 @@ describe("a worker whose asker may not ask any more", () => {
     },
   );
 
-  test("goes before the next person's turn, which waits for a new worker however often the answer is lost", async () => {
+  const expectWaiting = async (sessionId: string) => {
+    const [next] = await db
+      .select({ status: turns.status, attemptId: turns.attemptId })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    expect(next).toEqual({ status: "queued", attemptId: null });
+  };
+  /**
+   * The lines the thread got that a turn waits, by the turn they name: `after`
+   * a save that is still to be made, or for one that failed (`waits`).
+   */
+  const waitsTold = async (
+    sessionId: string,
+    which: "after" | "waits" = "waits",
+  ) =>
+    (
+      await db
+        .select({ key: schema.slackOutbox.dedupeKey })
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.sessionId, sessionId))
+    ).flatMap(
+      ({ key }) =>
+        new RegExp(`^checkpoint-turn-${which}:.*:(\\d+):`).exec(key)?.[1] ?? [],
+    );
+  const shownWaiting = async (sessionId: string) =>
+    (await createPostgresSessionReader(db).getSession(workspaceId, sessionId))
+      ?.durability.next_turn_waits_for_save;
+
+  test("goes before the next person's turn, which waits for a new worker however long this one stays", async () => {
     const sessionId = await running(member);
+    await fixtureSessionThread(db, sessionId);
     await ends.get(sessionId)?.(null);
     await use("private");
     await followUp(sessionId, admin);
@@ -329,17 +371,13 @@ describe("a worker whose asker may not ask any more", () => {
     for (let lost = 0; lost < 3; lost += 1) {
       expect(await poll(sessionId)).toMatchObject(STOP);
     }
-    const [next] = await db
-      .select({ status: turns.status, attemptId: turns.attemptId })
-      .from(turns)
-      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
-    expect(next).toEqual({ status: "queued", attemptId: null });
-
-    // One that could not save is handed the turn, and told anew after it.
     await passes(sessionId, 120);
-    expect((await poll(sessionId)).input?.turn_id).toBe("2");
-    await ends.get(sessionId)?.(null, 2);
     expect(await poll(sessionId)).toMatchObject(STOP);
+    await expectWaiting(sessionId);
+    // No save failed that anyone knows of, so nobody is told that one did.
+    expect(await waitsTold(sessionId)).toEqual([]);
+    expect(await waitsTold(sessionId, "after")).toEqual(["2"]);
+    expect(await shownWaiting(sessionId)).toBe(true);
   });
 
   test("is not told again once they may ask again", async () => {
@@ -392,25 +430,183 @@ describe("a worker whose asker may not ask any more", () => {
   });
 
   test.each(["publish_failed", "workspace_too_large"] as const)(
-    "that tried to save and could not (%s) is not told again, and takes the next person's turn at once",
+    "[보안] that tried to save and could not (%s) keeps the next person's turn waiting, told once, until someone starts over",
     async (reason) => {
       const sessionId = await running(member);
+      await fixtureSessionThread(db, sessionId);
       await ends.get(sessionId)?.(null);
       await use("private");
       expect(await poll(sessionId)).toMatchObject(STOP);
-      expect(await poll(sessionId)).toMatchObject(STOP);
-
       await saves.get(sessionId)?.(reason);
-
+      // Nobody waits: it is not told again, and neither is the thread.
       expect((await poll(sessionId)).stop_background).toBeUndefined();
+      expect(await waitsTold(sessionId)).toEqual([]);
+      expect(await shownWaiting(sessionId)).toBe(false);
+
       await followUp(sessionId, admin);
-      expect((await poll(sessionId)).input?.turn_id).toBe("2");
-      // What that turn leaves running is told of once it has ended.
-      await saves.get(sessionId)?.(reason);
-      await ends.get(sessionId)?.(null, 2);
-      expect(await poll(sessionId)).toMatchObject(STOP);
+      for (let polled = 0; polled < 3; polled += 1) {
+        expect(await poll(sessionId)).toMatchObject(STOP);
+        await saves.get(sessionId)?.(reason);
+      }
+      await expectWaiting(sessionId);
+      expect(await waitsTold(sessionId)).toEqual(["2"]);
+      expect(await shownWaiting(sessionId)).toBe(true);
+
+      await requestContextRestart(db, { id: sessionId }, new Date());
+      expect(await poll(sessionId)).toMatchObject({
+        input: null,
+        draining: true,
+      });
+      expect(await shownWaiting(sessionId)).toBe(false);
     },
   );
+
+  test("that hears nothing from a submodule's remote is said not to be able to ask it", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    const heldBy = async () => {
+      await saves.get(sessionId)?.("publish_failed", {
+        kind: "submodule_remote_silent",
+        path: "vendor/lib",
+      });
+      const [row] = await db
+        .select({ cause: sessions.checkpointPendingCause })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      return row?.cause;
+    };
+    expect(await heldBy()).toEqual({
+      kind: "submodule_remote_silent",
+      path: "vendor/lib",
+    });
+    await use("private");
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    expect(await heldBy()).toEqual({
+      kind: "submodule_remote_barred",
+      path: "vendor/lib",
+    });
+  });
+
+  const attemptOf = async (sessionId: string) => {
+    const [attempt] = await db
+      .select()
+      .from(schema.attempts)
+      .where(eq(schema.attempts.sessionId, sessionId));
+    if (!attempt) throw new Error("no worker");
+    return attempt;
+  };
+  const mayCall = async (sessionId: string) =>
+    attemptMayCallProvider(db, {
+      sessionId,
+      attemptId: (await attemptOf(sessionId)).id,
+    });
+  const held =
+    (set: Partial<typeof sessions.$inferInsert>) => (sessionId: string) =>
+      db.update(sessions).set(set).where(eq(sessions.id, sessionId));
+
+  test.each<[boolean, (sessionId: string) => Promise<unknown>]>([
+    [false, async () => {}],
+    [true, async () => {}],
+    [true, held({ checkpointPendingReason: "transcript_too_large" })],
+    [true, held({ checkpointPendingReason: "mirror_error" })],
+    [true, held({ admissionState: "pausing", pauseReason: "heavy_token_use" })],
+    [false, held({ admissionState: "closing" })],
+    [true, held({ takeoverRequiredAt: new Date() })],
+    [
+      true,
+      async (sessionId) => {
+        const other = await attemptOf(await running(admin));
+        await db
+          .update(turns)
+          .set({ status: "running", attemptId: other.id })
+          .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+      },
+    ],
+  ])(
+    "[보안] only saves until they may ask again (%#)",
+    async (inLine, meanwhile) => {
+      const sessionId = await running(member);
+      await ends.get(sessionId)?.(null);
+      if (inLine) await followUp(sessionId, admin);
+      await meanwhile(sessionId);
+      expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+      expect(await mayCall(sessionId)).toBe(true);
+
+      await use("private");
+      expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+      expect(await mayCall(sessionId)).toBe(false);
+      for (let polled = 0; polled < 2; polled += 1) {
+        await poll(sessionId);
+        await interruptRevokedTurns(db);
+        expect(await mayCall(sessionId)).toBe(false);
+      }
+
+      await use("workspace");
+      expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+      expect(await mayCall(sessionId)).toBe(true);
+    },
+  );
+
+  test("keeps going for a plain member of the agent's team, until they leave it", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await joinFixtureTeam(db, workspaceId, idOf(member), "member");
+    await use("private");
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+    expect(await mayCall(sessionId)).toBe(true);
+    expect((await poll(sessionId)).stop_background).toBeUndefined();
+
+    await db
+      .delete(schema.memberTeamMembers)
+      .where(eq(schema.memberTeamMembers.userId, idOf(member)));
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+    expect(await mayCall(sessionId)).toBe(false);
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
+
+  test("[보안] lets the next person's turn go on to its end, and only saves after it", async () => {
+    const sessionId = await running(member);
+    await followUp(sessionId, admin);
+    await ends.get(sessionId)?.(null);
+    expect((await poll(sessionId)).input?.turn_id).toBe("2");
+
+    await use("private");
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+    expect(await mayCall(sessionId)).toBe(true);
+    await ends.get(sessionId)?.(null, 2);
+    expect(await mayCall(sessionId)).toBe(false);
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
+
+  test("is told to go on its first poll, however long after they could not ask", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await use("private");
+    await interruptRevokedTurns(db, workspaceId);
+    await passes(sessionId, 180);
+    // A save it makes meanwhile is not one it was told to make.
+    await saves.get(sessionId)?.("publish_failed");
+
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    await saves.get(sessionId)?.("publish_failed");
+    expect((await poll(sessionId)).stop_background).toBeUndefined();
+  });
+
+  test("whose asker may ask again hands over the turn that waited", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await use("private");
+    await followUp(sessionId, admin);
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    await saves.get(sessionId)?.("publish_failed");
+    await use("workspace");
+    expect((await poll(sessionId)).input?.turn_id).toBe("2");
+    // What that turn leaves running is told of once it has ended.
+    await ends.get(sessionId)?.(null, 2);
+    await use("private");
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
 
   test("keeps going for as long as everyone who asked it may", async () => {
     const sessionId = await running(member);
