@@ -47,7 +47,7 @@ On the agents this team is responsible for, and the agents it was added to, they
 
 ##### Sessions that use the agent's MCP account [#agent-account-sessions]
 
-**Web sessions and sessions started through the API use the agent's MCP account only while whoever started them and everyone who spoke are inside the agent now.** Inside means the people of the responsible team and of additional teams, the agent's managers and workspace owners. It is the same for the agents of every team. Slack channels with the agent's account turned on, and sessions that a routine of the agent's opened, use it as they are.
+**Web sessions and sessions started through the API use the agent's MCP account only while whoever started them and everyone who spoke are inside the agent now.** Inside means the people of the responsible team and of additional teams, the agent's managers and workspace owners. It is the same for the agents of every team. Slack channels with the agent's account turned on use it as they are. A session that a routine of the agent's opened follows the switch of the channel the routine runs in, whoever made the routine. In a channel that is off it uses the workspace connection. A new channel starts off.
 
 If an MCP server is connected only with the agent's account, its tools are missing from the sessions below after the upgrade. Where the workspace has a connection too, that one is used.
 

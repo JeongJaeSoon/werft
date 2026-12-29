@@ -13,7 +13,7 @@ import {
   type FormerAction,
   judgeFormerPolicy,
 } from "@werft-ai/testkit/former-permission-policy";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresPermissionStore,
@@ -837,6 +837,7 @@ describe("going back by the guide's SQL", () => {
     const kept = await agentOf(w.teams.held);
     const moved = await agentOf(w.teams.held);
     const other = await agentOf(w.teams.extra);
+    const came = await agentOf(w.teams.extra);
     await db.insert(schema.agentAdminTeams).values({
       workspaceId: w.ws,
       agentId: kept.agentId,
@@ -885,11 +886,30 @@ describe("going back by the guide's SQL", () => {
       public: await session(kept.releaseId, { parentConversationId }),
       moved: await session(moved.releaseId),
       other: await session(other.releaseId),
+      came: await session(came.releaseId),
+      sharedAgain: await session(came.releaseId, {}, "workspace"),
+      movedLater: "",
     };
+    for (const [{ agentId }, managingTeamId] of [
+      [moved, w.teams.extra],
+      [came, w.teams.held],
+    ] as const) {
+      await db
+        .update(schema.agents)
+        .set({ managingTeamId })
+        .where(eq(schema.agents.id, agentId));
+    }
+    // Begun once the agent had moved, by a team added to it since.
+    ids.movedLater = await session(moved.releaseId);
+    await db.insert(schema.agentAdminTeams).values({
+      workspaceId: w.ws,
+      agentId: moved.agentId,
+      teamId: w.teams.managing,
+    });
     await db
-      .update(schema.agents)
-      .set({ managingTeamId: w.teams.extra })
-      .where(eq(schema.agents.id, moved.agentId));
+      .update(schema.sessionShares)
+      .set({ revision: 1, updatedAt: sql`clock_timestamp()` })
+      .where(eq(schema.sessionShares.sessionId, ids.sharedAgain));
     const seenBy = async (who: Who) => {
       const rows = await db
         .select({ id: schema.sessions.id })
@@ -898,14 +918,14 @@ describe("going back by the guide's SQL", () => {
           sessionVisibleTo(db, {
             userId: w.people[who],
             apiKeyId: null,
-            agentIds: [kept, moved, other].map(({ agentId }) => agentId),
+            agentIds: [kept, moved, other, came].map(({ agentId }) => agentId),
           } as never),
         );
       return Object.entries(ids).flatMap(([name, id]) =>
         rows.some((row) => row.id === id) ? [name] : [],
       );
     };
-    const READERS = ["plain", "heldMate", "extra", "heldLead"] as const;
+    const READERS = ["plain", "mate", "heldMate", "extra", "heldLead"] as const;
     const seen = async () =>
       Object.fromEntries(
         await Promise.all(READERS.map(async (who) => [who, await seenBy(who)])),
@@ -913,8 +933,17 @@ describe("going back by the guide's SQL", () => {
     const now = await seen();
     expect(now).toEqual({
       plain: ["public"],
-      heldMate: ["never", "shared", "handed", "public", "moved"],
-      extra: ["never", "shared", "handed", "public", "other"],
+      mate: ["public", "movedLater"],
+      heldMate: ["never", "shared", "handed", "public", "moved", "sharedAgain"],
+      extra: [
+        "never",
+        "shared",
+        "handed",
+        "public",
+        "other",
+        "came",
+        "movedLater",
+      ],
       heldLead: Object.keys(ids),
     });
 
