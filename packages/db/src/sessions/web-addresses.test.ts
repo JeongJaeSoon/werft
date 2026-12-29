@@ -472,10 +472,11 @@ test("[보안] what stays of deleted sessions goes with the assistant, and nothi
   await first.given({ note: MADE });
   await later.given({ note: MADE });
   await purge(first.sessionId);
-  const elsewhere = randomUUID();
+  const otherWorkspace = randomUUID();
   await db.execute(sql`
-    INSERT INTO users (id, email, display_name)
-    VALUES (${elsewhere}::uuid, ${`${elsewhere}@example.invalid`}, 'else')`);
+    INSERT INTO workspaces (id, slug, name)
+    VALUES (${otherWorkspace}::uuid, ${`ws-${otherWorkspace}`}, 'other')`);
+  const elsewhere = idOf(await person(db, otherWorkspace, "member"));
   await db.execute(sql`
     INSERT INTO written_web_addresses (person_id, digest)
     SELECT ${elsewhere}::uuid, digest FROM written_web_addresses
