@@ -488,6 +488,9 @@ integration("who may sign in with a password", () => {
     await db
       .insert(workspaces)
       .values({ id: elsewhere, slug: `w-${elsewhere}`, name: "Elsewhere" });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: elsewhere, userId: owner.id, role: "owner" });
     const [admin] = await db
       .select({ email: users.email })
       .from(users)

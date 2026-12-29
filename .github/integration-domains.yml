@@ -399,6 +399,7 @@ domains:
       - docs/api/
       - docs/openapi.json
       - infra/
+      - scripts/backup.sh
       - scripts/d2-gate/
       - scripts/dev/
       - scripts/image-packages.

@@ -35,7 +35,7 @@ Compose 設置の DB と checkpoint object をバックアップし、別 projec
 scripts/test-ops.sh backup
 ```
 
-このコマンドは `api`・`slack`・`scheduler`・`reconciler`・`maintenance`・`worker` を停止し、DB と object を状態ディレクトリの `backups/backup-<timestamp>` にまとめたあと、サービスを再開します。バックアップが終わっていても、サービスを再開できなければコマンドは失敗します。失敗した `.failed` や未完成の `.partial` は成功本として使いません。
+このコマンドは `api`・`slack`・`scheduler`・`reconciler`・`maintenance`・`worker` を停止し、DB と object を状態ディレクトリの `backups/backup-<timestamp>` にまとめたあと、バックアップの前に実行中だったサービスだけを再開します。停止しておいたサービスは停止したままです。`stop` でインストールを停止した状態ではバックアップが失敗し、何も起動しません。DB の dump が最後まで取得できていない場合は、dump コマンドが成功を返してもバックアップは失敗します。バックアップが終わっていても、サービスを再開できなければコマンドは失敗します。失敗した `.failed` や未完成の `.partial` は成功本として使いません。
 
 DB には HTTPS の検査に使うインストール CA の行（`egress_cas`）も含まれます。API が最初に必要になったときに自分で作成し、master key で封じておくものです。バックアップと復元からこのテーブルを外さないでください。外したまま復元すると API が新しい CA を作成し、古い CA を信頼して始まったセッションは検査するアドレスで証明書エラーになります。封じた鍵はバックアップ時の master key でしか開けないため、秘密鍵の別保管も併せて守ります。
 
