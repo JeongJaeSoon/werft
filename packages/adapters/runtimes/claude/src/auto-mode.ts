@@ -53,27 +53,36 @@ export function platformAutoMode(trusted: boolean, allowed: readonly string[]) {
   };
 }
 
+const privateRepositories = (listed: string) =>
+  `**Private repositories**, as GitHub just confirmed: ${listed}.`;
+
 /**
- * Tells the classifier which repositories are private, as `read` says now. The
- * rules take every repository for public, so one that could not be read of is.
+ * Tells the classifier which repositories are private, as `read` says now, in
+ * no more than the `room` left. The rules take every repository for public, so
+ * one that could not be read of, or has no room, is.
  */
 export function privateRepositoriesHook(
   autoMode: typeof PLATFORM_AUTO_MODE,
+  room: number,
   read: () => Promise<readonly string[]>,
   apply: (autoMode: typeof PLATFORM_AUTO_MODE) => Promise<void>,
 ) {
   let told = "";
   return async () => {
-    const names = await read().catch(() => []);
-    const listed = names.map((name) => `\`${name}\``).join(", ");
+    let left = room - JSON.stringify(privateRepositories("")).length;
+    const listed = (await read().catch(() => []))
+      .map((name) => `\`${name}\``)
+      .filter((name) => {
+        left -= JSON.stringify(name).length;
+        return left >= 0;
+      })
+      .join(", ");
     if (listed === told) return {};
     await apply({
       ...autoMode,
       environment: [
         ...autoMode.environment,
-        ...(listed === ""
-          ? []
-          : [`**Private repositories**, as GitHub just confirmed: ${listed}.`]),
+        ...(listed === "" ? [] : [privateRepositories(listed)]),
       ],
     });
     told = listed;

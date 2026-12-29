@@ -80,6 +80,7 @@ import {
   RULES_SIZE,
   refusedFileNames,
   rulesSize,
+  workspaceRules,
 } from "./workspace-permissions.ts";
 
 const MIN_BUDGET_USD = 0.000001;
@@ -322,6 +323,7 @@ export class ClaudeSdkRuntime {
     if (hooks.privateRepositories !== undefined && autoMode !== undefined) {
       const tell = privateRepositoriesHook(
         autoMode,
+        RULES_SIZE - rulesSize(workspaceRules(launched.cwd, { auto: true })),
         hooks.privateRepositories,
         (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
       );

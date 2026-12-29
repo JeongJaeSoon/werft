@@ -17,6 +17,7 @@ import type { PermissionMode } from "./config.ts";
 import { remoteMcpRelay } from "./remote-mcp.ts";
 import { ClaudeSdkRuntime } from "./runtime.ts";
 import { ATTACH_TOOL } from "./shell-environment.ts";
+import { RULES_SIZE } from "./workspace-permissions.ts";
 
 const MODEL = "claude-sonnet-5";
 
@@ -167,6 +168,23 @@ test("auto's judge is told the repositories confirmed private as each turn start
   }
   expect(judged.at(-1)?.body).toMatch(/has been denied/);
 }, 120_000);
+
+test("private repositories are named to the judge within the set size, and one past it is taken for public", async () => {
+  const names = Array.from(
+    { length: 2_000 },
+    (_, i) => `github.com/acme/app-${10_000 + i}`,
+  );
+  const [judged] = await turnsOf(
+    [{ message: "go", command: "hostname" }],
+    async () => names,
+  );
+  const { rules = "" } = judged ?? {};
+  const told = names.filter((name) => rules.includes(name));
+  expect(told.length).toBeGreaterThan(10);
+  expect(told).toEqual(names.slice(0, told.length));
+  expect(rules.length).toBeLessThan(RULES_SIZE);
+  expect(rules).toContain("take a repository for public");
+}, 60_000);
 
 test("a repository attached within a turn is private to the judge of the turn's next call", async () => {
   const answers = [[APP], [APP, DOCS]];
