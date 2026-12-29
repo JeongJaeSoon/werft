@@ -33,6 +33,25 @@ const problems = compatibilityProblems(baseline, current);
 // between it and the baseline is not theirs to find.
 const unaccepted = (found: string[]) => openProblems(found);
 
+/** The event `kind` as the baseline control-host takes it from a worker. */
+function baselineEvent(kind: string): { data?: object } {
+  const request = baseline.routes["/append-events"]?.request.schema as {
+    properties: {
+      events: {
+        items: {
+          oneOf: {
+            properties: { event: { const: string }; data: object };
+          }[];
+        };
+      };
+    };
+  };
+  const found = request.properties.events.items.oneOf.find(
+    ({ properties }) => properties.event.const === kind,
+  );
+  return found?.properties ?? {};
+}
+
 describe("worker protocol against the baseline release", () => {
   test("a worker of the baseline release can still talk to this control-host", () => {
     const open = unaccepted(problems);
@@ -134,24 +153,19 @@ describe("worker protocol against the baseline release", () => {
   // names no shape for that data, so it stores the event; its readers do not
   // know the mark and show the result as they did.
   test("the baseline control-host takes a tool result a newer worker marked not_run", () => {
-    const request = baseline.routes["/append-events"]?.request.schema as {
-      properties: {
-        events: {
-          items: {
-            oneOf: {
-              properties: { event: { const: string }; data: object };
-            }[];
-          };
-        };
-      };
+    const { data } = baselineEvent("tool_result");
+    expect(Object.keys(data ?? { type: 1 })).toEqual(["description"]);
+  });
+
+  // A newer worker marks the later parts of a long answer `continues`, beside
+  // their text. The baseline control-host drops the key it does not know and
+  // keeps the text, so its readers show each part as an answer of its own.
+  test("the baseline control-host takes the parts of a long answer a newer worker sends", () => {
+    const { data } = baselineEvent("assistant") as {
+      data?: { additionalProperties?: unknown; properties: object };
     };
-    const kinds = request.properties.events.items.oneOf;
-    const toolResult = kinds.find(
-      (kind) => kind.properties.event.const === "tool_result",
-    );
-    expect(Object.keys(toolResult?.properties.data ?? { type: 1 })).toEqual([
-      "description",
-    ]);
+    expect(data?.properties).toMatchObject({ text: { type: "string" } });
+    expect(data?.additionalProperties).not.toBe(false);
   });
 
   // The routes the control-host registers are the table's (worker.test.ts);

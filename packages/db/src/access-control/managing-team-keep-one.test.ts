@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { agentCardRequestSchema } from "@werft-ai/contracts";
+import {
+  agentCardRequestSchema,
+  type TeamMemberRole,
+} from "@werft-ai/contracts";
 import {
   type ApproverCandidate,
   anyApprover,
@@ -30,13 +33,11 @@ import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
-import { administers, hasOwner } from "./administers.ts";
-import {
-  createPostgresAgentAdminStore,
-  lockedAdministers,
-} from "./agent-admins.ts";
+import { createPostgresAgentAdminStore } from "./agent-admins.ts";
+import { approverCandidatePages } from "./approver-candidates.ts";
+import { lockedHoldsAgent } from "./locked-relations.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
-import { approverCandidatePages } from "./session-shares.ts";
+import { hasAgentRelation, someoneHolds } from "./relations.ts";
 
 const REFUSED = /would be left with no admin/;
 
@@ -74,11 +75,11 @@ describe("an agent's managing team keeps an active member, who administers it", 
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const owner = await person(db, ws, "admin");
+    const owner = await person(db, ws, "owner");
     return { ws, owner };
   }
 
-  // An agent of `teamId` whose only admin row is the owner's.
+  // An agent of `teamId` whose only manager row is the owner's.
   async function agentOf(
     w: { ws: string; owner: Caller },
     teamId: string,
@@ -118,6 +119,20 @@ describe("an agent's managing team keeps an active member, who administers it", 
       userId: idOf(who),
     });
 
+  const setRole = (
+    w: { owner: Caller },
+    teamId: string,
+    who: Caller,
+    role: TeamMemberRole,
+  ) =>
+    createPostgresTeamStore(db).setMemberRole({
+      actor: acting(w.owner),
+      receiptId: randomUUID(),
+      teamId,
+      userId: idOf(who),
+      role,
+    });
+
   const disable = (
     w: { owner: Caller },
     who: Caller,
@@ -135,7 +150,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
 
   async function isAdmin(ws: string, who: Caller, agentId: string) {
     const result = await db.execute(
-      sql`select ${administers(db, ws, idOf(who), agentId)} as ok`,
+      sql`select ${hasAgentRelation(db, ws, idOf(who), agentId, "manager")} as ok`,
     );
     return rowsOf<{ ok: boolean }>(result)[0]?.ok === true;
   }
@@ -152,38 +167,46 @@ describe("an agent's managing team keeps an active member, who administers it", 
         ),
       );
 
-  test("every member of the managing team administers the agent, lead or not; of the holding team only its lead", async () => {
+  test("a manager of the managing team or of the holding team manages the agent, and a plain member of neither does", async () => {
     const w = await world();
     const lead = await person(db, w.ws, "member");
     const member = await person(db, w.ws, "member");
     const outsider = await person(db, w.ws, "member");
     const team = await newTeam(db, w.owner);
-    await joinTeam(db, w.owner, team, lead, "lead");
+    await joinTeam(db, w.owner, team, lead, "manager");
     await joinTeam(db, w.owner, team, member);
     const agentId = await agentOf(w, team);
     expect(await isAdmin(w.ws, lead, agentId)).toBe(true);
-    expect(await isAdmin(w.ws, member, agentId)).toBe(true);
+    expect(await isAdmin(w.ws, member, agentId)).toBe(false);
     expect(await isAdmin(w.ws, outsider, agentId)).toBe(false);
     expect(
       await db.transaction((tx) =>
-        lockedAdministers(tx, w.ws, agentId, idOf(member)),
+        lockedHoldsAgent(
+          tx,
+          { workspaceId: w.ws, agentId, userId: idOf(member) },
+          "manager",
+        ),
       ),
-    ).toBe(true);
+    ).toBe(false);
 
     const held = await holdingTeam(w.ws);
-    await joinTeam(db, w.owner, held, lead, "lead");
+    await joinTeam(db, w.owner, held, lead, "manager");
     await joinTeam(db, w.owner, held, member);
     const heldAgent = await agentOf(w, held);
     expect(await isAdmin(w.ws, lead, heldAgent)).toBe(true);
     expect(await isAdmin(w.ws, member, heldAgent)).toBe(false);
     expect(
       await db.transaction((tx) =>
-        lockedAdministers(tx, w.ws, heldAgent, idOf(member)),
+        lockedHoldsAgent(
+          tx,
+          { workspaceId: w.ws, agentId: heldAgent, userId: idOf(member) },
+          "manager",
+        ),
       ),
     ).toBe(false);
   });
 
-  test("the admin list names who manages through each team: active members only, and of the holding team its lead", async () => {
+  test("the manager list names who manages through each team: its active managers alone", async () => {
     const w = await world();
     const named = async (name: string) => {
       const who = await person(db, w.ws, "member");
@@ -200,21 +223,21 @@ describe("an agent's managing team keeps an active member, who administers it", 
       await named("Disabled"),
     ];
     const team = await newTeam(db, w.owner);
-    await joinTeam(db, w.owner, team, lead, "lead");
+    await joinTeam(db, w.owner, team, lead, "manager");
     for (const who of [member, gone, disabled]) {
       await joinTeam(db, w.owner, team, who);
     }
     await removeFromTeam(w, team, gone);
     await disable(w, disabled);
     const held = await holdingTeam(w.ws);
-    await joinTeam(db, w.owner, held, lead, "lead");
+    await joinTeam(db, w.owner, held, lead, "manager");
     await joinTeam(db, w.owner, held, member);
 
     const store = createPostgresAgentAdminStore(db);
     const own = await agentOf(w, team);
     expect((await store.list(w.ws, own))?.managingTeam).toMatchObject({
       teamId: team,
-      memberNames: ["Ada", "Bo"],
+      managerNames: ["Ada"],
     });
 
     const kept = await agentOf(w, held);
@@ -222,11 +245,11 @@ describe("an agent's managing team keeps an active member, who administers it", 
       .insert(agentAdminTeams)
       .values({ workspaceId: w.ws, agentId: kept, teamId: team });
     const list = await store.list(w.ws, kept);
-    expect(list?.managingTeam.memberNames).toEqual(["Ada"]);
-    expect(list?.teams.map((one) => one.memberNames)).toEqual([["Ada", "Bo"]]);
+    expect(list?.managingTeam.managerNames).toEqual(["Ada"]);
+    expect(list?.teams.map((one) => one.managerNames)).toEqual([["Ada"]]);
   });
 
-  test("removing the managing team's last active member is refused, naming the agents; with another active member it goes", async () => {
+  test("a managing team's manager goes only after another manages it, and its last active member not at all, naming the agents", async () => {
     const w = await world();
     const first = await person(db, w.ws, "member");
     const second = await person(db, w.ws, "member");
@@ -238,6 +261,10 @@ describe("an agent's managing team keeps an active member, who administers it", 
     // Neither held to the rule: archived, and deleted.
     await agentOf(w, team, { status: "archived" });
 
+    expect(await removeFromTeam(w, team, first)).toEqual({
+      outcome: "last_team_manager",
+    });
+    await setRole(w, team, second, "manager");
     expect(await removeFromTeam(w, team, first)).toMatchObject({
       outcome: "removed",
     });
@@ -365,7 +392,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     // No one live administers it now but the owner's row; without that row
     // it would read as ownerless.
     const owned = await db.execute(
-      sql`select ${hasOwner(db, w.ws, agentId)} as ok`,
+      sql`select ${someoneHolds(db, w.ws, agentId, "manager")} as ok`,
     );
     expect(rowsOf<{ ok: boolean }>(owned)[0]?.ok).toBe(true);
     expect(await isAdmin(w.ws, w.owner, agentId)).toBe(true);
@@ -395,13 +422,13 @@ describe("an agent's managing team keeps an active member, who administers it", 
     });
   });
 
-  test("the approver table names every managing-team member; once a disable leaves none, a request only agent admins answer has no approver", async () => {
+  test("the approver table names the managing team's manager; once a disable leaves none, a request only agent managers answer has no approver", async () => {
     const w = await world();
     const member = await person(db, w.ws, "member");
     const outsider = await person(db, w.ws, "member");
     const team = await newTeam(db, w.owner);
     await joinTeam(db, w.owner, team, member);
-    // No personal admin row: the managing team alone administers it.
+    // No personal manager row: the managing team alone administers it.
     const id = randomUUID();
     const agentId = await fixtureAgent(db, {
       id,
@@ -421,7 +448,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect(await candidates()).toContainEqual({
       userId: idOf(member),
       role: "member",
-      agentAdmin: true,
+      agentRelation: "manager",
     });
     expect((await candidates()).map((c) => c.userId)).not.toContain(
       idOf(outsider),
@@ -434,11 +461,13 @@ describe("an agent's managing team keeps an active member, who administers it", 
       outcome: "changed",
       effects: { agentsLeftWithoutAdmin: [{ id: agentId }] },
     });
-    expect((await candidates()).some((c) => c.agentAdmin)).toBe(false);
+    expect((await candidates()).some((c) => c.agentRelation !== null)).toBe(
+      false,
+    );
     expect(await anyApprover(scheduled, await candidates(), undefined)).toBe(
       false,
     );
-    // Where the table names the workspace's admins, they still answer.
+    // Where the table names the workspace's owners, they still answer.
     expect(
       await anyApprover(
         { ...scheduled, place: "console" },
@@ -447,7 +476,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
       ),
     ).toBe(true);
 
-    // A holding team's member is in the table as no admin.
+    // A holding team's plain member is in the table as no manager.
     const held = await holdingTeam(w.ws);
     await joinTeam(db, w.owner, held, outsider);
     const heldAgent = await agentOf(w, held);
@@ -455,20 +484,25 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect(heldRows.some((c) => c.userId === idOf(outsider))).toBe(false);
   });
 
-  test("a disable that leaves another active member names nothing", async () => {
+  test("a disable that leaves another active manager names nothing; one that leaves plain members alone names the agent", async () => {
     const w = await world();
     const a = await person(db, w.ws, "member");
     const b = await person(db, w.ws, "member");
     const team = await newTeam(db, w.owner);
     await joinTeam(db, w.owner, team, a);
-    await joinTeam(db, w.owner, team, b);
-    await agentOf(w, team);
+    await joinTeam(db, w.owner, team, b, "manager");
+    const plain = await person(db, w.ws, "member");
+    await joinTeam(db, w.owner, team, plain);
+    const agentId = await agentOf(w, team);
     expect(await disable(w, a)).toMatchObject({
       effects: { agentsLeftWithoutAdmin: [] },
     });
+    expect(await disable(w, b)).toMatchObject({
+      effects: { agentsLeftWithoutAdmin: [{ id: agentId }] },
+    });
   });
 
-  test("giving an agent a managing team with no active member is refused, by the store and the trigger", async () => {
+  test("giving an agent a managing team nobody active manages is refused by the store, and one with no active member by the trigger too", async () => {
     const w = await world();
     const only = await person(db, w.ws, "member");
     const from = await newTeam(db, w.owner);
@@ -495,6 +529,11 @@ describe("an agent's managing team keeps an active member, who administers it", 
       ]),
     ).rejects.toThrow(REFUSED);
     await joinTeam(db, w.owner, empty, only);
+    await joinTeam(db, w.owner, empty, await person(db, w.ws, "member"));
+    await disable(w, only);
+    expect(await move(empty)).toMatchObject({ outcome: "team_empty" });
+    const next = await person(db, w.ws, "member");
+    await joinTeam(db, w.owner, empty, next);
     expect(await move(empty)).toMatchObject({ outcome: "set" });
   });
 

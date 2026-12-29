@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -527,10 +528,8 @@ describe("성과", () => {
         `/achievements?agent_id=${AGENT}`,
         {
           "GET /v1/auth/me": () => json(200, memberMe()),
-          "GET /v1/administered-agents": () =>
-            json(200, {
-              items: [{ ...agentServer().detail().agent, id: AGENT }],
-            }),
+          "GET /v1/assigned-agents": () =>
+            assignedAgents([{ ...agentServer().detail().agent, id: AGENT }]),
           ...routes,
         },
         locale,
@@ -937,9 +936,7 @@ describe("성과", () => {
 
   test("최근 성과 설명 글은 제목에서 4px 내려 앉고 줄 높이가 20px이다", async () => {
     await renderRecent(FIGURES.recent);
-    const note = screen
-      .getAllByText(/^확인 대기 성과는 /)
-      .at(-1) as HTMLElement;
+    const note = screen.getAllByText(/^확인 대기는 /).at(-1) as HTMLElement;
     const classes = note.className.split(/\s+/);
     expect(classes).toContain("mt-1");
     expect(classes).toContain("leading-5");
@@ -1012,12 +1009,12 @@ describe("성과", () => {
     ]);
     expect(
       screen.getByText(
-        "Admins and the agent's admins review what needs review. The totals also include the cost of sessions you can't see.",
+        "Owners and agent managers review what needs review. The totals also include the cost of sessions you can't see.",
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "What sessions achieved under the achievement rules, and what it cost. The period cuts by when a session started.",
+        "Results counted by the achievement rules, and their cost. Counted by the day a session started.",
       ),
     ).toBeTruthy();
     const heads = (name: string) =>
@@ -1057,12 +1054,12 @@ describe("성과", () => {
     ]);
     expect(
       screen.getByText(
-        "成果ルールで集計したセッションの成果と費用です。期間はセッションの開始日時で区切ります。",
+        "成果ルールで集計した結果とその費用です。セッションの開始日で数えます。",
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "確認待ちの成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+        "確認待ちはオーナーとエージェント管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
       ),
     ).toBeTruthy();
     expect(

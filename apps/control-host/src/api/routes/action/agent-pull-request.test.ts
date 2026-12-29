@@ -75,7 +75,7 @@ const path = (id = AGENT) => `/v1/agents/${id}/github/pull-request`;
 describe("the retired agent pull request settings API", () => {
   test("the read answers the defaults at revision 0", async () => {
     const call = appWith();
-    const read = await call("GET", path(), { cookie: cookieFor("admin") });
+    const read = await call("GET", path(), { cookie: cookieFor("owner") });
     expect(read.status).toBe(200);
     expect(agentPullRequestResponseSchema.parse(read.json)).toEqual({
       pull_request: DEFAULT_AGENT_PULL_REQUEST_SETTINGS,
@@ -91,14 +91,14 @@ describe("the retired agent pull request settings API", () => {
     expect((await call("GET", path(), { key: true })).status).toBe(403);
     expect((await call("GET", path())).status).toBe(401);
     expect(
-      (await call("GET", path(MISSING), { cookie: cookieFor("admin") })).status,
+      (await call("GET", path(MISSING), { cookie: cookieFor("owner") })).status,
     ).toBe(404);
   });
 
   test("a console session's write is 410 whatever the agent or the body", async () => {
     const call = appWith();
     for (const [cookie, target, body] of [
-      [cookieFor("admin"), path(), { revision: 0 }],
+      [cookieFor("owner"), path(), { revision: 0 }],
       [cookieFor("member"), path(MISSING), undefined],
     ] as const) {
       const put = await call("PUT", target, { cookie, body });
@@ -119,7 +119,7 @@ describe("the retired agent pull request settings API", () => {
     });
     expect((await call("PUT", path())).status).toBe(401);
     const huge = await call("PUT", path(), {
-      cookie: cookieFor("admin"),
+      cookie: cookieFor("owner"),
       body: { pad: "a".repeat(REQUEST_BODY_MAX_BYTES) },
     });
     expect(huge.status).toBe(413);

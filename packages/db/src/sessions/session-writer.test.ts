@@ -80,7 +80,7 @@ afterAll(async () => {
 beforeEach(async () => {
   workspaceId = randomUUID();
   releaseId = await fixtureRelease(db, workspaceId);
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   starter = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(starter));
   member = await person(db, workspaceId, "member");
@@ -213,7 +213,6 @@ function deny(who: Caller, action: AuthorizationAction) {
         {
           target: { kind: "user", id: idOf(who) },
           roles: [],
-          groups: [],
           permissions: [{ action, effect: "deny" }],
         },
       ],
@@ -226,8 +225,8 @@ const unshare = (scope = "private") =>
     .set({ scope })
     .where(eq(sessionShares.sessionId, sessionId));
 async function demote(who: Caller) {
-  // A workspace keeps one administrator.
-  await person(db, workspaceId, "admin");
+  // A workspace keeps one owner.
+  await person(db, workspaceId, "owner");
   await db
     .update(memberships)
     .set({ role: "member" })
@@ -262,7 +261,7 @@ test.each(WRITES)(
     await deny(member, action);
     expect(await write(member)).toEqual({ outcome: "actor_inactive" });
     await untouched();
-    // The administrator the denial does not name is not refused.
+    // The owner the denial does not name is not refused.
     await unshare("workspace");
     expect(await write(admin)).toMatchObject({ outcome: allowed });
   },

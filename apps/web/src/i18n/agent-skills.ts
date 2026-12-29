@@ -1,7 +1,5 @@
 export const agentSkillsKo = {
   "agentSkills.title": "스킬",
-  "agentSkills.description":
-    "스킬 라이브러리에서 승인된 스킬 가운데 이 에이전트가 쓸 것을 고릅니다. 바꾼 것은 다음 메시지부터 적용됩니다.",
   "agentSkills.empty": "이 에이전트가 쓰는 스킬이 없습니다.",
   "agentSkills.library": "스킬 라이브러리",
   "agentSkills.fromWorkspace": "워크스페이스",
@@ -38,7 +36,7 @@ export const agentSkillsKo = {
     "{name} 스킬은 그사이 이 에이전트에서 빠져 바꾸지 않았습니다. 쓰려면 다시 추가하세요.",
   "agentSkills.followOff":
     "{name} 스킬은 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
-  "agentSkills.hidden": "어드민이 숨김",
+  "agentSkills.hidden": "오너가 숨김",
   "agentSkills.hiddenNote":
     "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
   "agentSkills.withdrawn": "회수됨",
@@ -56,8 +54,6 @@ export const agentSkillsKo = {
 
 export const agentSkillsEn = {
   "agentSkills.title": "Skills",
-  "agentSkills.description":
-    "Choose which approved skills from the Skill library this agent uses. A change applies from the next message.",
   "agentSkills.empty": "This agent uses no skills.",
   "agentSkills.library": "Skill library",
   "agentSkills.fromWorkspace": "Workspace",
@@ -94,7 +90,7 @@ export const agentSkillsEn = {
     "{name} was removed from this agent in the meantime, so nothing changed. Add it again to use it.",
   "agentSkills.followOff":
     "{name} is off, so nothing changed. Turn it on, then have it follow the current version.",
-  "agentSkills.hidden": "Hidden by an admin",
+  "agentSkills.hidden": "Hidden by an owner",
   "agentSkills.hiddenNote":
     "This skill is off in the workspace settings. Sessions run without it from their next turn.",
   "agentSkills.withdrawn": "Withdrawn",
@@ -112,8 +108,6 @@ export const agentSkillsEn = {
 
 export const agentSkillsJa = {
   "agentSkills.title": "スキル",
-  "agentSkills.description":
-    "スキルライブラリで承認されたスキルのうち、このエージェントが使うものを選びます。変更は次のメッセージから適用されます。",
   "agentSkills.empty": "このエージェントが使うスキルはありません。",
   "agentSkills.library": "スキルライブラリ",
   "agentSkills.fromWorkspace": "ワークスペース",
@@ -151,7 +145,7 @@ export const agentSkillsJa = {
     "{name} はその間にこのエージェントから外されたため、変更していません。使うにはもう一度追加してください。",
   "agentSkills.followOff":
     "{name} はオフのため、変更していません。オンにしてから現在のバージョンに従わせてください。",
-  "agentSkills.hidden": "管理者が非表示",
+  "agentSkills.hidden": "オーナーが非表示",
   "agentSkills.hiddenNote":
     "このスキルはワークスペースの設定でオフになっています。セッションは次のターンからこのスキルなしで動きます。",
   "agentSkills.withdrawn": "回収済み",

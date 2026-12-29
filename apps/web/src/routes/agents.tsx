@@ -39,10 +39,10 @@ import {
 import { Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import {
-  administeredAgentsQuery,
   agentCountsQuery,
   agentPagesQuery,
   agentSummariesQuery,
+  assignedAgentsQuery,
   teamsQuery,
 } from "../api/queries.ts";
 import {
@@ -52,10 +52,7 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
-import {
-  ADMINISTERED_LIST_LIMIT,
-  AdministeredAgents,
-} from "../components/agent-admins.tsx";
+import { AdministeredAgents } from "../components/agent-admins.tsx";
 import {
   AgentLastChange,
   AgentModel,
@@ -72,6 +69,7 @@ import {
   listedAgentState,
   published,
 } from "../components/agent-state.tsx";
+import { ADMINISTERED_LIST_LIMIT } from "../components/assigned-agents.ts";
 import {
   CursorListFailure,
   isPaged,
@@ -94,7 +92,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
 /**
- * Every agent, the ones waiting for an admin, for those who name one, and the
+ * Every agent, the ones waiting for a manager, for those who name one, and the
  * Slack apps to approve, for those who manage an agent.
  */
 export function AgentTabs({
@@ -107,7 +105,7 @@ export function AgentTabs({
 }) {
   const { client } = useWerft();
   const counts = useQuery(agentCountsQuery(client)).data?.counts;
-  const namesAdmins = useHasPermission("agent.ownerless.manage");
+  const namesAdmins = useHasPermission("agent.without_manager.assign");
   const approvals = useSlackApprovals();
   if (!namesAdmins && approvals.access !== "some") return null;
   return (
@@ -120,8 +118,8 @@ export function AgentTabs({
           ? [
               {
                 to: "/agents/ownerless",
-                label: "ownerlessAgents.nav",
-                count: counts?.ownerless,
+                label: "agentsWithoutManager.nav",
+                count: counts?.without_manager,
               } as const,
             ]
           : []),
@@ -149,7 +147,7 @@ export function AgentsScreen() {
   // whether the caller may list agents at all.
   const counts = useQuery(agentCountsQuery(client));
   // Making an agent needs less than listing them all: a member makes one and
-  // becomes its admin.
+  // becomes its manager.
   const restricted = useRestricted("agent.create");
   const reason = useHasPermission("agent.create")
     ? undefined
@@ -161,7 +159,6 @@ export function AgentsScreen() {
   return (
     <Page
       title={t("agents.title")}
-      description={t("agents.intro")}
       actions={
         failed ? undefined : (
           <ReasonButton
@@ -204,16 +201,16 @@ export function AgentsScreen() {
  */
 function useManagesAll(counts: CountAgentsResponse["counts"]) {
   const { client } = useWerft();
-  const sameSize = counts.administered === counts.all;
+  const sameSize = counts.assigned === counts.all;
   const all = useInfiniteQuery({
     ...agentPagesQuery(client, "", LIST_READ, false, undefined, false),
     enabled: sameSize,
   });
-  const administered = useQuery(administeredAgentsQuery(client));
+  const assigned = useQuery(assignedAgentsQuery(client));
   if (!sameSize) return false;
-  if (all.isPending || administered.isPending) return undefined;
-  if (all.data === undefined || administered.data === undefined) return false;
-  const ids = new Set(administered.data.items.map((agent) => agent.id));
+  if (all.isPending || assigned.isPending) return undefined;
+  if (all.data === undefined || assigned.data === undefined) return false;
+  const ids = new Set(assigned.data.items.map((agent) => agent.id));
   // The list may have pages not read yet, so its length is the server's count.
   return (
     ids.size === counts.all &&
@@ -229,26 +226,24 @@ function AgentList({
   const [from, goTo] = useListFrom();
   const { t } = useI18n();
   const { client } = useWerft();
-  const role = useRole();
-  const [chosen, setScope] = useState<"all" | "administered" | "ownerless">(
+  const [chosen, setScope] = useState<"all" | "assigned" | "without_manager">(
     "all",
   );
   const managesAll = useManagesAll(counts);
-  const scope =
-    managesAll === true && chosen === "administered" ? "all" : chosen;
+  const scope = managesAll === true && chosen === "assigned" ? "all" : chosen;
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
   // "" for every team.
   const [teamId, setTeamId] = useState("");
   const [noBudget, setNoBudget] = useState(false);
   const teams = useQuery(teamsQuery(client));
-  const paged = scope !== "administered";
+  const paged = scope !== "assigned";
   const pages = useInfiniteQuery({
     ...agentPagesQuery(
       client,
       q,
       LIST_READ,
-      scope === "ownerless",
+      scope === "without_manager",
       teamId || undefined,
       noBudget,
     ),
@@ -258,21 +253,21 @@ function AgentList({
   const toFirstPage = () => {
     if (from > 1) goTo(1, { replace: true });
   };
-  const administered = useQuery(administeredAgentsQuery(client));
-  // The administered list carries no summaries; the sessions, model and
+  const assigned = useQuery(assignedAgentsQuery(client));
+  // The assigned list carries no summaries; the sessions, model and
   // settings come from the list API by id, as the "all" tab reads them.
-  const ids = administered.data?.items.map((agent) => agent.id) ?? [];
+  const ids = assigned.data?.items.map((agent) => agent.id) ?? [];
   const summaries = useQuery({
     ...agentSummariesQuery(client, ids),
     enabled: !paged && ids.length > 0,
   });
   const mine = administeredWithSummaries(
-    administered.data?.items,
+    assigned.data?.items,
     summaries.data?.items,
   );
   // The server stops at this many, so a full page may have left some out.
   const truncated =
-    (administered.data?.items.length ?? 0) >= ADMINISTERED_LIST_LIMIT;
+    (assigned.data?.items.length ?? 0) >= ADMINISTERED_LIST_LIMIT;
   const search = useRef<HTMLInputElement>(null);
   // The clear button goes away with the empty result, so focus returns to
   // the field it emptied.
@@ -290,8 +285,8 @@ function AgentList({
     total:
       q || teamId || noBudget
         ? undefined
-        : scope === "ownerless"
-          ? counts.ownerless
+        : scope === "without_manager"
+          ? counts.without_manager
           : counts.all,
     stale: !paged,
     goTo,
@@ -319,14 +314,15 @@ function AgentList({
     toFirstPage();
   };
   // Workspace managers are the ones who name a successor.
-  const manager = role === "admin";
-  const canAssign = useHasPermission("agent.ownerless.manage");
+  const canAssign = useHasPermission("agent.without_manager.assign");
   return (
     <div className="flex flex-col gap-4">
-      {manager && counts.ownerless > 0 && scope !== "ownerless" ? (
+      {canAssign &&
+      counts.without_manager > 0 &&
+      scope !== "without_manager" ? (
         <Alert variant="amber" className="border-0">
           <AlertTitle>
-            {t("agents.ownerless.alert", { count: counts.ownerless })}
+            {t("agents.ownerless.alert", { count: counts.without_manager })}
           </AlertTitle>
           <AlertDescription>
             {t("agents.ownerless.alertText")}
@@ -335,7 +331,7 @@ function AgentList({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => pickScope("ownerless")}
+                onClick={() => pickScope("without_manager")}
               >
                 {t("agents.ownerless.show")}
               </Button>
@@ -419,14 +415,14 @@ function AgentList({
             <SegmentedControlItem value="all" count={counts.all}>
               {t("agents.tabs.all")}
             </SegmentedControlItem>
-            <SegmentedControlItem
-              value="administered"
-              count={counts.administered}
-            >
-              {t("agents.tabs.administered")}
+            <SegmentedControlItem value="assigned" count={counts.assigned}>
+              {t("agents.tabs.assigned")}
             </SegmentedControlItem>
-            {counts.ownerless > 0 || scope === "ownerless" ? (
-              <SegmentedControlItem value="ownerless" count={counts.ownerless}>
+            {counts.without_manager > 0 || scope === "without_manager" ? (
+              <SegmentedControlItem
+                value="without_manager"
+                count={counts.without_manager}
+              >
                 {t("agents.tabs.ownerless")}
               </SegmentedControlItem>
             ) : null}
@@ -467,12 +463,12 @@ function AgentList({
             <ListPagination list={listed} />
           </div>
         )
-      ) : administered.isPending || (ids.length > 0 && summaries.isPending) ? (
+      ) : assigned.isPending || (ids.length > 0 && summaries.isPending) ? (
         <StatusScreen kind="loading" />
-      ) : administered.error ? (
+      ) : assigned.error ? (
         <LoadFailure
-          error={administered.error}
-          onRetry={() => void administered.refetch()}
+          error={assigned.error}
+          onRetry={() => void assigned.refetch()}
         />
       ) : summaries.error ? (
         // A dash would claim no model or settings; say the read failed.
@@ -480,7 +476,7 @@ function AgentList({
           error={summaries.error}
           onRetry={() => void summaries.refetch()}
         />
-      ) : administered.data.items.length === 0 ? (
+      ) : assigned.data.items.length === 0 ? (
         <EmptyState title={t("agentAdmins.mine.empty")} />
       ) : (
         <div>
@@ -507,7 +503,7 @@ function AgentList({
 }
 
 /**
- * The administered agents in their order, each with its list item (and so its
+ * The assigned agents in their order, each with its list item (and so its
  * summary) when the list API returned it; one it left out keeps its row.
  */
 function administeredWithSummaries(
@@ -535,7 +531,7 @@ function activationOf(agent: Agent): AgentActivation {
 
 /**
  * Name or slug, ignoring case, as the list API's `q` matches; for the
- * administered list, which takes no query.
+ * assigned list, which takes no query.
  */
 function matchesAgentQuery(agent: Agent, query: string) {
   const needle = query.trim().toLowerCase();

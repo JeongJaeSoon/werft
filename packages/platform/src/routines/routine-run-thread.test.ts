@@ -158,7 +158,7 @@ describe("routineRunThreads", () => {
 
   const unreachable: [string, Partial<World>][] = [
     ["work the cleanup hides", { hidden: "cleanup" }],
-    ["a thread an admin hid", { hidden: "admin" }],
+    ["a thread an owner hid", { hidden: "admin" }],
     ["a link that was revoked", { route: "revoked" }],
     ["a session that is gone", { session: null }],
     ["a session the routine's run may not add a turn to", { allowed: false }],

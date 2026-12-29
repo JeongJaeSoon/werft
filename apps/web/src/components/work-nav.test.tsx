@@ -342,7 +342,7 @@ describe("the work side's rows", () => {
     expect(sessionRows()).toHaveLength(6);
   });
 
-  test("a session an admin stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
+  test("a session an owner stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
     const held = {
       ...workSession("긴급 정지", "idle"),
       admission_state: "paused",
@@ -351,7 +351,7 @@ describe("the work side's rows", () => {
     const ended = {
       ...workSession("관리자 종료", "idle"),
       admission_state: "stopped",
-      admin_termination: { at: held.created_at, reason: "a leak" },
+      termination: { at: held.created_at, reason: "a leak" },
     } as SessionSummary;
     renderAt("/inbox", {
       ...signedIn,
@@ -529,7 +529,6 @@ describe("the work side's rows", () => {
     told_at: "2026-12-18T01:00:00.000Z",
   });
   for (const [items, more, shown, name, stopped, endings] of [
-    [0, false, "0", "수신함 할 일 0개", undefined, undefined],
     [2, false, "2", "수신함 할 일 2개", undefined, undefined],
     [100, true, "100+", "수신함 할 일 100개 이상", undefined, undefined],
     [
@@ -576,17 +575,21 @@ describe("the work side's rows", () => {
     });
   }
 
-  test("the inbox's badge says no 0 while the docker notices are unread", async () => {
-    renderAt("/dm", {
+  test("with nothing waiting the inbox is its name alone, to the eye and to a screen reader", async () => {
+    const { api } = renderAt("/dm", {
       ...signedIn,
       ...workRoutes({}),
       "GET /v1/pending-requests": () => json(200, { items: [], more: false }),
-      "GET /v1/repository-docker-notices": () => json(503, {}),
     });
-    await waitFor(() => expect(agentRows()).toEqual([]));
-    await expect(
-      screen.findByRole("link", { name: "수신함 할 일 0개" }),
-    ).rejects.toThrow();
+    await waitFor(() =>
+      expect(
+        api.calls.some(({ path }) => path === "/v1/repository-docker-notices"),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const inbox = screen.getByRole("link", { name: "수신함" });
+    expect(inbox.querySelector("[data-slot=item-count]")).toBeNull();
+    expect(inbox.textContent).toBe("수신함");
   });
 
   test("folded, each list is one row whose count past 1,000 reads 1k+", async () => {

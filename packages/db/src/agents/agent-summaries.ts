@@ -18,9 +18,10 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  agentsAdministeredBy,
+  agentsHeldBy,
   insideAgent,
   sessionVisibleTo,
+  shownName,
   turnPlacesWithoutChannels,
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -109,7 +110,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 
 /**
  * The summaries of a page of agents in a fixed number of statements whatever its size,
- * matching what the agent, admins, bindings, session list and Slack reads
+ * matching what the agent, managers, bindings, session list and Slack reads
  * would show one by one.
  */
 export async function agentSummaries(
@@ -184,12 +185,11 @@ export async function agentSummaries(
       : []),
   ];
 
-  const admins = new Map<string, string[]>();
+  const managers = new Map<string, (string | null)[]>();
   for (const row of await db
     .select({
       agentId: agentAdmins.agentId,
-      email: users.email,
-      displayName: users.displayName,
+      name: shownName(users),
     })
     .from(agentAdmins)
     .innerJoin(users, eq(users.id, agentAdmins.userId))
@@ -200,7 +200,7 @@ export async function agentSummaries(
       ),
     )
     .orderBy(asc(agentAdmins.createdAt), asc(agentAdmins.userId)))
-    push(admins, row.agentId, row.displayName ?? row.email);
+    push(managers, row.agentId, row.name);
   for (const row of await db
     .select({ agentId: agentAdminTeams.agentId, name: memberTeams.name })
     .from(agentAdminTeams)
@@ -212,7 +212,7 @@ export async function agentSummaries(
       ),
     )
     .orderBy(asc(agentAdminTeams.createdAt), asc(agentAdminTeams.teamId)))
-    push(admins, row.agentId, row.name);
+    push(managers, row.agentId, row.name);
 
   // GET /v1/sessions' filter and public status, so a card's counts are that
   // list's `?agent_id=&status=` read to the end.
@@ -374,17 +374,34 @@ export async function agentSummaries(
   // Apart from the steps above, which would hide it, and only for those who
   // may approve the channels: anyone else would be sent to a tab with no
   // approve button.
-  const approves = await agentsAdministeredBy(db, workspaceId, userId, found);
+  const approves = await agentsHeldBy(
+    db,
+    workspaceId,
+    userId,
+    found,
+    "manager",
+  );
+  const answers = await agentsHeldBy(
+    db,
+    workspaceId,
+    userId,
+    found,
+    "team_member",
+  );
   // The sessions parked waiting on an approval the viewer may give,
   // whatever their stored status (a parked session may read as idle).
   // Judged as a reminder's recipients are (approversOf), for an agent the
-  // viewer administers, as the row is an agent admin's: so a Slack DM's
+  // viewer administers, as the row is an agent manager's: so a Slack DM's
   // request counts for its requester only, and a private channel's for no
   // one, its members being Slack's to say.
   const parked = new Map<string, Set<string>>();
-  // The role adds nothing: an agent admin may answer wherever a workspace
-  // manager may.
-  const viewerAsAdmin = { userId, role: "member" as const, agentAdmin: true };
+  // The role adds nothing: an agent manager may answer wherever a workspace
+  // owner may.
+  const viewerAsAdmin = {
+    userId,
+    role: "member" as const,
+    agentRelation: "team_member" as const,
+  };
   // Found first, in a read of their own: in one statement PostgreSQL judges
   // every session of the workspace for the viewer before it looks for these.
   const parkedTurns = await db
@@ -406,7 +423,7 @@ export async function agentSummaries(
           eq(sessions.ownerId, workspaceId),
           inArray(
             agentReleases.agentId,
-            found.filter((id) => approves.has(id)),
+            found.filter((id) => answers.has(id)),
           ),
           sessionVisibleTo(db, viewer),
           sql`NOT ${sessionCleanedUp(sql`"sessions"."id"`)}`,
@@ -520,7 +537,7 @@ export async function agentSummaries(
       settings_label: labels.get(version.agentId) ?? null,
       settings_model: models.get(version.agentId) ?? null,
       draft_model: drafts.includes(version.agentId) ? version.model : null,
-      admins: admins.get(version.agentId) ?? [],
+      managers: managers.get(version.agentId) ?? [],
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,
       parked_wait_count: parked.get(version.agentId)?.size ?? 0,

@@ -120,9 +120,9 @@ export const bootstrapResponseSchema = z
   .object({
     user_id: userIdSchema,
     workspace: workspaceSchema,
-    /** Bootstrap makes the first admin; a workspace nobody can manage or
+    /** Bootstrap makes the first owner; a workspace nobody can manage or
      * recover is not a workspace this operation is allowed to leave behind. */
-    role: z.literal("admin"),
+    role: z.literal("owner"),
   })
   .strict();
 
@@ -212,6 +212,10 @@ export const provenActionSchema = z.discriminatedUnion("kind", [
       ...conversationDeletionSchema.shape,
     })
     .strict(),
+  /** The first password of an account that has none. */
+  z
+    .object({ kind: z.literal("create_password") })
+    .strict(),
 ]);
 /**
  * What a person without a password signs in again at their provider to do.
@@ -225,8 +229,20 @@ export const reauthActionSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 export const startReauthRequestSchema = z
-  .object({ action: reauthActionSchema })
-  .strict();
+  .object({
+    action: reauthActionSchema,
+    /** With `create_password` alone, which sets it. No answer repeats it. */
+    new_password: passwordSchema.optional(),
+  })
+  .strict()
+  .refine(
+    ({ action, new_password }) =>
+      (action.kind === "create_password") === (new_password !== undefined),
+    {
+      message: "create_password, and nothing else, takes new_password",
+      path: ["new_password"],
+    },
+  );
 /**
  * `details.reason_code` of a refused reauthentication. The first is the
  * start's, the second is either's, the others the callback's.
@@ -293,7 +309,7 @@ export const loginProviderButtonSchema = z
 /** How a person can sign in on this installation; the login page offers these. */
 export const loginMethodsResponseSchema = z
   .object({
-    /** `emergency_only`: the form is for the emergency admin alone. */
+    /** `emergency_only`: the form is for the primary owner alone. */
     password: passwordLoginSchema,
     /** Only the providers that are turned on. */
     providers: z.array(loginProviderButtonSchema),
@@ -371,7 +387,7 @@ export const authMeResponseSchema = z
         /** Null until the person picks one; the console then sets it. */
         locale: userLocaleSchema.nullable(),
         /**
-         * Whether they are the workspace's primary owner: an admin, and the
+         * Whether they are the workspace's primary owner: an owner, and the
          * only one who may audit read others' sessions and conversations.
          * Absent from a server that has no such role.
          */
@@ -406,7 +422,7 @@ export const authMeResponseSchema = z
           .strict()
           .exactOptional(),
         /**
-         * The personal keys of theirs another admin revoked in the last 14
+         * The personal keys of theirs another owner revoked in the last 14
          * days, newest first. The console shows a notice from it.
          */
         api_keys_revoked: z
@@ -463,19 +479,25 @@ export const authMeResponseSchema = z
           )
           .exactOptional(),
         /**
-         * For an admin: the admins added in the last 14 days, newest first,
+         * For whoever manages the workspace's teams: when the upgrade made
+         * everyone in them a team manager, for 14 days after it. The console
+         * shows a notice from it.
+         */
+        team_managers_made_at: z.iso.datetime().exactOptional(),
+        /**
+         * For an owner: the owners added in the last 14 days, newest first,
          * but a role they changed, their own joining by an invite and those
-         * from before they were an admin. The console shows a notice from it.
+         * from before they were an owner. The console shows a notice from it.
          * `by_name` is who changed the role or sent the invite, null for the
          * server's operator. `own_invite` is an invite they sent; `you_by_…`
-         * is of themselves made an admin.
+         * is of themselves made an owner.
          */
-        admins_added: z
+        owners_added: z
           .array(
             z
               .object({
                 at: z.iso.datetime(),
-                admin_name: displayNameSchema,
+                owner_name: displayNameSchema,
                 by_name: displayNameSchema.nullable(),
                 via: z.enum([
                   "role_change",
@@ -500,18 +522,18 @@ export const authMeResponseSchema = z
     workspace: workspaceSchema.nullable(),
     workspace_primary_owner: personSchema.nullable().exactOptional().meta({
       description:
-        "The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field.",
+        "The workspace's primary owner, for its owners; null while nobody is. Absent for anyone else, and from a server before the field.",
     }),
     /** The effective ceiling; it can narrow the principal's, never widen it. */
     scopes: z.array(sessionScopeSchema),
     /**
      * The management actions the principal's role holds on its workspace
-     * now, so a screen can hide a menu it could never use. An agent's admin
+     * now, so a screen can hide a menu it could never use. An agent's manager
      * holds more on that agent than this says; an API key holds none.
      */
     permissions: z.array(authorizationActionSchema),
     /**
-     * The actions a workspace admin denied this person in the permission
+     * The actions a workspace owner denied this person in the permission
      * policy, so a screen can say that in place of a missing role. Absent
      * when there are none.
      */

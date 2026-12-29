@@ -14,9 +14,9 @@ outcome: "疑わしいセッションを切り、記録を集めて閉じ、新�
 ## 準備 [#준비물]
 
 - **セッション id**: セッション画面のアドレスから読むか、worker コンテナ・Pod の `werft.session-id` label から探します（[API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기)）。
-- **終了と close**: そのセッションを操作できる人のログイン、または `sessions:read` と `sessions:control` スコープの API key。手順 5 で復旧決定 `close` を送るなら、同じキーに `sessions:recover` も必要です。共有範囲外のセッションはワークスペースの管理者のログインセッション。
-- **権限の取り消し**: ワークスペースの管理者のログインセッション。
-- **切断と記録**: ワークスペースの管理者のログインセッションと、egress proxy のログを読めるホスト・クラスタの権限。
+- **終了と close**: そのセッションを操作できる人のログイン、または `sessions:read` と `sessions:control` スコープの API key。手順 5 で復旧決定 `close` を送るなら、同じキーに `sessions:recover` も必要です。共有範囲外のセッションはワークスペースオーナーのログインセッション。
+- **権限の取り消し**: ワークスペースオーナーのログインセッション。
+- **切断と記録**: ワークスペースオーナーのログインセッションと、egress proxy のログを読めるホスト・クラスタの権限。
 
 ## 手順 [#단계]
 
@@ -33,20 +33,20 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** を押して理由を入力して止めます。一覧に表示されない共有範囲外のセッションは、管理者のコンソールのログイン専用の経路 `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で止めます。API key とスクリプトは拒否されます。どちらで止めても、依頼者はそのセッションを再開できません。一つのエージェントの複数のセッションが疑わしいときは、[エージェントの緊急停止](/agents/create#emergency-stop)でそのエージェントのセッションをまとめて止め、新しいセッションも受け付けないようにします。停止中は `git push` も拒否されます。revision は `POST /v1/sessions/{id}/audit-read` が返すセッション詳細から読みます。コンソールの監査閲覧画面には revision が表示されないため、プライマリーオーナー のログインセッションで API を呼びます（[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)）。
+コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **オーナーによる終了** を押して理由を入力して止めます。一覧に表示されない共有範囲外のセッションは、オーナーのコンソールのログイン専用の経路 `POST /v1/workspace/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で止めます。API key とスクリプトは拒否されます。どちらで止めても、依頼者はそのセッションを再開できません。一つのエージェントの複数のセッションが疑わしいときは、[エージェントの緊急停止](/agents/create#emergency-stop)でそのエージェントのセッションをまとめて止め、新しいセッションも受け付けないようにします。停止中は `git push` も拒否されます。revision は `POST /v1/sessions/{id}/audit-read` が返すセッション詳細から読みます。コンソールの監査閲覧画面には revision が表示されないため、プライマリーオーナーのログインセッションで API を呼びます（[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)）。
 
 ### 2. 実行権限の取り消し [#2-실행-권한-회수]
 
-手順 1 で終了し、receipt が `succeeded` なら、実行も続ける手段も残っていないので手順 3 に進みます。緊急停止で止まったセッションは再びオンにすると続けられ、receipt がまだ `accepted` なら実行は落ちている途中です。そのときはワークスペースの管理者がログインセッションで実行権限を取り消します（`reason` 必須）。取り消しの画面はまだないため API を呼びます。セッション id だけで足り、共有範囲や非公開チャンネルに関係なく使えます。API key からは呼べません。
+手順 1 で終了し、receipt が `succeeded` なら、実行も続ける手段も残っていないので手順 3 に進みます。緊急停止で止まったセッションは再びオンにすると続けられ、receipt がまだ `accepted` なら実行は落ちている途中です。そのときはワークスペースオーナーがログインセッションで実行権限を取り消します（`reason` 必須）。取り消しの画面はまだないため API を呼びます。セッション id だけで足り、共有範囲や非公開チャンネルに関係なく使えます。API key からは呼べません。
 
 ```sh
-# WERFT_COOKIE: the cookie of a signed-in workspace admin
-curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
+# WERFT_COOKIE: the cookie of a signed-in workspace owner
+curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
   -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
 ```
 
-取り消しは元に戻せる停止で、**セッションは閉じません**。1 つのトランザクションで、今の worker の書き込みを拒否し、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、実行を落とし、待っている入力をキャンセルし、開いている質問と承認リクエストを閉じます。後で回答を受けるために保留した質問と承認リクエストは残ります。管理者が戻すまでセッションは再び起動せず、その間、再開と `start_fresh` は拒否されます。セッションの持ち主のアカウントと API key、ほかのセッションには触れず、すでに外部で行ったことは元に戻しません。
+取り消しは元に戻せる停止で、**セッションは閉じません**。1 つのトランザクションで、今の worker の書き込みを拒否し、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、実行を落とし、待っている入力をキャンセルし、開いている質問と承認リクエストを閉じます。後で回答を受けるために保留した質問と承認リクエストは残ります。オーナーが戻すまでセッションは再び起動せず、その間、再開と `start_fresh` は拒否されます。セッションの持ち主のアカウントと API key、ほかのセッションには触れず、すでに外部で行ったことは元に戻しません。
 
 **取り消しは終了の代わりになりません。** 緊急停止で止まり、まだ閉じていないセッションは、取り消した後に手順 3・4 を経て、手順 5 で閉じます。
 
@@ -54,7 +54,7 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 ### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
-セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレス、MCP サーバー、メンバーはワークスペースの管理者が扱います。個人キーは作成者とワークスペースの管理者が、エージェントキーはそのエージェントの管理者とワークスペースの管理者が取り消します。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
+セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレス、MCP サーバー、メンバーはワークスペースオーナーが扱います。個人キーは作成者とワークスペースオーナーが、エージェントキーはそのエージェントの管理者とワークスペースオーナーが取り消します。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
 
 | 切るもの | コンソール | 画面が呼ぶ経路（参考） | 効果 |
 | --- | --- | --- | --- |
@@ -66,7 +66,7 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 そのインストールの GitHub アクセスを止めるには、GitHub の App インストール設定でそのインストールを **Suspend** します。push だけでなく clone と読み取りも拒否されます。セッション、実行中のターン、モデル接続、worker 資格は止まらないため、手順 1・2 の代わりにはなりません。設定ドキュメントで接続した App は、解除した後も api が受け取った token を使い続け、push と新しいセッションの clone が失敗することがあります。api を再起動するか、token が期限の 10 分前になるまで待ちます（1 時間の token なら発行から約 50 分）。同じ App のキーを登録し直しても解消しません（[GitHub App の suspend](/run-server/self-hosting/stop-test-record#app-suspend)）。
 
-セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。個人キーの作成者が取り消せない場合は、管理者が[そのキーだけを取り消す](/members)か、そのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
+セッションを始めたキーは、管理一覧 `GET /v1/workspace/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外としてオーナーのログインセッションで API を呼びます）。個人キーの作成者が取り消せない場合は、オーナーが[そのキーだけを取り消す](/members)か、そのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
 
 ### 4. 記録を集める [#4-기록-모으기]
 
@@ -74,11 +74,11 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 | 記録 | どこで | 残るもの |
 | --- | --- | --- |
-| 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、外部サイトへのアクセスの **ブロックされたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。ワークスペースの管理者かそのエージェントの管理者がログインセッションで読み、API key は拒否される |
+| 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、外部サイトへのアクセスの **ブロックされたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。ワークスペースオーナーかそのエージェントの管理者がログインセッションで読み、API key は拒否される |
 | ツール呼び出し | `GET /v1/sessions/{id}/turns`、`GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | turn ごとのツール名、種類、対象、失敗かどうか。`run` の対象はコマンド名だけ。`tool-calls` はログインセッションで読み、API キーは拒否される |
 | 許可された接続 | egress proxy ログの `Egress allowed` 行 | 接続が開いたあとの 1 行。host、port、接続したアドレスと `session_id`・`attempt_id`。持ち主を突き止められないと `session_id` はなく `identity_missing` だけが残る |
 | ワークスペースの許可で開いた接続 | `Egress allowed by the workspace` 行 | 許可アドレスで開いた接続にだけ加わる行。host、port、接続したアドレス、scope。`session_id` はないので、同じ接続の `Egress allowed` 行と時刻・host で合わせる |
-| 許可された接続の回数とバイト数 | 接続記録（DB のテーブル `egress_accesses`）。セッションの分は `GET /v1/sessions/{id}/egress-accesses` で読めます。セッションを読めない場合は 404、読めても admin かそのセッションの agent の admin（`egress_access.read`）でなければ 403 で、API key は拒否されます。ターンごと、経路（`route`）ごと、アドレス（host と port）ごとに 1 行で、ターンの外の clone などは `turn_id` が null になり、古いものから順にページ単位で返ります。各行に接続数（`connections`）と送受信したバイト数（`bytes_sent`・`bytes_received`）があります。同じアドレスの行がターンの数だけ出るので、合計は読む側で足します。`route` クエリで経路を 1 つだけ選べます | ワークスペースが許可したアドレスへの一般接続の接続数と、送受信したバイト数。セッションの token を載せたリクエストだけを数える。egress proxy が 5 秒ごとに authorizer の `POST /egress-accesses` へ送る |
+| 許可された接続の回数とバイト数 | 接続記録（DB のテーブル `egress_accesses`）。セッションの分は `GET /v1/sessions/{id}/egress-accesses` で読めます。セッションを読めない場合は 404、読めてもオーナーかそのセッションの エージェントの管理者（`egress_access.read`）でなければ 403 で、API key は拒否されます。ターンごと、経路（`route`）ごと、アドレス（host と port）ごとに 1 行で、ターンの外の clone などは `turn_id` が null になり、古いものから順にページ単位で返ります。各行に接続数（`connections`）と送受信したバイト数（`bytes_sent`・`bytes_received`）があります。同じアドレスの行がターンの数だけ出るので、合計は読む側で足します。`route` クエリで経路を 1 つだけ選べます | ワークスペースが許可したアドレスへの一般接続の接続数と、送受信したバイト数。セッションの token を載せたリクエストだけを数える。egress proxy が 5 秒ごとに authorizer の `POST /egress-accesses` へ送る |
 | 届かなかった回数とバイト数 | egress proxy ログの `Egress access counts dropped`、`Egress access counts not taken; sent again`、`Egress access counts not sent at stop` 行 | 順に、authorizer が `400`・`404`・`413` と答えて捨てた分（`404` は一度だけ記録する）、受け取られず送り直している分（失敗が続いても一度だけ記録する）、proxy の停止時に残っていた分。捨てた分と残った分は接続記録にない |
 | ログ上の拒否された接続 | `Egress denied` 行 | host、port、拒否の理由。`session_id` はないので時刻と host で合わせる |
 | 名前が引けなかった接続 | `Egress lookup failed`（DNS が名前を引けず拒否）、`Egress lookup timed out`（問い合わせが時間内に終わらない）行 | host、port、理由。`session_id` はないので時刻と host で合わせる |
@@ -91,7 +91,7 @@ curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > tur
 curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
-egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取ります。セッション id は、許可された接続（`Egress allowed`）の行と、モデル・リポジトリ・MCP サーバーへの呼び出し（`Credential route` など）の行にあります。拒否または切断された接続の行にはありません。そのため、セッション id で絞ったファイルと、セッション id のない行を集めたファイルの 2 つを作ります。モデル呼び出しの行には、呼び出し番号 `exchange_id` もあります。
+egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取ります。セッション id は、許可された接続（`Egress allowed`）の行と、モデル・リポジトリ・MCP サーバーへの呼び出し（`Credential route` など）の行にあります。拒否または切断された接続の行にはありません。そのため、セッション id で絞ったファイルと、セッション id のない行を集めたファイルの 2 つを作ります。モデル呼び出しの行には、モデル呼び出し ID `exchange_id` もあります。
 
 ```bash
 SESSION='<suspect-session-id>'
@@ -138,9 +138,9 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d "$(jq -nc --argjson r "$REV" '{decision: "close", expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-`stopped` で保存点から再開できるセッションは `close` ですぐ閉じます。動いていた turn が `outcome_unknown` になって `recovery_required` のセッションや、再開できない `stopped` セッションは `409 RECOVERY_REQUIRED` を受け、実行がまだ落ちている途中の `stopping` セッションは `409 SESSION_STOPPED` を受けます。3 つとも復旧決定 `close` を送ります（復旧決定 `close` は `stopping` も受けます）。共有範囲外のセッションはワークスペースの管理者が `POST /v1/admin/sessions/{id}/recovery-decisions` で同じ決定を送ります（管理復旧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。
+`stopped` で保存点から再開できるセッションは `close` ですぐ閉じます。動いていた turn が `outcome_unknown` になって `recovery_required` のセッションや、再開できない `stopped` セッションは `409 RECOVERY_REQUIRED` を受け、実行がまだ落ちている途中の `stopping` セッションは `409 SESSION_STOPPED` を受けます。3 つとも復旧決定 `close` を送ります（復旧決定 `close` は `stopping` も受けます）。共有範囲外のセッションはワークスペースオーナーが `POST /v1/workspace/sessions/{id}/recovery-decisions` で同じ決定を送ります（管理復旧の画面は準備中で、それまでは例外としてオーナーのログインセッションで API を呼びます）。
 
-API key がなければ、ログインセッションで閉じます。そのセッションを操作できる人がコンソールの **セッションを終了** ボタンで、共有範囲外ならワークスペースの管理者が手順 1 の管理者による終了の経路で、終了を送ります。終了は、まだ閉じていないどの状態でもセッションを閉じます。
+API key がなければ、ログインセッションで閉じます。そのセッションを操作できる人がコンソールの **セッションを終了** ボタンで、共有範囲外ならワークスペースオーナーが手順 1 のオーナーによる終了の経路で、終了を送ります。終了は、まだ閉じていないどの状態でもセッションを閉じます。
 
 そのあと同じ作業を新しいセッションで始めます。新しいセッションは新しい作業ボリュームで始まり、リポジトリを最初から clone します。終了と取り消しはすでに行った push を戻さないため、新しいセッションを始める前にその branch に入った commit をリポジトリで確かめます。
 
@@ -156,21 +156,21 @@ API key がなければ、ログインセッションで閉じます。そのセ
 | 症状 | 原因と対処 |
 | --- | --- |
 | 終了か close が `409 REVISION_CONFLICT` | その間にセッションの revision が変わった。セッションを読み直し、新しい revision で送る |
-| 終了が `404` | 共有範囲外のセッション。管理者がログインセッションで管理終了を使う |
+| 終了が `404` | 共有範囲外のセッション。オーナーがログインセッションで管理終了を使う |
 | 取り消しが `409 SESSION_CLOSED` | すでに閉じ、実行も消えたセッション。再び動く道はないので手順 3 に進む |
 | 取り消しが `409 REQUEST_STALE`（`details.reason_code` は `legacy_binding`） | 旧 pod 結び付けで動くセッションで、サーバーが worker を落とす道がない。終了と close も同じ理由で拒否される。手順 3 で接続とキーを切り、その Pod は運用者がクラスタで直接落とす |
 | `close` が `409 RECOVERY_REQUIRED` | turn が `outcome_unknown` か、再開できる保存点がない。復旧決定 `close` を送る |
 | `close` が `409 SESSION_STOPPED` | 実行がまだ落ちている途中の `stopping` セッション。復旧決定 `close` は `stopping` を受けるので、それを送る |
-| 拒否された接続の API が `403` | API key で呼んだか、ワークスペースの管理者・エージェントの管理者ではない。その権限のログインセッションで読む |
+| 拒否された接続の API が `403` | API key で呼んだか、ワークスペースオーナー・エージェントの管理者ではない。その権限のログインセッションで読む |
 | proxy ログの `Egress allowed` 行に `session_id` がない | proxy がその接続の持ち主を突き止められないと、`identity_missing` に理由だけを残す。時刻と host で合わせる |
 
 ## 元に戻す [#되돌리기]
 
 - 終了、取り消し、close は、すでに外で行ったこと（commit、push、API 呼び出し）を戻しません。
 - close は元に戻せません。
-- 取り消しは管理者が `POST /v1/admin/sessions/{id}/execution-restore` で解けますが、実行が消えたことを確認したあとでのみ可能で、取り消したトークンは戻りません。事故が起きたセッションでは解きません。
+- 取り消しはオーナーが `POST /v1/workspace/sessions/{id}/execution-restore` で解けますが、実行が消えたことを確認したあとでのみ可能で、取り消したトークンは戻りません。事故が起きたセッションでは解きません。
 - 切った許可アドレスと MCP 接続は、原因を片付けたあとで追加し直すか接続し直します。取り消したキーは戻さず、新しく発行します。
 
 ## 次に読む [#다음에-읽을-곳]
 
-[障害復旧](/run-server/self-hosting/recover)、[最初の管理者とユーザーキーの発行](/run-server/self-hosting/users-and-keys)、[分離の解説](/run-server/self-hosting/explanation/isolation)、[セッションの close と終了](/sessions/close)。
+[障害復旧](/run-server/self-hosting/recover)、[最初のオーナーとユーザーキーの発行](/run-server/self-hosting/users-and-keys)、[分離の解説](/run-server/self-hosting/explanation/isolation)、[セッションの close と終了](/sessions/close)。

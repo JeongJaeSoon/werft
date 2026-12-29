@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
-import { agentsAdministeredBy } from "../access-control/index.ts";
+import { agentsHeldBy } from "../access-control/index.ts";
 import { insertConnectionWait } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { slackOutbox, workspaceMcpServers } from "../schema.ts";
@@ -117,15 +117,17 @@ async function connectable(
   told: McpRefusal,
   serverId: string,
 ): Promise<Account | undefined> {
-  const manages = () => managesWorkspace(tx, at.workspaceId, at.userId);
+  const { workspaceId, userId, agentId } = at;
+  const owns = () => managesWorkspace(tx, workspaceId, userId);
   const mayConnect: Record<Account, () => Promise<boolean>> = {
     own: async () => true,
-    workspace: manages,
+    workspace: owns,
+    // As `agent.manage`: a team's member uses the account, and connects none.
     agent: async () =>
-      (await manages()) ||
-      (
-        await agentsAdministeredBy(tx, at.workspaceId, at.userId, [at.agentId])
-      ).has(at.agentId),
+      (await owns()) ||
+      (await agentsHeldBy(tx, workspaceId, userId, [agentId], "manager")).has(
+        agentId,
+      ),
   };
   let accounts: Account[] = [];
   if (told.reason === "reconnect") accounts = [told.account];

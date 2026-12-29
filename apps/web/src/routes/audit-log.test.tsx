@@ -75,7 +75,7 @@ const agents = () =>
 
 const routes = (
   events: (request?: Request) => Response,
-  role: "admin" | "member" = "admin",
+  role: "owner" | "member" = "owner",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   "GET /v1/audit/actors": actors,
@@ -355,7 +355,7 @@ describe("설정 › 감사 기록", () => {
     ).toBe("프라이머리 오너만 바꿀 수 있습니다");
   };
 
-  test("[보안] 감사 기록 읽기를 받은 구성원에게는 메뉴 줄과 목록이 있고, 보존 기간은 읽기만 한다", async () => {
+  test("[보안] 감사 기록 읽기를 받은 멤버에게는 메뉴 줄과 목록이 있고, 보존 기간은 읽기만 한다", async () => {
     const self = memberMe();
     renderAt(PAGE, {
       ...routes(() => page([row({})])),
@@ -370,7 +370,7 @@ describe("설정 › 감사 기록", () => {
     await locked();
   });
 
-  test("[보안] 권한이 없는 구성원에게는 메뉴 줄이 없고 주소도 없는 화면이다", async () => {
+  test("[보안] 권한이 없는 멤버에게는 메뉴 줄이 없고 주소도 없는 화면이다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes(() => page([row({})]), "member"),
     });
@@ -470,7 +470,7 @@ describe("설정 › 감사 기록", () => {
     },
   );
 
-  test("[보안] 읽기가 거부된 다른 어드민은 보존 기간을 읽기만 하고, 기록은 보지 못한다", async () => {
+  test("[보안] 읽기가 거부된 다른 오너는 보존 기간을 읽기만 하고, 기록은 보지 못한다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes(() => page([row({})])),
       "GET /v1/auth/me": () => json(200, withoutRead(coAdminMe())),
@@ -631,7 +631,7 @@ describe("설정 › 감사 기록", () => {
     }
   });
 
-  test("audit_log.read만 받은 구성원도 사람을 이름으로 보고 거르며, 구성원 목록은 읽지 않는다", async () => {
+  test("audit_log.read만 받은 멤버도 사람을 이름으로 보고 거르며, 멤버 목록은 읽지 않는다", async () => {
     const self = me(undefined, "member");
     const { api } = renderAt(PAGE, {
       ...routes(() =>

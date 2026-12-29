@@ -78,7 +78,7 @@ export type EngineMonitoring = MonitoringLine & {
 };
 
 /**
- * The admins' side of where the server's monitoring data goes, and each
+ * The owners' side of where the server's monitoring data goes, and each
  * engine's, through a connection of its own. A change is
  * sent through first and stored only when every signal went; until then the
  * connection there is goes on. No answer holds a credential, or a word the

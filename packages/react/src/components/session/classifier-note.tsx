@@ -1,3 +1,4 @@
+import type { ClassifierLimit } from "@werft-ai/contracts";
 import { Text } from "@werft-ai/ui";
 import type { JSX } from "react";
 
@@ -10,16 +11,18 @@ export interface ClassifierNoteMessages {
   readonly reason: (reason: string) => string;
   /** Said in place of the engine's words when it gave no verdict. */
   readonly unavailableReason: string;
-  /** What an allow does for such a call. */
-  readonly once: string;
+  /** How many calls it refused before a person was asked. */
+  readonly limit: (limit: ClassifierLimit) => string;
+  /** What an allow does for such a call; left out where none can be given. */
+  readonly once?: string | undefined;
 }
 
 /** Why auto mode refused the call and what one allow lets it do. */
 export function ClassifierNote({
-  classifier,
+  request: { classifier, classifier_limit: limit },
   messages,
 }: {
-  readonly classifier: PermissionRequest["classifier"];
+  readonly request: Pick<PermissionRequest, "classifier" | "classifier_limit">;
   readonly messages: ClassifierNoteMessages | undefined;
 }): JSX.Element | null {
   if (classifier === undefined || messages === undefined) return null;
@@ -30,12 +33,17 @@ export function ClassifierNote({
           ? messages.blocked
           : messages.unavailable}
       </Text>
+      {limit === undefined ? null : (
+        <Text variant="meta">{messages.limit(limit)}</Text>
+      )}
       <Text variant="meta" className="[overflow-wrap:anywhere]">
         {classifier.verdict === "blocked"
-          ? messages.reason(classifier.reason)
+          ? messages.reason(limit?.reason ?? classifier.reason)
           : messages.unavailableReason}
       </Text>
-      <Text variant="meta">{messages.once}</Text>
+      {messages.once === undefined ? null : (
+        <Text variant="meta">{messages.once}</Text>
+      )}
     </div>
   );
 }

@@ -28,13 +28,16 @@ import { JUDGED_BY_ITSELF, refuseUnseenAgents } from "./unseen-agents.ts";
 // its answer, or the first test is red.
 const ROUTES: Record<string, "404" | "itself"> = {
   "DELETE /v1/agents/{id}": "404",
-  "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}": "404",
+  "DELETE /v1/agents/{id}/additional-teams/{team_id}": "404",
+  "DELETE /v1/agents/{id}/managers/{user_id}": "404",
   "DELETE /v1/agents/{id}/api-connections/{connection_id}": "404",
   "DELETE /v1/agents/{id}/identities/{identity_id}": "404",
   "DELETE /v1/agents/{id}/skills/{name}": "404",
   "DELETE /v1/agents/{id}/slack-bindings/{binding_id}": "404",
   "GET /v1/agents/{id}": "404",
-  "GET /v1/agents/{id}/admins": "404",
+  "GET /v1/agents/{id}/additional-teams": "404",
+  "GET /v1/agents/{id}/manager-candidates": "404",
+  "GET /v1/agents/{id}/managers": "404",
   "GET /v1/agents/{id}/api-connections": "404",
   "GET /v1/agents/{id}/budget-limit": "404",
   "GET /v1/agents/{id}/caller-limits": "404",
@@ -91,7 +94,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "PATCH /v1/agents/{id}": "404",
   "PATCH /v1/agents/{id}/slack-bindings": "404",
   "POST /v1/agents/{id}/activate": "404",
-  "POST /v1/agents/{id}/admins": "404",
+  "POST /v1/agents/{id}/additional-teams": "404",
+  "POST /v1/agents/{id}/managers": "404",
   "POST /v1/agents/{id}/api-connections": "404",
   "POST /v1/agents/{id}/dm/messages": "itself",
   "POST /v1/agents/{id}/dm/messages/{message_id}/mirror": "itself",
@@ -218,7 +222,7 @@ beforeAll(async () => {
       .insert(schema.memberships)
       .values({ workspaceId, userId: id, role: "member" });
   }
-  // A draft: only its admins see it.
+  // A draft: only its owners see it.
   await fixtureAgent(
     db,
     {

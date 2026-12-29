@@ -4,7 +4,10 @@ import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
+import { slackCutLine } from "./slack-cut-line.ts";
 import { SLACK_TEXT_MAX } from "./slack-outbox-render.ts";
+
+const CUT = `…\n\n${slackCutLine({})}`;
 
 // A conversation turn's answer, posted in its thread under the agent's name,
 // ending with the AI line.
@@ -225,7 +228,7 @@ describe("a conversation reply row", () => {
     await deliver(row({ text: "&".repeat(16_000), locale: "en" }));
     const text = posted[0]?.text ?? "";
     expect(text.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(text.endsWith("…\n\nAI agent · Werft")).toBe(true);
+    expect(text.endsWith(`${CUT}\n\nAI agent · Werft`)).toBe(true);
   });
 
   test.each([
@@ -248,7 +251,7 @@ describe("a conversation reply row", () => {
       const text = posted[0]?.text ?? "";
       expect(text.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
       expect(text).toContain(
-        `…\n\n${tail}\n\n<https://app.example/sessions/x|`,
+        `${CUT}\n\n${tail}\n\n<https://app.example/sessions/x|`,
       );
     },
   );
@@ -263,72 +266,6 @@ describe("a conversation reply row", () => {
     expect(text).not.toContain("C0OTHER9");
     expect(text).toContain("C0ROOM1");
     expect(JSON.stringify(posted[0]?.blocks)).not.toContain("C0OTHER9");
-  });
-});
-
-describe("a row that takes a line's post down", () => {
-  const removal = row(
-    { text: "cannot answer now", locale: "en", remove_post: true },
-    { kind: "progress" },
-  );
-
-  function deleting(answer: unknown) {
-    const deleted: { channelId: string; ts: string }[] = [];
-    const delivery = createRowDelivery({
-      slack: {
-        postMessage: async () => {
-          throw new Error("a removal posts nothing");
-        },
-        postEphemeral: async () => {
-          throw new Error("a removal posts nothing");
-        },
-        userImage: async () => null,
-        deleteMessage: async (_token, input) => {
-          deleted.push(input);
-          return { httpStatus: 200, retryAfterHeader: null, body: answer };
-        },
-      },
-      botToken: async () => "bot",
-      consoleOrigin: null,
-    });
-    const deliver = (ts: string | null) =>
-      delivery.direct({
-        row: removal,
-        attempts: 1,
-        begin: async () => ({
-          agentName: "Notes Agent",
-          taskTitle: null,
-          progress: { ts, reposted: true },
-        }),
-      });
-    return { deliver, deleted };
-  }
-
-  const TS = "1700000000.000300";
-
-  test("deletes that post and nothing else", async () => {
-    const { deliver, deleted } = deleting({ ok: true, ts: TS });
-    expect(await deliver(TS)).toEqual({ kind: "sent", ref: TS });
-    expect(deleted).toEqual([{ channelId: "C0ROOM1", ts: TS }]);
-  });
-
-  test("a post already gone is what was asked", async () => {
-    const { deliver } = deleting({ ok: false, error: "message_not_found" });
-    expect(await deliver(TS)).toEqual({ kind: "sent", ref: TS });
-  });
-
-  test("a delete Slack refuses is tried again as any send, with no post in its place", async () => {
-    const { deliver } = deleting({ ok: false, error: "cant_delete_message" });
-    expect(await deliver(TS)).toMatchObject({
-      kind: "retry",
-      code: "cant_delete_message",
-    });
-  });
-
-  test("with no post to name, nothing is asked of Slack", async () => {
-    const { deliver, deleted } = deleting({ ok: true });
-    expect((await deliver(null)).kind).toBe("failed");
-    expect(deleted).toEqual([]);
   });
 });
 

@@ -59,22 +59,22 @@ export function inBudgetTimeZone(
 /** The most an agent's monthly budget may be: it fits the ledger's numeric(14, 6). */
 export const AGENT_BUDGET_COST_USD_MAX = 99_999_999;
 
-/** The first workspace admins by name, and how many more there are. */
-export type NamedAdmins = { admins: readonly string[]; more_admins: number };
+/** The first workspace owners by name, and how many more there are. */
+export type NamedAdmins = { owners: readonly string[]; more_owners: number };
 
 /** What a member of the workspace who called an agent with no budget is to it. */
 export type BudgetZeroReader = NamedAdmins & {
-  role: "admin" | "agent_admin" | "member";
+  role: "owner" | "agent_manager" | "member";
 };
 
-/** The admins to ask, as one phrase; "" when there is none to name. */
+/** The owners to ask, as one phrase; "" when there is none to name. */
 export function namedAdminsText(
   locale: UserLocale,
   named: NamedAdmins | null | undefined,
 ): string {
-  if (!named || named.admins.length === 0) return "";
-  const names = named.admins.join(locale === "ja" ? "、" : ", ");
-  const more = named.more_admins;
+  if (!named || named.owners.length === 0) return "";
+  const names = named.owners.join(locale === "ja" ? "、" : ", ");
+  const more = named.more_owners;
   if (more === 0) return names;
   return {
     ko: `${names} 외 ${more}명`,

@@ -3,7 +3,7 @@ import { jsonb, text, timestamp } from "drizzle-orm/pg-core";
 // The sessions columns that stop a session apart from admission_state, spread
 // into the sessions table in this order.
 export const sessionStopMarkerColumns = {
-  // Revoked by the operator or an admin (by; null from before is the
+  // Revoked by the operator or an owner (by; null from before is the
   // operator, and only the operator lifts that). Apart from admission_state:
   // resume, start_fresh and a claim refuse while it is set.
   executionRevokedAt: timestamp("execution_revoked_at", {

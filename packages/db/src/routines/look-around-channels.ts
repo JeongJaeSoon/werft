@@ -130,7 +130,7 @@ export function createPostgresLookAroundChannels(
                 AND NOT f.value -> 'posts' ?| hidden.posts
             ), '[]'::jsonb) AS findings
           FROM look_around_channels c
-          -- The posts of the threads an admin hid, read once a channel
+          -- The posts of the threads an owner hid, read once a channel
           -- (OFFSET 0) and not again for each finding.
           CROSS JOIN LATERAL (
             SELECT ARRAY(

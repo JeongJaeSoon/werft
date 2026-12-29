@@ -244,7 +244,7 @@ expect_primary() {
   [ "$got" = "$1" ] || fail "the primary owner is ${got:-nobody}, not $1"
 }
 TRANSFER='button[aria-label="프라이머리 오너 넘기기"]'
-# Fills the transfer form for the admin with this name and email.
+# Fills the transfer form for the owner with this name and email.
 transfer_to() {
   B open "$CONSOLE_ORIGIN/settings/workspace" >/dev/null || fail "open the settings"
   local picked=
@@ -259,13 +259,13 @@ transfer_to() {
     [ "$picked" = picked ] && break
     sleep 0.5
   done
-  [ "$picked" = picked ] || fail "$2 is not among the admins to pick"
+  [ "$picked" = picked ] || fail "$2 is not among the owners to pick"
   type_in '[role=dialog] input[autocomplete=off]:not([role=combobox])' "$1"
 }
 name_of() { sql "select display_name from users where id = '$1'"; }
 ap_as owner 2>/dev/null || fail "no owner cookie"
-web PATCH "/v1/members/$ana_id" '{"role":"admin"}'
-[ "$WEB_STATUS" = 200 ] || fail "making ana an admin answered $WEB_STATUS: $WEB_BODY"
+web PATCH "/v1/members/$ana_id" '{"role":"owner"}'
+[ "$WEB_STATUS" = 200 ] || fail "making ana an owner answered $WEB_STATUS: $WEB_BODY"
 expect_primary "$owner_id"
 werft_logout
 login=$(B login owner) || fail "browser login"
@@ -274,8 +274,8 @@ transfer_to "$(name_of "$ana_id")" ana@acme.example
 B type-password '[role=dialog] [name=current_password]' owner >/dev/null || fail "no password field"
 shot
 click '[role=dialog] button[type=submit]'
-# The owner is an admin at once, with no transfer row and no reload.
-expect_text '[aria-label="사용자 메뉴"]' "어드민"
+# Who handed it over is a plain owner at once: no transfer row, no reload.
+expect_text '[aria-label="사용자 메뉴"]' "오너"
 expect_primary "$ana_id"
 echo "  owner -> ana with the owner's password"
 

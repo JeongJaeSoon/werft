@@ -1,4 +1,4 @@
-// Test fixtures only: conversations an admin hides, with what was opened from
+// Test fixtures only: conversations an owner hides, with what was opened from
 // them, written through the stores where one makes the row.
 import { randomUUID } from "node:crypto";
 import type { ConversationId } from "@werft-ai/contracts";
@@ -33,7 +33,7 @@ export async function hidingWorld(
   const workspaceId = randomUUID();
   const releaseId = await makeFixtureRelease(db, { workspaceId });
   const { agentId } = await releaseAgent(db, releaseId);
-  const primaryOwner = await person(db, workspaceId, "admin");
+  const primaryOwner = await person(db, workspaceId, "owner");
   await db.execute(sql`
     UPDATE workspaces SET primary_owner_user_id = ${idOf(primaryOwner)}::uuid
     WHERE id = ${workspaceId}::uuid`);
@@ -44,7 +44,7 @@ export async function hidingWorld(
     agentId,
     ...place,
     member: await person(db, workspaceId, "member"),
-    admin: await person(db, workspaceId, "admin"),
+    admin: await person(db, workspaceId, "owner"),
     primaryOwner,
   };
 }
@@ -232,7 +232,7 @@ export const viewerIn = (
   privateChannels: [],
 });
 
-/** One act of an admin of the world: the primary owner's reaches all. */
+/** One act of an owner of the world: the primary owner's reaches all. */
 export const actIn = (
   world: HidingWorld,
   caller: Caller,

@@ -1235,7 +1235,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     ).rows;
 
   const AGENT_LIMIT_LINE = toldNow(
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
   );
 
   test("a person's reply (m1_engaged) is told the agent's budget line once, in the post's thread", async () => {
@@ -1266,7 +1266,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
+        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
         thread_ts: "100.000001",
       },
     ]);
@@ -1323,7 +1323,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin`,
+        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner`,
         thread_ts: "100.000001",
       },
     ]);
@@ -1352,7 +1352,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await lines()).toEqual([
       {
         text: toldNow(
-          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
         ),
         thread_ts: "100.000001",
       },

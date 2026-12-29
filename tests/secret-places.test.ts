@@ -204,7 +204,7 @@ const PLACES: Readonly<Record<string, Place>> = {
   ),
 
   // Slack's work, which opens an app's token or a queued turn.
-  "apps/control-host/src/slack/main.ts": at(9, "the Slack role's own passes"),
+  "apps/control-host/src/slack/main.ts": at(8, "the Slack role's own passes"),
   "apps/control-host/src/slack/account-asks.ts": at(
     1,
     "asks a requester about their own account",

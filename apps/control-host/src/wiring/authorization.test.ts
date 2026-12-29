@@ -227,7 +227,7 @@ describe("the api and slack roles' one authorization policy", () => {
       await allowGuests(db, workspaceId, true);
       await holdFixtureTeam(db, workspaceId);
       asked = await queuedSession(db, {
-        principal: await joined(db, workspaceId, "admin"),
+        principal: await joined(db, workspaceId, "owner"),
         agentReleaseId: releaseId,
       });
       await db.insert(schema.sessionShares).values({
@@ -252,18 +252,18 @@ describe("the api and slack roles' one authorization policy", () => {
       });
     }, 60_000);
 
-    type Standing = "member" | "agent admin" | "workspace admin";
+    type Standing = "member" | "agent manager" | "workspace owner";
     /** The person's requests by each way in, on a member's console session. */
     async function waysOf(kind: "guest" | "member", standing: Standing) {
       const caller = await joined(
         db,
         workspaceId,
-        standing === "workspace admin" ? "admin" : "member",
+        standing === "workspace owner" ? "owner" : "member",
       );
       const userId = idOf(caller);
       await joinFixtureTeam(db, workspaceId, userId);
       await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
-      if (standing === "agent admin") {
+      if (standing === "agent manager") {
         await db
           .insert(schema.agentAdmins)
           .values({ workspaceId, agentId, userId });
@@ -334,11 +334,11 @@ describe("the api and slack roles' one authorization policy", () => {
       };
     }
 
-    test("a guest starts nothing by any way in, nor answers a member's request, whatever they are an admin of; a member's stay as they are", async () => {
+    test("a guest starts nothing by any way in, nor answers a member's request, whatever they are an owner of; a member's stay as they are", async () => {
       for (const standing of [
         "member",
-        "agent admin",
-        "workspace admin",
+        "agent manager",
+        "workspace owner",
       ] as const) {
         const guest = await waysOf("guest", standing);
         for (const way of ["console", "personal key", "Slack"]) {

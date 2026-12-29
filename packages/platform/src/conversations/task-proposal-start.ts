@@ -306,7 +306,7 @@ export type ProposalPressPlace = Pick<
 > & {
   shadowListening?: boolean | undefined;
   agentDeleted?: boolean | undefined;
-  /** An admin emergency-stopped the agent in the channel. */
+  /** An owner emergency-stopped the agent in the channel. */
   emergencyStopped: boolean;
 };
 
@@ -821,7 +821,6 @@ export async function startTaskProposal(
         request: spawn,
         decision: {
           ...decision,
-          access: undefined,
           effective_scopes: [],
           decision_id: crypto.randomUUID(),
           outcome: "deny",

@@ -1,9 +1,7 @@
 export const workspaceMcpKo = {
-  "settings.mcp.pageDescription":
-    "에이전트가 쓸 외부 도구를 연결합니다. 여기에 등록한 서버는 모든 에이전트가 기본으로 씁니다.",
+  "settings.mcp.pageDescription": "모든 에이전트가 기본으로 씁니다.",
   "workspaceMcp.title": "워크스페이스 서버",
-  "workspaceMcp.description":
-    "어드민이 등록하고 인증합니다. token은 에이전트에게 보이지 않습니다.",
+  "workspaceMcp.description": "인증 정보는 에이전트에게 보이지 않습니다.",
   "workspaceMcp.add": "서버 등록",
   "workspaceMcp.empty": "등록한 서버가 없습니다.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -133,7 +131,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.description":
     "URL을 넣고 탐색하면 서버가 요구하는 인증을 보여 줍니다. 등록한 URL은 바꿀 수 없습니다.",
   "workspaceMcp.identityNotice":
-    "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 구성원 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
+    "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 멤버 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
   "workspaceMcp.register.url": "서버 URL",
   "workspaceMcp.register.urlHint":
     "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 사설 주소로만 풀리는 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
@@ -269,13 +267,13 @@ export const workspaceMcpKo = {
     "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
   "workspaceMcp.toolRules.column.hint": "서버 표시",
   "workspaceMcp.toolRules.column.now": "지금",
-  "workspaceMcp.toolRules.column.choice": "어드민 값",
+  "workspaceMcp.toolRules.column.choice": "오너 값",
   "workspaceMcp.toolRules.hint.read": "읽기",
   "workspaceMcp.toolRules.hint.write": "쓰기",
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
   "workspaceMcp.toolRules.agentAccountOnly": "에이전트 계정에만 있음",
-  "workspaceMcp.toolRules.choiceFor": "{name} 어드민 값",
+  "workspaceMcp.toolRules.choiceFor": "{name} 오너 값",
   "workspaceMcp.toolRules.choice.follow": "기본값 따름",
   "workspaceMcp.toolRules.choice.allow": "허용",
   "workspaceMcp.toolRules.choice.block": "차단",
@@ -315,7 +313,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.unchecked.notice":
     "가져온 서버입니다. 연결을 확인하기 전에는 어느 에이전트도 쓰지 않습니다.",
   "workspaceMcp.unchecked.agent":
-    "워크스페이스 어드민이 먼저 연결해야 쓸 수 있습니다.",
+    "워크스페이스 오너가 먼저 연결해야 쓸 수 있습니다.",
   "workspaceMcp.private.title": "사설 주소에 연결할까요?",
   "workspaceMcp.private.body":
     "{address} 주소는 사설 네트워크에 있습니다. 연결하면 Werft가 이 서버에 에이전트의 MCP 요청과 이 서버용으로 저장한 자격 증명을 보내고, 모든 에이전트가 이 서버의 도구로 사설 네트워크에 닿을 수 있습니다. 직접 운영하는 서버인지 확인하세요.",
@@ -331,9 +329,9 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.title": "MCP 서버",
   "agentWorkspaceMcp.column.on": "사용",
   "agentWorkspaceMcp.description":
-    "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다. 이 에이전트가 쓰지 않을 것은 끕니다.",
+    "워크스페이스에 등록한 서버입니다. 쓰지 않을 것은 끕니다.",
   "agentWorkspaceMcp.empty":
-    "워크스페이스에 등록한 서버가 없습니다. 어드민이 설정 > MCP 서버에서 등록합니다.",
+    "워크스페이스에 등록한 서버가 없습니다. 오너가 설정 > MCP 서버에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
   "agentWorkspaceMcp.actingAs": "{name}의 외부 계정으로 동작",
   "agentWorkspaceMcp.notConnected": "연결 전에는 도구가 보이지 않습니다.",
@@ -350,7 +348,7 @@ export const workspaceMcpKo = {
     "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "agentWorkspaceMcp.tools.list": "{name}의 도구",
   "agentWorkspaceMcp.tools.hint":
-    "에이전트에서는 막기만 더할 수 있습니다. 워크스페이스에서 막은 도구는 어드민이 설정 > MCP 서버에서 허용합니다.",
+    "에이전트에서는 막기만 더할 수 있습니다. 워크스페이스에서 막은 도구는 오너가 설정 > MCP 서버에서 허용합니다.",
   "agentWorkspaceMcp.tools.workspaceBlocked": "워크스페이스에서 차단",
   "agentWorkspaceMcp.tools.block": "이 에이전트에서 막기",
   "agentWorkspaceMcp.tools.blockFor": "{name} 이 에이전트에서 막기",
@@ -371,9 +369,9 @@ export const workspaceMcpKo = {
   "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
   "agentMcpConnection.title": "에이전트 계정",
   "agentMcpConnection.use":
-    "에이전트 계정을 켠 채널의 호출은 이 계정으로 나갑니다. DM과, 나만 보거나 담당 팀만 보는 웹 세션은 말을 보탠 사람이 모두 담당 팀, 에이전트 관리자, 워크스페이스 어드민일 때만 이 계정을 씁니다. 나머지는 워크스페이스 연결로 나갑니다.",
+    "에이전트 계정을 켠 채널의 호출은 이 계정으로 나갑니다. DM과, 나만 보거나 담당 팀만 보는 웹 세션은 말을 보탠 사람이 모두 담당 팀, 에이전트 관리자, 워크스페이스 오너일 때만 이 계정을 씁니다. 나머지는 워크스페이스 연결로 나갑니다.",
   "agentMcpConnection.notTaken":
-    "이 서버는 에이전트 계정을 받지 않습니다. 워크스페이스 어드민이 서버 설정에서 정합니다.",
+    "이 서버는 에이전트 계정을 받지 않습니다. 워크스페이스 오너가 서버 설정에서 정합니다.",
   "agentMcpConnection.connectedBy": "연결한 사람: {name}",
   "agentMcpConnection.signIn": "내 계정으로 로그인",
   "agentMcpConnection.signInFor": "{name}의 에이전트 계정을 내 계정으로 로그인",
@@ -400,17 +398,15 @@ export const workspaceMcpKo = {
     "{name}의 에이전트 계정을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
   "agentMcpConnection.callbackBack": "에이전트로 돌아가기",
   "agentMcpConnection.again":
-    "에이전트 관리자나 어드민이 다시 연결할 때까지 이 계정을 쓰던 곳에서 이 서버의 도구를 쓰지 못합니다.",
+    "에이전트 관리자나 오너가 다시 연결할 때까지 이 계정을 쓰던 곳에서 이 서버의 도구를 쓰지 못합니다.",
   "workspaceMcp.signInNotReady":
-    "어드민이 MCP 서버 화면에서 이 서버의 로그인을 먼저 준비해야 합니다.",
+    "오너가 MCP 서버 화면에서 이 서버의 로그인을 먼저 준비해야 합니다.",
 } as const;
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
-  "settings.mcp.pageDescription":
-    "Connect outside tools for agents. Every agent uses the servers registered here by default.",
+  "settings.mcp.pageDescription": "Every agent uses these by default.",
   "workspaceMcp.title": "Workspace servers",
-  "workspaceMcp.description":
-    "Admins register them and sign in. Agents never see the token.",
+  "workspaceMcp.description": "Agents never see the credentials.",
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -678,13 +674,13 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Read allowance trusts the readOnlyHint the server reports: a write tool the server reports as read-only is allowed too. For a server you do not trust, block tools one by one or turn the server off.",
   "workspaceMcp.toolRules.column.hint": "Server says",
   "workspaceMcp.toolRules.column.now": "Now",
-  "workspaceMcp.toolRules.column.choice": "Admin setting",
+  "workspaceMcp.toolRules.column.choice": "Owner setting",
   "workspaceMcp.toolRules.hint.read": "Read",
   "workspaceMcp.toolRules.hint.write": "Write",
   "workspaceMcp.toolRules.allowed": "Allowed",
   "workspaceMcp.toolRules.blocked": "Blocked",
   "workspaceMcp.toolRules.agentAccountOnly": "Agent accounts only",
-  "workspaceMcp.toolRules.choiceFor": "Admin setting for {name}",
+  "workspaceMcp.toolRules.choiceFor": "Owner setting for {name}",
   "workspaceMcp.toolRules.choice.follow": "Follow default",
   "workspaceMcp.toolRules.choice.allow": "Allow",
   "workspaceMcp.toolRules.choice.block": "Block",
@@ -724,8 +720,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "The address is checked, then the server is connected with the token.",
   "workspaceMcp.unchecked.notice":
     "This server was imported. No agent uses it until its connection is checked.",
-  "workspaceMcp.unchecked.agent":
-    "A workspace manager has to connect it first.",
+  "workspaceMcp.unchecked.agent": "A workspace owner has to connect it first.",
   "workspaceMcp.private.title": "Connect to a private address?",
   "workspaceMcp.private.body":
     "{address} is on a private network. Once connected, Werft sends this server the agents’ MCP requests and the credential stored for it, and every agent can reach that network through its tools. Make sure it is a server you run.",
@@ -740,9 +735,9 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.title": "MCP servers",
   "agentWorkspaceMcp.column.on": "Use",
   "agentWorkspaceMcp.description":
-    "This agent uses every MCP server of the workspace. Turn off the ones it should not use.",
+    "The servers registered in the workspace. Turn off the ones it should not use.",
   "agentWorkspaceMcp.empty":
-    "The workspace has no servers. An admin registers them under Settings > MCP servers.",
+    "The workspace has no servers. An owner registers them under Settings > MCP servers.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
   "agentWorkspaceMcp.actingAs": "Runs as {name}'s external account",
   "agentWorkspaceMcp.notConnected": "No tools are shown until it is connected.",
@@ -760,7 +755,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "agentWorkspaceMcp.tools.list": "Tools of {name}",
   "agentWorkspaceMcp.tools.hint":
-    "An agent can only add blocks. A tool the workspace blocks is allowed by an admin in Settings > MCP servers.",
+    "An agent can only add blocks. A tool the workspace blocks is allowed by an owner in Settings > MCP servers.",
   "agentWorkspaceMcp.tools.workspaceBlocked": "Blocked by the workspace",
   "agentWorkspaceMcp.tools.block": "Block for this agent",
   "agentWorkspaceMcp.tools.blockFor": "Block {name} for this agent",
@@ -783,9 +778,9 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Saved the channels that use the agent's account.",
   "agentMcpConnection.title": "Agent's own account",
   "agentMcpConnection.use":
-    "Calls from channels with the agent account on go out on this account. DMs, and web sessions only you or the responsible team sees, use it only while everyone who had a say is on the responsible team, an admin of the agent or a workspace admin. The rest use the workspace connection.",
+    "Calls from channels with the agent account on go out on this account. DMs, and web sessions only you or the responsible team sees, use it only while everyone who had a say is on the responsible team, a manager of the agent or a workspace owner. The rest use the workspace connection.",
   "agentMcpConnection.notTaken":
-    "This server does not take an agent account. A workspace admin decides that in the server's settings.",
+    "This server does not take an agent account. A workspace owner decides that in the server's settings.",
   "agentMcpConnection.connectedBy": "Connected by {name}",
   "agentMcpConnection.signIn": "Sign in as me",
   "agentMcpConnection.signInFor":
@@ -815,17 +810,15 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Disconnected the agent account of {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
   "agentMcpConnection.callbackBack": "Back to the agent",
   "agentMcpConnection.again":
-    "What used this account cannot use the server's tools until an agent manager or an admin connects it again.",
+    "What used this account cannot use the server's tools until an agent manager or an owner connects it again.",
   "workspaceMcp.signInNotReady":
-    "An admin must first set up this server's sign-in on the MCP servers page.",
+    "An owner must first set up this server's sign-in on the MCP servers page.",
 };
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
-  "settings.mcp.pageDescription":
-    "エージェントが使う外部ツールを接続します。ここに登録したサーバーは、すべてのエージェントが既定で使います。",
+  "settings.mcp.pageDescription": "すべてのエージェントが既定で使います。",
   "workspaceMcp.title": "ワークスペースのサーバー",
-  "workspaceMcp.description":
-    "管理者が登録して認証します。token はエージェントに見えません。",
+  "workspaceMcp.description": "認証情報はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -1096,13 +1089,13 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "読み取りの許可はサーバーが申告する readOnlyHint をそのまま信頼します。サーバーが書き込みツールを読み取りと申告すると、そのツールも許可されます。信頼できないサーバーは、ツールごとにブロックするかサーバーをオフにしてください。",
   "workspaceMcp.toolRules.column.hint": "サーバー申告",
   "workspaceMcp.toolRules.column.now": "現在",
-  "workspaceMcp.toolRules.column.choice": "管理者の設定",
+  "workspaceMcp.toolRules.column.choice": "オーナーの設定",
   "workspaceMcp.toolRules.hint.read": "読み取り",
   "workspaceMcp.toolRules.hint.write": "書き込み",
   "workspaceMcp.toolRules.allowed": "許可",
   "workspaceMcp.toolRules.blocked": "ブロック",
   "workspaceMcp.toolRules.agentAccountOnly": "エージェントのアカウントのみ",
-  "workspaceMcp.toolRules.choiceFor": "{name} の管理者の設定",
+  "workspaceMcp.toolRules.choiceFor": "{name} のオーナーの設定",
   "workspaceMcp.toolRules.choice.follow": "既定に従う",
   "workspaceMcp.toolRules.choice.allow": "許可",
   "workspaceMcp.toolRules.choice.block": "ブロック",
@@ -1143,7 +1136,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.unchecked.notice":
     "取り込んだサーバーです。接続を確認するまで、どのエージェントも使いません。",
   "workspaceMcp.unchecked.agent":
-    "先にワークスペースの管理者が接続する必要があります。",
+    "先にワークスペースオーナーが接続する必要があります。",
   "workspaceMcp.private.title": "プライベートアドレスに接続しますか？",
   "workspaceMcp.private.body":
     "{address} はプライベートネットワークにあります。接続すると、Werft はこのサーバーにエージェントの MCP リクエストとこのサーバー用に保存した認証情報を送り、すべてのエージェントがこのサーバーのツールを通じてそのネットワークに到達できます。自分で運用しているサーバーかどうかを確認してください。",
@@ -1159,9 +1152,9 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.title": "MCP サーバー",
   "agentWorkspaceMcp.column.on": "使用",
   "agentWorkspaceMcp.description":
-    "ワークスペースに登録した MCP サーバーは既定で使います。このエージェントが使わないものはオフにします。",
+    "ワークスペースに登録したサーバーです。使わないものはオフにします。",
   "agentWorkspaceMcp.empty":
-    "ワークスペースに登録したサーバーはありません。管理者が設定 > MCP サーバーで登録します。",
+    "ワークスペースに登録したサーバーはありません。オーナーが設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",
   "agentWorkspaceMcp.actingAs": "{name} の外部アカウントで動作",
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",
@@ -1178,7 +1171,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "agentWorkspaceMcp.tools.list": "{name} のツール",
   "agentWorkspaceMcp.tools.hint":
-    "エージェントではブロックを足すことだけができます。ワークスペースでブロックしたツールは、管理者が設定 > MCP サーバーで許可します。",
+    "エージェントではブロックを足すことだけができます。ワークスペースでブロックしたツールは、オーナーが設定 > MCP サーバーで許可します。",
   "agentWorkspaceMcp.tools.workspaceBlocked": "ワークスペースでブロック",
   "agentWorkspaceMcp.tools.block": "このエージェントでブロック",
   "agentWorkspaceMcp.tools.blockFor": "{name} をこのエージェントでブロック",
@@ -1201,9 +1194,9 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントのアカウントを使うチャンネルを保存しました。",
   "agentMcpConnection.title": "エージェントのアカウント",
   "agentMcpConnection.use":
-    "エージェントのアカウントをオンにしたチャンネルの呼び出しは、このアカウントで送られます。DM と、自分だけまたは担当チームだけが見る Web セッションでは、発言した人が全員、担当チーム、エージェントの管理者、ワークスペースのアドミンのいずれかであるときだけ、このアカウントを使います。それ以外はワークスペースの接続を使います。",
+    "エージェントのアカウントをオンにしたチャンネルの呼び出しは、このアカウントで送られます。DM と、自分だけまたは担当チームだけが見る Web セッションでは、発言した人が全員、担当チーム、エージェントの管理者、ワークスペースオーナーのいずれかであるときだけ、このアカウントを使います。それ以外はワークスペースの接続を使います。",
   "agentMcpConnection.notTaken":
-    "このサーバーはエージェントのアカウントを受け付けません。ワークスペースのアドミンがサーバーの設定で決めます。",
+    "このサーバーはエージェントのアカウントを受け付けません。ワークスペースオーナーがサーバーの設定で決めます。",
   "agentMcpConnection.connectedBy": "{name} が接続",
   "agentMcpConnection.signIn": "自分のアカウントでログイン",
   "agentMcpConnection.signInFor":
@@ -1235,7 +1228,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "{name} のエージェントのアカウントを切断しました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",
   "agentMcpConnection.callbackBack": "エージェントに戻る",
   "agentMcpConnection.again":
-    "エージェント管理者か管理者がもう一度接続するまで、このアカウントを使っていた場所ではこのサーバーのツールを使えません。",
+    "エージェント管理者かオーナーがもう一度接続するまで、このアカウントを使っていた場所ではこのサーバーのツールを使えません。",
   "workspaceMcp.signInNotReady":
-    "先に管理者が MCP サーバー画面でこのサーバーのログインを準備する必要があります。",
+    "先にオーナーが MCP サーバー画面でこのサーバーのログインを準備する必要があります。",
 };

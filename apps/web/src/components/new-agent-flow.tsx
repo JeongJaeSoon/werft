@@ -288,7 +288,7 @@ export function NewAgentFlow({
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const role = useRole();
+  const ownSize = useHasPermission("workspace.manage");
   const owner = flowOwner(client);
   const [newFlow] = useState(() => `${owner}${crypto.randomUUID()}`);
   // Input this tab kept from someone else signed in before fails every
@@ -528,7 +528,7 @@ export function NewAgentFlow({
     } = response;
     setWarnings(instructionWarnings(t, locale, response));
     // A save that changed nothing made no settings: the ones already made for
-    // what it saved stand, which another admin may have made meanwhile.
+    // what it saved stand, which another owner may have made meanwhile.
     const settingsId =
       outcome.status === "saved" || outcome.status === "applied"
         ? outcome.settings_id
@@ -634,7 +634,7 @@ export function NewAgentFlow({
               connectionId={connectionId}
               onConnectionChange={setConnectionId}
               instructions={instructions}
-              instructionsMax={instructionsLimit(role, instructions, {
+              instructionsMax={instructionsLimit(ownSize, instructions, {
                 ...context,
                 card: { ...cardInput, agents_md: instructions },
                 rest: " ".repeat(BODY_REST_BYTES),
@@ -736,7 +736,7 @@ function FlowBudgetBanner({ agentId }: { readonly agentId: string }) {
 }
 
 /**
- * The new agent's monthly budget: a workspace admin's to set. Anyone else
+ * The new agent's monthly budget: a workspace owner's to set. Anyone else
  * reads that it starts at $0 and who sets it.
  */
 function BudgetField({
@@ -811,7 +811,6 @@ function CharacterField({
           onPick={onChange}
         />
       </div>
-      <FieldDescription>{t("agents.flow.characterHint")}</FieldDescription>
     </Field>
   );
 }
@@ -1140,7 +1139,7 @@ function JobStep({
 
 /**
  * Tries the saved settings in a preview session, then publishes them. Until
- * then only the agent's admins and the workspace's admins see the agent.
+ * then only the agent's managers and the workspace's owners see the agent.
  */
 function PreviewStep({
   focus,

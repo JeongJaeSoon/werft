@@ -23,11 +23,9 @@ import {
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, person } from "../testing/people.ts";
+import { approverCandidatePages } from "./approver-candidates.ts";
 import { lockApprover, lockRequester } from "./requester-locks.ts";
-import {
-  approverCandidatePages,
-  createPostgresSessionShareStore,
-} from "./session-shares.ts";
+import { createPostgresSessionShareStore } from "./session-shares.ts";
 
 /**
  * Everyone the approver table could name is read, a page at a time, however
@@ -59,15 +57,15 @@ async function members(workspaceId: string, count: number, role = "member") {
     ids.map((userId) => ({
       workspaceId,
       userId,
-      role: role as "member" | "admin",
+      role: role as "member" | "owner",
     })),
   );
   return ids;
 }
 
 /**
- * A workspace with an admin and an agent its managing team of `size`
- * members administers, with no admin row of its own; the team in user id
+ * A workspace with an owner and an agent its managing team of `size`
+ * members administers, with no manager row of its own; the team in user id
  * order.
  */
 async function world(size: number) {
@@ -75,14 +73,18 @@ async function world(size: number) {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const [owner = ""] = await members(workspaceId, 1, "admin");
+  const [owner = ""] = await members(workspaceId, 1, "owner");
   const team = (await members(workspaceId, size)).sort();
   const teamId = await fixtureTeam(db, workspaceId);
-  await db
-    .insert(memberTeamMembers)
-    .values(
-      team.map((userId) => ({ id: randomUUID(), workspaceId, teamId, userId })),
-    );
+  await db.insert(memberTeamMembers).values(
+    team.map((userId) => ({
+      id: randomUUID(),
+      workspaceId,
+      role: "manager",
+      teamId,
+      userId,
+    })),
+  );
   const id = randomUUID();
   const agentId = await fixtureAgent(db, {
     id,
@@ -98,29 +100,35 @@ test("[보안] the candidates are those the answer and its write let answer, and
   const w = await world(1);
   const cast: Record<string, Caller> = {};
   for (const [name, role] of [
-    ["admin", "admin"],
-    ["agent admin", "member"],
+    ["owner", "owner"],
+    ["team manager", "member"],
+    ["team member", "member"],
     ["requester", "member"],
     ["member", "member"],
-    ["admin off the workspace", "admin"],
-    ["admin whose account is off", "admin"],
-    ["agent admin off the workspace", "member"],
+    ["owner off the workspace", "owner"],
+    ["owner whose account is off", "owner"],
+    ["team manager off the workspace", "member"],
   ] as const) {
     cast[name] = await person(db, w.workspaceId, role);
   }
   const id = (name: string) => idOf(cast[name] as Caller);
-  for (const name of ["agent admin", "agent admin off the workspace"]) {
+  for (const [name, role] of [
+    ["team manager", "manager"],
+    ["team member", "member"],
+    ["team manager off the workspace", "manager"],
+  ] as const) {
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId: w.workspaceId,
+      role,
       teamId: w.teamId,
       userId: id(name),
     });
   }
   const off = { disabledAt: new Date() };
   for (const name of [
-    "admin off the workspace",
-    "agent admin off the workspace",
+    "owner off the workspace",
+    "team manager off the workspace",
   ]) {
     await db
       .update(memberships)
@@ -130,7 +138,7 @@ test("[보안] the candidates are those the answer and its write let answer, and
   await db
     .update(users)
     .set(off)
-    .where(eq(users.id, id("admin whose account is off")));
+    .where(eq(users.id, id("owner whose account is off")));
 
   const at: RequestPlace = {
     workspaceId: w.workspaceId,
@@ -157,9 +165,9 @@ test("[보안] the candidates are those the answer and its write let answer, and
     const candidate = found.get(idOf(who));
     if (candidate !== undefined) {
       judged.found.push(name);
-      const { userId, role, agentAdmin } = candidate;
-      const isAgentAdmin = async () => agentAdmin;
-      if (await approves(at, { userId, role, isAgentAdmin }, undefined)) {
+      const { userId, role, agentRelation } = candidate;
+      const relationToAgent = async () => agentRelation;
+      if (await approves(at, { userId, role, relationToAgent }, undefined)) {
         judged.answers.push(name);
       }
     }
@@ -175,7 +183,7 @@ test("[보안] the candidates are those the answer and its write let answer, and
     });
     if (locked === "ok") judged.writes.push(name);
   }
-  const may = ["admin", "agent admin", "requester"];
+  const may = ["owner", "team manager", "team member", "requester"];
   expect(judged).toEqual({ found: may, answers: may, writes: may });
 });
 

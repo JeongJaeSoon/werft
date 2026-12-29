@@ -63,7 +63,7 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
-import { mentionLineToChange, removeMentionLines } from "./muted-lines.ts";
+import { changeMentionLine } from "./muted-lines.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import {
   MENTION_LATE_NOTICE_KEY_PREFIX,
@@ -81,10 +81,11 @@ export {
   MENTION_RETRY_NOTICE_KEY_PREFIX,
   MENTION_WAIT_NOTICE_KEY_PREFIX,
 };
-const waitNoticeKeyOf = (inputId: SQL) =>
-  sql`${MENTION_WAIT_NOTICE_KEY_PREFIX} || ${inputId}::text`;
 const lateNoticeKeyOf = (inputId: SQL) =>
   sql`${MENTION_LATE_NOTICE_KEY_PREFIX} || ${inputId}::text`;
+// One that came to say it runs late took the key of that.
+const waitNoticeKeyOf = (inputId: SQL) =>
+  sql`${MENTION_WAIT_NOTICE_KEY_PREFIX} || ${inputId}::text, ${lateNoticeKeyOf(inputId)}`;
 const lineKey: Partial<
   Record<MentionTurnLine, (inputId: ConversationInputId) => string>
 > = {
@@ -94,12 +95,12 @@ const lineKey: Partial<
 };
 /**
  * The mention tries still in their queue `waitMs` after their mention came
- * in whose line on the wait, keyed by `keyOf`, is not written yet. With
+ * in whose line on the wait, keyed by one of `keysOf`, is not written yet. With
  * `runtimeSeen`, only those whose wait a runtime started again lately.
  */
 async function waitedPastFor(
   db: Database,
-  keyOf: (inputId: SQL) => SQL,
+  keysOf: (inputId: SQL) => SQL,
   waitMs: number,
   limit: number,
   at: SQL,
@@ -128,12 +129,12 @@ async function waitedPastFor(
         -- tried again, which says it is on its way.
         AND NOT EXISTS (SELECT 1 FROM slack_outbox o
           WHERE o.dedupe_key IN (
-            ${keyOf(sql`q.input_id`)},
+            ${keysOf(sql`q.input_id`)},
             ${MENTION_RETRY_NOTICE_KEY_PREFIX} || q.input_id::text))
         -- One line per wait of the thread: none while a mention of it
         -- told so is still queued or out.
         AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue w
-          JOIN slack_outbox o ON o.dedupe_key = ${keyOf(sql`w.input_id`)}
+          JOIN slack_outbox o ON o.dedupe_key IN (${keysOf(sql`w.input_id`)})
           WHERE w.topic_id = q.topic_id AND w.ended_at IS NULL
             AND w.input_id <> q.input_id)
       ORDER BY q.topic_id, t.created_at, t.id) first_of_thread
@@ -175,7 +176,7 @@ export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretBox,
   now?: () => Date,
-  /** For the link an admin's budget line carries; null, it goes without. */
+  /** For the link an owner's budget line carries; null, it goes without. */
   consoleOrigin: string | null = null,
 ): MentionTurnRetryStore &
   MentionTurnRetryRequests &
@@ -463,7 +464,7 @@ export function createPostgresMentionTurnRetries(
       const short =
         line === "budget" && turn.budget_short && !turn.unknown_price_too;
       const direct = turn.channel_id.startsWith("D");
-      // That its provider refused, or that an admin may be told, is the
+      // That its provider refused, or that an owner may be told, is the
       // company's alone to read: in a channel, said only if members alone read
       // it as the line is sent.
       const forMembers: SlackNoticeMessage | null =
@@ -542,7 +543,7 @@ export function createPostgresMentionTurnRetries(
       const link_url =
         zeroNotice?.link_url ??
         (text.startsWith("budgetAccountAgent") &&
-        turn.budget_zero_reader?.role === "admin" &&
+        turn.budget_zero_reader?.role === "owner" &&
         direct
           ? budgetUrl
           : undefined);
@@ -568,24 +569,42 @@ export function createPostgresMentionTurnRetries(
       if (everyone !== null) {
         await createPostgresSlackOutboxStore(db).enqueue(everyone);
       }
-      const changes =
-        !last && turn.input_id !== null
-          ? await mentionLineToChange(db, turn.input_id)
-          : null;
+      const body = asWerftNotice({
+        tells: text,
+        text: inBudgetTimeZone(
+          slackNoticeText(locale, {
+            ...zeroNotice,
+            message: text,
+          }),
+          lift?.timeZone,
+          lift?.liftsOn,
+        ),
+        locale,
+        ...(line === "agent_inactive" && { under_stop: "only" as const }),
+        ...(forMembers !== null && {
+          for_members: slackNoticeText(locale, { message: forMembers }),
+        }),
+        ...(link_url === undefined ? {} : { link_url }),
+      });
+      if (
+        !last &&
+        turn.input_id !== null &&
+        (await changeMentionLine(db, turn.input_id, { dedupeKey, body }))
+      ) {
+        return "enqueued";
+      }
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,
         agentId: turn.agent_id,
         appId: slack_app_id,
         installationId: installation_id,
-        // No notice row, nor one that changes another's words, is a turn's.
-        ...(changes !== null && changes !== dedupeKey
-          ? { kind: "progress" as const, progressKey: changes }
-          : toCaller
-            ? { kind: "notice" as const }
-            : {
-                kind: "conversation_reply" as const,
-                conversationTurnId: turnId,
-              }),
+        // No notice row is a turn's.
+        ...(toCaller
+          ? { kind: "notice" as const }
+          : {
+              kind: "conversation_reply" as const,
+              conversationTurnId: turnId,
+            }),
         channelId: channel_id,
         // A line only its person sees, in a thread nothing is in yet,
         // shows nowhere they look: beside the mention then.
@@ -593,23 +612,7 @@ export function createPostgresMentionTurnRetries(
         surfaceUserId: toCaller ? readerId : null,
         sessionLinkId: null,
         sessionId: null,
-        body: asWerftNotice({
-          tells: text,
-          text: inBudgetTimeZone(
-            slackNoticeText(locale, {
-              ...zeroNotice,
-              message: text,
-            }),
-            lift?.timeZone,
-            lift?.liftsOn,
-          ),
-          locale,
-          ...(line === "agent_inactive" && { under_stop: "only" as const }),
-          ...(forMembers !== null && {
-            for_members: slackNoticeText(locale, { message: forMembers }),
-          }),
-          ...(link_url === undefined ? {} : { link_url }),
-        }),
+        body,
         dedupeKey,
         sources: toCaller ? null : turn.sources,
       });
@@ -700,15 +703,6 @@ export function createPostgresMentionTurnRetries(
     latePast(waitMs, limit) {
       // With none there, the line to the caller is what is said instead.
       return waitedPastFor(db, lateNoticeKeyOf, waitMs, limit, clock(), true);
-    },
-
-    async takeLinesDown(turnId) {
-      const [held] = rowsOf<{ input_id: string }>(
-        await db.execute(sql`
-          SELECT input_id FROM conversation_turn_queue
-          WHERE turn_id = ${turnId}::uuid`),
-      );
-      if (held !== undefined) await removeMentionLines(db, held.input_id);
     },
 
     async requestOf(

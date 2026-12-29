@@ -12,6 +12,7 @@ import {
 import type { IdentityStore, IssueSetupLinkInput } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { hashWebSessionToken } from "../api/auth.ts";
 import type { withJobDatabase } from "../job-database.ts";
 import {
   auditLogger,
@@ -304,6 +305,7 @@ describe("set-primary-owner", () => {
       userId: "next",
       workspaceId: "ws",
       previousUserId: "previous",
+      passwordLinkExpiresAt: null,
     };
     const set = (outcome: "set" | "unchanged") =>
       setPrimaryOwner(
@@ -327,7 +329,7 @@ describe("set-primary-owner", () => {
 describe("runAdmin set-primary-owner", () => {
   const argv = ["set-primary-owner", "--email", "nobody@example.com"];
 
-  test("moves the role of an owner without a password to the admin it names", async () => {
+  test("moves the role of an owner without a password to the owner it names", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema });
     const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
@@ -354,7 +356,7 @@ describe("runAdmin set-primary-owner", () => {
       [owner, next].map((userId) => ({
         workspaceId,
         userId,
-        role: "admin" as const,
+        role: "owner" as const,
       })),
     );
     await db.update(schema.workspaces).set({ primaryOwnerUserId: owner });
@@ -377,13 +379,32 @@ describe("runAdmin set-primary-owner", () => {
       ).toEqual([{ id: next }]);
       expect(await run()).toBe(0);
       expect(stdout.mock.calls.at(-1)?.[0]).toStartWith("unchanged ");
+
+      // Passwords closed: they are given a link to make theirs with.
+      await db
+        .update(schema.loginSettings)
+        .set({ passwordLogin: "emergency_only", emergencyLoginUserId: owner });
+      expect(await run()).toBe(0);
+      const [said, token] = stdout.mock.calls.slice(-2).map(([line]) => line);
+      expect(said).toContain("Set one with this token before ");
+      expect(token).toStartWith("apr_");
+      const [link] = await db
+        .select({
+          userId: schema.passwordResets.userId,
+          tokenHash: schema.passwordResets.tokenHash,
+        })
+        .from(schema.passwordResets);
+      expect(link?.userId).toBe(next);
+      expect(Buffer.from(link?.tokenHash ?? [])).toEqual(
+        Buffer.from(hashWebSessionToken(token)),
+      );
     } finally {
       stdout.mockRestore();
       await client.close();
     }
   });
 
-  test("exits 3 when no live admin has the address, and 1 without a database", async () => {
+  test("exits 3 when no live owner has the address, and 1 without a database", async () => {
     const client = await migratedPGlite();
     const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
       work({ db: drizzle(client) as never, pool: undefined as never });

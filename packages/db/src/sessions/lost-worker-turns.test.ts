@@ -216,7 +216,7 @@ test.each([
 );
 
 test("after a start_fresh, a turn an emergency stop cut off does not keep the next unknown turn from start_fresh", async () => {
-  // The scene: start_fresh retired the checkpoints, an admin's emergency stop
+  // The scene: start_fresh retired the checkpoints, an owner's emergency stop
   // then cut turn 2 off, and turn 3 ended unknown. Nothing ran that a
   // checkpoint would have to cover, so the thread's notice offers
   // [start fresh] in place of an operator's decision on turn 3.

@@ -109,7 +109,7 @@ describe("GridTable", () => {
 
   test("narrowAt이 없으면 좁은 폭 클래스가 없고 hideNarrow 열도 남는다", () => {
     const { getAllByRole } = render(
-      <GridTable aria-label="구성원" columns="minmax(0,1fr) 120px">
+      <GridTable aria-label="멤버" columns="minmax(0,1fr) 120px">
         <GridTableHeader>
           <GridTableColumnHeader>이름</GridTableColumnHeader>
           <GridTableColumnHeader hideNarrow={true}>역할</GridTableColumnHeader>
@@ -317,7 +317,7 @@ describe("GridTable", () => {
 
   test("여는 버튼이 있는 행만 hover 배경을 받고 asChild면 링크가 여는 자리가 된다", () => {
     const { getAllByRole, getByRole } = render(
-      <GridTable aria-label="구성원" columns="1fr">
+      <GridTable aria-label="멤버" columns="1fr">
         <GridTableRow>
           <GridTableCell>
             <GridTableRowOpener aria-label="열기: 김하나" asChild={true}>
@@ -341,7 +341,7 @@ describe("GridTable", () => {
 
   test("inactive 행만 data-inactive를 갖는다", () => {
     const { getAllByRole } = render(
-      <GridTable aria-label="구성원" columns="1fr">
+      <GridTable aria-label="멤버" columns="1fr">
         <GridTableRow inactive={true}>
           <GridTableCell>김하나</GridTableCell>
         </GridTableRow>
@@ -385,7 +385,7 @@ describe("GridTable column alignment", () => {
   function Members({ roles }: { readonly roles: boolean }) {
     return (
       <GridTable
-        aria-label="구성원"
+        aria-label="멤버"
         columns="1fr 80px 80px 120px"
         narrowAt={640}
         narrowCards={true}
@@ -468,7 +468,7 @@ describe("GridTable column alignment", () => {
     try {
       const table = (roles: boolean) => (
         <GridTable
-          aria-label="구성원"
+          aria-label="멤버"
           columns="1fr 1fr 1fr"
           align={["start", ...(roles ? (["start"] as const) : []), "end"]}
         >

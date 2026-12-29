@@ -215,8 +215,8 @@ export interface LoginProviderAdminStore {
       }
     | { outcome: "not_found" }
     /**
-     * The last one on while passwords are closed: nobody but the emergency
-     * admin could sign in. Passwords are turned on first.
+     * The last one on while passwords are closed: nobody but the primary
+     * owner could sign in. Passwords are turned on first.
      */
     | { outcome: "last_provider" }
   >;

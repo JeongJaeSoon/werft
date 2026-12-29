@@ -222,13 +222,13 @@ async function agentInSlack(
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "admin" });
+    .values({ workspaceId, userId: ownerId, role: "owner" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -251,6 +251,7 @@ async function agentInSlack(
     workspaceId,
     teamId,
     userId: ownerId,
+    role: "manager",
   });
   const created = await agentsService.createAgent(owner, {
     slug: "notes",
@@ -396,7 +397,6 @@ async function setAgentBudget(
     workspaceId: of.workspaceId,
     agentId: of.agentId,
     principal: of.owner,
-    agentAdmins: false,
     receiptId: randomUUID(),
     limit: { costUsd },
   });
@@ -709,7 +709,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           .where(eq(agents.id, fixture.agentId)),
     ],
     [
-      "a channel an admin stopped in an emergency",
+      "a channel an owner stopped in an emergency",
       "agent_stopped",
       {},
       async (fixture) => {
@@ -855,7 +855,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         },
       };
     };
-    // In the channel: a share also tells the agent's admins, in their DMs.
+    // In the channel: a share also tells the agent's managers, in their DMs.
     const posted = () =>
       slack.messages
         .filter((message) => message.channelId === CHANNEL)
@@ -1252,7 +1252,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect((await stateOf(fixture, routine.id)).runs).toHaveLength(5);
   });
 
-  test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and admin once", async () => {
+  test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and owner once", async () => {
     const fixture = await agentInSlack({ budgetUsd: "spent" });
     await db.execute(
       sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
@@ -2643,7 +2643,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       const ts = await completeRunOnItsLine(routine.id);
-      await pass();
+      await sendOutbox();
+      await sendOutbox();
       expect(slack.updates.map((u) => [u.channelId, u.ts])).toEqual([
         [CHANNEL, ts],
       ]);

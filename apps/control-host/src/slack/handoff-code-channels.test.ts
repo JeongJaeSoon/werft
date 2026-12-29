@@ -629,7 +629,7 @@ describe("before the code channel is archived", () => {
   });
 });
 
-test("a line in the code channel of work an admin hid is left as it is", async () => {
+test("a line in the code channel of work an owner hid is left as it is", async () => {
   await world("private_channel");
   const { sessionId } = await standing();
   const { hide, restore } = hidingBy(c.w.db, c.w.world.workspaceId, c.w.admin);

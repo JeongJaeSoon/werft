@@ -29,7 +29,7 @@ export type UnavailableSecurityLevel = z.infer<
 
 /**
  * Whether an agent's workers may be given Docker. `repository` (the default)
- * follows the attached repository's own file; `blocked` is the admin's choice
+ * follows the attached repository's own file; `blocked` is the owner's choice
  * and always wins. It never turns Docker on by itself.
  */
 export const DOCKER_POLICY_VALUES = ["repository", "blocked"] as const;

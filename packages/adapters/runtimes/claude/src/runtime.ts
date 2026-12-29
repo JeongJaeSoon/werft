@@ -25,6 +25,7 @@ import {
   blockedNote,
   CARRIED,
   ClassifierGrants,
+  classifierLimitOf,
   classifierOf,
   ELSEWHERE,
   heldAsk,
@@ -195,7 +196,7 @@ const SKILL_SET_UNCONFIRMED =
   "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
 
 export const RULES_NOT_LOADED =
-  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their admin know.";
+  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their manager know.";
 
 export function refusedFileNote(
   call: { tool_name: string; tool_use_id: string },
@@ -367,7 +368,7 @@ const WEB_FETCH_PREFLIGHT_FAILURE =
   /Unable to verify if domain \S+ is safe to fetch/;
 
 export const WEB_FETCH_PREFLIGHT_NOTE =
-  "This WebFetch call failed before reaching its target: the engine checks each host with api.anthropic.com first, and that check could not be completed. Retrying will not help while the check is unreachable. When you tell the user the fetch failed, say in the language you answer in that the domain check before the fetch could not be reached, and that it can be turned off in the settings. A workspace admin can turn the check off in the workspace settings; the egress allowlist still limits what can be fetched.";
+  "This WebFetch call failed before reaching its target: the engine checks each host with api.anthropic.com first, and that check could not be completed. Retrying will not help while the check is unreachable. When you tell the user the fetch failed, say in the language you answer in that the domain check before the fetch could not be reached, and that it can be turned off in the settings. A workspace owner can turn the check off in the workspace settings; the egress allowlist still limits what can be fetched.";
 
 export function isWebFetchPreflightFailure(
   tool: string,
@@ -653,7 +654,7 @@ export function buildSdkOptions(
       return await askOfRefusal(input, toolUseId, options);
     } finally {
       ledger.permissionSettled(input.tool_use_id);
-      ledger.toolSettled(input.tool_use_id);
+      ledger.toolRefused(input.tool_use_id);
     }
   };
   // The engine's retry note leaves the retry to whether the user asked for
@@ -704,7 +705,7 @@ export function buildSdkOptions(
       // settles it here rather than waiting on a tool_result.
       const deny = (message: string, basis: "not_permitted" | "hook_deny") => {
         notByRule.add(options.toolUseID);
-        ledger.toolSettled(options.toolUseID);
+        ledger.toolRefused(options.toolUseID);
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -765,6 +766,7 @@ export function buildSdkOptions(
             : config.classifierApproval === true
               ? refusedAtLimit(options)
               : undefined;
+        const limit = classifier && classifierLimitOf(classifier.reason);
         const folder = folders.get(options.toolUseID);
         const decision = await progress.waiting(
           hooks.onPermission({
@@ -776,6 +778,7 @@ export function buildSdkOptions(
             toolUseId: options.toolUseID,
             ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
             ...(classifier === undefined ? {} : { classifier }),
+            ...(limit === undefined ? {} : { classifierLimit: limit }),
             ...(granted === ELSEWHERE || heldAsk(options)
               ? { held: true as const }
               : {}),
@@ -811,7 +814,7 @@ export function buildSdkOptions(
         ledger.permissionSettled(options.toolUseID);
         if (!allowed) {
           notByRule.add(options.toolUseID);
-          ledger.toolSettled(options.toolUseID);
+          ledger.toolRefused(options.toolUseID);
         }
       }
     },

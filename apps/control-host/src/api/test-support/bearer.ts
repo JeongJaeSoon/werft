@@ -82,7 +82,7 @@ function cookieOf(ownerId: string): string {
       displayName: "admin",
       locale: null,
       workspaceId: ownerId,
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 3_600_000),
     });
   }
@@ -116,7 +116,7 @@ export function withTestPeople(identity?: IdentityStore): IdentityStore {
 
 /**
  * A route no key may call is a signed-in person's. A request that names the
- * key of `bearerFor` for one is sent as that owner's admin instead, so route
+ * key of `bearerFor` for one is sent as an owner of its workspace instead, so route
  * tests keep driving a handler with its services faked while the key
  * allowlist is tested on its own (key-routes.test.ts).
  */

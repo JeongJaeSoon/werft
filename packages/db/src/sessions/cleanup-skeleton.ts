@@ -164,6 +164,7 @@ export const SESSION_SKELETON = {
   runtime_cli_version: "keep",
   runtime_profile_sha256: "keep",
   checkpoint_pending_reason: NULLED,
+  checkpoint_pending_cause: NULLED,
   checkpoint_pending_attempt_id: NULLED,
   checkpoint_fallback_revision: NULLED,
   checkpoint_restore_attempt_id: NULLED,
@@ -216,10 +217,10 @@ export const SESSION_SKELETON = {
   input_announced: "keep",
   execution_revoked_at: "keep",
   // Set with its time (sessions_execution_revoked_check), and always an
-  // operator's or an admin's own words.
+  // operator's or an owner's own words.
   execution_revoked_reason: { emptied: "''", unless: [] },
   execution_revoked_by: "keep",
-  // An admin's words with the time of their stop; a purged session is closed,
+  // An owner's words with the time of their stop; a purged session is closed,
   // so nothing is left for it to refuse.
   admin_stop: NULLED,
   source_deleted_at: "keep",

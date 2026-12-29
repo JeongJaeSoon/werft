@@ -70,7 +70,7 @@ const storeWith = (with_: () => SecretKey = () => key) =>
 
 const change = (
   mode: "staged" | "now",
-  role: "admin" | "member" = "admin",
+  role: "owner" | "member" = "owner",
 ) => ({
   principal: callerFor(
     {
@@ -187,7 +187,7 @@ beforeEach(async () => {
   });
   await db
     .insert(memberships)
-    .values({ workspaceId: ws, userId: adminId, role: "admin" });
+    .values({ workspaceId: ws, userId: adminId, role: "owner" });
 });
 
 afterEach(async () => {
@@ -653,10 +653,10 @@ describe("rotating now", () => {
     }
   });
 
-  test("[보안] a person who is no longer an owner or admin changes nothing", async () => {
+  test("[보안] a person who is no longer an owner changes nothing", async () => {
     const store = storeWith();
     await store.trusted();
-    // The workspace keeps an admin: another person takes the role first.
+    // The workspace keeps an owner: another person takes the role first.
     const otherId = crypto.randomUUID();
     await db.insert(users).values({
       id: otherId,
@@ -665,7 +665,7 @@ describe("rotating now", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId: ws, userId: otherId, role: "admin" });
+      .values({ workspaceId: ws, userId: otherId, role: "owner" });
     await db
       .update(memberships)
       .set({ role: "member" })

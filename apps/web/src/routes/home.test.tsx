@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MemberView, SettingsConnection } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -47,7 +48,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "admin",
+  role: "owner",
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };
@@ -142,7 +143,7 @@ describe("bootstrap checklist", () => {
       ["AI 모델", "/settings/workspace/model-connections"],
       ["AI 모델", "/settings/workspace/model-connections"],
       ["GitHub 연동", "/settings/workspace/integrations/github"],
-      ["구성원 목록", "/members"],
+      ["멤버 목록", "/members"],
       ["에이전트 목록", "/agents"],
       ["에이전트 목록", "/agents"],
       ["세션 목록", "/sessions"],
@@ -196,7 +197,7 @@ describe("bootstrap checklist", () => {
 
   describe("GitHub 단계 건너뛰기", () => {
     const SKIP = `POST /v1/workspaces/${WORKSPACE_ID}/github-setup-skip`;
-    /** One workspace every admin of it reads and writes. */
+    /** One workspace every owner of it reads and writes. */
     const workspaceKeeping = (skipped = false) => {
       const kept = { skipped };
       return {
@@ -230,7 +231,7 @@ describe("bootstrap checklist", () => {
       ...noSessions,
     });
 
-    test("한 어드민이 건너뛰면 워크스페이스에 남아 다른 어드민에게도 단계가 없다", async () => {
+    test("한 오너가 건너뛰면 워크스페이스에 남아 다른 오너에게도 단계가 없다", async () => {
       const user = await setupUser();
       const workspace = workspaceKeeping();
       const routes = { ...skipRoutes(), ...workspace.routes };
@@ -260,7 +261,7 @@ describe("bootstrap checklist", () => {
       ).toMatchObject([{ body: { github_setup_skipped: true } }]);
       harness.cleanup();
 
-      // Another admin, on another browser.
+      // Another owner, on another browser.
       renderAt("/", {
         ...routes,
         "GET /v1/auth/me": async () => {
@@ -394,7 +395,7 @@ describe("bootstrap checklist", () => {
       ],
     },
     {
-      name: "구성원은 혼자인데 초대 조회가 실패하면 초대 단계는 모른다",
+      name: "멤버는 혼자인데 초대 조회가 실패하면 초대 단계는 모른다",
       routes: () => ({
         "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
       }),
@@ -449,11 +450,11 @@ describe("bootstrap checklist", () => {
           json(200, {
             counts: {
               all: 1,
-              administered: 1,
+              assigned: 1,
               active: 0,
               draft: 1,
               inactive: 0,
-              ownerless: 0,
+              without_manager: 0,
               slack_installed: 1,
             },
           }),
@@ -476,11 +477,11 @@ describe("bootstrap checklist", () => {
           json(200, {
             counts: {
               all: 1,
-              administered: 1,
+              assigned: 1,
               active: 0,
               draft: 1,
               inactive: 0,
-              ownerless: 0,
+              without_manager: 0,
             },
           }),
       }),
@@ -622,7 +623,7 @@ describe("bootstrap checklist", () => {
     expect(api.calls.some((call) => call.path === GITHUB_SETTINGS)).toBe(false);
   });
 
-  test("에이전트 관리자에게는 시작하기를 보이지 않고 구성원·초대·에이전트 목록을 묻지 않는다", async () => {
+  test("에이전트 관리자에게는 시작하기를 보이지 않고 멤버·초대·에이전트 목록을 묻지 않는다", async () => {
     // What the server answers a member; the record shows it was never asked.
     const forbidden = () => apiError(403, "FORBIDDEN", "not allowed");
     const { api } = renderAt("/", {
@@ -630,8 +631,8 @@ describe("bootstrap checklist", () => {
       "GET /v1/members": forbidden,
       "GET /v1/invites": forbidden,
       "GET /v1/agents": forbidden,
-      "GET /v1/administered-agents": () =>
-        json(200, { items: [agentServer().detail().agent] }),
+      "GET /v1/assigned-agents": () =>
+        assignedAgents([agentServer().detail().agent]),
       "GET /v1/overview": () => json(200, overview()),
       ...noSessions,
     });

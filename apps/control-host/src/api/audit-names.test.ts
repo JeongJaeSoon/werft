@@ -38,7 +38,7 @@ const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
 const ROUTINE = randomUUID();
 const people = {
-  /** The workspace's admin. */
+  /** The workspace's owner. */
   admin: randomUUID(),
   /** A member who administers the agent. */
   inside: randomUUID(),
@@ -54,7 +54,7 @@ const receipt = {
   revoked: randomUUID(),
 };
 const keyReceipts = {
-  "an admin's revoke": receipt.revoked,
+  "an owner's revoke": receipt.revoked,
   "the owner's create": randomUUID(),
   "the owner's revoke": randomUUID(),
 };
@@ -80,7 +80,7 @@ beforeAll(async () => {
     .insert(schema.workspaces)
     .values({ id: WORKSPACE, slug: "names", name: "Names" });
   for (const [who, id] of Object.entries(people) as [Person, string][]) {
-    const role = who === "admin" ? "admin" : "member";
+    const role = who === "admin" ? "owner" : "member";
     await db
       .insert(schema.users)
       .values({ id, email: `${who}@example.invalid`, displayName: who });
@@ -249,7 +249,6 @@ beforeAll(async () => {
           effect: "allow",
           target: { kind: "user", id: userId },
           role_id: null,
-          group_id: null,
         },
       ],
     },

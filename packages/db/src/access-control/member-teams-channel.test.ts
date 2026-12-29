@@ -34,7 +34,7 @@ describe("a team's Slack channel for its agents' announcements", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const inTeam = await person(db, ws, "member");
     const outside = await person(db, ws, "member");
     const team = await newTeam(db, admin);
@@ -126,7 +126,7 @@ describe("a team's Slack channel for its agents' announcements", () => {
     expect(await channelOf(w.team)).toBeNull();
   });
 
-  test("a live member of the team may name it, a member of no such team may not, and an admin may name any", async () => {
+  test("a live member of the team may name it, a member of no such team may not, and an owner may name any", async () => {
     const w = await world();
     expect(await name(w, w.inTeam, "C0AAAAAAA")).toMatchObject({
       outcome: "set",
@@ -161,8 +161,8 @@ describe("a team's Slack channel for its agents' announcements", () => {
 
   test("a manager or a member whose membership or account is switched off may not name it", async () => {
     const w = await world();
-    const off = await person(db, w.ws, "admin");
-    const offAccount = await person(db, w.ws, "admin");
+    const off = await person(db, w.ws, "owner");
+    const offAccount = await person(db, w.ws, "owner");
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })
@@ -188,7 +188,7 @@ describe("a team's Slack channel for its agents' announcements", () => {
       slug: `ws-${elsewhere.slice(0, 8)}`,
       name: "elsewhere",
     });
-    const stranger = await person(db, elsewhere, "admin");
+    const stranger = await person(db, elsewhere, "owner");
     const receiptId = randomUUID();
     expect(
       await teams().setManagingChannel({

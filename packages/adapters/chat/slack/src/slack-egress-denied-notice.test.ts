@@ -108,7 +108,7 @@ test("a turn the egress refused addresses in says so under its answer, and which
     },
     {
       kind: "notice",
-      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n[에이전트 설정 열기](${ACCESS})`,
+      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n[에이전트 설정 열기](${ACCESS})`,
     },
     {
       kind: "failure_notice",
@@ -116,11 +116,11 @@ test("a turn the egress refused addresses in says so under its answer, and which
     },
     {
       kind: "notice",
-      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace admin can open them; an agent admin can ask for that\n[Open agent settings](${ACCESS})`,
+      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace owner can open them; an agent manager can ask for that\n[Open agent settings](${ACCESS})`,
     },
     {
       kind: "reply",
-      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます\n[エージェント設定を開く](${ACCESS})`,
+      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます\n[エージェント設定を開く](${ACCESS})`,
     },
     { kind: "reply", text: "done" },
   ]);
@@ -182,7 +182,7 @@ test("past five addresses the line counts the rest, and with no console it names
   ).toEqual([
     {
       kind: "reply",
-      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
     },
   ]);
 });
@@ -198,7 +198,7 @@ test("where someone outside the company may read it, the line names no address a
   expect(said.filter(({ kind }) => kind === "notice")).toEqual(
     [
       "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
-      "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses.",
+      "Some outside addresses were blocked. An agent manager can see them in the console under Blocked addresses.",
       "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
     ].map((text) => ({ kind: "notice", text })),
   );

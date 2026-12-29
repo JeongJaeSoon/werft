@@ -54,7 +54,7 @@ type ShareBody = {
  * After who sees a session, for the person who started it: a team's session
  * changes who sees it, or narrows to them alone; a private one is not widened,
  * and goes on with the team in a new session instead. A key's session is left
- * to its admins, who change it over the API.
+ * to its managers, who change it over the API.
  */
 export function SessionShareAction({
   session,
@@ -116,7 +116,7 @@ function ShareChange({
   /** `share.scope`, one a team's session has. */
   readonly scope: "workspace" | "team" | "people";
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const notify = useNotify();
@@ -171,15 +171,19 @@ function ShareChange({
         : LABELS[value],
     );
   const hintOf = (value: Choice) =>
-    t(
-      value !== "workspace"
-        ? HINTS[value]
-        : channel
-          ? "session.shareChange.channelHint"
-          : share.audience_limited
-            ? "session.shareChange.workspaceLimitedHint"
-            : HINTS[value],
-    );
+    value === "workspace" && !channel && share.audience_teams
+      ? t("session.shareChange.workspaceTeamsHint", {
+          teams: new Intl.ListFormat(locale).format(share.audience_teams),
+        })
+      : t(
+          value !== "workspace"
+            ? HINTS[value]
+            : channel
+              ? "session.shareChange.channelHint"
+              : share.audience_limited
+                ? "session.shareChange.workspaceLimitedHint"
+                : HINTS[value],
+        );
   // Only a `workspace` session keeps the Slack thread it was started in.
   const leavesSlack =
     session.channel === "slack" &&

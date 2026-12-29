@@ -4,7 +4,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 
 /**
- * Whether an admin of the session's agent is sure to be able to open it now,
+ * Whether a manager of the session's agent is sure to be able to open it now,
  * for a message that names the session to those alone. What only Slack can say
  * is not asked here and counts as no: a private channel's members, and anyone
  * a linked account does not show to be the workspace's own member, whatever
@@ -16,7 +16,7 @@ export async function surelyOpensSession(
     sessionId: string;
     workspaceId: string;
     agentId: string;
-    /** One of the agent's admins: a live member who may use it. */
+    /** One of the agent's managers: a live member who may use it. */
     userId: string;
   },
 ): Promise<boolean> {

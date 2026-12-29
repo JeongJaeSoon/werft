@@ -12,7 +12,7 @@ const person: Principal = {
   kind: "user",
   id: userId,
   workspace_id: workspaceId,
-  role: "admin",
+  role: "owner",
   scopes: ["sessions:read", "sessions:write"],
 };
 const key: Principal = {

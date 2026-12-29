@@ -235,7 +235,7 @@ function setAuditSlackText(
 test("the primary owner hides Slack text from audit reads; a member is refused before the body is read", async () => {
   const hide = { audit_slack_text_hidden: true };
   recorded.length = 0;
-  const response = await setAuditSlackText(cookieFor("admin"), hide);
+  const response = await setAuditSlackText(cookieFor("owner"), hide);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     ...hide,
@@ -255,16 +255,16 @@ test("the primary owner hides Slack text from audit reads; a member is refused b
     [{ ...hide, extra: 1 }, 400],
     [" ".repeat(REQUEST_BODY_MAX_BYTES + 1), 413],
   ] as const) {
-    expect((await setAuditSlackText(cookieFor("admin"), body)).status).toBe(
+    expect((await setAuditSlackText(cookieFor("owner"), body)).status).toBe(
       status,
     );
   }
   expect(
-    (await setAuditSlackText(cookieFor("admin"), hide, OTHER_WORKSPACE)).status,
+    (await setAuditSlackText(cookieFor("owner"), hide, OTHER_WORKSPACE)).status,
   ).toBe(404);
   storageDown = true;
   try {
-    expect((await setAuditSlackText(cookieFor("admin"), hide)).status).toBe(
+    expect((await setAuditSlackText(cookieFor("owner"), hide)).status).toBe(
       503,
     );
   } finally {
@@ -291,7 +291,7 @@ async function errorCode(response: Response): Promise<string> {
 
 test("an owner sets the retention and the change is recorded", async () => {
   recorded.length = 0;
-  const response = await setRetention(cookieFor("admin"), 30);
+  const response = await setRetention(cookieFor("owner"), 30);
   expect(response.status).toBe(200);
   expect(auditRetentionResponseSchema.parse(await response.json())).toEqual({
     audit_retention_days: 30,
@@ -337,7 +337,7 @@ test("a member is refused before the body is read, malformed or not", async () =
 test("fewer than 30 days is refused, even for an owner", async () => {
   stored.set(WORKSPACE, 90);
   for (const days of [29, 0, -1, 30.5, "45"]) {
-    const response = await setRetention(cookieFor("admin"), days);
+    const response = await setRetention(cookieFor("owner"), days);
     expect(response.status, String(days)).toBe(400);
   }
   expect(stored.get(WORKSPACE)).toBe(90);
@@ -345,7 +345,7 @@ test("fewer than 30 days is refused, even for an owner", async () => {
 
 test("an uppercase id names the same workspace", async () => {
   const response = await setRetention(
-    cookieFor("admin"),
+    cookieFor("owner"),
     60,
     WORKSPACE.toUpperCase(),
   );
@@ -354,18 +354,18 @@ test("an uppercase id names the same workspace", async () => {
 });
 
 test("another workspace, an unknown one or a malformed id does not exist", async () => {
-  const owner = cookieFor("admin");
+  const owner = cookieFor("owner");
   for (const id of [OTHER_WORKSPACE, "not-a-uuid"]) {
     const response = await setRetention(owner, 45, id);
     expect(response.status, id).toBe(404);
   }
-  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
+  const orphan = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
   expect((await setRetention(orphan, 45, OTHER_WORKSPACE)).status).toBe(404);
 });
 
 test("an oversized body is refused", async () => {
   const response = await setRetention(
-    cookieFor("admin"),
+    cookieFor("owner"),
     "9".repeat(REQUEST_BODY_MAX_BYTES),
   );
   expect(response.status).toBe(413);
@@ -374,7 +374,7 @@ test("an oversized body is refused", async () => {
 test("a storage outage answers 503", async () => {
   storageDown = true;
   try {
-    const response = await setRetention(cookieFor("admin"), 45);
+    const response = await setRetention(cookieFor("owner"), 45);
     expect(response.status).toBe(503);
   } finally {
     storageDown = false;
@@ -397,12 +397,12 @@ function setSlackGuest(
   });
 }
 
-test("with guest use open, an admin turns Slack guests on and off, and each change is recorded", async () => {
+test("with guest use open, an owner turns Slack guests on and off, and each change is recorded", async () => {
   guestUse.open = true;
   try {
     for (const enabled of [true, false]) {
       recorded.length = 0;
-      const response = await setSlackGuest(cookieFor("admin"), {
+      const response = await setSlackGuest(cookieFor("owner"), {
         slack_guest_enabled: enabled,
       });
       expect(response.status).toBe(200);
@@ -429,7 +429,7 @@ test("with guest use open, an admin turns Slack guests on and off, and each chan
 test("turning Slack guests on is refused with the reason, and what is stored stays", async () => {
   for (const stored of [true, false]) {
     guests.set(WORKSPACE, stored);
-    const response = await setSlackGuest(cookieFor("admin"), {
+    const response = await setSlackGuest(cookieFor("owner"), {
       slack_guest_enabled: true,
     });
     expect(response.status).toBe(422);
@@ -442,7 +442,7 @@ test("turning Slack guests on is refused with the reason, and what is stored sta
     });
     expect(guests.get(WORKSPACE)).toBe(stored);
   }
-  const off = await setSlackGuest(cookieFor("admin"), {
+  const off = await setSlackGuest(cookieFor("owner"), {
     slack_guest_enabled: false,
   });
   expect(off.status).toBe(200);
@@ -466,13 +466,13 @@ test("the Slack guest setting takes a boolean and nothing else", async () => {
     {},
     { slack_guest_enabled: true, extra: 1 },
   ]) {
-    const response = await setSlackGuest(cookieFor("admin"), body);
+    const response = await setSlackGuest(cookieFor("owner"), body);
     expect(response.status, JSON.stringify(body)).toBe(400);
   }
   expect(
     (
       await setSlackGuest(
-        cookieFor("admin"),
+        cookieFor("owner"),
         `{"slack_guest_enabled":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
       )
     ).status,
@@ -483,13 +483,13 @@ test("the Slack guest setting needs a session and a workspace that is the caller
   const body = { slack_guest_enabled: false };
   expect((await setSlackGuest(null, body)).status).toBe(401);
   expect(
-    (await setSlackGuest(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
+    (await setSlackGuest(cookieFor("owner"), body, OTHER_WORKSPACE)).status,
   ).toBe(404);
-  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
+  const orphan = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
   expect((await setSlackGuest(orphan, body, OTHER_WORKSPACE)).status).toBe(404);
   storageDown = true;
   try {
-    expect((await setSlackGuest(cookieFor("admin"), body)).status).toBe(503);
+    expect((await setSlackGuest(cookieFor("owner"), body)).status).toBe(503);
   } finally {
     storageDown = false;
   }
@@ -511,10 +511,10 @@ function setWebFetchPreflight(
   });
 }
 
-test("an admin turns the WebFetch host check off and on, with the receipt of each change", async () => {
+test("an owner turns the WebFetch host check off and on, with the receipt of each change", async () => {
   for (const [role, enabled] of [
-    ["admin", false],
-    ["admin", true],
+    ["owner", false],
+    ["owner", true],
   ] as const) {
     recorded.length = 0;
     preflightWrites.length = 0;
@@ -564,13 +564,13 @@ test("the WebFetch host check takes a boolean and nothing else", async () => {
     {},
     { web_fetch_preflight: false, extra: 1 },
   ]) {
-    const response = await setWebFetchPreflight(cookieFor("admin"), body);
+    const response = await setWebFetchPreflight(cookieFor("owner"), body);
     expect(response.status, JSON.stringify(body)).toBe(400);
   }
   expect(
     (
       await setWebFetchPreflight(
-        cookieFor("admin"),
+        cookieFor("owner"),
         `{"web_fetch_preflight":${" ".repeat(REQUEST_BODY_MAX_BYTES)}false}`,
       )
     ).status,
@@ -582,16 +582,16 @@ test("the WebFetch host check needs a session and a workspace that is the caller
   const body = { web_fetch_preflight: false };
   expect((await setWebFetchPreflight(null, body)).status).toBe(401);
   expect(
-    (await setWebFetchPreflight(cookieFor("admin"), body, OTHER_WORKSPACE))
+    (await setWebFetchPreflight(cookieFor("owner"), body, OTHER_WORKSPACE))
       .status,
   ).toBe(404);
-  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
+  const orphan = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
   expect(
     (await setWebFetchPreflight(orphan, body, OTHER_WORKSPACE)).status,
   ).toBe(404);
   storageDown = true;
   try {
-    expect((await setWebFetchPreflight(cookieFor("admin"), body)).status).toBe(
+    expect((await setWebFetchPreflight(cookieFor("owner"), body)).status).toBe(
       503,
     );
   } finally {
@@ -615,7 +615,7 @@ function setWebSearch(
   });
 }
 
-test("[보안] an admin turns web search on with a domain list and off again, with the receipt of each change", async () => {
+test("[보안] an owner turns web search on with a domain list and off again, with the receipt of each change", async () => {
   for (const body of [
     {
       web_search: true,
@@ -628,7 +628,7 @@ test("[보안] an admin turns web search on with a domain list and off again, wi
   ]) {
     recorded.length = 0;
     webSearchWrites.length = 0;
-    const response = await setWebSearch(cookieFor("admin"), body);
+    const response = await setWebSearch(cookieFor("owner"), body);
     expect(response.status).toBe(200);
     expect(webSearchResponseSchema.parse(await response.json())).toEqual({
       ...body,
@@ -708,13 +708,13 @@ test("web search takes a switch and one list of domains without a scheme, nothin
       },
     },
   ]) {
-    const response = await setWebSearch(cookieFor("admin"), body);
+    const response = await setWebSearch(cookieFor("owner"), body);
     expect(response.status, JSON.stringify(body)).toBe(400);
   }
   expect(
     (
       await setWebSearch(
-        cookieFor("admin"),
+        cookieFor("owner"),
         `{"web_search":${" ".repeat(REQUEST_BODY_MAX_BYTES)}false,"web_search_domains":null}`,
       )
     ).status,
@@ -729,11 +729,11 @@ test("web search needs a session and a workspace that is the caller's", async ()
   const body = { web_search: true, web_search_domains: null };
   expect((await setWebSearch(null, body)).status).toBe(401);
   expect(
-    (await setWebSearch(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
+    (await setWebSearch(cookieFor("owner"), body, OTHER_WORKSPACE)).status,
   ).toBe(404);
   storageDown = true;
   try {
-    expect((await setWebSearch(cookieFor("admin"), body)).status).toBe(503);
+    expect((await setWebSearch(cookieFor("owner"), body)).status).toBe(503);
   } finally {
     storageDown = false;
   }
@@ -755,10 +755,10 @@ function setPublicWebRead(
   });
 }
 
-test("[보안] an admin turns public web read on and off, with the receipt of each change", async () => {
+test("[보안] an owner turns public web read on and off, with the receipt of each change", async () => {
   for (const enabled of [true, false]) {
     publicWebReadWrites.length = 0;
-    const response = await setPublicWebRead(cookieFor("admin"), {
+    const response = await setPublicWebRead(cookieFor("owner"), {
       public_web_read: enabled,
     });
     expect(response.status).toBe(200);
@@ -792,11 +792,11 @@ test("public web read takes one boolean, from a session, for the caller's worksp
     { ...body, extra: 1 },
     `{"public_web_read":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
   ]) {
-    statuses.push((await setPublicWebRead(cookieFor("admin"), bad)).status);
+    statuses.push((await setPublicWebRead(cookieFor("owner"), bad)).status);
   }
   statuses.push((await setPublicWebRead(null, body)).status);
   statuses.push(
-    (await setPublicWebRead(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
+    (await setPublicWebRead(cookieFor("owner"), body, OTHER_WORKSPACE)).status,
   );
   expect(statuses).toEqual([400, 400, 400, 413, 401, 404]);
   expect(publicWebReadWrites).toEqual([]);
@@ -818,10 +818,10 @@ function setNewAgentPackages(
   });
 }
 
-test("[보안] an admin sets whether new agents start with package downloads on, with the receipt of each change", async () => {
+test("[보안] an owner sets whether new agents start with package downloads on, with the receipt of each change", async () => {
   for (const enabled of [true, false]) {
     newAgentPackagesWrites.length = 0;
-    const response = await setNewAgentPackages(cookieFor("admin"), {
+    const response = await setNewAgentPackages(cookieFor("owner"), {
       new_agent_packages: enabled,
     });
     expect(response.status).toBe(200);
@@ -852,18 +852,18 @@ test("[보안] what new agents start with is refused to a member before the body
     { ...body, extra: 1 },
     `{"new_agent_packages":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
   ]) {
-    statuses.push((await setNewAgentPackages(cookieFor("admin"), bad)).status);
+    statuses.push((await setNewAgentPackages(cookieFor("owner"), bad)).status);
   }
   statuses.push((await setNewAgentPackages(null, body)).status);
   statuses.push(
-    (await setNewAgentPackages(cookieFor("admin"), body, OTHER_WORKSPACE))
+    (await setNewAgentPackages(cookieFor("owner"), body, OTHER_WORKSPACE))
       .status,
   );
   expect(statuses).toEqual([400, 400, 400, 413, 401, 404]);
   expect(newAgentPackagesWrites).toEqual([]);
 });
 
-test("[보안] only the workspace's own admin leaves GitHub out of its first steps, and a member is refused before the body is read", async () => {
+test("[보안] only the workspace's own owner leaves GitHub out of its first steps, and a member is refused before the body is read", async () => {
   githubSkips.length = 0;
   const send = (cookie: string | null, body: string, workspaceId = WORKSPACE) =>
     app.request(`/v1/workspaces/${workspaceId}/github-setup-skip`, {
@@ -881,15 +881,15 @@ test("[보안] only the workspace's own admin leaves GitHub out of its first ste
     send(cookieFor("member"), body),
     send(cookieFor("member"), "not json"),
     send(null, body),
-    send(cookieFor("admin"), body, OTHER_WORKSPACE),
-    send(cookieFor("admin"), "{}"),
-    send(cookieFor("admin"), " ".repeat(REQUEST_BODY_MAX_BYTES) + body),
+    send(cookieFor("owner"), body, OTHER_WORKSPACE),
+    send(cookieFor("owner"), "{}"),
+    send(cookieFor("owner"), " ".repeat(REQUEST_BODY_MAX_BYTES) + body),
   ])
     statuses.push((await sent).status);
   expect(statuses).toEqual([403, 403, 401, 404, 400, 413]);
   expect(githubSkips).toEqual([]);
 
-  const saved = await send(cookieFor("admin"), body);
+  const saved = await send(cookieFor("owner"), body);
   expect(await saved.json()).toEqual({
     github_setup_skipped: true,
     receipt_id: PUBLIC_WEB_READ_RECEIPT,
@@ -897,7 +897,7 @@ test("[보안] only the workspace's own admin leaves GitHub out of its first ste
   expect(githubSkips).toEqual([{ workspaceId: WORKSPACE, skipped: true }]);
 });
 
-test("[보안] only an admin sets how the workspace's agents read Slack channels, within its bounds", async () => {
+test("[보안] only an owner sets how the workspace's agents read Slack channels, within its bounds", async () => {
   channelReadingWrites.length = 0;
   const setting = {
     channel_history_days: 14,
@@ -905,7 +905,7 @@ test("[보안] only an admin sets how the workspace's agents read Slack channels
     channel_search: false,
   };
   const set = async (
-    role: "admin" | "member" | null,
+    role: "owner" | "member" | null,
     body: unknown,
     workspaceId = WORKSPACE,
   ) => {
@@ -927,18 +927,18 @@ test("[보안] only an admin sets how the workspace's agents read Slack channels
     // Refused before the body is read.
     await set("member", "not json"),
     await set(null, setting),
-    await set("admin", setting, OTHER_WORKSPACE),
-    await set("admin", { ...setting, channel_history_days: 0 }),
-    await set("admin", { ...setting, channel_history_posts: 101 }),
-    await set("admin", { channel_history_days: 14 }),
-    await set("admin", `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
+    await set("owner", setting, OTHER_WORKSPACE),
+    await set("owner", { ...setting, channel_history_days: 0 }),
+    await set("owner", { ...setting, channel_history_posts: 101 }),
+    await set("owner", { channel_history_days: 14 }),
+    await set("owner", `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
   ];
   expect(refusals.map(({ status }) => status)).toEqual([
     403, 401, 404, 400, 400, 400, 413,
   ]);
   expect(channelReadingWrites).toEqual([]);
 
-  const saved = await set("admin", setting);
+  const saved = await set("owner", setting);
   expect(await saved.json()).toEqual({
     ...setting,
     receipt_id: PUBLIC_WEB_READ_RECEIPT,
@@ -946,7 +946,7 @@ test("[보안] only an admin sets how the workspace's agents read Slack channels
   expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
 });
 
-test("only an admin sets what agents do in channels shared with another organization, naming each switch", async () => {
+test("only an owner sets what agents do in channels shared with another organization, naming each switch", async () => {
   sharedChannelsWrites.length = 0;
   const setting = {
     shared_channel_calls: true,
@@ -967,7 +967,7 @@ test("only an admin sets what agents do in channels shared with another organiza
       },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
-  const admin = { Cookie: cookieFor("admin") };
+  const admin = { Cookie: cookieFor("owner") };
   const refusals = [
     // Refused before the body is read.
     await set({ Cookie: cookieFor("member") }, "not json"),
@@ -1060,9 +1060,9 @@ function rename(
   });
 }
 
-test("an admin renames the workspace from the name they read; the ends are trimmed", async () => {
+test("an owner renames the workspace from the name they read; the ends are trimmed", async () => {
   names.set(WORKSPACE, "Acme");
-  const auth = { cookie: cookieFor("admin") };
+  const auth = { cookie: cookieFor("owner") };
   const response = await rename(auth, {
     name: `  ${"가".repeat(120)} `,
     expected_name: "Acme",
@@ -1080,7 +1080,7 @@ test("an admin renames the workspace from the name they read; the ends are trimm
   expect(names.get(WORKSPACE)).toBe("가".repeat(120));
 });
 
-test("a member, an API key, nobody and another workspace's admin rename nothing", async () => {
+test("a member, an API key, nobody and another workspace's owner rename nothing", async () => {
   names.set(WORKSPACE, "Acme");
   const body = { name: "New", expected_name: "Acme" };
   for (const refused of [body, "not json"]) {
@@ -1092,19 +1092,19 @@ test("a member, an API key, nobody and another workspace's admin rename nothing"
     expect(
       (
         await rename(
-          { cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }) },
+          { cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }) },
           refused,
         )
       ).status,
     ).toBe(404);
   }
-  // Gone, or no longer an admin, by the time the write runs.
+  // Gone, or no longer an owner, by the time the write runs.
   names.delete(WORKSPACE);
-  expect((await rename({ cookie: cookieFor("admin") }, body)).status).toBe(404);
+  expect((await rename({ cookie: cookieFor("owner") }, body)).status).toBe(404);
   names.set(WORKSPACE, "Acme");
   storageDown = true;
   try {
-    expect((await rename({ cookie: cookieFor("admin") }, body)).status).toBe(
+    expect((await rename({ cookie: cookieFor("owner") }, body)).status).toBe(
       503,
     );
   } finally {
@@ -1115,7 +1115,7 @@ test("a member, an API key, nobody and another workspace's admin rename nothing"
 
 test("a name that cannot be shown as written, or without the name it replaces, is refused", async () => {
   names.set(WORKSPACE, "Acme");
-  const auth = { cookie: cookieFor("admin") };
+  const auth = { cookie: cookieFor("owner") };
   for (const name of [
     "",
     "   ",
@@ -1159,7 +1159,7 @@ function setAgentAccess(
 
 test("agent access is no longer a setting: an owner's change finds no route", async () => {
   recorded.length = 0;
-  const response = await setAgentAccess(cookieFor("admin"), {
+  const response = await setAgentAccess(cookieFor("owner"), {
     agent_outsider_access: "use",
   });
   expect(response.status).toBe(404);

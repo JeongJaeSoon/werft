@@ -118,6 +118,8 @@ beforeEach(async () => {
      DELETE FROM hidden_conversations; DELETE FROM hidden_sessions;
      DELETE FROM mcp_connection_waits; DELETE FROM receipts;
      DELETE FROM memberships; DELETE FROM agent_admins;
+     DELETE FROM agent_admin_teams; DELETE FROM member_team_members;
+     DELETE FROM member_teams;
      DELETE FROM session_shares;
      DELETE FROM surface_bindings WHERE surface_kind = 'dm';
      UPDATE surface_bindings SET external_shared = false, external_shared_at = now(), agent_account = NULL;
@@ -983,22 +985,40 @@ describe("work that stopped for want of an account", () => {
   });
 
   test.each([
-    ["a member", [], "agent", false],
-    ["an admin of the workspace", ["admin"], "agent", true],
-    ["an admin of the agent", ["member", "agent"], "agent", true],
-    ["an admin of the agent alone", ["member", "agent"], "workspace", false],
-    ["an admin of the workspace", ["admin"], "workspace", true],
+    ["a member", null, "agent", false],
+    ["an owner of the workspace", "owner", "agent", true],
+    ["a manager named on the agent", "named", "agent", true],
+    ["a manager of the agent's team", "manager", "agent", true],
+    ["a member of the agent's team", "member", "agent", false],
+    ["a manager named on the agent", "named", "workspace", false],
+    ["a manager of the agent's team", "manager", "workspace", false],
+    ["an owner of the workspace", "owner", "workspace", true],
   ] as const)(
     "tells %s who asked, and nobody else, the way to connect it only where they can",
-    async (_name, [role = "member", agentAdmin], account, can) => {
+    async (_name, is, account, can) => {
       await run(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3), ($1, $4, 'admin')",
-        [WORKSPACE, MINJI, role, JUN],
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3), ($1, $4, 'owner')",
+        [WORKSPACE, MINJI, is === "owner" ? is : "member", JUN],
       );
-      if (agentAdmin) {
+      if (is === "named") {
         await run(
           "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
           [WORKSPACE, AGENT, MINJI],
+        );
+      }
+      if (is === "manager" || is === "member") {
+        const team = crypto.randomUUID();
+        await run(
+          "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'Support')",
+          [team, WORKSPACE],
+        );
+        await run(
+          "INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id) VALUES ($1, $2, $3)",
+          [WORKSPACE, AGENT, team],
+        );
+        await run(
+          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES (gen_random_uuid(), $1, $2, $3, $4)",
+          [WORKSPACE, team, MINJI, is],
         );
       }
       await stop(await threadSession(), account);
@@ -1202,7 +1222,7 @@ describe("when a need is taken up", () => {
     expect((await store().standing(due)).askable).toBe(false);
   });
 
-  test("nobody is asked in a thread an admin hid", async () => {
+  test("nobody is asked in a thread an owner hid", async () => {
     const of = await threadSession();
     await need(of);
     await answered(of);
@@ -1508,7 +1528,7 @@ describe("doing what was chosen", () => {
     expect(await store().undone(10)).toEqual([id]);
   });
 
-  test("opens no session in a thread an admin hid since", async () => {
+  test("opens no session in a thread an owner hid since", async () => {
     const { id } = await chose("allow");
     expect((await store().chosen(id))?.hidden).toBe(false);
     await hideThread();

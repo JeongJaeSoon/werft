@@ -22,7 +22,7 @@ grep '^event:' events.txt | sort | uniq -c
 | `event` | 안쪽 `data` 내용 |
 | --- | --- |
 | `system` | 엔진 시작·설정 알림 |
-| `assistant` | 모델 응답(`text`)과 생각(`thinking`) |
+| `assistant` | 모델 응답(`text`)과 생각(`thinking`). 아주 긴 응답은 여러 이벤트로 나뉘고, 둘째부터 `continues: true`가 붙는다 |
 | `tool_use` | 호출한 도구와 입력(`tool_call.id`·`name`·`input`) |
 | `tool_result` | 도구 결과(`tool_result.tool_call_id`·`text`, 실패 시 `is_error: true`) |
 | `question` | 권한 요청·질문 발생([승인 대기와 재개](/sessions/waiting-and-resume)) |
@@ -36,10 +36,12 @@ grep '^event:' events.txt | sort | uniq -c
 
 ```bash
 awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' events.txt \
-  | jq -r '.data.text // empty'
+  | jq -j '.data | select(.text) | (if .continues then "" else "\n" end) + .text'
 awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
+
+`continues: true`인 `text`는 바로 앞 `text`에 줄바꿈이나 공백 없이 그대로 이어 붙인다.
 
 턴 종료 여부는 이벤트가 아니라 턴 `status`로 판정하고([메시지 보내기](/messages/send)), 작업 달성 여부는 `assistant`와 `tool_result` 내용으로 확인한다.
 

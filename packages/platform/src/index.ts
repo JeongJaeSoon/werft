@@ -85,7 +85,12 @@ export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
 export * from "./access-control/console-session.ts";
+export { createReadingPolicy } from "./access-control/one-read.ts";
 export * from "./access-control/password-sign-in.ts";
+export {
+  type StoredPermissionPolicy,
+  storedPermissionPolicy,
+} from "./access-control/former-permission-policy.ts";
 export * from "./access-control/permission-policy.ts";
 export * from "./access-control/permission-service.ts";
 export * from "./access-control/ports/permission-store.ts";
@@ -101,6 +106,8 @@ export * from "./sessions/turn-text-authors.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/inbound-handling.ts";
+export * from "./standing-notices.ts";
+export * from "./turn-notices.ts";
 export * from "./surface/stop-request.ts";
 export * from "./surface/thread-command.ts";
 export * from "./surface/model-cut-notice.ts";

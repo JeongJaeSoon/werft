@@ -69,8 +69,8 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 - **preflight**: scheduler는 처음 뜰 때와 설정이 바뀔 때 시험용 volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 확인하고, 지원하지 않는 환경이면 기동을 거절한다. 그때도 디스크를 비우려고 `reclaimWorkspaces`는 한 번 돌린다. 통과하면 `DOCKER_HOST` 등의 해시를 마커 파일 `<SCHEDULER_STATUS_FILE>.quota-verified`에 남긴다. 그 경로는 pass에 `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달된다.
 - **커널 강제 끄기**: `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다. 그러면 worker가 주기적으로 재서 넘은 턴을 멈추며, `WORKSPACE_ENFORCE`와는 상관없다.
 - **inode 상한과 이미지 검사**: 짧게 뜨는 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 걸고 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 밖에 `VOLUME`을 선언한 이미지는 `ImageVolumeError`로 거절한다.
-- **복원에 드는 자리**: 세션 디스크는 `1024` MiB 이상이어야 한다. checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked 파일 `U`(`checkpoint_workspace_limit_bytes` 이내, 기본 `10` GiB. `256` MiB가 넘는 파일은 `256` MiB 조각으로 나눈다), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 차례로 쓴다. 원격 저장소의 이력은 `B`에 들지 않고 복원할 때 다시 받으므로, 아래 표의 모든 단계에 이력 크기 `R`을 더해 디스크를 정한다.
-- **저장 기준과 디스크 크기**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 설치에서는 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패하고, 이 값만 올려서는 달라지지 않는다. 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)도 늘린다. `U`가 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원할 자리가 모자란다. 어드민이 바꾼 값은 저장이 막혔던 세션에도 다음 저장부터 적용된다.
+- **복원에 드는 자리**: 세션 디스크는 `1024` MiB 이상이어야 한다. checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked 파일 `U`(`checkpoint_workspace_limit_bytes` 이내, 기본 `10` GiB. `256` MiB가 넘는 파일은 `256` MiB 조각으로 나눈다), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 차례로 쓴다. 저장소를 골라 연 세션에서 그 저장소의 원격에서 받은 이력은 `B`에 들지 않고 복원할 때 다시 받으므로, 아래 표의 모든 단계에 이력 크기 `R`을 더해 디스크를 정한다. 도중에 붙인 저장소에서 브랜치를 만들어 일하면 그 저장소의 이력은 `B`에 든다.
+- **저장 기준과 디스크 크기**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 설치에서는 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패하고, 이 값만 올려서는 달라지지 않는다. 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)도 늘린다. `U`가 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원할 자리가 모자란다. 오너가 바꾼 값은 저장이 막혔던 세션에도 다음 저장부터 적용된다.
 
 | 단계 | 동시 점유 | 최대 크기 |
 | --- | --- | --- |
@@ -119,11 +119,11 @@ API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이�
 | 다른 에이전트에게 맡긴 일과 주고받은 글(`agent_handoffs`·`handoff_messages`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 글만 | 없음 |
 | 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정·대화 삭제 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |
-| 대화 스레드의 엔진 장부(`conversation_topic_sessions`) | PostgreSQL | 스레드의 마지막 턴 뒤 `10`분. 턴과 런타임의 id, 읽은 글의 위치만 두고 글은 두지 않는다 | reconciler·대화 삭제 | 없음 |
+| 대화 스레드의 엔진 장부(`conversation_topic_sessions`) | PostgreSQL | 스레드의 마지막 턴 뒤 `10`분. 턴과 런타임의 id, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각을 두고 글은 두지 않는다 | reconciler·대화 삭제 | 없음 |
 | Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
 | 숨긴 대화와 부탁(`hidden_conversations`·`hidden_sessions`·`conversation_hide_requests`, 내용 없음) | PostgreSQL | 무기한(되살리면 숨긴 줄은 삭제) | 되살리기 | 없음 |
 | 웹 DM·턴 상세 Slack 본문 캐시 | API 메모리 | `30`초(최대 `1,000` 스레드) | 만료·LRU·API 재시작 | 없음 |
-| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 어드민 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지). 에이전트를 부른 글이나 켜 둔 개인 대화의 글이 처리를 끝내기 전에 고쳐지면 고친 본문을 암호화해 두고, 그 글을 기다리는 에이전트가 더 없거나 `15`분이 지나면 지움 | reconciler | 없음 |
+| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 오너 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지). 에이전트를 부른 글이나 켜 둔 개인 대화의 글이 처리를 끝내기 전에 고쳐지면 고친 본문을 암호화해 두고, 그 글을 기다리는 에이전트가 더 없거나 `15`분이 지나면 지움 | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
 | 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |
@@ -133,7 +133,7 @@ API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이�
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일(시험용 LocalStack은 제한 없음) | 로그 회전. 세션 컨테이너의 로그는 컨테이너와 함께 삭제 | Compose 서비스는 `x-logging`, 세션 컨테이너는 고정, Kubernetes는 노드 설정 |
 | 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler | 없음 |
 
-- **모델 호출에 적는 것**: 시도마다 한 줄이다. 모델 회사가 답에 붙인 요청 번호와 메시지 번호를 적고(오류로 답한 호출은 메시지 번호가 빈다), 세션 호출에는 실행 시도와 턴 번호를, 대화 호출에는 대화 번호를 더한다. 답이 온 호출에는 사용량과 같은 토큰 수(입력, 출력, 캐시 쓰기, 캐시 읽기)도 적는다. 물음·답·오류 글은 남기지 않는다. 시간은 proxy가 요청을 보내기 시작한 때부터 응답 머리가 온 때까지와 응답이 끝난 때까지다.
+- **모델 호출에 적는 것**: 시도마다 한 줄이다. 모델 회사가 답에 붙인 모델 회사 요청 ID와 메시지 ID를 적고(오류로 답한 호출은 메시지 ID가 빈다), 세션 호출에는 턴 시도 ID와 턴 번호를, 대화 호출에는 대화 ID를 더한다. 답이 온 호출에는 사용량과 같은 토큰 수(입력, 출력, 캐시 쓰기, 캐시 읽기)도 적는다. 물음·답·오류 글은 남기지 않는다. 시간은 proxy가 요청을 보내기 시작한 때부터 응답 머리가 온 때까지와 응답이 끝난 때까지다.
 - **본문과 마스킹**: 프롬프트, 답변, 도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트와 로그는 [가리는 규칙](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)이 있지만 `turns.message`와 transcript는 원문 그대로다.
 - **대화 기록과 버퍼**: Slack 글이 삭제되거나 에이전트가 채널 듣기를 끄면 판단 버퍼 행을 바로 지운다(`werft_conversation_overheard_unlistened_dropped_total`). 채널 요약이 `4,608`바이트를 넘으면 `10`분 간격으로 오래된 줄을 접는다.
 - **미정산 사용량 예약**: 세션 비용 예산에 계속 합산되고, lease가 만료되면 reconciler가 경고를 남긴다. 트레이스는 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)를 본다.
@@ -155,14 +155,14 @@ purge job은 내용을 지우기 전에 [지운 기록](/run-server/self-hosting
 
 ## 대화 숨기기와 삭제
 
-개인정보나 비밀값이 들어간 대화는 어드민이 콘솔의 **세션 > 숨긴 대화**에서 숨긴다. 단위는 Slack 스레드 하나나 DM 주제 하나이고, 거기서 연 세션과 그 세션에서 갈라서 시작하거나 [이어 한](/sessions/start#carry-on) 세션, [다른 에이전트가 맡은](/sessions/waiting-and-resume#handoffs) 세션을 함께 숨긴다. 여러 번 가르거나 이어 한 세션도 같고, 그 사이의 세션이 [정리](#안-쓰는-세션-정리)로 지워졌어도 같다. 갈라서 시작하거나 이어 한 세션 가운데 볼 수 있는 것은 어드민이 뺄 수 있다. 뺀 세션은 대화를 삭제한 뒤에도 넘겨받은 말과 함께 남는다. 누가 무엇을 할 수 있는지는 [역할과 권한](/roles-and-permissions)을 본다.
+개인정보나 비밀값이 들어간 대화는 오너가 콘솔의 **세션 > 숨긴 대화**에서 숨긴다. 단위는 Slack 스레드 하나나 DM 주제 하나이고, 거기서 연 세션과 그 세션에서 갈라서 시작하거나 [이어 한](/sessions/start#carry-on) 세션, [다른 에이전트가 맡은](/sessions/waiting-and-resume#handoffs) 세션을 함께 숨긴다. 여러 번 가르거나 이어 한 세션도 같고, 그 사이의 세션이 [정리](#안-쓰는-세션-정리)로 지워졌어도 같다. 갈라서 시작하거나 이어 한 세션 가운데 볼 수 있는 것은 오너가 뺄 수 있다. 뺀 세션은 대화를 삭제한 뒤에도 넘겨받은 말과 함께 남는다. 누가 무엇을 할 수 있는지는 [역할과 권한](/roles-and-permissions)을 본다.
 
 ### 숨기면
 
 - **데이터는 서버에 그대로 남는다.** 화면, 검색, API, 에이전트의 맥락과 채널 요약에 나오지 않을 뿐이다. 프라이머리 오너만 사유를 적고 [감사 보기](/run-server/self-hosting/users-and-keys#audit-view)로 읽는다.
 - 도는 일은 멈추고 기다리던 승인과 질문은 취소한다. 되살려도 저절로 다시 시작하지 않으며, 누가 글을 쓰면 이어진다. 다른 에이전트에게 맡긴 일은 끝나고, 되살려도 이어지지 않는다.
 - 그 스레드에 새 글이 오면 에이전트는 새 스레드에서 말해 달라고 한 번만 답한다. 루틴은 다음 차례에 새 세션을 연다.
-- [코드 채널](/integrations/slack-use#code-channel)로 옮긴 작업은 원래 스레드와 코드 채널이 한 대화다. 어느 쪽에서 숨기든 둘 다 숨기고, 코드 채널에서 새로 시작한 대화도 함께 숨긴다. 어드민은 코드 채널에 있는 아무 글의 링크로 이 대화를 찾고, 숨겨 달라고 부탁하는 것은 원래 스레드를 시작한 사람만 한다. Slack의 코드 채널은 보관하지 않고 그대로 둔다. 코드 채널에서 에이전트를 부르면 이 채널에서는 답하지 않는다고 한 번만 답한다. 되살리면 코드 채널에서 이어지고, 그사이 누가 채널을 보관했으면 원래 스레드에서 이어진다.
+- [코드 채널](/integrations/slack-use#code-channel)로 옮긴 작업은 원래 스레드와 코드 채널이 한 대화다. 어느 쪽에서 숨기든 둘 다 숨기고, 코드 채널에서 새로 시작한 대화도 함께 숨긴다. 오너는 코드 채널에 있는 아무 글의 링크로 이 대화를 찾고, 숨겨 달라고 부탁하는 것은 원래 스레드를 시작한 사람만 한다. Slack의 코드 채널은 보관하지 않고 그대로 둔다. 코드 채널에서 에이전트를 부르면 이 채널에서는 답하지 않는다고 한 번만 답한다. 되살리면 코드 채널에서 이어지고, 그사이 누가 채널을 보관했으면 원래 스레드에서 이어진다.
 - 안 쓰는 세션 정리는 숨긴 대화를 건드리지 않는다.
 - Slack에 올라간 글과 에이전트의 기억 파일은 남는다. Slack의 글은 Slack에서 직접 삭제하고, 기억은 [기억 화면](/agents/memory)에서 확인한다.
 - 이미 다른 스레드에서 쓴 답은 그 스레드의 것으로 남는다. 사용량과 비용의 합계에는 숨긴 대화의 것도 계속 들어간다.

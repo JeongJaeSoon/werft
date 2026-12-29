@@ -334,7 +334,7 @@ describe("이미 로그인한 사람", () => {
       },
     });
     expect(
-      await screen.findByText("이미 이 워크스페이스의 구성원입니다"),
+      await screen.findByText("이미 이 워크스페이스의 멤버입니다"),
     ).toBeDefined();
     expect(screen.getByText(/owner@example.com 계정으로 Acme에/)).toBeDefined();
     expect(screen.queryByLabelText("비밀번호")).toBeNull();
@@ -842,7 +842,7 @@ describe("공급자 계정으로 가입", () => {
       await accept("있음", "wrong password!!");
       const alerts = await screen.findAllByRole("alert");
       expect(alerts.map((alert) => alert.textContent)).toEqual([
-        "권한이 없습니다 — 어드민에게 요청하세요.",
+        "권한이 없습니다 — 오너에게 요청하세요.",
       ]);
       expect(
         api.calls.filter((c) => c.path === "/v1/auth/login-methods"),
@@ -1024,7 +1024,7 @@ describe("공급자 가입의 콜백", () => {
         apiError(409, "LOGIN_LINK_REQUIRED", "An account exists"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
+      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 오너에게 요청하세요.",
     );
     expect(
       screen

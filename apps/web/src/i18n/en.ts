@@ -87,17 +87,17 @@ import { workspaceSlackSystemEn } from "./workspace-slack-system.ts";
 
 export const slackEn = {
   "slack.error.config":
-    "Slack app creation needs workspace configuration. Ask an admin to configure it.",
+    "Slack app creation needs workspace configuration. Ask an owner to configure it.",
   "slack.error.refused":
-    "Slack refused the request (code: {code}). Give the code to an administrator.",
+    "Slack refused the request (code: {code}). Give the code to an owner.",
   "slack.error.noAnswer":
     "Slack did not answer, so the install could not finish. Start the install again from the Slack tab.",
   "slack.error.unknown":
-    "The request could not be processed, and trying again may not help (code: {code}). Give the code to an administrator.",
+    "The request could not be processed, and trying again may not help (code: {code}). Give the code to an owner.",
   "slack.error.consoleOrigin":
-    "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
+    "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an owner to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the address for Slack notifications under Settings > Connections & tools > App integrations > Slack.",
+    "No https address is known for Slack to send events to. Ask an owner to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an owner fill in the address for Slack notifications under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
     "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
@@ -186,7 +186,7 @@ export const slackEn = {
     "The workspace's stored token can no longer be used, so no app can be made.",
   "slack.configToken.settings":
     "Register the token in App integrations > Slack",
-  "slack.configToken.askAdmin": "Ask an admin to register the token.",
+  "slack.configToken.askAdmin": "Ask an owner to register the token.",
   "slack.install": "Install Slack app",
   "slack.reinstall": "Reinstall",
   "slack.working": "Preparing…",
@@ -194,7 +194,7 @@ export const slackEn = {
   "slack.delete": "Delete app",
   "slack.deleteTitle": "Delete the Slack app",
   "slack.deleteWarning":
-    "Deletes the app in Slack along with its stored credentials. This can't be undone; connecting again makes a new app.",
+    "Deletes the Slack app and its stored credentials. This can't be undone.",
   "slack.deleted": "Slack app deleted.",
   "slack.deletedStillCleaning":
     "Slack app deleted. Slack hasn't answered yet, so Werft keeps trying to clean up there.",
@@ -205,7 +205,7 @@ export const slackEn = {
   "slack.revoke": "Disconnect",
   "slack.revokeTitle": "Disconnect Slack",
   "slack.revokeWarning":
-    "Revoke this agent's Slack identity and channel bindings. Subsequent events will not be received; the Slack app stays and can be installed again.",
+    "All its channel connections are revoked too, and it takes no more messages from Slack. The app stays, but once it is installed again the channels have to be connected anew.",
   "slack.revoked": "Slack disconnected.",
   "slack.activateFirst": "Turn on the agent before creating its Slack app.",
   "slack.channels": "Channels",
@@ -222,14 +222,12 @@ export const slackEn = {
   "slack.channelHome": "Set home: {channel}",
   "slack.channelConnect": "Connect {channel}",
   "slack.channelsAudience":
-    "Everyone in a connected channel reads the replies, including people outside the responsible team.",
+    "People outside the responsible team read the replies in these channels too.",
   "slack.connectedChannels": "Connected channels",
   "slack.noConnectedChannels": "No connected channels",
   "slack.addChannelHint":
     "Choose Add channel to select where this agent responds.",
   "slack.addChannel": "Add channel",
-  "slack.tokenHint":
-    "The workspace's {token} this agent's Slack app is made with. Register or replace it in App integrations > Slack.",
   "slack.tokenManage": "Manage in App integrations > Slack",
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
@@ -284,8 +282,7 @@ export const slackEn = {
   "slack.agentAccount.resumeOf":
     "Turn the agent's account back on in {channel}",
   "slack.judgments": "Judgments",
-  "slack.judgments.hint":
-    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
+  "slack.judgments.hint": "What it decided about answering channel messages.",
   "slack.judgments.visibleOnly":
     "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
   "slack.judgments.hintQuiet":
@@ -295,11 +292,11 @@ export const slackEn = {
   "slack.judgments.knobs":
     "If judgments come too often or too rarely, adjust Propose first or the agent instructions. The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
-    "Only workspace admins and this agent's admins see its judgments.",
+    "Only workspace owners and this agent's managers see its judgments.",
   "slack.judgments.loading": "Loading judgments",
   "slack.judgments.empty": "No judgments to show",
   "slack.judgments.emptyHint":
-    "Turn on Propose first; judgments appear once messages arrive in channels that listen to every message.",
+    "They appear once Propose first is on and a channel listens to every message.",
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
   "slack.judgments.deferred": "Deferred",
@@ -421,7 +418,7 @@ export const slackEn = {
   "slack.slackErrorCode": "(Slack error: {code})",
   "slack.pendingApproval": "Awaiting approval",
   "slack.pendingApprovalHint":
-    "The bot does not answer in this channel until one of the agent's admins approves it.",
+    "The bot does not answer in this channel until one of the agent's managers approves it.",
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
@@ -436,7 +433,7 @@ export const slackEn = {
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
   "slack.emergencyStop.title": "Emergency stop in {channel}",
   "slack.emergencyStop.description":
-    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent admin or an admin stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
+    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent manager or an owner stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
   "slack.emergencyStop.reason": "Reason",
   "slack.emergencyStop.reasonHint": "Kept in the audit log.",
   "slack.emergencyStop.reasonRequired": "Enter a reason.",
@@ -461,8 +458,7 @@ export const slackEn = {
     "Some channels may be missing or results may be out of date.",
   "slack.more": "Load more",
   "slack.reinstallTitle": "Reinstall the Slack app",
-  "slack.reinstallHint":
-    "Reinstall when permissions or event settings change. Opens Slack's consent screen.",
+  "slack.reinstallHint": "Reinstall when permissions change.",
   "slack.installHint":
     "Opens Slack's consent screen to install the app in this workspace.",
   "slack.installed": "Installed the app in Slack.",
@@ -471,8 +467,7 @@ export const slackEn = {
   "slack.copied": "Copied",
   "slack.copy": "Copy",
   "slack.inviteTitle": "Invite to a channel",
-  "slack.inviteHint":
-    "Paste this into a Slack channel's message box and send it to invite the bot to that channel.",
+  "slack.inviteHint": "Paste this into a channel to invite the bot.",
   "slack.openInSlack": "Open in Slack",
   "slack.newTab": "(opens in a new tab)",
   "slack.copyFailed":

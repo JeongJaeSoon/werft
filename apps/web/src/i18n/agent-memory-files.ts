@@ -25,7 +25,7 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.place.workspaceSub": "어느 공개 채널이나 같음",
   "agent.memory.files.place.managing_team": "팀 세션",
   "agent.memory.files.place.managing_teamSub": "담당 팀이 보는 세션",
-  "agent.memory.files.place.person": "팀 구성원과 개인 대화",
+  "agent.memory.files.place.person": "팀의 사람과 개인 대화",
   "agent.memory.files.place.personSub": "Slack DM과 웹",
   "agent.memory.files.place.channel": "비공개 채널",
   "agent.memory.files.place.shared_channel": "회사 밖 사람이 있는 채널",
@@ -58,8 +58,8 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.folder.person": "나",
   "agent.memory.files.folder.internal": " (사내)",
   "agent.memory.files.folder.external": " (사외 포함)",
-  "agent.memory.files.folder.everyoneSub": "구성원 모두",
-  "agent.memory.files.folder.teamSub": "팀 구성원과 에이전트 관리자",
+  "agent.memory.files.folder.everyoneSub": "멤버 모두",
+  "agent.memory.files.folder.teamSub": "팀의 사람과 에이전트 관리자",
   "agent.memory.files.folder.formerTeamSub":
     "담당 팀이 바뀌어 지금은 쓰지 않음",
   "agent.memory.files.folder.personSub": "나에게만",
@@ -70,9 +70,9 @@ export const agentMemoryFilesKo = {
     "회사 밖 사람이 있어 지금은 쓰지 않음",
   "agent.memory.files.folder.externalRest":
     "회사 밖 사람이 없어 지금은 쓰지 않음",
-  "agent.memory.files.folder.everyoneLine": "구성원 모두에게 답할 때 씁니다",
+  "agent.memory.files.folder.everyoneLine": "멤버 모두에게 답할 때 씁니다",
   "agent.memory.files.folder.teamLine":
-    "{team} 구성원과 이 에이전트의 관리자에게만 답할 때 씁니다",
+    "{team}의 사람과 이 에이전트의 관리자에게만 답할 때 씁니다",
   "agent.memory.files.folder.formerTeamLine":
     "담당 팀이 바뀌어 지금은 어떤 답에도 쓰지 않습니다",
   "agent.memory.files.folder.personLine": "나와 하는 개인 대화에서만 씁니다",
@@ -93,7 +93,7 @@ export const agentMemoryFilesKo = {
     "폴더를 정하기 전에는 어떤 답에도 쓰지 않습니다",
   "agent.memory.files.unplacedPickAll": "모두 고르기",
   "agent.memory.files.unplacedSeenBy":
-    "이 파일이 나온 곳을 지금 모두 볼 수 있는 에이전트 관리자와 어드민만 봅니다. 개인 대화에서 나온 파일은 그 대화를 한 사람만 봅니다.",
+    "이 파일이 나온 곳을 지금 모두 볼 수 있는 에이전트 관리자와 오너만 봅니다. 개인 대화에서 나온 파일은 그 대화를 한 사람만 봅니다.",
 
   // Picking
   "agent.memory.files.pickMany": "여러 개 고르기",
@@ -171,20 +171,20 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.hearers": "누가 들을 수 있나",
   "agent.memory.files.hearersMore": "{names} 외 {count}명",
   "agent.memory.files.hearersNone": "아무도 듣지 못함",
-  "agent.memory.files.hears.members": "구성원 모두",
+  "agent.memory.files.hears.members": "멤버 모두",
   "agent.memory.files.hears.outside": "회사 밖 사람",
-  "agent.memory.files.hears.team": "{team} 구성원",
+  "agent.memory.files.hears.team": "{team}의 사람",
   "agent.memory.files.hears.admins": "에이전트 관리자",
-  "agent.memory.files.hears.otherTeams": "다른 팀의 구성원",
+  "agent.memory.files.hears.otherTeams": "다른 팀의 사람",
   "agent.memory.files.hears.channel": "이 채널에 있는 사람",
-  "agent.memory.files.hears.channelMembers": "이 채널에 있는 구성원",
+  "agent.memory.files.hears.channelMembers": "이 채널에 있는 멤버",
   "agent.memory.files.hears.notChannel": "채널 밖의 모두",
   "agent.memory.files.hears.notChannelAdmins":
-    "채널 밖의 모두. 어드민도 채널에 없으면 듣지 못함",
+    "채널 밖의 모두. 오너도 채널에 없으면 듣지 못함",
   "agent.memory.files.readWhere": "어디서 답할 때 읽나",
   "agent.memory.files.where.workspace": "공개 채널",
   "agent.memory.files.where.managing_team": "팀 세션",
-  "agent.memory.files.where.person": "팀 구성원과 개인 대화",
+  "agent.memory.files.where.person": "팀의 사람과 개인 대화",
   "agent.memory.files.where.channel": "비공개 채널",
   "agent.memory.files.where.shared_channel": "회사 밖 사람이 있는 채널",
   "agent.memory.files.where.yes": "읽음",
@@ -278,7 +278,7 @@ export const agentMemoryFilesKo = {
 
   // One's own, beside the 1:1 conversation
   "agent.memory.own.hint":
-    "{agent} 에이전트가 나에 관해 적은 파일입니다. 나와 하는 개인 대화와 나만 보는 세션에서만 읽습니다. 다른 구성원과 어드민에게는 보이지 않습니다.",
+    "{agent} 에이전트가 나에 관해 적은 파일입니다. 나와 하는 개인 대화와 나만 보는 세션에서만 읽습니다. 다른 멤버와 오너에게는 보이지 않습니다.",
   "agent.memory.own.none": "아직 적은 파일이 없습니다.",
   "agent.memory.own.unplacedWhy":
     "나와 한 개인 대화에서 적었지만 폴더를 정하지 못한 파일입니다. “나” 폴더로 옮기면 개인 대화에서 다시 씁니다. 옮기기 전에도 나만 볼 수 있습니다.",
@@ -346,7 +346,7 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.folder.internal": " (internal)",
   "agent.memory.files.folder.external": " (with external)",
   "agent.memory.files.folder.everyoneSub": "All members",
-  "agent.memory.files.folder.teamSub": "Team and agent admins",
+  "agent.memory.files.folder.teamSub": "People in the team, and agent managers",
   "agent.memory.files.folder.formerTeamSub":
     "Not used now: another team manages the agent",
   "agent.memory.files.folder.personSub": "Only me",
@@ -359,7 +359,7 @@ export const agentMemoryFilesEn: Record<
     "Not used while only the company is here",
   "agent.memory.files.folder.everyoneLine": "Used when it answers any member",
   "agent.memory.files.folder.teamLine":
-    "Used only when it answers {team} and this agent's admins",
+    "Used only when it answers {team} and this agent's managers",
   "agent.memory.files.folder.formerTeamLine":
     "Not used in any answer now: another team manages the agent",
   "agent.memory.files.folder.personLine":
@@ -381,7 +381,7 @@ export const agentMemoryFilesEn: Record<
     "Not used in any answer until it has a folder",
   "agent.memory.files.unplacedPickAll": "Pick all",
   "agent.memory.files.unplacedSeenBy":
-    "Seen only by agent admins and admins who can now see every place this file came from. One from a 1:1 conversation is seen only by the person in it.",
+    "Seen only by agent managers and owners who can now see every place this file came from. One from a 1:1 conversation is seen only by the person in it.",
 
   "agent.memory.files.pickMany": "Pick several",
   "agent.memory.files.pickFolder": "Pick every file in the {folder} folder",
@@ -456,14 +456,14 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.hearersNone": "Nobody hears it",
   "agent.memory.files.hears.members": "All members",
   "agent.memory.files.hears.outside": "People outside the company",
-  "agent.memory.files.hears.team": "Members of {team}",
-  "agent.memory.files.hears.admins": "Agent admins",
-  "agent.memory.files.hears.otherTeams": "Members of other teams",
+  "agent.memory.files.hears.team": "People in {team}",
+  "agent.memory.files.hears.admins": "Agent managers",
+  "agent.memory.files.hears.otherTeams": "People in other teams",
   "agent.memory.files.hears.channel": "People in this channel",
   "agent.memory.files.hears.channelMembers": "Members in this channel",
   "agent.memory.files.hears.notChannel": "Everyone outside the channel",
   "agent.memory.files.hears.notChannelAdmins":
-    "Everyone outside the channel. Not an admin either, unless in the channel",
+    "Everyone outside the channel. Not an owner either, unless in the channel",
   "agent.memory.files.readWhere": "Where it is read",
   "agent.memory.files.where.workspace": "Public channel",
   "agent.memory.files.where.managing_team": "Team session",
@@ -564,7 +564,7 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.deletedMany": "Deleted {count} files.",
 
   "agent.memory.own.hint":
-    "Files {agent} wrote about you. They are read only in your 1:1 conversation and in sessions only you see. Other members and admins do not see them.",
+    "Files {agent} wrote about you. They are read only in your 1:1 conversation and in sessions only you see. Other members and owners do not see them.",
   "agent.memory.own.none": "No files yet.",
   "agent.memory.own.unplacedWhy":
     "Written in your 1:1 conversation, but a folder could not be chosen for them. Move them to the “Me” folder to use them there again. Only you can see them before that too.",
@@ -630,7 +630,7 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.folder.internal": "（社内）",
   "agent.memory.files.folder.external": "（社外含む）",
   "agent.memory.files.folder.everyoneSub": "メンバー全員",
-  "agent.memory.files.folder.teamSub": "チームとエージェント管理者",
+  "agent.memory.files.folder.teamSub": "チームの人とエージェント管理者",
   "agent.memory.files.folder.formerTeamSub":
     "担当チームが変わり、今は使いません",
   "agent.memory.files.folder.personSub": "自分だけ",
@@ -664,7 +664,7 @@ export const agentMemoryFilesJa: Record<
     "フォルダを決めるまで、どの回答にも使いません",
   "agent.memory.files.unplacedPickAll": "すべて選ぶ",
   "agent.memory.files.unplacedSeenBy":
-    "このファイルの出どころを今すべて見られるエージェント管理者と管理者だけが見られます。1対1の会話から来たファイルは、その会話の本人だけが見られます。",
+    "このファイルの出どころを今すべて見られるエージェント管理者とオーナーだけが見られます。1対1の会話から来たファイルは、その会話の本人だけが見られます。",
 
   "agent.memory.files.pickMany": "複数選ぶ",
   "agent.memory.files.pickFolder": "{folder}フォルダのファイルをすべて選ぶ",
@@ -740,14 +740,14 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.hearersNone": "誰も聞けません",
   "agent.memory.files.hears.members": "メンバー全員",
   "agent.memory.files.hears.outside": "社外の人",
-  "agent.memory.files.hears.team": "{team}のメンバー",
+  "agent.memory.files.hears.team": "{team}の人",
   "agent.memory.files.hears.admins": "エージェント管理者",
-  "agent.memory.files.hears.otherTeams": "ほかのチームのメンバー",
+  "agent.memory.files.hears.otherTeams": "ほかのチームの人",
   "agent.memory.files.hears.channel": "このチャンネルにいる人",
   "agent.memory.files.hears.channelMembers": "このチャンネルにいるメンバー",
   "agent.memory.files.hears.notChannel": "チャンネルの外の全員",
   "agent.memory.files.hears.notChannelAdmins":
-    "チャンネルの外の全員。管理者もチャンネルにいなければ聞けません",
+    "チャンネルの外の全員。オーナーもチャンネルにいなければ聞けません",
   "agent.memory.files.readWhere": "どこで答えるときに読むか",
   "agent.memory.files.where.workspace": "公開チャンネル",
   "agent.memory.files.where.managing_team": "チームのセッション",
@@ -848,7 +848,7 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.deletedMany": "{count}件を削除しました。",
 
   "agent.memory.own.hint":
-    "{agent} が自分について書いたファイルです。自分との1対1の会話と、自分だけが見るセッションでのみ読みます。ほかのメンバーや管理者には表示されません。",
+    "{agent} が自分について書いたファイルです。自分との1対1の会話と、自分だけが見るセッションでのみ読みます。ほかのメンバーやオーナーには表示されません。",
   "agent.memory.own.none": "まだファイルはありません。",
   "agent.memory.own.unplacedWhy":
     "自分との1対1の会話で書いたものの、フォルダを決められなかったファイルです。「自分」フォルダへ移すと、1対1の会話でまた使います。移す前も、見られるのは自分だけです。",

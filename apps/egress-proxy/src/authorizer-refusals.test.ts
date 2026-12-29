@@ -64,7 +64,7 @@ test("a refusal of a code and fields this proxy does not know is a refusal with 
     error: {
       code: "sign_in_expired",
       message: "The sign-in to the tracker server has expired.",
-      who: "an agent admin",
+      who: "an agent manager",
       next: "ask_person",
       id: "e_3f0c1b7e",
     },

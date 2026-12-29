@@ -122,24 +122,24 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/receipts/{id}": [
     [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
   ],
-  "/v1/admin/session-cleanups": [
+  "/v1/workspace/session-cleanups": [
     [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/sessions":
-    "session.admin_list: who made each session and its state, no title",
-  "/v1/admin/conversation-hiding-preview": [
+  "/v1/workspace/sessions":
+    "session.workspace_list: who made each session and its state, no title",
+  "/v1/workspace/conversation-hiding-preview": [
     [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/hidden-conversations": [
+  "/v1/workspace/hidden-conversations": [
     [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
   ],
-  "/v1/admin/hidden-conversations/{id}": [
+  "/v1/workspace/hidden-conversations/{id}": [
     [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
   ],
   "/v1/audit/events":
     "audit_log.read: the record of who opened what, a turn by its number, no content",
-  "/v1/admin/frozen-sessions":
-    "member.manage: a frozen private session waits for an admin, no title",
+  "/v1/workspace/frozen-sessions":
+    "member.manage: a frozen private session waits for an owner, no title",
   "/v1/agents/{id}/memory/files": [
     [`${DB}/memory/file-rows.ts`, "memoryFileReadBy("],
   ],

@@ -1,5 +1,5 @@
 import type { MembershipRole } from "./identity-store.ts";
-import type { LinkProof, ReauthRefusal } from "./reauth-proof.ts";
+import type { LinkProof, ReauthProof, ReauthRefusal } from "./reauth-proof.ts";
 
 /** The provider a flow ran against, as the callback read it. */
 type FlowProvider = { id: string; configRevision: number };
@@ -85,6 +85,22 @@ export type LinkLoginMethodResult =
   /** The user has another account of this issuer linked. */
   | { outcome: "issuer_linked" };
 
+/** The first password of an account that has none, set by its own person. */
+export type CreatePasswordInput = {
+  userId: string;
+  workspaceId: string;
+  passwordHash: string;
+  newLoginMethodId: string;
+  /** What showed that they are there now: without a password, the provider. */
+  proof: ReauthProof;
+  requestId: string;
+};
+
+export type CreatePasswordResult = {
+  /** `not_owner`: only the workspace's owners make their first one here. */
+  outcome: "created" | ReauthRefusal | "has_password" | "not_owner";
+};
+
 export type LoginMethodRecord = {
   id: string;
   kind: "password" | "oidc";
@@ -139,8 +155,8 @@ export type UnlinkLoginMethodResult =
   | { outcome: "method_unconfirmed" }
   /** Nothing the user could sign in with would be left. */
   | { outcome: "last_method" }
-  /** The emergency admin keeps their password; name another one first. */
-  | { outcome: "emergency_admin" };
+  /** While passwords are closed, whoever still signs in with one keeps it. */
+  | { outcome: "emergency_login" };
 
 /** How the person in a session shows they are there. */
 export type ReauthMethod =
@@ -194,6 +210,11 @@ export interface LoginMethodStore {
     proof: LinkProof;
   }): Promise<ReauthRefusal | null>;
   link(input: LinkLoginMethodInput): Promise<LinkLoginMethodResult>;
+  /**
+   * While passwords are closed, the primary owner becomes the one who signs in
+   * with one as they set theirs.
+   */
+  createPassword(input: CreatePasswordInput): Promise<CreatePasswordResult>;
   list(userId: string, sessionId: string): Promise<LoginMethodsRecord>;
   unlink(input: UnlinkLoginMethodInput): Promise<UnlinkLoginMethodResult>;
   /**

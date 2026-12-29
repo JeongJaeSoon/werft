@@ -30,7 +30,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 const USER = "019a0000-0000-7000-8000-0000000000d1";
 
-const caller = (surface: "web" | "api", role: "admin" | "member" = "admin") =>
+const caller = (surface: "web" | "api", role: "owner" | "member" = "owner") =>
   callerFor(
     {
       kind: "user",
@@ -1152,7 +1152,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   );
   const SELF_REVIEW = error(
     "FORBIDDEN",
-    "Another workspace manager reviews or archives the version you registered",
+    "Another workspace owner reviews or archives the version you registered",
     403,
     { reason_code: "self_review" },
   );

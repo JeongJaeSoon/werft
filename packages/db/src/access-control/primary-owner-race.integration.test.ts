@@ -34,13 +34,13 @@ integration("the primary owner under concurrent writes, on PostgreSQL", () => {
       [id, `${id}@example.invalid`],
     );
     await pool.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [workspaceId, id],
     );
     return id;
   }
 
-  /** A workspace with two live admins and nobody named yet. */
+  /** A workspace with two live owners and nobody named yet. */
   async function workspace(): Promise<{ id: string; admin: string }> {
     const id = randomUUID();
     await pool.query(
@@ -122,13 +122,13 @@ integration("the primary owner under concurrent writes, on PostgreSQL", () => {
          EXISTS (
            SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
            WHERE m.workspace_id = w.id AND m.user_id = $2
-             AND m.role = 'admin' AND m.disabled_at IS NULL AND u.disabled_at IS NULL
+             AND m.role = 'owner' AND m.disabled_at IS NULL AND u.disabled_at IS NULL
          ) AS live,
          (SELECT count(*)::int FROM workspaces x
            WHERE x.id = w.id AND x.primary_owner_user_id IS NOT NULL AND NOT EXISTS (
              SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
              WHERE m.workspace_id = x.id AND m.user_id = x.primary_owner_user_id
-               AND m.role = 'admin' AND m.disabled_at IS NULL AND u.disabled_at IS NULL
+               AND m.role = 'owner' AND m.disabled_at IS NULL AND u.disabled_at IS NULL
            )) AS dangling
        FROM workspaces w WHERE w.id = $1`,
       [place, userId],
@@ -144,7 +144,7 @@ integration("the primary owner under concurrent writes, on PostgreSQL", () => {
 
   for (const [what, turnOff] of turnOffs) {
     for (const nameFirst of [true, false]) {
-      test(`naming a person and having them ${what} at once, ${nameFirst ? "the naming" : "the turning off"} first: one of the two takes effect, and nobody is named who is no live admin`, async () => {
+      test(`naming a person and having them ${what} at once, ${nameFirst ? "the naming" : "the turning off"} first: one of the two takes effect, and nobody is named who is no live owner`, async () => {
         const ws = await workspace();
         const [first, second] = nameFirst
           ? [name(ws.id, ws.admin), turnOff(ws.id, ws.admin)]

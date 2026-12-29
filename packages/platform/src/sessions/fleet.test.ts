@@ -28,7 +28,7 @@ const viewer: SessionViewer = {
 
 /**
  * Allows session.approve on every request but those in `refused`, and
- * session.admin_list unless `admin` is false.
+ * session.workspace_list unless `admin` is false.
  */
 function answering(refused: string[] = [], admin = true) {
   const asked: (string | undefined)[] = [];
@@ -37,7 +37,7 @@ function answering(refused: string[] = [], admin = true) {
       const id = request.resource.pending_request_id;
       if (request.action === "session.approve") asked.push(id);
       const allowed =
-        request.action === "session.admin_list"
+        request.action === "session.workspace_list"
           ? admin
           : id === undefined || !refused.includes(id);
       return {
@@ -347,7 +347,7 @@ describe("GET /v1/sessions/counts with the fleet", () => {
     expect(seen).toContainEqual(["costOf", "owner-a", {}, listed[0]]);
   });
 
-  // 94S-3027: what an admin cannot read is a number per status, with the
+  // 94S-3027: what an owner cannot read is a number per status, with the
   // tab's own filters, and never with a search.
   describe("out_of_view", () => {
     const countsWith = async (admin: boolean, query: CountSessionsQuery) => {
@@ -368,7 +368,7 @@ describe("GET /v1/sessions/counts with the fleet", () => {
       };
     };
 
-    test("an admin reads it with the same filters as the counts", async () => {
+    test("an owner reads it with the same filters as the counts", async () => {
       const query = { status: "idle,failed", agent_id: CHANNEL };
       const { counts, read } = await countsWith(true, query);
       expect(counts.out_of_view).toEqual({ ...NO_COUNTS, failed: 2, idle: 3 });
@@ -383,7 +383,7 @@ describe("GET /v1/sessions/counts with the fleet", () => {
       expect(read).toEqual([]);
     });
 
-    test("an admin who searches gets none, since it would tell what unreadable titles hold", async () => {
+    test("an owner who searches gets none, since it would tell what unreadable titles hold", async () => {
       const { counts, read } = await countsWith(true, { q: "secret" });
       expect(counts).not.toHaveProperty("out_of_view");
       expect(read).toEqual([]);
@@ -393,7 +393,7 @@ describe("GET /v1/sessions/counts with the fleet", () => {
       { finished_since: "2026-10-12T00:00:00Z" },
       { failed_since: "2026-10-12T00:00:00Z" },
       { long_wait: "true" },
-    ] as const)("an admin who counts %o gets none", async (query) => {
+    ] as const)("an owner who counts %o gets none", async (query) => {
       const { counts, read } = await countsWith(true, query);
       expect(counts).not.toHaveProperty("out_of_view");
       expect(read).toEqual([]);

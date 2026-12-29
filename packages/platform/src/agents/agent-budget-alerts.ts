@@ -7,7 +7,7 @@ import {
 import type { AgentBudgetAlertStore } from "./ports/agent-budget-alert-store.ts";
 
 /**
- * The admin inbox's budget lines, of the agents whose budget the caller may
+ * The owner inbox's budget lines, of the agents whose budget the caller may
  * read. Each agent is judged with nothing recorded, as a list that shows less
  * rather than refuses.
  */

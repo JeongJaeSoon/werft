@@ -154,7 +154,7 @@ export function useSessionLaunchRecords(id: string, enabled: boolean) {
 
 /**
  * The destinations the egress proxy refused the session. A viewer who is not
- * the agent's or the workspace's admin is refused the read and sees none.
+ * the agent's or the workspace's owner is refused the read and sees none.
  */
 export function useSessionEgressDenials(id: string, enabled: boolean) {
   const { client } = useWerft();
@@ -686,8 +686,9 @@ export type SessionControl =
       readonly body: Body["TerminateSessionRequest"];
     }
   | { readonly action: "resume"; readonly body: Body["ResumeSessionRequest"] }
-  // A new context on the same session; it takes no body.
-  | { readonly action: "restart" };
+  // A new context on the same session. `discardUnsaved`: whoever asks was told
+  // that work which is not saved goes with it.
+  | { readonly action: "restart"; readonly discardUnsaved?: boolean };
 
 /**
  * Interrupts a running turn, or pauses, terminates, resumes or restarts the
@@ -738,7 +739,11 @@ export function useSessionControl(id: string) {
           ) as Promise<ResumeSessionResponse>;
         case "restart":
           return unwrap(
-            client.POST("/v1/sessions/{id}/restart", { params }),
+            client.POST("/v1/sessions/{id}/restart", {
+              params: command.discardUnsaved
+                ? { ...params, query: { discard_unsaved: "true" } }
+                : params,
+            }),
           ) as Promise<RestartSessionResponse>;
       }
     },
@@ -813,7 +818,7 @@ export function useStopHandoffs(id: string) {
 }
 
 /**
- * An admin's stop of any session in the workspace, with the reason they
+ * An owner's stop of any session in the workspace, with the reason they
  * give: its requester can no longer resume it.
  */
 export function useAdminTerminateSession(id: string) {
@@ -827,7 +832,7 @@ export function useAdminTerminateSession(id: string) {
     onMutate: newCommand,
     mutationFn: ({ revision, justification }, context) =>
       unwrap(
-        client.POST("/v1/admin/sessions/{id}/terminate", {
+        client.POST("/v1/workspace/sessions/{id}/terminate", {
           params: commandParams(id, context),
           body: { expected_revision: revision, justification },
         }),

@@ -273,7 +273,13 @@ describe("exporting the settings", () => {
     expect(within(holds).queryByText(/^API 연결 \d/)).toBeNull();
     const stays = screen.getByRole("list", { name: "들어가지 않는 것" });
     within(stays).getByText("등록한 키, 토큰, 로그인 정보");
-    within(stays).getByText(/가져온 설치에서 다시 넣어야 합니다/);
+    expect(
+      within(stays)
+        .getByText(
+          "가져온 설치에서 다시 넣습니다. 모델 연결의 키는 끝 네 자리가 파일에 적힙니다.",
+        )
+        .closest("details"),
+    ).toBeNull();
     within(stays).getByText("MCP 서버 주소의 ? 뒤");
 
     expect(reads()).toBe(0);
@@ -422,7 +428,7 @@ describe("[보안] importing a settings file", () => {
       "audit_export_enabled",
       true,
       "object_store_disabled",
-      "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 설치 관리자가 저장소를 연결한 뒤 설정에서 켜세요.",
+      "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 서버 운영자가 저장소를 연결한 뒤 설정에서 켜세요.",
     ],
     [
       "budget_time_zone",
@@ -835,10 +841,25 @@ describe("the page's own guards", () => {
     ).toEqual([]);
   });
 
-  for (const [locale, says] of [
-    ["ko", /그 안에 키가 있으면 파일에도 들어갑니다.*가짜 키의 앞부분/],
-    ["en", /A key written in one goes into the file too.*fake key prefix/],
-    ["ja", /その中にキーがあれば、ファイルにも入ります.*偽のキーの先頭部分/],
+  for (const [locale, says, more, places] of [
+    [
+      "ko",
+      /그 안에 키가 있으면 파일에도 들어갑니다/,
+      "확인할 곳",
+      /가짜 키의 앞부분/,
+    ],
+    [
+      "en",
+      /A key written in one goes into the file too/,
+      "What to check",
+      /fake key prefix/,
+    ],
+    [
+      "ja",
+      /その中にキーがあれば、ファイルにも入ります/,
+      "確認する所",
+      /偽のキーの先頭部分/,
+    ],
   ] as const) {
     test(`it says what goes into the file as written, in ${locale}`, async () => {
       renderAt(
@@ -846,14 +867,20 @@ describe("the page's own guards", () => {
         routes(() => json(500, {})),
         locale,
       );
-      await screen.findByText(says);
+      const said = await screen.findByText(says);
+      // Which places to look at opens under it; that a key can be in the file
+      // is never behind the fold.
+      expect(said.closest("details") === null).toBe(true);
+      const where = screen.getByText(places).closest("details");
+      expect(where?.open).toBe(false);
+      expect(where?.querySelector("summary")?.textContent).toBe(more);
     });
   }
 
   for (const [locale, says] of [
-    ["ko", /가져온 설치에서 다시 넣어야 합니다/],
+    ["ko", /가져온 설치에서 다시 넣습니다/],
     ["en", /Enter them again on the installation that imports the file/],
-    ["ja", /取り込んだインストール環境で入力し直してください/],
+    ["ja", /取り込んだインストール環境で入力し直します/],
   ] as const) {
     test(`it says the keys are entered again, in ${locale}`, async () => {
       renderAt(

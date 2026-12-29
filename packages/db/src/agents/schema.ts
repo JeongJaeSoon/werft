@@ -64,7 +64,7 @@ export const agents = pgTable(
     characterColor: text("character_color"),
     status: text().notNull().default("active"),
     /**
-     * An admin's emergency stop of the whole agent, set together and held
+     * An owner's emergency stop of the whole agent, set together and held
      * while `status` is `paused`; cleared by turning it on again. An agent
      * deleted while stopped keeps them, as the record of its stop.
      */
@@ -137,13 +137,13 @@ export const agents = pgTable(
       .notNull()
       .default(DEFAULT_SECURITY_LEVEL),
     /**
-     * `DOCKER_POLICY_VALUES`: `blocked` is the admin's refusal of Docker for
+     * `DOCKER_POLICY_VALUES`: `blocked` is the owner's refusal of Docker for
      * the agent; `repository` leaves it to the attached repository's file. On
      * the row, so a change makes no release.
      */
     dockerPolicy: text("docker_policy").notNull().default("repository"),
     /**
-     * An admin let MCP calls use the agent's own account in every public
+     * An owner let MCP calls use the agent's own account in every public
      * channel no one set by hand, later ones included. On the row, so a change
      * makes no release.
      */
@@ -153,19 +153,19 @@ export const agents = pgTable(
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
-     * An admin turned WebSearch off for this agent alone. Read at every claim
+     * An owner turned WebSearch off for this agent alone. Read at every claim
      * and every model call, so it needs no release; while its workspace has
      * WebSearch off it changes nothing.
      */
     webSearchOff: boolean("web_search_off").notNull().default(false),
     /**
-     * An admin turned the search of public Slack channels off for this agent
+     * An owner turned the search of public Slack channels off for this agent
      * alone. Read at every search, so it needs no release; while its
      * workspace has it off it changes nothing.
      */
     channelSearchOff: boolean("channel_search_off").notNull().default(false),
     /**
-     * An admin lets this agent's sessions read unlisted public addresses.
+     * An owner lets this agent's sessions read unlisted public addresses.
      * Read at every question the egress proxy asks, so it needs no release;
      * the workspace can have it on for every agent instead.
      */
@@ -175,7 +175,7 @@ export const agents = pgTable(
      * harvested. On the row like `name`, so a change mints no version.
      */
     memoryAccess: text("memory_access").notNull().default("off"),
-    /** Its leads administer the agent. An agent is never without one. */
+    /** Its managers administer the agent. An agent is never without one. */
     managingTeamId: uuid("managing_team_id").notNull(),
     /**
      * When a pass first saw the agent with no one live to administer it;

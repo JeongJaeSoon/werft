@@ -10,9 +10,9 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { agentsAdministeredBy } from "../access-control/administers.ts";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
+import { agentsHeldBy } from "../access-control/relations.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -152,14 +152,14 @@ async function slackAgent(
 
 // The readers of the bug report: the owner administers both agents, adm
 // administers none, dadm administers A as a person and oadm B through its
-// admin team; plain administers nothing, and gone administered A before
+// additional team; plain administers nothing, and gone administered A before
 // their membership was disabled.
 async function viewers() {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "ws", name: "ws" });
-  const owner = await person("admin");
-  const adm = await person("admin");
+  const owner = await person("owner");
+  const adm = await person("owner");
   const dadm = await person("member");
   const oadm = await person("member");
   const plain = await person("member");
@@ -171,6 +171,7 @@ async function viewers() {
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
+    role: "manager",
     teamId,
     userId: oadm.userId,
   });
@@ -212,7 +213,7 @@ test("a channel waiting for approval is counted for those who may approve it, ap
   }
   expect(seen).toEqual({
     owner: { A: ["home_unset", 2], B: [null, 1] },
-    // Inside every agent as an admin, and approving none of their channels.
+    // Inside every agent as an owner, and approving none of their channels.
     adm: { A: ["home_unset", 0], B: [null, 0] },
     dadm: { A: ["home_unset", 2] },
     oadm: { B: [null, 1] },
@@ -248,10 +249,13 @@ test("the agents counted for a person are the agents binding.approve lets them a
   });
   const rows: [string, string, boolean, boolean][] = [];
   for (const [name, { userId, caller }] of Object.entries(people)) {
-    const administered = await agentsAdministeredBy(db, workspaceId, userId, [
-      a,
-      b,
-    ]);
+    const administered = await agentsHeldBy(
+      db,
+      workspaceId,
+      userId,
+      [a, b],
+      "manager",
+    );
     for (const [label, id] of [
       ["A", a],
       ["B", b],

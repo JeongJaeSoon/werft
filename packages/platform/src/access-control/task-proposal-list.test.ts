@@ -41,7 +41,7 @@ const keyMadeBy = (creatorId: string): Caller =>
       id: crypto.randomUUID(),
       owner_id: WORKSPACE,
       workspace_id: WORKSPACE,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     crypto.randomUUID(),

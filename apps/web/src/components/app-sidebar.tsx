@@ -218,7 +218,7 @@ const WORKSPACE_SETTINGS_ITEM: NavItem = {
 };
 
 /**
- * The sidebar's two sides, each a list of rows: the work side, then the admin
+ * The sidebar's two sides, each a list of rows: the work side, then the owner
  * side. The switch shows one of them, the one the address belongs to.
  */
 export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
@@ -242,7 +242,7 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
     },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
   );
-  // Members, the audit log and settings are the workspace managers'. A
+  // Members, the audit log and settings are the workspace owners'. A
   // member's own settings open from the account menu; the screens and the
   // server keep the rights. Reading the log can be given to a member or denied
   // to a manager, who still has its retention setting on that page.
@@ -400,15 +400,15 @@ interface UnlistedScreen extends NavItem {
  * row. The search lists them.
  */
 export function useUnlistedScreens(): readonly UnlistedScreen[] {
-  const ownerless = useHasPermission("agent.ownerless.manage");
-  const cleanups = useHasPermission("session.admin_list");
+  const ownerless = useHasPermission("agent.without_manager.assign");
+  const cleanups = useHasPermission("session.workspace_list");
   const hides = useHasPermission("conversation.hide");
   const packages = useHasPermission("workspace.manage");
   const slackApprovals = useSlackApprovals().access === "some";
   return allowed<UnlistedScreen>(
     ownerless && {
       to: "/agents/ownerless",
-      label: "ownerlessAgents.nav",
+      label: "agentsWithoutManager.nav",
       icon: User,
       under: "nav.agents",
     },
@@ -430,7 +430,7 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       icon: EyeOff,
       under: "nav.sessions",
     },
-    // Every member reads the rules; only admins change them.
+    // Every member reads the rules; only owners change them.
     {
       to: "/achievements/rules",
       label: "achievementRules.nav",
@@ -527,7 +527,7 @@ export function AppSidebar({
   });
   const [work, admin] = groups;
   // The address says which side shows: the work side's own addresses, and
-  // the admin side for everything else, the settings included.
+  // the owner side for everything else, the settings included.
   const side = isWorkPath(pathname) ? work : admin;
   // A settings page lists the settings pages in place of the side's rows, for
   // those who have any: the few a member may open by address leave the rows.

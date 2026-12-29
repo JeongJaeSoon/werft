@@ -1454,6 +1454,29 @@ describe("read_task_progress", () => {
     expect(answered.text).not.toContain("2.87");
   });
 
+  test("an answer kept in parts is one step, and a part whose start is not read is still told", async () => {
+    const part = (id: number, text: string, continues?: true) =>
+      event(id, "assistant", { type: "assistant", text, continues });
+    const s = setup(btw());
+    s.state.threadTask = taskOf();
+    s.state.events = [
+      part(11, "the end of one", true),
+      event(12, "tool_use", {
+        type: "assistant",
+        tool_call: { id: "c", name: "Bash", input: {} },
+      }),
+      part(13, "a".repeat(600)),
+      part(14, "more of it", true),
+    ];
+    const answered = await s.call("read_task_progress");
+    if (answered.outcome !== "read") throw new Error("not read");
+    expect(JSON.parse(answered.text).events).toMatchObject([
+      { kind: "said", text: "the end of one" },
+      { kind: "tool" },
+      { kind: "said" },
+    ]);
+  });
+
   test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {
     const token = fakeSecret("github-pat");
     // The secret starts at character 491: cut first, its first ten

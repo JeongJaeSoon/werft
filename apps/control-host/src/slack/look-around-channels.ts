@@ -68,7 +68,7 @@ export function lookAroundChannelRefusal(
       channelId,
     );
     if (judged.outcome === "open") return null;
-    // Told as hidden: the admin who picked it is told that it is not public.
+    // Told as hidden: the owner who picked it is told that it is not public.
     return isSkip(judged.reason) ? judged.reason : "private_channel";
   };
 }

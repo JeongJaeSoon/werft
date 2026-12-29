@@ -3,7 +3,8 @@
 # checks that the session flow (create, turn, permission wait and answer, SSE
 # resume, a second turn) comes out right whichever replica a call lands on,
 # with no turn run twice. The same script kills a conversation runtime under a
-# turn, one of two and then the only one. `compose` does so on the
+# turn, one of two and then the only one, and drains the node under a worker
+# whose last turn could not be saved. `compose` kills the runtime on the
 # single-server installation, where it also reads the lines Slack is sent
 # (tests/test-ops-runtime). Both build the three images, so they are heavier
 # than the `k8s-smoke` job in ci.yml and stay off that path.
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   replicas:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       HELM_VERSION: v4.3.0
       HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb

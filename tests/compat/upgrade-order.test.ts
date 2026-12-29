@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { firstUpgrade, orderBroken, upgradeOrder } from "./upgrade-order.ts";
+import {
+  firstUpgrade,
+  orderBroken,
+  stopsFirst,
+  upgradeOrder,
+} from "./upgrade-order.ts";
 
 const section = (body: string, older = "") =>
   `# 변경 기록\n\n## 쓰는 방식\n\n순서는 web, migrate이다.\n\n## v0.7.0\n\n${body}\n\n## v0.6.15\n\n${older}\n`;
@@ -78,6 +83,46 @@ describe("orderBroken", () => {
     expect(orderBroken(order, [])).toBe(
       "the run never brought up control-host, egress-proxy, which CHANGELOG.md's order names",
     );
+  });
+});
+
+describe("stopsFirst", () => {
+  const MIGRATIONS = join(import.meta.dir, "../../packages/db/migrations");
+  const MARKED = "20261228185001_workspace_owner_team_manager.sql";
+  const release = (names: readonly string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "stops-first-"));
+    for (const name of names) writeFileSync(join(dir, name), "SELECT 1;\n");
+    return dir;
+  };
+
+  test("a release without the marked migration stops its servers before it", () => {
+    const old = release(["20261226193415_baseline.sql"]);
+    try {
+      expect(stopsFirst(old, MIGRATIONS)).toContain(MARKED);
+    } finally {
+      rmSync(old, { recursive: true, force: true });
+    }
+  });
+
+  test("a release that has it is tested on the new schema again, with nothing taken back", () => {
+    const old = release([MARKED]);
+    try {
+      expect(stopsFirst(old, MIGRATIONS)).not.toContain(MARKED);
+      expect(stopsFirst(MIGRATIONS, MIGRATIONS)).toEqual([]);
+    } finally {
+      rmSync(old, { recursive: true, force: true });
+    }
+  });
+
+  test("a new migration that does not say so stops nothing", () => {
+    const old = release([]);
+    const now = release(["20270101000000_other.sql"]);
+    try {
+      expect(stopsFirst(old, now)).toEqual([]);
+    } finally {
+      rmSync(old, { recursive: true, force: true });
+      rmSync(now, { recursive: true, force: true });
+    }
   });
 });
 

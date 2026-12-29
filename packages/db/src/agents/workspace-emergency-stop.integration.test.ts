@@ -28,7 +28,7 @@ import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency
 /**
  * What only separate connections show of a workspace's emergency stop: a
  * session start's gate holds the workspace's row shared and the stop waits
- * for it; a stop waits for a turn-on still to commit, and two admins' stops
+ * for it; a stop waits for a turn-on still to commit, and two owners' stops
  * for each other. PGlite runs one statement at a time, so no such wait
  * exists there.
  */
@@ -60,8 +60,8 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     const workspaceId = randomUUID();
     await makeFixtureRelease(db, { workspaceId });
     const admins = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ] as const;
     return { workspaceId, admins };
   }
@@ -162,7 +162,7 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     async (asker) => {
       const stage = await slackAcceptanceStage(db);
       const { workspaceId, agentId } = stage;
-      const admin = await person(db, workspaceId, "admin");
+      const admin = await person(db, workspaceId, "owner");
       const caller = await START_ASKERS[asker](db, stage);
       let attempts = 0;
       const counted = new Proxy(db, {
@@ -247,7 +247,7 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     expect(await stopReceipts(workspaceId)).toBe(2);
   }, 60_000);
 
-  test("two admins stopping at once: one stops it, the other is told it is stopped already, and one stop receipt is written", async () => {
+  test("two owners stopping at once: one stops it, the other is told it is stopped already, and one stop receipt is written", async () => {
     const { workspaceId, admins } = await workspace();
     const holder = await pool.connect();
     let outcomes: string[] = [];

@@ -351,7 +351,7 @@ describe("POST /v1/sessions validation", () => {
       displayName: "Ada",
       locale: null,
       workspaceId: crypto.randomUUID(),
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 60_000),
     };
     const identity = {
@@ -730,14 +730,14 @@ describe("GET /v1/sessions validation", () => {
       ).status,
     ).toBe(200);
     const response = await reader.request(
-      "/v1/sessions/counts?relation=administered&q=abc",
+      "/v1/sessions/counts?relation=assigned&q=abc",
       { headers },
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(counts);
     expect(seen).toEqual([
       { limit: 50, relation: "shared", q: "Fix" },
-      { relation: "administered", q: "abc" },
+      { relation: "assigned", q: "abc" },
     ]);
   });
 
@@ -824,7 +824,7 @@ describe("GET /v1/sessions validation", () => {
     ).toBe(400);
   });
 
-  test("counts answer an admin with out_of_view, and cost and open requests read for the same agent", async () => {
+  test("counts answer an owner with out_of_view, and cost and open requests read for the same agent", async () => {
     const queries: unknown[] = [];
     const none = {
       queued: 0,

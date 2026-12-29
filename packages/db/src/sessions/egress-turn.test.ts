@@ -27,6 +27,8 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { CATALOG } from "../testing/litellm-catalog.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { attemptMayCallProvider } from "./attempt-may-call.ts";
+import { createPostgresEgressForwardRead } from "./egress-forward.ts";
 import {
   egressTurnStopped,
   type LastHandedTurn,
@@ -432,6 +434,66 @@ describe("the egress check on a stopped turn (PGlite)", () => {
           .where(eq(attempts.id, worker.scope.attempt_id));
         expect(await worker.check(purpose)).toBe(refused[purpose]);
       }
+    },
+  );
+
+  test.each([
+    ["running", false],
+    ["needs_input", false],
+    ["completed", true],
+    ["outcome_unknown", true],
+  ] as const)(
+    "[보안] a worker that is to save and go, its last turn %s, is refused every call but the object store's: %s",
+    async (status, stops) => {
+      const worker = await claimedForTurn();
+      const attempt = eq(attempts.id, worker.scope.attempt_id);
+      await db
+        .update(turns)
+        .set({
+          status,
+          ...(stops ? { endedAt: new Date() } : {}),
+        })
+        .where(eq(turns.sessionId, worker.sessionId));
+      const report = { tokenHash: hashWorkerToken(crypto.randomUUID()) };
+      await db.insert(workerCredentials).values({
+        ...report,
+        attemptId: worker.scope.attempt_id,
+        purpose: "egress_report",
+        binding: "test",
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      // Each check that answers a call: with and without the row lock, the
+      // one for an allowed address and the one for the model.
+      const refusedNow = async () => {
+        const refused: string[] = [];
+        for (const state of ["allocated", "starting"] as const) {
+          for (const purpose of PURPOSES) {
+            await db.update(attempts).set({ state }).where(attempt);
+            const outcome = await worker.check(purpose);
+            if (outcome !== "ok") refused.push(`${purpose}: ${outcome}`);
+          }
+        }
+        const forward =
+          await createPostgresEgressForwardRead(db).identity(report);
+        if (forward?.stopped) refused.push("forward");
+        const at = {
+          sessionId: worker.sessionId,
+          attemptId: worker.scope.attempt_id,
+        };
+        if (!(await attemptMayCallProvider(db, at))) refused.push("model");
+        return refused;
+      };
+      expect(await refusedNow()).toEqual([]);
+      await db.update(attempts).set({ stopAskedAt: new Date() }).where(attempt);
+      const calls = ["provider", "repository", "mcp", "packages"].map(
+        (purpose) => `${purpose}: turn_stopped`,
+      );
+      expect(await refusedNow()).toEqual(
+        stops ? [...calls, ...calls, "forward", "model"] : [],
+      );
+      // Whoever asked may ask again.
+      await db.update(attempts).set({ stopAskedAt: null }).where(attempt);
+      expect(await refusedNow()).toEqual([]);
     },
   );
 

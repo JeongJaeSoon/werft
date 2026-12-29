@@ -204,7 +204,7 @@ export function RoutinesTab({
   mounted,
 }: {
   readonly agentId: string;
-  /** Workspace admin, the agent's admin or its managing team. */
+  /** Workspace owner, the agent's manager or its managing team. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
   readonly mounted: boolean;
@@ -287,7 +287,6 @@ export function RoutinesTab({
       ) : (
         <RoutineTable rows={rows} channelOf={channelOf} openOf={openOf} />
       )}
-      <Text variant="sub">{t("agent.routines.hint")}</Text>
       {creating ? (
         <RoutineFormDialog
           agentId={agentId}

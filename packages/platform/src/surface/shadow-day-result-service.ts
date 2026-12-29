@@ -26,7 +26,7 @@ const DAY_MS = 86_400_000;
 const MANAGE = "binding.manage";
 
 /**
- * What a new agent's first day heard, for the admins who may turn its
+ * What a new agent's first day heard, for the owners who may turn its
  * speaking first off: counts, and a link to each of the latest messages it
  * would have answered, of the conversations the reader may view. No message
  * text is read or sent.

@@ -467,7 +467,7 @@ test("an emergency stop of a channel ends what its conversations and sessions ha
     )
     .where(eq(conversations.id, here));
   const stopped = await createPostgresSurfaceBindingStore(db).emergencyStop({
-    principal: await person(db, world.workspaceId, "admin"),
+    principal: await person(db, world.workspaceId, "owner"),
     workspaceId: world.workspaceId,
     agentId: world.giver.agentId,
     bindingId: binding?.id ?? "",

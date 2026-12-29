@@ -8,7 +8,7 @@ import type { Database } from "../queries.ts";
 import { surfaceBindings, workspaces } from "../schema.ts";
 import { sharedAfterTurn } from "./shared-channel-sql.ts";
 
-/** What the workspace's admins allow in channels another organization shares. */
+/** What the workspace's owners allow in channels another organization shares. */
 export async function workspaceSharedChannelUses(
   db: Database,
   workspaceId: string,

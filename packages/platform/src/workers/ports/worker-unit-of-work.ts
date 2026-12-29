@@ -360,7 +360,7 @@ export type EgressAuthorization =
   // stopped (interrupted, cancelled, emergency stopped) or a stop of it was
   // accepted. Its next turn, on the same attempt, goes out again.
   | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
-  // The attempt still owns its session, but an admin emergency-stopped the
+  // The attempt still owns its session, but an owner emergency-stopped the
   // session's whole workspace: nothing goes out until it is turned on again.
   | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
 
@@ -833,14 +833,16 @@ export type ReleaseInput = {
   drained?: boolean;
   /**
    * The last turn that ran, whose work the worker could not save and went
-   * without, and why, with the session's limits as they stand; null when
-   * those could not be read. Recorded only where the worker was sent away
-   * (`leaveUnsaved`); the release itself is made either way.
+   * without, and why, with the session's limits as they stand (null when
+   * those could not be read) and what this host runs. Recorded only where the
+   * worker was sent away (`leaveUnsaved`); the release itself is made either
+   * way.
    */
   unsaved?: {
     turnId: string;
     reason: CheckpointBlockReason;
     budget: SessionBudget | null;
+    runnable: ClaimCatalog;
   };
 };
 export type ReleaseResult =

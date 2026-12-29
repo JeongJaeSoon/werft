@@ -394,7 +394,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
   });
 
-  test("a managing team's member who is no admin of the agent gets past the console's gate and starts it", async () => {
+  test("a managing team's member who is no manager of the agent gets past the console's gate and starts it", async () => {
     const stage = await proposalPressStage(db);
     const { userId } = await stage.member();
     const wired = wiredProposalPresses(db, stage, (request) =>

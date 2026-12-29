@@ -21,13 +21,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
-  memberApprovalOnly:
-    "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+  memberApprovalOnly: "이 승인은 멤버만 할 수 있어요. 멤버에게 부탁해 주세요.",
   lastingChoice: "늘 허용은 이 계정을 관리하는 사람만 할 수 있어요",
   restrictedByAdmin:
-    "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
+    "워크스페이스 오너가 이 일을 할 권한을 제한했어요. 필요하면 오너에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
-  membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
+  membersOnly: "이 에이전트는 이 워크스페이스 멤버만 쓸 수 있어요",
   outOfShare:
     "이 세션은 공유 범위 밖이라 요청할 수 없어요. 세션을 시작한 사람에게 공유를 요청하세요",
   workViewOnly:
@@ -59,7 +58,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   ownershipLost:
     "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
   ownershipLostContinue: "이어서 하기",
-  ownershipLostContinued: "마지막 저장 지점에서 이어서 하고 있어요",
   // A turn whose worker went away. The owner fixed these two lines as
   // written: they keep a sentence ending of their own.
   workerGone: "하던 턴이 끊겼습니다.",
@@ -76,7 +74,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Whose routine's run was cut off, after the routine's name.
   cutRoutineOfGuest: "게스트가 마지막으로 저장한 루틴의 작업이에요",
   cutRoutineUnconfirmed:
-    "구성원으로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
+    "멤버로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
   // A session that stopped before it answered: the thread's next message
   // starts it over, and its first answer opens with what became of the earlier
   // attempt.
@@ -95,16 +93,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // what is missing, who can connect it, and to mention again after, over
   // the [connectInConsole] button. The unknown one says the line above.
   githubAppMissing:
-    "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 어드민이 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+    "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 오너가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
   githubRepositoryNotChosen:
     "이 에이전트가 쓸 저장소가 아직 골라지지 않았어요. 저장소는 에이전트 관리자가 고를 수 있어요. 연결한 뒤 다시 불러 주세요.",
   githubSetupUnknown:
-    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 어드민이나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 오너나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
   connectInConsole: "콘솔에서 연결",
   releaseUnavailable:
     "이 에이전트가 쓰는 모델 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔의 에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
   releaseUnreadable:
-    "에이전트의 지금 설정을 이 판이 읽지 못해 시작하지 못했어요. 워크스페이스 어드민이 새 판으로 올리거나, 에이전트 관리자가 웹 콘솔의 변경 이력에서 다른 설정을 써야 해요",
+    "에이전트의 지금 설정을 이 판이 읽지 못해 시작하지 못했어요. 워크스페이스 오너가 새 판으로 올리거나, 에이전트 관리자가 웹 콘솔의 변경 이력에서 다른 설정을 써야 해요",
   noActiveRelease:
     "이 에이전트는 아직 게시되지 않았어요. 웹 콘솔에서 미리 써 본 뒤 게시하면 Slack에서 쓸 수 있어요",
   // A mention the agent does not hear (handling table rows 1 and 7, and
@@ -119,11 +117,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   agentDeleted: "이 에이전트는 삭제됐어요. 이 작업은 시작할 수 없어요.",
   // A mention while the agent's whole workspace is emergency-stopped.
   workspaceStopped:
-    "워크스페이스 어드민이 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 어드민에게 문의하세요",
+    "워크스페이스 오너가 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 오너에게 문의하세요",
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
-    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 어드민에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
+    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
   pendingApproval:
     "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 탭에서 승인하면 답해요.",
   callerLimitedRepository:
@@ -166,29 +164,29 @@ const SLACK_NOTICE_MESSAGES_KO = {
   budgetAccountUser:
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
   budgetAccountTeam:
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   budgetAccountAgent:
-    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ...AGENT_BUDGET_NOTICE_MESSAGES.ko,
   // The call's model has no known price, or a call of the account (with
   // none, the agent's) this month had a cost that could not be counted: no
   // limit lifts that.
   unknownPriceTokens:
-    "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델의 단가를 모르거나, 이번 달 이 예산에 비용을 셀 수 없는 호출이 있었기 때문이에요. 앞의 경우는 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요. 뒤의 경우는 다음 달 1일(UTC)에 풀려요",
+    "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델의 단가를 모르거나, 이번 달 이 예산에 비용을 셀 수 없는 호출이 있었기 때문이에요. 앞의 경우는 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요. 뒤의 경우는 다음 달 1일(UTC)에 풀려요",
   // The account's limit refused it too: raising the limit alone does not
   // lift it.
   budgetAccountUserAndUnknownPrice:
     "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀려요. 단가를 모르는 모델이면 단가를 아는 모델로 바꿔 주세요",
   budgetAccountTeamAndUnknownPrice:
-    "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 어드민이 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+    "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
   budgetAccountAgentAndUnknownPrice:
-    "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 어드민이 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+    "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
   // A session calls no model of unknown price, and none after an answer
   // named one: no month ends it and no limit lifts it.
   sessionLimitUnknownPrice:
-    "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 어드민에게 문의해 주세요",
+    "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 오너에게 문의해 주세요",
   sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 세션 규칙에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -220,16 +218,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
-  // The channel's one line when an admin emergency-stops the agent there.
-  emergencyStop: "에이전트 관리자나 어드민이 이 에이전트를 멈췄어요",
+  // The channel's one line when an owner emergency-stops the agent there.
+  emergencyStop: "에이전트 관리자나 오너가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
-    "에이전트 관리자나 어드민이 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
+    "에이전트 관리자나 오너가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   // Paused for heavy token use: a person's mention carries it on, unless its
   // spend is past the session's limits; then whoever mentioned it first in
   // that pause is told why, alone.
   workPausedHeavyTokenUse: "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
   workPausedOverBudget:
-    "어드민이 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 어드민에게 한도를 올려 달라고 해 주세요.",
+    "오너가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 오너에게 한도를 올려 달라고 해 주세요.",
   taskRepository:
     "고른 저장소는 이 에이전트가 쓸 수 없어서 작업을 시작하지 않았어요",
   // A message a conversation turn hands to an open task. The two
@@ -258,15 +256,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
   // Its provider refused the connection's key, or its model to it. Neither
-  // that nor the connection is named: those are for the admins to read.
+  // that nor the connection is named: those are for the owners to read.
   // Where not only members are known to read it, the short line below.
   mentionProviderRefused:
-    "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
+    "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 오너에게 알려 주세요",
   // A mention's try no runtime took for its whole wait: said once,
   // with no try after it. The short one is for a guest, and for a
   // channel not known to be free of another organization.
   mentionExpired:
-    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
+    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 오너에게 알려 주세요.",
   mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
@@ -277,7 +275,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
-    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 어드민에게 한도를 올려 달라고 요청하세요",
+    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 한도를 올려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
@@ -295,7 +293,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 멤버가 이어서 요청하면 쓸 수 있어요",
   // Where a person's own MCP account would have come first
   // (ownAccountsUnusedLines).
   ownAccountSignInAgent:
@@ -310,7 +308,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
-    "막힌 주소: {hosts}. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+    "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
   egressDeniedPage: "에이전트 설정 열기",
   // Instead of egressDenied where someone outside the company may read it.
@@ -389,7 +387,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   proposalTargetUnread: "지금 확인할 수 없어요. 잠시 뒤 다시 눌러 주세요",
   // To a guest, or one whose kind is not known, alone: the proposal's
   // look-around watched other channels.
-  proposalMembersOnly: "이 제안은 워크스페이스 구성원만 시작할 수 있어요",
+  proposalMembersOnly: "이 제안은 워크스페이스 멤버만 시작할 수 있어요",
   // To its starter alone, when the reply it started with could not be read
   // again for the task's first turn.
   proposalStartWordsUnread:
@@ -422,10 +420,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // first post there since: {time} the last moment it may be restored. It
   // names nothing of the session, as anyone's post may bring it.
   cleanupHiddenTask:
-    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
+    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
   cleanupHiddenSession:
-    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
-  // Once in a thread an admin hid, to whoever writes there next: why is not
+    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
+  // Once in a thread an owner hid, to whoever writes there next: why is not
   // said, since all in the thread read it.
   writeInNewThread: "새 스레드에서 말해 주세요.",
   // Once per deletion in the thread of a deleted session put back as its
@@ -528,7 +526,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenUndone: "{person} 님이 되돌렸어요 · 이 채널에서 다시 먼저 제안해요",
   listenUndoneAgentOff:
     "{person} 님이 되돌렸어요 · 에이전트의 먼저 제안하기가 꺼져 있어 제안은 나가지 않아요",
-  listenNoRight: "에이전트 관리자나 워크스페이스 어드민만 바꿀 수 있어요.",
+  listenNoRight: "에이전트 관리자나 워크스페이스 오너만 바꿀 수 있어요.",
   listenAlready: "이 채널에서는 이미 먼저 제안하지 않아요",
   listenUndoAlready: "이 채널의 설정이 이미 바뀌어 있어서 되돌릴 것이 없어요",
   listenUndoShared:
@@ -536,11 +534,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenUnavailable:
     "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // A guest paused the channel's agent account: the channel's line, then
-  // each admin's direct messages, which link the agent's Slack settings (a
+  // each owner's direct messages, which link the agent's Slack settings (a
   // row with no session may not name another channel). Guests leaving do not
-  // end the pause; an admin turning it on does.
+  // end the pause; an owner turning it on does.
   agentAccountGuestPaused:
-    "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 에이전트 관리자나 어드민이 다시 켤 때까지 멈춰 있어요",
+    "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 에이전트 관리자나 오너가 다시 켤 때까지 멈춰 있어요",
   agentAccountGuestPausedAdmin:
     "채널에 게스트나 다른 조직 사람이 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 모두 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
   agentAccountGuestsLeftAdmin:
@@ -560,9 +558,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
-    lastingChoice: "常に許可できるのは、このアカウントの管理者だけです",
+    lastingChoice: "常に許可できるのは、このアカウントを管理する人だけです",
     restrictedByAdmin:
-      "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
+      "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください",
     guestDisabled:
       "このワークスペースでは、ゲストによるエージェントの利用が許可されていません",
     membersOnly:
@@ -596,7 +594,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLost:
       "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
     ownershipLostContinue: "続きから進める",
-    ownershipLostContinued: "最後の保存地点から続けています",
     workerGone: "作業中のターンが途切れました。",
     workerGoneNote: "最後の保存の後に行った作業は残っている場合があります。",
     storageUnavailable:
@@ -619,11 +616,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     repositoryRequired:
       "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで保存する必要があります",
     githubAppMissing:
-      "PRを開くには、このリポジトリにGitHub Appが必要です。接続はワークスペースの管理者ができます。接続したあと、もう一度呼んでください。",
+      "PRを開くには、このリポジトリにGitHub Appが必要です。接続はワークスペースオーナーができます。接続したあと、もう一度呼んでください。",
     githubRepositoryNotChosen:
       "このエージェントが使うリポジトリがまだ選ばれていません。リポジトリはエージェントの管理者が選べます。接続したあと、もう一度呼んでください。",
     githubSetupUnknown:
-      "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースの管理者かエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
+      "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースオーナーかエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
     connectInConsole: "コンソールで接続",
     releaseUnavailable:
       "このエージェントが使うモデル接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールのエージェント設定で、使える接続とモデルを選んで保存する必要があります",
@@ -638,9 +635,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     agentDeleted:
       "このエージェントは削除されたため、この作業は開始できません。",
     workspaceStopped:
-      "ワークスペースの管理者がこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースの管理者にお問い合わせください",
+      "ワークスペースオーナーがこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
     channelUnbound:
-      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースの管理者に、エージェントのSlackタブでこのチャンネルを接続してもらってください",
+      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlackタブでこのチャンネルを接続してもらってください",
     pendingApproval:
       "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlackタブで承認すると応答します。",
     callerLimitedRepository:
@@ -671,22 +668,22 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     budgetAccountUser:
       "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
     budgetAccountTeam:
-      "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+      "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
     budgetAccountAgent:
-      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
     ...AGENT_BUDGET_NOTICE_MESSAGES.ja,
     unknownPriceTokens:
-      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください。後者は来月1日（UTC）に解除されます",
+      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください。後者は来月1日（UTC）に解除されます",
     budgetAccountUserAndUnknownPrice:
       "依頼した人の今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除されます。単価が分からないモデルなら、単価が分かるモデルに替えてください",
     budgetAccountTeamAndUnknownPrice:
-      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
+      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
     budgetAccountAgentAndUnknownPrice:
-      "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
+      "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
     sessionLimitUnknownPrice:
-      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースの管理者に問い合わせてください",
+      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースオーナーに問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「セッションルール」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースオーナーが「セッションルール」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
@@ -706,13 +703,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
-    emergencyStop: "エージェント管理者か管理者がこのエージェントを停止しました",
+    emergencyStop:
+      "エージェント管理者かオーナーがこのエージェントを停止しました",
     workPausedEmergencyStop:
-      "エージェント管理者か管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
+      "エージェント管理者かオーナーがこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     workPausedHeavyTokenUse:
       "トークンを多く使いました。続けるには一言残してください。",
     workPausedOverBudget:
-      "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
+      "オーナーが設定したこの作業の上限に達したため、続けられません。オーナーに上限を上げるよう依頼してください。",
     taskRepository:
       "選ばれたリポジトリはこのエージェントでは使えないため、作業を始めませんでした",
     routeConnect:
@@ -733,9 +731,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionProviderRefused:
-      "モデル接続に問題があるため、お答えできません。ワークスペース管理者に知らせてください",
+      "モデル接続に問題があるため、お答えできません。ワークスペースオーナーに知らせてください",
     mentionExpired:
-      "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
+      "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースオーナーに知らせてください。",
     mentionExpiredShort:
       "今はお答えできません。しばらくしてからもう一度呼んでください。",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
@@ -743,7 +741,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
-      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
+      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに上限を上げるよう依頼してください",
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
@@ -765,7 +763,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
     ownAccountPage: "「アカウント」",
     egressDenied:
-      "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
+      "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
     egressDeniedPage: "エージェント設定を開く",
     egressDeniedWithheld:
@@ -839,9 +837,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cleanupNoticeSession:
       "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
     cleanupHiddenTask:
-      "この作業セッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
+      "この作業セッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
     cleanupHiddenSession:
-      "このセッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
+      "このセッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
     writeInNewThread: "新しいスレッドで話しかけてください。",
     cleanupDeferredTask:
       "この作業セッションには決めることが残っているため、整理を延期しました。",
@@ -931,7 +929,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndoneAgentOff:
       "{person}さんが元に戻しました · エージェントの先に提案する設定がオフのため、提案は出ません",
     listenNoRight:
-      "エージェント管理者かワークスペース管理者だけが変えられます。",
+      "エージェント管理者かワークスペースオーナーだけが変えられます。",
     listenAlready: "このチャンネルでは、すでに先に提案しない設定です",
     listenUndoAlready:
       "このチャンネルの設定はすでに変わっているため、元に戻すものがありません",
@@ -940,7 +938,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUnavailable:
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
     agentAccountGuestPaused:
-      "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者か管理者が再びオンにするまで停止したままです",
+      "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者かオーナーが再びオンにするまで停止したままです",
     agentAccountGuestPausedAdmin:
       "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
     agentAccountGuestsLeftAdmin:
@@ -955,7 +953,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Only a member can give this approval. Ask a member to approve it.",
     lastingChoice: "Only whoever manages this account can always allow",
     restrictedByAdmin:
-      "A workspace admin restricted your permission to do this. Contact an admin if you need it",
+      "A workspace owner restricted your permission to do this. Contact an owner if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
@@ -963,7 +961,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workViewOnly:
       "You can only view this thread's work now. Ask in a new thread instead",
     credentialUnbound:
-      "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
+      "The connection settings changed, so the agent couldn't start. Contact the agent's manager",
     failed: "We couldn't process the request right now. Try again shortly",
     continueEdited:
       "The original message was edited, so it can't be continued. Send what you need as a new message.",
@@ -987,7 +985,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLost:
       "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
     ownershipLostContinue: "Continue",
-    ownershipLostContinued: "Continuing from the last save point",
     workerGone: "The turn was cut off.",
     workerGoneNote: "Work done after the last save may still be there.",
     storageUnavailable:
@@ -1008,31 +1005,31 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshGoneOn: "This work has already gone on",
     startFreshEnded: "This work has already ended",
     repositoryRequired:
-      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
+      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent manager needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
     githubAppMissing:
-      "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
+      "Opening a pull request needs the GitHub App on this repository. A workspace owner can connect it. Mention me again once it is connected.",
     githubRepositoryNotChosen:
-      "No repository has been chosen for this agent yet. An agent admin can choose one. Mention me again once it is connected.",
+      "No repository has been chosen for this agent yet. An agent manager can choose one. Mention me again once it is connected.",
     githubSetupUnknown:
-      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace admin or an agent admin can connect it. Mention me again once it is connected.",
+      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace owner or an agent manager can connect it. Mention me again once it is connected.",
     connectInConsole: "Connect in the console",
     releaseUnavailable:
-      "The agent couldn't start because its model connection was disabled or its model left the connection's list. An agent admin needs to choose an available connection and model in the agent's settings in the web console and save",
+      "The agent couldn't start because its model connection was disabled or its model left the connection's list. An agent manager needs to choose an available connection and model in the agent's settings in the web console and save",
     releaseUnreadable:
-      "The agent couldn't start because this version can't read its current settings. Upgrade to a newer version, or have an agent admin use other settings from the change history in the web console",
+      "The agent couldn't start because this version can't read its current settings. Upgrade to a newer version, or have an agent manager use other settings from the change history in the web console",
     noActiveRelease:
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
     channelOff: "This agent is turned off in this channel",
     dmOff: "This agent is not taking one-to-one conversations right now",
     agentInactive:
-      "This agent is stopped right now. Contact the agent's admin, and write again once it is back on",
+      "This agent is stopped right now. Contact the agent's manager, and write again once it is back on",
     agentDeleted: "This agent was deleted, so this task can't be started.",
     workspaceStopped:
-      "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin",
+      "A workspace owner emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace owner",
     channelUnbound:
-      "This channel isn't connected to this agent yet. Ask a workspace admin to connect it in the agent's Slack tab",
+      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it in the agent's Slack tab",
     pendingApproval:
-      "This channel is waiting for approval. The agent replies once one of its admins approves the channel in the agent's Slack tab in the web console.",
+      "This channel is waiting for approval. The agent replies once one of its managers approves the channel in the agent's Slack tab in the web console.",
     callerLimitedRepository:
       "A limit set on the people who use this agent doesn't allow starting with this repository",
     callerLimitedCredential:
@@ -1061,22 +1058,22 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     budgetAccountUser:
       "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
     budgetAccountTeam:
-      "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+      "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
     budgetAccountAgent:
-      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
     ...AGENT_BUDGET_NOTICE_MESSAGES.en,
     unknownPriceTokens:
-      "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace admin. The second case lifts on the 1st of next month (UTC)",
+      "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace owner. The second case lifts on the 1st of next month (UTC)",
     budgetAccountUserAndUnknownPrice:
       "The requester's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC). If the model has no known price, switch to one with a known price",
     budgetAccountTeamAndUnknownPrice:
-      "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+      "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
     budgetAccountAgentAndUnknownPrice:
-      "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+      "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
     sessionLimitUnknownPrice:
-      "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
+      "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace owner",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under Session rules",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under Session rules",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
@@ -1094,13 +1091,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
-    emergencyStop: "An agent admin or an admin stopped this agent",
+    emergencyStop: "An agent manager or an owner stopped this agent",
     workPausedEmergencyStop:
-      "This task was paused when an agent admin or an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
+      "This task was paused when an agent manager or an owner stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     workPausedHeavyTokenUse:
       "This work has used a lot of tokens. Reply here to keep going.",
     workPausedOverBudget:
-      "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
+      "This work has reached the limit an owner set, so it can't continue. Ask an owner to raise the limit.",
     taskRepository:
       "The chosen repository isn't one this agent can use, so the task wasn't started",
     routeConnect:
@@ -1121,9 +1118,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
     mentionProviderRefused:
-      "There's a problem with the model connection, so I can't answer. Please let a workspace admin know.",
+      "There's a problem with the model connection, so I can't answer. Please let a workspace owner know.",
     mentionExpired:
-      "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
+      "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace owner.",
     mentionExpiredShort:
       "I can't answer right now. Please call me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
@@ -1131,7 +1128,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "My answer is running late. I'll reply in this thread when it's my turn.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
-      "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
+      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise the limit",
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
@@ -1153,17 +1150,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
     ownAccountPage: "My account",
     egressDenied:
-      "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
+      "Blocked addresses: {hosts}. Only a workspace owner can open them; an agent manager can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
     egressDeniedPage: "Open agent settings",
     egressDeniedWithheld:
-      "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses.",
+      "Some outside addresses were blocked. An agent manager can see them in the console under Blocked addresses.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:
-      "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
+      "No one can approve this request, so it was not carried out. Please assign a manager to this agent.",
     noApproverChannel:
-      "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
+      "No one in this channel can approve this request, so it was not carried out. Ask an agent manager to join this channel and connect their Slack account.",
     requestsCancelledTeamChanged:
       "The agent's responsible team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
     approvalWaitParked:
@@ -1203,7 +1200,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     proposalRecordsGone:
       "The records this proposal came from were cleaned up, so it can't start. Mention me to ask for the task again",
     proposalNotStarted:
-      "The task couldn't be started. Contact the agent's admin",
+      "The task couldn't be started. Contact the agent's manager",
     proposalStartUnfinished:
       "Starting didn't finish just now. Press again in a moment to carry on",
     proposalTargetGone: "The original is gone, so it didn't start",
@@ -1227,9 +1224,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cleanupNoticeSession:
       "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
     cleanupHiddenTask:
-      "This task session was deleted after going unused. An admin can restore it until {time}.",
+      "This task session was deleted after going unused. An owner can restore it until {time}.",
     cleanupHiddenSession:
-      "This session was deleted after going unused. An admin can restore it until {time}.",
+      "This session was deleted after going unused. An owner can restore it until {time}.",
     writeInNewThread: "Please write to me in a new thread.",
     cleanupDeferredTask:
       "This task session still has something to decide, so its cleanup was put off.",
@@ -1321,7 +1318,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndone: "{person} changed it back · I'll suggest things here again",
     listenUndoneAgentOff:
       "{person} changed it back · Speaking first is off for this agent, so no suggestions will go out",
-    listenNoRight: "Only an agent admin or a workspace admin can change this.",
+    listenNoRight:
+      "Only an agent manager or a workspace owner can change this.",
     listenAlready: "I already don't suggest things first in this channel",
     listenUndoAlready:
       "This channel's setting has already changed, so there is nothing to change back",
@@ -1330,7 +1328,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUnavailable:
       "I couldn't change this channel's setting just now. Press again in a moment",
     agentAccountGuestPaused:
-      "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent admin or an admin turns it back on",
+      "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent manager or an owner turns it back on",
     agentAccountGuestPausedAdmin:
       "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
     agentAccountGuestsLeftAdmin:
@@ -1348,7 +1346,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
-  restricted_by_admin: "restrictedByAdmin",
+  restricted_by_policy: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   shared_channel_off: "sharedChannelOff",
@@ -1377,8 +1375,10 @@ const NOTICE_FOR: Record<
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",
+  last_owner: "noRight",
   last_admin: "noRight",
   emergency_admin: "noRight",
+  emergency_login: "noRight",
   scope_not_grantable: "noRight",
   // Conversation posts: judged on the web only until Slack opens them.
   conversation_archived: "noRight",
@@ -1422,8 +1422,7 @@ export type SlackNoticePart = Omit<SlackNotice, "message"> & {
   message: SlackNoticeWord;
 };
 
-// A name is written by its owner: as Slack text it must not read as a mention
-// or a link.
+// A name is its owner's own words: it must not read as a mention or a link.
 export const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 

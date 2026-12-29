@@ -18,9 +18,9 @@ export type WorkspaceKey = {
   expiresAt: Date | null;
   revokedAt: Date | null;
   lastUsedAt: Date | null;
-  /** When an admin's apply gave this key, which had none, its expiry. */
+  /** When an owner's apply gave this key, which had none, its expiry. */
   lifetimeAppliedAt: Date | null;
-  /** On a listed key that a workspace admin revoked for its owner. */
+  /** On a listed key that a workspace owner revoked for its owner. */
   adminRevocation?: { reason: string };
 };
 
@@ -109,7 +109,7 @@ export interface WorkspaceKeyStore {
     keyId: string;
     receiptId: string;
     /**
-     * An admin revoking a member's personal key: any other key is not found,
+     * An owner revoking a member's personal key: any other key is not found,
      * and the receipt keeps the reason.
      */
     byAdmin?: { ownerUserId: string; reason: string };

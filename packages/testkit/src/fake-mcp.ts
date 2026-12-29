@@ -14,7 +14,7 @@ export type FakeMcpCalls = {
 export type FakeWorkspaceMcpCalls = {
   /** `/oauth/mcp`, behind the OAuth server. */
   oauth: FakeMcpCalls & FakeOAuthStats;
-  /** `/static/mcp`, behind any `fms_` token a workspace admin puts in. */
+  /** `/static/mcp`, behind any `fms_` token a workspace owner puts in. */
   static: FakeMcpCalls;
 };
 
@@ -92,9 +92,9 @@ export function sha256Hex(value: string): string {
  * - `/mcp`: a service-account bearer (`bearer`), the catalog's `fake`
  *   server. `whoami` answers `ok:<marker>`.
  * - `/oauth/mcp`: access tokens from the OAuth server beside it
- *   (fake-oauth.ts), a workspace server an admin connects. `whoami`
+ *   (fake-oauth.ts), a workspace server an owner connects. `whoami`
  *   answers `ok:oauth:fake-account`.
- * - `/static/mcp`: any `fms_` token, a workspace server an admin registers
+ * - `/static/mcp`: any `fms_` token, a workspace server an owner registers
  *   with a static token. `whoami` answers `ok:static`.
  */
 export async function startFakeMcp(options: {

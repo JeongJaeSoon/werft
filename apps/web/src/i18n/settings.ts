@@ -89,11 +89,11 @@ export const settingsKo = {
 
   "settings.connections.title": "AI 모델",
   "settings.connections.description":
-    "에이전트가 쓰는 AI 모델의 연결과 단가입니다. 이 설치의 모든 워크스페이스가 함께 씁니다.",
+    "이 설치의 모든 워크스페이스가 함께 씁니다.",
   "settings.connections.add": "연결 추가",
   "settings.prices.title": "모델 단가",
   "settings.prices.description":
-    "토큰 100만 개당 값입니다. —는 가격표에 따로 적힌 단가가 없는 칸으로, 무료가 아니라 입력 단가를 바탕으로 계산합니다. 줄을 누르면 그 밖의 요금을 봅니다.",
+    "토큰 100만 개당 값입니다. —는 무료가 아니라 입력 단가를 바탕으로 계산합니다.",
   "settings.prices.search": "모델 검색",
   "settings.prices.provider": "제공 회사",
   "settings.prices.series": "시리즈",
@@ -105,7 +105,7 @@ export const settingsKo = {
   "settings.prices.cacheRead": "캐시 읽기",
   "settings.prices.cacheWrite": "단기 쓰기",
   "settings.prices.cacheWriteLong": "장기 쓰기",
-  "settings.prices.operator": "어드민이 적은 단가",
+  "settings.prices.operator": "오너가 적은 단가",
   "settings.prices.empty": "조건에 맞는 모델이 없습니다.",
   "settings.prices.open": "{model} 요금 상세 열기",
   "settings.prices.close": "요금 상세 닫기",
@@ -193,7 +193,7 @@ export const settingsKo = {
     "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표와 길이 구간 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
   "settings.billing.per_token": "토큰당 과금",
   "settings.billing.none": "0원",
-  "settings.billing.adminZeroed": "어드민이 0원으로 바꿈",
+  "settings.billing.adminZeroed": "오너가 0원으로 바꿈",
   "settings.billing.unlisted": "단가 표에 없는 모델",
   "settings.billing.notCarried": "옮기지 않음(길이 구간)",
   "settings.billing.notCarriedHint":
@@ -219,7 +219,7 @@ export const settingsKo = {
     "사설망 연결이라 0원으로 셉니다. 단가를 넣으면 그 단가로 토큰당 셉니다.",
   "settings.billing.basis.unpriced":
     "공개 주소 연결이고 단가를 몰라 세션에서 이 모델을 부르지 않습니다. 단가를 넣으면 그 단가로 셉니다.",
-  "settings.billing.basis.admin": "어드민이 정한 값입니다.",
+  "settings.billing.basis.admin": "오너가 정한 값입니다.",
   "settings.billing.basis.admin_carried":
     "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
   "settings.billing.basis.unknown": "이 콘솔이 모르는 근거로 정한 값입니다.",
@@ -321,11 +321,11 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
 
   "settings.connections.title": "AI models",
   "settings.connections.description":
-    "The AI model connections agents use, and their prices. Shared by every workspace on this installation.",
+    "Shared by every workspace on this installation.",
   "settings.connections.add": "Add connection",
   "settings.prices.title": "Model prices",
   "settings.prices.description":
-    "Prices per million tokens. — means the price table gives no rate of its own: it is not free, it is worked out from the input rate. Press a row for other charges.",
+    "Prices per million tokens. — is not free: it is worked out from the input rate.",
   "settings.prices.search": "Search models",
   "settings.prices.provider": "Provider",
   "settings.prices.series": "Series",
@@ -337,7 +337,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.prices.cacheRead": "Cache read",
   "settings.prices.cacheWrite": "Short write",
   "settings.prices.cacheWriteLong": "Long write",
-  "settings.prices.operator": "Entered by an admin",
+  "settings.prices.operator": "Entered by an owner",
   "settings.prices.empty": "No model matches.",
   "settings.prices.open": "Open the price details of {model}",
   "settings.prices.close": "Close price details",
@@ -427,7 +427,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables or the length-tier price table can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
   "settings.billing.per_token": "Per token",
   "settings.billing.none": "No cost",
-  "settings.billing.adminZeroed": "Set to no cost by an admin",
+  "settings.billing.adminZeroed": "Set to no cost by an owner",
   "settings.billing.unlisted": "Not in the price tables",
   "settings.billing.notCarried": "Not carried (length tiers)",
   "settings.billing.notCarriedHint":
@@ -454,7 +454,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "Costs nothing on a private-network connection. Enter rates to count it per token at them.",
   "settings.billing.basis.unpriced":
     "On a public connection with no known price, sessions don't call this model. Enter rates to count it at them.",
-  "settings.billing.basis.admin": "Set by an admin.",
+  "settings.billing.basis.admin": "Set by an owner.",
   "settings.billing.basis.admin_carried":
     "Set when the connection was made without cost tracking.",
   "settings.billing.basis.unknown": "Set on a basis this console doesn't know.",
@@ -556,11 +556,11 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
 
   "settings.connections.title": "AI モデル",
   "settings.connections.description":
-    "エージェントが使う AI モデルの接続と単価です。このインストールのすべてのワークスペースで共有します。",
+    "このインストールのすべてのワークスペースで共有します。",
   "settings.connections.add": "接続を追加",
   "settings.prices.title": "モデル単価",
   "settings.prices.description":
-    "100万トークンあたりの価格です。—は単価表に個別の単価がない欄で、無料ではなく入力単価をもとに計算します。行を押すとその他の料金を確認できます。",
+    "100万トークンあたりの価格です。—は無料ではなく、入力単価をもとに計算します。",
   "settings.prices.search": "モデルを検索",
   "settings.prices.provider": "提供元",
   "settings.prices.series": "シリーズ",
@@ -572,7 +572,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.prices.cacheRead": "キャッシュ読み取り",
   "settings.prices.cacheWrite": "短期書き込み",
   "settings.prices.cacheWriteLong": "長期書き込み",
-  "settings.prices.operator": "管理者が入力した単価",
+  "settings.prices.operator": "オーナーが入力した単価",
   "settings.prices.empty": "条件に合うモデルがありません。",
   "settings.prices.open": "{model} の料金の詳細を開く",
   "settings.prices.close": "料金の詳細を閉じる",
@@ -661,7 +661,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表と長さ区間の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
   "settings.billing.per_token": "トークン単位で課金",
   "settings.billing.none": "0円",
-  "settings.billing.adminZeroed": "管理者が0円に変更",
+  "settings.billing.adminZeroed": "オーナーが0円に変更",
   "settings.billing.unlisted": "単価表にないモデル",
   "settings.billing.notCarried": "写していません(長さの区間)",
   "settings.billing.notCarriedHint":
@@ -687,7 +687,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "プライベートネットワークの接続のため0円で数えます。単価を入力すると、その単価でトークン単位に数えます。",
   "settings.billing.basis.unpriced":
     "公開アドレスの接続で単価が分からないため、セッションではこのモデルを呼び出しません。単価を入力すると、その単価で数えます。",
-  "settings.billing.basis.admin": "管理者が決めた値です。",
+  "settings.billing.basis.admin": "オーナーが決めた値です。",
   "settings.billing.basis.admin_carried":
     "接続を作成したときに、コストを集計しないとした値です。",
   "settings.billing.basis.unknown":

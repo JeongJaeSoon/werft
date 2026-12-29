@@ -87,17 +87,17 @@ import { workspaceSlackSystemJa } from "./workspace-slack-system.ts";
 
 export const slackJa = {
   "slack.error.config":
-    "ワークスペースの Slack アプリ作成設定が必要です。管理者に設定を依頼してください。",
+    "ワークスペースの Slack アプリ作成設定が必要です。オーナーに設定を依頼してください。",
   "slack.error.refused":
-    "Slack がリクエストを拒否しました(コード: {code})。コードを管理者に伝えてください。",
+    "Slack がリクエストを拒否しました(コード: {code})。コードをオーナーに伝えてください。",
   "slack.error.noAnswer":
     "Slack から応答がなく、インストールを完了できませんでした。Slack タブからインストールをやり直してください。",
   "slack.error.unknown":
-    "リクエストを処理できませんでした。再試行しても変わらない可能性があります(コード: {code})。コードを管理者に伝えてください。",
+    "リクエストを処理できませんでした。再試行しても変わらない可能性があります(コード: {code})。コードをオーナーに伝えてください。",
   "slack.error.consoleOrigin":
-    "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
+    "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。オーナーに設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
   "slack.error.creating":
     "アプリを作成中です。しばらくしてから更新すると結果が表示されます。",
   "slack.error.notInstalled":
@@ -184,7 +184,7 @@ export const slackJa = {
   "slack.configToken.needs_reentry":
     "ワークスペースに保存されたトークンを使用できないため、アプリを作成できません。",
   "slack.configToken.settings": "アプリ連携 > Slack でトークンを登録",
-  "slack.configToken.askAdmin": "管理者にトークンの登録を依頼してください。",
+  "slack.configToken.askAdmin": "オーナーにトークンの登録を依頼してください。",
   "slack.install": "Slack アプリをインストール",
   "slack.reinstall": "再インストール",
   "slack.working": "準備中…",
@@ -192,7 +192,7 @@ export const slackJa = {
   "slack.delete": "アプリを削除",
   "slack.deleteTitle": "Slack アプリを削除",
   "slack.deleteWarning":
-    "Slack からアプリを削除し、保存した認証情報も削除します。元に戻せません。もう一度接続すると新しいアプリが作られます。",
+    "Slack アプリと保存した認証情報を削除します。元に戻せません。",
   "slack.deleted": "Slack アプリを削除しました。",
   "slack.deletedStillCleaning":
     "Slack アプリを削除しました。Slack がまだ応答しないため、Slack 側の後片付けは Werft が続けて再試行します。",
@@ -203,7 +203,7 @@ export const slackJa = {
   "slack.revoke": "接続を解除",
   "slack.revokeTitle": "Slack の接続を解除",
   "slack.revokeWarning":
-    "このエージェントの Slack ID とチャンネル接続を解除します。以後のイベントは受信しません。Slack アプリは残り、再インストールできます。",
+    "チャンネルの接続もすべて解除され、Slack の投稿を受け取らなくなります。アプリは残りますが、再インストールしたらチャンネルを接続し直す必要があります。",
   "slack.revoked": "Slack の接続を解除しました。",
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",
@@ -221,14 +221,12 @@ export const slackJa = {
   "slack.channelHome": "{channel} をホームに設定",
   "slack.channelConnect": "{channel} に接続",
   "slack.channelsAudience":
-    "このチャンネルの全員が返信を読めます。担当チーム外の人も含まれます。",
+    "担当チーム外の人も、このチャンネルの返信を読めます。",
   "slack.connectedChannels": "接続済みチャンネル",
   "slack.noConnectedChannels": "接続済みチャンネルはありません",
   "slack.addChannelHint":
     "「チャンネルを追加」から、このエージェントが応答するチャンネルを選んでください。",
   "slack.addChannel": "チャンネルを追加",
-  "slack.tokenHint":
-    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えはアプリ連携 > Slack で行います。",
   "slack.tokenManage": "アプリ連携 > Slack で管理",
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
@@ -283,7 +281,7 @@ export const slackJa = {
     "{channel} でエージェントのアカウントを再びオンにする",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
-    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。",
+    "チャンネルの投稿に答えるかどうかを判断した記録です。",
   "slack.judgments.visibleOnly":
     "非公開チャンネルの記録はそのチャンネルにいる人だけに表示され、数は自分が見られるチャンネルだけを数えたものです。",
   "slack.judgments.hintQuiet":
@@ -293,11 +291,11 @@ export const slackJa = {
   "slack.judgments.knobs":
     "判断が多すぎる・少なすぎるときは、「先に提案する」の設定かエージェントへの指示で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
-    "判断の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
+    "判断の記録は、ワークスペースオーナーとこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
   "slack.judgments.empty": "表示できる判断の記録はありません",
   "slack.judgments.emptyHint":
-    "「先に提案する」をオンにし、聞く範囲が「すべての投稿」のチャンネルにメッセージが届くと記録ができます。",
+    "「先に提案する」をオンにし、聞く範囲を「すべての投稿」にすると記録ができます。",
   "slack.judgments.byChannel": "チャンネル別の判断",
   "slack.judgments.count": "判断数",
   "slack.judgments.deferred": "見送り",
@@ -434,7 +432,7 @@ export const slackJa = {
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
   "slack.emergencyStop.title": "{channel} で緊急停止",
   "slack.emergencyStop.description":
-    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者か管理者がエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
+    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者かオーナーがエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
   "slack.emergencyStop.reason": "理由",
   "slack.emergencyStop.reasonHint": "監査ログに残ります。",
   "slack.emergencyStop.reasonRequired": "理由を入力してください。",
@@ -459,8 +457,7 @@ export const slackJa = {
     "一部のチャンネルが表示されないか、古い結果の可能性があります。",
   "slack.more": "もっと見る",
   "slack.reinstallTitle": "Slack アプリを再インストール",
-  "slack.reinstallHint":
-    "権限やイベント設定が変わったときに再インストールします。Slack の同意画面に移動します。",
+  "slack.reinstallHint": "権限が変わったときに再インストールします。",
   "slack.installHint":
     "Slack の同意画面に移動して、このワークスペースにアプリをインストールします。",
   "slack.installed": "Slack にアプリをインストールしました。",
@@ -469,8 +466,7 @@ export const slackJa = {
   "slack.copied": "コピーしました",
   "slack.copy": "コピー",
   "slack.inviteTitle": "チャンネルに招待",
-  "slack.inviteHint":
-    "Slack のチャンネルのメッセージ欄に貼り付けて送信すると、ボットがそのチャンネルに招待されます。",
+  "slack.inviteHint": "チャンネルに貼り付けると招待されます。",
   "slack.openInSlack": "Slack で開く",
   "slack.newTab": "(新しいタブで開きます)",
   "slack.copyFailed":

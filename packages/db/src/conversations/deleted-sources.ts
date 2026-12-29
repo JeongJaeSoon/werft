@@ -184,7 +184,7 @@ export type ReadMessage = {
 
 /** What became of the messages a call read while it ran. */
 export type ReadChanges = {
-  /** The ts of the messages read that Slack (or an admin) deleted. */
+  /** The ts of the messages read that Slack (or an owner) deleted. */
   deleted: string[];
   /** Whether a context message the call read was deleted. */
   contextDeleted: boolean;

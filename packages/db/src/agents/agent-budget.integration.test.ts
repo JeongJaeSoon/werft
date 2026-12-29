@@ -18,7 +18,7 @@ import { person } from "../testing/people.ts";
 import { createPostgresAgentBudgetStore } from "./agent-budget.ts";
 
 /**
- * Two admins' PUTs of one agent's budget limit on separate connections: the
+ * Two owners' PUTs of one agent's budget limit on separate connections: the
  * agent row's lock puts the second behind the first, which PGlite, one
  * statement at a time, cannot show.
  */
@@ -62,8 +62,8 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
     // No budget yet, in place of the one every test's agent is given.
     await db.delete(budgetLimits).where(eq(budgetLimits.subjectId, agentId));
     const admins = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ] as const;
     const store = createPostgresAgentBudgetStore(db, {
       budgetOpen: async () => {},
@@ -77,7 +77,6 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
         workspaceId,
         agentId,
         principal: by,
-        agentAdmins: false,
         receiptId: randomUUID(),
         limit: { costUsd },
         ...(expectedRevision === undefined ? {} : { expectedRevision }),

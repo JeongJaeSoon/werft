@@ -26,7 +26,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-To answer a permission request or question, use your own login cookie (section 3). For admin tasks that have no console screen yet, use an admin's login cookie (`WERFT_COOKIE`). In a browser signed in to the console, copy the value of the `__Host-werft_session` cookie from the developer tools, set it as `__Host-werft_session=<value>`, and send it with `-H "Cookie: $WERFT_COOKIE"`. The cookie is a secret like an API key: keep it out of repositories, logs, and chat.
+To answer a permission request or question, use your own login cookie (section 3). For owner tasks that have no console screen yet, use an owner's login cookie (`WERFT_COOKIE`). In a browser signed in to the console, copy the value of the `__Host-werft_session` cookie from the developer tools, set it as `__Host-werft_session=<value>`, and send it with `-H "Cookie: $WERFT_COOKIE"`. The cookie is a secret like an API key: keep it out of repositories, logs, and chat.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -147,13 +147,13 @@ Common errors:
 
 - `400`: the body is wrong, or `Idempotency-Key` is missing.
 - `404`: the agent cannot be found.
-- `409 AGENT_NOT_RUNNABLE`: the agent cannot run right now. When `details.reason_code` is `agent_budget_zero`, its monthly budget is $0. You can create the session as soon as an admin [sets a budget](/usage-and-limits#set-an-agents-monthly-budget).
+- `409 AGENT_NOT_RUNNABLE`: the agent cannot run right now. When `details.reason_code` is `agent_budget_zero`, its monthly budget is $0. You can create the session as soon as an owner [sets a budget](/usage-and-limits#set-an-agents-monthly-budget).
 - `409 IDEMPOTENCY_CONFLICT`: the same key was sent with a different body.
 - `422 UNSUPPORTED_CAPABILITY`: this server cannot serve the model or the repository.
 
 ### Session title
 
-Without a title, one is made from the first message. To change it later, use **Rename** in the **Details** tab of the session screen in the console. Only the person who created the session, the agent's admins and workspace admins can change it, and an API key cannot. A title is up to 80 characters; an empty or longer one gets `400`.
+Without a title, one is made from the first message. To change it later, use **Rename** in the **Details** tab of the session screen in the console. Only the person who created the session, the agent's managers and workspace owners can change it, and an API key cannot. A title is up to 80 characters; an empty or longer one gets `400`.
 
 ## 3. Answer approvals and questions in pending-requests
 

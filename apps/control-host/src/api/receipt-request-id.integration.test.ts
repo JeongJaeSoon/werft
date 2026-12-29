@@ -158,7 +158,7 @@ integration("a receipt names the request that wrote it", () => {
 
   let cookie = "";
 
-  test("setup: the first admin signs in", async () => {
+  test("setup: the first owner signs in", async () => {
     const boot = await send("POST", "/v1/auth/bootstrap", {
       setup_token: await liveSetupToken(db),
       email: "owner@example.com",

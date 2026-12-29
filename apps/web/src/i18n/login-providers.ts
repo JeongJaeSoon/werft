@@ -1,17 +1,14 @@
 /**
- * Settings > Organization > Login: the sign-in providers the admin sets up, and
+ * Settings > Organization > Login: the sign-in providers the owner sets up, and
  * what a test sign-in says when the provider sends the browser back.
  */
 export const loginProvidersKo = {
   "loginProviders.nav": "로그인",
   "loginProviders.title": "로그인",
   "loginProviders.detailTitle": "공급자",
-  "loginProviders.description":
-    "워크스페이스에 로그인하는 방법을 정합니다. 회사 로그인(OIDC)과 비밀번호를 씁니다.",
   "loginProviders.sections": "이 쪽의 구역",
   "loginProviders.services": "로그인 서비스",
-  "loginProviders.servicesHint":
-    "로그인 서비스(OIDC 공급자)는 꺼진 채 만들어집니다. 테스트 로그인이 통과해야 켤 수 있습니다.",
+  "loginProviders.servicesHint": "테스트 로그인이 통과해야 켤 수 있습니다.",
   "loginProviders.add": "로그인 서비스 추가",
   "loginProviders.empty": "등록한 로그인 서비스가 없습니다.",
   "loginProviders.noOrigin":
@@ -20,10 +17,9 @@ export const loginProvidersKo = {
     "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다",
   "loginProviders.join.section": "누가 들어오나",
   "loginProviders.join.title": "초대받은 사람만",
-  "loginProviders.join.does.invited":
-    "초대를 받아야만 새로 들어옵니다. 이미 있는 구성원은 그대로 로그인합니다.",
+  "loginProviders.join.does.invited": "이미 있는 멤버는 그대로 로그인합니다.",
   "loginProviders.join.does.open":
-    "아래 도메인의 사람은 초대 없이 구성원으로 들어옵니다.",
+    "아래 도메인의 사람은 초대 없이 멤버로 들어옵니다.",
   "loginProviders.join.does.mixed":
     "하나를 고르면 모든 로그인 서비스에 적용됩니다. 고르기 전에는 지금대로 둡니다.",
   "loginProviders.join.mixed":
@@ -146,7 +142,7 @@ export const loginProvidersKo = {
     "허용 도메인은 {max}개까지 적을 수 있습니다.",
   "loginProviders.jit": "초대 없이 가입",
   "loginProviders.jit.off": "받지 않음",
-  "loginProviders.jit.member": "구성원으로 가입",
+  "loginProviders.jit.member": "멤버로 가입",
   "loginProviders.jitOpen":
     "허용 도메인이 없어, 이 공급자가 이메일 주소를 보증한 계정이면 누구나 초대 없이 가입합니다. 주소를 보증하는 공급자면 허용 도메인을 적고, 아니면 “초대받은 사람만”을 켜세요. 허용 도메인을 적으면 그 밖의 계정은 이미 연결된 계정도 로그인이 거절됩니다.",
   "loginProviders.verified": "검증된 이메일",
@@ -222,7 +218,7 @@ export const loginProvidersKo = {
     "같은 주소의 계정에 자동으로 연결되어 그 계정으로 로그인됩니다.",
   "loginProviders.result.entry.link_required":
     "같은 주소의 계정이 있지만 이 공급자의 다른 계정과 이미 연결되어 있어, 연결하지 않고 로그인되지 않습니다.",
-  "loginProviders.result.entry.joins": "새 구성원으로 가입됩니다.",
+  "loginProviders.result.entry.joins": "새 멤버로 가입됩니다.",
   "loginProviders.result.entry.invite_only":
     "이 주소로 온 초대가 있어야 들어옵니다.",
   "loginProviders.result.entry.domain_not_allowed":
@@ -234,60 +230,43 @@ export const loginProvidersKo = {
     "비밀번호 로그인이 꺼져 있는 동안에는 켜진 마지막 로그인 서비스를 끌 수 없습니다. 비밀번호 로그인을 먼저 켜세요.",
   "loginProviders.access.title": "비밀번호 로그인",
   "loginProviders.access.description":
-    "모두 회사 로그인을 쓰게 하려면 끕니다. 꺼도 비상 어드민 한 명은 비밀번호로 들어올 수 있습니다.",
+    "꺼도 프라이머리 오너는 비밀번호로 들어올 수 있습니다.",
   "loginProviders.access.state": "비밀번호로 로그인할 수 있는 사람",
   "loginProviders.access.state.on": "비밀번호가 있는 모든 사람",
-  "loginProviders.access.state.emergency_only": "비상 어드민만",
+  "loginProviders.access.state.emergency_only": "프라이머리 오너만",
   "loginProviders.access.close": "끄기",
   "loginProviders.access.close.name": "비밀번호 로그인 끄기",
   "loginProviders.access.closeDescription":
-    "비상 어드민만 비밀번호를 쓸 수 있게 되고, 다른 비밀번호 로그인은 모두 끊깁니다.",
+    "프라이머리 오너의 것만 빼고 비밀번호 로그인이 모두 끊깁니다.",
   "loginProviders.access.closedReason": "이미 꺼져 있습니다.",
   "loginProviders.access.open": "켜기",
   "loginProviders.access.open.name": "비밀번호 로그인 켜기",
   "loginProviders.access.closeTitle": "비밀번호 로그인을 끌까요?",
-  "loginProviders.access.closeConsequence.self":
-    "비상 어드민인 나 말고는 비밀번호로 로그인할 수 없게 됩니다. 비밀번호로 로그인한 다른 사람은 모두 로그아웃됩니다.",
-  "loginProviders.access.closeConsequence.other":
-    "비상 어드민 {name} 말고는 비밀번호로 로그인할 수 없게 됩니다. {name} 말고 비밀번호로 로그인한 사람은 모두 로그아웃됩니다. 내가 비밀번호로 로그인했다면 내 세션도 끊깁니다.",
+  "loginProviders.access.closeConsequence":
+    "프라이머리 오너인 나 말고는 비밀번호로 로그인할 수 없게 됩니다. 비밀번호로 로그인한 다른 사람은 모두 로그아웃됩니다.",
+  "loginProviders.access.createFirst":
+    "끄면 프라이머리 오너만 비밀번호로 들어올 수 있는데, 내 계정에 아직 비밀번호가 없습니다. 먼저 만드세요. 지금 쓰는 로그인 서비스에서 다시 로그인하면 만들어지고, 이 창으로 돌아와 끌 수 있습니다.",
   "loginProviders.access.openTitle": "비밀번호 로그인을 켤까요?",
   "loginProviders.access.openConsequence":
     "비밀번호가 있는 사람은 누구나 다시 비밀번호로 로그인할 수 있습니다.",
   "loginProviders.access.reason.noProvider":
     "켜진 로그인 서비스가 없어 끌 수 없습니다. 로그인 서비스를 먼저 켜세요.",
-  "loginProviders.access.reason.noAdmin":
-    "비상 어드민이 없습니다. 먼저 지정하세요.",
-  "loginProviders.access.reason.lapsed":
-    "비상 어드민이 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
-  "loginProviders.access.reason.locksOut":
-    "아직 끌 수 없습니다. 켜진 로그인 서비스가 내 계정에 연결되어 있지 않아, 끄면 내가 다시 들어올 수 없습니다. 내 계정 > 로그인 수단에서 연결하세요. 로그인 서비스가 확인한 이메일이 내 계정의 이메일과 같으면 그 서비스로 한 번 로그인해도 연결됩니다.",
-  "loginProviders.access.error.locksOut":
-    "이대로는 내가 다시 들어올 수 없습니다. 먼저 내 계정 > 로그인 수단에서 켜진 로그인 서비스를 연결하세요. 로그인 서비스가 확인한 이메일이 내 계정의 이메일과 같으면 그 서비스로 한 번 로그인해도 연결됩니다.",
+  "loginProviders.access.reason.unready":
+    "프라이머리 오너에게 비밀번호가 없어 끌 수 없습니다.",
   "loginProviders.access.done.closed":
     "비밀번호 로그인을 껐습니다. 세션 {count}개를 끊었습니다.",
   "loginProviders.access.done.opened": "비밀번호 로그인을 켰습니다.",
-  "loginProviders.emergency.title": "비상 어드민",
-  "loginProviders.emergency.none": "지정되지 않음",
-  "loginProviders.emergency.lapsed": "비밀번호로 로그인할 수 없음",
-  "loginProviders.emergency.change": "변경",
-  "loginProviders.emergency.change.name": "비상 어드민 변경",
-  "loginProviders.emergency.changeDescription":
-    "비밀번호 로그인을 꺼도 비밀번호로 로그인할 수 있는 어드민 한 명입니다. 켜져 있고 비밀번호가 있는 어드민만 지정할 수 있습니다.",
-  "loginProviders.emergency.changeClosed":
-    "비밀번호 로그인이 꺼져 있어, 지금 비상 어드민의 비밀번호 세션은 끊깁니다.",
-  "loginProviders.emergency.field": "어드민",
-  "loginProviders.emergency.reason.noCandidate":
-    "지정할 수 있는 다른 어드민이 없습니다. 켜져 있고 비밀번호가 있는 어드민만 지정할 수 있습니다.",
-  "loginProviders.emergency.error.notEligible":
-    "이 어드민은 지정할 수 없습니다. 켜져 있고 비밀번호가 있어야 합니다.",
-  "loginProviders.emergency.done": "비상 어드민을 바꿨습니다: {name}",
+  "loginProviders.emergency.title": "비상 로그인",
+  "loginProviders.emergency.ready":
+    "프라이머리 오너가 비밀번호로 들어올 수 있음",
+  "loginProviders.emergency.missing": "프라이머리 오너에게 비밀번호 없음",
   "credentialLifetimes.title": "로그인·API 키 유효 기간",
   "credentialLifetimes.description":
-    "종류마다 가장 길게 며칠 쓸 수 있는지 정합니다. 로그인에는 바로, 키에는 새로 만드는 것부터 적용됩니다.",
+    "로그인에는 바로, 키에는 새로 만드는 것부터 적용됩니다.",
   "credentialLifetimes.kind.web_session_max_days": "로그인",
   "credentialLifetimes.kind.personal_key_max_days": "개인 API 키",
   "credentialLifetimes.kind.agent_key_max_days": "에이전트 키",
-  "credentialLifetimes.kind.org_admin_key_max_days":
+  "credentialLifetimes.kind.workspace_key_max_days":
     "조직 API 키(아직 발급 안 됨)",
   "credentialLifetimes.days": "{days}일",
   "credentialLifetimes.noMaximum": "제한 없음",
@@ -308,7 +287,7 @@ export const loginProvidersKo = {
   "credentialLifetimes.saved": "{kind} 유효 기간을 저장했습니다.",
   "credentialLifetimes.apply.title": "이미 있는 키에도 적용",
   "credentialLifetimes.apply.description":
-    "만료일 없는 개인 키와 에이전트 키가 지금부터 {days}일 뒤에 만료되게 합니다. 적용하면 되돌릴 수 없습니다.",
+    "만료일 없는 키가 지금부터 {days}일 뒤에 만료됩니다. 되돌릴 수 없습니다.",
   "credentialLifetimes.apply.count":
     "만료일 없는 키 {count}개 · 마지막 사용 {at}",
   "credentialLifetimes.apply.countNeverUsed":
@@ -328,12 +307,10 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.nav": "Login",
   "loginProviders.title": "Login",
   "loginProviders.detailTitle": "Provider",
-  "loginProviders.description":
-    "How people sign in to this workspace: company login (OIDC) and passwords.",
   "loginProviders.sections": "On this page",
   "loginProviders.services": "Login services",
   "loginProviders.servicesHint":
-    "A login service (OIDC provider) is added switched off and can be turned on once a test sign-in passes.",
+    "One can be turned on once a test sign-in passes.",
   "loginProviders.add": "Add login service",
   "loginProviders.empty": "No login services yet.",
   "loginProviders.noOrigin":
@@ -342,8 +319,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Only the primary owner can change who needs an invitation, login services and password login",
   "loginProviders.join.section": "Who can come in",
   "loginProviders.join.title": "Invited people only",
-  "loginProviders.join.does.invited":
-    "New people join only by invitation. Existing members sign in as before.",
+  "loginProviders.join.does.invited": "Existing members sign in as before.",
   "loginProviders.join.does.open":
     "People on the domains below join as members without an invitation.",
   "loginProviders.join.does.mixed":
@@ -559,60 +535,43 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "While password login is off, the last login service that is on cannot be turned off. Turn password login on first.",
   "loginProviders.access.title": "Password login",
   "loginProviders.access.description":
-    "Turn it off to have everyone use company login. One emergency admin can still use a password.",
+    "When off, the primary owner can still use a password.",
   "loginProviders.access.state": "Who can log in with a password",
   "loginProviders.access.state.on": "Everyone with a password",
-  "loginProviders.access.state.emergency_only": "The emergency admin only",
+  "loginProviders.access.state.emergency_only": "The primary owner only",
   "loginProviders.access.close": "Turn off",
   "loginProviders.access.close.name": "Turn off password login",
   "loginProviders.access.closeDescription":
-    "Only the emergency admin can use a password. Every other password sign-in is ended.",
+    "Every password sign-in but the primary owner's is ended.",
   "loginProviders.access.closedReason": "It is already off.",
   "loginProviders.access.open": "Turn on",
   "loginProviders.access.open.name": "Turn on password login",
   "loginProviders.access.closeTitle": "Turn off password login?",
-  "loginProviders.access.closeConsequence.self":
-    "Nobody but you, the emergency admin, will be able to log in with a password. Everyone else who logged in with a password is logged out.",
-  "loginProviders.access.closeConsequence.other":
-    "Nobody but the emergency admin, {name}, will be able to log in with a password. Everyone but {name} who logged in with a password is logged out. If you logged in with a password, so are you.",
+  "loginProviders.access.closeConsequence":
+    "Nobody but you, the primary owner, will be able to log in with a password. Everyone else who logged in with a password is logged out.",
+  "loginProviders.access.createFirst":
+    "Once it is off, only the primary owner can sign in with a password, and your account has none yet. Create one first: sign in again with the sign-in service you are using now, and you come back to this window to turn it off.",
   "loginProviders.access.openTitle": "Turn on password login?",
   "loginProviders.access.openConsequence":
     "Everyone with a password can log in with it again.",
   "loginProviders.access.reason.noProvider":
     "No login service is on, so it cannot be turned off. Turn a login service on first.",
-  "loginProviders.access.reason.noAdmin":
-    "There is no emergency admin. Name one first.",
-  "loginProviders.access.reason.lapsed":
-    "The emergency admin can no longer log in with a password. Name another admin.",
-  "loginProviders.access.reason.locksOut":
-    "You can't turn it off yet. No login service that is on is connected to your account, so you would not be able to get back in. Connect one in My account > Sign-in methods. When the email the service verified is your account's email, logging in with it once connects it too.",
-  "loginProviders.access.error.locksOut":
-    "You would not be able to get back in. First connect a login service that is on in My account > Sign-in methods. When the email the service verified is your account's email, signing in with it once connects it too.",
+  "loginProviders.access.reason.unready":
+    "It cannot be turned off, because the primary owner has no password.",
   "loginProviders.access.done.closed":
     "Password login is off. {count} sessions ended.",
   "loginProviders.access.done.opened": "Password login is on.",
-  "loginProviders.emergency.title": "Emergency admin",
-  "loginProviders.emergency.none": "Nobody named",
-  "loginProviders.emergency.lapsed": "Cannot log in with a password",
-  "loginProviders.emergency.change": "Change",
-  "loginProviders.emergency.change.name": "Change the emergency admin",
-  "loginProviders.emergency.changeDescription":
-    "The one admin who can log in with a password even while password login is off. Only an admin who is on and has a password can be named.",
-  "loginProviders.emergency.changeClosed":
-    "Password login is off, so the current emergency admin's password sessions end.",
-  "loginProviders.emergency.field": "Admin",
-  "loginProviders.emergency.reason.noCandidate":
-    "There is no other admin to name. Only an admin who is on and has a password can be named.",
-  "loginProviders.emergency.error.notEligible":
-    "This admin cannot be named. They must be on and have a password.",
-  "loginProviders.emergency.done": "The emergency admin is now {name}.",
+  "loginProviders.emergency.title": "Emergency login",
+  "loginProviders.emergency.ready":
+    "The primary owner can log in with a password",
+  "loginProviders.emergency.missing": "The primary owner has no password",
   "credentialLifetimes.title": "How long sign-ins and API keys last",
   "credentialLifetimes.description":
-    "The longest each kind can last, in days. Applies to sign-ins at once and to keys made from now on.",
+    "Applies to sign-ins at once and to keys made from now on.",
   "credentialLifetimes.kind.web_session_max_days": "Sign-ins",
   "credentialLifetimes.kind.personal_key_max_days": "Personal API key",
   "credentialLifetimes.kind.agent_key_max_days": "Agent key",
-  "credentialLifetimes.kind.org_admin_key_max_days":
+  "credentialLifetimes.kind.workspace_key_max_days":
     "Organization API key (not issued yet)",
   "credentialLifetimes.days": "{days} days",
   "credentialLifetimes.noMaximum": "No maximum",
@@ -633,7 +592,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.saved": "Saved the maximum lifetime of {kind}.",
   "credentialLifetimes.apply.title": "Apply to existing keys",
   "credentialLifetimes.apply.description":
-    "Gives personal and agent keys with no expiry one, {days} days from now. This cannot be undone.",
+    "Keys with no expiry expire {days} days from now. This cannot be undone.",
   "credentialLifetimes.apply.count":
     "Keys with no expiry: {count} · last used {at}",
   "credentialLifetimes.apply.countNeverUsed":
@@ -655,12 +614,9 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.nav": "ログイン",
   "loginProviders.title": "ログイン",
   "loginProviders.detailTitle": "プロバイダー",
-  "loginProviders.description":
-    "ワークスペースへのログイン方法を決めます。会社のログイン（OIDC）とパスワードを使います。",
   "loginProviders.sections": "このページの項目",
   "loginProviders.services": "ログインサービス",
-  "loginProviders.servicesHint":
-    "ログインサービス（OIDC プロバイダー）はオフの状態で追加されます。テストログインに成功するとオンにできます。",
+  "loginProviders.servicesHint": "テストログインに成功するとオンにできます。",
   "loginProviders.add": "ログインサービスを追加",
   "loginProviders.empty": "登録されたログインサービスはありません。",
   "loginProviders.noOrigin":
@@ -670,7 +626,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.join.section": "参加できる人",
   "loginProviders.join.title": "招待された人のみ",
   "loginProviders.join.does.invited":
-    "新しく参加できるのは招待された人だけです。既存のメンバーはそのままログインできます。",
+    "既存のメンバーはそのままログインできます。",
   "loginProviders.join.does.open":
     "下のドメインの人は、招待なしでメンバーとして参加します。",
   "loginProviders.join.does.mixed":
@@ -891,60 +847,43 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "パスワードログインがオフの間は、オンになっている最後のログインサービスをオフにできません。先にパスワードログインをオンにしてください。",
   "loginProviders.access.title": "パスワードログイン",
   "loginProviders.access.description":
-    "全員に会社のログインを使わせる場合はオフにします。オフにしても、緊急用の管理者1人はパスワードでログインできます。",
+    "オフにしても、プライマリーオーナーはパスワードでログインできます。",
   "loginProviders.access.state": "パスワードでログインできる人",
   "loginProviders.access.state.on": "パスワードを持つ全員",
-  "loginProviders.access.state.emergency_only": "緊急用の管理者のみ",
+  "loginProviders.access.state.emergency_only": "プライマリーオーナーのみ",
   "loginProviders.access.close": "オフにする",
   "loginProviders.access.close.name": "パスワードログインをオフにする",
   "loginProviders.access.closeDescription":
-    "緊急用の管理者だけがパスワードを使えます。ほかのパスワードログインはすべて切断されます。",
+    "プライマリーオーナーのものを除き、パスワードログインはすべて切断されます。",
   "loginProviders.access.closedReason": "すでにオフです。",
   "loginProviders.access.open": "オンにする",
   "loginProviders.access.open.name": "パスワードログインをオンにする",
   "loginProviders.access.closeTitle": "パスワードログインをオフにしますか？",
-  "loginProviders.access.closeConsequence.self":
-    "緊急用の管理者である自分以外は、パスワードでログインできなくなります。パスワードでログインしているほかの人は全員ログアウトされます。",
-  "loginProviders.access.closeConsequence.other":
-    "緊急用の管理者の {name} 以外は、パスワードでログインできなくなります。{name} 以外でパスワードでログインしている人は全員ログアウトされます。自分がパスワードでログインしている場合、自分のセッションも終了します。",
+  "loginProviders.access.closeConsequence":
+    "プライマリーオーナーである自分以外は、パスワードでログインできなくなります。パスワードでログインしているほかの人は全員ログアウトされます。",
+  "loginProviders.access.createFirst":
+    "オフにすると、パスワードでログインできるのはプライマリーオーナーだけになりますが、あなたのアカウントにはまだパスワードがありません。先に作成してください。使用中のログインサービスで再ログインすると作成され、この画面に戻ってオフにできます。",
   "loginProviders.access.openTitle": "パスワードログインをオンにしますか？",
   "loginProviders.access.openConsequence":
     "パスワードを持つ人は、もう一度パスワードでログインできるようになります。",
   "loginProviders.access.reason.noProvider":
     "オンのログインサービスがないため、オフにできません。先にログインサービスをオンにしてください。",
-  "loginProviders.access.reason.noAdmin":
-    "緊急用の管理者がいません。先に指定してください。",
-  "loginProviders.access.reason.lapsed":
-    "緊急用の管理者はパスワードでログインできなくなっています。別の管理者を指定してください。",
-  "loginProviders.access.reason.locksOut":
-    "まだオフにできません。オンのログインサービスが自分のアカウントに連携されていないため、オフにすると自分が入れなくなります。アカウント > ログイン方法で連携してください。ログインサービスが確認したメールアドレスが自分のアカウントのものと同じなら、そのサービスで一度ログインしても連携されます。",
-  "loginProviders.access.error.locksOut":
-    "このままでは自分が入れなくなります。先にアカウント > ログイン方法で、オンのログインサービスを連携してください。ログインサービスが確認したメールアドレスが自分のアカウントのものと同じなら、そのサービスで一度ログインしても連携されます。",
+  "loginProviders.access.reason.unready":
+    "プライマリーオーナーにパスワードがないため、オフにできません。",
   "loginProviders.access.done.closed":
     "パスワードログインをオフにしました。セッションを {count} 件終了しました。",
   "loginProviders.access.done.opened": "パスワードログインをオンにしました。",
-  "loginProviders.emergency.title": "緊急用の管理者",
-  "loginProviders.emergency.none": "指定なし",
-  "loginProviders.emergency.lapsed": "パスワードでログインできません",
-  "loginProviders.emergency.change": "変更",
-  "loginProviders.emergency.change.name": "緊急用の管理者を変更",
-  "loginProviders.emergency.changeDescription":
-    "パスワードログインがオフでもパスワードでログインできる管理者 1 人です。オンになっていてパスワードを持つ管理者だけを指定できます。",
-  "loginProviders.emergency.changeClosed":
-    "パスワードログインがオフのため、現在の緊急用の管理者のパスワードセッションは終了します。",
-  "loginProviders.emergency.field": "管理者",
-  "loginProviders.emergency.reason.noCandidate":
-    "指定できる別の管理者がいません。オンになっていてパスワードを持つ管理者だけを指定できます。",
-  "loginProviders.emergency.error.notEligible":
-    "この管理者は指定できません。オンになっていて、パスワードを持っている必要があります。",
-  "loginProviders.emergency.done": "緊急用の管理者を {name} に変更しました。",
+  "loginProviders.emergency.title": "緊急ログイン",
+  "loginProviders.emergency.ready":
+    "プライマリーオーナーがパスワードでログインできます",
+  "loginProviders.emergency.missing": "プライマリーオーナーのパスワードなし",
   "credentialLifetimes.title": "ログインと API キーの有効期間",
   "credentialLifetimes.description":
-    "種類ごとに使える最長の日数を決めます。ログインにはすぐに、キーには今後作成するものから適用されます。",
+    "ログインにはすぐに、キーには今後作成するものから適用されます。",
   "credentialLifetimes.kind.web_session_max_days": "ログイン",
   "credentialLifetimes.kind.personal_key_max_days": "個人 API キー",
   "credentialLifetimes.kind.agent_key_max_days": "エージェントキー",
-  "credentialLifetimes.kind.org_admin_key_max_days": "組織 API キー（未発行）",
+  "credentialLifetimes.kind.workspace_key_max_days": "組織 API キー（未発行）",
   "credentialLifetimes.days": "{days} 日",
   "credentialLifetimes.noMaximum": "最大有効期間なし",
   "credentialLifetimes.noMaximumWarning.session":
@@ -964,7 +903,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.saved": "{kind}の最大有効期間を保存しました。",
   "credentialLifetimes.apply.title": "既存のキーにも適用",
   "credentialLifetimes.apply.description":
-    "有効期限のない個人キーとエージェントキーに、{days} 日後の期限を設定します。元に戻せません。",
+    "有効期限のないキーが {days} 日後に期限切れになります。元に戻せません。",
   "credentialLifetimes.apply.count":
     "有効期限のないキー {count} 件 · 最終使用 {at}",
   "credentialLifetimes.apply.countNeverUsed":

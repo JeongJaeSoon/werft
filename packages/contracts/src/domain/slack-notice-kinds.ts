@@ -92,7 +92,6 @@ export const SLACK_NOTICE_KINDS = {
   workerGoneNote: part,
   ownershipLost: turn("stopped"),
   ownershipLostContinue: part,
-  ownershipLostContinued: log("note"),
   storageUnavailable: turn("stopped"),
   cutTurnRetrying: going("waiting"),
   cutTurnGaveUp: turn("stopped"),
@@ -311,7 +310,8 @@ export const SLACK_NOTICE_KINDS = {
   channelSharedAdmin: dm("turn", "stopped"),
   listenMentionOnly: part,
   listenUndo: part,
-  listenChanged: log("note"),
+  // It has an [Undo], so it says so once there is nothing to undo.
+  listenChanged: { ...log("note"), later: "result" },
   listenUndone: log("note"),
   listenUndoneAgentOff: log("note"),
   listenNoRight: own("not_done"),
@@ -380,7 +380,8 @@ export const SLACK_NOTICE_KINDS = {
   routineResumeUnavailable: own("not_done"),
   "schedule.resume_asked": turn("your_turn"),
   "schedule.stop_asked": turn("your_turn"),
-  "schedule.routine_stopped": log("stopped"),
+  // It has a [Turn back on].
+  "schedule.routine_stopped": { ...log("stopped"), later: "result" },
   "schedule.look_back": log("note"),
   followUpServerDown: log("not_done"),
   followUpCancelled: log("note"),
@@ -468,6 +469,8 @@ export const SLACK_NOTICE_KINDS = {
   restartStoppedTurn: part,
   restartCancelled: part,
   restartEnded: part,
+  restartUnsavedKept: part,
+  restartUnsavedLost: part,
   restartNothing: own("note"),
   restartClosed: own("note"),
   restartNotPermitted: own("not_done"),
@@ -535,6 +538,8 @@ export const SLACK_NOTICE_KINDS = {
   "save.fell_back": log("note"),
   "save.limit": going("your_turn"),
   "save.failing": going("your_turn"),
+  "save.turn_waits": going("your_turn"),
+  "save.under_way": going("waiting"),
   "save.dropped": turn("stopped"),
   "save.waits": turn("stopped"),
   "save.unsaved_by_shutdown": log("not_done"),
@@ -554,7 +559,7 @@ export const SLACK_NOTICE_KINDS = {
   dockerBlockNoRight: own("not_done"),
   dockerBlockUnavailable: own("not_done"),
 
-  // To an admin, a publisher or a requester in a direct message.
+  // To an owner, a publisher or a requester in a direct message.
   "published.team": log("note"),
   "published.person": dm("log", "done"),
   "ending.failing": dm("turn", "your_turn"),
@@ -590,6 +595,15 @@ type Kinds = typeof SLACK_NOTICE_KINDS;
 export type SlackNoticeName = {
   [N in keyof Kinds]: Kinds[N] extends { sign: SlackNoticeSign } ? N : never;
 }[keyof Kinds];
+
+/** A notice that is up only while what it says still holds. */
+export type SlackStandingName = {
+  [N in SlackNoticeName]: Kinds[N] extends
+    | { kind: "turn" | "going" }
+    | { later: "result" }
+    ? N
+    : never;
+}[SlackNoticeName];
 
 /** The words that are a notice of their own, not a part of one. */
 export type SlackNoticeMessage = Extract<SlackNoticeWord, SlackNoticeName>;

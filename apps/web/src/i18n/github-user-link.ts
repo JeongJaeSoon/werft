@@ -1,23 +1,23 @@
 export const githubUserLinkKo = {
-  "githubUserLink.title": "구성원 GitHub 계정 연결",
+  "githubUserLink.title": "멤버 GitHub 계정 연결",
   "githubUserLink.via":
-    "{name}의 사용자 인증으로 연결합니다. 연결한 구성원은 commit에 공동 작성자로 들어갑니다.",
+    "{name}의 사용자 인증으로 연결합니다. 연결한 멤버는 commit에 공동 작성자로 들어갑니다.",
   "githubUserLink.choose":
-    "구성원이 GitHub 계정을 연결할 때 쓸 작성용 App을 고르세요.",
+    "멤버가 GitHub 계정을 연결할 때 쓸 작성용 App을 고르세요.",
   "githubUserLink.noApp":
-    "작성용 App을 연결하면 구성원이 GitHub 계정을 연결할 수 있습니다.",
+    "작성용 App을 연결하면 멤버가 GitHub 계정을 연결할 수 있습니다.",
   "githubUserLink.appLabel": "계정 연결에 쓸 App",
   "githubUserLink.appChoose": "App을 고르세요",
   "githubUserLink.appChosen": "계정 연결에 쓸 App을 바꿨습니다.",
   "githubUserLink.on": "켜짐",
   "githubUserLink.setupNeeded": "설정 필요",
-  "githubUserLink.menu": "구성원 GitHub 계정 연결 메뉴",
+  "githubUserLink.menu": "멤버 GitHub 계정 연결 메뉴",
   "githubUserLink.enter": "client secret 입력",
   "githubUserLink.replace": "client secret 바꾸기",
   "githubUserLink.callbackView": "callback URL 보기",
   "githubUserLink.callback": "Callback URL",
   "githubUserLink.callbackHint":
-    "GitHub App 설정의 Callback URL에 이 주소가 있어야 구성원이 계정을 연결할 수 있습니다.",
+    "GitHub App 설정의 Callback URL에 이 주소가 있어야 멤버가 계정을 연결할 수 있습니다.",
   "githubUserLink.copy": "복사",
   "githubUserLink.copied": "복사했습니다",
   "githubUserLink.secret": "Client secret",
@@ -31,7 +31,7 @@ export const githubUserLinkKo = {
   "githubUserLink.saved": "client secret을 저장했습니다.",
   "githubUserLink.switchTitle": "계정 연결에 쓸 App을 바꿀까요?",
   "githubUserLink.switchBody":
-    "저장된 client secret은 지금 App의 것이라 바꾼 App의 client secret을 다시 넣어야 합니다. 그 전까지 구성원은 새로 계정을 연결할 수 없습니다.",
+    "저장된 client secret은 지금 App의 것이라 바꾼 App의 client secret을 다시 넣어야 합니다. 그 전까지 멤버는 새로 계정을 연결할 수 없습니다.",
   "githubUserLink.switchConfirm": "바꾸기",
 };
 

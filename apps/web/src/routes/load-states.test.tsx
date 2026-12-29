@@ -142,11 +142,11 @@ const RETRY_CASES: ReadonlyArray<{
       json(200, {
         counts: {
           all: 0,
-          administered: 0,
+          assigned: 0,
           active: 0,
           draft: 0,
           inactive: 0,
-          ownerless: 0,
+          without_manager: 0,
         },
       }),
     after: /아직 에이전트가 없습니다/,
@@ -160,7 +160,7 @@ const RETRY_CASES: ReadonlyArray<{
     after: /^최근 세션$/,
   },
   {
-    name: "구성원 목록",
+    name: "멤버 목록",
     path: "/members",
     routes: {
       ...meOk,
@@ -172,7 +172,7 @@ const RETRY_CASES: ReadonlyArray<{
     },
     failingKey: "GET /v1/members",
     answer: () => json(200, memberPage({ items: [], next_cursor: null })),
-    after: /아직 구성원이 없습니다/,
+    after: /아직 멤버가 없습니다/,
   },
   {
     name: "팀 목록",

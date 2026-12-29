@@ -1126,9 +1126,11 @@ describe("presentTurnEvent", () => {
       ["of_a_later_release", key],
       ["saves_failing", key],
       ["session_limit", `${key}.sessionLimit`],
+      ["model_removed", `${key}.modelRemoved`],
       ["worker_replaced", `${key}.workerReplaced`],
+      ["server_stopped", `${key}.serverStopped`],
     ]) {
-      const said = (saved_at: string | null) =>
+      const said = (saved_at: string | null, repository?: boolean) =>
         presentTurnEvent({
           event: "system",
           data: {
@@ -1137,13 +1139,50 @@ describe("presentTurnEvent", () => {
             saved_at,
             reason: "publish_failed",
             left_for,
+            repository,
           },
         }).summary;
-      expect(said(AT)).toEqual([
-        { key: named, params: { savedAt: AT } },
+      // An event older than `repository` is of a session that had one.
+      for (const repository of [undefined, true]) {
+        expect(said(AT, repository)).toEqual([
+          { key: named, params: { savedAt: AT } },
+        ] as never);
+        expect(said(null, repository)).toEqual([
+          { key: `${named}.neverSaved` },
+        ] as never);
+      }
+      expect(said(AT, false)).toEqual([
+        { key: `${named}.noRepository`, params: { savedAt: AT } },
       ] as never);
-      expect(said(null)).toEqual([{ key: `${named}.neverSaved` }] as never);
+      expect(said(null, false)).toEqual([
+        { key: `${named}.neverSaved.noRepository` },
+      ] as never);
     }
+  });
+
+  test("the result of a call that never ran is no failure", () => {
+    expect(
+      presentTurnEvent(
+        {
+          event: "tool_result",
+          data: {
+            tool_result: {
+              tool_call_id: "tu-1",
+              is_error: true,
+              not_run: true,
+              text: "",
+            },
+          },
+        },
+        { toolName: "Bash" },
+      ),
+    ).toMatchObject({
+      summary: [
+        { key: "session.event.toolResult", params: { tool: "Bash" } },
+        { key: "session.event.toolResult.notRun" },
+      ],
+      error: false,
+    });
   });
 
   test("a pull request found later is named by its number", () => {

@@ -30,9 +30,9 @@ const RECEIPT = crypto.randomUUID();
 const UNLISTED = "werft-test-model-nothing-prices";
 const AT = new Date("2026-11-04T03:00:00.000Z");
 
-const caller = (id: string, role: "admin" | "member"): Caller =>
+const caller = (id: string, role: "owner" | "member"): Caller =>
   callerFor(userPrincipal(id, WORKSPACE, role), { kind: "web" }, ADMIN);
-const admin = caller(ADMIN, "admin");
+const admin = caller(ADMIN, "owner");
 
 const row = (
   id: string,
@@ -88,7 +88,7 @@ function service(rows: SettingsRow[], result?: SettingsConsoleResult) {
   };
   const settings = createSettingsConsoleService({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     store,
@@ -126,7 +126,7 @@ async function refusal(
 }
 
 describe("an operator sets one model's charge", () => {
-  test("only a signed-in admin, and a refusal writes nothing", async () => {
+  test("only a signed-in owner, and a refusal writes nothing", async () => {
     const { settings, writes } = service([RELAY]);
     const apiKey = callerFor(
       {
@@ -134,7 +134,7 @@ describe("an operator sets one model's charge", () => {
         id: "key-1",
         owner_id: WORKSPACE,
         workspace_id: WORKSPACE,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       } as Principal,
       { kind: "api" },
       ADMIN,
@@ -384,7 +384,7 @@ describe("an operator gives a model no price table names its own rates", () => {
         id: "key-1",
         owner_id: WORKSPACE,
         workspace_id: WORKSPACE,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       } as Principal,
       { kind: "api" },
       ADMIN,
@@ -446,7 +446,7 @@ describe("an operator gives a model no price table names its own rates", () => {
   });
 });
 
-describe("the price list an admin reads", () => {
+describe("the price list an owner reads", () => {
   const own = (id: string, over: { disabledAt?: Date } = {}) =>
     row(id, {
       network: "private",
@@ -511,7 +511,7 @@ describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
       TIERED_CHECKED,
     ],
     billingOverrides: {
-      // An admin's rates, as the console asks for after migrate left it.
+      // An owner's rates, as the console asks for after migrate left it.
       [TIERED_SET]: {
         billing: "per_token",
         rates: { input: "6", output: "22.5" } as never,
@@ -528,7 +528,7 @@ describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
     },
   });
 
-  test("is priced by nothing, free inside the operator's network, and no entry is marked not carried; rates an admin gave or migrate carried, and the tiered table, still price theirs", async () => {
+  test("is priced by nothing, free inside the operator's network, and no entry is marked not carried; rates an owner gave or migrate carried, and the tiered table, still price theirs", async () => {
     const { settings } = service([relay]);
     const listed = await settings.listConnections(admin);
     expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);

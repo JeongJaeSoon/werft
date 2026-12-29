@@ -68,7 +68,7 @@ const puts = (calls: readonly { method: string; body?: unknown }[]) =>
     .map((call) => call.body);
 
 describe("[보안] public web reading in the console", () => {
-  test("an admin turns it on for an agent only after reading what it opens", async () => {
+  test("an owner turns it on for an agent only after reading what it opens", async () => {
     const { api } = renderAt(
       AGENT_TAB,
       agentRoutes({
@@ -79,7 +79,7 @@ describe("[보안] public web reading in the console", () => {
     const toggle = await within(await section()).findByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(described(toggle)).toContain(
-      "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
+      "허용 주소는 이 스위치와 상관없이 열립니다.",
     );
     expect(described(toggle)).toContain("IP로 적은 주소는 열리지 않습니다.");
 
@@ -107,7 +107,7 @@ describe("[보안] public web reading in the console", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("an agent manager who is no workspace admin gets no working switch", async () => {
+  test("an agent manager who is no workspace owner gets no working switch", async () => {
     renderAt(
       AGENT_TAB,
       agentRoutes(
@@ -119,7 +119,7 @@ describe("[보안] public web reading in the console", () => {
     const toggle = await within(box).findByRole("switch");
     expect(toggle.hasAttribute("disabled")).toBe(true);
     expect(described(toggle)).toContain(
-      "워크스페이스 어드민만 바꿀 수 있습니다.",
+      "워크스페이스 오너만 바꿀 수 있습니다.",
     );
   });
 
@@ -144,9 +144,7 @@ describe("[보안] public web reading in the console", () => {
     const lines = await screen.findByRole("table", { name: "막힌 주소" });
     // Once, for the address written as an IP, not for the name beside it.
     expect(
-      lines.textContent?.split(
-        "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
-      ),
+      lines.textContent?.split("IP로 적은 주소는 열리지 않습니다."),
     ).toHaveLength(2);
   });
 

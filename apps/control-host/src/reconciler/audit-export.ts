@@ -72,7 +72,7 @@ export function auditExportObjectsOf(
 }
 
 /**
- * The reconciler's copy of marked audit rows to the bucket while an admin has
+ * The reconciler's copy of marked audit rows to the bucket while an owner has
  * the export on: a few seconds of it a pass. Nothing here fails the
  * reconciler's pass, and nothing that writes an audit row waits on it. What
  * stands in the way is noted for the console's status line, the marks stay

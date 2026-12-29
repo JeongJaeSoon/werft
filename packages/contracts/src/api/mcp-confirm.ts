@@ -109,7 +109,7 @@ export const mcpConfirmViewSchema = z.object({
   }),
   lasting_answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+      "Whether this caller may give a `lasting` choice: a workspace owner for the workspace's account, a manager of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
   }),
 });
 

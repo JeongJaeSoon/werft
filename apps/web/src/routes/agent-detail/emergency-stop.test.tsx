@@ -48,10 +48,10 @@ const zoneButtons = async (container: HTMLElement) => {
     .map((button) => button.getAttribute("aria-label") ?? button.textContent);
 };
 
-/** A member whose team manages the agent: one of its admins. */
+/** A member whose team manages the agent: one of its owners. */
 const agentAdminRoutes = {
   "GET /v1/auth/me": () => json(200, memberMe()),
-  "GET /v1/administered-agents": () => json(200, { items: [] }),
+  "GET /v1/assigned-agents": () => json(200, { items: [] }),
   "GET /v1/my-teams": () =>
     json(200, {
       items: [{ id: TEAM_ID, name: TEAM.name, role: "member" }],
@@ -60,7 +60,7 @@ const agentAdminRoutes = {
 };
 
 describe("긴급 정지 단추가 보이는 사람", () => {
-  test("워크스페이스 관리자: 위험 구역 첫 줄이 [긴급 정지]다", async () => {
+  test("워크스페이스 오너: 위험 구역 첫 줄이 [긴급 정지]다", async () => {
     const { container } = renderAt(SETTINGS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
@@ -71,7 +71,7 @@ describe("긴급 정지 단추가 보이는 사람", () => {
     ]);
   });
 
-  test("에이전트 관리자인 구성원: 같은 줄이 보인다", async () => {
+  test("에이전트 관리자인 멤버: 같은 줄이 보인다", async () => {
     const { container } = renderAt(SETTINGS, {
       ...agentServer().routes,
       ...agentAdminRoutes,
@@ -79,19 +79,16 @@ describe("긴급 정지 단추가 보이는 사람", () => {
     expect((await zoneButtons(container))[0]).toBe("에이전트 긴급 정지");
   });
 
-  test("관리하지 않는 구성원: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[다시 켜기]는 0개다", async () => {
-    const { container, api } = renderAt(SETTINGS, {
-      ...agentServer({ emergencyStop: STOPPED }).routes,
+  test("관리하지 않는 멤버: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[다시 켜기]는 0개다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...agentServer({ emergencyStop: STOPPED, actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const page = within(container);
     expect((await stopBand(container)).textContent).toMatch(
       /정서윤님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
-    );
-    await waitFor(() =>
-      expect(api.calls.some((call) => call.path === "/v1/my-teams")).toBe(true),
     );
     expect(
       page.queryAllByRole("button", { name: /긴급 정지|다시 켜기/ }).length,
@@ -112,14 +109,21 @@ describe("긴급 정지 대화상자", () => {
     const dialog = within(await within(document.body).findByRole("dialog"));
     expect(dialog.getByRole("heading").textContent).toBe("결제 담당 긴급 정지");
     await dialog.findByText(
-      "열린 세션 6개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 하던 일 1개는 실패로 끝납니다.",
+      "열린 세션 6개를 멈추고, 다시 켤 때까지 새 일을 받지 않습니다. 하던 일 1개는 실패로 끝납니다.",
     );
-    dialog.getByText(
-      "되돌리기: [다시 켜기]를 누르면 새 세션을 다시 받습니다. 멈춘 세션은 저절로 이어지지 않고, 세션에 쓸 수 있는 사람이 [다시 시작]으로 재개합니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
-    );
-    dialog.getByText(
-      "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
-    );
+    // What is cancelled, what cannot be taken back and that sessions do not go
+    // on by themselves is never folded.
+    for (const said of [
+      "기다리던 승인과 질문은 취소됩니다. push처럼 이미 밖에 한 일은 되돌리지 않습니다.",
+      "다시 켜도 멈춘 세션은 저절로 이어지지 않습니다. 세션에서 [다시 시작]을 누릅니다.",
+    ])
+      expect(dialog.getByText(said).closest("details")).toBeNull();
+    const fold = dialog
+      .getByText(
+        "세션 요청자에게는 “에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
+      )
+      .closest("details");
+    expect(fold?.open).toBe(false);
     const posted = () =>
       api.calls.filter((call) => call.method === "POST" && call.path === STOP);
 
@@ -151,17 +155,17 @@ describe("긴급 정지 대화상자", () => {
     [
       "여러 턴",
       { open_sessions: 6, running_turns: 3 },
-      "열린 세션 6개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 하던 일 3개는 실패로 끝납니다.",
+      "열린 세션 6개를 멈추고, 다시 켤 때까지 새 일을 받지 않습니다. 하던 일 3개는 실패로 끝납니다.",
     ],
     [
       "도는 턴 0",
       { open_sessions: 0, running_turns: 0 },
-      "열린 세션 0개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 지금 하던 일은 없습니다.",
+      "열린 세션 0개를 멈추고, 다시 켤 때까지 새 일을 받지 않습니다. 지금 하던 일은 없습니다.",
     ],
     [
       "읽기 실패",
       null,
-      "열린 세션을 모두 바로 멈추고, 기다리던 승인과 질문은 취소합니다.",
+      "열린 세션을 모두 멈추고, 다시 켤 때까지 새 일을 받지 않습니다.",
     ],
   ])(
     "멈추기 전의 수를 보인다(%s): 읽지 못해도 [긴급 정지]는 눌린다",
@@ -268,9 +272,7 @@ describe("긴급 정지 대화상자", () => {
         expect(button.closest(".max-sm\\:row-start-3")).not.toBeNull();
       }
       expect(
-        zone.textContent?.includes(
-          "열린 세션을 모두 바로 멈추고, 다시 켤 때까지 새 세션과 대화를 받지 않습니다.",
-        ),
+        zone.textContent?.includes("열린 세션을 모두 바로 멈춥니다."),
       ).toBe(emergencyStop === null);
       cleanup();
     }
@@ -399,7 +401,7 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
       await within(container).findByRole("heading", { name: "켜기까지" })
     ).closest("section") as HTMLElement;
     await within(section).findByText(
-      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 쓰입니다.",
+      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 오너가 다시 켜면 쓰입니다.",
     );
     expect(section.textContent).not.toContain("일시 정지");
   });

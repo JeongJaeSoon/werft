@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentBudgetLimit,
   type AgentBudgetUsage,
+  type AgentDetail,
   agentBudgetLimitResponseSchema,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -76,7 +77,10 @@ function budgetServer({
   unpriced = null,
   who = me(),
   read,
+  actions,
 }: {
+  /** What the viewer may do on the agent; a manager's by default. */
+  actions?: AgentDetail["actions"];
   limit?: AgentBudgetLimit;
   usage?: AgentBudgetUsage;
   unpriced?: string | null;
@@ -99,8 +103,9 @@ function budgetServer({
     routes: {
       "GET /v1/auth/me": () => json(200, who),
       ...agentServer({
+        ...(actions && { actions }),
         awaitingBudget: () =>
-          held.cost_usd === 0 ? { admins: ["정서윤"], more_admins: 0 } : null,
+          held.cost_usd === 0 ? { owners: ["정서윤"], more_owners: 0 } : null,
       }).routes,
       [`GET ${BUDGET}`]: () =>
         read?.() ??
@@ -231,9 +236,9 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("상태는 알약이 아니라 점과 글로 말하고, 예산 0은 막대 없이 '예산을 기다리는 중'이다", async () => {
+  test("상태는 평소와 다를 때만 점과 글로 말하고, 예산 0은 막대 없이 '예산을 기다리는 중'이다", async () => {
     for (const each of [
-      { cost_usd: 100, billed: 79, text: "여유 있음", status: "idle" },
+      { cost_usd: 100, billed: 79, text: null, status: null },
       {
         cost_usd: 100,
         billed: 80,
@@ -249,24 +254,21 @@ describe("에이전트 월 예산", () => {
         budgetServer({ limit, usage: usageOf(limit, each) }).routes,
       );
       const box = await section();
-      expect(box.querySelector('[data-slot="badge"]') === null, each.text).toBe(
-        true,
+      const at = `${each.billed}/${each.cost_usd}`;
+      expect(box.querySelector('[data-slot="badge"]') === null, at).toBe(true);
+      const text = box.querySelector('[data-slot="status-text"]');
+      expect(text?.parentElement?.textContent ?? null, at).toBe(
+        each.text && `예산 상태: ${each.text}`,
       );
-      const text = box.querySelector(
-        '[data-slot="status-text"]',
-      ) as HTMLElement;
-      expect(text.parentElement?.textContent, each.text).toBe(
-        `예산 상태: ${each.text}`,
-      );
-      expect(text.getAttribute("data-status"), each.text).toBe(each.status);
-      expect(box.querySelectorAll('[role="meter"]').length > 0, each.text).toBe(
+      expect(text?.getAttribute("data-status") ?? null, at).toBe(each.status);
+      expect(box.querySelectorAll('[role="meter"]').length > 0, at).toBe(
         each.cost_usd > 0,
       );
       cleanup();
     }
   });
 
-  test("워크스페이스 어드민은 쓴 예산과 금액 칸 하나, 절 안의 [저장]을 보고, 토큰 예산은 없고, 위험 구역은 그 아래다", async () => {
+  test("워크스페이스 오너는 쓴 예산과 금액 칸 하나, 절 안의 [저장]을 보고, 토큰 예산은 없고, 위험 구역은 그 아래다", async () => {
     const limit = { cost_usd: 500 };
     renderAt(
       CARD,
@@ -331,7 +333,7 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("모델에 단가가 없으면 예산에서 빠지지 않는다고 세 언어로 말하고, 단가를 적는 곳은 어드민에게만 연다", async () => {
+  test("모델에 단가가 없으면 예산에서 빠지지 않는다고 세 언어로 말하고, 단가를 적는 곳은 오너에게만 연다", async () => {
     const limit = { cost_usd: 10 };
     const unpriced = "hanbit/hanbit-internal-small";
     for (const [locale, copy, title] of [
@@ -495,10 +497,7 @@ describe("에이전트 월 예산", () => {
     ]);
     expect(puts[0]?.headers?.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() =>
-      expect(
-        box.querySelector('[data-slot="status-text"]')?.parentElement
-          ?.textContent,
-      ).toBe("예산 상태: 여유 있음"),
+      expect(box.querySelector('[data-slot="status-text"]')).toBeNull(),
     );
     await waitFor(() => expect(banner() === null).toBe(true));
   });
@@ -567,7 +566,7 @@ describe("에이전트 월 예산", () => {
     const reason =
       "0부터 99,999,999까지의 금액을 적으세요. 센트는 두 자리까지 됩니다.";
     expect(field.getAttribute("aria-invalid")).toBeNull();
-    expect(described()).toContain("정하지 않으면 0이고");
+    expect(described()).toContain("0이면 누가 불러도 움직이지 않습니다.");
     await user.clear(field);
     await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(field.getAttribute("aria-invalid")).toBe("true");
@@ -661,11 +660,13 @@ describe("에이전트 월 예산", () => {
 });
 
 describe("예산 0인 에이전트의 화면", () => {
-  test("어드민은 정하는 곳으로 가는 단추를, 에이전트 관리자와 구성원은 부탁할 어드민의 이름을 본다", async () => {
-    const at = async (who: ReturnType<typeof me>, extra = {}) => {
+  test("오너는 정하는 곳으로 가는 단추를, 에이전트 관리자와 멤버는 부탁할 오너의 이름을 본다", async () => {
+    const at = async (
+      who: ReturnType<typeof me>,
+      actions?: AgentDetail["actions"],
+    ) => {
       renderAt(`/agents/${AGENT_ID}`, {
-        ...budgetServer({ who }).routes,
-        ...extra,
+        ...budgetServer({ who, ...(actions && { actions }) }).routes,
       });
       await waitFor(() => expect(banner() !== null).toBe(true));
       return banner() as HTMLElement;
@@ -682,17 +683,15 @@ describe("예산 0인 에이전트의 화면", () => {
     const own = await at(memberMe());
     await waitFor(() =>
       expect(own.textContent).toBe(
-        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 움직입니다.",
+        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너(정서윤)가 예산을 정하면 움직입니다.",
       ),
     );
     cleanup();
 
-    const member = await at(memberMe(), {
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    });
+    const member = await at(memberMe(), []);
     await waitFor(() =>
       expect(member.textContent).toBe(
-        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 쓸 수 있습니다.",
+        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤)가 예산을 정하면 쓸 수 있습니다.",
       ),
     );
     expect(member.textContent).not.toContain("$");

@@ -237,9 +237,9 @@ describe("연동 계정", () => {
       error: [
         409,
         "SLACK_NOT_INSTALLED",
-        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
       ],
-      text: "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+      text: "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
     },
     {
       name: "설정이 없는 설치에서 연결을 시작하면 운영자 문의를 안내한다",
@@ -253,7 +253,7 @@ describe("연동 계정", () => {
       text: "이 설치에서는 Slack 계정 연결을 쓸 수 없습니다 — 운영자에게 문의하세요.",
     },
     {
-      name: "워크스페이스에 앱 연동 › Slack 설정이 없으면 어드민에게 요청하라고 한다",
+      name: "워크스페이스에 앱 연동 › Slack 설정이 없으면 오너에게 요청하라고 한다",
       provider: "slack",
       button: "Slack",
       error: [
@@ -261,7 +261,7 @@ describe("연동 계정", () => {
         "SLACK_LINK_NOT_CONFIGURED",
         "Slack account linking is not set up for this workspace",
       ],
-      text: "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > Slack 설정을 요청하세요.",
+      text: "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > Slack 설정을 요청하세요.",
     },
     {
       name: "설정이 안 됐다는 시작 거절은 서버의 안내 문구 그대로다",
@@ -270,9 +270,9 @@ describe("연동 계정", () => {
       error: [
         409,
         "GITHUB_LINK_NOT_CONFIGURED",
-        "어드민이 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+        "오너가 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
       ],
-      text: "어드민이 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+      text: "오너가 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
     },
   ];
 
@@ -866,7 +866,7 @@ describe("연동 계정 — GitHub", () => {
     ).toBe(1);
   });
 
-  test("서버가 연결할 수 없다고 하면 버튼을 막고 어드민에게 맡긴다는 안내를 보이며, GitHub 설정은 묻지 않는다", async () => {
+  test("서버가 연결할 수 없다고 하면 버튼을 막고 오너에게 맡긴다는 안내를 보이며, GitHub 설정은 묻지 않는다", async () => {
     const { api } = renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
@@ -875,7 +875,7 @@ describe("연동 계정 — GitHub", () => {
     const user = await setupUser();
     const dialog = await pick(user);
     expect(
-      within(dialog).getByText("어드민이 사용자 연결을 켜야 합니다"),
+      within(dialog).getByText("오너가 사용자 연결을 켜야 합니다"),
     ).toBeDefined();
     const button = within(dialog).getByRole("button", { name: "GitHub" });
     expect(button.getAttribute("aria-disabled")).toBe("true");

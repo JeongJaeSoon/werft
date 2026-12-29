@@ -153,7 +153,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     const user = await setupUser();
     const mcp = await section();
     expect(mcp.textContent).toContain(
-      "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다.",
+      "워크스페이스에 등록한 서버입니다. 쓰지 않을 것은 끕니다.",
     );
     await user.click(
       await within(mcp).findByRole("switch", { name: "srv-2 켜기" }),
@@ -255,7 +255,9 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await waitFor(() =>
       expect(within(mcp).queryAllByRole("switch")).toHaveLength(0),
     );
-    await waitFor(() => expect(mcp.textContent).toMatch(/권한/));
+    await waitFor(() =>
+      expect(mcp.textContent).toMatch(/에이전트 관리자와 오너만/),
+    );
   });
 });
 
@@ -592,9 +594,9 @@ describe("에이전트 계정 연결", () => {
 
   test("someone who reads the tab but does not manage the agent sees the account and no buttons for it", async () => {
     renderAt(ACCESS, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      // In no team of the agent's, so not one of its admins.
+      // In no team of the agent's, so not one of its owners.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${SERVERS}`]: () =>
         json(200, {

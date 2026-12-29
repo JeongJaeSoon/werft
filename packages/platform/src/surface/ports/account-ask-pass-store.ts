@@ -49,7 +49,7 @@ export type AccountAskStanding = {
   place: "internal" | "external" | "unconfirmed" | "stale";
   /**
    * Whether anyone is to be asked: the turn was not stopped, the thread is
-   * still its session's and no admin hid it, and the server is on for the
+   * still its session's and no owner hid it, and the server is on for the
    * agent and takes a person's own account.
    */
   askable: boolean;
@@ -69,7 +69,7 @@ export type AccountAskChosen = AccountAskPlace & {
   message: SlackMessageRef;
   /** Since it was chosen. */
   waitedMs: number;
-  /** An admin hid the thread, where nothing starts or goes on. */
+  /** An owner hid the thread, where nothing starts or goes on. */
   hidden: boolean;
   /** Their session attached to this thread, once there is one. */
   attached: { sessionId: string } | null;

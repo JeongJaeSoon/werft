@@ -1,7 +1,7 @@
 export const agentFollowUpsKo = {
   "agent.followUps.title": "지켜보는 일",
   "agent.followUps.hint":
-    "이 에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나, 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
+    "PR의 소식이나 답글을 기다렸다가 이어서 할 일입니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
   "agent.followUps.loading": "지켜보는 일을 불러오는 중",
   "agent.followUps.emptyOpen": "지켜보는 일이 없습니다",
   "agent.followUps.emptyOpenHint":
@@ -33,7 +33,7 @@ export const agentFollowUpsKo = {
     "이것을 건 턴이 끝나지 못했습니다",
   "agent.followUps.reason.source_deleted": "에이전트가 읽은 글이 지워졌습니다",
   "agent.followUps.reason.agent_stopped": "에이전트가 정지되어 있었습니다",
-  "agent.followUps.reason.no_admin": "에이전트에 관리자가 없었습니다",
+  "agent.followUps.reason.no_manager": "에이전트에 관리자가 없었습니다",
   "agent.followUps.reason.channel_unreachable": "채널에 닿지 못했습니다",
   "agent.followUps.reason.channel_shared":
     "다른 조직에 공유했거나 초대 중인 채널이었습니다",
@@ -43,7 +43,7 @@ export const agentFollowUpsKo = {
     "에이전트의 대화가 꺼져 있었습니다",
   "agent.followUps.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.followUps.reason.provider_refused":
-    "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
+    "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 오너에게 알려 주세요.",
   "agent.followUps.reason.waits_for_person":
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.asker_gone":
@@ -63,7 +63,7 @@ export const agentFollowUpsKo = {
 export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "Watching",
   "agent.followUps.hint":
-    "What this agent set for itself while working. It goes on when a pull request has news, a reply it waits for comes, or it is time to look at a thread again. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
+    "Work it goes on with once a pull request has news or a reply comes. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
   "agent.followUps.loading": "Loading what the agent is watching",
   "agent.followUps.emptyOpen": "Nothing is being watched",
   "agent.followUps.emptyOpenHint":
@@ -96,7 +96,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.source_deleted":
     "A message the agent read was deleted",
   "agent.followUps.reason.agent_stopped": "The agent was stopped",
-  "agent.followUps.reason.no_admin": "The agent had no admin",
+  "agent.followUps.reason.no_manager": "The agent had no manager",
   "agent.followUps.reason.channel_unreachable":
     "The channel could not be reached",
   "agent.followUps.reason.channel_shared":
@@ -107,7 +107,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
     "The agent's conversations were off",
   "agent.followUps.reason.budget_refused": "The agent's budget ran short",
   "agent.followUps.reason.provider_refused":
-    "Skipped because of a problem with the model connection. Please let a workspace admin know.",
+    "Skipped because of a problem with the model connection. Please let a workspace owner know.",
   "agent.followUps.reason.waits_for_person":
     "The same answer came three times in a row; it waits for a person",
   "agent.followUps.reason.asker_gone":
@@ -127,7 +127,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
 export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "見守っていること",
   "agent.followUps.hint":
-    "このエージェントが作業の途中で設定したものです。PRに動きがあったとき、待っていた返信が来たとき、スレッドをもう一度見る時刻になったときに続けます。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DMで設定したものは本人にだけ表示されます。",
+    "PR の動きや返信を待って続ける作業です。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DM で設定したものは本人にだけ表示されます。",
   "agent.followUps.loading": "見守っていることを読み込み中",
   "agent.followUps.emptyOpen": "見守っていることはありません",
   "agent.followUps.emptyOpenHint":
@@ -160,7 +160,7 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.source_deleted":
     "エージェントが読んだメッセージが削除されました",
   "agent.followUps.reason.agent_stopped": "エージェントが停止していました",
-  "agent.followUps.reason.no_admin": "エージェントに管理者がいませんでした",
+  "agent.followUps.reason.no_manager": "エージェントに管理者がいませんでした",
   "agent.followUps.reason.channel_unreachable": "チャンネルに届きませんでした",
   "agent.followUps.reason.channel_shared":
     "他の組織と共有中、または招待中のチャンネルでした",
@@ -170,7 +170,7 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.budget_refused":
     "エージェントの予算が足りませんでした",
   "agent.followUps.reason.provider_refused":
-    "モデル接続に問題があるためスキップしました。ワークスペース管理者に知らせてください。",
+    "モデル接続に問題があるためスキップしました。ワークスペースオーナーに知らせてください。",
   "agent.followUps.reason.waits_for_person":
     "同じ返答が 3 回続いたため、人を待っています",
   "agent.followUps.reason.asker_gone":

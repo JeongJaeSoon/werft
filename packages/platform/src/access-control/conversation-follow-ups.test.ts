@@ -79,12 +79,12 @@ function policy(allowed: readonly string[]): AuthorizationPolicy {
   };
 }
 
-// The admin administers the agent and is a member of SEEN_PRIVATE. The member
+// The owner administers the agent and is a member of SEEN_PRIVATE. The member
 // sees the agent and is one too; the asker sees the agent and the public
 // channel; the outsider sees nothing.
 const RULES = [
   `agent.read ${AGENT} ${ADMIN}`,
-  `routine.manage ${AGENT} ${ADMIN}`,
+  `routine.pause ${AGENT} ${ADMIN}`,
   `conversation.view ${PUBLIC} ${ADMIN}`,
   `conversation.view ${SEEN_PRIVATE} ${ADMIN}`,
   `agent.read ${AGENT} ${MEMBER}`,
@@ -93,7 +93,7 @@ const RULES = [
   `agent.read ${AGENT} ${ASKER}`,
   `conversation.view ${PUBLIC} ${ASKER}`,
   `agent.read ${OTHER_AGENT} ${ADMIN}`,
-  `routine.manage ${OTHER_AGENT} ${ADMIN}`,
+  `routine.pause ${OTHER_AGENT} ${ADMIN}`,
 ];
 
 function listed(
@@ -215,7 +215,7 @@ describe("who reads an agent's follow-ups", () => {
   });
   const rows = [open, closed, seen, woken];
 
-  test("an admin and a member alike read, with its note, what is in the conversations they may view, and count only that", async () => {
+  test("an owner and a member alike read, with its note, what is in the conversations they may view, and count only that", async () => {
     for (const reader of [ADMIN, MEMBER]) {
       const { followUps } = service(rows);
       const page = await followUps.list(person(reader), AGENT, { limit: 50 });
@@ -237,7 +237,7 @@ describe("who reads an agent's follow-ups", () => {
   });
 
   test("one who may not see the agent, or an agent the workspace does not hold, is 404 and reads nothing", async () => {
-    // The policy lets the admin read this one; only the workspace lacks it.
+    // The policy lets the owner read this one; only the workspace lacks it.
     const ghost = crypto.randomUUID();
     const { followUps, paged } = service(rows, [
       `agent.read ${ghost} ${ADMIN}`,
@@ -264,7 +264,7 @@ describe("who reads an agent's follow-ups", () => {
       [row],
       [
         `agent.read ${AGENT} ${WORKSPACE}`,
-        `routine.manage ${AGENT} ${WORKSPACE}`,
+        `routine.pause ${AGENT} ${WORKSPACE}`,
       ],
     );
     for (const call of [
@@ -335,7 +335,7 @@ describe("who reads an agent's follow-ups", () => {
         [elsewhere.id, SESSION],
       ],
     });
-    // An admin of the agent who left the channel is told nothing of it.
+    // A manager of the agent who left the channel is told nothing of it.
     expect(await read(ADMIN, [asked(ADMIN, PRIVATE)])).toEqual({
       open: 0,
       ended: 0,
@@ -343,7 +343,7 @@ describe("who reads an agent's follow-ups", () => {
     });
   });
 
-  test("of an agent, its admin gets no row, count or page of a closed conversation they may not view", async () => {
+  test("of an agent, its owner gets no row, count or page of a closed conversation they may not view", async () => {
     const { followUps } = service(rows);
     const its = { agentId: AGENT };
     const read = await followUps.rows(person(ADMIN), its, PAGE);
@@ -428,7 +428,7 @@ describe("who reads an agent's follow-ups", () => {
 });
 
 describe("who cancels an agent's follow-up", () => {
-  test("an admin cancels it, with its receipt; the person ending it is named", async () => {
+  test("an owner cancels it, with its receipt; the person ending it is named", async () => {
     const row = listed(SEEN_PRIVATE);
     const { followUps, cancelled } = service([row]);
     const result = await followUps.cancel(person(ADMIN), AGENT, row.id);
@@ -446,7 +446,7 @@ describe("who cancels an agent's follow-up", () => {
     ]);
   });
 
-  test("the person who asked cancels their own though no admin", async () => {
+  test("the person who asked cancels their own though no owner", async () => {
     const row = listed(PUBLIC);
     const { followUps, cancelled } = service([row]);
     const result = await followUps.cancel(person(ASKER), AGENT, row.id);

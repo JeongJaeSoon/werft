@@ -76,7 +76,7 @@ export const listLinkedAccountsResponseSchema = z
     /** Absent from an older server. */
     linkable_providers: z.array(linkedAccountProviderSchema).optional().meta({
       description:
-        "The services this workspace is set up to link, whether or not the caller has linked an account there. A service that is missing needs an admin to finish its setup first.",
+        "The services this workspace is set up to link, whether or not the caller has linked an account there. A service that is missing needs an owner to finish its setup first.",
     }),
   })
   .strict();
@@ -134,20 +134,19 @@ export const unlinkAccountResponseSchema = receiptAcceptedResponseSchema;
 // as the API's error message so the web screen shows the same words.
 export const LINK_MESSAGES = {
   signInRequired:
-    "웹에 로그인한 뒤 다시 열어 주세요. 계정이 없으면 어드민에게 초대를 요청하세요",
+    "웹에 로그인한 뒤 다시 열어 주세요. 계정이 없으면 오너에게 초대를 요청하세요",
   notInstalled:
-    "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+    "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
   teamMismatch: (workspaceName: string) =>
     `이 Slack 워크스페이스는 연결된 곳이 아닙니다. ${workspaceName} 워크스페이스 계정으로 다시 시도하세요`,
-  taken:
-    "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+  taken: "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
   exists: "이미 연결된 Slack 계정이 있습니다. 해제한 뒤 다시 연결하세요",
   expired: "연결 요청이 만료됐습니다. 처음부터 다시 시도하세요",
   githubTaken:
-    "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+    "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
   githubExists: "이미 연결된 GitHub 계정이 있습니다. 해제한 뒤 다시 연결하세요",
   githubUnset:
-    "어드민이 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+    "오너가 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
 } as const;
 
 export type LinkedAccountProvider = z.infer<typeof linkedAccountProviderSchema>;

@@ -61,7 +61,7 @@ integration("achievement rule routes on PostgreSQL", () => {
       .insert(workspaces)
       .values({ id: workspaceId, slug: "acme", name: "Acme" });
     await insertBuiltinAchievementTypes(db, workspaceId);
-    for (const role of ["admin", "member"] as const) {
+    for (const role of ["owner", "member"] as const) {
       const id = crypto.randomUUID();
       people[role] = id;
       await db.insert(users).values({
@@ -121,7 +121,7 @@ integration("achievement rule routes on PostgreSQL", () => {
     method: string,
     path: string,
     body?: unknown,
-    role: WorkspaceRole = "admin",
+    role: WorkspaceRole = "owner",
   ) {
     return app.request(path, {
       method,
@@ -225,7 +225,7 @@ integration("achievement rule routes on PostgreSQL", () => {
       "POST",
       `/v1/achievement-rules/${v1.rule.family_id}/versions`,
       { ...rule, title: "Merged PR to main", judge: "always" },
-      "admin",
+      "owner",
     );
     expect(v2Response.status).toBe(201);
     const v2 = achievementRuleChangeResponseSchema.parse(

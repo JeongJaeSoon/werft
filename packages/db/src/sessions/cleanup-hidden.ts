@@ -5,7 +5,7 @@ import { rowsOf } from "../statement-rows.ts";
 
 export { sessionCleanupHid };
 
-/** Whether an admin hid the session with a conversation. */
+/** Whether an owner hid the session with a conversation. */
 export const sessionHiddenByAdmin = (sessionId: SQLWrapper): SQL =>
   sql`EXISTS (SELECT 1 FROM hidden_sessions hs
     WHERE hs.session_id = ${sessionId})`;
@@ -25,7 +25,7 @@ export async function sessionHidingOf(
 
 /**
  * Whether the session whose id column is `sessionId` is out of every reader's
- * sight, by the cleanup of unused sessions or by an admin: for the reads that
+ * sight, by the cleanup of unused sessions or by an owner: for the reads that
  * show sessions, never for usage or audit figures, which still count it.
  */
 export const sessionCleanedUp = (sessionId: SQLWrapper): SQL =>

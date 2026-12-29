@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiName } from "../domain/api-name.ts";
 import {
   ENDING_ASKED_AS_VALUES,
   ENDING_CAUSE_VALUES,
@@ -67,7 +68,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
   closed_reason: z
     .enum([
@@ -80,7 +81,7 @@ const pendingRequestBase = {
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
@@ -92,6 +93,16 @@ export const permissionClassifierSchema = z
     reason: z.string().min(1).max(CLASSIFIER_REASON_MAX_LENGTH),
   })
   .strict();
+
+// The engine asks a person once this many of its refusals came. Beside the
+// classifier, not in it: a server or a page older than this reads that one
+// whole.
+export const classifierLimitSchema = z.object({
+  kind: z.enum(["in_a_row", "in_all"]),
+  count: z.number().int().positive(),
+  reason: z.string().min(1).max(CLASSIFIER_REASON_MAX_LENGTH),
+});
+export type ClassifierLimit = z.infer<typeof classifierLimitSchema>;
 
 /**
  * The folder a tool call was made in, as a worker sends it: a path within the
@@ -141,6 +152,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     classifier: permissionClassifierSchema.optional().meta({
       description:
         "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
+    }),
+    classifier_limit: classifierLimitSchema.optional().meta({
+      description:
+        "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
     }),
     confirm: mcpConfirmViewSchema.optional().meta({
       description:
@@ -201,7 +216,7 @@ export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:
@@ -255,17 +270,17 @@ export const stoppedWaitItemSchema = z.object({
 });
 export const endingNoticeItemSchema = z.object({
   id: z.guid(),
-  // Null for an admin who cannot see the session now.
+  // Null for an owner who cannot see the session now.
   session_id: sessionIdSchema.nullable(),
   // Null when the caller cannot see the session now.
   session: z.object({ title: z.string().nullable() }).nullable(),
   // Null for an agent GET /v1/sessions does not name to the caller.
   agent_name: z.string().nullable(),
-  asked_as: z.enum(ENDING_ASKED_AS_VALUES),
+  asked_as: z.enum(ENDING_ASKED_AS_VALUES.map((stored) => apiName(stored))),
   // Only `closed` ended the session (ENDING_CAUSE_VALUES).
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,
-  // For an admin who cannot see the session; else empty.
+  // For an owner who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
   // Of `saves_failing` in a session the caller sees: whether a push to GitHub
   // can keep the work. Absent from an older server.

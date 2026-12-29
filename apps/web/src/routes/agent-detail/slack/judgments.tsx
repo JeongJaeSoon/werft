@@ -194,7 +194,7 @@ export function SlackJudgments({
   manages,
 }: {
   readonly agentId: string;
-  /** Admin or the agent's admin: who the server answers. */
+  /** Owner or the agent's manager: who the server answers. */
   readonly manages: boolean;
 }) {
   const { t } = useI18n();

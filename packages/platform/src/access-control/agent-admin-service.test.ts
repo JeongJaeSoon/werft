@@ -41,15 +41,15 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       {
         teamId: TEAM,
         name: "Finance",
-        memberNames: ["Ada", null],
+        managerNames: ["Ada", null],
         createdBy: null,
         createdAt: AT,
       },
     ],
-    managingTeam: { teamId: TEAM, name: "Platform", memberNames: ["Grace"] },
+    managingTeam: { teamId: TEAM, name: "Platform", managerNames: ["Grace"] },
   };
-  const ADMINS_VIEW = {
-    users: [
+  const MANAGERS_VIEW = {
+    managers: [
       {
         user_id: SUBJECT,
         email: "admin@example.invalid",
@@ -58,11 +58,13 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         created_at: AT.toISOString(),
       },
     ],
-    teams: [
+  };
+  const TEAMS_VIEW = {
+    additional_teams: [
       {
         team_id: TEAM,
         name: "Finance",
-        member_names: ["Ada", null],
+        manager_names: ["Ada", null],
         created_by: null,
         created_at: AT.toISOString(),
       },
@@ -70,7 +72,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     managing_team: {
       team_id: TEAM,
       name: "Platform",
-      member_names: ["Grace"],
+      manager_names: ["Grace"],
     },
   };
   const AGENT_ROW = { id: AGENT } as Agent;
@@ -90,8 +92,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       kind: "user",
       id: USER,
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     crypto.randomUUID(),
@@ -111,7 +113,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   );
   const NO_LONGER_ADMIN = error(
     "FORBIDDEN",
-    "The caller no longer holds agent.admin.manage",
+    "The caller no longer holds agent.managers.manage",
     403,
     { reason_code: "role" },
   );
@@ -138,16 +140,23 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     add:
       (kind: "users" | "teams"): Run =>
       (s) =>
-        s.addAgentAdmin(caller, AGENT, kind, SUBJECT),
+        kind === "users"
+          ? s.addAgentManager(caller, AGENT, SUBJECT)
+          : s.addAgentAdditionalTeam(caller, AGENT, SUBJECT),
     remove:
       (kind: "users" | "teams"): Run =>
       (s) =>
-        s.removeAgentAdmin(caller, AGENT, kind, SUBJECT),
+        kind === "users"
+          ? s.removeAgentManager(caller, AGENT, SUBJECT)
+          : s.removeAgentAdditionalTeam(caller, AGENT, SUBJECT),
     team: ((s) => s.set(caller, AGENT, { team_id: TEAM })) as Run,
     assign:
       (kind: "users" | "teams"): Run =>
       (s) =>
-        s.assignOwnerlessAgentAdmin(caller, AGENT, kind, SUBJECT),
+        s.assignAgentManager(caller, AGENT, {
+          kind: kind === "users" ? "user" : "team",
+          id: SUBJECT,
+        }),
   };
 
   // A kind outside every result type, and names every object inherits.
@@ -162,14 +171,21 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         method,
         users,
         { outcome: done, admins: ADMINS },
-        { admins: ADMINS_VIEW, receipt_id: RECEIPT },
+        { ...MANAGERS_VIEW, receipt_id: RECEIPT },
       ],
       [
         `${method} users → unchanged`,
         method,
         users,
         { outcome: "unchanged", admins: ADMINS },
-        { admins: ADMINS_VIEW, receipt_id: null },
+        { ...MANAGERS_VIEW, receipt_id: null },
+      ],
+      [
+        `${method} teams → ${done}`,
+        method,
+        RUN[method]("teams"),
+        { outcome: done, admins: ADMINS },
+        { ...TEAMS_VIEW, receipt_id: RECEIPT },
       ],
       [
         `${method} users → not_found`,
@@ -211,13 +227,13 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         TEAM_NOT_ALLOWED,
       ],
       [
-        `${method} users → last_admin`,
+        `${method} users → last_manager`,
         method,
         users,
-        { outcome: "last_admin" },
+        { outcome: "last_manager" },
         error(
-          "LAST_AGENT_ADMIN",
-          "This is the agent's last admin; add another person or team first",
+          "LAST_AGENT_MANAGER",
+          "This is the agent's last manager; add another person or team first",
           409,
         ),
       ],
@@ -227,7 +243,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
           method,
           users,
           { outcome, admins: ADMINS },
-          { admins: ADMINS_VIEW, receipt_id: RECEIPT },
+          { ...MANAGERS_VIEW, receipt_id: RECEIPT },
         ],
       ),
     ];
@@ -290,10 +306,10 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       RUN.team,
       { outcome: "team_empty", agentIds: [] },
       error(
-        "LAST_AGENT_ADMIN",
-        "The managing team has no active member; add one first",
+        "LAST_AGENT_MANAGER",
+        "Nobody manages that team; name a team manager first",
         409,
-        { agent_ids: [] },
+        { reason_code: "team_without_manager", agent_ids: [] },
       ),
     ],
     [
@@ -302,10 +318,10 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       RUN.team,
       { outcome: "team_empty", agentIds: AGENT_IDS },
       error(
-        "LAST_AGENT_ADMIN",
-        "No active member would be left in the managing team of these agents; add one first",
+        "LAST_AGENT_MANAGER",
+        "Nobody manages that team; name a team manager first",
         409,
-        { agent_ids: AGENT_IDS },
+        { reason_code: "team_without_manager", agent_ids: AGENT_IDS },
       ),
     ],
     [
@@ -330,10 +346,10 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       "assignOwnerless",
       RUN.assign("users"),
       { outcome: "assigned", agent: AGENT_ROW, admins: ADMINS },
-      { agent: AGENT_ROW, admins: ADMINS_VIEW, receipt_id: RECEIPT },
+      { agent: AGENT_ROW, receipt_id: RECEIPT },
     ],
     ...(
-      ["user_disabled", "team_archived", "team_no_active_member"] as const
+      ["user_disabled", "team_archived", "team_without_manager"] as const
     ).map(
       (reason): Row => [
         `assignOwnerless users → subject_inactive (${reason})`,
@@ -341,8 +357,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         RUN.assign("users"),
         { outcome: "subject_inactive", reason },
         error(
-          "ADMIN_SUBJECT_INACTIVE",
-          "That person or team has no active member to administer the agent",
+          "MANAGER_SUBJECT_INACTIVE",
+          "That person is disabled, or nobody active manages that team",
           409,
           { reason_code: reason },
         ),
@@ -375,7 +391,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       RUN.assign("users"),
       { outcome: "not_ownerless" },
       error(
-        "AGENT_NOT_OWNERLESS",
+        "AGENT_HAS_MANAGER",
         "The agent is archived or someone administers it now",
         409,
       ),
@@ -387,7 +403,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "subject_changing" },
       error(
         "REVISION_CONFLICT",
-        "The team's members kept changing while it was being named; try again",
+        "The people in the team kept changing while it was being named; try again",
         409,
       ),
     ],
@@ -398,7 +414,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "actor_inactive" },
       error(
         "FORBIDDEN",
-        "The caller no longer holds agent.ownerless.manage",
+        "The caller no longer holds agent.without_manager.assign",
         403,
         { reason_code: "role" },
       ),
@@ -409,7 +425,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         "assignOwnerless",
         RUN.assign("users"),
         { outcome, agent: AGENT_ROW, admins: ADMINS },
-        { agent: AGENT_ROW, admins: ADMINS_VIEW, receipt_id: RECEIPT },
+        { agent: AGENT_ROW, receipt_id: RECEIPT },
       ],
     ),
   ];
@@ -422,6 +438,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     test(name, async () => {
       const store: AgentAdminStore & ManagingTeamStore = {
         list: unused,
+        managerCandidates: unused,
         add: unused,
         remove: unused,
         listOwnerless: unused,

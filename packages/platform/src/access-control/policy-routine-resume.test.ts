@@ -9,8 +9,8 @@ import {
 } from "@werft-ai/contracts";
 import { createAuthorizationPolicy } from "./policy.ts";
 
-// [Turn back on] is the one routine move Slack may make: an agent admin or a
-// workspace manager, as on the web, held to the installation and the channel
+// [Turn back on] is the one routine move Slack may make: an agent manager or a
+// workspace owner, as on the web, held to the installation and the channel
 // as the start it leads to; routine.manage stays the web's.
 
 const WORKSPACE = crypto.randomUUID();
@@ -47,8 +47,8 @@ function policyFor(role: WorkspaceRole, agentAdmin: boolean) {
     agents: {
       agentOf: async (_workspaceId, resource) =>
         resource.kind === "agent" ? resource.id : null,
-      isAdmin: async (_workspaceId, agentId, userId) =>
-        agentAdmin && agentId === AGENT && userId === PERSON,
+      relationTo: async (_workspaceId, agentId, userId) =>
+        agentAdmin && agentId === AGENT && userId === PERSON ? "manager" : null,
     },
   });
 }
@@ -98,37 +98,37 @@ async function reason(
 }
 
 describe("routine.resume on Slack", () => {
-  test("a workspace manager and the agent's admin pass; any other member is refused for role", async () => {
-    expect(await reason("admin", false, slack())).toBe("ok");
+  test("a workspace owner and the agent's manager pass; any other member is refused for role", async () => {
+    expect(await reason("owner", false, slack())).toBe("ok");
     expect(await reason("member", true, slack())).toBe("ok");
     expect(await reason("member", false, slack())).toBe("role");
   });
 
   test("an installation without sessions:write refuses even a manager", async () => {
     const subject = slack({ scopes: ["sessions:read", "sessions:control"] });
-    expect(await reason("admin", false, subject)).toBe("surface_ceiling");
+    expect(await reason("owner", false, subject)).toBe("surface_ceiling");
     expect(await reason("member", true, subject)).toBe("surface_ceiling");
   });
 
-  test("a channel whose ceiling has no session.submit refuses a manager and the agent's admin", async () => {
+  test("a channel whose ceiling has no session.submit refuses a manager and the agent's manager", async () => {
     const subject = slack({
       ceiling: {
         actions: ["session.read", "session.control"],
         disclosure: "full",
       },
     });
-    expect(await reason("admin", false, subject)).toBe("surface_ceiling");
+    expect(await reason("owner", false, subject)).toBe("surface_ceiling");
     expect(await reason("member", true, subject)).toBe("surface_ceiling");
   });
 
   test("another agent's app reaches none", async () => {
-    expect(await reason("admin", false, slack({ agentId: OTHER_AGENT }))).toBe(
+    expect(await reason("owner", false, slack({ agentId: OTHER_AGENT }))).toBe(
       "agent_ceiling",
     );
   });
 
   test("routine.manage stays outside Slack's ceiling, for a manager too", async () => {
-    expect(await reason("admin", false, slack(), "routine.manage")).toBe(
+    expect(await reason("owner", false, slack(), "routine.manage")).toBe(
       "surface_ceiling",
     );
     expect(await reason("member", true, slack(), "routine.manage")).toBe(
@@ -138,10 +138,10 @@ describe("routine.resume on Slack", () => {
 });
 
 describe("routine.resume on the web", () => {
-  test("allows whom routine.manage allows, for each role and agent admin", async () => {
+  test("allows whom routine.manage allows, for each role and agent manager", async () => {
     const table: [WorkspaceRole, boolean][] = [
-      ["admin", false],
-      ["admin", true],
+      ["owner", false],
+      ["owner", true],
       ["member", true],
       ["member", false],
     ];

@@ -62,7 +62,7 @@ export type FakeSlackWebApi = {
   handle(request: Request): Promise<Response | null>;
   /** A refresh token tooling.tokens.rotate takes once, as a pasted config token. */
   issueConfigToken(): string;
-  /** Follows an authorize URL as an approving admin would; returns the code. */
+  /** Follows an authorize URL as an approving owner would; returns the code. */
   authorize(authorizeUrl: string): { code: string; state: string | null };
   apps: Map<string, FakeSlackApp>;
   calls: FakeSlackCall[];
@@ -894,7 +894,9 @@ export function createFakeSlackWebApi(
     "chat.postMessage"(context) {
       const ts = post("chat.postMessage", context, null);
       if (missingTs.delete("chat.postMessage")) return {};
-      return { channel: context.params.channel, ts };
+      // To a person: Slack names the direct message it put it in.
+      const channel = context.params.channel?.replace(/^[UW]/, "D");
+      return { channel, ts };
     },
 
     "chat.postEphemeral"(context) {
@@ -1416,7 +1418,7 @@ export function createFakeSlackWebApi(
 
     async handle(request) {
       const url = new URL(request.url);
-      // The consent screen, answered as an approving admin: the code comes
+      // The consent screen, answered as an approving owner: the code comes
       // back as JSON instead of a redirect, so curl can drive an install.
       if (
         url.pathname === "/fake/oauth/authorize" &&

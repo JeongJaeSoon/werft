@@ -38,12 +38,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
-import {
-  administeredAgentsQuery,
-  agentsQuery,
-  scopedKey,
-} from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { agentsQuery, scopedKey } from "../api/queries.ts";
 import {
   AgentLastChange,
   agentTeamText,
@@ -56,6 +51,7 @@ import {
   RosterStateText,
   rosterState,
 } from "../components/agent-state.tsx";
+import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { isPlainClick } from "../components/row-link.ts";
@@ -118,18 +114,17 @@ export function RosterScreen() {
   const { client } = useWerft();
   const navigate = useNavigate();
   const tab = rosterSearch(useSearch({ from: "/authed/dm" })).tab ?? "all";
-  const member = useRole() === "member";
   const agents = useQuery(agentsQuery(client));
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: member,
-  });
+  const {
+    everywhere,
+    agents: mine,
+    read: administered,
+  } = useAgentsAllowing("agent.manage");
   const opened = useOpened("agent");
 
   const listed = rosterAgents(agents.data?.items ?? []);
-  const managed = new Set(
-    member ? (administered.data?.items ?? []).map((item) => item.id) : [],
-  );
+  // Whoever manages every agent has none to tell apart.
+  const managed = new Set(mine?.map((item) => item.id));
   const inTab = (agent: AgentListItem, which: RosterTab | "all") =>
     which === "all"
       ? true
@@ -140,12 +135,14 @@ export function RosterScreen() {
     listed.filter((agent) => inTab(agent, which)).length;
   const rows = listed.filter((agent) => inTab(agent, tab));
   const picked = rows.find((agent) => agent.id === opened.id) ?? rows[0];
-  const tabs: readonly RosterTab[] = member ? [...STATES, "managed"] : STATES;
+  const tabs: readonly RosterTab[] = everywhere
+    ? STATES
+    : [...STATES, "managed"];
 
   return (
-    <Page title={t("shell.group.agents")} description={t("roster.description")}>
+    <Page title={t("shell.group.agents")}>
       {agents.isPending ||
-      (member && tab === "managed" && administered.isPending) ? (
+      (!everywhere && tab === "managed" && administered.isPending) ? (
         <Skeleton lines={3} label={t("status.loading.title")} />
       ) : agents.isError ? (
         <LoadFailure
@@ -190,7 +187,7 @@ export function RosterScreen() {
                   rows={rows}
                   picked={picked?.id}
                   managed={managed}
-                  member={member}
+                  member={!everywhere}
                   onPick={opened.show}
                 />
               )}
@@ -378,7 +375,7 @@ function RosterRow({
               {t("roster.dmOff")}
             </Text>
           ) : null}
-          {member && manager ? (
+          {manager ? (
             <Badge variant="gray" data-slot="manager-tag" className="shrink-0">
               {t("roster.manager")}
             </Badge>
@@ -411,7 +408,6 @@ function AgentPanel({
   const about = aboutOf(agent);
   const summary = agent.summary;
   const stop = agent.emergency_stop;
-  const member = useRole() === "member";
   const format = OPERATIONS_MESSAGES[locale].format;
   const dash = "—";
   const counts = summary?.connection_counts;
@@ -437,7 +433,7 @@ function AgentPanel({
           <Heading level={2} className="min-w-0 truncate" title={agent.name}>
             {agent.name}
           </Heading>
-          {member && manager ? (
+          {manager ? (
             <Badge variant="gray" className="shrink-0">
               {t("roster.manager")}
             </Badge>

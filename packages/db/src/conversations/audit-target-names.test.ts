@@ -38,9 +38,9 @@ const other = randomUUID();
 const manager = randomUUID();
 /** Administers `Beta` and is inside no other agent. */
 const member = randomUUID();
-/** Another workspace's admin. */
+/** Another workspace's owner. */
 const stranger = randomUUID();
-/** An admin of both. */
+/** An owner of both. */
 const both = randomUUID();
 const agent = {
   alpha: randomUUID(),
@@ -100,10 +100,10 @@ beforeAll(async () => {
     { id: other, slug: "other", name: "Other" },
   ]);
   for (const [userId, workspaceId, role, displayName] of [
-    [manager, acme, "admin", "Mina"],
+    [manager, acme, "owner", "Mina"],
     [member, acme, "member", "Jun"],
-    [stranger, other, "admin", "Stranger"],
-    [both, acme, "admin", "Bora"],
+    [stranger, other, "owner", "Stranger"],
+    [both, acme, "owner", "Bora"],
   ] as const) {
     await db.insert(users).values({
       id: userId,
@@ -114,7 +114,7 @@ beforeAll(async () => {
   }
   await db
     .insert(memberships)
-    .values({ workspaceId: other, userId: both, role: "admin" });
+    .values({ workspaceId: other, userId: both, role: "owner" });
   for (const [name, id, workspaceId] of [
     ["Alpha", agent.alpha, acme],
     ["Beta", agent.beta, acme],
@@ -327,7 +327,7 @@ test.each([
   ["team", team.elsewhere, "Far team"],
   ["extension_bundle", skill.elsewhere, "far-triage"],
 ])(
-  "an admin of two workspaces is told each one's names in its own log: %s",
+  "an owner of two workspaces is told each one's names in its own log: %s",
   async (kind, id, name) => {
     expect(
       await auditTargetNames(db, other, viewer(both), [{ kind, id }]),
@@ -344,7 +344,7 @@ test("a session's title goes to those who see the session", async () => {
   for (const hidden of [session.managers, session.channel, session.dm]) {
     expect(await nameOf(viewer(member), "session", hidden)).toBeNull();
   }
-  // An admin is told no more: the channel's members alone are.
+  // An owner is told no more: the channel's members alone are.
   expect(await nameOf(viewer(manager), "session", session.channel)).toBeNull();
   expect(
     await nameOf(viewer(manager, [channel]), "session", session.channel),
@@ -373,7 +373,7 @@ test("a target of an agent the reader is not told of goes whole", async () => {
   ] as const) {
     expect(await hiddenFrom(viewer(member), kind, id), kind).toBe(false);
   }
-  // An admin keeps the id of a deleted one.
+  // An owner keeps the id of a deleted one.
   expect(await hiddenFrom(viewer(manager), "agent", agent.gone)).toBe(false);
 });
 

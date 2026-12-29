@@ -57,7 +57,7 @@ export interface EngineTelemetry {
   units: readonly string[];
   /**
    * What each attribute that says nothing of a conversation, code or a tool
-   * holds. Unless an admin has the rest sent, no other name goes, nor another
+   * holds. Unless an owner has the rest sent, no other name goes, nor another
    * value under one of these.
    */
   attributes: Readonly<Record<string, KnownValue>>;

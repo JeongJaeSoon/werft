@@ -511,7 +511,7 @@ export const slackInboundEvents = pgTable(
 // mark of a message nothing Werft keeps points at (knownSlackSource), and that
 // is no post of an agent's, is removed SLACK_SOURCE_MARK_UNKNOWN_RETENTION_MS
 // after `marked_at`, long enough for the message itself to arrive after its
-// delete. An admin's mark (`admin_deleted`) is never removed: Slack still gives
+// delete. An owner's mark (`admin_deleted`) is never removed: Slack still gives
 // its message.
 export const deletedSources = pgTable(
   "deleted_sources",
@@ -622,14 +622,14 @@ export const surfaceBindings = pgTable(
       .notNull()
       .default("deny"),
     /**
-     * Whether the channel's MCP calls may use the agent's own account, as an
-     * admin of the agent set this channel. Null: no one set it, so the agent's
+     * Whether the channel's MCP calls may use the agent's own account, as a
+     * manager of the agent set this channel. Null: no one set it, so the agent's
      * `agent_account_public_channels` says (`agentAccountOn`).
      */
     agentAccount: boolean("agent_account"),
     /**
      * When a guest in the channel paused the agent's account. Guests leaving do
-     * not end it; only an admin of the agent turning the switch on does.
+     * not end it; only a manager of the agent turning the switch on does.
      */
     agentAccountGuestPausedAt: timestamp("agent_account_guest_paused_at", {
       withTimezone: true,
@@ -678,7 +678,7 @@ export const surfaceBindings = pgTable(
      */
     sharedSince: timestamp("shared_since", { withTimezone: true }),
     /**
-     * Whether an admin of the agent turned on connected tools, and posting
+     * Whether a manager of the agent turned on connected tools, and posting
      * files, here while another organization shares the channel.
      */
     sharedTools: boolean("shared_tools").notNull().default(false),
@@ -1327,7 +1327,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL OR ${table.body} ->> 'called' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL OR ${table.body} ->> 'called' IS NOT NULL OR (${table.body} ? 'tells' AND ${table.progressKey} IS NULL AND ${table.kind} <> 'reply' AND (${table.kind} <> 'notice' OR ${table.body} ? 'by_dm'))) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",
@@ -1394,18 +1394,12 @@ export const slackOutbox = pgTable(
     index("slack_outbox_progress_idx")
       .on(table.installationId, table.progressKey, table.seq)
       .where(sql`${table.progressKey} IS NOT NULL`),
-    // The lines saying a request starts late, to take down (late-starts.ts).
-    index("slack_outbox_start_late_idx")
-      .on(table.seq)
-      .where(
-        sql`${table.kind} = 'progress' AND starts_with(${table.progressKey}, 'start_late:')`,
-      ),
     check(
       "slack_outbox_status_check",
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
     ),
     // slackOutboxChannelRefused: no row names a Slack user as its channel
-    // but an approval wait's, an agent admin's and a publisher's direct
+    // but an approval wait's, an agent manager's and a publisher's direct
     // message (and a model notice's, which fails at send).
     check(
       "slack_outbox_channel_check",

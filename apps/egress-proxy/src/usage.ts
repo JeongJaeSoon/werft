@@ -6,6 +6,8 @@
  * the budget errs on counting too much.
  */
 
+import { mediaIn } from "./media-tokens.ts";
+
 /** The figures of one metered call, whichever API the answer came from. */
 export type MessagesUsage = {
   model: string;
@@ -108,10 +110,12 @@ function requested(request: Uint8Array | null): {
   maxTokens: number;
   speed: string;
   inferenceGeo: string;
+  messages?: unknown;
 } {
   try {
     const body = JSON.parse(new TextDecoder().decode(request ?? undefined));
     return {
+      messages: body?.messages,
       model:
         typeof body?.model === "string" && body.model !== ""
           ? body.model
@@ -285,13 +289,23 @@ export function unbilledUsage(request: Uint8Array | null): MessagesUsage {
   return usageOf(requested(request).model, {}, false, request);
 }
 
-/** A call charged from its request alone: see the module comment. */
+/**
+ * A call charged from its request alone: see the module comment. Each byte is
+ * an input token, but for the images and PDFs that can be read, whose tokens
+ * are bounded by what they are. Those are told apart as hour-long cache
+ * writes, the dearest a prompt token is billed: a call that ends unanswered
+ * is charged a quarter of its input bytes, and these are no bytes.
+ */
 export function requestEstimate(request: Uint8Array | null): MessagesUsage {
-  const { model, maxTokens, speed, inferenceGeo } = requested(request);
+  const { model, maxTokens, speed, inferenceGeo, messages } =
+    requested(request);
+  const media = mediaIn(model, messages);
   return usageOf(
     model,
     {
-      input_tokens: request?.byteLength ?? 0,
+      input_tokens: (request?.byteLength ?? 0) - media.bytes,
+      cache_creation_input_tokens: media.tokens,
+      oneHour: media.tokens,
       output_tokens: maxTokens,
       speed,
       inferenceGeo,
@@ -299,6 +313,15 @@ export function requestEstimate(request: Uint8Array | null): MessagesUsage {
     true,
     request,
   );
+}
+
+/** An estimate's prompt, for an answer that named no token count. */
+function promptOf(estimate: MessagesUsage): Counts {
+  return {
+    input_tokens: estimate.input_tokens,
+    cache_creation_input_tokens: estimate.cache_creation_input_tokens,
+    oneHour: estimate.cache_creation_1h_input_tokens,
+  };
 }
 
 export type UsageMeter = {
@@ -436,7 +459,7 @@ export function usageMeter(
             ...(allowed === undefined
               ? {}
               : {
-                  input_tokens: counts.input_tokens ?? allowed.input_tokens,
+                  ...promptOf(allowed),
                   speed: counts.speed ?? allowed.speed,
                 }),
             output_tokens: Math.max(
@@ -479,10 +502,14 @@ export function usageMeter(
             // Only the tokens come from the request: the model, searches and
             // speed the answer named still price it, so that an alias nothing
             // prices is not charged as the model asked for.
-            const { input_tokens, output_tokens } = requestEstimate(request);
+            const allowed = requestEstimate(request);
             return usageOf(
               model,
-              { ...said, input_tokens, output_tokens },
+              {
+                ...said,
+                ...promptOf(allowed),
+                output_tokens: allowed.output_tokens,
+              },
               true,
               request,
             );

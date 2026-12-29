@@ -12,7 +12,7 @@ const methodsSchema = z.array(z.string()).nullable();
 
 // What moving an agent to another managing team cuts, and what the new team
 // looks through afterwards. An agent's own connections, repositories, named
-// admins and API keys do not go over by themselves: each is cut unless the
+// owners and API keys do not go over by themselves: each is cut unless the
 // change names it.
 
 const hostSchema = z
@@ -105,24 +105,21 @@ export const managingTeamChangePreviewSchema = z
      */
     waiting_requests: z.number().int().nonnegative(),
     /**
-     * Named admins who would stop being admins. People of the new team, and
-     * the new team itself, are left out: they manage the agent through it.
+     * Named managers who would stop being ones. Managers of the new team are
+     * left out: they manage the agent through it.
      */
-    admins: z
-      .object({
-        users: z.array(
-          z
-            .object({
-              user_id: userIdSchema,
-              name: z.string(),
-              photo_url: photoUrlSchema,
-              team_names: z.array(z.string()),
-            })
-            .strict(),
-        ),
-        teams: z.array(countedTeamSchema),
-      })
-      .strict(),
+    managers: z.array(
+      z
+        .object({
+          user_id: userIdSchema,
+          name: z.string(),
+          photo_url: photoUrlSchema,
+          team_names: z.array(z.string()),
+        })
+        .strict(),
+    ),
+    /** Additional teams it would take off; the new team is left out. */
+    additional_teams: z.array(countedTeamSchema),
     api_keys: z.array(
       z
         .object({
@@ -167,7 +164,7 @@ export const managingTeamReviewSchema = z
     cut: agentOwnConnectionsSchema,
     /** Of the routines it paused, those not turned on again or deleted. */
     paused_routine_count: z.number().int().nonnegative(),
-    removed_admins: z.array(z.string()),
+    removed_managers: z.array(z.string()),
     revoked_api_key_count: z.number().int().nonnegative(),
     cancelled_request_count: z.number().int().nonnegative(),
     /** Live keys made before the change that no one chose to keep. */

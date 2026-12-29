@@ -50,7 +50,7 @@ import {
 } from "react";
 import { useMe } from "../../../auth/guard.tsx";
 import {
-  useAdministersAgent,
+  useAgentAction,
   useManagesAgent,
 } from "../../../components/agent-access.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
@@ -251,7 +251,7 @@ function defaultReportOf(rollout: string | undefined): ReportMode | null {
   return rollout === "on" ? "progress" : "per_step";
 }
 
-/** What an agent's admin answers to a private channel that waits. */
+/** What an agent's manager answers to a private channel that waits. */
 const DECISIONS = [
   {
     decision: "approve",
@@ -687,9 +687,9 @@ export function SlackChannels({
         void cache.invalidateQueries({ queryKey: [...key, "bindings"] });
     },
   });
-  // The server lets only the agent's own admins approve: a workspace admin
-  // who is not one sees the row wait like anyone else.
-  const canApprove = useAdministersAgent();
+  // The server lets only the agent's own managers approve: an owner who is
+  // not one sees the row wait like anyone else.
+  const canApprove = useAgentAction("binding.approve");
   const resolve = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: ({

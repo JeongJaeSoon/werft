@@ -34,7 +34,7 @@ const ROUNDS = 20;
 // team to an ownerless agent, at once: the naming lands with someone in the
 // team still live (an archive after it goes through the archive's own
 // exception), or reads the other write and is refused. Never a naming
-// committed with no live admin left.
+// committed with no live owner left.
 integration(
   "naming a team to an ownerless agent while the team is archived or its member disabled",
   () => {
@@ -50,7 +50,7 @@ integration(
       await pool.query(`
       CREATE FUNCTION test_named_team_live() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        IF NEW.operation = 'assign_ownerless_agent_admin'
+        IF NEW.operation = 'assign_agent_manager'
           AND NEW.result->'subject'->>'kind' = 'team'
           AND NOT EXISTS (
             SELECT 1 FROM agent_admin_teams a
@@ -78,14 +78,14 @@ integration(
       await database.drop();
     }, 60_000);
 
-    // An agent whose only admin's membership is disabled, and a live team
+    // An agent whose only owner's membership is disabled, and a live team
     // with one enabled member that administers nothing yet.
     async function round() {
       const ws = randomUUID();
       await db
         .insert(workspaces)
         .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-      const owner = await person(db, ws, "admin");
+      const owner = await person(db, ws, "owner");
       const gone = await person(db, ws, "member");
       const agentId = randomUUID();
       await fixtureAgent(
@@ -237,7 +237,7 @@ integration(
           expect(queued).toBe(true);
           expect(await naming).toEqual({
             outcome: "subject_inactive",
-            reason: "team_no_active_member",
+            reason: "team_without_manager",
           });
           expect(await receiptCount(receiptId)).toBe(0);
           expect(await liveTeamRows(r.agentId)).toBe(0);
@@ -250,12 +250,12 @@ integration(
     // The naming locks only the first members it read; when all of them went
     // meanwhile, it reads the team again rather than refuse a team that still
     // has someone live.
-    test(`a team whose first ${TEAM_MEMBERS_LOCKED} live members are disabled while the naming reads them: it reads again and names the team for the one left`, async () => {
+    test(`a team whose first ${TEAM_MEMBERS_LOCKED} live managers are disabled while the naming reads them: it reads again and names the team for the one left`, async () => {
       const r = await round();
       const ids = [r.memberId];
       for (let i = 0; i < TEAM_MEMBERS_LOCKED; i++) {
         const member = await person(db, r.ws, "member");
-        await joinTeam(db, r.owner, r.teamId, member);
+        await joinTeam(db, r.owner, r.teamId, member, "manager");
         ids.push(idOf(member));
       }
       // uuid order is byte order, which lowercase hex text sorts the same.
@@ -283,9 +283,9 @@ integration(
     // the agent is ownerless. A held transaction locks the team and adds the
     // member back, uncommitted. The naming starts from a read that still has
     // that member, waits on the team lock, and goes on once the re-add
-    // commits: the admin row is already there, so the naming adds nothing and
+    // commits: the manager row is already there, so the naming adds nothing and
     // must not claim it did.
-    test("a team already admin of the agent gets its member back while the naming waits: refused as no longer ownerless, with no receipt", async () => {
+    test("a team already manager of the agent gets its member back while the naming waits: refused as no longer ownerless, with no receipt", async () => {
       const r = await round();
       await db.insert(agentAdminTeams).values({
         workspaceId: r.ws,
@@ -309,7 +309,7 @@ integration(
           [r.teamId],
         );
         await held.query(
-          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
           [randomUUID(), r.ws, r.teamId, r.memberId],
         );
         const receiptId = randomUUID();
@@ -334,7 +334,7 @@ integration(
       }
     });
 
-    test("a naming that commits first: the team is the admin at its commit, and a later archive goes through its own exception", async () => {
+    test("a naming that commits first: the team is the owner at its commit, and a later archive goes through its own exception", async () => {
       const r = await round();
       const receiptId = randomUUID();
       expect(

@@ -1,9 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type { UsageAchievementsResponse } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
-import { administeredAgentsQuery, scopedKey } from "../api/queries.ts";
+import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
+import { useAgentsAllowing } from "../components/assigned-agents.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -61,18 +60,14 @@ type Scope = "installation" | "agent" | "me";
  * for an agent until those they administer are read.
  */
 export function useAchievementScope(): (agentId: string) => Scope | undefined {
-  const { client } = useWerft();
   const everyone = useHasPermission("usage.installation_read");
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: !everyone,
-  });
+  const { on, read } = useAgentsAllowing("usage.agent_read", !everyone);
   return (agentId) =>
     everyone
       ? "installation"
-      : administered.data?.items.some((agent) => agent.id === agentId)
+      : on(agentId)
         ? "agent"
-        : agentId !== "" && administered.isLoading
+        : agentId !== "" && read.isLoading
           ? undefined
           : "me";
 }

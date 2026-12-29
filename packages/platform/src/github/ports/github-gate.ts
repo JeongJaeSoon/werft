@@ -53,8 +53,8 @@ export type GitHubWork = {
    */
   pullRequestUrl?: string;
   /**
-   * A workspace admin closes the pull request from the console, with a
-   * reason: an admin's end of the session does not refuse it. A stop does.
+   * A workspace owner closes the pull request from the console, with a
+   * reason: an owner's end of the session does not refuse it. A stop does.
    */
   adminClose?: true;
   /** review only: what a refusal's receipt names. */
@@ -278,7 +278,7 @@ export type GitHubSessionContext = {
   /** What stops the writes is an emergency stop that holds now. */
   emergencyStopped?: boolean;
   /**
-   * An admin ended the session: nothing of it is written but what
+   * An owner ended the session: nothing of it is written but what
    * `GitHubWork.adminClose` lets through.
    */
   adminEnded?: boolean;

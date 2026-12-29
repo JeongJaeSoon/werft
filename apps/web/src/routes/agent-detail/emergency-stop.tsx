@@ -9,6 +9,7 @@ import {
   AlertTitle,
   Button,
   DangerZoneRow,
+  Fold,
   formatTableDateTime,
   RowAction,
   SettingRow,
@@ -16,20 +17,12 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, type RefObject, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
+import { refusalText, useRole } from "../../auth/guard.tsx";
 import { ReasonDialog } from "../../components/reason-dialog.tsx";
 import { isolatedLine, useI18n } from "../../i18n/i18n.tsx";
 
 type Stop = NonNullable<Agent["emergency_stop"]>;
 type Kind = "stop" | "resume";
-
-/**
- * The server's rule for both writes: workspace admins (by role) and the
- * agent's own admins. Anyone else is not offered them.
- */
-export function useCanEmergencyStop(administers: boolean): boolean {
-  return useHasPermission("agent.emergency_stop") || administers;
-}
 
 /** Who stopped the agent, when and why. */
 export function emergencyStopLine(
@@ -223,8 +216,13 @@ function EmergencyStopDialog({
         stop ? (
           <>
             <StopScope agentId={agent.id} />
-            <p>{t("agent.estop.new")}</p>
-            <p>{t("agent.estop.undo")}</p>
+            <p>{t("agent.estop.cancelled")}</p>
+            <p>{t("agent.estop.again")}</p>
+            <Fold label={t("common.more")}>
+              {t("agent.estop.notice", {
+                text: t("agent.estop.noticeText"),
+              })}
+            </Fold>
           </>
         ) : (
           <p>{t("agent.estop.resumeBody")}</p>
@@ -240,16 +238,6 @@ function EmergencyStopDialog({
       reasonHint={t(
         stop ? "agent.estop.reasonHint" : "agent.estop.resumeReasonHint",
       )}
-      notice={
-        stop ? (
-          <div className="grid gap-1 rounded-md border p-3">
-            <Text as="p" variant="sub">
-              {t("agent.estop.notice")}
-            </Text>
-            <Text as="p">{t("agent.estop.noticeText")}</Text>
-          </div>
-        ) : null
-      }
       danger={stop}
       submitLabel={t(stop ? "agent.estop.action" : "agent.estop.resumeAction")}
       pendingLabel={t(

@@ -526,7 +526,7 @@ function AllowAddDialog({
 }
 
 /**
- * The Apps the workspace's agents work as, for its admins: the API names them
+ * The Apps the workspace's agents work as, for its owners: the API names them
  * to no one else, and a failed read only leaves the names out.
  */
 function useAuthorAppNames(): readonly string[] {
@@ -644,7 +644,7 @@ function GitHubSettings({
   const enabled = useEnabled(agentId, notify);
   const [adding, setAdding] = useState(false);
   const titleId = useId();
-  // The page opens to admins only; anyone else is told whom to ask.
+  // The page opens to owners only; anyone else is told whom to ask.
   const settingsLink = admin ? (
     <Link asChild>
       <RouterLink to="/settings/workspace/integrations/github">
@@ -709,7 +709,6 @@ function GitHubSettings({
               </Button>
             ) : null
           }
-          description={t("agentGitHub.overviewHint")}
         >
           {enableError}
           {data.enabled ? null : (
