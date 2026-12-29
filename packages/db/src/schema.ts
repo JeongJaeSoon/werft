@@ -53,6 +53,7 @@ export * from "./sessions/schema-message-files.ts";
 export * from "./sessions/schema-progress-notes.ts";
 export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-stops.ts";
+export * from "./sessions/schema-turn-continuations.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-app-questions.ts";
