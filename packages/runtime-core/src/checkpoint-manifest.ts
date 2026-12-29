@@ -215,7 +215,7 @@ export type CheckpointWorkspace = {
   /**
    * Present exactly on a version 3 manifest, whose bundles leave out the
    * history a remote already has: a restore fetches `commits` from the
-   * session's remote by id before it opens the bundles.
+   * repositories they are of, by id, before it opens the bundles.
    */
   readonly remoteBase?: CheckpointRemoteBase;
   /**
@@ -240,10 +240,15 @@ export type CheckpointRemoteBase = {
   readonly commits: readonly string[];
   /**
    * The commits the bundle header lists as prerequisites, each one of
-   * `commits` or an ancestor of one. The bundle carries their trees but no
-   * file contents.
+   * `commits` or an ancestor of one. The bundle carries their trees, and of
+   * their files only what the session changed.
    */
   readonly needs: readonly string[];
+  /**
+   * Which of `commits` are of repositories the session attached besides its
+   * own. The rest are of its own repository, all of them where this is absent.
+   */
+  readonly attached?: readonly CheckpointAttachedBase[];
   /**
    * The newest commits of HEAD's history beyond `commits` that others pushed
    * and the session merged, so a restore onto a replaced base does not take
@@ -256,6 +261,15 @@ export type CheckpointRemoteBase = {
    * large. A restore that finds it gone says that branch's work is not here.
    */
   readonly merged?: readonly CheckpointMergedCommit[];
+};
+
+/**
+ * One attached repository's part of a remote base. The id alone names it: a
+ * restore takes the address and the access from its claim, never from here.
+ */
+export type CheckpointAttachedBase = {
+  readonly repositoryId: string;
+  readonly commits: readonly string[];
 };
 
 export type CheckpointMergedCommit = {

@@ -219,6 +219,11 @@ export const workerCapabilitiesSchema = z
      */
     remote_base_restore: z.literal(true).optional(),
     /**
+     * The same, where some of that history is of repositories the session
+     * attached (`remoteBase.attached`), which the worker fetches from each.
+     */
+    attached_base_restore: z.literal(true).optional(),
+    /**
      * A claim may carry `egress_trust`, the authorities the egress proxy
      * signs inspected HTTPS with: the worker hands them to the engine's
      * tools before it starts. The attempt of a worker without the key is

@@ -18,6 +18,7 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { applyContextRestart } from "./context-restart.ts";
+import { createPostgresRepositoryPins } from "./repository-attachments.ts";
 
 // A checkpoint whose bundles leave out what the session's remote has: the
 // verdict names its first remote base commit, finalize records it on the
@@ -48,8 +49,10 @@ let db: Database;
 let gateway: WorkerGateway;
 // What the next verified checkpoint names as its remote base, if anything.
 let verdictBase: string | undefined;
+let verdictAttached = false;
 
 beforeEach(async () => {
+  verdictAttached = false;
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   verdictBase = undefined;
@@ -61,6 +64,7 @@ beforeEach(async () => {
           ...(verdictBase === undefined
             ? {}
             : { remoteBaseCommit: verdictBase }),
+          ...(verdictAttached && { remoteBaseAttached: ["docs"] }),
         };
       },
     },
@@ -169,6 +173,94 @@ describe("a checkpoint with a remote base", () => {
     expect(await claim({ remote_base_restore: true })).toMatchObject({
       restore: { revision: 0 },
     });
+  });
+
+  test("a worker that fetches only the session's own repository is not handed a session that needs an attached one's, however it was committed", async () => {
+    verdictBase = randomBytes(20).toString("hex");
+    verdictAttached = true;
+    for (const commit of ["finalize", "after"] as const) {
+      const claim = await launched(await checkpointed(commit));
+
+      await expect(claim({ remote_base_restore: true })).rejects.toThrow(
+        "history a repository it attached has",
+      );
+      expect(
+        await claim({ remote_base_restore: true, attached_base_restore: true }),
+      ).toMatchObject({ restore: { revision: 0 } });
+    }
+  });
+
+  test("a pin that failed is taken over by what a worker fetched only where the checkpoint needs the repository", async () => {
+    verdictBase = randomBytes(20).toString("hex");
+    verdictAttached = true;
+    const claim = await launched(await checkpointed());
+    const claimed = await claim({
+      remote_base_restore: true,
+      attached_base_restore: true,
+    });
+    const sessionId = claimed.session_id;
+    const fence = {
+      sessionId,
+      attemptId: claimed.attempt_id,
+      leaseEpoch: claimed.lease_epoch,
+      executionGeneration: claimed.execution_generation,
+      authRevision: claimed.auth_revision,
+    };
+    const pins = createPostgresRepositoryPins(db);
+    const [first, second] = ["a", "b"].map((digit) => digit.repeat(40)) as [
+      string,
+      string,
+    ];
+    const both = (commit: string) =>
+      ["docs", "tools"].map((repositoryId) => ({ repositoryId, commit }));
+    await pins.pin(fence, both(first));
+    await pins.pin(fence, [], both(first));
+    expect(await pins.list(sessionId)).toEqual(new Map());
+    expect(await pins.neededByCheckpoint(sessionId)).toEqual(new Set(["docs"]));
+
+    const kept = new Map([["docs", second]]);
+    expect(await pins.pin(fence, both(second))).toEqual({
+      outcome: "ok",
+      pins: kept,
+    });
+    expect(await pins.restoreFailures(sessionId)).toEqual(
+      new Map([["tools", first]]),
+    );
+    // In force again, it is written once like any other.
+    await pins.pin(fence, both(first));
+    expect(await pins.list(sessionId)).toEqual(kept);
+  });
+
+  test("what the older checkpoint a restore may fall back to needs of a repository is needed too", async () => {
+    verdictBase = randomBytes(20).toString("hex");
+    verdictAttached = true;
+    const sessionId = await checkpointed();
+    const [older] = await db
+      .select()
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, sessionId));
+    if (!older) throw new Error("checkpoint vanished");
+    await db.insert(checkpoints).values({
+      ...older,
+      revision: 1,
+      parentRevision: 0,
+      manifestRef: `${older.manifestRef}-1`,
+      remoteBaseAttached: null,
+    });
+    const pointAt = (checkpointFallbackRevision: number | null) =>
+      db
+        .update(sessions)
+        .set({ checkpointRevision: 1, checkpointFallbackRevision })
+        .where(eq(sessions.id, sessionId));
+    const pins = createPostgresRepositoryPins(db);
+    // Another session's, which needs the repository all along.
+    const other = await checkpointed();
+    expect(await pins.neededByCheckpoint(other)).toEqual(new Set(["docs"]));
+
+    await pointAt(null);
+    expect(await pins.neededByCheckpoint(sessionId)).toEqual(new Set());
+    await pointAt(0);
+    expect(await pins.neededByCheckpoint(sessionId)).toEqual(new Set(["docs"]));
   });
 
   test("a worker that cannot fetch a remote base is not handed the workspace a restarted context keeps", async () => {

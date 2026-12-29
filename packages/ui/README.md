@@ -194,6 +194,19 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 
 `tests/architecture.refusal-places.test.ts`가 다른 방법으로 거절을 그리는 곳의 수를 센다.
 
+### 버튼을 눌렀을 때
+
+누르는 동안에도, 거절된 뒤에도 버튼은 제자리에 있다. `tests/web-e2e/steady.web.ts`가 1440과 390에서 잰다.
+
+- 기다리는 동안 글을 바꾸지 않는다. `Button`의 `busy`가 같은 크기 안에서 표시를 돌린다.
+- 미리 알 수 있는 거절은 누르기 전에 말한다. 칸의 규칙은 `packages/contracts`의 것을 서버와 함께 쓴다.
+- 거절된 이유는 `RefusalNote`로 누른 버튼 곁에, 고칠 칸이 하나면 `over`로 그 칸 위에 띄운다. 떠 있어서 아무것도 밀지 않는다. 붉은 줄이나 상자를 화면 안에 새로 넣지 않는다.
+- 쪽지는 다시 누르거나, Escape를 누르거나, 보낸 값을 고치면 사라진다. 칸의 붉은 표시도 고치면 함께 사라진다.
+- 누른 버튼이 화면에서 사라졌으면 이유는 아래 알림에 나오고, 닫을 때까지 남는다.
+- mutation이 아닌 쓰기는 `apps/web`의 `useSentPress`가 누른 버튼을 기억한다.
+
+`tests/architecture.refusal-places.test.ts`가 다른 방법으로 거절을 그리는 곳의 수를 센다.
+
 ### 긴 목록
 
 서버가 세는 목록은 이전/다음으로 넘기고 "242개 가운데 1–12"를 적는다(`apps/web`의 `useCursorPage`·`useClientPage`·`ListPagination`). 한 쪽은 창 높이에 맞춰 10~50행, 폰은 12행이다. 첫 줄 번호가 주소의 `?from=`에 남는다. 시간순으로 이어 읽는 기록과 창 안의 짧은 목록은 "더 보기"를 쓴다. 어느 화면이 어느 쪽인지는 기준 시안의 "규칙"에 있다.
