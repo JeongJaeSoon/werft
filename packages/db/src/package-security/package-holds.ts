@@ -81,6 +81,17 @@ function refusalOf(report: PackageHoldReport) {
     };
   }
   const { publishedAt, minReleaseAgeDays: days } = report;
+  if (publishedAt === null) {
+    return {
+      result: {
+        published_at: null,
+        available_at: null,
+        min_release_age_days: days,
+        reason_code: "release_too_new",
+      },
+      message: `${report.package}@${report.version} is held: releases are taken once they are ${days} days old, and the registry does not say when it was published`,
+    };
+  }
   const availableAt = new Date(
     publishedAt.getTime() + days * DAY_MS,
   ).toISOString();

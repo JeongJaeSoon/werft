@@ -9,7 +9,11 @@ export type PackageHoldReport = {
   /** `*` when the package itself was refused, every version of it. */
   version: string;
 } & (
-  | { publishedAt: Date; minReleaseAgeDays: number }
+  | {
+      /** Null when the registry does not say. */
+      publishedAt: Date | null;
+      minReleaseAgeDays: number;
+    }
   /** The advisory that says it is malicious. */
   | { advisoryId: string }
 );

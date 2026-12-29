@@ -426,6 +426,8 @@ export function createPackageReads(
     fields: Readonly<Record<string, unknown>>,
     session: PackageSession,
     note = "",
+    // Whether the registry could not be asked when it was published.
+    unread = false,
   ): Response {
     const about = { registry, package: name, version: version ?? "*" };
     if (why.kind === "malicious") {
@@ -442,6 +444,10 @@ export function createPackageReads(
         ...fields,
         ...about,
       });
+      if (wait !== null && !unread) {
+        const minReleaseAgeDays = wait.days;
+        session.onRefused({ ...about, publishedAt: null, minReleaseAgeDays });
+      }
       return reply(
         // PyPI's index was read, and gives this file no time.
         registry === "pypi" ? 403 : 502,
@@ -483,6 +489,7 @@ export function createPackageReads(
     const stored = timeOf(response.headers.get("last-modified"));
     const { wait } = judge;
     let release: Release | null | undefined = { at: stored };
+    let unread = false;
     if (read.registry === "pypi") {
       release = await pypiFile(context, path);
       if (release === null) return { refused: unusable(context, false) };
@@ -508,6 +515,7 @@ export function createPackageReads(
       release = releaseTimes.get(read.registry, read.name, version);
       if (release === undefined) {
         const found = await releasesOf(context, version);
+        unread = found === null;
         if (found !== null) {
           releaseTimes.remember(read.registry, read.name, found);
         }
@@ -517,7 +525,9 @@ export function createPackageReads(
     const verdict = await judge.verdict(version, release);
     return verdict.kind === "take"
       ? { refused: null, early: verdict.early }
-      : { refused: refuse(judge, version, verdict, fields, session) };
+      : {
+          refused: refuse(judge, version, verdict, fields, session, "", unread),
+        };
   }
 
   /** What the registry says of a package's versions, or for Go of one. */

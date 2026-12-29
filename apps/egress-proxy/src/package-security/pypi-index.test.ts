@@ -512,6 +512,8 @@ describe("the packages route: PyPI", () => {
         "the release age of demo@3.0 could not be confirmed",
       ),
     );
+    const unknown = { ...holdOf("3.0"), publishedAt: null };
+    expect(held).toEqual([unknown]);
     const asked = files.seen.length;
     expect(await get("ab/cd/demo-latest.tar.gz")).toEqual(
       refused(
@@ -520,7 +522,7 @@ describe("the packages route: PyPI", () => {
       ),
     );
     expect(files.seen).toHaveLength(asked);
-    expect(held).toEqual([]);
+    expect(held).toEqual([unknown]);
   });
 
   test("a file added to an old version after its index was read makes that version wait", async () => {

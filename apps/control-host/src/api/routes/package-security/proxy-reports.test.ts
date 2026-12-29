@@ -128,11 +128,13 @@ describe("a download the proxy refused", () => {
   test("is recorded by the token's hash, for its age or as malicious, and only the malicious one is counted", async () => {
     const { ask, told, blocked } = routes();
     const whole = { ...MALICIOUS, registry: "maven", version: "*" };
-    for (const body of [YOUNG, MALICIOUS, whole]) {
+    const undated = { ...YOUNG, published_at: null };
+    for (const body of [undated, YOUNG, MALICIOUS, whole]) {
       expect((await ask(PATHS.holds, body)).status).toBe(204);
     }
     const tokenHash = hashToken(SESSION);
     expect(told).toEqual([
+      { tokenHash, ...LEFT_PAD, publishedAt: null, minReleaseAgeDays: 7 },
       {
         tokenHash,
         ...LEFT_PAD,

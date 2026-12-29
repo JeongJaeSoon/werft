@@ -11,7 +11,11 @@ export type PackageHold = {
   /** `*` when the package itself was refused, every version of it. */
   version: string;
 } & (
-  | { publishedAt: string; minReleaseAgeDays: number }
+  | {
+      /** Null when the registry does not say. */
+      publishedAt: string | null;
+      minReleaseAgeDays: number;
+    }
   | { advisoryId: string }
 );
 

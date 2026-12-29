@@ -45,7 +45,7 @@ const holdSchema = z.union([
     .object({
       token,
       ...version,
-      published_at: z.iso.datetime(),
+      published_at: z.iso.datetime().nullable(),
       min_release_age_days: z.number().int().min(1).max(3650),
     })
     .strict(),
@@ -145,7 +145,8 @@ export function routePackageSecurity(
       ...("advisory_id" in body
         ? { advisoryId: body.advisory_id }
         : {
-            publishedAt: new Date(body.published_at),
+            publishedAt:
+              body.published_at === null ? null : new Date(body.published_at),
             minReleaseAgeDays: body.min_release_age_days,
           }),
     });
