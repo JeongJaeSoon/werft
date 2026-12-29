@@ -723,3 +723,42 @@ test("a turn's tool calls are read when first unfolded, with the reason, and not
     },
   ]);
 });
+
+test.each([
+  ["whose old records were lost says so and offers no retry", "lost"],
+  ["that could not be read for now offers a retry", "for now"],
+] as const)("a turn %s", async (_, kind) => {
+  const lost = "이 턴의 도구 호출이 들었을 수 있는 파일을 잃었습니다";
+  renderAt(
+    "/audit-log/view",
+    {
+      ...routes(),
+      [`POST /v1/sessions/${SESSION}/turns/1/audit-tool-calls`]: () =>
+        json(503, {
+          error: {
+            code: "BACKEND_UNAVAILABLE",
+            message: "x",
+            ...(kind === "lost"
+              ? { details: { reason_code: "archived_events_lost" } }
+              : {}),
+          },
+        }),
+    },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
+  await giveReason(user);
+  await user.click(await screen.findByText("도구 호출 내용 보기"));
+  if (kind === "lost") {
+    expect(await screen.findByText(new RegExp(lost))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  } else {
+    expect(
+      await screen.findByRole("button", { name: "다시 시도" }),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain(lost);
+  }
+});
