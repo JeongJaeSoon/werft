@@ -90,7 +90,6 @@ import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
-  routineUrl,
   sessionUrl,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
@@ -128,6 +127,7 @@ import {
   ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
+  routineUrl,
 } from "./slack-routine-notice.ts";
 import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
