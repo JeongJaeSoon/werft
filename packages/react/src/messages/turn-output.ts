@@ -11,6 +11,7 @@ export const turnOutputKo = {
   "session.event.toolResult.unknown": "도구 결과",
   "session.event.toolResult.ok": "성공",
   "session.event.toolResult.error": "오류",
+  "session.event.toolResult.notRun": "실행 안 함",
   "session.event.toolResult.lines": "{count}줄",
   "session.event.result.failed": "턴 실패",
   "session.event.modelFailed.busy": "모델이 붐벼 답하지 못했습니다",
@@ -34,6 +35,7 @@ export const turnOutputEn: Record<keyof typeof turnOutputKo, string> = {
   "session.event.toolResult.unknown": "Tool result",
   "session.event.toolResult.ok": "Succeeded",
   "session.event.toolResult.error": "Failed",
+  "session.event.toolResult.notRun": "Not run",
   "session.event.toolResult.lines": "{count} lines",
   "session.event.result.failed": "Turn failed",
   "session.event.modelFailed.busy": "The model was too busy to answer",
@@ -59,6 +61,7 @@ export const turnOutputJa: Record<keyof typeof turnOutputKo, string> = {
   "session.event.toolResult.unknown": "ツール結果",
   "session.event.toolResult.ok": "成功",
   "session.event.toolResult.error": "エラー",
+  "session.event.toolResult.notRun": "未実行",
   "session.event.toolResult.lines": "{count}行",
   "session.event.result.failed": "ターン失敗",
   "session.event.modelFailed.busy":

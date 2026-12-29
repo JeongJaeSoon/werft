@@ -38,6 +38,13 @@ const told = [
   { server: "tracker", reason: "sign_in_again", used: "none" },
 ];
 const refused = [{ server: "linear", reason: "reconnect" }];
+const cut = { name: "cut_off", standing: "up" };
+const own = {
+  name: "reconnect_account",
+  standing: "up",
+  server: "linear",
+  only_you: true,
+};
 
 const turnOf = (over: object = {}) =>
   ({
@@ -47,6 +54,7 @@ const turnOf = (over: object = {}) =>
     askedByUserId: asker,
     own_accounts_unused: told,
     mcp_refusals: refused,
+    notices: [cut, own],
     ...over,
   }) as unknown as TurnRecord;
 
@@ -122,15 +130,16 @@ describe("a turn that left its asker's own accounts unused, and had calls refuse
       expect(shown).toMatchObject({
         own_accounts_unused: told,
         mcp_refusals: refused,
+        notices: [cut, own],
       });
       expect(shown).not.toHaveProperty("askedByUserId");
     });
 
     test.each(NOT_THE_ASKER)(
-      `${read}: %s is told nothing of them`,
+      `${read}: %s is told nothing of them, and what everyone is told`,
       async (_reader, by) => {
         const shown = await of(readsOf(turnOf()), by);
-        expect(shown).toMatchObject({ turn_id: "1" });
+        expect(shown).toMatchObject({ turn_id: "1", notices: [cut] });
         expect(shown).not.toHaveProperty("own_accounts_unused");
         expect(shown).not.toHaveProperty("mcp_refusals");
         expect(shown).not.toHaveProperty("askedByUserId");
@@ -145,7 +154,11 @@ describe("a turn that left its asker's own accounts unused, and had calls refuse
         );
         expect(shown).not.toHaveProperty("own_accounts_unused");
         expect(shown).not.toHaveProperty("mcp_refusals");
+        expect(shown).toMatchObject({ notices: [cut] });
       }
+      expect(
+        await of(readsOf(turnOf({ notices: [own] })), keyOf(asker)),
+      ).not.toHaveProperty("notices");
     });
   }
 });

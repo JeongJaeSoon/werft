@@ -30,6 +30,8 @@ const proposalClaim = (
   messageTs: "1700000000.000300",
   dedupeKey: "task_proposal:turn-1",
   body: { text: WORDS, proposal_id: "proposal-1" as never, locale: "ko" },
+  kind: "task_proposal",
+  surfaceUserId: null,
   rendered: null,
   uncertainRev: 0,
   uncertain: false,

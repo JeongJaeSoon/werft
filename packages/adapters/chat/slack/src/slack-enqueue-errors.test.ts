@@ -126,7 +126,6 @@ async function pass(
       return "enqueued";
     },
     readerLocale: async () => null,
-    aiLabelFor: async () => null,
     advanceAnswered: async () => 0,
     closeFinishedLinks: async () => 0,
     unpostedInstructions: async () => [],
@@ -532,7 +531,6 @@ describe("a post of every step", () => {
     step("lateStarts", "start_late:a:1", {
       ...place("a"),
       lineKey: "start_late:a:1",
-      over: false,
     }),
     step("progressDue", "progress:a:1:running:1", {
       ...place("a"),

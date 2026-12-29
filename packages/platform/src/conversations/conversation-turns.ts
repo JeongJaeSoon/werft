@@ -982,7 +982,6 @@ export async function endMentionTurns(deps: {
       }
       // The next try holds the thread now; this one was marked set back.
       if (tried === "retried") continue;
-      await deps.retries.takeLinesDown(turn.turnId);
       // Never queued: its text was only ever in the queue's sealed copy, so
       // no try follows, and the thread is asked to send it again. Only when
       // this pass ended it still running: a stop or a delete that ended it

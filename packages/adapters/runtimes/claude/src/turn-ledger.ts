@@ -89,7 +89,7 @@ export class TurnLedger {
   private readonly admitted = new Set<string>();
   /** Calls the host's admission guard holds now. */
   private readonly atGuard = new Set<string>();
-  /** Calls of the open turn the guard refused. */
+  /** Calls of the open turn the guard, a person or auto mode refused. */
   private readonly refused = new Set<string>();
   /**
    * The engine wrote a result for a call the guard still held: the turn was
@@ -257,10 +257,10 @@ export class TurnLedger {
 
   /**
    * The result the engine wrote for this call stands for no run of it: the
-   * host's admission guard refused the call, or the engine was stopped while
-   * the guard held a call, and so ran none it had not admitted by then. A
-   * call PreToolUse let through ran, whatever its result says. Asked when
-   * the call's result arrives.
+   * host's admission guard refused the call, the permission it needed was not
+   * given, or the engine was stopped while the guard held a call, and so ran
+   * none it had not admitted by then. Any other call PreToolUse let through
+   * ran, whatever its result says. Asked when the call's result arrives.
    */
   notRun(toolUseId: string): boolean {
     return (
@@ -270,10 +270,16 @@ export class TurnLedger {
     );
   }
 
-  /** PostToolUse, PostToolUseFailure, PermissionDenied, or a permission denial. */
+  /** PostToolUse, PostToolUseFailure, or a refusal (`toolRefused`). */
   toolSettled(toolUseId: string): void {
     this.toolsInFlight.delete(toolUseId);
     this.settledTools.add(toolUseId);
+  }
+
+  /** The call was not given the permission it needed: it ended without a run. */
+  toolRefused(toolUseId: string): void {
+    this.toolSettled(toolUseId);
+    this.refused.add(toolUseId);
   }
 
   /** Called at every `result` the run observes: the turn it ends is over. */

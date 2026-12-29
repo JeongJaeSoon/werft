@@ -8,7 +8,6 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
-import { slackListenUndone } from "./slack-listen-undone.ts";
 import type { PressApp, PressHost, PressPlace } from "./slack-press-host.ts";
 
 export type ListenPress =
@@ -19,16 +18,12 @@ export type ListenPress =
 
 /**
  * What a press came to: `changed`, the line telling the thread already
- * queued; `undone`, the line to show again without its [Undo]; or `told`,
- * nothing changed and the presser alone is told why.
+ * queued; `undone`, the line's row saying who undid it, which its post's
+ * redraw shows; or `told`, nothing changed and the presser alone is told why.
  */
 export type ListenPressResult =
   | { kind: "changed" }
-  | {
-      kind: "undone";
-      line: { text: string; locale?: UserLocale; mentionUserIds: string[] };
-      agentOff: boolean;
-    }
+  | { kind: "undone" }
   | { kind: "told"; message: SlackNoticeMessage; link_url?: string };
 
 /**
@@ -61,8 +56,7 @@ const UNAVAILABLE: ListenPressResult = {
 /**
  * The two buttons that change what a channel hears, from the service they
  * are pressed in: answered at once, then the presser judged and the change
- * made by the changer, and what came of it told to the presser alone, or
- * the line the press was on shown again as the change was undone.
+ * made by the changer, and why nothing came of it told to the presser alone.
  */
 export function createListenPress(
   host: PressHost & {
@@ -137,20 +131,7 @@ export function createListenPress(
           result.link_url,
         );
       } else if (result.kind === "undone") {
-        // A line Slack does not take the edit of keeps its [Undo], which a
-        // press on it finds the channel already changed back.
-        await host
-          .edit(botToken, {
-            channelId: input.channelId,
-            ts: payload.message.ts,
-            ...slackListenUndone({
-              channelId: input.channelId,
-              line: result.line,
-              slackUserId: input.userId,
-              agentOff: result.agentOff,
-            }),
-          })
-          .catch((error: unknown) => host.failed(pressed, error));
+        await host.settle(pressed, payload.message.ts);
       }
       host.handled(
         agentId,

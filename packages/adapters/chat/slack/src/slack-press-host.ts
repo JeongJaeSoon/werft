@@ -58,6 +58,9 @@ export type PressHost = {
     linkUrl?: string,
     blocks?: unknown[],
   ): Promise<void>;
+  /** Redraws the notice posted at `ts` as its thing stands now. */
+  settle(pressed: Pressed, ts: string): Promise<void>;
+  /** For a post no notice's redraw owns. */
   edit(
     botToken: string,
     message: { channelId: string; ts: string; text: string; blocks: unknown[] },
