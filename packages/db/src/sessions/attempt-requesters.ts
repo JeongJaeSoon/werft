@@ -30,6 +30,7 @@ import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
+import { quotedOf } from "./quoted-work.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -597,17 +598,6 @@ export async function carryingOnNeedsPerson(
 const CARRIED_FROM = sql`CASE
   WHEN t.requester_auth #>> '{carried_from,turn}' ~ '^(0|[1-9][0-9]{0,17})$'
   THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
-
-/**
- * Whether turn `asked` is one of those whose request is quoted to the turn that
- * is told of the unsaved work after `after`, through `through` (`unsavedWork`).
- */
-const quotedOf = (after: SQL, through: SQL) => sql`asked.sequence > ${after}
-          AND asked.sequence <= ${through}
-          AND asked.delivery_started_at IS NOT NULL
-          AND asked.status <> 'cancelled'
-          AND (asked.sent_by_person OR asked.from_person_message
-            OR asked.sequence = ${through})`;
 
 /**
  * The turns of the session `named` picks out, as rows of `own`, and the turns

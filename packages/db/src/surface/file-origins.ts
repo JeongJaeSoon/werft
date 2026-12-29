@@ -1,8 +1,11 @@
-import type { FilesWithheld } from "@werft-ai/contracts";
+import {
+  type FilesWithheld,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
 import { type ChangedOutput, FORK_REVISION } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { fromSessions, fromTurns } from "../sessions/index.ts";
+import { fromSessions, fromTurns, quotedTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import type { FILE_ORIGIN_SCOPES } from "./schema-file-origins.ts";
 
@@ -27,6 +30,11 @@ export type TurnLink = {
   asked: number | null;
   prepended: number | null;
   takenAlongBy: number | null;
+  /**
+   * The earlier turns whose requests it was told with its own message: cut
+   * off before it, or done and not saved.
+   */
+  told: readonly number[];
 };
 
 /** A checkpoint of a session, in the order they were made. */
@@ -93,11 +101,20 @@ const directKeys = sql`jsonb_array_elements(
   LEFT JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid`;
 const askedByKey = sql`(NOT was.read OR i.turn_id = t.id)`;
 
-const turnsOf = async (db: Database, sessionId: string) =>
-  rowsOf<SessionRequests["turns"][number]>(
+type TurnRow = Omit<SessionRequests["turns"][number], "told"> & {
+  /** The cut-off turn right before it, and why that one's input was left out. */
+  cut: number | null;
+  skipped: string | null;
+  quoted: readonly number[];
+};
+
+const turnRowsOf = async (db: Database, sessionId: string) =>
+  rowsOf<TurnRow>(
     await db.execute(sql`
       SELECT t.sequence, t.asked_sequence AS asked,
         t.taken_along_by AS "takenAlongBy",
+        CASE WHEN t.prepended_turn < t.sequence THEN t.prepended_turn END
+          AS cut, t.prepend_skip_reason AS skipped, ${quotedTurns} AS quoted,
         CASE WHEN t.prepend_skip_reason IS NULL
           OR t.prepend_skip_reason IN ('continuation', 'retry')
           THEN t.prepended_turn END AS prepended,
@@ -127,6 +144,29 @@ const turnsOf = async (db: Database, sessionId: string) =>
       ${fromTurns("t")} WHERE t.session_id = ${sessionId}::uuid
       ORDER BY t.sequence`),
   );
+
+/** The cut-off turns whose requests a turn was handed (`readCutOffBehind`). */
+function handedWith(turn: TurnRow, rows: ReadonlyMap<number, TurnRow>) {
+  const handed: number[] = [];
+  let at: TurnRow | undefined = turn;
+  while (at?.cut != null && at.skipped !== TURN_EMERGENCY_STOPPED_REASON) {
+    if (at.skipped === null || at.skipped === "left_trace") handed.push(at.cut);
+    at = rows.get(at.cut);
+  }
+  return handed;
+}
+
+async function turnsOf(
+  db: Database,
+  sessionId: string,
+): Promise<SessionRequests["turns"]> {
+  const rows = await turnRowsOf(db, sessionId);
+  const bySequence = new Map(rows.map((row) => [row.sequence, row]));
+  return rows.map((row) => ({
+    ...row,
+    told: [...row.quoted, ...handedWith(row, bySequence)],
+  }));
+}
 
 const originsOf = async (db: Database, sessionId: string) =>
   rowsOf<Origin>(
@@ -251,9 +291,10 @@ export async function deletedIn(
 
 /**
  * The turns that came of the deleted ones: those that go on with one, those
- * that took one along, and those whose request nobody knows, after one. In a
- * session that does work another handed on, `handedLater` says that a later
- * request of the giver's was deleted, which any word it passed on may be of.
+ * told of one or that took one along, and those whose request nobody knows,
+ * after one. In a session that does work another handed on, `handedLater`
+ * says that a later request of the giver's was deleted, which any word it
+ * passed on may be of.
  */
 export function turnsOfDeleted(
   turns: readonly TurnLink[],
@@ -274,6 +315,7 @@ export function turnsOfDeleted(
       const from = [
         turn.asked,
         turn.prepended,
+        ...turn.told,
         ...(took.get(turn.sequence) ?? []),
       ];
       if (
@@ -293,8 +335,19 @@ export type JudgedTurns = {
    * was deleted, or nothing says any more whether it was.
    */
   all: "session_request" | "source_emptied" | null;
+  /** Those whose work goes: what they made, and what their tools were told. */
   turns: ReadonlySet<number>;
+  /**
+   * Those whose message goes, with the files that came with it. The message of
+   * a turn only told of a deleted request is its own, and stays.
+   */
+  messages: ReadonlySet<number>;
 };
+const allOf = (all: NonNullable<JudgedTurns["all"]>): JudgedTurns => ({
+  all,
+  turns: new Set(),
+  messages: new Set(),
+});
 
 /** What was kept of the deleted messages, and of those nobody knows. */
 const kept = (session: SessionRequests, deleted: Deleted) =>
@@ -326,7 +379,7 @@ export function judgeTurns(
     giver?.all === "session_request" ||
     giver?.turns.has(given)
   ) {
-    return { all: "session_request", turns: new Set() };
+    return allOf("session_request");
   }
   // The messages it was handed on for may be named on its own turns too, the
   // first of which took the giver's sources over. What came along there tells
@@ -344,16 +397,22 @@ export function judgeTurns(
         lost(session, "handed").length > 0) &&
         !named))
   ) {
-    return { all: "source_emptied", turns: new Set() };
+    return allOf("source_emptied");
   }
   const own = session.turns.filter(({ places }) => places.some(deleted));
-  const turns = turnsOfDeleted(
-    session.turns,
-    new Set(own.map(({ sequence }) => sequence)),
-    scopes.has("handed_later") ||
-      [...(giver?.turns ?? [])].some((turn) => turn > given),
-  );
-  return { all: turns.has(1) ? "session_request" : null, turns };
+  const cameOf = (turns: readonly TurnLink[]) =>
+    turnsOfDeleted(
+      turns,
+      new Set(own.map(({ sequence }) => sequence)),
+      scopes.has("handed_later") ||
+        [...(giver?.turns ?? [])].some((turn) => turn > given),
+    );
+  const turns = cameOf(session.turns);
+  return {
+    all: turns.has(1) ? "session_request" : null,
+    turns,
+    messages: cameOf(session.turns.map((turn) => ({ ...turn, told: [] }))),
+  };
 }
 
 /** The revisions, each with the first turn that may have worked on it. */
@@ -502,9 +561,9 @@ function attachedOf(
       );
     } else if (scope === "given") stands.add(sha256);
   }
-  const { all, turns } = judgeTurns(session, deleted, told);
+  const { all, messages } = judgeTurns(session, deleted, told);
   for (const { turn, sha256 } of session.uploads) {
-    if (all === "session_request" || turns.has(turn)) goes(sha256, turn);
+    if (all === "session_request" || messages.has(turn)) goes(sha256, turn);
     else stands.add(sha256);
   }
   return { gone, stands };
@@ -867,9 +926,9 @@ const attachedTo = (
       file_sha256: sha256,
     })),
   ...placesIn(session).flatMap((place) => {
-    const { all, turns } = judgeTurns(session, (one) => one === place, told);
+    const { all, messages } = judgeTurns(session, (one) => one === place, told);
     return session.uploads
-      .filter(({ turn }) => all === "session_request" || turns.has(turn))
+      .filter(({ turn }) => all === "session_request" || messages.has(turn))
       .map(({ sha256 }) => ({
         session_id: copy,
         place,

@@ -1018,6 +1018,7 @@ describe("the judgment itself", () => {
     asked: null,
     prepended: null,
     takenAlongBy: null,
+    told: [],
     ...link,
   });
 
