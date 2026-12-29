@@ -653,12 +653,16 @@ test("rows of a name over a line are one height, and what is cut says so", async
 }, 60_000);
 
 test("on a phone a server's row is two lines, and names no more than one agent", async () => {
-  for (const width of [390, 360]) {
-    const page = await phonePage("ko-KR", width);
+  for (const [locale, width] of ["ko-KR", "en-US", "ja-JP"].flatMap((locale) =>
+    [390, 360].map((width) => [locale, width] as const),
+  )) {
+    const page = await phonePage(locale, width);
     await withLongName(page);
     await go(page, settings("mcp-servers"));
     const rows = await page
-      .getByRole("table", { name: "워크스페이스 서버" })
+      .getByRole("table", {
+        name: /워크스페이스 서버|Workspace servers|ワークスペースのサーバー/,
+      })
       .locator("tbody tr")
       .evaluateAll((items) =>
         items.map((item) => ({
@@ -666,9 +670,13 @@ test("on a phone a server's row is two lines, and names no more than one agent",
           text: item.textContent,
         })),
       );
-    expect(rows).toHaveLength(3);
-    expect(new Set(rows.map(({ height }) => height)).size).toBe(1);
-    expect(rows[0]?.text).toContain("문서 지기 외 3개");
+    const heights = rows.map(({ height }) => height);
+    expect({ locale, width, heights }).toEqual({
+      locale,
+      width,
+      heights: Array(5).fill(heights[0]),
+    });
+    if (locale === "ko-KR") expect(rows[0]?.text).toContain("문서 지기 외 3개");
     await page.context().close();
   }
 }, 60_000);

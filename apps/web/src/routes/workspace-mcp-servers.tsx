@@ -345,7 +345,11 @@ function ServerRow({
         className="whitespace-normal md:py-2"
         summary={
           <TableFacts
+            oneLine
             facts={[
+              // Beside [Connect] a phone has no room for it.
+              server.unchecked && t(uncheckedState(server)),
+              server.session_left_out && t("workspaceMcp.leftOut.short"),
               auth,
               server.unchecked
                 ? tools
@@ -383,8 +387,8 @@ function ServerRow({
           </span>
         </span>
       </TableCell>
-      <TableCell keepOnPhone className="whitespace-normal">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:flex-col max-md:items-end">
+      <TableCell keepOnPhone={!server.unchecked} className="whitespace-normal">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {server.unchecked ? (
             <StatusText status="wait">{t(uncheckedState(server))}</StatusText>
           ) : (
@@ -393,7 +397,9 @@ function ServerRow({
             </StatusText>
           )}
           {server.session_left_out ? (
-            <Badge variant="amber">{t("workspaceMcp.leftOut.short")}</Badge>
+            <Badge variant="amber" className="max-md:hidden">
+              {t("workspaceMcp.leftOut.short")}
+            </Badge>
           ) : null}
         </span>
       </TableCell>

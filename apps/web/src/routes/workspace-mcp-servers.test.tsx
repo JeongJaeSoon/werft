@@ -817,7 +817,7 @@ describe("워크스페이스 MCP 서버", () => {
         .map((cell) => cell.textContent);
     expect(await cells("wiki")).toEqual([
       // Two letters stand in for an icon; the end of the cell is the phone's line.
-      "WIwikimcp.example.comOAuth · 도구 2 · 배포 외 2개",
+      "WIwikimcp.example.com세션에서 빠짐 · OAuth · 도구 2 · 배포 외 2개",
       "연결됨세션에서 빠짐",
       "OAuth",
       "2",
