@@ -7,6 +7,10 @@ export { memoryCeilingOf } from "./ceiling.ts";
 export { deleteMemoryAgain } from "./delete-again.ts";
 export { databaseSinceReplay, deletionsReplayed } from "./deletion-replay.ts";
 export {
+  purgeDepartedMemory,
+  purgeMemoryFolderAgain,
+} from "./departed-purge.ts";
+export {
   clearToldDroppedPaths,
   type DroppedPaths,
   forgetDroppedPaths,
