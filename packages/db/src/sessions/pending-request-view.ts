@@ -1,4 +1,5 @@
 import {
+  classifierLimitSchema,
   type PendingQuestion,
   type PendingRememberRule,
   type PendingRequest,
@@ -18,6 +19,7 @@ export type StoredPayload =
       remember_offer?: PendingRememberRule[];
       /** Auto mode refused the call; listed as it is. */
       classifier?: unknown;
+      classifier_limit?: unknown;
       /** An MCP server asked about the call (`mcpConfirmOf`). */
       confirm?: unknown;
     }
@@ -50,6 +52,7 @@ export function publicPendingRequest(row: {
   const classifier = permissionClassifierSchema.safeParse(
     payload.classifier,
   ).data;
+  const limit = classifierLimitSchema.safeParse(payload.classifier_limit).data;
   const confirm = mcpConfirmOf(payload);
   const offer = rememberRuleSchema
     .array()
@@ -69,6 +72,7 @@ export function publicPendingRequest(row: {
     tool: payload.tool,
     input: payload.input,
     ...(classifier === undefined ? {} : { classifier }),
+    ...(limit === undefined ? {} : { classifier_limit: limit }),
     ...(confirm === undefined ? {} : { confirm: mcpConfirmViewOf(confirm) }),
     ...(offer !== undefined && lasts ? { session_allow: offer } : {}),
   };

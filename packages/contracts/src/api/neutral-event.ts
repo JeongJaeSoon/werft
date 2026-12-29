@@ -190,13 +190,16 @@ export const UNSAVED_WORK_DROPPED_SUBTYPE = "unsaved_work_dropped";
 
 /**
  * Why a worker went without what it could not save: its saves kept failing
- * while it was idle, its session reached its cost or token limit, or it was
- * asked to go for another.
+ * while it was idle, its session reached its cost or token limit, its model
+ * was taken off its connection, it was asked to go for another, or the server
+ * it ran on was shut down.
  */
 export const UNSAVED_LEFT_FOR = [
   "saves_failing",
   "session_limit",
+  "model_removed",
   "worker_replaced",
+  "server_stopped",
 ] as const;
 export type UnsavedLeftFor = (typeof UNSAVED_LEFT_FOR)[number];
 

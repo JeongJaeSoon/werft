@@ -33,6 +33,18 @@ export const sessionStoppedKo = {
     "말을 보내면 마지막으로 저장한 {savedAt}부터 이어 갑니다. 그 뒤에 바꾼 파일은 남아 있지 않습니다.",
   "session.fromSave.waits.reader":
     "대화할 수 있는 사람이 말을 보내면 마지막으로 저장한 {savedAt}부터 이어 갑니다. 그 뒤에 바꾼 파일은 남아 있지 않습니다.",
+  "session.waitsForSave":
+    "보낸 말은 받아 두었습니다. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작합니다.",
+  "session.waitsForSave.restart":
+    "기다리지 않으려면 상세 탭의 [{restart}]을 누르세요. 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않습니다.",
+  "session.waitsForSave.stuck":
+    "보낸 말은 받아 두었지만, 앞서 한 작업을 저장하지 못해서 시작하지 못하고 있습니다. 기다려도 저장되지 않습니다.",
+  "session.waitsForSave.stuck.restart":
+    "계속하려면 상세 탭의 [{restart}]을 누르세요. 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않습니다.",
+  "session.waitsForSave.stuck.reader":
+    "이 작업을 멈출 수 있는 사람이 새로 시작해야 계속할 수 있습니다.",
+  "session.restartLoses":
+    "저장하지 못한 작업이 있습니다. 새로 시작하면 마지막으로 저장한 뒤에 한 일은 사라질 수 있습니다.",
   "session.event.continuedFromSave": "{savedAt}에 저장한 때부터 이어 감",
   "session.event.pullRequestFound": "PR을 열었습니다: #{number}",
   "session.composer.closed": "닫은 세션에는 더 쓸 수 없습니다.",
@@ -79,6 +91,18 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
     "Send a message and it goes on from the last save at {savedAt}. The files changed after that are gone.",
   "session.fromSave.waits.reader":
     "Once someone who can write in this session sends a message, it goes on from the last save at {savedAt}. The files changed after that are gone.",
+  "session.waitsForSave":
+    "Your message was received. It is waiting because the work before it is not saved yet, and it starts as soon as that is saved.",
+  "session.waitsForSave.restart":
+    "To go on without waiting, press [{restart}] in the Details tab. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over.",
+  "session.waitsForSave.stuck":
+    "Your message was received, but it can't start because the work before it can't be saved. Waiting won't get it saved.",
+  "session.waitsForSave.stuck.restart":
+    "To go on, press [{restart}] in the Details tab. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over.",
+  "session.waitsForSave.stuck.reader":
+    "To go on, someone who can stop this work has to start it over.",
+  "session.restartLoses":
+    "Some work is not saved. If you start over, what was done after the last save may be lost.",
   "session.event.continuedFromSave": "Went on from the save at {savedAt}",
   "session.event.pullRequestFound": "Opened a pull request: #{number}",
   "session.composer.closed": "You cannot write in a closed session.",
@@ -126,6 +150,18 @@ export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
     "メッセージを送ると、最後に保存した {savedAt} から続けます。その後に変更したファイルは残っていません。",
   "session.fromSave.waits.reader":
     "このセッションで会話できる人がメッセージを送ると、最後に保存した {savedAt} から続けます。その後に変更したファイルは残っていません。",
+  "session.waitsForSave":
+    "送ったメッセージは受け取りました。これまでの作業をまだ保存できていないため待っています。保存でき次第、すぐに始めます。",
+  "session.waitsForSave.restart":
+    "待たずに進めるには、詳細タブの [{restart}] を押してください。最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継ぎません。",
+  "session.waitsForSave.stuck":
+    "送ったメッセージは受け取りましたが、これまでの作業を保存できないため、始められていません。待っても保存されません。",
+  "session.waitsForSave.stuck.restart":
+    "続けるには、詳細タブの [{restart}] を押してください。最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継ぎません。",
+  "session.waitsForSave.stuck.reader":
+    "続けるには、この作業を止められる人が最初からやり直す必要があります。",
+  "session.restartLoses":
+    "保存できていない作業があります。最初からやり直すと、最後に保存した後の作業は失われる可能性があります。",
   "session.event.continuedFromSave": "{savedAt} に保存した時点から続行",
   "session.event.pullRequestFound": "PR を開きました: #{number}",
   "session.composer.closed": "閉じたセッションには書き込めません。",

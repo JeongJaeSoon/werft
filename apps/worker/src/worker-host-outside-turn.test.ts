@@ -716,6 +716,31 @@ describe("WorkerHost checkpoints outside a turn", () => {
     }
   });
 
+  test("a worker set to wait its background work out rests between those polls too", async () => {
+    let alive = [4242];
+    const gateway = new RepeatedStop();
+    const { host, log } = harness(oneTurn, {
+      engines: {
+        exited: async () => true,
+        running: [],
+        kill() {},
+        descendants: async () => alive,
+      },
+      gateway,
+      outsideTurnCheckpoint: { afterIdleGrace: "wait", retryBackoffMs: [20] },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await untilLogged(log, "worker.idle.background_grace");
+    const before = gateway.told;
+    await Bun.sleep(400);
+    const told = gateway.told - before;
+    expect(told).toBeGreaterThan(3);
+    expect(told).toBeLessThan(40);
+    alive = [];
+    expect((await loop).outcome).toBe("idle");
+  });
+
   test("a stop for a new worker that follows a poll without one is tried at once", async () => {
     const { captures, gateway, host, log } = harness(oneTurn, {
       everyTime: REFUSED,

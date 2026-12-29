@@ -5,6 +5,7 @@ import type {
 import { clearWorkspace } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import { workspaceIsGone } from "./restore-plan-parts.ts";
+import { isDiskFull } from "./workspace-tree.ts";
 
 /**
  * The claim's `workspace_restore` when the volume holds no workspace to keep:
@@ -22,6 +23,24 @@ export async function workspaceToRestore(
     (await workspaceIsGone(workspaceRoot))
     ? kept
     : null;
+}
+
+/**
+ * A step of a restore beside the tree a stale volume still holds, which may be
+ * the only copy of work that was not saved. Where the volume has no room for
+ * both, `makeRoom` clears the tree and the step is made once more.
+ */
+export async function besideTree<T>(
+  step: () => Promise<T>,
+  makeRoom: () => Promise<void>,
+): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    if (!isDiskFull(error)) throw error;
+    await makeRoom();
+    return step();
+  }
 }
 
 /** Clears a stale volume the claim names nothing to write over it. */

@@ -287,7 +287,6 @@ export function RoutinesTab({
       ) : (
         <RoutineTable rows={rows} channelOf={channelOf} openOf={openOf} />
       )}
-      <Text variant="sub">{t("agent.routines.hint")}</Text>
       {creating ? (
         <RoutineFormDialog
           agentId={agentId}

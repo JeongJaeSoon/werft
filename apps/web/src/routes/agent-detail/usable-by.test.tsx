@@ -92,6 +92,12 @@ describe("권한 탭의 에이전트 멤버", () => {
         "담당 팀, 에이전트 관리자, 오너는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
       ),
     ).toBeDefined();
+    // Who may see what is read without opening anything.
+    for (const said of [
+      "설정은 담당 팀, 에이전트 관리자, 오너만 봅니다.",
+      "에이전트 멤버는 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
+    ])
+      expect(screen.getByText(said).closest("details")).toBeNull();
   });
 
   test("관리 권한이 없으면 칸이 없고 읽지도 않는다", async () => {

@@ -6,8 +6,7 @@ export const agentOverviewKo = {
   "agent.tabs.connect": "연결",
   "agent.tabs.toHistory": "변경 이력으로",
   "agent.delete": "에이전트 삭제",
-  "agent.deleteHint":
-    "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
+  "agent.deleteHint": "Slack 연결과 API 키도 끊깁니다. 지난 세션은 남습니다.",
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
   "agent.deleteConsequence":
     "도는 작업이 멈추고 기존 세션에는 새로 일을 시킬 수 없습니다. 제목과 공유는 바꿀 수 있습니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
@@ -55,7 +54,6 @@ export const agentOverviewKo = {
   "agent.newSession.blocked.noSettings":
     "게시하기 전에는 세션을 시작할 수 없습니다. 시험해 본 뒤 게시하면 시작할 수 있습니다.",
   "agent.glance.label": "에이전트 현황",
-  "agent.lastChanged": "마지막 변경 {at}",
   "agent.glance.cost": "30일 비용",
   "agent.glance.costNote": "세션 {count}개와 대화",
   "agent.glance.costOf": "세션과 대화",
@@ -101,7 +99,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.toHistory": "Go to Change history",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
-    "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
+    "Its Slack connection and API keys are cut too. Past sessions stay.",
   "agent.deleteTitle": "Delete agent {name}?",
   "agent.deleteConsequence":
     "Running work stops and existing sessions take no new work. Their title and sharing can still be changed. This cannot be undone. A new agent can use the same identifier.",
@@ -150,7 +148,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.blocked.noSettings":
     "No session can start before the agent is published. Test it, then publish it to start one.",
   "agent.glance.label": "Agent at a glance",
-  "agent.lastChanged": "Last changed {at}",
   "agent.glance.cost": "30-day cost",
   "agent.glance.costNote": "Conversations and sessions ({count})",
   "agent.glance.costOf": "Conversations and sessions",
@@ -225,7 +222,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.blocked.noSettings":
     "公開する前はセッションを開始できません。テストしてから公開すると開始できます。",
   "agent.glance.label": "エージェントの状況",
-  "agent.lastChanged": "最終変更 {at}",
   "agent.glance.cost": "30日間の費用",
   "agent.glance.costNote": "セッション {count}件と会話",
   "agent.glance.costOf": "セッションと会話",
@@ -260,7 +256,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.sessions.all": "このエージェントのセッションすべて",
   "agent.delete": "エージェントを削除",
   "agent.deleteHint":
-    "新しいセッションを受け付けなくなり、Slack の接続とエージェントの API キーも切れます。過去のセッションはそのまま見られます。",
+    "Slack の接続と API キーも切れます。過去のセッションは残ります。",
   "agent.deleteTitle": "エージェント「{name}」を削除しますか？",
   "agent.deleteConsequence":
     "実行中の作業は停止し、既存のセッションには新しい作業を依頼できません。タイトルと共有は変更できます。元に戻せません。同じ識別子は新しいエージェントで使えます。",

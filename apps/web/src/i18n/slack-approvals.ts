@@ -3,8 +3,7 @@ import type { SlackFeatureId } from "@werft-ai/contracts";
 /** The "Slack app approvals" tab of the agents page, and the ways in to it. */
 export const slackApprovalsKo = {
   "slackApprovals.nav": "Slack 앱 승인",
-  "slackApprovals.description":
-    "새 기능에 Slack 권한이 더 필요하면 앱마다 Slack에서 한 번 승인합니다. 승인하기 전에는 그 기능만 꺼져 있고 나머지는 그대로 움직입니다.",
+  "slackApprovals.description": "승인하기 전에는 새 기능만 꺼져 있습니다.",
   "slackApprovals.descriptionOwn":
     "내가 관리하는 에이전트의 앱만 보입니다. 새 기능에 Slack 권한이 더 필요하면 앱마다 Slack에서 한 번 승인합니다.",
 
@@ -113,7 +112,7 @@ export const slackApprovalsKo = {
 export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.nav": "Slack app approvals",
   "slackApprovals.description":
-    "When a new feature needs more Slack permissions, each app is approved once in Slack. Until then only that feature is off and everything else keeps working.",
+    "Until it is approved, only the new feature is off.",
   "slackApprovals.descriptionOwn":
     "You see only the apps of agents you manage. When a new feature needs more Slack permissions, each app is approved once in Slack.",
 
@@ -216,8 +215,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
 
 export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.nav": "Slack アプリの承認",
-  "slackApprovals.description":
-    "新しい機能に Slack の権限が必要なときは、アプリごとに Slack で1回承認します。承認するまでは、その機能だけがオフで、ほかはそのまま動きます。",
+  "slackApprovals.description": "承認するまでは、新しい機能だけがオフです。",
   "slackApprovals.descriptionOwn":
     "自分が管理するエージェントのアプリだけが表示されます。新しい機能に Slack の権限が必要なときは、アプリごとに Slack で1回承認します。",
 

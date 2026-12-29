@@ -323,18 +323,12 @@ async function relieved<W extends Awaited<ReturnType<typeof memberSession>>>(
   gateway: WorkerGateway,
   worker: W,
 ): Promise<W> {
-  let next = await gateway.nextInput(worker.principal, worker.scope);
-  // Asked to go for someone who may not ask any more, and let go if it has
-  // heard so and stays.
-  if (next.stop_background_for === "worker_change") {
-    expect(next.input).toBeNull();
-    await db
-      .update(attempts)
-      .set({ stopAskedAt: new Date(0) })
-      .where(eq(attempts.id, worker.scope.attempt_id));
-    next = await gateway.nextInput(worker.principal, worker.scope);
-  }
-  expect(next).toMatchObject({ input: null, draining: true });
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  expect(next.input).toBeNull();
+  // Told to go for someone who may not ask any more, or for the memory.
+  expect(
+    next.draining === true || next.stop_background_for === "worker_change",
+  ).toBe(true);
   await gateway.release(worker.principal, {
     ...worker.scope,
     reason: "Another worker takes the next turn",

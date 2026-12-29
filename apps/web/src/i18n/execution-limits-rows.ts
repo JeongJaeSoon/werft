@@ -1,18 +1,20 @@
 /**
  * The words of each session rule, by the name routes/execution-limits-data.ts
- * gives it: `title` and `hint` on the row, `detail` in its dialog, and
- * `refused` for what stays off while no saved value can be used.
+ * gives it: `title` and `row` on the row, `hint` and `detail` in its dialog,
+ * and `refused` for what stays off while no saved value can be used.
  */
 export const ko = {
   "limits.wait.title": "사람의 답을 기다리는 시간",
   "limits.wait.hint":
     "세션이 권한이나 질문의 답을 기다립니다. 답이 없으면 요청을 닫습니다.",
+  "limits.wait.row": "답이 없으면 요청을 닫습니다.",
   "limits.wait.detail":
     "저장하면 다음 요청부터 적용됩니다. 이미 기다리는 요청은 처음 받은 시간을 그대로 씁니다.",
   "limits.wait.refused": "세션의 권한 요청과 질문을 받지 않습니다.",
   "limits.stall.title": "반응이 없으면 끊는 시간",
   "limits.stall.hint":
     "모델이나 도구에서 아무것도 오지 않는 시간입니다. 긴 빌드를 돌리면 더 길게 잡습니다.",
+  "limits.stall.row": "모델이나 도구에서 아무것도 오지 않는 시간입니다.",
   "limits.stall.detail":
     "넘으면 그 턴만 실패로 끝내고, 세션은 다음 입력을 받습니다. 사람의 답을 기다리는 동안은 세지 않습니다. 저장하면 다음 턴부터 적용됩니다.",
   "limits.stall.refused": "작업자에게 새 턴을 넘기지 않습니다.",
@@ -24,12 +26,14 @@ export const ko = {
     "새 작업자를 띄우지 않습니다. 이미 값을 받은 작업자는 그 값으로 계속 돕니다.",
   "limits.idle.title": "할 일이 없으면 자리를 비우는 시간",
   "limits.idle.hint": "자리를 비워도 다음 말이 오면 저장한 곳에서 이어 갑니다.",
+  "limits.idle.row": "다음 말이 오면 저장한 곳에서 이어 갑니다.",
   "limits.idle.detail":
     "기다리는 동안 작업자는 실행 자리를 쥐고 있습니다. 저장하면 다음에 뜨는 작업자부터 적용되고, 떠 있는 작업자는 뜰 때 받은 값을 씁니다.",
   "limits.idle.refused":
     "새 작업자를 띄우지 않습니다. 떠 있는 작업자는 뜰 때 받은 값으로 계속 돕니다.",
   "limits.cost.title": "세션 하나의 비용 최대치",
   "limits.cost.hint": "이 금액을 다 쓰면 그 세션에는 더 맡기지 않습니다.",
+  "limits.cost.row": "다 쓰면 그 세션에는 더 맡기지 않습니다.",
   "limits.cost.detail":
     "저장하면 10초 안에 적용됩니다. 내린 값은 일하는 세션의 다음 모델 호출부터 막고, 올린 값은 그 세션이 다음에 작업자를 받을 때 닿습니다.",
   "limits.cost.refused":
@@ -44,6 +48,7 @@ export const ko = {
   "limits.budgetTimeZone.title": "예산의 한 달을 나누는 시간대",
   "limits.budgetTimeZone.hint":
     "매월 1일 0시의 기준입니다. 바꾸면 다음 달부터 적용됩니다.",
+  "limits.budgetTimeZone.row": "바꾸면 다음 달부터 적용됩니다.",
   "limits.budgetTimeZone.detail":
     "IANA 시간대 이름(예: Asia/Seoul)만 고를 수 있습니다. 이번 달은 지금 경계 그대로 셉니다.",
   "limits.budgetTimeZone.pending":
@@ -55,6 +60,7 @@ export const ko = {
   "limits.share.title": "한 사람·에이전트의 자리 비율",
   "limits.share.hint":
     "이보다 많이 쓰는 쪽이 먼저 내줍니다. 최소 한 자리는 씁니다.",
+  "limits.share.row": "이보다 많이 쓰는 쪽이 먼저 자리를 내줍니다.",
   "limits.share.detail":
     "기준보다 많이 쓰는 사람이나 에이전트는, 기준보다 적게 쓰는 다른 쪽이 기다리면 턴이 끝날 때 바로 자리를 내줍니다. 저장하면 10초 안에 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.share.refused":
@@ -62,6 +68,8 @@ export const ko = {
   "limits.warmSeats.title": "데운 자리",
   "limits.warmSeats.hint":
     "새로 온 사람이 바로 시작하도록 작업자를 미리 띄워 둡니다. 데운 자리에서 시작한 세션이 첫 저장 전에 갑자기 멈추면 그때까지의 파일이 없어집니다.",
+  "limits.warmSeats.row":
+    "작업자를 미리 띄워 둡니다. 첫 저장 전에 갑자기 멈추면 그때까지의 파일이 없어집니다.",
   "limits.warmSeats.detail":
     "실행 자리 수와 따로 세고, 쓰지 않는 동안에도 서버의 CPU와 메모리를 차지합니다. Docker를 쓰는 세션은 전처럼 새 작업자로 시작합니다. Kubernetes 설치에서만 씁니다. 저장하면 10초 안에 적용됩니다. 수를 줄이면 아직 세션을 받지 않은 작업자부터 내립니다.",
   "limits.warmSeats.refused": "작업자를 미리 띄우지 않습니다.",
@@ -83,8 +91,7 @@ export const ko = {
   "limits.yield.detail": "저장하면 10초 안에 적용됩니다.",
   "limits.yield.refused": "오래 돈 턴에 양보를 요청하지 않습니다.",
   "limits.conversationTurns.title": "동시에 답하는 대화 수",
-  "limits.conversationTurns.hint":
-    "응답 서버가 메모리에 맞춰 정합니다. 여기서는 바꾸지 않습니다.",
+  "limits.conversationTurns.hint": "응답 서버가 메모리에 맞춰 정합니다.",
   "limits.conversationTurns.value": "{turns}개",
   "limits.conversationTurns.runtimes":
     "응답 서버 {runtimes}개가 함께 돌리는 수를 모두 더했습니다.",
@@ -134,6 +141,7 @@ export const ko = {
   "limits.storage.title": "받은 메시지 보관 용량",
   "limits.storage.hint":
     "서버 전체의 합입니다. 넘으면 새 메시지를 받지 않습니다.",
+  "limits.storage.row": "넘으면 새 메시지를 받지 않습니다.",
   "limits.storage.detail":
     "저장하면 10초 안에 다음 메시지부터 적용됩니다. 이미 보관한 메시지는 지우지 않습니다.",
   "limits.storage.refused": "새 세션과 메시지를 받지 않습니다.",
@@ -167,8 +175,7 @@ export const ko = {
   "limits.cleanup.zero": "정리하지 않음",
   "limits.cleanup.refused": "정리가 아무 세션도 알리거나 삭제하지 않습니다.",
   "limits.closeLinks.title": "끝난 세션의 Slack 스레드 연결 끊기",
-  "limits.closeLinks.hint":
-    "그 스레드에서 다시 부르면 새 세션이 시작됩니다. 끄면 새 스레드에서 불러 달라고 답합니다. 사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다.",
+  "limits.closeLinks.hint": "그 스레드에서 다시 부르면 새 세션이 시작됩니다.",
   "limits.closeLinks.detail": "저장하면 10초 안에 적용됩니다.",
   "limits.closeLinks.refused": "스레드 연결을 끊지 않습니다.",
   "limits.packageAge.title": "새로 나온 패키지 버전을 기다리는 기간",
@@ -217,6 +224,8 @@ export const ko = {
   "limits.redirects.title": "패키지 파일을 받아 올 다른 주소",
   "limits.redirects.hint":
     "저장소가 다른 곳으로 넘기는 파일과 LFS 파일은 여기 적은 곳에서만 받습니다.",
+  "limits.redirects.row":
+    "저장소가 다른 곳으로 넘기는 파일은 여기 적은 곳에서만 받습니다.",
   "limits.redirects.detail":
     "한 줄에 호스트:포트 하나씩 적습니다. 적지 않은 주소와 사설 주소에서는 받지 않고, 로그인 정보는 함께 보내지 않습니다. 저장하면 몇 초 안에 적용됩니다.",
   "limits.redirects.refused":
@@ -247,12 +256,14 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.wait.title": "Wait for a person's answer",
   "limits.wait.hint":
     "How long a session waits for a permission or an answer. After that the request closes.",
+  "limits.wait.row": "With no answer, the request closes.",
   "limits.wait.detail":
     "A save applies from the next request. A request already waiting keeps the time it was given.",
   "limits.wait.refused": "sessions cannot ask for permissions or questions.",
   "limits.stall.title": "Stop when nothing happens for",
   "limits.stall.hint":
     "Time with nothing from the model or a tool. Set it longer for long builds.",
+  "limits.stall.row": "Time with nothing from the model or a tool.",
   "limits.stall.detail":
     "Past it, that turn alone ends failed and the session takes the next input. Time spent waiting for a person is not counted. A save applies from the next turn.",
   "limits.stall.refused": "no new turn is handed to a worker.",
@@ -264,12 +275,14 @@ export const en: Record<keyof typeof ko, string> = {
     "no new worker starts; a worker already given a value keeps running on it.",
   "limits.idle.title": "Free the seat when idle after",
   "limits.idle.hint": "The next message picks up from where it was saved.",
+  "limits.idle.row": "The next message picks up from where it was saved.",
   "limits.idle.detail":
     "While it waits, the worker holds its seat. A save applies from the next worker that starts. A running worker keeps the value it started with.",
   "limits.idle.refused":
     "no new worker starts; a running worker keeps the value it started with.",
   "limits.cost.title": "Most one session may cost",
   "limits.cost.hint": "Once spent, the session takes no more work.",
+  "limits.cost.row": "Once spent, the session takes no more work.",
   "limits.cost.detail":
     "A save applies within 10 seconds. A lower value stops a working session's next model call. A higher one reaches it the next time it gets a worker.",
   "limits.cost.refused":
@@ -284,6 +297,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.budgetTimeZone.title": "Time zone for budget months",
   "limits.budgetTimeZone.hint":
     "Sets when the 1st begins. A change applies from next month.",
+  "limits.budgetTimeZone.row": "A change applies from next month.",
   "limits.budgetTimeZone.detail":
     "Only IANA time zone names (such as Asia/Seoul) can be chosen. This month keeps its current boundary.",
   "limits.budgetTimeZone.pending":
@@ -295,6 +309,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.share.title": "Share of seats per person or agent",
   "limits.share.hint":
     "Whoever uses more gives way first. At least one seat is always theirs.",
+  "limits.share.row": "Whoever uses more gives way first.",
   "limits.share.detail":
     "A person or agent using more than this hands a seat over as soon as its turn ends, when another using less waits for one. A save applies within 10 seconds. A running turn is not cut.",
   "limits.share.refused":
@@ -302,6 +317,8 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.warmSeats.title": "Warm seats",
   "limits.warmSeats.hint":
     "Workers started ahead, so that someone new starts at once. If a session that started in one stops suddenly before its first save, its files up to then are lost.",
+  "limits.warmSeats.row":
+    "Workers started ahead. If a session stops suddenly before its first save, its files up to then are lost.",
   "limits.warmSeats.detail":
     "They are counted apart from the execution slots, and take the server's CPU and memory even while unused. A session that uses Docker starts in a new worker as before. Only Kubernetes installations use them. A save applies within 10 seconds. Lowering the number stops workers that have no session yet.",
   "limits.warmSeats.refused": "no worker is started ahead.",
@@ -324,7 +341,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.yield.refused": "no turn that ran long is asked to give way.",
   "limits.conversationTurns.title": "Conversations answered at once",
   "limits.conversationTurns.hint":
-    "The response server sets this from its memory. It is not changed here.",
+    "The response server sets this from its memory.",
   "limits.conversationTurns.value": "{turns}",
   "limits.conversationTurns.runtimes":
     "The sum over {runtimes} response servers.",
@@ -372,6 +389,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.storage.title": "Space for received messages",
   "limits.storage.hint":
     "Total for the server. Over it, no new messages are taken.",
+  "limits.storage.row": "Over it, no new messages are taken.",
   "limits.storage.detail":
     "A save applies within 10 seconds, from the next message. Messages already kept are not removed.",
   "limits.storage.refused": "no session or message is taken.",
@@ -404,8 +422,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.cleanup.refused":
     "the cleanup neither announces nor deletes any session.",
   "limits.closeLinks.title": "Unlink Slack threads of closed sessions",
-  "limits.closeLinks.hint":
-    "Calling again in the thread starts a new session. When off, the reply asks to call from a new thread. A session a person ended is unlinked whatever this says.",
+  "limits.closeLinks.hint": "Calling again in the thread starts a new session.",
   "limits.closeLinks.detail": "A save applies within 10 seconds.",
   "limits.closeLinks.refused": "no thread is unlinked.",
   "limits.packageAge.title": "Wait before using a new package version",
@@ -456,6 +473,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.redirects.title": "Extra addresses for package files",
   "limits.redirects.hint":
     "Redirected package files and LFS files are fetched only from these.",
+  "limits.redirects.row": "Redirected files are fetched only from these.",
   "limits.redirects.detail":
     "Enter one host:port a line. Unlisted and private addresses are never reached, and no sign-in goes along. A save applies within seconds.",
   "limits.redirects.refused":
@@ -486,12 +504,14 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.wait.title": "人の回答を待つ時間",
   "limits.wait.hint":
     "セッションが許可や回答を待つ時間です。回答がなければ依頼を閉じます。",
+  "limits.wait.row": "回答がなければ依頼を閉じます。",
   "limits.wait.detail":
     "保存すると次の依頼から適用されます。すでに待っている依頼は最初に受けた時間のままです。",
   "limits.wait.refused": "セッションの許可の依頼と質問を受け付けません。",
   "limits.stall.title": "反応がないときに打ち切る時間",
   "limits.stall.hint":
     "モデルやツールから何も返らない時間です。長いビルドがある場合は長めにします。",
+  "limits.stall.row": "モデルやツールから何も返らない時間です。",
   "limits.stall.detail":
     "超えるとそのターンだけを失敗で終え、セッションは次の入力を受けます。人の回答を待つ間は数えません。保存すると次のターンから適用されます。",
   "limits.stall.refused": "worker に新しいターンを渡しません。",
@@ -503,12 +523,14 @@ export const ja: Record<keyof typeof ko, string> = {
     "新しい worker を起動しません。すでに値を受けた worker はその値で動き続けます。",
   "limits.idle.title": "することがないときに枠を空ける時間",
   "limits.idle.hint": "次のメッセージが来れば、保存した所から再開します。",
+  "limits.idle.row": "次のメッセージが来れば、保存した所から再開します。",
   "limits.idle.detail":
     "待っている間、worker は枠を持ち続けます。保存すると次に起動する worker から適用され、起動中の worker は起動したときの値を使います。",
   "limits.idle.refused":
     "新しい worker を起動しません。起動中の worker は起動したときの値で動き続けます。",
   "limits.cost.title": "1セッションの最大コスト",
   "limits.cost.hint": "使い切ると、そのセッションにはそれ以上任せません。",
+  "limits.cost.row": "使い切ると、そのセッションにはそれ以上任せません。",
   "limits.cost.detail":
     "保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次に worker を受けるときに届きます。",
   "limits.cost.refused":
@@ -523,6 +545,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.budgetTimeZone.title": "予算の月を区切るタイムゾーン",
   "limits.budgetTimeZone.hint":
     "毎月1日0時の基準です。変更は翌月から適用されます。",
+  "limits.budgetTimeZone.row": "変更は翌月から適用されます。",
   "limits.budgetTimeZone.detail":
     "IANA のタイムゾーン名 (例: Asia/Seoul) だけを選べます。今月は今の区切りのまま数えます。",
   "limits.budgetTimeZone.pending":
@@ -533,6 +556,7 @@ export const ja: Record<keyof typeof ko, string> = {
     "このサーバーが知っている IANA のタイムゾーン名を選んでください。",
   "limits.share.title": "1人・1エージェントの枠の割合",
   "limits.share.hint": "これを超えて使う側が先に譲ります。最低1枠は使えます。",
+  "limits.share.row": "これを超えて使う側が先に譲ります。",
   "limits.share.detail":
     "これより多く使っている人やエージェントは、少なく使っている他の側が待っていると、ターンの終わりにすぐ枠を譲ります。保存すると 10 秒以内に適用されます。動いているターンは止めません。",
   "limits.share.refused":
@@ -540,6 +564,8 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.warmSeats.title": "ウォームシート",
   "limits.warmSeats.hint":
     "新しく来た人がすぐに始められるように、worker を先に起動しておきます。ウォームシートで始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
+  "limits.warmSeats.row":
+    "worker を先に起動しておきます。最初の保存の前に突然止まると、それまでのファイルは失われます。",
   "limits.warmSeats.detail":
     "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しい worker で始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていない worker から止めます。",
   "limits.warmSeats.refused": "worker を先に起動しません。",
@@ -562,8 +588,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.yield.detail": "保存すると 10 秒以内に適用されます。",
   "limits.yield.refused": "長く動いたターンに譲るよう依頼しません。",
   "limits.conversationTurns.title": "同時に応答する会話の数",
-  "limits.conversationTurns.hint":
-    "応答サーバーがメモリに応じて決めます。ここでは変更しません。",
+  "limits.conversationTurns.hint": "応答サーバーがメモリに応じて決めます。",
   "limits.conversationTurns.value": "{turns}件",
   "limits.conversationTurns.runtimes":
     "応答サーバー {runtimes} 台が同時に動かす数の合計です。",
@@ -614,6 +639,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.storage.title": "受け取ったメッセージの保存容量",
   "limits.storage.hint":
     "サーバー全体の合計です。超えると新しいメッセージを受け付けません。",
+  "limits.storage.row": "超えると新しいメッセージを受け付けません。",
   "limits.storage.detail":
     "保存すると 10 秒以内に次のメッセージから適用されます。すでに保存したメッセージは削除しません。",
   "limits.storage.refused": "新しいセッションとメッセージを受け付けません。",
@@ -646,7 +672,7 @@ export const ja: Record<keyof typeof ko, string> = {
     "整理はどのセッションもお知らせせず、削除もしません。",
   "limits.closeLinks.title": "終了したセッションの Slack スレッドの接続を切る",
   "limits.closeLinks.hint":
-    "そのスレッドで再び呼ぶと新しいセッションになります。オフにすると、新しいスレッドで呼ぶよう案内します。人が終了したセッションの接続は、この設定に関係なく切れます。",
+    "そのスレッドで再び呼ぶと新しいセッションになります。",
   "limits.closeLinks.detail": "保存すると 10 秒以内に適用されます。",
   "limits.closeLinks.refused": "スレッドの接続を切りません。",
   "limits.packageAge.title": "新しいパッケージ版を待つ期間",
@@ -696,6 +722,8 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.redirects.title": "パッケージファイルの追加の取得先",
   "limits.redirects.hint":
     "転送されるファイルと LFS ファイルは、ここに書いた所からだけ取得します。",
+  "limits.redirects.row":
+    "転送されるファイルは、ここに書いた所からだけ取得します。",
   "limits.redirects.detail":
     "1 行に host:port を 1 つずつ書きます。書いていないアドレスとプライベートアドレスには接続せず、ログイン情報も送りません。保存すると数秒以内に適用されます。",
   "limits.redirects.refused":
