@@ -241,6 +241,15 @@ test("each is there once, with what it needs of its person, and not in another's
   expect(await listed(JUN)).toEqual([]);
 });
 
+test("two asked in one thread each have their own", async () => {
+  const shared = await session(JUN);
+  await agentStopped(shared);
+  const id = await asked(shared, true);
+  await run("UPDATE mcp_account_asks SET requester_user_id = $1", [MINJI]);
+  expect(await listed(MINJI)).toMatchObject([{ id, need: "choose" }]);
+  expect(await listed(JUN)).toMatchObject([{ need: "reconnect" }]);
+});
+
 test("one who can connect the agent's account is given the way", async () => {
   await run(
     "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
@@ -420,6 +429,10 @@ test("an answer is its person's alone, taken once, and takes the question off ev
   const answer = (userId: string, choice: "use" | "decline") =>
     service().answer(callerOf(userId), id, { choice });
   await expect(answer(JUN, "use")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const elsewhere = { ...callerOf(MINJI), ownerId: crypto.randomUUID() };
+  await expect(
+    service().answer(elsewhere as Caller, id, { choice: "use" }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await kept()).toEqual([{ state: "open", chosen: null }]);
   // However late: a question stays open until it is answered.
   await aDayOn();
