@@ -53,7 +53,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 
 ワークスペースオーナーが[公開 Web の読み取り](/agents/network-access#public-web-read)をオンにすると、表にない公開アドレスも、名前で接続する場合は読み取り専用（`GET`、`HEAD`、`OPTIONS`）で開きます。この場合もリクエストの URL とヘッダーに値を載せて外へ送ることができ、その経路はすべての公開アドレスに開きます。既定はオフです。
 
-許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、GitHub をオフにしたエージェントのセッションは、自分の token で GitHub API を直接呼び出せます。この呼び出しは Werft の push ポリシー、検査、記録を通りません。GitHub をオンにしたエージェントのセッションは、許可しなくても [GitHub App の読み取り専用 token](/integrations/github#session-github) で呼び出し、自分の token は外して送ります。
+許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、GitHub をオフにしたエージェントのセッションは、自分の token で GitHub API を直接呼び出せます。この呼び出しは Werft の push ポリシー、検査、記録を通りません。GitHub をオンにしたエージェントのセッションは、許可しなくても [GitHub App の読み取り専用 token](/integrations/github#session-github) で呼び出し、自分の token は外して送ります。許可するアドレスに追加していない GitHub API は読み取りだけができます。
 
 ## システムがエージェントの代わりに中継する通信 [#brokered]
 

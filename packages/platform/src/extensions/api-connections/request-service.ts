@@ -311,6 +311,7 @@ export function createApiConnectionRequestService(deps: {
    * A request to GitHub's API that names no connection. Its stand-in becomes
    * the App's read-only token; any other credential is left off, not refused:
    * what a person pasted never goes to GitHub, and public reads still answer.
+   * A write goes only without the stand-in, where an allowed address opens it.
    */
   async function askGitHub(
     github: SessionGitHubIdentity,
@@ -337,9 +338,18 @@ export function createApiConnectionRequestService(deps: {
     if (enterpriseRoot !== null && sent !== standIn) {
       return refuse("github_api_only");
     }
+    if (!onlyReads(methods, path)) {
+      const { tokenHash } = question;
+      const opened =
+        sent === standIn
+          ? null
+          : await deps.store.allowedApart({ tokenHash, host, port });
+      if (!judgeEntryRequest(opened ?? [], question).pass) {
+        return refuse("github_read_only");
+      }
+    }
     let token: string | null = null;
     if (sent === standIn) {
-      if (!onlyReads(methods, path)) return refuse("github_read_only");
       if (!(await takesKey(question.tokenHash, caller, "workspace"))) {
         return refuse("place");
       }

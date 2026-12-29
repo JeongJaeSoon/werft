@@ -47,7 +47,7 @@ const REFUSALS: Record<string, string> = {
   no_key: "no key is stored for this connection",
   key_unusable: "the stored key cannot be used",
   github_read_only:
-    "this session's GitHub token only reads; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
+    "GitHub's API is only read from this session; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
   github_api_only:
     "only API requests with the token Werft gave the session go out to this GitHub server; use the gh command",
   github_unavailable:
