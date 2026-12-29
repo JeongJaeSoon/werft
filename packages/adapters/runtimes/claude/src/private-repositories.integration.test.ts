@@ -6,25 +6,37 @@ import {
   toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
 import {
+  type FakePlatformMcp,
+  startFakePlatformMcp,
+} from "@werft-ai/testkit/fake-platform-mcp";
+import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
 import type { PermissionMode } from "./config.ts";
+import { remoteMcpRelay } from "./remote-mcp.ts";
 import { ClaudeSdkRuntime } from "./runtime.ts";
+import { ATTACH_TOOL } from "./shell-environment.ts";
 
 const MODEL = "claude-sonnet-5";
 
 let isolated: IsolatedWorkspace | undefined;
 let server: FakeAnthropicServer | undefined;
+let platform: FakePlatformMcp | undefined;
 
 afterEach(async () => {
   server?.stop();
+  await platform?.stop();
   await isolated?.dispose();
   isolated = undefined;
   server = undefined;
+  platform = undefined;
 });
 
-/** One turn for each message, each of which makes one call and ends. */
+/**
+ * One turn for each message, each of which makes one call and ends: a shell
+ * command, or the attach call.
+ */
 async function turnsOf(
   turns: { message: string; command: string }[],
   privateRepositories: (turn: number) => Promise<readonly string[]>,
@@ -33,12 +45,19 @@ async function turnsOf(
   isolated = await createIsolatedWorkspace({ prefix: "private-repos-" });
   const { home, workspace } = isolated;
   let turn = 0;
+  const bearer = crypto.randomUUID();
+  platform = startFakePlatformMcp({ bearer, tool: "attach_repository" });
   const fake = startFakeAnthropicServer((request) => {
-    return JSON.stringify(request.body.messages).includes(
-      `"tool_use_id":"toolu_${turn}"`,
-    )
-      ? textReply("done")
-      : toolReply("Bash", { command: turns[turn]?.command }, `toolu_${turn}`);
+    const id = `toolu_${turn}`;
+    if (
+      JSON.stringify(request.body.messages).includes(`"tool_use_id":"${id}"`)
+    ) {
+      return textReply("done");
+    }
+    const command = turns[turn]?.command;
+    return command === ATTACH_TOOL
+      ? toolReply(ATTACH_TOOL, {}, id)
+      : toolReply("Bash", { command }, id);
   });
   server = fake;
   const run = new ClaudeSdkRuntime({
@@ -50,7 +69,17 @@ async function turnsOf(
       correlationId: "private-repos",
       cwd: workspace,
       home,
+      identities: { mcpServers: { github: "binding-1" } },
       maxTurns: 10,
+      mcpServers: {
+        github: remoteMcpRelay({
+          name: "github",
+          url: platform.url,
+          token: bearer,
+          tools: [ATTACH_TOOL],
+          platform: true,
+        }),
+      },
       mode: "new",
       model: MODEL,
       permissionMode,
@@ -60,8 +89,10 @@ async function turnsOf(
         auth: { kind: "api_key", value: "placeholder-local" },
         principal: { ownerScope: "owner-a" },
       },
+      servedTools: [ATTACH_TOOL],
       settingSources: [],
       tools: ["Bash"],
+      trustedTools: [ATTACH_TOOL],
     },
     {
       onPermission: async () => ({ behavior: "deny", message: "none" }),
@@ -136,6 +167,15 @@ test("auto's judge is told the repositories confirmed private as each turn start
   }
   expect(judged.at(-1)?.body).toMatch(/has been denied/);
 }, 120_000);
+
+test("a repository attached within a turn is private to the judge of the turn's next call", async () => {
+  const answers = [[APP], [APP, DOCS]];
+  const [judged] = await turnsOf(
+    [{ message: "attach docs", command: ATTACH_TOOL }],
+    async () => answers.shift() ?? [],
+  );
+  expect(says(judged?.rules ?? "", DOCS)).toBe(true);
+}, 60_000);
 
 test("no mode but auto asks which repositories are private", async () => {
   let asked = 0;
