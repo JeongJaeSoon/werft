@@ -454,6 +454,46 @@ describe("[보안] a DM's talk and threads", () => {
     expect(answer).toMatchObject({ kind: "answer", text: null });
     expect(answer).not.toHaveProperty("sent_files");
   });
+
+  test("[보안] keep back the files of a thread whose first message is deleted in Slack, and wait for no answer there", async () => {
+    const dm = await world.person();
+    await dm.writeInSlack("so the DM is known");
+    const first = await dm.writeOnWeb("look into it");
+    const { ts } = await dm.mirrored(first.receipt.inputId);
+    await dm.askedForWork(first.turnId);
+    await work.effects(dm).spawn(first.turnId);
+    const [thread] = await work.threadsOf(dm);
+    const sessionId = thread?.session_id ?? "";
+    await ended(sessionId, 1, "Found two.");
+    const more = await dm.writeOnWeb("and the third?");
+    await dm.askedForWork(more.turnId, sessionId);
+    await work.effects(dm).route(more.turnId);
+    await asks(db, sessionId, QUESTION);
+    const waiting = async () =>
+      (await talkOf(dm)).items.flatMap((item) =>
+        item.kind === "request" ? [item.open] : [],
+      );
+    expect(await waiting()).toEqual([true]);
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: world.workspaceId,
+      teamId: world.teamId,
+      channelId: dm.channelId,
+      ts,
+      at: new Date(),
+    });
+    expect(await waiting()).toEqual([false]);
+
+    await ended(sessionId, 2, "Found three.");
+    await handedOver(sessionId, 2, "out/three.csv");
+    const answer = (await talkOf(dm)).items.find(
+      (item) => item.kind === "answer" && item.turn_id === "2",
+    );
+    expect(answer).toMatchObject({
+      text: "Found three.",
+      files_withheld: "session_request",
+    });
+    expect(answer).not.toHaveProperty("sent_files");
+  });
 });
 
 test("a Slack message of the talk, in no thread, may go to the DM's own tasks, and to none of another DM's; one from the web to any its person alone sees", async () => {

@@ -12,11 +12,9 @@ import type {
   CheckpointCodec,
   CheckpointManifest,
   CheckpointObjectStore,
-  CheckpointOutput,
   CheckpointPreparation,
   ObjectHead,
   ObjectRef,
-  StoredOutput,
   TranscriptLimits,
   TranscriptSizeProblem,
   WorkspaceArtifact,
@@ -39,8 +37,9 @@ import { createCooldown, createGate } from "./bundle-throttle.ts";
 import {
   type ChangesRequest,
   changesBasis,
-  changesOf,
   diffFromOf,
+  type RecordedChanges,
+  recordedChanges,
 } from "./checkpoint-changes.ts";
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
@@ -64,7 +63,7 @@ import type {
   CheckpointPointer,
   CheckpointStore,
 } from "./ports/checkpoint-store.ts";
-import type { CheckpointChanges } from "./ports/checkpoint-verifier.ts";
+import type { WithheldFilesReader } from "./ports/withheld-files.ts";
 import {
   rejectUnverifiedWorkspaceBundles,
   type WorkspaceBundleFile,
@@ -83,9 +82,8 @@ export type CheckpointRequestDecision =
   | { detail: string; reason: CheckpointBlockReason; status: "blocked" };
 
 export type ManifestVerdict =
-  | {
-      /** Finalize only: what it changed, when that could be counted. */
-      changes?: CheckpointChanges;
+  // `RecordedChanges`: of a finalize only.
+  | (RecordedChanges & {
       manifest: CheckpointManifest;
       status: "verified";
       /**
@@ -96,7 +94,7 @@ export type ManifestVerdict =
        * that lets a later read trust those versions unhashed.
        */
       versionsHeld?: true;
-    }
+    })
   | {
       /**
        * Set when the transcript is past `TRANSCRIPT_LIMITS`: that is not a
@@ -186,20 +184,11 @@ export type RestoreFallback = {
   skipped: readonly RestoreFallbackSkip[];
 };
 
-export type SessionOutputsResult =
-  | { outputs: readonly CheckpointOutput[]; revision: number; status: "ready" }
-  | { status: "none" }
-  | { reason: string; status: "unavailable" };
-
-export type SessionOutputBodyResult =
-  | { body: AsyncIterable<Uint8Array>; output: StoredOutput; status: "ready" }
-  /** No checkpoint, no such path, or a path listed without its bytes. */
-  | { status: "missing" }
-  | { reason: string; status: "unavailable" };
-
 export type CheckpointServiceDependencies = {
   /** Manifest codecs by engine name. */
   codecs: Readonly<Record<string, CheckpointCodec>>;
+  /** What the out/ reads leave out. Without it they answer nothing. */
+  withheld?: WithheldFilesReader;
   /**
    * Where a workspace bundle is spooled while it is verified; defaults to the
    * OS temp directory. It needs room for `maxConcurrentBundleVerifications`
@@ -1584,9 +1573,13 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       ),
     });
     if (verdict.status === "rejected") return verdict;
-    const counted = changesOf(changes, verdict.manifest);
-    const verified =
-      counted === undefined ? verdict : { ...verdict, changes: counted };
+    const recorded = await recordedChanges(
+      changes,
+      verdict.manifest,
+      input.checkpoint.revision,
+      reads,
+    );
+    const verified = { ...verdict, ...recorded };
     if (protection === "locked") {
       const stray = await strayTranscriptPart(
         verdict.manifest,

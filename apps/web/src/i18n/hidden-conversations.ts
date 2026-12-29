@@ -1,6 +1,6 @@
 /**
  * Sessions > Hidden conversations: what people asked to have hidden, hiding a
- * conversation and bringing it back, and the primary owner's delete.
+ * conversation and bringing it back, and deleting it.
  */
 export const hiddenConversationsKo = {
   "hiddenConversations.nav": "숨긴 대화",
@@ -198,6 +198,33 @@ export const hiddenConversationsKo = {
   "hiddenConversations.deleteReason.secret": "비밀값이 들어감",
   "hiddenConversations.deleteReason.requested": "당사자나 고객이 삭제를 요청함",
   "hiddenConversations.deleteReason.other": "그 밖",
+  "hiddenConversations.unseenOne":
+    "내용도, 누구의 대화인지도 보이지 않습니다. 되살리는 것은 프라이머리 오너만 할 수 있습니다.",
+  "hiddenConversations.seenOne":
+    "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 프라이머리 오너만 감사 보기에서 사유를 적고 읽을 수 있습니다.",
+  "hiddenConversations.unseenDelete":
+    "내가 볼 수 없는 대화입니다. 내용도, 누구의 대화인지도 보이지 않습니다. ID가 맞는지 확인하세요.",
+  "hiddenConversations.lostSessionsUnseen": "여기서 나온 세션의 내용과 파일",
+  "hiddenConversations.lostSessionsToo":
+    "이 대화에서 나온 세션이면 내가 볼 수 없는 것도 함께 삭제합니다.",
+  "hiddenConversations.copied": "다른 대화와 기억에 옮겨 적힌 내용",
+  "hiddenConversations.copiedHint":
+    "에이전트가 이 대화의 내용을 다른 대화의 답이나 기억에 옮겨 적었다면 그 글은 남습니다.",
+  "hiddenConversations.copiesStay": "함께 숨기지 않은 복제한 세션",
+  "hiddenConversations.copiesStayHint":
+    "있으면 그대로 남습니다. 이어받은 말과 파일이 그 세션에 계속 보입니다.",
+  "hiddenConversations.staysUnseenDelete":
+    "있으면 그대로 남습니다. Slack의 글은 부탁한 사람에게 직접 삭제해 달라고 하세요. 기억은 프라이머리 오너에게 확인해 달라고 하세요.",
+  "hiddenConversations.unsettledUnseen":
+    "볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지 알려 드릴 수 없습니다.",
+  "hiddenConversations.tellPrimary":
+    "프라이머리 오너도 알림을 받고 취소할 수 있습니다.",
+  "hiddenConversations.untoldPrimary":
+    "프라이머리 오너에게 Slack으로 알림이 가지 않습니다. 예약한 삭제는 콘솔의 세션 관리 > 숨긴 대화에서 보고 취소할 수 있다고 직접 알려 주세요.",
+  "hiddenConversations.bookedBy": "삭제를 예약한 사람",
+  "hiddenConversations.bookedWhy": "삭제하는 이유",
+  "hiddenConversations.bookedOnly":
+    "예약한 사람과 프라이머리 오너만 취소할 수 있습니다.",
   "hiddenConversations.lost": "없어지는 것",
   "hiddenConversations.lostWords": "대화 원문과 요약",
   "hiddenConversations.lostWordsHint":
@@ -499,6 +526,35 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.deleteReason.requested":
     "The person or a customer asked for it",
   "hiddenConversations.deleteReason.other": "Other",
+  "hiddenConversations.unseenOne":
+    "What it says and whose it is are not shown. Only the primary owner can restore it.",
+  "hiddenConversations.seenOne":
+    "The title is made from the words, so it is not shown here. Only the primary owner can read the content, in the audit view and with a reason.",
+  "hiddenConversations.unseenDelete":
+    "You cannot see this conversation. Its content and the person it belongs to are not shown. Check that the ID is right.",
+  "hiddenConversations.lostSessionsUnseen":
+    "What the sessions that came from it hold, with their files",
+  "hiddenConversations.lostSessionsToo":
+    "Sessions that came from it are deleted too, including any you cannot see.",
+  "hiddenConversations.copied":
+    "What was copied into other conversations and memory",
+  "hiddenConversations.copiedHint":
+    "If the agent copied something from here into an answer in another conversation or into its memory, that text stays.",
+  "hiddenConversations.copiesStay": "Copied sessions not hidden with it",
+  "hiddenConversations.copiesStayHint":
+    "If there are any, they stay. The words and files carried over still show in those sessions.",
+  "hiddenConversations.staysUnseenDelete":
+    "If there are any, they stay. Ask the person who made the request to delete their messages in Slack, and the primary owner to check the memory.",
+  "hiddenConversations.unsettledUnseen":
+    "You can't see this conversation, so we can't tell you whether it has work whose result nobody confirmed.",
+  "hiddenConversations.tellPrimary":
+    "The primary owner is notified and can cancel it too.",
+  "hiddenConversations.untoldPrimary":
+    "The primary owner gets no Slack notification. Tell them yourself that they can see and cancel the scheduled deletion in the console, under Sessions > Hidden conversations.",
+  "hiddenConversations.bookedBy": "Deletion scheduled by",
+  "hiddenConversations.bookedWhy": "Reason for deletion",
+  "hiddenConversations.bookedOnly":
+    "Only the person who scheduled it and the primary owner can cancel.",
   "hiddenConversations.lost": "What is deleted",
   "hiddenConversations.lostWords": "The words and the summary",
   "hiddenConversations.lostWordsHint":
@@ -805,6 +861,34 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.deleteReason.requested":
     "本人または顧客から削除の依頼があった",
   "hiddenConversations.deleteReason.other": "その他",
+  "hiddenConversations.unseenOne":
+    "内容も、誰の会話かも表示しません。元に戻せるのはプライマリーオーナーだけです。",
+  "hiddenConversations.seenOne":
+    "タイトルは会話の内容から作られるため、ここには表示しません。内容は、プライマリーオーナーだけが監査閲覧で理由を入力して読めます。",
+  "hiddenConversations.unseenDelete":
+    "自分が閲覧できない会話です。内容も、誰の会話かも表示しません。ID が正しいか確認してください。",
+  "hiddenConversations.lostSessionsUnseen":
+    "ここから生まれたセッションの内容とファイル",
+  "hiddenConversations.lostSessionsToo":
+    "この会話から生まれたセッションは、自分が閲覧できないものも一緒に削除します。",
+  "hiddenConversations.copied": "ほかの会話やメモリに書き写された内容",
+  "hiddenConversations.copiedHint":
+    "エージェントがこの会話の内容をほかの会話の返信やメモリに書き写していた場合、その文章は残ります。",
+  "hiddenConversations.copiesStay": "一緒に非表示にしなかった複製セッション",
+  "hiddenConversations.copiesStayHint":
+    "ある場合はそのまま残ります。引き継いだ内容とファイルは、そのセッションに表示され続けます。",
+  "hiddenConversations.staysUnseenDelete":
+    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリは、プライマリーオーナーに確認を頼んでください。",
+  "hiddenConversations.unsettledUnseen":
+    "閲覧できない会話のため、結果を確認できていない作業があるかどうかはお知らせできません。",
+  "hiddenConversations.tellPrimary":
+    "プライマリーオーナーも通知を受け取り、取り消せます。",
+  "hiddenConversations.untoldPrimary":
+    "プライマリーオーナーに Slack の通知は届きません。予約した削除はコンソールの「セッション管理 > 非表示の会話」で確認して取り消せることを、直接伝えてください。",
+  "hiddenConversations.bookedBy": "削除を予約した人",
+  "hiddenConversations.bookedWhy": "削除の理由",
+  "hiddenConversations.bookedOnly":
+    "取り消せるのは、予約した人とプライマリーオーナーだけです。",
   "hiddenConversations.lost": "削除されるもの",
   "hiddenConversations.lostWords": "会話の原文と要約",
   "hiddenConversations.lostWordsHint":

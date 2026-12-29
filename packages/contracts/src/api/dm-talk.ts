@@ -17,6 +17,7 @@ import {
   dmMessageSchema,
   dmTopicItemSchema,
 } from "./direct-messages.ts";
+import { FILES_WITHHELD_VALUES } from "./output.ts";
 import {
   sessionSummarySchema,
   TERMINAL_TURN_STATUS_VALUES,
@@ -59,6 +60,8 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       text: z.string().nullable(),
       /** The files the agent handed over with it; absent when there are none. */
       sent_files: z.array(turnSentFileSchema).min(1).optional(),
+      /** Why some of them are left out, as a turn's `files_withheld` says. */
+      files_withheld: z.enum(FILES_WITHHELD_VALUES).optional(),
       /** Not posted to Slack, as a day had passed since it was given. */
       slack_late: z.literal(true).optional(),
     })

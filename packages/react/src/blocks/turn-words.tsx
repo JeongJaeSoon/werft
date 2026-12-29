@@ -1,4 +1,5 @@
 import {
+  type FilesWithheld,
   MESSAGE_FILES_MAX,
   TURN_FILE_MAX_BYTES,
   type TurnSummary,
@@ -62,14 +63,43 @@ export function BriefText({ brief }: { readonly brief: Brief }) {
   );
 }
 
-/** The files that came with the turn's message and its agent could not read. */
-export function UnreadFiles({
+/** That some files of a message or its answer are given to nobody, and why. */
+export function WithheldFiles({ why }: { readonly why: FilesWithheld }) {
+  const { t } = useBlockText();
+  return (
+    <p
+      data-slot="session-withheld-files"
+      className="min-w-0 text-caption text-muted-foreground"
+    >
+      {t(
+        why === "source_emptied"
+          ? "session.withheldFiles.sourceEmptied"
+          : "session.withheldFiles",
+      )}
+    </p>
+  );
+}
+
+/** The files of the turn's message its agent could not read, and that some are not shown. */
+export function UnreadFiles({ turn }: { readonly turn: TurnSummary }) {
+  // The words of a turn whose own message was deleted say so already.
+  const withheld = turn.source_deleted_at ? undefined : turn.files_withheld;
+  const unread = turn.unread_files;
+  if (withheld === undefined && unread === undefined) return null;
+  return (
+    <>
+      {withheld === undefined ? null : <WithheldFiles why={withheld} />}
+      {unread === undefined ? null : <Unread files={unread} />}
+    </>
+  );
+}
+
+function Unread({
   files,
 }: {
-  readonly files: TurnSummary["unread_files"];
+  readonly files: NonNullable<TurnSummary["unread_files"]>;
 }) {
   const { t } = useBlockText();
-  if (files === undefined) return null;
   return (
     <FileReasons
       slot="session-unread-files"

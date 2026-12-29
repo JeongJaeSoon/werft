@@ -24,6 +24,7 @@ import {
   createConversationReadTools,
   hashConversationCallToken,
   placeSource,
+  readSources,
   type SourceKey,
   sourceSetOf,
   storedSourceSet,
@@ -1468,7 +1469,9 @@ describe("the read tools' store on PostgreSQL", () => {
             .where(eq(conversationTurns.id, id))
         )[0]?.sources,
       );
-    expect((await sourcesOf(turn.turnId)).direct).toEqual([own, read]);
+    // Its own message stays its own, read again or not.
+    const direct = [own, ...readSources([read])];
+    expect((await sourcesOf(turn.turnId)).direct).toEqual(direct);
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })
@@ -1478,7 +1481,7 @@ describe("the read tools' store on PostgreSQL", () => {
       [placeSource(at("3.0"))],
       [{ place: at("3.0"), writer: { kind: "slack_user", id: "U0READ" } }],
     );
-    expect((await sourcesOf(turn.turnId)).direct).toEqual([own, read]);
+    expect((await sourcesOf(turn.turnId)).direct).toEqual(direct);
     expect(await writers()).toEqual(kept);
   });
 
@@ -1786,7 +1789,7 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(await store_.previousTurn({ ...ask, turnId: second })).toEqual({
       turnId: first.turnId,
       ended: false,
-      sources: [read],
+      sources: readSources([read]),
       overflow: false,
       readInternal: false,
       // What it was told is not kept: it may have been anything.

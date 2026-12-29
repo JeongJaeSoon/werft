@@ -109,6 +109,13 @@ export async function messageWithFiles(
   };
 }
 
+// A message deleted in Slack gives its files to nobody, and to no work.
+const ofStandingInput = sql`NOT EXISTS (SELECT 1 FROM conversation_inputs i
+  JOIN deleted_sources d ON d.workspace_id = i.workspace_id
+    AND d.team_id = i.slack_team_id AND d.channel_id = i.slack_channel_id
+    AND d.ts = i.slack_ts
+  WHERE i.id = ${f.inputId})`;
+
 /** The files of DM messages, by the input that brought them. */
 export async function filesOfInputs(
   db: Database,
@@ -119,7 +126,7 @@ export async function filesOfInputs(
   const rows = await db
     .select({ inputId: f.inputId, id: f.id, name: f.name, bytes: f.bytes })
     .from(f)
-    .where(inArray(f.inputId, [...inputIds]))
+    .where(and(inArray(f.inputId, [...inputIds]), ofStandingInput))
     .orderBy(asc(f.position));
   for (const { inputId, ...file } of rows) {
     if (inputId === null) continue;
@@ -140,7 +147,13 @@ export async function untakenFilesOf(
   const rows = await db
     .select({ id: f.id, inputId: f.inputId })
     .from(f)
-    .where(and(inArray(f.inputId, [...inputIds]), isNull(f.sessionId)))
+    .where(
+      and(
+        inArray(f.inputId, [...inputIds]),
+        isNull(f.sessionId),
+        ofStandingInput,
+      ),
+    )
     .orderBy(asc(f.position));
   return inputIds
     .flatMap((inputId) =>
@@ -202,7 +215,9 @@ export async function withMessageFiles<T extends TurnRecord>(
   });
 }
 
-const storedFileOf = (row: typeof f.$inferSelect): StoredMessageFile => ({
+const storedFileOf = (
+  row: typeof f.$inferSelect,
+): Omit<StoredMessageFile, "turn"> => ({
   id: row.id,
   workspaceId: row.workspaceId,
   name: row.name,
@@ -256,7 +271,10 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
         .select()
         .from(f)
         .where(and(eq(f.id, fileId), eq(f.sessionId, sessionId)));
-      return row === undefined ? null : storedFileOf(row);
+      // A session's file always names its turn (`message_files_turn_check`).
+      return row?.turnSequence == null
+        ? null
+        : { ...storedFileOf(row), turn: row.turnSequence };
     },
 
     async markStored(fileId) {
@@ -266,17 +284,21 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
         .where(and(eq(f.id, fileId), isNotNull(f.sessionId)));
     },
 
-    async dropUnheld({ dryRun }) {
+    async dropUnheld({ dryRun, deletedOnly = false }) {
       let dropped = 0;
       // A statement each: one that waited for a message being sent reads its
       // file again with the message's id, but not the message, not there yet
       // as the statement began.
       for (const unheld of [
-        and(
-          isNull(f.sessionId),
-          isNull(f.inputId),
-          sql`${f.createdAt} < now() - make_interval(hours => ${UPLOAD_KEPT_HOURS})`,
-        ),
+        ...(deletedOnly
+          ? []
+          : [
+              and(
+                isNull(f.sessionId),
+                isNull(f.inputId),
+                sql`${f.createdAt} < now() - make_interval(hours => ${UPLOAD_KEPT_HOURS})`,
+              ),
+            ]),
         and(
           isNull(f.sessionId),
           isNotNull(f.inputId),
@@ -294,12 +316,17 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
       return dropped;
     },
 
-    async waiting(ids) {
+    async waiting(ids, { deletedOnly = false } = {}) {
       if (ids.length === 0) return new Set();
       const rows = await db
         .select({ id: f.id })
         .from(f)
-        .where(and(inArray(f.id, [...ids]), isNull(f.storedAt)));
+        .where(
+          and(
+            inArray(f.id, [...ids]),
+            deletedOnly ? undefined : isNull(f.storedAt),
+          ),
+        );
       return new Set(rows.map(({ id }) => id));
     },
   };

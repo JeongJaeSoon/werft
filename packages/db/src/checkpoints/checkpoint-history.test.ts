@@ -12,6 +12,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createCheckpointHistorySource } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { checkpointFileChanges, checkpoints, sessions } from "../schema.ts";
@@ -19,7 +20,6 @@ import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { createCheckpointHistorySource } from "./checkpoint-history.ts";
 import { createPostgresCheckpointStore } from "./checkpoint-store.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000d");
@@ -144,6 +144,7 @@ describe("checkpoint history", () => {
               },
             ],
             more_files: 3,
+            withheld: null,
           },
         },
       ],

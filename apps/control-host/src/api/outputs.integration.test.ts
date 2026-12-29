@@ -322,6 +322,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
       session_id: bare,
       checkpoint_revision: null,
       items: [],
+      withheld: null,
     });
     const download = await send(
       "GET",

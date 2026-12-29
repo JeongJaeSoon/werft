@@ -92,6 +92,8 @@ export const SESSION_TABLES_ON_PURGE = {
   session_ending_notices: "purge",
   session_endings: "purge",
   session_event_archives: "purge",
+  // Its own alone: what others keep of it is theirs.
+  session_file_origins: "purge",
   // Where a session came from; its one text, the first input, is emptied
   // when the request ends.
   session_forks: "keep",

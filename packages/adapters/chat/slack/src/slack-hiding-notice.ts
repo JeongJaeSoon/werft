@@ -1,5 +1,10 @@
-import type { HiddenConversationReason, UserLocale } from "@werft-ai/contracts";
 import type {
+  ConversationDeleteReason,
+  HiddenConversationReason,
+  UserLocale,
+} from "@werft-ai/contracts";
+import type {
+  DeletionSettled,
   HideAskSettled,
   MemberNotice,
   NoticedConversation,
@@ -20,6 +25,7 @@ type Told = Extract<HidingNotice, { facts: { restored_by: unknown } }>;
 type Phrases = {
   place: Readonly<Record<NoticedConversation["place"], string>>;
   reason: Readonly<Record<HiddenConversationReason, string>>;
+  deleteReason: Readonly<Record<ConversationDeleteReason, string>>;
   back: Readonly<Record<Told["facts"]["restored_by"], string>>;
 };
 
@@ -34,6 +40,12 @@ const KO: Phrases = {
     mistake: "잘못 만든 대화",
     other: "그 밖",
     asked: "본인이 부탁함",
+  },
+  deleteReason: {
+    personal_data: "개인정보가 들어감",
+    secret: "비밀값이 들어감",
+    requested: "당사자나 고객이 삭제를 요청함",
+    other: "그 밖",
   },
   back: {
     owner: "다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
@@ -50,6 +62,12 @@ const EN: Phrases = {
     other: "Other",
     asked: "Asked for by the person",
   },
+  deleteReason: {
+    personal_data: "Holds personal data",
+    secret: "Holds a secret",
+    requested: "The person or a customer asked for it",
+    other: "Other",
+  },
   back: {
     owner: "If you need it back, give an owner the session ID.",
     primary_owner:
@@ -65,6 +83,12 @@ const JA: Phrases = {
     mistake: "誤って作成した会話",
     other: "その他",
     asked: "本人からの依頼",
+  },
+  deleteReason: {
+    personal_data: "個人情報が含まれている",
+    secret: "秘密の値が含まれている",
+    requested: "本人または顧客から削除の依頼があった",
+    other: "その他",
   },
   back: {
     owner:
@@ -124,6 +148,42 @@ export const HIDE_ASK_OVER: Readonly<
   },
 };
 
+/** What the notice of a booked deletion says once it is past calling off. */
+export const DELETION_OVER: Readonly<
+  Record<UserLocale, (settled: DeletionSettled | null) => Over>
+> = {
+  ko: (settled) => ({
+    title: "대화 삭제 예약이 끝났습니다",
+    body:
+      settled === null
+        ? "하실 일은 없습니다."
+        : {
+            cancelled: `세션 ID ${settled.short_id}의 삭제 예약이 취소됐습니다. 하실 일은 없습니다.`,
+            begun: `세션 ID ${settled.short_id}의 예약한 때가 지나 이제 취소할 수 없습니다.`,
+          }[settled.state],
+  }),
+  en: (settled) => ({
+    title: "A scheduled deletion is settled",
+    body:
+      settled === null
+        ? "There is nothing to do."
+        : {
+            cancelled: `The scheduled deletion of session ID ${settled.short_id} was cancelled. There is nothing to do.`,
+            begun: `The scheduled time for session ID ${settled.short_id} has passed, so it can no longer be cancelled.`,
+          }[settled.state],
+  }),
+  ja: (settled) => ({
+    title: "会話の削除予約は終了しました",
+    body:
+      settled === null
+        ? "必要な操作はありません。"
+        : {
+            cancelled: `セッション ID ${settled.short_id} の削除予約は取り消されました。必要な操作はありません。`,
+            begun: `セッション ID ${settled.short_id} は予約した日時を過ぎたため、もう取り消せません。`,
+          }[settled.state],
+  }),
+};
+
 export const HIDING_WORDS: Readonly<
   Record<UserLocale, (notice: HidingNotice) => NoticeWords>
 > = {
@@ -174,6 +234,27 @@ export const HIDING_WORDS: Readonly<
           path: "/sessions/hidden",
         };
       }
+      case "conversation_deletion_scheduled": {
+        const { facts } = notice;
+        const by =
+          facts.requester_name === null
+            ? ""
+            : `, 요청한 사람 ${facts.requester_name}`;
+        return {
+          title: "대화 삭제가 예약됐습니다",
+          body: `${facts.booker_name} 님이 대화 삭제를 예약했습니다. ${of(facts)}${by}, 세션 ID ${facts.short_id}. 이유: ${KO.deleteReason[facts.reason]}. `,
+          until: { at: facts.delete_after, after: "까지 취소할 수 있습니다." },
+          link: "숨긴 대화 열기",
+          path: `/sessions/hidden/${facts.hidden_id}`,
+        };
+      }
+      case "conversation_deletion_cancelled":
+        return {
+          title: "예약한 대화 삭제가 취소됐습니다",
+          body: `예약하신 대화 삭제를 프라이머리 오너가 취소했습니다(세션 ID ${notice.facts.short_id}). 대화는 삭제되지 않았고 숨긴 채로 있습니다.`,
+          link: "숨긴 대화 열기",
+          path: `/sessions/hidden/${notice.facts.hidden_id}`,
+        };
       case "conversation_deletions_released":
         return {
           title: "예약한 대화 삭제가 풀렸습니다",
@@ -230,6 +311,27 @@ export const HIDING_WORDS: Readonly<
           path: "/sessions/hidden",
         };
       }
+      case "conversation_deletion_scheduled": {
+        const { facts } = notice;
+        const by =
+          facts.requester_name === null
+            ? ""
+            : `, requested by ${facts.requester_name}`;
+        return {
+          title: "A conversation is set to be deleted",
+          body: `${facts.booker_name} scheduled the deletion of a conversation: ${of(facts)}${by}, session ID ${facts.short_id}. Reason: ${EN.deleteReason[facts.reason]}. You can cancel it until `,
+          until: { at: facts.delete_after, after: "." },
+          link: "Open the hidden conversation",
+          path: `/sessions/hidden/${facts.hidden_id}`,
+        };
+      }
+      case "conversation_deletion_cancelled":
+        return {
+          title: "Scheduled deletion cancelled",
+          body: `The primary owner cancelled the conversation deletion you scheduled (session ID ${notice.facts.short_id}). The conversation was not deleted and stays hidden.`,
+          link: "Open the hidden conversation",
+          path: `/sessions/hidden/${notice.facts.hidden_id}`,
+        };
       case "conversation_deletions_released": {
         const { count } = notice.facts;
         return {
@@ -294,6 +396,27 @@ export const HIDING_WORDS: Readonly<
           path: "/sessions/hidden",
         };
       }
+      case "conversation_deletion_scheduled": {
+        const { facts } = notice;
+        const by =
+          facts.requester_name === null
+            ? ""
+            : `、依頼者 ${facts.requester_name}`;
+        return {
+          title: "会話の削除が予約されました",
+          body: `${facts.booker_name} さんが会話の削除を予約しました。${of(facts)}${by}、セッション ID ${facts.short_id}。理由: ${JA.deleteReason[facts.reason]}。`,
+          until: { at: facts.delete_after, after: "まで取り消せます。" },
+          link: "非表示の会話を開く",
+          path: `/sessions/hidden/${facts.hidden_id}`,
+        };
+      }
+      case "conversation_deletion_cancelled":
+        return {
+          title: "予約した会話の削除が取り消されました",
+          body: `予約された会話の削除を、プライマリーオーナーが取り消しました（セッション ID ${notice.facts.short_id}）。会話は削除されず、非表示のままです。`,
+          link: "非表示の会話を開く",
+          path: `/sessions/hidden/${notice.facts.hidden_id}`,
+        };
       case "conversation_deletions_released":
         return {
           title: "予約した会話の削除が解除されました",

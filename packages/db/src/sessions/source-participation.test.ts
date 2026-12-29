@@ -31,10 +31,18 @@ describe("a session factory without the surface's part in sources", () => {
   test("the reads, the pending requests, the interrupts, the worker's side and the scheduler refuse before any statement", () => {
     for (const part of [none, partial]) {
       expect(() => createPostgresSessionReader(untouched, part)).toThrow(NEEDS);
-      expect(() => createPostgresPendingRequests(untouched, part)).toThrow(
-        NEEDS,
-      );
+      expect(() =>
+        createPostgresPendingRequests(untouched, part as never),
+      ).toThrow(NEEDS);
     }
+    const { withheldTurns: _w, ...withoutWithheld } = {
+      ...conversationSessionSourceParticipation,
+      handingSessionStopped: () => {},
+      withheldTurns: null,
+    };
+    expect(() =>
+      createPostgresPendingRequests(untouched, withoutWithheld as never),
+    ).toThrow("which turns' files are withheld");
     expect(() =>
       createPostgresTurnInterrupts(untouched, none as never),
     ).toThrow(NEEDS);

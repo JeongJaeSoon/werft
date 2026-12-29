@@ -18,6 +18,7 @@ import {
   type ConversationToolTurn,
   holdsLease,
   placeSource,
+  readSources,
   type SessionViewer,
   type SourcePlace,
   sourceSetOf,
@@ -523,7 +524,7 @@ export function createPostgresConversationReadToolStore(
         await recordSlackPostAuthors(tx, of.workspace_id, written);
         await touchSlackPostAuthors(tx, of.workspace_id, keys);
         const stored = storedSourceSet(
-          withDirectSources(sourceSetOf(turn.sources), keys),
+          withDirectSources(sourceSetOf(turn.sources), readSources(keys)),
         );
         await tx.execute(sql`
           UPDATE conversation_turns

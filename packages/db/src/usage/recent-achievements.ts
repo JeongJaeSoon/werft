@@ -7,7 +7,7 @@ export type RecentAchievementRow = {
   session_title: string | null;
   rule_id: string;
   rule_title: string;
-  title: string;
+  title: string | null;
   link: string;
   type_key: string;
   type_name: string;

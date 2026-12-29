@@ -299,6 +299,7 @@ describe("database schema", () => {
       "session_ending_notices",
       "session_endings",
       "session_event_archives",
+      "session_file_origins",
       "session_forks",
       "session_links",
       "session_model_usage",

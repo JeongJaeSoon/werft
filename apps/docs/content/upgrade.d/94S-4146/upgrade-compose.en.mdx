@@ -1,0 +1,12 @@
+#### Release that withholds the files of deleted requests [#지운-부탁의-파일을-가리는-릴리스]
+
+**Before upgrading, download the files you need from copied sessions.** If the original session was emptied, by [cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) or by deletion, the files carried over by the copy cannot be opened after the upgrade. Files made after the copy still open. For work handed over by a session that was emptied, none of the files open when nothing records which request they belong to.
+
+After the upgrade, no one can download the files of a request that was deleted in Slack, including one deleted before the upgrade. See [When a message the work rests on is deleted](/integrations/slack-data#근거가-된-글이-지워지면) for what is withheld.
+
+- **Older files of requests that were not deleted may be withheld too.** What was saved before the upgrade does not say which request changed a file. A file made or changed after a deleted request in the same session is therefore withheld. What is saved after the upgrade is withheld request by request.
+- **For a request made before the upgrade, files may be withheld when a message the agent only read is deleted.** Records from before the upgrade do not tell a request from a message that was read. For a request made after it, only deleting the request withholds its files.
+- **A withheld file cannot be opened again.** The files the agent made and those handed over on the web stay on the server, but no setting opens them. If you need one, ask for it again in a new message.
+- **Workspace owners can also [delete](/run-server/self-hosting/reference/storage#삭제하면) their own hidden conversations.** The primary owner can cancel, within 7 days, what another owner scheduled. To be told by DM, connect the [Werft app](/integrations/slack#werft-app).
+
+You can roll back to `vPREVIOUS`. Before you do, check the scheduled deletions under **Sessions > Hidden conversations** in the console and cancel those that should not happen. This release's withholding does not apply while you are rolled back, or while an older api runs alongside. Files saved in that time are treated, once you upgrade again, as files whose request is not known.

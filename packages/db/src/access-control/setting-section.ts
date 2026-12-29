@@ -68,17 +68,21 @@ export const workspaceSettingsSection: SettingValueSection<Database> = {
     } as StoredSettings;
     const any = (...ids: (keyof StoredSettings & string)[]) =>
       ids.some((id) => values.has(id));
+    /** The values the file names among `ids`; null when it names none. */
+    const named = <Id extends keyof StoredSettings & string>(...ids: Id[]) =>
+      any(...ids)
+        ? (Object.fromEntries(
+            ids.flatMap((id) => (values.has(id) ? [[id, values.get(id)]] : [])),
+          ) as Partial<Pick<StoredSettings, Id>>)
+        : null;
     const receipts: string[] = [];
-    if (any("web_search", "web_search_domains")) {
-      receipts.push(
-        written(
-          await createPostgresWebSearchSetting(tx).setWebSearch({
-            ...by,
-            enabled: after.web_search,
-            domains: after.web_search_domains,
-          }),
-        ),
-      );
+    const webSearch = named("web_search", "web_search_domains");
+    if (webSearch) {
+      const saved = await createPostgresWebSearchSetting(tx).setWebSearch({
+        ...by,
+        change: webSearch,
+      });
+      receipts.push(written(saved?.receiptId ?? null));
     }
     if (any("public_web_read")) {
       receipts.push(
@@ -109,41 +113,27 @@ export const workspaceSettingsSection: SettingValueSection<Database> = {
         ),
       );
     }
-    if (
-      any("channel_history_days", "channel_history_posts", "channel_search")
-    ) {
-      receipts.push(
-        written(
-          await createPostgresChannelReadingSetting(tx).setChannelReading({
-            ...by,
-            setting: {
-              channel_history_days: after.channel_history_days,
-              channel_history_posts: after.channel_history_posts,
-              channel_search: after.channel_search,
-            },
-          }),
-        ),
-      );
+    const channelReading = named(
+      "channel_history_days",
+      "channel_history_posts",
+      "channel_search",
+    );
+    if (channelReading) {
+      const saved = await createPostgresChannelReadingSetting(
+        tx,
+      ).setChannelReading({ ...by, change: channelReading });
+      receipts.push(written(saved?.receiptId ?? null));
     }
-    if (
-      any(
-        "shared_channel_calls",
-        "shared_channel_tools",
-        "shared_channel_files",
-      )
-    ) {
-      receipts.push(
-        written(
-          await createPostgresSharedChannelsSetting(tx).setSharedChannels({
-            ...by,
-            setting: {
-              shared_channel_calls: after.shared_channel_calls,
-              shared_channel_tools: after.shared_channel_tools,
-              shared_channel_files: after.shared_channel_files,
-            },
-          }),
-        ),
-      );
+    const sharedChannels = named(
+      "shared_channel_calls",
+      "shared_channel_tools",
+      "shared_channel_files",
+    );
+    if (sharedChannels) {
+      const saved = await createPostgresSharedChannelsSetting(
+        tx,
+      ).setSharedChannels({ ...by, change: sharedChannels });
+      receipts.push(written(saved?.receiptId ?? null));
     }
     if (any("audit_retention_days")) {
       const receiptId = randomUUID();
