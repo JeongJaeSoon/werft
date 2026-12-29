@@ -86,6 +86,9 @@ export const checkpoints = pgTable(
     // session to a worker that can. Null is a version 2 checkpoint, which
     // needs no remote.
     remoteBaseCommit: text("remote_base_commit"),
+    // Set when some of that base is of repositories the session attached,
+    // which a claim asks of the worker too. Null otherwise.
+    remoteBaseAttached: boolean("remote_base_attached"),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.revision] }),
