@@ -540,7 +540,7 @@ const turnedOffBy = (check: SkillCheck) =>
 
 /**
  * A check that passed another version than the current one or the one
- * waiting for approval: a manager approved the current one past it (an
+ * waiting for approval: an owner approved the current one past it (an
  * upgrade keeps the check from before), so it says nothing of what runs.
  */
 export const checkOfOtherVersion = (skill: SkillRepositorySkillView) =>

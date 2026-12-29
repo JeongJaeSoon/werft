@@ -30,7 +30,7 @@ type Viewer = {
 /**
  * Whether `viewer` is one of those the managing team's or a person's folder
  * `folder` is for, as it stands now. A team's: its members and the
- * workspace's admins, and while it manages the agent those inside the agent.
+ * workspace's owners, and while it manages the agent those inside the agent.
  * After that it is locked: nobody of the next team is one of them. No key is,
  * but for the agent's own of the team that manages it.
  */

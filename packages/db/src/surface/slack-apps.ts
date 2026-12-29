@@ -314,7 +314,7 @@ function recordFrom(
   };
 }
 
-// The actor's role and agent admin row as they stand under share locks, so
+// The actor's role and agent manager row as they stand under share locks, so
 // a demotion committed after the policy's decision is seen here.
 export async function actorRefusal(
   tx: Database,
@@ -826,7 +826,7 @@ export function createPostgresSlackAppStore(
         return Promise.resolve({ outcome: "workspace_not_found" as const });
       }
       return db.transaction(async (tx) => {
-        // Starts and an admin's install queue here, so two never both find
+        // Starts and an owner's install queue here, so two never both find
         // no link app and both begin one.
         const [workspace] = await tx
           .select({ id: workspaces.id })

@@ -388,7 +388,7 @@ describe("[보안] a DM's talk and threads", () => {
     ]);
   });
 
-  test("tell nothing of a thread an admin hid, nor the message that went there", async () => {
+  test("tell nothing of a thread an owner hid, nor the message that went there", async () => {
     const dm = await world.person({ linked: false });
     const kept = await dm.writeOnWeb("hello");
     await dm.decided(kept.turnId, "hi");

@@ -87,7 +87,7 @@ const refusalOf = (refused: PersonRoutineRefusal): SessionServiceError => {
 /**
  * The signed-in person's own routines with the assistant. Every read and
  * change is by their id, so another's is none here whoever asks, a workspace
- * admin too. One who may no longer use the assistant still reads, stops and
+ * owner too. One who may no longer use the assistant still reads, stops and
  * deletes theirs, and neither makes, edits nor starts one.
  */
 export function createPersonRoutineService(deps: {

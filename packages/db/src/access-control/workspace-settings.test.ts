@@ -73,7 +73,7 @@ test("the Slack guest setting reads as off whatever is stored, and turning it of
   expect(await stored(never)).toEqual({ audit_retention_days: 45 });
 });
 
-test("only an active admin sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
+test("only an active owner sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string, days: number, posts: number) =>
     createPostgresChannelReadingSetting(db).setChannelReading({
@@ -133,7 +133,7 @@ test("only an active admin sets how Slack channels are read, beside the other se
   ]);
 });
 
-test("only an active admin sets what channels shared with another organization may do, with the values before and after", async () => {
+test("only an active owner sets what channels shared with another organization may do, with the values before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string) =>
     createPostgresSharedChannelsSetting(db).setSharedChannels({
@@ -193,7 +193,7 @@ test("only an active admin sets what channels shared with another organization m
   ]);
 });
 
-test("only an active admin renames the workspace, from the name they read, and only the name changes", async () => {
+test("only an active owner renames the workspace, from the name they read, and only the name changes", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const admin = await joined(workspaceId, "admin");
   const rename = (

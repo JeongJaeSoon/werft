@@ -107,7 +107,7 @@ const scopeOf = async (sessionId: string) =>
   ).map(({ scope }) => scope);
 
 describe("a session of the assistant", () => {
-  test("is read, controlled and answered by its person and by no one else, a workspace admin included", async () => {
+  test("is read, controlled and answered by its person and by no one else, a workspace owner included", async () => {
     const dm = await world.person();
     const sessionId = await asked(dm);
     const { caller } = work.effects(dm);

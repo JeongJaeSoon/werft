@@ -7,7 +7,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 
-/** A mixed save needs every action. Even an empty one returns the admin view. */
+/** A mixed save needs every action. Even an empty one returns the owner view. */
 export function installationConfigActions(keys: readonly string[]) {
   const actions = new Set<RoleAction>(["installation.settings.manage"]);
   for (const key of keys) {

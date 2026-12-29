@@ -30,7 +30,7 @@ import { requireParams, requireQuery } from "../errors.ts";
 
 /**
  * Answers 404 for a deleted agent on every `/v1/agents/{id}` route, ahead
- * of their authorization: a workspace manager's decision never reads the
+ * of their authorization: a workspace owner's decision never reads the
  * agent, so this is where the deleted one goes missing for everyone.
  * Registered before any agent route.
  */

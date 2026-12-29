@@ -263,7 +263,7 @@ describe("비서 설정", () => {
     expect(screen.queryByRole("button", { name: /만들고 설치/ })).toBeNull();
   });
 
-  test("다른 어드민이 먼저 켰으면 그것을 보여 준다", async () => {
+  test("다른 오너가 먼저 켰으면 그것을 보여 준다", async () => {
     let now: Assistant | null = null;
     renderAt(
       AT,
@@ -300,7 +300,7 @@ describe("비서 설정", () => {
     expect(history.location.hash).toBe("#set-budget");
   });
 
-  test("에이전트가 하나도 없는 목록에서도 어드민은 설정으로 간다", async () => {
+  test("에이전트가 하나도 없는 목록에서도 오너는 설정으로 간다", async () => {
     renderAt(
       "/agents",
       admin(null, { "GET /v1/auth/me": () => json(200, me()) }),
@@ -310,7 +310,7 @@ describe("비서 설정", () => {
   });
 
   for (const [who, world, rows, asked] of [
-    ["어드민에게는 첫 줄에 있다", admin, ["비서", "문서 정리"], true],
+    ["오너에게는 첫 줄에 있다", admin, ["비서", "문서 정리"], true],
     ["멤버에게는 없다", assistantWorld, ["문서 정리"], false],
   ] as const)
     test(`에이전트 목록에서 ${who}`, async () => {

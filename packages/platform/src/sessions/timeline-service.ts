@@ -30,7 +30,7 @@ const before = (a: TimelinePosition, b: TimelinePosition): number =>
 /**
  * What happened in a workspace, newest first, for a person signed in.
  * Sessions show as the session list shows them; a conversation's replies
- * only to the agent's admins and the workspace's, where they see the
+ * only to the agent's managers and the workspace's, where they see the
  * conversation. Nothing from a private channel or a DM, whoever reads.
  */
 export function createTimelineService(deps: {

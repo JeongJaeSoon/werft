@@ -1,7 +1,7 @@
 /**
  * Why a page is not read. `no_address`: no web address, or one that names a
  * user. `not_met`: open to read, and one the session has not come upon.
- * `not_open`: no admin opened it, or one shut it. `no_text`: content that is
+ * `not_open`: no owner opened it, or one shut it. `no_text`: content that is
  * no text. `redirects`: it kept leading on.
  */
 export type WebPageRefusal =

@@ -18,7 +18,7 @@ const memberEventSchema = z.object({
 /**
  * Pauses a channel's agent account when a member event leaves a guest or a
  * person of another organization in it, and, when one leaves a paused
- * channel with none, tells the agent's admins. Only `present` pauses and only
+ * channel with none, tells the agent's managers. Only `present` pauses and only
  * `absent` tells: `unknown` does neither. The event always goes on to `next`
  * first, and a failure here is logged, never the event's.
  */

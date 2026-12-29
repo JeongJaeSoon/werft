@@ -317,7 +317,7 @@ export async function giverSession(db: Database, sessionId: string) {
   return giver;
 }
 
-/** `sessionVisibleTo` of a session neither the cleanup nor an admin hid. */
+/** `sessionVisibleTo` of a session neither the cleanup nor an owner hid. */
 export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>
   sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
 
@@ -495,7 +495,7 @@ export function sessionVisibilityBranches(
 
 /**
  * How the session relates to `viewer`, to AND with sessionVisibleTo: on its
- * own it is no grant. `administered` follows the admin rows at this read,
+ * own it is no grant. `administered` follows the manager rows at this read,
  * as every decision does.
  */
 export function sessionRelationIs(
@@ -1136,7 +1136,7 @@ async function auditTargetsPage(
           WHERE ${sessions.ownerId} = ${input.ownerId}
             AND ${sessions.createdByUserId} = ${input.userId}::uuid
             AND NOT ${sessionCleanupHid(sessions.id)}
-            -- One an admin hid is read here alone, whoever could see it.
+            -- One an owner hid is read here alone, whoever could see it.
             AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE
               OR ${sessionHiddenByAdmin(sessions.id)})
         ) t

@@ -96,7 +96,7 @@ const DOCUMENT = {
 };
 
 describe("settings document service", () => {
-  test("only a signed-in admin imports: a member and an API key are refused", async () => {
+  test("only a signed-in owner imports: a member and an API key are refused", async () => {
     const { settings, asked } = service({
       ...PLAN,
       outcome: "dry_run",
@@ -110,7 +110,7 @@ describe("settings document service", () => {
     expect(asked).toEqual([]);
   });
 
-  test("an admin's import names its actor", async () => {
+  test("an owner's import names its actor", async () => {
     const { settings, asked, rereads } = service({
       ...PLAN,
       add: [
@@ -213,7 +213,7 @@ describe("settings document service", () => {
     expect(rereads()).toBe(0);
   });
 
-  test("an admin demoted before the write commits is refused", async () => {
+  test("an owner demoted before the write commits is refused", async () => {
     const { settings } = service({ outcome: "actor_inactive" });
     expect(
       (

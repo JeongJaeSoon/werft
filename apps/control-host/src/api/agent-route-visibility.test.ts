@@ -229,7 +229,7 @@ beforeAll(async () => {
       .insert(schema.memberships)
       .values({ workspaceId, userId: id, role: "member" });
   }
-  // A draft: only its admins see it.
+  // A draft: only its owners see it.
   await fixtureAgent(
     db,
     {
@@ -312,7 +312,7 @@ describe("an agent the caller may not see", () => {
     // Three requests a route: past the default 5 s on a loaded machine.
   }, 60_000);
 
-  test("the assistant is no agent on any route but its own few, not even to a workspace admin", async () => {
+  test("the assistant is no agent on any route but its own few, not even to a workspace owner", async () => {
     for (const { route, operationId } of documented()) {
       const answer = await ask("owner", route, assistantId);
       expect(answer.status, route).toBe(

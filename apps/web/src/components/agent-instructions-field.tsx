@@ -21,7 +21,7 @@ const bytesOf = (text: string) => utf8.encode(text).length;
 /**
  * How large an agent's instructions may be in a save whose whole body is
  * `body`. The server takes the instructions' own size only from a workspace
- * admin's console; anyone else's body fits REQUEST_BODY_MAX_BYTES, so the
+ * owner's console; anyone else's body fits REQUEST_BODY_MAX_BYTES, so the
  * instructions get what the rest of it leaves.
  */
 export function instructionsLimit(

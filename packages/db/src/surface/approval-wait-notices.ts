@@ -34,7 +34,7 @@ const turnOf = (row: SQL) => sql`split_part(${row}.dedupe_key, ':', 2)::bigint`;
  * waits: a parked request of the turn unanswered, and the session paused by
  * the platform on it, not by a person. The expiry's line is written once the
  * group waits no more, so it goes regardless. A direct message also needs its
- * person still the agent's admin (or, told as the requester, still a member)
+ * person still the agent's manager (or, told as the requester, still a member)
  * with the Slack account it goes to still linked; whether they are in the
  * private channels of the work (`member_of`) the sender asks Slack before it
  * goes.

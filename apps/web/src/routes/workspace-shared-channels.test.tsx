@@ -28,7 +28,7 @@ const TOOLS = "연결한 도구 쓰기";
 const FILES = "파일 올리기";
 const NEEDS_CALLS = "에이전트 부르기를 켜야 쓸 수 있습니다.";
 
-test("an admin turns each on, and turning calls off locks the other two without losing what they were", async () => {
+test("an owner turns each on, and turning calls off locks the other two without losing what they were", async () => {
   let stored = {
     shared_channel_calls: true,
     shared_channel_tools: false,

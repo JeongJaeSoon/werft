@@ -397,7 +397,7 @@ function setSlackGuest(
   });
 }
 
-test("with guest use open, an admin turns Slack guests on and off, and each change is recorded", async () => {
+test("with guest use open, an owner turns Slack guests on and off, and each change is recorded", async () => {
   guestUse.open = true;
   try {
     for (const enabled of [true, false]) {
@@ -511,7 +511,7 @@ function setWebFetchPreflight(
   });
 }
 
-test("an admin turns the WebFetch host check off and on, with the receipt of each change", async () => {
+test("an owner turns the WebFetch host check off and on, with the receipt of each change", async () => {
   for (const [role, enabled] of [
     ["admin", false],
     ["admin", true],
@@ -615,7 +615,7 @@ function setWebSearch(
   });
 }
 
-test("[보안] an admin turns web search on with a domain list and off again, with the receipt of each change", async () => {
+test("[보안] an owner turns web search on with a domain list and off again, with the receipt of each change", async () => {
   for (const body of [
     {
       web_search: true,
@@ -755,7 +755,7 @@ function setPublicWebRead(
   });
 }
 
-test("[보안] an admin turns public web read on and off, with the receipt of each change", async () => {
+test("[보안] an owner turns public web read on and off, with the receipt of each change", async () => {
   for (const enabled of [true, false]) {
     publicWebReadWrites.length = 0;
     const response = await setPublicWebRead(cookieFor("admin"), {
@@ -818,7 +818,7 @@ function setNewAgentPackages(
   });
 }
 
-test("[보안] an admin sets whether new agents start with package downloads on, with the receipt of each change", async () => {
+test("[보안] an owner sets whether new agents start with package downloads on, with the receipt of each change", async () => {
   for (const enabled of [true, false]) {
     newAgentPackagesWrites.length = 0;
     const response = await setNewAgentPackages(cookieFor("admin"), {
@@ -863,7 +863,7 @@ test("[보안] what new agents start with is refused to a member before the body
   expect(newAgentPackagesWrites).toEqual([]);
 });
 
-test("[보안] only the workspace's own admin leaves GitHub out of its first steps, and a member is refused before the body is read", async () => {
+test("[보안] only the workspace's own owner leaves GitHub out of its first steps, and a member is refused before the body is read", async () => {
   githubSkips.length = 0;
   const send = (cookie: string | null, body: string, workspaceId = WORKSPACE) =>
     app.request(`/v1/workspaces/${workspaceId}/github-setup-skip`, {
@@ -897,7 +897,7 @@ test("[보안] only the workspace's own admin leaves GitHub out of its first ste
   expect(githubSkips).toEqual([{ workspaceId: WORKSPACE, skipped: true }]);
 });
 
-test("[보안] only an admin sets how the workspace's agents read Slack channels, within its bounds", async () => {
+test("[보안] only an owner sets how the workspace's agents read Slack channels, within its bounds", async () => {
   channelReadingWrites.length = 0;
   const setting = {
     channel_history_days: 14,
@@ -946,7 +946,7 @@ test("[보안] only an admin sets how the workspace's agents read Slack channels
   expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
 });
 
-test("only an admin sets what agents do in channels shared with another organization, naming each switch", async () => {
+test("only an owner sets what agents do in channels shared with another organization, naming each switch", async () => {
   sharedChannelsWrites.length = 0;
   const setting = {
     shared_channel_calls: true,
@@ -1060,7 +1060,7 @@ function rename(
   });
 }
 
-test("an admin renames the workspace from the name they read; the ends are trimmed", async () => {
+test("an owner renames the workspace from the name they read; the ends are trimmed", async () => {
   names.set(WORKSPACE, "Acme");
   const auth = { cookie: cookieFor("admin") };
   const response = await rename(auth, {
@@ -1080,7 +1080,7 @@ test("an admin renames the workspace from the name they read; the ends are trimm
   expect(names.get(WORKSPACE)).toBe("가".repeat(120));
 });
 
-test("a member, an API key, nobody and another workspace's admin rename nothing", async () => {
+test("a member, an API key, nobody and another workspace's owner rename nothing", async () => {
   names.set(WORKSPACE, "Acme");
   const body = { name: "New", expected_name: "Acme" };
   for (const refused of [body, "not json"]) {
@@ -1098,7 +1098,7 @@ test("a member, an API key, nobody and another workspace's admin rename nothing"
       ).status,
     ).toBe(404);
   }
-  // Gone, or no longer an admin, by the time the write runs.
+  // Gone, or no longer an owner, by the time the write runs.
   names.delete(WORKSPACE);
   expect((await rename({ cookie: cookieFor("admin") }, body)).status).toBe(404);
   names.set(WORKSPACE, "Acme");

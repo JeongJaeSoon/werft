@@ -85,7 +85,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
   }, 120_000);
   afterAll(() => close(), 60_000);
 
-  /** An agent with its app installed in one Slack team, and an admin. */
+  /** An agent with its app installed in one Slack team, and an owner. */
   async function slackAgent() {
     counter += 1;
     const workspaceId = randomUUID();

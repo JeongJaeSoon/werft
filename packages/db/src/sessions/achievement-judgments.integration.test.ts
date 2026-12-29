@@ -114,7 +114,7 @@ integration("achievement judgments on PostgreSQL", () => {
 
   const rules = () => createPostgresAchievementRuleStore(db);
 
-  /** A workspace with its built-in types and an admin who manages rules. */
+  /** A workspace with its built-in types and an owner who manages rules. */
   async function workspace() {
     const workspaceId = randomUUID();
     const slug = `acme-${workspaceId.slice(0, 8)}`;
@@ -3057,7 +3057,7 @@ integration("achievement judgments on PostgreSQL", () => {
     expect((await reviewing(member, file.id, "confirm")).outcome).toBe(
       "actor_inactive",
     );
-    // An achievement without an agent has no agent admins.
+    // An achievement without an agent has no agent managers.
     expect((await reviewing(member, pull.id, "reject")).outcome).toBe(
       "actor_inactive",
     );
@@ -3067,7 +3067,7 @@ integration("achievement judgments on PostgreSQL", () => {
     expect((await reviewing(member, file.id, "confirm")).outcome).toBe(
       "reviewed",
     );
-    // A second admin, so the workspace keeps a live one.
+    // A second owner, so the workspace keeps a live one.
     const keeperId = randomUUID();
     await db.insert(users).values({
       id: keeperId,
@@ -3089,7 +3089,7 @@ integration("achievement judgments on PostgreSQL", () => {
     );
   });
 
-  test("a session made private since the read is not reviewed by an agent admin who no longer sees it", async () => {
+  test("a session made private since the read is not reviewed by an agent manager who no longer sees it", async () => {
     const ws = await workspace();
     const { sessionId, file } = await decided(ws);
     const agentId = randomUUID();

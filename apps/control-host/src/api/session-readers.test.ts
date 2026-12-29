@@ -296,7 +296,7 @@ describe.each(
   });
 });
 
-test("an admin finds a private session no person started, which they do not see, and ends it with a reason", async () => {
+test("an owner finds a private session no person started, which they do not see, and ends it with a reason", async () => {
   expect((await get("admin", `/v1/sessions/${unstarted}`)).status).toBe(404);
   const { items }: ListAdminSessionsResponse = await read(
     "admin",

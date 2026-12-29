@@ -35,7 +35,7 @@ export type SetAccessResult =
   | { outcome: "last_admin" }
   /** The emergency admin is not turned off; name another one first. */
   | { outcome: "emergency_admin" }
-  /** The primary owner stays a live admin; the role moves off them first. */
+  /** The primary owner stays a live owner; the role moves off them first. */
   | { outcome: "primary_owner" }
   /** The account also belongs to a workspace the actor does not manage. */
   | { outcome: "elsewhere" }

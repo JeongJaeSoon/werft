@@ -8,7 +8,7 @@ export const sessionControlKo = {
   "session.refused.note.writer_unnamed":
     "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
   "session.refused.note.member_approval_only":
-    "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
+    "이 승인은 멤버만 할 수 있습니다. 멤버에게 부탁하세요.",
   "session.refused.note.code_channel_only":
     "승인하거나 답하려면 이 작업의 코드 채널에도 들어가 있어야 합니다. 아직이면 그 채널에 있는 사람에게 초대를 부탁하세요. 이미 들어가 있으면 잠시 뒤 다시 해 보세요.",
   "session.refused.note.lasting_choice":

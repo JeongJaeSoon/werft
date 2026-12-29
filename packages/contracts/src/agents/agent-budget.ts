@@ -8,7 +8,7 @@ import {
 } from "../shared/index.ts";
 
 // An agent's monthly budget (the agent's budget account), months cut in the
-// installation's budget time zone. Every agent has one: 0 until an admin sets
+// installation's budget time zone. Every agent has one: 0 until an owner sets
 // it.
 /**
  * `details.reason_code` of every refusal an agent's budget of 0 makes: a new
@@ -20,7 +20,7 @@ export const agentBudgetLimitSchema = z
   .object({
     cost_usd: z.number().nonnegative().max(AGENT_BUDGET_COST_USD_MAX).meta({
       description:
-        "USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one.",
+        "USD a month, to six decimals. At 0, as it is until an owner sets one, the agent runs for no one.",
     }),
   })
   .strict();

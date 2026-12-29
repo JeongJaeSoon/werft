@@ -33,7 +33,7 @@ import { startLocalSite } from "../packages/testkit/src/fakes/local-site.ts";
 import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
 
 // The tool, the API's judgment, the authorizer and the proxy as they are
-// wired, over a site on this machine that an admin's private row opens.
+// wired, over a site on this machine that an owner's private row opens.
 const SITE = "site.test";
 // A private row opens no loopback address, where the other parts listen.
 const lan = Object.values(networkInterfaces())
@@ -227,7 +227,7 @@ async function reading(
 const at = (path: string, host = SITE) => `https://${host}:${site.port}${path}`;
 
 reached(
-  "the assistant reads a page an admin allowed, with nothing of anyone's sent",
+  "the assistant reads a page an owner allowed, with nothing of anyone's sent",
   async () => {
     const page = await reading(assistant, at("/a?secret-word=1"));
     expect(page.failed).toBe(false);
@@ -260,7 +260,7 @@ test("[보안] a public name that answers with an inside address is not read", a
   const page = await reading(assistant, at("/", "inner.test"));
   expect(page.failed).toBe(true);
   expect(page.text).toContain("could not be read now");
-  // Nor one of the installation's own, though an admin allowed it.
+  // Nor one of the installation's own, though an owner allowed it.
   const own = await reading(assistant, at("/"), { hosts: [SITE] });
   expect(own.failed).toBe(true);
   expect(seen).toEqual([]);

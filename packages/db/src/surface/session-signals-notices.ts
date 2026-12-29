@@ -49,9 +49,9 @@ export async function asTheyGoOut<
 }
 
 /**
- * The direct message to every admin of the session's agent that much was
+ * The direct message to every manager of the session's agent that much was
  * refused or masked in one of its sessions. The session, and so the link to
- * it, is named only to an admin sure to be able to open it. In the caller's
+ * it, is named only to an owner sure to be able to open it. In the caller's
  * transaction; returns the rows it wrote.
  */
 export async function enqueueSignalDms(

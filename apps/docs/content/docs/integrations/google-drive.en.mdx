@@ -7,7 +7,7 @@ This page explains how to let agents find, read and upload files in Google Drive
 
 ## Register it
 
-A workspace admin opens **Settings › Connections & tools › MCP servers**, clicks **Register server** and picks **Google Drive**. Every agent can use it from then on, and **What is allowed** starts at **Everything**. Change it to **Read only** if agents should only read.
+A workspace owner opens **Settings › Connections & tools › MCP servers**, clicks **Register server** and picks **Google Drive**. Every agent can use it from then on, and **What is allowed** starts at **Everything**. Change it to **Read only** if agents should only read.
 
 There are two ways to connect.
 
@@ -35,22 +35,22 @@ The redirect address comes from the server's `CONSOLE_ORIGIN`. Changing to anoth
 
 Use one when agents should see chosen folders only, with nobody signing in.
 
-1. Turn on the 6 APIs in Google Cloud, create a service account and download its JSON key. If company policy blocks keys, ask your Google Cloud admin or sign in with Google instead.
+1. Turn on the 6 APIs in Google Cloud, create a service account and download its JSON key. If company policy blocks keys, ask your Google Cloud manager or sign in with Google instead.
 2. Upload the key file in the connect window. A stored key is never shown again.
 3. In Google Drive, add the service account's email shown on the screen to each folder agents may see. Add it as a **Viewer** to read only, or as an **Editor** to make changes (**Content manager** in a shared drive).
 4. Check **Folders it sees**. A folder you just shared can take about a minute to show up. An empty list does not mean the connection failed: click **Check again** a little later.
 
 A service account has no storage of its own, so in My Drive folders it can only read and edit. To let it create files, add it to a shared drive. If the email cannot be added, check your company's external sharing settings. Werft does not use domain-wide delegation, so the service account never acts for another person.
 
-- When the person who connected the service account leaves the workspace, the connection ends. Another admin connects it again.
+- When the person who connected the service account leaves the workspace, the connection ends. Another manager connects it again.
 - That person may still have the key file. Create a new key in Google Cloud and delete the old one.
 
 ## Connect and disconnect accounts
 
 | Account | Who connects it | Where |
 | --- | --- | --- |
-| Workspace | Workspace admin | **Settings › Connections & tools › MCP servers › Google Drive** |
-| Agent | Agent admin, workspace admin | The agent's **Connections** tab |
+| Workspace | Workspace owner | **Settings › Connections & tools › MCP servers › Google Drive** |
+| Agent | Agent manager, workspace owner | The agent's **Connections** tab |
 | Personal | That person | **Connect account** under **My account › Linked accounts** |
 
 - Every agent shares the workspace account. Let it see only folders that any member may see.
@@ -74,8 +74,8 @@ Google asks a person first when a file is moved to the trash, and when a file sh
 
 | Account the call uses | Who can always allow |
 | --- | --- |
-| Workspace | Workspace admin |
-| Agent | Agent admin, workspace admin |
+| Workspace | Workspace owner |
+| Agent | Agent manager, workspace owner |
 | Personal | That person |
 
 A confirmation from another MCP server appears as the same card. Werft cannot tell whether its options are for one call only, so each of them takes someone who can give an **always allow**. Whether a server is Google's is told by its registered address, not by its name.
@@ -93,7 +93,7 @@ Disconnecting an account in Werft does not delete the always allows stored at Go
 
 | What you see | What to do |
 | --- | --- |
-| **Google sign-in** is **Not set up** | An admin finishes [the Google sign-in setup](#sign-in). |
+| **Google sign-in** is **Not set up** | An owner finishes [the Google sign-in setup](#sign-in). |
 | Google refuses after you sign in | Check that **Use this client for an AI-powered agent** and all 6 APIs are on. |
 | A service account key was uploaded but does not connect | Check that the key was not deleted or blocked, and that the server's clock is right. Google refuses a key when the clock is off. |
 | **Folders it sees** is empty | Check that the service account's email was added to the folder, and check again after about a minute. |

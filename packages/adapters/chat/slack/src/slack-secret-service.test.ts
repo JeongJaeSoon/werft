@@ -207,7 +207,7 @@ describe("Slack secret service", () => {
     expect(slack.state.calls).toEqual([]);
   });
 
-  test("an API key, or an admin calling on a key's surface, is refused", async () => {
+  test("an API key, or an owner calling on a key's surface, is refused", async () => {
     const { service, secrets } = serviceWith();
     expect(
       (await refusal(service.setConfigToken(key, WORKSPACE, UNREAD))).code,
@@ -223,7 +223,7 @@ describe("Slack secret service", () => {
     expect(secrets.values.size).toBe(0);
   });
 
-  test("an admin of another workspace finds nothing", async () => {
+  test("an owner of another workspace finds nothing", async () => {
     const { service } = serviceWith();
     const caller = user("admin", "web", OTHER_WORKSPACE);
     expect(

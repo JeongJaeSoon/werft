@@ -709,7 +709,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           .where(eq(agents.id, fixture.agentId)),
     ],
     [
-      "a channel an admin stopped in an emergency",
+      "a channel an owner stopped in an emergency",
       "agent_stopped",
       {},
       async (fixture) => {
@@ -855,7 +855,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         },
       };
     };
-    // In the channel: a share also tells the agent's admins, in their DMs.
+    // In the channel: a share also tells the agent's managers, in their DMs.
     const posted = () =>
       slack.messages
         .filter((message) => message.channelId === CHANNEL)
@@ -1252,7 +1252,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect((await stateOf(fixture, routine.id)).runs).toHaveLength(5);
   });
 
-  test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and admin once", async () => {
+  test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and owner once", async () => {
     const fixture = await agentInSlack({ budgetUsd: "spent" });
     await db.execute(
       sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,

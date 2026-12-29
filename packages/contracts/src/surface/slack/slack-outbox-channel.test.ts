@@ -5,7 +5,7 @@ import {
 } from "./slack-outbox-channel.ts";
 
 describe("slackOutboxChannelRefused", () => {
-  test("refuses a Slack user id as the channel, but for an approval wait's, an agent admin's, a publisher's and a bell's direct message", () => {
+  test("refuses a Slack user id as the channel, but for an approval wait's, an agent manager's, a publisher's and a bell's direct message", () => {
     for (const channelId of ["U0PERSON", "W0GRIDPERSON"]) {
       for (const kind of [
         "reply",

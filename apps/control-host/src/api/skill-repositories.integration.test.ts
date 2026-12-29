@@ -146,7 +146,7 @@ integration("skill repositories against fake GitHub", () => {
     await database.drop();
   }, 60_000);
 
-  /** A workspace with an admin and its author App on the fake. */
+  /** A workspace with an owner and its author App on the fake. */
   async function workspace() {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;

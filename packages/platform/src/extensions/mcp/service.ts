@@ -92,7 +92,7 @@ import {
   workspaceMcpServerViewOf,
 } from "./server-view.ts";
 
-// Workspace MCP servers: admins
+// Workspace MCP servers: owners
 // register, connect and disconnect them from a console session; any member
 // reads them. No message or detail below carries a credential or an
 // upstream body.
@@ -144,7 +144,7 @@ export type WorkspaceMcpServiceDeps = {
 const UNCHECKED = () =>
   refused(
     "connection_unchecked",
-    "A workspace manager has to connect this server first: its address is not checked in this installation yet",
+    "A workspace owner has to connect this server first: its address is not checked in this installation yet",
   );
 
 /** Where a server's requests go: the check under way for an unchecked one. */
@@ -157,7 +157,7 @@ const reached = (server: WorkspaceMcpServerRecord) => ({
 });
 
 /**
- * Who writes which connection: an admin the workspace's, an agent's manager
+ * Who writes which connection: an owner the workspace's, an agent's manager
  * the agent's, a person their own.
  */
 type Writer = { check: ManagerCheck; subject: WorkspaceMcpSubject };
@@ -1060,8 +1060,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     },
 
     /**
-     * Sets what the server's tools a tool no admin chose for gets, and the
-     * admin's word by tool. Every named tool must be in the list last read.
+     * Sets what the server's tools a tool no owner chose for gets, and the
+     * owner's word by tool. Every named tool must be in the list last read.
      */
     async putTools(
       caller: Caller,

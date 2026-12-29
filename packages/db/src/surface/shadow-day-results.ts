@@ -28,7 +28,7 @@ const judgedIn = (span: ShadowDaySeen) => sql`
 // answered.
 const keptToItself = sql`j.decision = 'speak' AND j.turn_id IS NULL`;
 
-/** An agent's first day as its admins read it afterwards. */
+/** An agent's first day as its managers read it afterwards. */
 export function createPostgresShadowDayResultStore(
   db: Database,
 ): ShadowDayResultStore {

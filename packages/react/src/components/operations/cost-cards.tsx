@@ -57,7 +57,7 @@ export interface CostReviewCardProps {
 
 /**
  * What the period's cost leaves out: calls on models without a price, and
- * calls on models an admin set to cost nothing.
+ * calls on models an owner set to cost nothing.
  */
 export function CostReviewCard({
   summary,

@@ -913,7 +913,7 @@ describe("the registered-private mark", () => {
         `${address} is ${kind}, not private`,
       );
     }
-    // A private IPv4 address inside IPv6 is not the address the admin saw.
+    // A private IPv4 address inside IPv6 is not the address the owner saw.
     for (const address of [
       "::ffff:10.0.0.5",
       "::ffff:a00:5",
@@ -4246,14 +4246,14 @@ describe("startCredentialProxy", () => {
     const old = await ask("npm/left-pad");
     expect(await old.json()).toEqual({
       error:
-        "packages_off: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+        "packages_off: the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
     });
     details = { agent_id: "not an id", cause: "toString" };
     const odd = await ask("gosum/lookup/golang.org/x/net@v0.1.0");
     expect(odd.status).toBe(403);
     expect(await odd.json()).toEqual({
       error:
-        "packages_off: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+        "packages_off: the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
     });
 
     expect(up.seen).toEqual([]);
@@ -9104,11 +9104,11 @@ describe("startCredentialProxy", () => {
         ],
         [
           "workspace_account_needs_reauth",
-          `the workspace's account on this MCP server has to be connected again by a workspace admin; ${again}`,
+          `the workspace's account on this MCP server has to be connected again by a workspace owner; ${again}`,
         ],
         [
           "agent_account_needs_reauth",
-          `the agent's account on this MCP server has to be connected again by an admin of the agent; ${again}`,
+          `the agent's account on this MCP server has to be connected again by a manager of the agent; ${again}`,
         ],
         [
           "workspace_server_unavailable",

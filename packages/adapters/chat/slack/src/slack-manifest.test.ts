@@ -151,7 +151,7 @@ describe("agent app manifest", () => {
     expect(features([...BOT_SCOPES])).toMatchObject({
       code_channels: { enabled: true },
     });
-    // `assistant:write` alone may bring the scope, and an admin may not let it.
+    // `assistant:write` alone may bring the scope, and an owner may not let it.
     expect(features(["assistant:write"])).not.toHaveProperty("code_channels");
   });
 
@@ -473,13 +473,13 @@ describe("link app manifest", () => {
     );
 
     test.each(["Werft 알림", "Werft 알림 · 한빛랩", "우리 회사 알림"])(
-      "%s stays: it is current, or an admin's own",
+      "%s stays: it is current, or an owner's own",
       (name) => {
         expect(renamedLinkAppManifest(asSlackHasIt(name), NAMING)).toBeNull();
       },
     );
 
-    test("the scope it never used goes, under a name of an admin's own too", () => {
+    test("the scope it never used goes, under a name of an owner's own too", () => {
       const before = asSlackHasIt("우리 회사 알림");
       before.oauth_config.scopes.bot.push("chat:write.customize");
       expect(renamedLinkAppManifest(before, NAMING)).toEqual(
@@ -664,7 +664,7 @@ describe("how an exported agent app manifest differs from this build's", () => {
     }
   });
 
-  test("user scopes an admin added are a scope change, events changed or not", () => {
+  test("user scopes an owner added are a scope change, events changed or not", () => {
     const withUser = loose() as ReturnType<typeof loose> & {
       oauth_config: { scopes: { user?: string[] } };
     };

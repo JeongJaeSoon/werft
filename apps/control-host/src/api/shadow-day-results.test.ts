@@ -242,7 +242,7 @@ const namesFor = async (caller: Caller) =>
   (await service.list(caller)).items.map((item) => item.name);
 
 describe("whose first-day results a person reads", () => {
-  test("a workspace admin reads every agent's, an agent's admin and the managing team's member read their agents', and a member of a holding team or of no team reads none", async () => {
+  test("a workspace owner reads every agent's, an agent's manager and the managing team's member read their agents', and a member of a holding team or of no team reads none", async () => {
     await dayOf(agentIds.a, 1_000, "", "A");
     await dayOf(agentIds.b, 2_000, "", "B");
     await dayOf(agentIds.held, 3_000, "", "Held");

@@ -128,7 +128,7 @@ export interface ContextFragmentSource {
   ): Promise<Pick<HeardChannel, "externalShared" | "sharingObservedAt"> | null>;
   /**
    * When something the agent said in the conversation was last deleted: its
-   * records by an admin, or in Slack an answer or a proposal's card of its, in
+   * records by an owner, or in Slack an answer or a proposal's card of its, in
    * the topic's channel. Null when never, or no such conversation.
    */
   recordsDeletedAt(ref: {

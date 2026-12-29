@@ -168,7 +168,7 @@ integration("login-recovery on PostgreSQL", () => {
     await database?.drop();
   });
 
-  test("status says the providers, the password switch and the emergency admin, and closes the database", async () => {
+  test("status says the providers, the password switch and the primary owner, and closes the database", async () => {
     const zulu = await provider("Zulu");
     const alpha = await provider("Alpha", false);
     const before = closes;
@@ -197,7 +197,7 @@ integration("login-recovery on PostgreSQL", () => {
     expect(closes).toBe(before + 1);
 
     await close();
-    // Another live admin keeps the workspace managed while this one is off.
+    // Another live owner keeps the workspace managed while this one is off.
     await person("admin", false);
     await db
       .update(memberships)
@@ -373,7 +373,7 @@ integration("login-recovery on PostgreSQL", () => {
     expect(await db.$count(receipts)).toBe(0);
   });
 
-  test("reset-password prints a token that, once used, makes that owner the emergency admin", async () => {
+  test("reset-password prints a token that, once used, makes that owner the primary owner", async () => {
     await provider("Broken");
     await close();
     // An owner who only ever came in through the provider.

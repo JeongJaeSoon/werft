@@ -3,7 +3,7 @@ title: "Memory"
 description: Configure an agent's .memory access level and limits, and inspect harvesting, merging, refusals, and held revisions.
 ---
 
-This page explains how workspace admins and agent admins configure cross-session memory (`.memory`) access for an agent, understand harvesting and merge rules, and inspect or erase refused and held records.
+This page explains how workspace owners and agent managers configure cross-session memory (`.memory`) access for an agent, understand harvesting and merge rules, and inspect or erase refused and held records.
 
 An agent's memory is [divided into folders by who may read it](#folders). A turn is given only the folders that everyone who sees its answer may read, laid out at `.memory` under the session engine's HOME directory. When a turn ends, the server harvests changed files as revisions (earlier revisions are kept) and lays them out again for later sessions.
 
@@ -44,10 +44,10 @@ On the **Memory** tab of the agent's page you read the files of each folder, fin
 
 | Person | Folders they see |
 | --- | --- |
-| Workspace admins and the agent's admins | Everyone, managing team, channels they are in now, their own "me" |
+| Workspace owners and the agent's managers | Everyone, managing team, channels they are in now, their own "me" |
 | Other members who talk with the agent | Their own "me" |
 
-A folder you cannot see is not there by name or by file count. Another person's "me" folder, and the folder of a channel you are not in, are not shown to an admin either.
+A folder you cannot see is not there by name or by file count. Another person's "me" folder, and the folder of a channel you are not in, are not shown to an owner either.
 
 - **Edit**: saves a new revision and keeps the earlier ones. Text that looks like a secret, or a file over the [limits](#파일과-폴더-한도), is not saved. If the file changed while you were reading it, nothing is saved and you are asked to read it again.
 - **Delete a part**: saves a new revision without the lines you picked, and deletes the text of every earlier revision. When no line is left, the file is deleted.
@@ -59,7 +59,7 @@ A deletion cannot be undone. A session that was handed the file before the delet
 
 #### Move to another folder [#move-memory]
 
-Admins can move a file from the folder of everyone, the managing team or a channel to everyone or the managing team. A file in a "me" folder cannot be moved. Before the move you see who newly hears it and who no longer does. New sessions read it from the new folder; a session running now knows what it read before until it ends.
+Managers can move a file from the folder of everyone, the managing team or a channel to everyone or the managing team. A file in a "me" folder cannot be moved. Before the move you see who newly hears it and who no longer does. New sessions read it from the new folder; a session running now knows what it read before until it ends.
 
 When a file learned in a private channel is moved out of it, or moved back, the agent tells the channel. It says who moved how many files to which folder, and never a file's name. When someone from outside the company is in the channel, or that cannot be confirmed, it leaves out the names of the person and the folder too. Nothing is posted when the agent is not in the channel. Nor is anything posted in a [channel shared with another organization](/integrations/slack#shared-channels) while **Call agents** is off in workspace settings, or while the channel, the agent or the workspace is under an [emergency stop](/agents/create#emergency-stop). You can still move the file or move it back, and both the window and the result say the channel is not told. The setting and the stops are checked again just before posting.
 
@@ -69,15 +69,15 @@ Editing, deleting a part, deleting a file, moving and moving back are kept in th
 
 No existing memory is deleted or changed. A file confirmed to come from one place is put in that place's folder when the API starts. The rest, and the `MEMORY.md` the agent used to write, are put in no folder and not used in answers. Files that could not be confirmed are looked at again the next time the API starts.
 
-The files that remain are under **Needs a folder**, at the top of the **Memory** tab of the agent's page. Workspace admins and the agent's admins place them, signed in on the web; an API key cannot read, move or delete them. Nothing is moved by itself, and the place is not there once no file remains.
+The files that remain are under **Needs a folder**, at the top of the **Memory** tab of the agent's page. Workspace owners and the agent's managers place them, signed in on the web; an API key cannot read, move or delete them. Nothing is moved by itself, and the place is not there once no file remains.
 
 1. Press the line to unfold it and pick a file to read it. For several, press **Pick all** and take out the ones you do not want.
 2. Press **Move to a folder** (**Move** for several) and choose the managing team or everyone. You see who newly hears it, and you can open each text in that window. New sessions read it from that folder.
 3. **Undo**, right after, puts it back as it was. A file whose text changed after the move is not moved back. Answers already given cannot be taken back.
 4. Delete a file you do not want to use. Every revision goes, this cannot be undone, and neither a running session nor a restored backup brings it back.
 
-- A file that came from a private channel or an only-me session is shown only to an admin who can see that place now. A file from a one-to-one conversation is shown only to the person in it, who can read it, move it to their "me" folder or delete it without being an admin. With several sources, all of them must be visible to that person. When it cannot be confirmed who may see a source, the file is not shown.
-- A file from a session that was cleaned up or deleted is shown the same way: to the person of a one-to-one conversation, or to the admins who are in the private channel now. For any other session it is shown to the person who started it, if they are an admin now. A file from a session with no record of who could see it is not shown.
+- A file that came from a private channel or an only-me session is shown only to a manager who can see that place now. A file from a one-to-one conversation is shown only to the person in it, who can read it, move it to their "me" folder or delete it without being a manager. With several sources, all of them must be visible to that person. When it cannot be confirmed who may see a source, the file is not shown.
+- A file from a session that was cleaned up or deleted is shown the same way: to the person of a one-to-one conversation, or to the managers who are in the private channel now. For any other session it is shown to the person who started it, if they are a manager now. A file from a session with no record of who could see it is not shown.
 - A file from a private channel can be moved to the managing team or everyone, and to that channel's own folder if it was learned in one channel only. Moving it out of the channel is [told to the channel](#move-memory).
 - The `MEMORY.md` the agent used to write cannot be moved: it can only be read and deleted.
 - When the chosen folder has a file of the same name or no room, only that file is left as it was, with the reason.
@@ -111,7 +111,7 @@ When a turn reads other folders than the one before it, a new worker takes it, a
 
 ### Configure access levels
 
-Workspace admins change the workspace ceiling; workspace admins and the agent's admins change the agent setting. Both require a signed-in web session (API keys are refused).
+Workspace owners change the workspace ceiling; workspace owners and the agent's managers change the agent setting. Both require a signed-in web session (API keys are refused).
 
 1. To set the workspace ceiling, open **Settings > Organization > General** and update **Agent memory** (writes `set_memory_ceiling` receipt; console screen only).
 2. To set an agent's level, open the agent's **Memory** tab and choose the level (writes `set_agent_memory_access` receipt; console screen only).
@@ -153,7 +153,7 @@ When two sessions edit the same file from the same base revision, the server per
 
 ## Refused records
 
-Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). A whole-turn refusal is shown only to those who may see its session, a file meant for a folder only to those who may see that folder, and a file with no folder only to those who may now see every place it came from. Records are not automatically pruned. Deleting the agent deletes them with its memory.
+Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace owners and the agent's managers can view them (API keys cannot). A whole-turn refusal is shown only to those who may see its session, a file meant for a folder only to those who may see that folder, and a file with no folder only to those who may now see every place it came from. Records are not automatically pruned. Deleting the agent deletes them with its memory.
 
 - **Console**: **Not written down** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
 - **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).
@@ -176,7 +176,7 @@ Revisions held apart for line alignment (`held_apart`) and revisions quarantined
 <a id="옛-판-내용-지우기" />
 ### Erase an earlier revision's text
 
-Workspace admins and the agent's admins (managing team members) can erase the text of any non-current revision. Other members, other teams' admins, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
+Workspace owners and the agent's managers (managing team members) can erase the text of any non-current revision. Other members, other teams' owners, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
 
 1. In the **Not written down** table on the agent's **Memory** tab, click **Delete** on the row (console screen only).
 2. Review what remains after erasure and confirm.
@@ -190,5 +190,5 @@ Erasing overwrites the body and unmerged content with empty values in the databa
 
 ## Read next
 
-- [Permissions](/agents/permissions): agent admins and managing team boundaries
+- [Permissions](/agents/permissions): agent managers and managing team boundaries
 - [Status and lifecycle](/sessions/lifecycle): sessions and run attempt lifecycle

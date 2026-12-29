@@ -23,7 +23,7 @@ const user = (id: string, role: WorkspaceRole) =>
 const admin = user(ADMIN, "admin");
 const agentAdmin = user(AGENT_ADMIN, "member");
 const member = user(crypto.randomUUID(), "member");
-// A key an admin made, holding every scope an admin has.
+// A key an owner made, holding every scope an owner has.
 const adminKey = callerFor(
   {
     kind: "api_key",
@@ -106,7 +106,7 @@ const refusal = async (asked: Promise<unknown>) => {
 };
 
 describe("[보안] one agent's search of the public channels", () => {
-  test("an admin turns it off and back on", async () => {
+  test("an owner turns it off and back on", async () => {
     const s = setup();
     for (const off of [true, false]) {
       expect(await s.turn(admin, off)).toEqual({
@@ -116,7 +116,7 @@ describe("[보안] one agent's search of the public channels", () => {
     }
   });
 
-  test("the agent's admin, a member and an admin's key are refused before the body is read", async () => {
+  test("the agent's manager, a member and an owner's key are refused before the body is read", async () => {
     const s = setup();
     expect(await refusal(s.turn(agentAdmin, true))).toEqual([
       "FORBIDDEN",

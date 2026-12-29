@@ -188,7 +188,7 @@ describe("내 비서의 대화", () => {
     expect(document.querySelector('[data-status="not-found"]')).toBeNull();
   });
 
-  test("예산이 0이면 멤버에게는 정할 사람을, 어드민에게는 정하는 곳을 알린다", async () => {
+  test("예산이 0이면 멤버에게는 정할 사람을, 오너에게는 정하는 곳을 알린다", async () => {
     const assistant = fakeAssistant({
       awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
     });

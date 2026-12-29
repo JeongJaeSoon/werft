@@ -42,7 +42,7 @@ export type PackagesSwitch = {
 
 /**
  * Why a session has the public registries off, which the proxy words for
- * the worker: an admin can turn the switch on only for an active agent.
+ * the worker: an owner can turn the switch on only for an active agent.
  */
 export function packagesOffCause(packages: PackagesSwitch): string {
   if (packages.agentId === null) return "no_agent";

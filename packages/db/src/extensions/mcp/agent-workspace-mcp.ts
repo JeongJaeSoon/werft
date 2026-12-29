@@ -50,7 +50,7 @@ import {
 } from "./tool-rules.ts";
 import { checkedServer } from "./workspace-mcp-records.ts";
 
-/** Whether an agent admin turned the workspace server off for the agent. */
+/** Whether an agent manager turned the workspace server off for the agent. */
 export async function workspaceMcpTurnedOff(
   db: Database,
   of: { agentId: string; serverId: string },

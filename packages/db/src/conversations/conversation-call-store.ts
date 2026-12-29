@@ -325,7 +325,7 @@ export async function turnScopeIn(
     )
     .for("key share");
   if (!topic) return { outcome: "unknown_conversation" };
-  // Nothing starts in one an admin hid, nor says why.
+  // Nothing starts in one an owner hid, nor says why.
   return (await topicHiddenNow(tx, input.topicId))
     ? { outcome: "channel_stopped" }
     : null;
@@ -921,7 +921,7 @@ export function createPostgresConversationCalls(
           if (agent.status !== "active" || heard?.state !== "active") {
             return { outcome: "no_binding" };
           }
-          // The channel's live binding, held as an admin's change of it waits.
+          // The channel's live binding, held as an owner's change of it waits.
           // It still listens to what was judged: a batch's posts only while
           // it hears every post, a reply held for its own judgment (engaged,
           // or of work done) also while it hears mentions and their threads.

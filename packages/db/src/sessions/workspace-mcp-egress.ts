@@ -467,7 +467,7 @@ type ListedServer = Parameters<typeof toolRulesOf>[0] & {
  * tools the session started with, those still listed, less every deny source.
  * The rules are those of now, not as the session started: a tool blocked since
  * is refused, whatever the snapshot listed. A look-around run (`readsOnly`)
- * reads only, whatever an admin allowed: a tool the server did not mark
+ * reads only, whatever an owner allowed: a tool the server did not mark
  * read-only is refused in its turn and for as long as the attempt that ran it
  * lasts.
  */

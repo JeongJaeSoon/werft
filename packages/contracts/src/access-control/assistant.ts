@@ -4,7 +4,7 @@ import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { putAgentUsageRequestSchema } from "./agent-usage.ts";
 import type { UserLocale } from "./auth.ts";
 
-// The workspace's one assistant. A workspace manager turns it on once and sets
+// The workspace's one assistant. A workspace owner turns it on once and sets
 // who uses it, its monthly budget and its model; nobody makes a second one or
 // gives it another name or face. Who uses it, its budget, its emergency stop
 // and its deletion are the `/v1/agents/{id}` routes every agent has.

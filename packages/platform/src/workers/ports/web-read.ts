@@ -13,7 +13,7 @@ export type WebReadFinding =
   | { outcome: "stopped" }
   | {
       outcome: "found";
-      /** What the admins' settings say of the address. */
+      /** What the owners' settings say of the address. */
       address: Exclude<
         EgressForwardFinding,
         { outcome: "invalid_token" | "stale" }

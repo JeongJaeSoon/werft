@@ -203,7 +203,7 @@ describe("what a run of a DM's talk that starts anew is told", () => {
     }
   });
 
-  test("[보안] of the threads, only those of work the person may see now and no admin hid", async () => {
+  test("[보안] of the threads, only those of work the person may see now and no owner hid", async () => {
     const [dm, other] = [await world.person(), await world.person()];
     const work = dmWork(db, world);
     const thread = async (of: Dm, title: string) => {
@@ -391,7 +391,7 @@ describe("the DM's record, as a turn of it reads it", () => {
   });
 });
 
-describe("a thread an admin hid", () => {
+describe("a thread an owner hid", () => {
   test("takes with it what of the talk went there, notes and all", async () => {
     const dm = await world.person();
     const said = await onSlack(dm, "look into the leak", null);

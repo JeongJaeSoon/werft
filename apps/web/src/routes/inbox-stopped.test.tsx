@@ -98,7 +98,7 @@ test.each<[string, string, (number | null)?, string?]>([
 );
 
 const BUDGET = `GET /v1/agents/${AGENT_ID}/budget-limit`;
-const ASK = "워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
+const ASK = "워크스페이스 오너에게 월 예산을 올려 달라고 하세요.";
 
 const budgetStop = (who: ReturnType<typeof me>) =>
   renderAt("/inbox", {
@@ -277,7 +277,7 @@ test.each(["requester", "agent_admin", "workspace_admin"])(
   },
 );
 
-test("an admin who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
+test("an owner who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
   endingAt({
     cause: "wait_expired",
     session_id: null,
@@ -298,7 +298,7 @@ test("someone who cannot see that session now reads its id and no title, and put
   const panel = await detail();
   expect(list().textContent).toContain("볼 수 없는 에이전트");
   expect(panel.textContent).toContain(
-    `어드민에게 세션 ID(${SESSION})를 알려 주세요.`,
+    `오너에게 세션 ID(${SESSION})를 알려 주세요.`,
   );
   expect(within(panel).queryAllByRole("link")).toHaveLength(0);
   await user.click(within(panel).getByRole("button", { name: "확인함" }));

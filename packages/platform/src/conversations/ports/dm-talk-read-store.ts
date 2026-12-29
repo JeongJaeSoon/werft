@@ -16,7 +16,7 @@ type Page = { cursor: string | undefined; limit: number };
 
 /**
  * A DM as one talk, as Werft's rows hold it; never Slack's text. Nothing of a
- * thread an admin hid, nor of work its person may not see, is in any answer.
+ * thread an owner hid, nor of work its person may not see, is in any answer.
  * A cursor it did not mint throws InvalidCursorError.
  */
 export interface DmTalkReadStore {

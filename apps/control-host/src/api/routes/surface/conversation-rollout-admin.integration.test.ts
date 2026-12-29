@@ -97,7 +97,7 @@ integration("Slack notice service on PostgreSQL", () => {
     return { userId, email, caller };
   }
 
-  /** A workspace with an owner, an admin, and an agent installed in one Slack team. */
+  /** A workspace with an owner, and an agent installed in one Slack team. */
   async function setUp() {
     const workspaceId = randomUUID();
     await db.insert(workspaces).values({
@@ -170,7 +170,7 @@ integration("Slack notice service on PostgreSQL", () => {
     });
   });
 
-  test("an owner or admin raises the switch to shadow with no approval and no Slack install, and to on from shadow only", async () => {
+  test("an owner raises the switch to shadow with no approval and no Slack install, and to on from shadow only", async () => {
     const ws = await setUp();
     await db
       .update(agentIdentities)
@@ -247,7 +247,7 @@ integration("Slack notice service on PostgreSQL", () => {
     ).toMatchObject({ before: "on", after: "off", reason: "rollout_lowered" });
   });
 
-  test("the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused", async () => {
+  test("the agent's manager may not change the switch, another workspace's agent is not found, and an API key is refused", async () => {
     const ws = await setUp();
     const other = await setUp();
     const notices = service();

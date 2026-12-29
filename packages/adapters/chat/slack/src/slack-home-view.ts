@@ -102,7 +102,7 @@ export type HomeAccount = {
 export type HomeAccounts = Readonly<
   Record<HomeProvider, HomeAccount | null>
 > & {
-  /** Whether an admin has turned the linking of GitHub accounts on. */
+  /** Whether an owner has turned the linking of GitHub accounts on. */
   githubLinkable: boolean;
 };
 
@@ -230,7 +230,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     names: { slack: "Slack 계정", github: "GitHub 계정" },
     linkedToWerft: "Werft와 연결됨",
     githubUse: "연결하면 커밋에 내 이름도 함께 남아요.",
-    githubOff: "어드민이 사용자 연결을 켜야 해요.",
+    githubOff: "오너가 사용자 연결을 켜야 해요.",
     otherAccounts: "MCP 서버 같은 다른 계정은 웹에서 연결하고 해제해요.",
     oneLink:
       "모든 에이전트가 같은 연결을 써요. 여기서 해제하면 다른 에이전트에서도 해제돼요.",
@@ -273,7 +273,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
       unlink: "이미 해제됐거나 다른 계정으로 바뀐 연결이라 해제하지 않았어요.",
       link: "Slack 계정을 Werft와 연결한 뒤에 할 수 있어요.",
       unconfirmed:
-        "워크스페이스 구성원인지 확인하지 못해서 할 수 없어요. 구성원이라면 잠시 뒤 다시 시도해 주세요.",
+        "워크스페이스 멤버인지 확인하지 못해서 할 수 없어요. 멤버라면 잠시 뒤 다시 시도해 주세요.",
     },
   },
   ja: {
@@ -317,7 +317,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     names: { slack: "Slackアカウント", github: "GitHubアカウント" },
     linkedToWerft: "Werftと連携済み",
     githubUse: "連携すると、コミットに自分の名前も一緒に残ります。",
-    githubOff: "管理者が有効にすると連携できます。",
+    githubOff: "オーナーが有効にすると連携できます。",
     otherAccounts:
       "MCPサーバーなどほかのアカウントは、Webで連携と解除ができます。",
     oneLink:
@@ -411,7 +411,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     names: { slack: "Slack account", github: "GitHub account" },
     linkedToWerft: "Linked to Werft",
     githubUse: "Link it and your commits carry your name too.",
-    githubOff: "An admin must turn on user linking first.",
+    githubOff: "An owner must turn on user linking first.",
     otherAccounts:
       "Link and unlink other accounts, such as MCP servers, on the web.",
     oneLink:

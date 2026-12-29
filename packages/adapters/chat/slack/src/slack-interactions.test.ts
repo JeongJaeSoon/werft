@@ -1220,7 +1220,7 @@ describe("Slack interactions", () => {
       expect(JSON.stringify(sent[0]?.args)).toContain(words);
     }
     expect(SLACK_NOTICE_MESSAGES.ko.memberApprovalOnly).toBe(
-      "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+      "이 승인은 멤버만 할 수 있어요. 멤버에게 부탁해 주세요.",
     );
   });
 

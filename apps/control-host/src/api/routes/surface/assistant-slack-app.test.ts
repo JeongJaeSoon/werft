@@ -162,7 +162,7 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
-test("[보안] an admin makes, installs and disconnects the assistant's app, and a member finds none of it", async () => {
+test("[보안] an owner makes, installs and disconnects the assistant's app, and a member finds none of it", async () => {
   const of = `/v1/agents/${agentId}`;
   const routes: [method: string, path: string, body?: unknown][] = [
     ["GET", `${of}/slack/app`],

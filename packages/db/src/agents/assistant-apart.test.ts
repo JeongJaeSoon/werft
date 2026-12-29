@@ -79,7 +79,7 @@ test("the assistant is in no list or count of agents, and is read by its id", as
   });
 });
 
-test("the assistant is never without an admin to find, as it has none", async () => {
+test("the assistant is never without an owner to find, as it has none", async () => {
   const { items } = await createPostgresAgentAdminStore(db).listOwnerless(
     workspaceId,
     10,

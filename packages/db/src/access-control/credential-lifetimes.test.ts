@@ -149,7 +149,7 @@ describe("the installation's credential lifetimes", () => {
   });
 });
 
-describe("keys that exist are not changed until an admin applies the lifetime to them", () => {
+describe("keys that exist are not changed until an owner applies the lifetime to them", () => {
   async function personalKey(input: {
     expiresAt: Date | null;
     createdAt?: Date;
@@ -216,7 +216,7 @@ describe("keys that exist are not changed until an admin applies the lifetime to
   });
 });
 
-describe("an admin's apply gives the keys with no expiry one 30 days out", () => {
+describe("an owner's apply gives the keys with no expiry one 30 days out", () => {
   let agentId: string;
   let otherWorkspaceId: string;
 

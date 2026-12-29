@@ -28,7 +28,7 @@ export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
 
 /**
  * The only routes under `/v1/agents/{id}` that know the assistant: a person's
- * own talk with it and what it remembers of them, and what a workspace manager
+ * own talk with it and what it remembers of them, and what a workspace owner
  * sets for everyone, its Slack app included. On every other route its id is no
  * agent's.
  */

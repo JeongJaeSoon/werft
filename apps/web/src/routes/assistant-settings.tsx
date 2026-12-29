@@ -88,7 +88,7 @@ import {
 } from "./agent-detail/slack/app.tsx";
 import { UsableByRows, useAgentUsage } from "./agent-detail/usable-by.tsx";
 
-/** Where an admin turns the workspace's assistant on, once, and sets it. */
+/** Where an owner turns the workspace's assistant on, once, and sets it. */
 export function AssistantSettingsScreen(): ReactNode {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -240,7 +240,7 @@ function TurnOn() {
       if (answer.assistant.ready) notify(t("assistant.settings.turnedOn"));
     },
     onError: (error) => {
-      // Another admin was first: what they turned on takes this form's place.
+      // Another owner was first: what they turned on takes this form's place.
       if (isApiError(error, "ALREADY_EXISTS"))
         void cache.invalidateQueries(assistantQuery(client));
     },

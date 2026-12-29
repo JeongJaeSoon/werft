@@ -153,7 +153,7 @@ export function createPostgresConversationProposals(
         // already. Until then the proposal is written and its post waits.
         if (turn.handed) return settle("open_work");
         // Proposed only where the channel hears every message now, held as
-        // an admin's change of it waits: one turned to mentions since the
+        // an owner's change of it waits: one turned to mentions since the
         // turn was taken, or with no live binding, gets nothing posted.
         const [binding] = rowsOf<{ listen: string }>(
           await tx.execute(sql`

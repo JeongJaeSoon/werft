@@ -84,7 +84,7 @@ export type EgressAllowRequestStore = {
           | "agent_not_found"
           | "packages_redirect_host"
           | "requesters_archived"
-          /** An admin's block row shuts the address. */
+          /** An owner's block row shuts the address. */
           | "address_blocked";
       }
   >;

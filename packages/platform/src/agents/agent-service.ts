@@ -585,7 +585,7 @@ export function createAgentService(deps: {
       expectedActivationRevision: number;
       intent: Exclude<ActivationIntent, { kind: "direct" }>;
       reason: ReleaseReason;
-      /** False: the release is made and left for its admin to try. */
+      /** False: the release is made and left for its manager to try. */
       activate?: boolean;
     },
   ): Promise<ReleaseOutcome> {
@@ -1191,7 +1191,7 @@ export function createAgentService(deps: {
       caller: Caller,
       request: CreateAgentRequest,
     ): Promise<SaveAgentResponse> {
-      // The store makes the creator the agent's admin.
+      // The store makes the creator the agent's manager.
       const userId = await onWorkspace(caller, "agent.create");
       if (request.monthly_budget_usd !== undefined) {
         await onWorkspace(caller, "agent.budget.manage");

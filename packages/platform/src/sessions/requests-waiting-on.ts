@@ -14,7 +14,7 @@ export type RequestWaitingOn = Awaited<
  * The open requests of one agent that wait on the caller themselves, oldest
  * first. Of those they may answer, the ones asked in a turn of theirs, a
  * question that `calls` them, and those whose asker cannot answer: no person
- * asked, or one no longer in the workspace. The rest of what an admin may
+ * asked, or one no longer in the workspace. The rest of what an owner may
  * answer waits on somebody else.
  */
 export function createRequestsWaitingOn(deps: {

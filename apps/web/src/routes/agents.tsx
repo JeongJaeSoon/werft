@@ -95,7 +95,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
 /**
- * Every agent, the ones waiting for an admin, for those who name one, and the
+ * Every agent, the ones waiting for a manager, for those who name one, and the
  * Slack apps to approve, for those who manage an agent.
  */
 export function AgentTabs({
@@ -150,7 +150,7 @@ export function AgentsScreen() {
   // whether the caller may list agents at all.
   const counts = useQuery(agentCountsQuery(client));
   // Making an agent needs less than listing them all: a member makes one and
-  // becomes its admin.
+  // becomes its manager.
   const restricted = useRestricted("agent.create");
   const reason = useHasPermission("agent.create")
     ? undefined

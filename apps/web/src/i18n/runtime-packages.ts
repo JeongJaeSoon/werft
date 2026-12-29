@@ -231,7 +231,7 @@ export const runtimePackagesJa: Record<keyof typeof runtimePackagesKo, string> =
     "runtimePackages.development": "開発ツール",
     "runtimePackages.missing": "一覧にないツールが必要な場合",
     "runtimePackages.missingHint":
-      "この画面では追加も削除もできません。サーバー運用者がツールを入れた worker イメージを作り直します。リポジトリごとに事前に入れるツールは .werft に書きます。",
+      "この画面では追加も削除もできません。サーバーの運用者がツールを入れた worker イメージを作り直します。リポジトリごとに事前に入れるツールは .werft に書きます。",
     "runtimePackages.build": "worker イメージを自分で作る方法",
     "runtimePackages.empty": "まだ一覧の報告がありません",
     "runtimePackages.emptyHint":

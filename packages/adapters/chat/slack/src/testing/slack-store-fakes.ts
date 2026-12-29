@@ -288,7 +288,7 @@ export function createMemorySlackAppStore(input: {
   };
   /** Each delete's receipt, by id: its Slack cleanup once recorded. */
   const deleteReceipts = new Map<string, SlackAppCleanup | null>();
-  /** What is left to do in Slack, by app; no `nextAt` waits for an admin. */
+  /** What is left to do in Slack, by app; no `nextAt` waits for an owner. */
   const cleanups = new Map<
     string,
     { attempts: number; nextAt: Date | null; deleteRefused?: boolean }
@@ -1019,7 +1019,7 @@ export function createFakeSlackConfigApi(options?: {
     next: {} as { exchange?: Behaviour<SlackInstallGrant> },
   };
 
-  /** Follows an authorize URL as an approving admin would. */
+  /** Follows an authorize URL as an approving owner would. */
   function authorize(authorizeUrl: string) {
     const query = new URL(authorizeUrl).searchParams;
     const found = [...state.apps.entries()].find(

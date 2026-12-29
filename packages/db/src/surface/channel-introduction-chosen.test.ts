@@ -66,7 +66,7 @@ describe("a channel chosen in the console", () => {
       greetingText: (name) => `Hi, I'm ${name}`,
     });
 
-  /** An admin, an agent installed in a Slack team, and a release if asked. */
+  /** An owner, an agent installed in a Slack team, and a release if asked. */
   async function world(options: { released?: boolean } = {}) {
     const { released = true } = options;
     const workspaceId = randomUUID();

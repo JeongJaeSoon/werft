@@ -226,7 +226,7 @@ const unshare = (scope = "private") =>
     .set({ scope })
     .where(eq(sessionShares.sessionId, sessionId));
 async function demote(who: Caller) {
-  // A workspace keeps one administrator.
+  // A workspace keeps one owner.
   await person(db, workspaceId, "admin");
   await db
     .update(memberships)
@@ -262,7 +262,7 @@ test.each(WRITES)(
     await deny(member, action);
     expect(await write(member)).toEqual({ outcome: "actor_inactive" });
     await untouched();
-    // The administrator the denial does not name is not refused.
+    // The owner the denial does not name is not refused.
     await unshare("workspace");
     expect(await write(admin)).toMatchObject({ outcome: allowed });
   },

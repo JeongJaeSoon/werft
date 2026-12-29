@@ -30,7 +30,7 @@ import {
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
 // The edit takes rows in this order (see also the list in requester-locks.ts):
-// user → membership → agent → agent_usage → admin rows → every team it reads
+// user → membership → agent → agent_usage → manager rows → every team it reads
 // (id order) → relation rows → the actor's member rows. A team's archive takes
 // agent_usage before the team, so the two meet in that order and one waits for
 // the other.
@@ -58,7 +58,7 @@ type Lockable<R> = PromiseLike<R> & {
  * Whether `who` may use the agent and who they are to it, as of this read, or
  * as of these locks. One function for both so the policy's answer and the
  * store's re-decision cannot differ. With `lock`, rows are taken FOR SHARE in this order, in one pass and
- * never through another helper: agent → agent_usage → admin rows → every team
+ * never through another helper: agent → agent_usage → manager rows → every team
  * it reads (id order) → relation rows → the requester's member rows. The caller
  * holds the user, membership, key and session rows already, which come before
  * the agent. A team's archive and an edit of the usage take the agent_usage row
@@ -92,7 +92,7 @@ export async function usageOf(
   );
   if (!agent) return { allowed: false, relation: "outside" };
   // An unpublished agent is reached only as `reachesBeforePublish` has it
-  // (administers.ts): its admins and the workspace's managers. So neither
+  // (administers.ts): its owners and the workspace's managers. So neither
   // the workspace scope, a usage team nor managing-team membership counts.
   const published = agent.activeReleaseId !== null;
   // An agent made by hand without its row reads as the default it would get.
@@ -127,8 +127,8 @@ export async function usageOf(
   if (agentKey || who.userId === null) return reading();
   const userId = who.userId.toLowerCase();
 
-  // The usage row is held, so its targets and the admin rows cannot move
-  // under the reads below; the agent row is held too (admin and managing-team
+  // The usage row is held, so its targets and the manager rows cannot move
+  // under the reads below; the agent row is held too (owner and managing-team
   // changes take it first).
   const [direct] = await run(
     tx
@@ -265,7 +265,7 @@ async function readState(
 
 /**
  * The tail of an edit's lock order, shared by every edit that needs the
- * agent's `agent.usage.manage` right (usage, caller limits): admin rows, then
+ * agent's `agent.usage.manage` right (usage, caller limits): manager rows, then
  * every team the decision reads in one id-ordered statement, then the relation
  * rows, then the actor's member rows. The caller holds the agent and
  * agent_usage rows already. A manager's right needs no team; only the teams
@@ -301,7 +301,7 @@ export async function lockEditRight(
       )
       .for("share");
     directAdmin = direct !== undefined;
-    // The agent row is held, so no admin team is added or dropped meanwhile.
+    // The agent row is held, so no additional team is added or dropped meanwhile.
     adminTeams = (
       await tx
         .select({ teamId: agentAdminTeams.teamId })

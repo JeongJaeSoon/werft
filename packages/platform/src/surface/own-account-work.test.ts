@@ -235,12 +235,12 @@ describe("doing what a person chose of their own account", () => {
       ["tell:proposalNotStarted", "done"],
     ],
     [
-      "an admin hid the thread since",
+      "an owner hid the thread since",
       { hidden: true },
       ["tell:writeInNewThread", "done"],
     ],
     [
-      "an admin hid the thread of the session they have there",
+      "an owner hid the thread of the session they have there",
       {
         hidden: true,
         attached: { sessionId: crypto.randomUUID() },

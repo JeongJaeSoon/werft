@@ -80,7 +80,7 @@ async function saveTeamOnly() {
   await confirmSave(user);
 }
 
-describe("권한 탭의 쓸 수 있는 사람", () => {
+describe("권한 탭의 에이전트 멤버", () => {
   test("관리자에게는 지금 값이 골라져 있고 바꾸기 전에는 저장할 수 없다", async () => {
     renderAt(TAB, routes());
     expect(
@@ -89,7 +89,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     noSave();
     expect(
       screen.getByText(
-        "담당 팀, 에이전트 관리자, 어드민은 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
+        "담당 팀, 에이전트 관리자, 오너는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
       ),
     ).toBeDefined();
   });
@@ -119,7 +119,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     await screen.findByRole("heading", { name: "담당 팀" });
     // Long enough for the refused answer to draw whatever it would draw.
     await expect(
-      screen.findByText("쓸 수 있는 사람", {}, { timeout: 200 }),
+      screen.findByText("에이전트 멤버", {}, { timeout: 200 }),
     ).rejects.toThrow();
   });
 
@@ -135,7 +135,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     );
     const user = await setupUser();
     const section = usageSection(
-      await screen.findByRole("heading", { name: "담당 팀과 쓸 수 있는 사람" }),
+      await screen.findByRole("heading", { name: "담당 팀과 에이전트 멤버" }),
     );
     await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
     expect(screen.queryByRole("button", { name: "고른 팀만" })).toBeNull();
@@ -164,7 +164,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       routes(() => json(200, { usage: saved, receipt_id: RECEIPT_ID })),
     );
     await saveTeamOnly();
-    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    await screen.findByText("에이전트 멤버를 저장했습니다.");
     const put = api.calls.find((call) => call.method === "PUT");
     expect(put?.headers.get("If-Match")).toBe("3");
     expect(put?.body).toEqual({ scope: "private", teams: [{ id: TEAM_ID }] });
@@ -221,7 +221,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     expect(reads).toBe(2);
     await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
     await confirmSave(user);
-    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    await screen.findByText("에이전트 멤버를 저장했습니다.");
     const put = api.calls.find((call) => call.method === "PUT");
     expect(put?.headers.get("If-Match")).toBe("3");
   });
@@ -241,7 +241,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     const user = await setupUser();
     await user.click(await choice("워크스페이스 모두"));
     await confirmSave(user);
-    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    await screen.findByText("에이전트 멤버를 저장했습니다.");
     const put = api.calls.find((call) => call.method === "PUT");
     expect(put?.body).toEqual({ scope: "workspace", teams: [] });
   });
@@ -268,7 +268,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     const user = await setupUser();
     await user.click(await choice("고른 팀만"));
     const section = usageSection(
-      await screen.findByRole("heading", { name: "담당 팀과 쓸 수 있는 사람" }),
+      await screen.findByRole("heading", { name: "담당 팀과 에이전트 멤버" }),
     );
     await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
     expect(within(section).queryByRole("checkbox")).toBeNull();
@@ -296,7 +296,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     );
     expect(save().hasAttribute("disabled")).toBe(false);
     await confirmSave(user);
-    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    await screen.findByText("에이전트 멤버를 저장했습니다.");
     const put = api.calls.find((call) => call.method === "PUT");
     expect(put?.body).toEqual({ scope: "private", teams: [{ id: TEAM_ID }] });
   });
@@ -351,7 +351,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       expect(screen.queryByRole("checkbox", { name: SECOND.name })).toBeNull(),
     );
     await confirmSave(user);
-    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    await screen.findByText("에이전트 멤버를 저장했습니다.");
     const sent = api.calls.filter((call) => call.method === "PUT");
     expect(sent.at(-1)?.body).toEqual({
       scope: "private",
@@ -406,8 +406,8 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
   });
 
   test.each([
-    ["en", "Responsible team and who can use it", "Everyone in the workspace"],
-    ["ja", "担当チームと使える人", "ワークスペースの全員"],
+    ["en", "Responsible team and agent members", "Everyone in the workspace"],
+    ["ja", "担当チームとエージェントメンバー", "ワークスペースの全員"],
   ] as const)("%s 문구", async (locale, title, everyone) => {
     renderAt(TAB, routes(), locale);
     await choice(everyone);

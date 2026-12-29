@@ -244,7 +244,7 @@ describe("Slack source marks", () => {
     expect(await editedOf(where.workspaceId)).toEqual([]);
   });
 
-  test("an admin's delete mark stays until Slack says the message is gone", async () => {
+  test("an owner's delete mark stays until Slack says the message is gone", async () => {
     const where = await workspace();
     const ts = "1792800000.000800";
     await db.insert(deletedSources).values({

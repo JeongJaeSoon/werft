@@ -176,7 +176,7 @@ test("[보안] a public page is read once its very address came up, and not befo
     expect(await one.read(other)).toBe("not_met");
   }
   expect(one.reached).toEqual([PAGE, PAGE]);
-  // Nothing an admin could open, so it is on no list of theirs.
+  // Nothing an owner could open, so it is on no list of theirs.
   expect(await one.denials()).toEqual([]);
 });
 
@@ -191,7 +191,7 @@ test("a page's links may be read next, and nothing else of it", async () => {
   expect(await one.read("https://s.example/")).toBe("not_met");
 });
 
-test("an address an admin allowed is read though it never came up", async () => {
+test("an address an owner allowed is read though it never came up", async () => {
   await publicWebRead(false);
   await row(OPEN);
   const one = await working(`read ${PAGE}`);

@@ -108,7 +108,7 @@ export async function followUpPlace(
 ): Promise<{ installationId: string; bindingId: string }> {
   const installationId = randomUUID();
   const bindingId = randomUUID();
-  // Published: nobody but its admins may use one that is not.
+  // Published: nobody but its owners may use one that is not.
   if (!binding.unpublished) {
     await makeFixtureRelease(db, {
       workspaceId: world.workspaceId,

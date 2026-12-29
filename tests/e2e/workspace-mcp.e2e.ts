@@ -21,12 +21,12 @@ import {
 import { settle } from "./settle.ts";
 
 /**
- * A workspace admin registers the stack's fake MCP server
+ * A workspace owner registers the stack's fake MCP server
  * (packages/testkit/src/fake-mcp.ts) twice: `/oauth/mcp` signed in to with
  * OAuth (discovery, DCR, PKCE; the suite plays the browser on the fake's
  * control port) and `/static/mcp` with a static token. An agent with both
  * turned on calls them through the egress proxy, and the remote side sees
- * the admin's account. Then the admin disconnects, and the running
+ * the owner's account. Then the owner disconnects, and the running
  * session's next call is refused with a receipt.
  *
  * What the fake issued carries a prefix (`fmo_` access, `fmr_` refresh,
@@ -443,9 +443,9 @@ beforeAll(async () => {
   expect(activated.status).toBe(200);
 }, TIMEOUT);
 
-describe("workspace MCP servers an admin connects", () => {
+describe("workspace MCP servers an owner connects", () => {
   test(
-    "OAuth: discovery, DCR and the browser's consent connect the server as the admin, and an agent's call reaches it with a refreshed token",
+    "OAuth: discovery, DCR and the browser's consent connect the server as the owner, and an agent's call reaches it with a refreshed token",
     async () => {
       const discovered = await web<{
         oauth: { issuer: string; default_scope: string | null } | null;
@@ -559,7 +559,7 @@ describe("workspace MCP servers an admin connects", () => {
   );
 
   test(
-    "static token: the server takes the admin's token, both servers answer one session, and no issued value reaches the worker",
+    "static token: the server takes the owner's token, both servers answer one session, and no issued value reaches the worker",
     async () => {
       // Before the registration, which reads the tools with the token.
       const before = await workspaceCalls();
@@ -596,7 +596,7 @@ describe("workspace MCP servers an admin connects", () => {
       const after = await workspaceCalls();
       expect(after.oauth.calls).toBe(before.oauth.calls + 1);
       expect(after.static.calls).toBe(before.static.calls + 1);
-      // The one bearer this run's server was sent is the admin's token.
+      // The one bearer this run's server was sent is the owner's token.
       expect(after.static.authorization_sha256).toEqual(
         [
           ...new Set([
@@ -851,7 +851,7 @@ describe("the stack's database on a network added to it", () => {
 
 describe("tool rules on a workspace MCP server", () => {
   test(
-    "a server registered now lets a web session list and call only its read-only tool; an admin's allow reaches the next session, and a block during a session is refused at the egress",
+    "a server registered now lets a web session list and call only its read-only tool; an owner's allow reaches the next session, and a block during a session is refused at the egress",
     async () => {
       const NOTES = `notes${tag}`;
       const READ: Step = { tool: `mcp__${NOTES}__whoami`, input: {} };
@@ -970,7 +970,7 @@ describe("tool rules on a workspace MCP server", () => {
       expect(called?.data.data.is_error).not.toBe(true);
       expect(refused?.data.data.is_error).toBe(true);
       expect(await refusals(second)).toEqual([
-        "failed other tool_not_allowed admin",
+        "failed other tool_not_allowed owner",
       ]);
       expect((await workspaceCalls()).static.calls).toBe(
         before.static.calls + 2,

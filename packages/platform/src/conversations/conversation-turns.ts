@@ -109,7 +109,7 @@ export type MentionTurnStart =
   | { outcome: "source_deleted" }
   | { outcome: "unknown_agent" }
   | { outcome: "unknown_conversation" }
-  // An admin emergency-stopped the agent in the channel.
+  // An owner emergency-stopped the agent in the channel.
   | { outcome: "channel_stopped" }
   // A try again whose agent's rollout went off since its first try.
   | { outcome: "rollout_off" }
@@ -628,7 +628,7 @@ export async function endMentionTurns(deps: {
       queuing: () => Promise<void>,
     ) => Promise<MentionTurnRetryStart | WebInputTurnRetryStart>,
   ): Promise<"retried" | "wait" | "told" | "none"> {
-    // Never queued, decided, voided by a delete, stopped by an admin, or
+    // Never queued, decided, voided by a delete, stopped by an owner, or
     // cancelled as the rollout left on or one-to-one conversations were turned
     // off: nothing is said (an unasked judgment's failure, M1, never comes
     // here).

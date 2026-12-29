@@ -60,7 +60,7 @@ const FORBIDDEN_WEB_ONLY = () =>
 const NOT_CONFIGURED = (reason: "store_off" | "no_console" | "config_token") =>
   new SessionServiceError(
     "SLACK_LINK_NOT_CONFIGURED",
-    "Slack account linking is not set up for this workspace; ask an admin to set up Slack in App integrations",
+    "Slack account linking is not set up for this workspace; ask an owner to set up Slack in App integrations",
     undefined,
     { reason_code: reason },
   );
@@ -285,7 +285,7 @@ export function createSlackLinkAppService(deps: {
       return made;
     },
 
-    /** An admin making the link app ahead of anyone linking. */
+    /** An owner making the link app ahead of anyone linking. */
     async createLinkApp(
       caller: Caller,
       request: { replace_uncertain: boolean },

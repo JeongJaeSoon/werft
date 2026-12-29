@@ -60,7 +60,7 @@ type Judged =
  * The assistant's web reads. Every address, a redirect's too, is judged here
  * by what `/forward` judges a session's own connection by, and then read by
  * the egress proxy under a token that stands for that one address. One no
- * admin allowed is open to the assistant only once its session came upon it.
+ * owner allowed is open to the assistant only once its session came upon it.
  */
 export function createWebReadService(deps: WebReadServiceDeps) {
   async function readOne(

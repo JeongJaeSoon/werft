@@ -204,7 +204,7 @@ export function createPostgresContextFragmentSource(
               WHERE f.id = ${ref.topicId}::uuid AND f.floor
                 AND f.conversation_id = c.id)
           ), (
-            -- Nor does it go on knowing of a thread an admin hid since.
+            -- Nor does it go on knowing of a thread an owner hid since.
             SELECT max(${topicHiddenAt(sql`t.id`)})
             FROM conversation_topics t
             WHERE t.conversation_id = c.id AND NOT t.floor AND EXISTS (
@@ -371,7 +371,7 @@ export function createPostgresContextFragmentSource(
         }
 
         // A topic's earlier answers: its own turns' only, each judged by
-        // every source it came from. A turn an admin deleted is no row.
+        // every source it came from. A turn an owner deleted is no row.
         if (options?.topicId !== undefined) {
           const turns = rowsOf<
             ConversationColumns & {

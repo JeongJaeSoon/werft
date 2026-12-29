@@ -23,7 +23,7 @@ const REFUSED: Record<WebPageRefusal, string> = {
   not_met:
     "Not read: this very address has not come up in this conversation. Search the web for the page first, or ask the person for the link.",
   not_open:
-    "Not read: the admins of this Werft have not opened this address. Tell the person so; do not try it another way.",
+    "Not read: the owners of this Werft have not opened this address. Tell the person so; do not try it another way.",
   no_text: "Not read: what is at this address is not text.",
   redirects: "Not read: the address keeps leading to another one.",
 };

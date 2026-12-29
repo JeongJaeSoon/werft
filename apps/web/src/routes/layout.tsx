@@ -370,7 +370,7 @@ function settingsBack(pathname: string): "/more" | "/more/settings" {
 
 /**
  * What a phone's header line says. An item's own page has its title there,
- * the h1's words; the admin side's and the settings' lead back to "More",
+ * the h1's words; the owner side's and the settings' lead back to "More",
  * where the phone reaches them. A screen under an item names that item's
  * list and leads back to it, its own title staying in the page.
  */
@@ -444,7 +444,7 @@ function usePhoneHead(
     return { title: t("nav.account"), own, back: own ? "/more" : "/account" };
   }
   const work = groups[0];
-  // The settings come first: the admin side's "Workspace settings" row and the
+  // The settings come first: the owner side's "Workspace settings" row and the
   // settings' "General" share an address, and the line says the page's own
   // word, as its h1 does.
   const here = navItemFor([...settings, ...groups], pathname);
@@ -475,7 +475,7 @@ function usePhoneHead(
     };
   }
   // A page no item names for this person still leads back to where the
-  // phone reaches the admin side, unless it is the work side's.
+  // phone reaches the owner side, unless it is the work side's.
   if (!here) {
     return isWorkPath(pathname)
       ? { own: false }
@@ -646,7 +646,7 @@ function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
             <Link
               to={tab.to}
               // The current tab is this shell's to say: "More" stands for
-              // every admin page, and a link marks only its own address.
+              // every owner page, and a link marks only its own address.
               aria-current={tab.id === current ? "page" : undefined}
             >
               {t(tab.label)}

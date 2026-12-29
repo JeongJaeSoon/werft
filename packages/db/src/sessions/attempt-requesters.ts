@@ -209,7 +209,7 @@ export async function creditedRequesterKindOf(
 }
 
 /**
- * unlinkedKindOf for the same. An admin whose linked account is another
+ * unlinkedKindOf for the same. An owner whose linked account is another
  * organization's may use an agent, and is lent none of the workspace's
  * credentials.
  */

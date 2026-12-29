@@ -159,7 +159,7 @@ async function goesOn(by: Caller = world.asker) {
   await endLast("completed");
 }
 
-/** Another admin, signed in on the web as the asker is. */
+/** Another owner, signed in on the web as the asker is. */
 async function colleague(): Promise<Caller> {
   const caller = await person(db, world.workspaceId, "admin");
   if (caller.actor === undefined) throw new Error("no actor");

@@ -155,7 +155,7 @@ const adminKey = () =>
     { creatorId: people.admin },
   );
 
-// The policy grants an admin person workspace.manage on any surface (and
+// The policy grants an owner person workspace.manage on any surface (and
 // refuses every API key, stored or not, before the service looks further);
 // only the web-session check in the service stands between this caller and
 // the list.
@@ -760,7 +760,7 @@ describe("what is never an allowed address", () => {
     const over = await service.add(admin(), { host: "*.example.com" });
     expect(over.destination.host).toBe("*.example.com");
     expect(over.destination.notice).toBeUndefined();
-    // An agent's admin asks; only a workspace admin adds.
+    // An agent's manager asks; only a workspace owner adds.
     expect(
       await refusal(service.add(member(), { host: "*.example.org" })),
     ).toMatchObject({ code: "FORBIDDEN" });
@@ -879,7 +879,7 @@ describe("what is never an allowed address", () => {
     ).toEqual(["block", undefined]);
   });
 
-  test("[보안] a block takes no methods, paths or preset, and only an admin adds or removes one", async () => {
+  test("[보안] a block takes no methods, paths or preset, and only an owner adds or removes one", async () => {
     for (const extra of [
       { methods: ["GET" as const] },
       { path_patterns: ["^/v1/"] },
@@ -1198,7 +1198,7 @@ describe("what is never an allowed address", () => {
 });
 
 describe("who may see and change the list", () => {
-  test("a member, and an admin's API key, are refused", async () => {
+  test("a member, and an owner's API key, are refused", async () => {
     for (const run of [
       service.list(member()),
       service.add(member(), { host: "api.example.com" }),
@@ -1209,7 +1209,7 @@ describe("who may see and change the list", () => {
     expect(await rowCount()).toBe(0);
   });
 
-  test("an admin the policy lets manage, but not from a console session, is refused", async () => {
+  test("an owner the policy lets manage, but not from a console session, is refused", async () => {
     const webSessionRequired = {
       code: "FORBIDDEN",
       reason: "web_session_required",
@@ -1270,7 +1270,7 @@ describe("who may see and change the list", () => {
       reason: "web_session_required",
     } as const;
 
-    // The same service lets the admin person through, so only the key differs.
+    // The same service lets the owner person through, so only the key differs.
     const { destination } = await open.add(admin(), {
       host: "docs.example.com",
     });
@@ -1307,8 +1307,8 @@ describe("who may see and change the list", () => {
   });
 });
 
-describe("a person who is no longer an admin when the store reads the role", () => {
-  // A workspace keeps one live admin, so a second one stays while the first goes.
+describe("a person who is no longer an owner when the store reads the role", () => {
+  // A workspace keeps one live owner, so a second one stays while the first goes.
   async function demote() {
     const other = crypto.randomUUID();
     await db.insert(users).values({
@@ -1406,7 +1406,7 @@ describe("removing an allowed address", () => {
       host: "api.example.com",
       agent_id: agentsOf.a,
     });
-    // Its admin row goes in the same statement, as the agent's own removal takes it.
+    // Its manager row goes in the same statement, as the agent's own removal takes it.
     await pool.query(
       "WITH gone AS (DELETE FROM agent_admins WHERE agent_id = $1) DELETE FROM agents WHERE id = $1",
       [agentsOf.a],
@@ -1445,7 +1445,7 @@ describe("saved allowed addresses the console would refuse now", () => {
     }
   }
 
-  test("a carried row lists as env_import, created by nobody, and an admin can remove it", async () => {
+  test("a carried row lists as env_import, created by nobody, and an owner can remove it", async () => {
     await kept([{ host: "docs.example.com", port: 443 }]);
     const [row] = (await service.list(admin())).items;
     expect(row).toMatchObject({ source: "env_import", created_by: null });

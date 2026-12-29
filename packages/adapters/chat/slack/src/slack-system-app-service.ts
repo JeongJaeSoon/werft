@@ -106,7 +106,7 @@ export type SlackSystemAppService = ReturnType<
 
 /**
  * Installs and removes the workspace's own app, the one its members link
- * their accounts with, so that it can also send them notices. An admin does
+ * their accounts with, so that it can also send them notices. An owner does
  * it from the console; who linked what is never touched.
  */
 export function createSlackSystemAppService(deps: {
@@ -511,7 +511,7 @@ export function createSlackSystemAppService(deps: {
 
     /**
      * Renames every workspace's own app that goes by an outdated name, so an
-     * upgrade or another language asks nothing of an admin.
+     * upgrade or another language asks nothing of an owner.
      */
     async syncNames(): Promise<{
       checked: number;

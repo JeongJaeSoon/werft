@@ -167,11 +167,11 @@ describe("a tool permission or question card", () => {
     }
   });
 
-  test("an agent's admin answers without the session shared with them; anyone else unseen learns nothing", async () => {
+  test("an agent's manager answers without the session shared with them; anyone else unseen learns nothing", async () => {
     const sees = (userId: string | null) => userId === PEOPLE.asker;
     expect(await answer(person("agentAdmin"), { sees })).toBe("ok");
     expect(await answer(person("member"), { sees })).toBe("not_found");
-    // In a DM the admin is no approver, so the session stays hidden.
+    // In a DM the owner is no approver, so the session stays hidden.
     expect(await answer(person("agentAdmin"), { sees, place: "dm" })).toBe(
       "not_found",
     );
@@ -257,7 +257,7 @@ describe("a tool permission or question card", () => {
     ]
   >([
     [
-      "the workspace's account is a workspace admin's",
+      "the workspace's account is a workspace owner's",
       { owner: "workspace" },
       {
         starter: "role",
@@ -268,7 +268,7 @@ describe("a tool permission or question card", () => {
       },
     ],
     [
-      "the agent's account is its admins' and a workspace admin's",
+      "the agent's account is its owners' and a workspace owner's",
       { owner: "agent" },
       {
         starter: "role",
@@ -279,7 +279,7 @@ describe("a tool permission or question card", () => {
       },
     ],
     [
-      "a person's account is theirs alone, an admin or not",
+      "a person's account is theirs alone, an owner or not",
       { owner: "user", user_id: PEOPLE.asker },
       {
         starter: "role",

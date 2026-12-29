@@ -198,7 +198,7 @@ export type EgressGrant = Billed & {
    * The authorizer's mark on what a workspace registered: judge its one
    * host:port by the address rules of its kind, not by the operator's list.
    * `public_https` is a remote MCP server on public addresses; `private`
-   * is a model endpoint or MCP server an admin opened inside the private
+   * is a model endpoint or MCP server an owner opened inside the private
    * plane. Absent when not sent or not understood.
    */
   allow?: "public_https" | "private";

@@ -99,8 +99,8 @@ export function releaseStartable(
 /**
  * Who can mend a start `releaseStartable` refuses. `app_missing`: no GitHub
  * App reaches the repository and the workspace has no installation, which a
- * workspace admin adds. `repository_not_chosen`: the agent's GitHub settings
- * leave it out, which an agent admin picks. `over_ceiling`: the workspace's
+ * workspace owner adds. `repository_not_chosen`: the agent's GitHub settings
+ * leave it out, which an agent manager picks. `over_ceiling`: the workspace's
  * ceiling. `unknown`: the connection, the model, settings that cannot be
  * read, or a repository gone from the catalog while an App is installed.
  */

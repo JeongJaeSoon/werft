@@ -179,7 +179,7 @@ describe("[보안] the words of a conversation's turn may leave Werft", () => {
   });
 });
 
-describe("[보안] the words of what read only what every admin may open leave Werft", () => {
+describe("[보안] the words of what read only what every owner may open leave Werft", () => {
   const PRIVATE_CHANNEL = "C0CLOSED";
   const PUBLIC_CHANNEL = "C0OPEN";
   const ALSO_PUBLIC_CHANNEL = "C0OPEN2";

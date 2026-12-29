@@ -28,7 +28,7 @@ export type SlackFeatureCatalog = Readonly<Record<string, SlackFeature>>;
 export const SLACK_FEATURES = {
   /**
    * `channels:join` lets the agent join a public channel the console picks for
-   * it; `groups:write` lets it leave a private channel whose invite an admin
+   * it; `groups:write` lets it leave a private channel whose invite an owner
    * turned down. `chat:write.customize` shows an instruction sent from the web
    * or the API under its sender's name, and a task's posts under "agent
    * [task]".
@@ -118,7 +118,7 @@ export const SLACK_FEATURES = {
    * Moves a thread's long work to a channel of its own. What is written there
    * comes as the `message.*` events of `base`. The manifest turns Slack's code
    * channels on with the scope: `assistant:write` may bring the scope too, but
-   * an admin can take it out of there, so only the named one counts.
+   * an owner can take it out of there, so only the named one counts.
    */
   code_channels: { scopes: ["code_channels:manage"], events: [] },
   /** Finds posts of the public channels the agent is not in, too. */

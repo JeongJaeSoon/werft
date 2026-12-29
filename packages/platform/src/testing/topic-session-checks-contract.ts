@@ -1097,7 +1097,7 @@ export function topicSessionChecksContract(
         expect((await s.serve()).topic_session).toBe("keep");
       });
 
-      test("drops once an admin deleted the conversation's records, or that cannot be read", async () => {
+      test("drops once an owner deleted the conversation's records, or that cannot be read", async () => {
         const s = setup();
         await s.serve();
         // An operator's turns name no Slack place: only the delete itself tells.

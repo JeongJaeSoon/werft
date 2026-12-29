@@ -27,7 +27,7 @@ const SLACK_WORDS: Record<OriginRefusal, string> = {
   session_source_deleted:
     "A Slack message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
   emergency_stopped:
-    "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again",
+    "An owner emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again",
 };
 const slackWords: OriginWording = (refusal) => SLACK_WORDS[refusal];
 
@@ -363,7 +363,7 @@ test("a run of a person's routine came in on no surface, so it is posted as nobo
 
 describe("a write Slack's side of the acceptance refuses, in the words the API gives", () => {
   const STOPPED =
-    "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again";
+    "An owner emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again";
 
   test("a start and an input in a channel under an emergency stop are refused FORBIDDEN", async () => {
     const started = await failure(
@@ -408,7 +408,7 @@ describe("a write Slack's side of the acceptance refuses, in the words the API g
       ),
     );
     expect(said).toEqual([
-      "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
+      "An owner emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
       "This session holds a deleted message",
     ]);
   });

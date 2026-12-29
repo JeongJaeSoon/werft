@@ -87,7 +87,7 @@ export async function countUsers(db: Database): Promise<number> {
 const CURRENT_EPOCH = sql`(SELECT last_value FROM setup_link_epoch)`;
 
 // A disabled account and a disabled membership both leave nobody able to
-// act as admin, so either one makes the admin "not live".
+// act as owner, so either one makes the owner "not live".
 export async function countLiveAdmins(db: Database): Promise<number> {
   const [row] = await db
     .select({ count: sql<string>`count(*)::text` })
@@ -104,10 +104,10 @@ export async function countLiveAdmins(db: Database): Promise<number> {
 }
 
 /**
- * First admin + default workspace on an empty install; once users exist and
- * no live admin remains, the admin is added to (or restored in) the existing
+ * First owner + default workspace on an empty install; once users exist and
+ * no live owner remains, the owner is added to (or restored in) the existing
  * workspace instead and every session in it ends (one workspace). The advisory
- * lock serialises racing installers; the admin count is re-read under it so the
+ * lock serialises racing installers; the owner count is re-read under it so the
  * loser gets BootstrapDoneError, not a unique violation.
  */
 export async function bootstrapAdmin(
@@ -140,7 +140,7 @@ export async function bootstrapAdmin(
     if (spent.email !== null && spent.email !== input.email) {
       throw new SetupLinkEmailMismatchError();
     }
-    // Any other link dies with the admin it would have made.
+    // Any other link dies with the owner it would have made.
     await tx.delete(setupLinks);
     const [existing] = await tx
       .select()
@@ -150,7 +150,7 @@ export async function bootstrapAdmin(
     const recovered = (await countUsers(tx)) > 0;
     if (recovered && existing) {
       // An invite issued before recovery would let its holder in as the lost
-      // admins chose; revoked before any user row is locked (invite first).
+      // owners chose; revoked before any user row is locked (invite first).
       await tx
         .update(invites)
         .set({ revokedAt: DB_NOW })
@@ -161,7 +161,7 @@ export async function bootstrapAdmin(
             isNull(invites.revokedAt),
           ),
         );
-      // That update may have waited on an accept that made a live admin.
+      // That update may have waited on an accept that made a live owner.
       if ((await countLiveAdmins(tx)) > 0) {
         throw new BootstrapDoneError();
       }
@@ -256,7 +256,7 @@ export async function bootstrapAdmin(
         target: [memberships.workspaceId, memberships.userId],
         set: { role: "admin", disabledAt: null },
       });
-    // The only live admin, and one with a password: the emergency admin and
+    // The only live owner, and one with a password: the primary owner and
     // the primary owner, of a new installation and of a recovered one.
     await tx
       .update(loginSettings)
@@ -325,9 +325,9 @@ export async function bootstrapAdmin(
 
 /**
  * Under the bootstrap lock, so a link cannot be issued after a bootstrap
- * that made an admin has read the count but before it commits. An admin made
+ * that made an owner has read the count but before it commits. An owner made
  * live some other way is not locked out here: the link only works while no
- * live admin exists, and losing that admin later advances the epoch the link
+ * live owner exists, and losing that owner later advances the epoch the link
  * carries, so it never reopens recovery.
  */
 export async function issueSetupLink(
@@ -371,7 +371,7 @@ export async function setupLinkIsLive(
         eq(setupLinks.epoch, CURRENT_EPOCH),
       ),
     );
-  // An admin made live while the link was out: bootstrap would refuse it too.
+  // An owner made live while the link was out: bootstrap would refuse it too.
   return row !== undefined && (await countLiveAdmins(db)) === 0;
 }
 
@@ -484,7 +484,7 @@ export async function issuePasswordReset(
       operation: "issue_password_reset",
       targetRef: { user_id: input.userId, workspace_id: input.workspaceId },
       status: "succeeded",
-      // A link for another admin is the one that can take over the
+      // A link for another owner is the one that can take over the
       // workspace, so it is told apart from a member's.
       result: {
         target_role: target.role,
@@ -501,7 +501,7 @@ export async function issuePasswordReset(
 }
 
 /**
- * The operator CLI's link for an admin. The admin need have no password, and
+ * The operator CLI's link for an owner. The owner need have no password, and
  * nobody's password vouches for the issue: whoever runs the CLI holds the
  * database. Issuing changes nothing else. The emergency admin is named when the
  * link is used, never here.
@@ -517,7 +517,7 @@ export async function issueOperatorPasswordReset(
   },
 ): Promise<
   | { outcome: "issued"; userId: string; workspaceId: string; expiresAt: Date }
-  /** No live admin has this address. */
+  /** No live owner has this address. */
   | { outcome: "not_found" }
 > {
   return db.transaction(async (tx) => {
@@ -527,7 +527,7 @@ export async function issueOperatorPasswordReset(
       .where(and(eq(users.email, input.email), isNull(users.disabledAt)))
       .for("update");
     if (!user) return { outcome: "not_found" };
-    // An admin where their sign-in lands: the link is to let them back in
+    // An owner where their sign-in lands: the link is to let them back in
     // as one.
     const owned = await adminBySignIn(tx, user.id);
     if (!owned) return { outcome: "not_found" };
@@ -602,8 +602,8 @@ export async function consumePasswordReset(
     if (!candidate) {
       return null;
     }
-    // The operator CLI's link names its admin the emergency admin as it sets
-    // their password, so it takes the settings for update; an admin's link only
+    // The operator CLI's link names its owner the primary owner as it sets
+    // their password, so it takes the settings for update; an owner's link only
     // depends on them.
     const byOperator = candidate.issuedBy === null;
     const settings = await lockLoginSettings(
@@ -614,7 +614,7 @@ export async function consumePasswordReset(
       return null;
     }
     // Disabled after the link was issued: the link dies with the account.
-    // An admin's link resets a password that exists; the operator's may be
+    // An owner's link resets a password that exists; the operator's may be
     // the account's first. The issuer's row is held too, in id order as
     // issuePasswordReset takes both, so a disable of the issuer waits.
     const locked = await tx
@@ -700,8 +700,8 @@ export async function consumePasswordReset(
         .where(eq(passwordResets.id, reset.id));
       return { outcome: "withdrawn" };
     }
-    // The operator's link is for an admin, and still for one when used: it
-    // names them the emergency admin, who must sign in as an admin.
+    // The operator's link is for an owner, and still for one when used: it
+    // names them the primary owner, who must sign in as an owner.
     if (
       byOperator &&
       (await adminBySignIn(tx, reset.userId))?.workspaceId !== reset.workspaceId
@@ -719,7 +719,7 @@ export async function consumePasswordReset(
     const revoked = await revokeUserWebSessions(tx, reset.userId);
     const named = byOperator && settings.emergencyAdminUserId !== reset.userId;
     if (byOperator) {
-      // An admin who only ever signed in through a provider has no
+      // An owner who only ever signed in through a provider has no
       // password method yet.
       await tx.execute(
         sql`INSERT INTO ${loginMethods} ("id", "user_id", "kind")
@@ -734,7 +734,7 @@ export async function consumePasswordReset(
         .update(loginSettings)
         .set({ emergencyAdminUserId: reset.userId, updatedAt: DB_NOW });
       // While passwords are closed, whoever was named before is now like
-      // everyone else (as when an admin names another).
+      // everyone else (as when an owner names another).
       if (
         settings.passwordLogin === "emergency_only" &&
         settings.emergencyAdminUserId !== null

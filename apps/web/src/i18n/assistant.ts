@@ -62,7 +62,7 @@ export const assistantKo = {
   "assistant.settings.about":
     "사람마다 자기 일을 맡깁니다. 대화, 기억, 루틴도 사람마다 따로입니다.",
   "assistant.settings.who": "쓰는 사람",
-  "assistant.settings.whoNote": "어드민은 늘 쓸 수 있습니다.",
+  "assistant.settings.whoNote": "오너는 늘 쓸 수 있습니다.",
   "assistant.settings.teamsFailed":
     "팀 목록을 읽지 못해 지금은 모두에게만 켤 수 있습니다.",
   "assistant.settings.budget": "월 예산 (USD)",
@@ -154,7 +154,7 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
   "assistant.settings.about":
     "Each person gives it their own work. Talks, memory and routines are separate for each person.",
   "assistant.settings.who": "Who uses it",
-  "assistant.settings.whoNote": "Admins can always use it.",
+  "assistant.settings.whoNote": "Owners can always use it.",
   "assistant.settings.teamsFailed":
     "The teams couldn't be read, so for now it can only be turned on for everyone.",
   "assistant.settings.budget": "Monthly budget (USD)",
@@ -248,7 +248,7 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
   "assistant.settings.about":
     "一人ひとりが自分の仕事を任せます。会話、メモリ、ルーティンは人ごとに別々です。",
   "assistant.settings.who": "使う人",
-  "assistant.settings.whoNote": "管理者はいつでも使えます。",
+  "assistant.settings.whoNote": "オーナーはいつでも使えます。",
   "assistant.settings.teamsFailed":
     "チームの一覧を読み込めなかったため、今は全員に向けてのみオンにできます。",
   "assistant.settings.budget": "月間予算 (USD)",

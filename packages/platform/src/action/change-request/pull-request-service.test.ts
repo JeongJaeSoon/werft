@@ -1321,7 +1321,7 @@ describe("the session's pull requests", () => {
   });
 });
 
-describe("an admin's close of a frozen session", () => {
+describe("an owner's close of a frozen session", () => {
   // Who may call it is the policy tables' to say.
   const authorization = decides(() => true);
   const close = (world: PullRequestWorld) =>
@@ -1488,7 +1488,7 @@ describe("an admin's close of a frozen session", () => {
     }
   });
 
-  test("[보안] is an admin's own only from a signed-in console session", async () => {
+  test("[보안] is an owner's own only from a signed-in console session", async () => {
     const admin: Principal = {
       kind: "user",
       id: "user-1",

@@ -420,7 +420,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     expect(row.closest("li")?.textContent).toContain("Werft 알림");
   });
 
-  test("구성원은 목록을 부르지 않는다", async () => {
+  test("멤버는 목록을 부르지 않는다", async () => {
     const calls: string[] = [];
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, memberMe()),

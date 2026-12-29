@@ -2,7 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
-// What an admin hid is left out where it is read, never changed: every read
+// What an owner hid is left out where it is read, never changed: every read
 // of a conversation's words, by a person or an agent, asks one of these. The
 // audit view alone does not.
 
@@ -21,7 +21,7 @@ const HIDDEN_CODE_CHANNELS = sql`hidden_sessions mh
     AND mc.channel_id IS NOT NULL
   JOIN slack_installations mi ON mi.id = mc.installation_id`;
 
-/** Whether the channel is a code channel of work an admin hid. */
+/** Whether the channel is a code channel of work an owner hid. */
 const codeChannelHidden = (at: Omit<ThreadAt, "threadTs">): SQL =>
   sql`EXISTS (SELECT 1 FROM ${HIDDEN_CODE_CHANNELS}
     WHERE mc.workspace_id = ${at.workspaceId}
@@ -40,7 +40,7 @@ const hiddenPlaces = sql`(
     NULL FROM ${HIDDEN_CODE_CHANNELS}) hc`;
 
 /**
- * Whether an admin hid the thread, or the work whose code channel it is in.
+ * Whether an owner hid the thread, or the work whose code channel it is in.
  * False for one with no Slack thread.
  */
 export const threadHidden = (at: ThreadAt): SQL =>
@@ -52,7 +52,7 @@ export const threadHidden = (at: ThreadAt): SQL =>
     OR ${codeChannelHidden(at)})`;
 
 /**
- * Whether an admin hid the topic of the `conversation_topics` row `topic`: by
+ * Whether an owner hid the topic of the `conversation_topics` row `topic`: by
  * its Slack thread, which hides every agent's topic there, or by itself.
  */
 export const topicHidden = (topic: "t" | "tp"): SQL => {
@@ -73,7 +73,7 @@ export const topicIdHidden = (topicId: SQL): SQL =>
     WHERE tp.id = ${topicId} AND ${topicHidden("tp")})`;
 
 /**
- * Whether the message of a talk went to a thread an admin hid: it was put
+ * Whether the message of a talk went to a thread an owner hid: it was put
  * there, or the thread is the one under its post.
  */
 export const wentToHidden = (
@@ -104,7 +104,7 @@ export const summaryLineOfHidden = (which: SQL): SQL => sql`EXISTS (
         CASE WHEN hc.slack_thread_ts::numeric < hs.ts::numeric
           THEN hc.slack_thread_ts END) END)`;
 
-/** Whether summary line `l` came from any thread an admin hid. */
+/** Whether summary line `l` came from any thread an owner hid. */
 export const summaryLineHidden = summaryLineOfHidden(sql`true`);
 
 /**
@@ -146,7 +146,7 @@ export const proposalOfHidden = (which?: SQL): SQL => sql`(
     )}))`;
 
 /**
- * Whether judgment `judgment` was of a thread an admin hid: by its turn's
+ * Whether judgment `judgment` was of a thread an owner hid: by its turn's
  * topic, or by a message it read.
  */
 export const judgmentHidden = (
@@ -179,13 +179,13 @@ export const hidesTopic = sql`hc.workspace_id = tp.workspace_id
       WHERE mh.hidden_id = hc.id AND mi.team_id = tp.slack_team_id
         AND mc.channel_id = tp.slack_channel_id))`;
 
-/** When an admin hid the topic with this id; null while it is not hidden. */
+/** When an owner hid the topic with this id; null while it is not hidden. */
 export const topicHiddenAt = (topicId: SQL): SQL =>
   sql`(SELECT min(hc.hidden_at) FROM conversation_topics tp
     JOIN hidden_conversations hc ON ${hidesTopic}
     WHERE tp.id = ${topicId})`;
 
-/** When an admin hid the session with this id; null while it is not hidden. */
+/** When an owner hid the session with this id; null while it is not hidden. */
 export const sessionHiddenAt = (sessionId: SQL): SQL =>
   sql`(SELECT min(hc.hidden_at) FROM hidden_sessions hs
     JOIN hidden_conversations hc ON hc.id = hs.hidden_id
@@ -291,7 +291,7 @@ export async function codeChannelHidingOf(
 
 /**
  * The id of the hiding of the thread, one deleted before last; null when no
- * admin hid it.
+ * owner hid it.
  */
 export async function threadHidingOf(
   db: Database,
@@ -391,7 +391,7 @@ type MessageAt = {
 };
 
 /**
- * Those of `messages` in a thread an admin hid. A thread's first message has
+ * Those of `messages` in a thread an owner hid. A thread's first message has
  * the thread's own ts; another is told by its `threadTs`, else by the topic
  * an agent took it into.
  */

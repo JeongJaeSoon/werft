@@ -273,7 +273,7 @@ export function createTopicSessionChecks(deps: {
           : await (deps.repositoryReads?.(turn) ?? Promise.resolve(null)).catch(
               () => null,
             );
-      // A session goes on only while the conversation's last admin delete,
+      // A session goes on only while the conversation's last owner delete,
       // what its agent may read of its repositories and its memory folders
       // stay as they were. Null when one cannot be told: equal to nothing.
       const basis =

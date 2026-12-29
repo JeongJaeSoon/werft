@@ -37,7 +37,7 @@ export function isWorkspaceManager(role: string | null | undefined): boolean {
 export type SessionScope = z.infer<typeof sessionScopeSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 
-// Admin gets everything; member everything but recovery.
+// Owner gets everything; member everything but recovery.
 const MEMBER_SCOPES = SESSION_SCOPE_VALUES.filter(
   (scope) => scope !== "sessions:recover",
 );
@@ -211,25 +211,25 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "api_key.manage_own",
   // Linking and unlinking the caller's own account on another service.
   "account.link",
-  // Any member may create an agent and becomes its admin.
+  // Any member may create an agent and becomes its manager.
   "agent.create",
   // An agent's information (name, slug, description, managing team, status,
   // active release id): its list row. On the workspace, listing at all.
   "agent.read",
-  // An agent's settings (card, versions, releases, admins, credential bindings,
+  // An agent's settings (card, versions, releases, owners, credential bindings,
   // GitHub, Slack) read without changing them.
   "agent.settings_read",
   "agent.manage",
   // Stopping all of an agent's work at once, and turning it on again.
   "agent.emergency_stop",
   "agent.admin.manage",
-  // The workspace's agents no one administers, and naming an admin of one:
-  // the workspace's admins.
+  // The workspace's agents no one administers, and naming a manager of one:
+  // the workspace's owners.
   "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
   // An agent's monthly budget limit and this month's account: read by the
-  // workspace's managers and the agent's admins, set by the managers alone.
+  // workspace's managers and the agent's managers, set by the managers alone.
   "agent.budget_read",
   "agent.budget.manage",
   "api_connection.manage",
@@ -247,7 +247,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.control",
   "session.recover",
   // Changing who sees a session: its creator, or for a key's session the
-  // workspace's managers and the agent's admins.
+  // workspace's managers and the agent's managers.
   "session.share",
   // Renaming a session: whoever answers its requests and nobody
   // who only sees it through its share.
@@ -264,10 +264,10 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
   "session.cleanup_restore",
   // Hiding a conversation with its sessions, stopping what runs in them, and
-  // bringing it back. Which ones an admin finds is judged for each: it opens
+  // bringing it back. Which ones an owner finds is judged for each: it opens
   // no content.
   "conversation.hide",
-  // Asking the admins to hide a conversation one started.
+  // Asking the owners to hide a conversation one started.
   "conversation.hide_request",
   // Deleting a hidden conversation, and hiding or bringing back one nobody
   // else may. The primary owner's alone.
@@ -284,17 +284,17 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Starting a task from a conversation.
   "task.spawn",
   // Figures summed over every owner: GET /v1/limits and the installation
-  // usage summary (the workspace's admins).
+  // usage summary (the workspace's owners).
   "usage.installation_read",
-  // One agent's summed usage: its workspace's managers and its admins,
+  // One agent's summed usage: its workspace's managers and its managers,
   // recorded under its own name rather than agent.manage.
   "usage.agent_read",
   // What each person's own conversation calls cost, no text: the workspace's
-  // admins for all of it, an agent's admins for that agent's share.
+  // owners for all of it, an agent's managers for that agent's share.
   // Apart from installation_read so its readers can move alone.
   "usage.people_read",
   // One agent's M1 judgment records in its Slack channels: its workspace's
-  // managers and its admins, private channels' included.
+  // managers and its managers, private channels' included.
   "judgment.read",
   // One agent's conversation turns, no text: the same readers as judgment.read,
   // every place's turns alike.
@@ -309,7 +309,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // The allowed addresses that apply to one agent, read only: the same
   // readers as egress_denial.read. Changing them stays workspace.manage.
   "egress_destination.read",
-  // Asking owners and admins to allow an address one agent was refused: the
+  // Asking owners to allow an address one agent was refused: the
   // same people as egress_denial.read. Deciding stays workspace.manage.
   "egress_request.create",
   // The installation's connections, repositories and remote MCP servers,
@@ -321,11 +321,11 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Turning on the cleanup of unused sessions and its period: it deletes what
   // an audit would read, so it is the primary owner's alone.
   "session_cleanup.manage",
-  // Hand the primary owner role to another admin: its holder alone.
+  // Hand the primary owner role to another owner: its holder alone.
   "primary_owner.transfer",
   // Achievement categories, types, rules and the judge settings.
   "achievement_rule.manage",
-  // Confirming or rejecting an achievement: managers and its agent's admins.
+  // Confirming or rejecting an achievement: managers and its agent's managers.
   "achievement.review",
   "memory.read",
   "memory.write",

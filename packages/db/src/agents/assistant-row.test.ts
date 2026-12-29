@@ -80,7 +80,7 @@ test("only the assistant is without a managing team", async () => {
   );
 });
 
-test("the assistant has no team period, no admin row and no admin team", async () => {
+test("the assistant has no team period, no manager row and no additional team", async () => {
   const id = await insert("assistant", null);
   const { rows } = await client.query(
     "SELECT 1 FROM agent_team_periods WHERE agent_id = $1",

@@ -91,7 +91,7 @@ export function AssistantPhoneRow(): ReactNode {
 }
 
 /**
- * The assistant over the agents an admin lists, on or not: it is in none of
+ * The assistant over the agents an owner lists, on or not: it is in none of
  * their lists. It leads to where it is turned on and set.
  */
 export function AssistantTableRow(): ReactNode {

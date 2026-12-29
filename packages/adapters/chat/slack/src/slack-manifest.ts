@@ -272,7 +272,7 @@ export function slackAppRedirectUrl(
 }
 
 /**
- * Where a workspace admin approves installing the app. The OAuth `state`
+ * Where a workspace owner approves installing the app. The OAuth `state`
  * that binds the answer to its requester is added by the install flow.
  */
 export function slackAuthorizeUrl(input: {
@@ -340,7 +340,7 @@ function outdatedLinkAppName(name: string, language: UserLocale): boolean {
   return given !== undefined && given.name !== LINK_APP_COPY[language].name;
 }
 
-/** The same of its description. One an admin wrote is neither. */
+/** The same of its description. One an owner wrote is neither. */
 function outdatedLinkAppDescription(
   shown: string | undefined,
   wanted: string,
@@ -417,7 +417,7 @@ const exportedLinkAppSchema = z.looseObject({
 /**
  * The link app's manifest as Slack has it, with an outdated name or
  * description replaced and the scope no release uses left out; everything else
- * goes back as it is. Null when none is there, so words an admin gave stay. An app made
+ * goes back as it is. Null when none is there, so words an owner gave stay. An app made
  * before it could send has no bot, and is given none.
  */
 export function renamedLinkAppManifest(
@@ -465,7 +465,7 @@ export function renamedLinkAppManifest(
 
 /**
  * The workspace's own app: people link their accounts through it, and once an
- * admin installs it, it sends them notices. It writes and reads nothing, so
+ * owner installs it, it sends them notices. It writes and reads nothing, so
  * it has no events and its message box in Slack is closed.
  */
 export function buildLinkAppManifest(
@@ -507,7 +507,7 @@ export function slackLinkRedirectUrl(consoleOrigin: string): string {
 }
 
 /**
- * The console page Slack returns to once an admin approved installing the
+ * The console page Slack returns to once an owner approved installing the
  * workspace's own app, on the origin its accounts link at.
  */
 export function slackSystemInstallRedirectUrl(linkRedirectUrl: string): string {
@@ -517,7 +517,7 @@ export function slackSystemInstallRedirectUrl(linkRedirectUrl: string): string {
   ).toString();
 }
 
-/** Where a workspace admin approves installing the workspace's own app. */
+/** Where a workspace owner approves installing the workspace's own app. */
 export function slackSystemAuthorizeUrl(input: {
   clientId: string;
   redirectUrl: string;

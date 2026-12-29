@@ -456,7 +456,7 @@ describe("what is read of a due follow-up's place", () => {
     binding: due.binding && { ...due.binding, private: true },
   });
 
-  test("a running agent with an admin and a budget that takes its work is not blocked, and a public channel asks of no one's membership", async () => {
+  test("a running agent with an owner and a budget that takes its work is not blocked, and a public channel asks of no one's membership", async () => {
     const { read, asked } = placesOf();
     expect(await read(dueOf())).toEqual({
       block: null,

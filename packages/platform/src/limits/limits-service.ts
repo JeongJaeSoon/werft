@@ -144,7 +144,7 @@ export function createLimitsService(deps: {
       };
     },
 
-    // Summed over every owner, so the installation owner's alone.
+    // Summed over every owner, so the installation's own key's alone.
     async getInstallationLimits(
       actor: Caller,
     ): Promise<InstallationLimitsResponse> {

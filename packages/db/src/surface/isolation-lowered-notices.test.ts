@@ -14,7 +14,7 @@ import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-describe("the line to an agent's admins that a session ran at a lower level", () => {
+describe("the line to an agent's managers that a session ran at a lower level", () => {
   let client: PGlite;
   let db: Database;
   let world: RoutineWorld;
@@ -97,7 +97,7 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
   const dmTargets = async () =>
     (await dms()).map((row) => row.channelId).sort();
 
-  test("each admin is told once in their own direct message, with the session it is about", async () => {
+  test("each owner is told once in their own direct message, with the session it is about", async () => {
     await admin(await member("U0ADMINA"));
     await admin(await member("U0ADMINB"));
     await announce();
@@ -142,7 +142,7 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
     expect(await dmTargets()).toEqual(["U0ADMIN"]);
   });
 
-  test("an admin whose Slack account is linked under another workspace is not told", async () => {
+  test("an owner whose Slack account is linked under another workspace is not told", async () => {
     const other = randomUUID();
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'other', 'Other')",
@@ -182,7 +182,7 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
     expect(await dms()).toEqual([]);
   });
 
-  test("the agent launching at the highest level in between moves the run, and its admins are told again", async () => {
+  test("the agent launching at the highest level in between moves the run, and its owners are told again", async () => {
     await admin(await member("U0ADMIN"));
     await announce();
     await announce();
@@ -246,7 +246,7 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
         })
       ).filter((claim) => claim.kind === "agent_admin_dm");
 
-    test("an admin still is one: it is claimed, to their Slack user, with no thread", async () => {
+    test("an owner still is one: it is claimed, to their Slack user, with no thread", async () => {
       await admin(await member("U0ADMIN"));
       await announce();
       expect(
@@ -254,7 +254,7 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
       ).toEqual([["U0ADMIN", ""]]);
     });
 
-    test("an admin who stopped being one before it was sent is not sent it, and it is closed", async () => {
+    test("an owner who stopped being one before it was sent is not sent it, and it is closed", async () => {
       const userId = await member("U0ADMIN");
       await admin(userId);
       await announce();

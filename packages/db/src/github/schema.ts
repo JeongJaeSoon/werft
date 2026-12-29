@@ -277,7 +277,7 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
 
 /**
  * The connection each catalog repository's work uses, per role. A row is not deleted when its connection is: the
- * connection id goes null and the gate refuses until an admin re-pins it or
+ * connection id goes null and the gate refuses until an owner re-pins it or
  * the same App is added back.
  */
 export const catalogRepositoryGitHubApps = pgTable(

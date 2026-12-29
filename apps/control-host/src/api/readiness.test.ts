@@ -66,7 +66,7 @@ describe("readiness probe", () => {
       ready: true,
       detail: { checkpoints_forgotten_on_boot: 3 },
     });
-    // Closed by an administrator: nothing left to say.
+    // Closed by an owner: nothing left to say.
     await db.query("UPDATE lost_checkpoint_notices SET closed_at = now()");
     expect(await probe()).toEqual({ ready: true });
   }, 30_000);

@@ -9,10 +9,10 @@ Give work that several people share to an [agent](/agents/create). The assistant
 
 ## Turn on the assistant [#turn-on]
 
-A workspace admin or the primary owner turns it on once.
+A workspace owner or the primary owner turns it on once.
 
 1. Open **Assistant** in the first row of **Manage agents**.
-2. Choose **Who uses it**: everyone in the workspace, or chosen teams only. Admins can always use it.
+2. Choose **Who uses it**: everyone in the workspace, or chosen teams only. Owners can always use it.
 3. Enter the **Monthly budget (USD)**. It is one budget for everyone together. Routines stop at 80% of it, and talks too at 100%. At 0 the assistant does nothing.
 4. Choose a model connection and a model, and click **Turn on**.
 
@@ -71,7 +71,7 @@ To change a routine, tell the assistant. The changed text is used only after you
 | What | Who can see it |
 | --- | --- |
 | Talks, sessions, memory and routines | The person themselves |
-| What each person spent | Workspace admins and the primary owner |
+| What each person spent | Workspace owners and the primary owner |
 
 The assistant's sessions are always "Only me" and cannot be shared. When an audit needs it, the primary owner can read a talk in [Audit view](/run-server/self-hosting/users-and-keys#audit-view) after giving a reason, and each read is recorded in the audit log.
 
@@ -82,8 +82,8 @@ Call these with a signed-in person's web session. The routines are only the call
 | Task | API |
 | --- | --- |
 | Read the assistant | `GET /v1/assistant` |
-| Turn it on (admin) | `POST /v1/assistant` |
-| Change its model (admin) | `PATCH /v1/assistant` |
+| Turn it on (owner) | `POST /v1/assistant` |
+| Change its model (owner) | `PATCH /v1/assistant` |
 | List my routines | `GET /v1/assistant/routines` |
 | Make a routine | `POST /v1/assistant/routines` |
 | Edit a routine | `PUT /v1/assistant/routines/{id}` |

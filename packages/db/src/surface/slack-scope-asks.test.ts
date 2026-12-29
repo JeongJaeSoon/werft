@@ -352,7 +352,7 @@ describe("looked at again as it is sent", () => {
     ) => Promise<unknown>,
   ) {
     await upgradedFrom(OLD);
-    // A workspace keeps one admin; this one cannot be told.
+    // A workspace keeps one owner; this one cannot be told.
     await someone("admin", { linked: false });
     const userId = await someone(role);
     const app = await agentApp(...(role === "member" ? [userId] : []));
@@ -374,7 +374,7 @@ describe("looked at again as it is sent", () => {
     ).toEqual([["skipped", "not_a_member"]]);
   });
 
-  test("an admin who is one no longer", async () => {
+  test("an owner who is one no longer", async () => {
     expect(
       await changed("admin", (userId) =>
         db
@@ -385,7 +385,7 @@ describe("looked at again as it is sent", () => {
     ).toEqual([["skipped", "nothing_to_approve"]]);
   });
 
-  test("an agent's admin who is one no longer", async () => {
+  test("an agent's manager who is one no longer", async () => {
     expect(
       await changed("member", (userId, { agentId }) =>
         db

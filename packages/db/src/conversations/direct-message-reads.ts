@@ -344,7 +344,7 @@ type TopicHead = {
 export const microsOf = (at: SQL) =>
   sql`floor(extract(epoch FROM ${at}) * 1000000)::bigint`;
 
-// The conversation's topics `tp`, but not one an admin hid.
+// The conversation's topics `tp`, but not one an owner hid.
 export const shownTopic = (input: {
   workspaceId: string;
   conversationId: ConversationId;
@@ -440,7 +440,7 @@ export const placeOf = (topic: TopicHead): DirectMessageTopicPlace => {
 
 /**
  * A web message `i`, or turn `ct`'s Slack message `engaged`, went to no thread
- * an admin hid.
+ * an owner hid.
  */
 export const shownWebMessage = sql`NOT ${wentToHidden({
   id: sql`i.id`,
@@ -639,7 +639,7 @@ export async function withBodies(
   });
 }
 
-/** The conversation's topics an admin hid, oldest first. */
+/** The conversation's topics an owner hid, oldest first. */
 export async function hiddenTopics(
   db: Database,
   input: { workspaceId: string; conversationId: ConversationId },

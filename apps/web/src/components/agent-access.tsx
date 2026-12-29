@@ -20,9 +20,9 @@ const AdministersAgent = createContext(false);
 export const AdministersAgentProvider = AdministersAgent.Provider;
 
 /**
- * Whether the viewer is one of the agent's own admins. A workspace admin
+ * Whether the viewer is one of the agent's own managers. A workspace owner
  * manages every agent but is one only by the same rule as anyone, and
- * only an agent's admins approve its private channels.
+ * only an agent's managers approve its private channels.
  */
 export function useAdministersAgent(): boolean {
   return useContext(AdministersAgent);
@@ -37,9 +37,9 @@ export function useAgentAccess(agent: Agent): AgentAccess {
 }
 
 /**
- * The server's agent-admin rule read from what the viewer may read: an admin
- * row naming them, an admin team they are in, or the managing team. The
- * holding team's members are not admins there; the server refuses their
+ * The server's agent-admin rule read from what the viewer may read: a manager
+ * row naming them, an additional team they are in, or the managing team. The
+ * holding team's members are not owners there; the server refuses their
  * writes, which the page shows as any refusal.
  */
 export function useAgentAdmin(

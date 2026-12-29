@@ -346,7 +346,7 @@ describe("which pull requests can be waited on", () => {
     }
   });
 
-  test("a switch the agent's admin turned off, and GitHub giving no answer, are said as they are", async () => {
+  test("a switch the agent's manager turned off, and GitHub giving no answer, are said as they are", async () => {
     const off = new GitHubGateError("feature_off", null);
     expect(await rig({ answer: off }).call(WAIT)).toEqual(
       refused("ci_read_disabled"),

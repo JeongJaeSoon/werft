@@ -48,7 +48,7 @@ export function emergencyStopped(agent: AgentListItem): boolean {
  * The addresses the work side stands for: the inbox, the conversations with
  * agents, the person's own sessions and a session opened from them, and the
  * teams and account pages the account menu leads to. The sessions list itself
- * is the admin side's.
+ * is the owner side's.
  */
 export function isWorkPath(pathname: string): boolean {
   return (
@@ -208,7 +208,7 @@ function useWorkSessions(currentId: string | undefined) {
 
 /**
  * The Slack setup an agent asks of a person who manages it: the workspace's
- * agent managers see every agent's, an agent's admin only their own.
+ * agent managers see every agent's, an agent's manager only their own.
  */
 export function useInboxSetups(): readonly {
   readonly agent: AgentListItem;

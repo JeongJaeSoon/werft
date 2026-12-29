@@ -151,7 +151,7 @@ export const conversations = pgTable(
     channelName: text("channel_name"),
     channelNameUs: bigint("channel_name_us", { mode: "number" }),
     /**
-     * The last admin delete of the conversation's records: when, and who.
+     * The last owner delete of the conversation's records: when, and who.
      * Null for who when it was carried out again after a restore from an
      * older backup: not known.
      */

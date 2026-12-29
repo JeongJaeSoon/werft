@@ -19,7 +19,7 @@ export type EgressForwardFinding =
   /** The attempt ended, lost its lease, or no longer holds its session. */
   | { outcome: "stale" }
   /**
-   * No allow for the session's agent or its workspace. `blocked`: an admin's
+   * No allow for the session's agent or its workspace. `blocked`: an owner's
    * block row shuts it. `closed`: the assistant's session, which nothing opens.
    */
   | { outcome: "unlisted"; blocked?: true; closed?: true }

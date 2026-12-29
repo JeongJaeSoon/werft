@@ -52,7 +52,7 @@ import { AgentTabs } from "./agents.tsx";
 
 type Agent = ListOwnerlessAgentsResponse["items"][number]["agent"];
 
-/** The agents page's second tab: the agents no one administers, and naming an admin. */
+/** The agents page's second tab: the agents no one administers, and naming a manager. */
 export function OwnerlessAgentsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("agent.ownerless.manage")) {
@@ -180,7 +180,7 @@ function AssignDialog({
   const pickerId = useId();
   const q = term.trim() || undefined;
   const open = agent !== null;
-  // The member and team lists the admins already read elsewhere.
+  // The member and team lists the owners already read elsewhere.
   const members = useInfiniteQuery({
     ...memberPagesQuery(client, q),
     enabled: open,
@@ -224,7 +224,7 @@ function AssignDialog({
       onError: (failure) => {
         const text = refusalText(t, failure, "agent.ownerless.manage", role);
         if (isApiError(failure, "AGENT_NOT_OWNERLESS")) {
-          // Someone else named an admin meanwhile. The fresh list drops the
+          // Someone else named an owner meanwhile. The fresh list drops the
           // row and the dialog with it, so the notice goes where it stays.
           notify(text, { tone: "error" });
           reset();
@@ -241,7 +241,7 @@ function AssignDialog({
     members.data?.pages
       .flatMap((page) => page.items)
       .filter((member) => member.disabled_at === null) ?? [];
-  // A team with no members would leave the agent with no live admin; the
+  // A team with no members would leave the agent with no live manager; the
   // server refuses it too.
   const groups =
     teams.data?.pages

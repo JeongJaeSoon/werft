@@ -190,7 +190,7 @@ const turnOnModel = (model: string = TEST_MODEL) => ({
   model,
 });
 
-test("an admin turns on the one assistant, and nobody turns on a second", async () => {
+test("an owner turns on the one assistant, and nobody turns on a second", async () => {
   const on = await ask("admin", "POST", turnOn);
   expect(on.status).toBe(201);
   expect(on.body).toMatchObject({
@@ -280,7 +280,7 @@ test("only the chosen teams use it, from the moment it is there", async () => {
   await remove();
 });
 
-test("an admin changes who uses it and its budget later, a member neither", async () => {
+test("an owner changes who uses it and its budget later, a member neither", async () => {
   await ask("admin", "POST", turnOn);
   const of = `/v1/agents/${await liveId()}`;
   const usage = await request("admin", "GET", `${of}/usage`);

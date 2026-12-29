@@ -275,8 +275,8 @@ describe("a call its MCP server asks about", () => {
   });
 
   test.each([
-    ["workspace", "Only a workspace admin can always allow."],
-    ["agent", "Only an agent admin or a workspace admin can always allow."],
+    ["workspace", "Only a workspace owner can always allow."],
+    ["agent", "Only an agent manager or a workspace owner can always allow."],
     ["user", "Only the person this account belongs to can always allow."],
   ] as const)(
     "on the %s's account keeps the lasting option dim for who may not give it, and says who may",
@@ -405,13 +405,13 @@ test("who may not answer reads who may, and gets no answers", () => {
     <PermissionRow
       {...SHARED}
       readOnly={true}
-      reason="An admin can answer"
+      reason="An owner can answer"
       request={asked("Bash", { command: "ls" })}
       onAllow={() => {}}
       onDeny={() => {}}
     />,
   );
-  expect(view.getByText("An admin can answer")).toBeTruthy();
+  expect(view.getByText("An owner can answer")).toBeTruthy();
   expect(
     view.queryAllByRole("button").map((button) => button.textContent),
   ).toHaveLength(1);

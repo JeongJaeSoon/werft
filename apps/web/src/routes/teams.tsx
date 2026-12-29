@@ -120,7 +120,7 @@ function ListError({
   );
 }
 
-/** Teams: groups of people an admin manages. */
+/** Teams: groups of people an owner manages. */
 export function TeamsScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -317,7 +317,7 @@ function TeamPage({ id }: { readonly id: string }) {
     principal?.kind === "user" &&
     !team.error &&
     team.data.members.some((member) => member.user_id === principal.id);
-  // Inside the 팀 tab: the page head stays 구성원 and the team's name heads the
+  // Inside the 팀 tab: the page head stays 멤버 and the team's name heads the
   // tab.
   return (
     <div>

@@ -107,7 +107,7 @@ export const readDmTalkResponseSchema = z
     topic_id: conversationTopicIdSchema.nullable(),
     /** The DM in Slack; null while it is not known there. */
     in_slack: z.object({ url: z.url() }).strict().nullable(),
-    /** The threads an admin hid, on every page, oldest first. */
+    /** The threads an owner hid, on every page, oldest first. */
     hidden_topics: z.array(dmHiddenTopicSchema),
     /** A turn of the DM waits or runs, on this page or not. */
     open: z.boolean(),

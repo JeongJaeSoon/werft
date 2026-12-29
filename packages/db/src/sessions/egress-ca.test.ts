@@ -653,10 +653,10 @@ describe("rotating now", () => {
     }
   });
 
-  test("[보안] a person who is no longer an owner or admin changes nothing", async () => {
+  test("[보안] a person who is no longer an owner changes nothing", async () => {
     const store = storeWith();
     await store.trusted();
-    // The workspace keeps an admin: another person takes the role first.
+    // The workspace keeps an owner: another person takes the role first.
     const otherId = crypto.randomUUID();
     await db.insert(users).values({
       id: otherId,
