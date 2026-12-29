@@ -139,6 +139,21 @@ describe("files' names", () => {
     ]);
   });
 
+  test("are as they are where no rule blocks a push", async () => {
+    const paths = ["out/staff-17.csv"];
+    const asTheyAre = [{ path: "out/staff-17.csv" }];
+    expect(await named(null, ...paths)).toEqual(asTheyAre);
+    expect(
+      await named(
+        { names: new Set(), blocksNoPush: true, find: unread },
+        ...paths,
+      ),
+    ).toEqual(asTheyAre);
+    expect(await shownFileNames(undefined, "session-1", paths)).toEqual(
+      asTheyAre,
+    );
+  });
+
   test("are left out whole when they could not be checked", async () => {
     const late = () => Promise.reject(new Error("late"));
     for (const shown of [

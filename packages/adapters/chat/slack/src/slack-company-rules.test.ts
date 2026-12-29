@@ -174,7 +174,9 @@ describe("a post goes out by its workspace's rules", () => {
         ],
         held_from_ts: PERSONAL,
         looked_at: [PERSONAL],
-        proposals: [{ proposal_id: PERSONAL, title: PERSONAL, goal: PERSONAL }],
+        proposals: [
+          { proposal_id: PERSONAL, title: PERSONAL, goal: null, revision: 3 },
+        ],
       } as never),
     );
     const hidden = "[가린 값: 고객 번호]";
@@ -190,7 +192,9 @@ describe("a post goes out by its workspace's rules", () => {
       ],
       held_from_ts: PERSONAL,
       looked_at: [PERSONAL],
-      proposals: [{ proposal_id: PERSONAL, title: hidden, goal: hidden }],
+      proposals: [
+        { proposal_id: PERSONAL, title: hidden, goal: null, revision: 3 },
+      ],
     });
   });
 });
@@ -244,6 +248,7 @@ describe("a card is drawn again by its workspace's rules", () => {
       logger: { info: () => {}, warn: () => {} },
       consoleOrigin: null,
       company: by,
+      foot: () => Promise.resolve({ rendered: null as never, foot: null }),
       batchSize: 10,
       deadline: 1_000,
       now: () => 0,
@@ -255,9 +260,11 @@ describe("a card is drawn again by its workspace's rules", () => {
     expect(await redrawn({ detached: true })).toContain(
       `[가린 값: 사번] 그리고 ${PERSONAL}`,
     );
-    expect(await redrawn({ dedupeKey: "task_proposal:1" })).toContain(
-      "[가린 값: 사번] 그리고 [가린 값: 고객 번호]",
-    );
+    for (const over of [{ dedupeKey: "task_proposal:1" }, { reply: true }]) {
+      expect(await redrawn(over)).toContain(
+        "[가린 값: 사번] 그리고 [가린 값: 고객 번호]",
+      );
+    }
   });
 
   test("not at all while they cannot check it", async () => {

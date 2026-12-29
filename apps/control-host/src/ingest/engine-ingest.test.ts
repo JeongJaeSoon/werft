@@ -307,6 +307,7 @@ function setup(
             level: "info",
             event,
             message: "said",
+            ...LINE_IDS,
           }),
         }),
       )
@@ -325,6 +326,7 @@ function setup(
   };
 }
 type HeadersOf = Record<string, string>;
+const LINE_IDS = { trace_id: "a".repeat(32), span_id: "a".repeat(16) };
 
 const idsOf = ({ got }: ReturnType<typeof setup>) => [
   got.spans[0]?.attributes,
@@ -435,12 +437,13 @@ describe("the workspace's own masking rules", () => {
 
   test("[보안] hide what they find in a worker's line, and one they could not check is dropped", async () => {
     const at = setup();
-    at.state.rules = companyRules({ name: "staff", regex: /staff-\d+/g });
+    // Wide enough to match the ids a line is told apart by.
+    at.state.rules = companyRules({ name: "staff", regex: /staff-\d+|a{16}/g });
     expect(await at.sendLine("worker.staff-17")).toBe(204);
     expect(await at.sendLine("worker.ready")).toBe(204);
     expect(at.lines).toMatchObject([
       { level: "info", session_id: SESSION },
-      { event: "worker.ready", session_id: SESSION },
+      { event: "worker.ready", session_id: SESSION, ...LINE_IDS },
     ]);
     expect(JSON.stringify(at.lines)).not.toContain("staff-17");
     at.state.rules = failing;

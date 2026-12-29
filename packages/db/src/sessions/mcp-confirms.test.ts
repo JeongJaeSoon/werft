@@ -10,6 +10,7 @@ import type {
 import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { REDACTED, REPLACEMENT } from "@werft-ai/system";
 import { mcpCallSha256, sha256Hex } from "@werft-ai/system/mcp-confirm";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -90,6 +91,15 @@ beforeEach(async () => {
     },
     pending: createPostgresWorkerPendingStore(db),
     authorization: databasePolicy(db),
+    companyRules: {
+      rulesOf: async () =>
+        companyRules({
+          name: "고객 번호",
+          regex: /customer-\d+/g,
+          blocksPush: false,
+        }),
+      eventsBefore: async () => [],
+    },
     workspaceMcp: {
       confirms: {
         store: createPostgresMcpConfirmStore(db),
@@ -253,6 +263,28 @@ describe("an answer to a server's confirmation", () => {
     expect(await answer(run, asked, "ALLOW_ONCE")).toBe("ok");
     expect(await sent(run)).toBe("sent");
     expect(await sent(run)).toBe(NOT_GIVEN);
+  });
+
+  test("is asked for in the server's words, which the workspace's rules hide once it is given", async () => {
+    const run = await started();
+    const message = (number: string) => `Move ${number}.txt to the trash?`;
+    const asked = await ask(run, {
+      confirm: { message: message("customer-42") },
+    });
+    const [row] = await db
+      .select({
+        open: pendingRequests.payload,
+        decided: pendingRequests.decidedPayload,
+      })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, asked));
+    const { confirm } = row?.open as { confirm: object };
+    expect(confirm).toMatchObject({ message: message("customer-42") });
+    expect(row?.decided).toMatchObject({
+      confirm: { ...confirm, message: message("[Hidden value: 고객 번호]") },
+    });
+    expect(await answer(run, asked, "ALLOW_ONCE")).toBe("ok");
+    expect(await sent(run)).toBe("sent");
   });
 
   test("goes with one of the calls that carry it at the same time", async () => {

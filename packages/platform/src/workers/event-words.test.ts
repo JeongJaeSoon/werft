@@ -78,6 +78,31 @@ describe("the words of an event", () => {
     expect(now?.sent_as).toEqual(sent.data);
   });
 
+  test("are none in a picture's own bytes, which stay whole", async () => {
+    const [now] = await kept([
+      event("tool_result", {
+        content: [
+          {
+            source: { type: "base64", data: "staff-1234", note: "staff-1234" },
+          },
+          { data: "담당 staff-1234" },
+        ],
+      }),
+    ]);
+    expect(now?.data as unknown).toEqual({
+      content: [
+        {
+          source: {
+            type: "base64",
+            data: "staff-1234",
+            note: HIDDEN,
+          },
+        },
+        { data: `담당 ${HIDDEN}` },
+      ],
+    });
+  });
+
   test("of a state are the fields made for people", async () => {
     const [now] = await kept([
       event("status", {
@@ -103,8 +128,20 @@ describe("the words of an event", () => {
 describe("a value over the pieces of an answer", () => {
   test("is hidden in each piece it reaches", async () => {
     expect(
-      textsOf(await kept([said("담당 staff-"), said("12"), said("34 입니다")])),
-    ).toEqual([`담당 ${HIDDEN}`, HIDDEN, `${HIDDEN} 입니다`]);
+      textsOf(
+        await kept(
+          ["첫 줄\n", "담당 staff-", "12", "34 입니다", "\n끝 줄"].map((text) =>
+            said(text),
+          ),
+        ),
+      ),
+    ).toEqual([
+      "첫 줄\n",
+      `담당 ${HIDDEN}`,
+      HIDDEN,
+      `${HIDDEN} 입니다`,
+      "\n끝 줄",
+    ]);
   });
 
   test("is hidden in what comes after a piece already stored", async () => {

@@ -77,6 +77,33 @@ describe("a company's rules", () => {
     expect(twice[1]).toBe(twice[0]);
   });
 
+  test("hide what stands before and after a marker of theirs", async () => {
+    const shown = await checkedWith({ rules }, () => {
+      const once = maskForReader("staff-17", "ko");
+      return [once, maskForReader(`staff-1 ${once} staff-2`, "ko")];
+    });
+    const [marker] = shown;
+    expect(shown[1]).toBe(`${marker} ${marker} ${marker}`);
+  });
+
+  test("leave a marker of theirs whole, whatever its name looks like", async () => {
+    const { company } = rulesOf({ name: pat, regex: /staff-\d+/g });
+    const [once, twice] = await checkedWith({ rules: company }, () => {
+      const marker = maskForReader("staff-17", "ko");
+      return [marker, maskForReader(marker, "ko")];
+    });
+    expect(once === twice).toBe(true);
+  });
+
+  test("leave what the caller itself throws as it is", async () => {
+    const own = new Error("own");
+    await expect(
+      checkedWith({ rules }, () => {
+        throw own;
+      }),
+    ).rejects.toBe(own);
+  });
+
   test("read a marker with a name of no rule as the text it is", async () => {
     expect(
       await checkedWith({ rules }, () =>
@@ -88,8 +115,13 @@ describe("a company's rules", () => {
   test("give a place to the rule that blocks a push, and a whole place to both", async () => {
     const { company } = rulesOf(
       { name: "personal", regex: /\d{4} main street/g, blocksPush: false },
-      { name: "blocking", regex: /door 1234/g },
+      { name: "blocking", regex: /door 1234|street 5/g },
     );
+    expect(
+      await checkedWith({ rules: company }, () =>
+        maskForReader("1234 main street 5", "ko"),
+      ),
+    ).toBe("[가린 값: blocking]");
     expect(
       await checkedWith({ rules: company }, () =>
         maskForReader("at door 1234 main street", "en"),

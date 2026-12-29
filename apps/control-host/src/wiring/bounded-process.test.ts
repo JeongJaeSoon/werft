@@ -101,6 +101,23 @@ describe("boundedTurns", () => {
   });
 });
 
+test("a run is given nothing of this process's environment", async () => {
+  const word = `a plain word ${crypto.randomUUID()}`;
+  process.env.BOUNDED_PROCESS_TEST = word;
+  try {
+    const run = await runBounded("/usr/bin/env", [], tmpdir(), {
+      name: "check",
+      timeoutMs: 5_000,
+      reportLimitBytes: 64 * 1024,
+    });
+    expect(run).toMatchObject({ kind: "exited", code: 0 });
+    expect(JSON.stringify(run)).not.toContain(word);
+    expect(run.kind === "exited" && run.stdout.toString()).not.toContain(word);
+  } finally {
+    delete process.env.BOUNDED_PROCESS_TEST;
+  }
+});
+
 test("a run whose leader is gone but whose child holds the pipes ends at its time limit", async () => {
   const started = performance.now();
   const run = await runBounded(

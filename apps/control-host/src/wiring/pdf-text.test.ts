@@ -175,9 +175,10 @@ describe("text", () => {
 
   test("of notes, of fields and of the document's own words is read", async () => {
     const text = await read(
-      pdf(says("page"), {
-        catalog: "/AcroForm << /Fields [8 0 R] >> /Outlines 10 0 R ",
-        page: "/Annots [7 0 R 8 0 R]",
+      pdf(`/Figure << /MCID 0 >> BDC ${says("page")} EMC`, {
+        catalog:
+          "/AcroForm << /Fields [8 0 R] >> /Outlines 10 0 R /MarkInfo << /Marked true >> /StructTreeRoot 12 0 R /Metadata 15 0 R ",
+        page: "/Annots [7 0 R 8 0 R] /StructParents 0",
         trailer: "/Info 9 0 R ",
         objects: [
           "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents (note desk-1) >>",
@@ -185,18 +186,28 @@ describe("text", () => {
           "<< /Title (title desk-3) /Team (own desk-4) >>",
           "<< /Type /Outlines /First 11 0 R /Last 11 0 R /Count 1 >>",
           "<< /Title (heading desk-5) /Parent 10 0 R >>",
+          "<< /Type /StructTreeRoot /K 13 0 R /ParentTree 14 0 R >>",
+          "<< /Type /StructElem /S /Figure /P 12 0 R /Pg 3 0 R /K [0] /Alt (picture desk-6) >>",
+          "<< /Nums [0 [13 0 R]] >>",
+          stream(
+            latin1(
+              '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:own="urn:own"><own:by>written desk-7</own:by></rdf:Description></rdf:RDF></x:xmpmeta>',
+            ),
+            "/Type /Metadata /Subtype /XML ",
+          ),
         ],
       }),
     );
-    for (const said of [
+    const said = [
       "note desk-1",
       "field desk-2",
       "title desk-3",
       "own desk-4",
       "heading desk-5",
-    ]) {
-      expect(text).toContain(said);
-    }
+      "picture desk-6",
+      "written desk-7",
+    ];
+    expect(said.filter((words) => !text?.includes(words))).toEqual([]);
   });
 });
 
@@ -262,19 +273,25 @@ describe("a PDF is not read when it", () => {
   });
 });
 
-test("one that unpacks to far more than it is does not hold the reader past its time", async () => {
+test("one that unpacks to far more than it is does not hold the reader past its time, and the next waits for it", async () => {
   const page = stream(
     deflateSync(Buffer.alloc(400 * 1024 * 1024, "BT ET ")),
     "/Filter /FlateDecode ",
   );
+  const large = pdf(page);
   const from = performance.now();
-  expect(
-    await pdfText(pdf(page), {
+  const ended: (string | null)[] = [];
+  await Promise.all([
+    pdfText(large, {
       maxBytes: 1024,
       deadline: performance.now() + 3_000,
+    }).then((text) => {
+      ended.push(text);
+      expect(performance.now() - from).toBeLessThan(5_000);
     }),
-  ).toBeNull();
-  expect(performance.now() - from).toBeLessThan(5_000);
+    read(pdf(says("next"))).then((text) => ended.push(text)),
+  ]);
+  expect(ended).toEqual([null, expect.stringContaining("next")]);
 }, 20_000);
 
 test("text over what is left to unpack is none", async () => {

@@ -40,6 +40,14 @@ describe("titlesFor", () => {
     );
   });
 
+  test("hides a value a rule tells by its line, before the lines are one", async () => {
+    const byLine = companyRules({ name: "담당", regex: /^담당: .+$/gm });
+    const titleIn = await titlesFor(async () => byLine, owner);
+    expect(await titleIn("휴가\n담당: 민아\n정리해 줘")).toBe(
+      "휴가 [가린 값: 담당] 정리해 줘",
+    );
+  });
+
   test("is none where the rules could not be read or did not answer", async () => {
     const late = () => Promise.reject(new Error("late"));
     expect(await (await titlesFor(late, owner))("정리해 줘")).toBeNull();
