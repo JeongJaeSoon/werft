@@ -109,4 +109,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // tool-audit.ts marks the report of a call auto mode blocked, when
   // `runtime_config.classifier_blocked` says the server takes the mark.
   classifier_blocked: true,
+  // GitWorkspace clones such a repository without the contents of old files,
+  // and workspace-capture.ts downloads those a checkpoint of it has to hold.
+  contents_on_demand: true,
 };

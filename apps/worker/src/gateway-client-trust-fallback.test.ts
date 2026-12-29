@@ -140,6 +140,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       file_check: true,
       grant_folder: true,
       classifier_blocked: true,
+      contents_on_demand: true,
     });
   });
 
@@ -192,6 +193,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -232,6 +234,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -296,6 +299,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -336,6 +340,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -376,6 +381,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -479,6 +485,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -520,6 +527,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -573,6 +581,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -613,6 +622,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -684,6 +694,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -725,6 +736,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -766,6 +778,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -806,6 +819,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -859,6 +873,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -900,6 +915,7 @@ describe("claim against a control-host older than user_env", () => {
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -929,10 +945,11 @@ describe("claim against a control-host older than user_env", () => {
     "agent_memory_folders",
     "grant_folder",
     "classifier_blocked",
+    "contents_on_demand",
   ] as const;
 
-  test("the table of keys refused alone has twenty-four rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(24);
+  test("the table of keys refused alone has twenty-five rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(25);
   });
 
   test("a control-host that knows neither agent_memory_folders nor grant_folder is claimed again without both", async () => {
