@@ -1064,6 +1064,7 @@ describe("the judgment itself", () => {
     turns: places.map((place, index) => ({
       ...turn(index + 1),
       places: [place],
+      alone: index === 0,
     })),
     emptied: false,
     origins: [],
