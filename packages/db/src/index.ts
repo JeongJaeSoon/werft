@@ -209,6 +209,7 @@ import {
   tellNoWaitInDm,
 } from "./surface/wait-notices.ts";
 import {
+  saveBlockTold,
   withheldChanges,
   withoutWithheldCalls,
   withoutWithheldFiles,
@@ -756,8 +757,13 @@ export const createPostgresSessionReader = (
       const held = await emergencyStopHolds(db, session.id);
       const stop = await sessionAgentStopOf(db, session.id);
       const binding = await emergencyStopBindingOf(db, session.id);
+      const cause = session.durability.checkpoint_pending_cause;
       return {
         ...(held ? actionsWhileHeld(session) : session),
+        durability: {
+          ...session.durability,
+          checkpoint_pending_cause: await saveBlockTold(db, session.id, cause),
+        },
         emergency_stop_binding_id: binding?.id ?? null,
         emergency_stop_channel_only: binding?.only ?? null,
         stoppedPlace: binding?.place ?? null,

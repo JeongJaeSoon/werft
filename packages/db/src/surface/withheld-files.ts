@@ -1,6 +1,7 @@
 import {
   eventToolCall,
   type FilesWithheld,
+  type SaveBlock,
   type SessionEventPayload,
   type SseEvent,
   saidOfWithheld,
@@ -312,6 +313,26 @@ export async function withheldChanges(
 ): Promise<ChangesHeld["held"]> {
   const found = await judged(db, sessionId);
   return found === null ? () => null : (await changesHeld(db, found)).held;
+}
+
+/**
+ * The cause as people are told it. No checkpoint has the file it names, so
+ * any request of the session may have made it: one deleted takes the name.
+ */
+export async function saveBlockTold<T extends SaveBlock | null>(
+  db: Database,
+  sessionId: string,
+  block: T,
+): Promise<T> {
+  if (block === null || block.path === null) return block;
+  const found = await judged(db, sessionId);
+  if (found === null) return block;
+  const { own } = found;
+  return own.all ||
+    own.turns.size > 0 ||
+    (await changesHeld(db, found)).held(block.path) !== null
+    ? { ...block, path: null }
+    : block;
 }
 
 /** An event with nothing its tools were told or said, null if it had none. */

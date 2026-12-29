@@ -35,6 +35,7 @@ import * as schema from "../schema.ts";
 import { filesOfInputs, untakenFilesOf } from "../sessions/message-files.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -55,6 +56,12 @@ import {
   type SessionRequests,
   turnsOfDeleted,
 } from "./file-origins.ts";
+import {
+  tellNotSaved,
+  tellSaveCause,
+  tellSavesFailing,
+  tellTurnWaitsForSave,
+} from "./model-cut-notices.ts";
 import { sentFilesHeld } from "./sent-files-hold.ts";
 import { createPostgresSessionFiles } from "./session-files.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
@@ -62,7 +69,7 @@ import {
   createPostgresSlackSourceMarkStore,
   purgeUnknownSlackSourceMarks,
 } from "./slack-source-marks.ts";
-import { withoutWithheldFiles } from "./withheld-files.ts";
+import { saveBlockTold, withoutWithheldFiles } from "./withheld-files.ts";
 
 let client: PGlite;
 let db: Database;
@@ -761,6 +768,63 @@ describe("[보안] every read of a session's files leaves them out", () => {
       [1, 2, [], 1],
       [1, 2, ["src/a.ts"], 0],
     ]);
+  });
+
+  test("the name of one that keeps its work from being saved", async () => {
+    const block = { kind: "file_type", path: "notes/a.sock" } as const;
+    await fixtureSessionThread(db, sessionId);
+    for (const revision of [0, 1, 2]) {
+      await change(revision, `src/r${revision}.ts`);
+    }
+    await lay(sql`UPDATE sessions SET checkpoint_pending_reason =
+        'publish_failed', checkpoint_pending_cause = ${JSON.stringify(block)}::jsonb
+      WHERE id = ${sessionId}::uuid`);
+    const shown = async () =>
+      (
+        await createPostgresSessionReader(db).getSession(
+          stage.workspaceId,
+          sessionId,
+        )
+      )?.durability.checkpoint_pending_cause;
+    const told = async (stretch: number) => {
+      const of = { sessionId, block, pushable: false };
+      const failing = { ...of, pointerRevision: stretch, unsavedTurn: null };
+      await tellNotSaved(db, { ...failing, tooLarge: false });
+      await tellSaveCause(db, failing);
+      await tellSavesFailing(db, failing);
+      await tellTurnWaitsForSave(db, {
+        ...of,
+        turnSequence: stretch,
+        files: "kept",
+      });
+      return rowsOf<{ named: boolean }>(
+        await db.execute(sql`
+          WITH said AS (DELETE FROM slack_outbox
+            WHERE session_id = ${sessionId}::uuid AND kind = 'model_notice'
+            RETURNING body::text AS body)
+          SELECT body LIKE '%a.sock%' AS named FROM said`),
+      ).map(({ named }) => named);
+    };
+    expect(await shown()).toEqual(block);
+    expect(await told(1)).toEqual([true, true, true, true]);
+    await deleted(THIRD_TS);
+    expect(await shown()).toEqual({ ...block, path: null });
+    expect(await told(2)).toEqual([false, false, false, false]);
+    await deleted(FIRST_TS);
+    expect(await shown()).toEqual({ ...block, path: null });
+  });
+
+  test("the name of one that a copy brought from a deleted request", async () => {
+    await change(0, "src/r0.ts");
+    await change(1, "src/r1.ts");
+    const copy = randomUUID();
+    await copyRow(copy, { from: sessionId, revision: 1 });
+    await checkpoint(copy, 1, null, null);
+    await deleted(SECOND_TS);
+    const named = async (path: string) =>
+      (await saveBlockTold(db, copy, { kind: "file_rewritten", path })).path;
+    expect(await named("src/r0.ts")).toBe("src/r0.ts");
+    expect(await named("src/r1.ts")).toBeNull();
   });
 
   test("the names of achievements", async () => {
