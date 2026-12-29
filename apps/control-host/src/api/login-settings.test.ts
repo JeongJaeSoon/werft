@@ -78,7 +78,6 @@ const LIFETIMES: CredentialLifetimes = {
 const PREVIEW: CredentialLifetimeApplyPreview = {
   personal: { count: 2, last_used_at: "2026-12-15T08:30:00.000Z" },
   agent: null,
-  operator_without_expiry: 1,
 };
 
 const APPLIED: ApplyCredentialLifetimesResponse = {

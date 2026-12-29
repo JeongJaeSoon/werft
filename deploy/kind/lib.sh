@@ -138,7 +138,8 @@ kind_dm_agent() {
   local mode
   agent="$KIND_AGENT_ID"
   kind_console "$1" PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
-  # On is reached from shadow only.
+  # On is reached from shadow only. The old address, which v0.7.0 and this
+  # checkout both answer: upgrade.sh calls this on the release it starts from.
   for mode in shadow on; do
     kind_console "$1" POST "/v1/agents/${agent}/slack/notice/rollout" "{\"rollout\":\"${mode}\"}" >/dev/null
   done

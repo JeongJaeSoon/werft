@@ -1255,7 +1255,6 @@ describe("sessions list", () => {
           agent: {
             id: OTHER_ID,
             name: "Release helper",
-            settings_version_no: 2,
             settings_label: "2026-10-30_14:30:28",
             settings_is_active: true,
             settings_unapplied_reason: null,
@@ -1383,7 +1382,6 @@ describe("sessions list", () => {
           agent: {
             id: OTHER_ID,
             name: "Release helper",
-            settings_version_no: 2,
             settings_label: "2026-10-30_14:30:28",
             settings_is_active: true,
             settings_unapplied_reason: null,
@@ -2916,7 +2914,7 @@ describe("session detail", () => {
     ] as const) {
       const refused = {
         ...detail,
-        agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
+        agent: { id: OTHER_ID, name: "코드 리뷰" },
         attention: {
           code: "BUDGET_EXCEEDED",
           reason: "The agent's monthly budget account refused a model call",
@@ -2949,7 +2947,7 @@ describe("session detail", () => {
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, {
           ...detail,
-          agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
+          agent: { id: OTHER_ID, name: "코드 리뷰" },
           attention: {
             code: "BUDGET_EXCEEDED",
             reason: "The agent's monthly budget account refused a model call",
@@ -3495,7 +3493,7 @@ describe("session detail", () => {
       });
       stream.emit("ev_r1", "system", {
         type: "system",
-        subtype: "agent_release_changed",
+        subtype: "agent_settings_changed",
         from: "sha256:earlier",
         to: "sha256:active",
         from_model: "claude-sonnet-5",
@@ -3503,7 +3501,7 @@ describe("session detail", () => {
       });
       stream.emit("ev_r2", "system", {
         type: "system",
-        subtype: "agent_release_changed",
+        subtype: "agent_settings_changed",
         from: "sha256:active",
         to: "sha256:later",
       });
@@ -4049,7 +4047,6 @@ describe("session detail", () => {
         agent: {
           id: AGENT_ID,
           name: "Release helper",
-          settings_version_no: 2,
           settings_label: null,
           settings_is_active: true,
         },
@@ -7163,7 +7160,7 @@ describe("세션 상세 레이아웃", () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       detailWith({
-        agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
+        agent: { id: OTHER_ID, name: "코드 리뷰" },
         created_by: { user_id: THIRD_ID, display_name: "Demo Owner" },
         channel: "slack",
         slack_permalink: SLACK_PERMALINK,
@@ -8181,7 +8178,6 @@ describe("세션의 릴리스", () => {
   const AGENT = {
     id: AGENT_ID,
     name: "Release helper",
-    settings_version_no: 3,
     settings_label: "2026-10-30_14:30:28-2",
     settings_is_active: true,
     archived: false,
@@ -8427,15 +8423,10 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("라벨도 버전도 없으면 릴리스를 그리지 않는다", async () => {
-    // A server answering outside the contract; production only warns.
+  test("라벨이 없으면 릴리스를 그리지 않는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
-      withSession({
-        agent: { ...AGENT, settings_label: null, settings_version_no: null },
-      }),
-      "ko",
-      "warn",
+      withSession({ agent: { ...AGENT, settings_label: null } }),
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe("Release helper");
@@ -8982,7 +8973,6 @@ describe("session steps", () => {
         agent: {
           id: AGENT_ID,
           name: "Release helper",
-          settings_version_no: 3,
           settings_label: "2026-10-30_14:30:28-2",
           settings_is_active: true,
           archived: false,

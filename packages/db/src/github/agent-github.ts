@@ -50,6 +50,8 @@ import { agentGitHubSettingsColumns } from "./live-columns.ts";
 const AGENT_OPERATIONS = [
   "set_agent_github",
   "set_agent_mcp",
+  "save_agent_settings",
+  // `save_agent_settings` on receipts from before the rename.
   "create_agent_release",
   "activate_agent",
 ] as const;
@@ -65,7 +67,6 @@ type SettingsValues = {
   repositories: unknown;
   features: unknown;
   actionsAllow: unknown;
-  startRepositoryId: string | null;
   pushAttached: string | null;
 };
 
@@ -74,7 +75,6 @@ const valuesOf = (row: SettingsValues) => ({
   repositories: row.repositories,
   features: row.features,
   actions_allow: row.actionsAllow,
-  start_repository_id: row.startRepositoryId,
   push_attached: row.pushAttached,
 });
 
@@ -100,7 +100,6 @@ type RepositorySettings = {
   repositories: string[];
   features: typeof agentGitHubSettings.$inferInsert.features;
   actionsAllow: unknown[];
-  startRepositoryId: string | null;
   pushAttached: string | null;
 };
 
@@ -111,7 +110,6 @@ const settingsOf = (row: SettingsValues): RepositorySettings => ({
     : [],
   features: row.features as RepositorySettings["features"],
   actionsAllow: Array.isArray(row.actionsAllow) ? row.actionsAllow : [],
-  startRepositoryId: row.startRepositoryId,
   pushAttached: row.pushAttached,
 });
 
@@ -151,7 +149,6 @@ async function seedOf(
     repositories: [...github.repositories],
     features,
     actionsAllow: actions_allow,
-    startRepositoryId: null,
     // As a first save of settings writes it; a pin's retired approval
     // switch refuses pushes, as the policy reads it.
     pushAttached: retiredApprovalOf(github),
@@ -216,6 +213,9 @@ async function writeSettings(
     .update(agentGitHubSettings)
     .set({
       ...next,
+      // Read by nothing. A row can still hold one, and the table refuses a
+      // list without it.
+      startRepositoryId: null,
       revision: sql`${agentGitHubSettings.revision} + 1`,
       updatedBy: input.userId,
       updatedAt: sql`now()`,
@@ -328,7 +328,6 @@ export async function cutAgentRepositories(
       (entry) =>
         !gone.has((entry as { repository_id?: unknown }).repository_id),
     ),
-    startRepositoryId: null,
     pushAttached: pushAttachedOf(base.pushAttached),
   };
   const revision = await writeSettings(tx, input.agentId, input, held, next);
@@ -415,8 +414,6 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           repositories: input.settings.repositories,
           features: input.settings.features,
           actionsAllow: input.settings.actions_allow,
-          // Read by nothing; the column goes in a later release.
-          startRepositoryId: null,
           // Left out: a first save keeps what the active release's pin applies
           // (`allow` without one), a later one what the row applies now. The
           // retired `ask` keeps refusing as `deny`, never turns into `allow`
@@ -579,7 +576,6 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             repositories,
             features: base.features,
             actionsAllow: base.actionsAllow,
-            startRepositoryId: null,
             pushAttached: pushAttachedOf(base.pushAttached),
           };
 

@@ -152,12 +152,10 @@ config:
   tracing:
     ingestPort: 4319
   # Read by the api and the scheduler with one parser. The session limits
-  # (STORAGE_LIMIT_BYTES, SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the
-  # turn time
-  # (MAX_TURN_SECONDS) and the provider retries (PROVIDER_MAX_RETRIES) are
-  # the owner's, in Settings > System > Session rules. Read and
-  # carried no more: one still set here goes only to the migrate Job, which
-  # names it as ignored. Remove it.
+  # (STORAGE_LIMIT_BYTES, SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT) and
+  # the provider retries (PROVIDER_MAX_RETRIES) are the owner's, in Settings
+  # > System > Session rules. Read and carried no more: one still set here
+  # goes only to the migrate Job, which names it as ignored. Remove it.
   limits:
     EXECUTION_SLOT_LIMIT: 10
   aws:
@@ -320,10 +318,6 @@ slack:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
-  # How long a Slack row waits for its web input's post before it closes is
-  # set in the console now (Settings > System > Session rules). A value set
-  # here goes to the migrate Job only, to be named as ignored. Remove it.
-  inputHoldSec: null
   nodeSelector: {}
   tolerations: []
   affinity: {}

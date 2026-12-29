@@ -19,7 +19,6 @@ const ROW: AgentGitHubSettingsRow = {
   repositories: ["app", "docs"],
   features: { ...GITHUB_FEATURES_NONE, workflows: true },
   actionsAllow: [],
-  startRepositoryId: null,
   pushAttached: null,
   revision: 2,
   updatedBy: crypto.randomUUID(),

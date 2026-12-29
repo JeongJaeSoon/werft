@@ -81,7 +81,7 @@ import {
   useSlackBindings,
   useSlackChannelNames,
   useSlackChannels,
-  useSlackNotice,
+  useSlackConversation,
 } from "./queries.ts";
 import { RemoveChannel } from "./remove-channel.tsx";
 import { type BindingEdit, bindChannel, saveBinding } from "./save-binding.ts";
@@ -616,7 +616,9 @@ export function SlackChannels({
   const pickerOpener = useRef<HTMLButtonElement | null>(null);
   const lockAction = useRef<HTMLDivElement>(null);
   const locked = lockedApp !== null;
-  const defaultReport = defaultReportOf(useSlackNotice(agentId).data?.rollout);
+  const defaultReport = defaultReportOf(
+    useSlackConversation(agentId).data?.rollout,
+  );
   const defaultReportNow = defaultReport
     ? t("slack.report.defaultNow", { mode: t(REPORT_LABEL[defaultReport]) })
     : null;

@@ -47,7 +47,6 @@ const internal = (
   auth_kind: "bearer",
   credential: { source: "stored", last4: "abcd" },
   models: ["claude-sonnet-5", "qwen3-coder"],
-  model_families: null,
   created_at: AT,
   disabled_at: null,
   ...(model_billing === undefined ? {} : { model_billing }),

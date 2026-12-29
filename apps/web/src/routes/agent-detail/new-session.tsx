@@ -303,11 +303,11 @@ function skillRefusalOf(
 
 /** The settings id a start was refused for as one this build cannot read. */
 function unreadableSettingsOf(error: ApiError): string | null {
-  if (error.code !== "RELEASE_SPEC_UNAVAILABLE") return null;
-  const details = error.details as { release_id?: unknown } | null;
-  return reasonCode(error) === "release_unreadable" &&
-    typeof details?.release_id === "string"
-    ? details.release_id
+  if (error.code !== "AGENT_SETTINGS_UNAVAILABLE") return null;
+  const details = error.details as { settings_id?: unknown } | null;
+  return reasonCode(error) === "settings_unreadable" &&
+    typeof details?.settings_id === "string"
+    ? details.settings_id
     : null;
 }
 

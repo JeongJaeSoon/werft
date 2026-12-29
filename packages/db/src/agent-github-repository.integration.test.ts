@@ -318,7 +318,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
       before,
     );
     const operations = (await receiptsOf(f)).map((r) => r.operation);
-    expect(operations).not.toContain("create_agent_release");
+    expect(operations).not.toContain("save_agent_settings");
     expect(operations).not.toContain("activate_agent");
   });
 

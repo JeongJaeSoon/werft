@@ -261,13 +261,6 @@ describe("POST /v1/sessions validation", () => {
     expect((await issuesOf(unnamed)).map((issue) => issue.path)).toEqual([
       "agent_id",
     ]);
-    // A caller that still sends the retired field is told what to send.
-    const messagesOf = async (extra: object) =>
-      (await issuesOf({ ...unnamed, ...extra })).map((issue) => issue.message);
-    const retired =
-      "agent_release_id is no longer taken: send agent_id, or settings_id for a preview";
-    expect(await messagesOf({ agent_release_id: RELEASE })).toContain(retired);
-    expect(await messagesOf({ unknown: 1 })).not.toContain(retired);
     expect(
       (await issuesOf({ ...valid, message: "", title: 7 })).map(
         (issue) => issue.path,

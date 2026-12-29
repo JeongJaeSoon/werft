@@ -450,7 +450,6 @@ describe("에이전트 상세 탭", () => {
       agent: {
         id: AGENT_ID,
         name: "agent",
-        settings_version_no: 2,
         settings_label: "2026-10-30_14:30:28",
       },
       created_by: null,
@@ -488,7 +487,7 @@ describe("에이전트 상세 탭", () => {
             // A server from before settings labels: no version number stands in.
             session("1a2b3c4d-3d1e-4c7a-9b2f-5e6d7c8a9b02", {
               admission_state: "paused",
-              agent: { id: AGENT_ID, name: "agent", settings_version_no: 2 },
+              agent: { id: AGENT_ID, name: "agent" },
             }),
             // Its last turn a lost lease cut off, and nothing since.
             session("2b3c4d5e-3d1e-4c7a-9b2f-5e6d7c8a9b03", {
@@ -1098,7 +1097,6 @@ describe("에이전트 상세 탭", () => {
           private: null,
           ref: `r1.${id}`,
         })),
-        start_repository_id: null,
         push_attached: "allow",
         legacy_defaults: null,
         options: {

@@ -589,7 +589,6 @@ export function createSettingsConsoleService(deps: {
             billing: provider.billing === "none" ? "none" : "per_token",
             auth_kind: provider.auth.kind,
             models: [...meta.models],
-            model_families: null,
             credential: credentialOf(provider.auth, meta.last4),
             created_at: meta.created_at,
             disabled_at: meta.disabled_at,

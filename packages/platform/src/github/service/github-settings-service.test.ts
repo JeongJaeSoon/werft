@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  DEFAULT_PULL_REQUEST_SETTINGS,
   GITHUB_CEILING_NONE,
   type GitHubAppCheckFailure,
   type GitHubAppRole,
@@ -306,8 +305,6 @@ describe("GitHub settings service", () => {
     expect(await service.get(user("member"), WORKSPACE)).toEqual({
       ceiling: GITHUB_CEILING_NONE,
       revision: 0,
-      pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
-      pull_request_revision: 0,
       agents_using: {
         workflows: 0,
         actions: 2,

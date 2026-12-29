@@ -35,7 +35,6 @@ const connection = (
   auth_kind: "api_key",
   credential: { source: "stored", last4: "abcd" },
   models: ["claude-sonnet-5"],
-  model_families: null,
   created_at: AT,
   disabled_at: null,
   ...rest,

@@ -220,6 +220,8 @@ function ReceiptRow({
   const admin = useHasPermission("workspace.manage");
   const result = (receipt.result ?? {}) as {
     session_id?: string;
+    settings_id?: string;
+    /** `settings_id` on receipts from before the rename. */
     release_id?: string;
     purpose?: string;
     workflow?: string;
@@ -227,7 +229,7 @@ function ReceiptRow({
     reason_code?: string;
   };
   const settings = detail.settings_history.find(
-    (saved) => saved.id === result.release_id,
+    (saved) => saved.id === (result.settings_id ?? result.release_id),
   );
   const parts = [
     result.workflow
@@ -584,8 +586,6 @@ function GitHubSettings({
               body: {
                 expected_revision: read.settings_revision,
                 settings: withoutRetiredApproval(change.to(held)),
-                // Read by nothing now, but an API from before requires it.
-                start_repository_id: null,
                 // Left out when untouched: the server keeps the saved policy,
                 // or on a first save takes the active settings'. A retired
                 // value is written as what it does, so that dropping the

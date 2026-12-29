@@ -152,7 +152,7 @@ function routes(app: typeof APP | null = null, installed = false) {
     [`GET ${PATH}/slack-bindings`]: () =>
       json(200, { items: installed ? [BINDING] : [] }),
     [`GET ${PATH}/slack/proactive`]: () => json(200, PROACTIVE),
-    [`GET ${PATH}/slack/notice`]: () =>
+    [`GET ${PATH}/slack/conversation`]: () =>
       json(200, {
         rollout: "off",
         can_approve: true,
@@ -769,7 +769,7 @@ describe("Slack management", () => {
     let row: typeof BINDING = { ...BINDING };
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () =>
+      [`GET ${PATH}/slack/conversation`]: () =>
         json(200, {
           rollout: "on",
           can_approve: true,
@@ -835,7 +835,7 @@ describe("Slack management", () => {
   test("names per step as the default while the agent does not answer in conversations", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () =>
+      [`GET ${PATH}/slack/conversation`]: () =>
         json(200, {
           rollout: "shadow",
           can_approve: true,
@@ -3256,7 +3256,7 @@ describe("Slack management", () => {
         json(
           200,
           appResponse(null, [
-            { code: "release_unavailable", settings_id: "sha256:rel-1" },
+            { code: "settings_unavailable", settings_id: "sha256:rel-1" },
           ]),
         ),
     });
@@ -3272,7 +3272,7 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
-        json(200, appResponse(null, [{ code: "no_active_release" }])),
+        json(200, appResponse(null, [{ code: "no_active_settings" }])),
     });
     expect(await screen.findByText("지금 설정이 없습니다")).toBeDefined();
   });
@@ -3684,7 +3684,7 @@ describe("Slack management", () => {
               previous_user_id: "U0MOCK",
               user_id: "U123",
             },
-            { code: "no_active_release" },
+            { code: "no_active_settings" },
           ]),
         ),
       [`POST ${PATH}/slack/install/start`]: () =>

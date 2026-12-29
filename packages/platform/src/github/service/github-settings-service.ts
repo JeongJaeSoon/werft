@@ -1,5 +1,4 @@
 import {
-  DEFAULT_PULL_REQUEST_SETTINGS,
   GITHUB_APP_ROLE_VALUES,
   type GitHubAppRole,
   type GitHubSettingsConnection,
@@ -301,9 +300,6 @@ export function createGitHubSettingsService(deps: {
     );
     return {
       ...settings,
-      // Retired: answered as never saved until the fields are removed.
-      pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
-      pull_request_revision: 0,
       agents_using: agentsUsing,
       oauth: manager ? oauth : { ...oauth, client_id: null },
       connections,

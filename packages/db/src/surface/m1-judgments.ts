@@ -51,6 +51,7 @@ import {
 } from "../conversations/index.ts";
 import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
+import { storedReason } from "../schema-shared.ts";
 import { fromTurns, joinTurn, sessionAdmission } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
@@ -299,7 +300,7 @@ function verdictColumns(record: M1Record) {
     sources: sources === null ? null : JSON.stringify(sources),
     outcome: record.verdict.outcome,
     decision: record.verdict.decision,
-    reason: record.verdict.reason,
+    reason: storedReason(record.verdict.reason),
     // What a speak answers; a record that kept quiet names none.
     target: record.verdict.decision === "speak" ? record.target : null,
     taskReplyKind:
@@ -453,7 +454,7 @@ async function dropReply(
       rowsOf(
         await tx.execute(sql`
           UPDATE conversation_judgments SET outcome = ${unjudged.outcome},
-            decision = 'quiet', reason = ${unjudged.reason}, judged_at = now()
+            decision = 'quiet', reason = ${storedReason(unjudged.reason)}, judged_at = now()
           WHERE id = ${row.id}::uuid AND outcome IS NULL ${mine}
           RETURNING id`),
       ).length > 0

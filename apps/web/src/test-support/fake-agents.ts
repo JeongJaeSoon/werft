@@ -53,14 +53,12 @@ export const CONNECTIONS: ConnectionOption[] = [
     kind: "anthropic",
     billing: "metered",
     models: ["claude-haiku-5", "claude-sonnet-5"],
-    model_successors: {},
   },
   {
     id: "anthropic-fast",
     kind: "anthropic",
     billing: "metered",
     models: ["claude-haiku-5"],
-    model_successors: {},
   },
 ];
 
@@ -79,12 +77,10 @@ export function agentListItem(
     status: "active",
     active_settings_id: crypto.randomUUID(),
     activation_revision: 1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard",
     docker_policy: "repository",
     dm_enabled: true,
-    model_migration_failure: null,
     without_manager: false,
     without_manager_since: null,
     created_by: crypto.randomUUID(),
@@ -140,7 +136,7 @@ export function agentServer({
   let draftId: string | null = null;
   let draftConnection = "anthropic-main";
   // Null: the draft waits to be activated; set: its save was refused.
-  let draftFailure: string | null = "release_refused";
+  let draftFailure: string | null = "settings_refused";
   let stop = emergencyStop;
 
   function saveSettings(
@@ -159,7 +155,7 @@ export function agentServer({
           : null);
     if (refusal !== null) {
       draftId = versionId;
-      draftFailure = "release_refused";
+      draftFailure = "settings_refused";
       return {
         status: "failed" as const,
         reason: refusal,
@@ -257,12 +253,10 @@ export function agentServer({
         awaiting_budget: awaitingBudget(),
         active_settings_id: active,
         activation_revision: revision,
-        auto_model_migration: false,
         packages_enabled: packagesEnabled,
         security_level: "standard",
         docker_policy: "repository",
         dm_enabled: dmEnabled,
-        model_migration_failure: null,
         without_manager: ownerlessSince !== undefined,
         without_manager_since: ownerlessSince ?? null,
         created_by: USER_ID,
@@ -437,7 +431,7 @@ export function agentServer({
         settings_save: fresh
           ? {
               status: "failed",
-              reason: "release_refused",
+              reason: "settings_refused",
               settings_id: null,
               version_id: draftId,
             }

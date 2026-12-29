@@ -131,7 +131,7 @@ function routes({ view, items, extra }: Setup = {}) {
     [`GET ${PATH}/slack-bindings`]: () =>
       json(200, { items: items ? items() : [HOME] }),
     [`GET ${PATH}/slack/proactive`]: view ?? (() => json(200, proactive())),
-    [`GET ${PATH}/slack/notice`]: () =>
+    [`GET ${PATH}/slack/conversation`]: () =>
       json(200, { rollout: "on", can_approve: true }),
     [`GET ${PATH}/slack/app/bots`]: () =>
       json(200, { items: [], truncated: false }),
