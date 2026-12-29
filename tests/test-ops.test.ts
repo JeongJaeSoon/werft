@@ -1690,7 +1690,7 @@ exec "${process.execPath}" "$@"
           "Only when no backup holds them can they not be brought back",
           "--approve-lost-files",
         ].map((words) => refused.stderr.indexOf(words));
-        expect(ways).toEqual(ways.toSorted((a, b) => a - b));
+        expect(ways).toEqual([...ways].sort((a, b) => a - b));
         expect(ways[0]).toBeGreaterThan(0);
         expect(refused.stderr.includes("reseed")).toBe(back === WAYS_BACK);
         expect(refused.stderr).toContain(
@@ -1957,7 +1957,7 @@ exec "${process.execPath}" "$@"
           ...WAYS_BACK,
           "With no backup, run stop and start of these alone",
         ].map((words) => result.stderr.indexOf(words));
-        expect(ways).toEqual(ways.toSorted((a, b) => a - b));
+        expect(ways).toEqual([...ways].sort((a, b) => a - b));
         expect(ways[0]).toBeGreaterThan(0);
         expect(result.stderr).not.toContain("--approve-lost-files");
         expect(result.exitCode).toBe(1);
