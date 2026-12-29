@@ -318,17 +318,36 @@ describe("a workspace MCP connection's subject", () => {
   test("losing one workspace keeps the person's connections in another; a disabled account loses all", async () => {
     const one = await world();
     const two = await world();
-    const userId = randomUUID();
+    const who = await person(db, two.ws, "owner");
+    const userId = idOf(who);
     const first = await server(one.ws, one.admin, fakeToken());
     const second = await server(two.ws, two.admin, fakeToken());
     await connect(one.ws, first, userOf(userId), fakeToken());
     await connect(two.ws, second, userOf(userId), fakeToken());
+    const signingIn = await signedIn(two.ws, two.admin);
+    const flowId = randomUUID();
+    const begun = await store().beginFlow({
+      actorUserId: userId,
+      principal: who,
+      subject: WORKSPACE_MCP_WORKSPACE,
+      workspaceId: two.ws,
+      serverId: signingIn,
+      flowId,
+      stateSha256: randomBytes(32),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      verifier: fakeToken(),
+      expectedClientId: "console-client",
+      registered: null,
+    });
+    expect(begun.outcome).toBe("started");
     await db.transaction((tx) => disconnectWorkspaceMcpOf(tx, userId, one.ws));
+    expect((await store().readFlow(two.ws, signingIn))?.flowId).toBe(flowId);
     expect(await subjectsOf(first)).toEqual(["workspace"]);
     expect(await subjectsOf(second)).toEqual(
       [`user:${userId}`, "workspace"].sort(),
     );
     await db.transaction((tx) => disconnectWorkspaceMcpOf(tx, userId, null));
+    expect(await store().readFlow(two.ws, signingIn)).toBeNull();
     expect(await subjectsOf(second)).toEqual(["workspace"]);
     expect(await secretOwnersOf(second)).toEqual([
       `workspace_mcp:${second}:workspace`,
