@@ -276,21 +276,21 @@ describe("관리자 탭의 담당 팀", () => {
         ];
       });
     expect(rows).toEqual([
-      [expect.stringContaining("지우"), "담당 팀 구성원", false],
-      [expect.stringContaining("이름 없는 구성원"), "담당 팀 구성원", false],
+      [expect.stringContaining("지우"), "담당 팀의 사람", false],
+      [expect.stringContaining("이름 없는 멤버"), "담당 팀의 사람", false],
       [expect.stringContaining("Owner"), "따로 추가", true],
-      [expect.stringMatching(/재무팀담당 팀/), "따로 추가 · 구성원 2명", true],
-      [expect.not.stringContaining("담당 팀"), "따로 추가 · 구성원 0명", true],
+      [expect.stringMatching(/재무팀담당 팀/), "따로 추가 · 멤버 2명", true],
+      [expect.not.stringContaining("담당 팀"), "따로 추가 · 멤버 0명", true],
     ]);
     // Only the team nobody active is in is warned about.
     expect(
       screen
-        .getAllByText(/팀에 활성 구성원이 없습니다/)
+        .getAllByText(/팀에 활성 멤버가 없습니다/)
         .map((n) => n.textContent),
-    ).toEqual(["영업 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요."]);
+    ).toEqual(["영업 팀에 활성 멤버가 없습니다. 다른 관리자를 추가하세요."]);
   });
 
-  test("이름을 주지 않는 옛 API에서는 구성원 수도 경고도 짐작하지 않는다", async () => {
+  test("이름을 주지 않는 옛 API에서는 멤버 수도 경고도 짐작하지 않는다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
@@ -314,10 +314,10 @@ describe("관리자 탭의 담당 팀", () => {
     expect(within(table).getAllByRole("cell")[1]?.textContent).toBe(
       "따로 추가",
     );
-    expect(screen.queryByText(/활성 구성원이 없습니다/) === null).toBe(true);
+    expect(screen.queryByText(/활성 멤버가 없습니다/) === null).toBe(true);
   });
 
-  test("담당 팀에 활성 구성원이 없으면 그렇다고 알린다", async () => {
+  test("담당 팀에 활성 멤버가 없으면 그렇다고 알린다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
@@ -326,7 +326,7 @@ describe("관리자 탭의 담당 팀", () => {
     });
     expect(
       await screen.findByText(
-        "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
+        "이 담당 팀에는 활성 멤버가 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 멤버를 추가하세요.",
       ),
     ).toBeDefined();
   });
@@ -348,9 +348,9 @@ describe("관리자 탭의 담당 팀", () => {
         ],
       }),
   });
-  const NO_ACTIVE = /이 담당 팀에는 활성 구성원이 없어/;
+  const NO_ACTIVE = /이 담당 팀에는 활성 멤버가 없어/;
 
-  test("비활성 구성원만 남은 담당 팀도 그렇다고 알린다", async () => {
+  test("비활성 멤버만 남은 담당 팀도 그렇다고 알린다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
@@ -360,7 +360,7 @@ describe("관리자 탭의 담당 팀", () => {
     expect(await screen.findByText(NO_ACTIVE)).toBeDefined();
   });
 
-  test("팀 관리자가 없어도 활성 구성원이 있으면 알리지 않는다", async () => {
+  test("팀 관리자가 없어도 활성 멤버가 있으면 알리지 않는다", async () => {
     const server = await managedServer();
     const { api } = renderAt(ADMINS_TAB, {
       ...meAs(me()),
@@ -382,8 +382,8 @@ describe("관리자 탭의 담당 팀", () => {
   });
 });
 
-describe("담당 팀 구성원과 바깥 구성원", () => {
-  test("담당 팀 밖에서 에이전트를 읽는 구성원은 설정을 읽기만 하고 바꾸는 버튼은 보지 못한다", async () => {
+describe("담당 팀의 사람과 바깥 멤버", () => {
+  test("담당 팀 밖에서 에이전트를 읽는 멤버는 설정을 읽기만 하고 바꾸는 버튼은 보지 못한다", async () => {
     const server = await managedServer();
     const routes = {
       ...meAs(memberMe()),
@@ -411,7 +411,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
   });
 
   for (const role of ["lead", "member"] as const) {
-    test(`담당 팀 구성원은 역할(${role})과 상관없이 같은 화면에서 설정을 고칠 수 있다`, async () => {
+    test(`담당 팀의 사람은 역할(${role})과 상관없이 같은 화면에서 설정을 고칠 수 있다`, async () => {
       const server = await managedServer();
       renderAt(`${DETAIL}?tab=card`, {
         ...meAs(memberMe()),
@@ -458,7 +458,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     ).toBeDefined();
   });
 
-  test("바깥 구성원에게는 에이전트가 없는 것처럼 찾을 수 없음 화면만 보인다", async () => {
+  test("바깥 멤버에게는 에이전트가 없는 것처럼 찾을 수 없음 화면만 보인다", async () => {
     const server = await managedServer();
     const { api } = renderAt(DETAIL, {
       ...meAs(memberMe()),
@@ -485,7 +485,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
 describe("새 에이전트의 담당 팀", () => {
   beforeEach(() => sessionStorage.clear());
 
-  test("속한 팀이 없는 구성원은 만들 수 없다는 안내만 본다", async () => {
+  test("속한 팀이 없는 멤버는 만들 수 없다는 안내만 본다", async () => {
     renderAt("/agents/new", {
       ...meAs(memberMe()),
       ...agentServer().routes,
@@ -493,7 +493,7 @@ describe("새 에이전트의 담당 팀", () => {
     });
     expect(
       await screen.findByText(
-        "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.",
+        "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 오너에게 팀에 넣어 달라고 요청하세요.",
       ),
     ).toBeDefined();
     expect(screen.queryByLabelText("이름")).toBeNull();

@@ -4,8 +4,8 @@
 //   bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
 //   bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>
 //
-// set-primary-owner names a live admin the primary owner, for when the one
-// there is cannot hand it on. The previous one stays an admin.
+// set-primary-owner names a live owner the primary owner, for when the one
+// there is cannot hand it on. The previous one stays an owner.
 //
 // bootstrap-owner issues the one-time link that makes the first owner, for that
 // address alone, while the install has no live owner (first install, or every
@@ -44,7 +44,7 @@ import { removedCommand } from "./removed-command.ts";
 export const ADMIN_USAGE = `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`;
 
-/** set-primary-owner: no live admin has the address. */
+/** set-primary-owner: no live owner has the address. */
 export const NOT_A_LIVE_ADMIN_EXIT = 3;
 
 /** PID 1's stdout: the container's log under Docker and Kubernetes alike. */
@@ -262,7 +262,7 @@ async function runSetPrimaryOwner(
     );
     if (result.outcome === "not_found") {
       printError(
-        "No live admin has that address. Make the person an admin first, then run this again.",
+        "No live owner has that address. Make the person an owner first, then run this again.",
       );
       return NOT_A_LIVE_ADMIN_EXIT;
     }
@@ -285,7 +285,7 @@ export async function runAdmin(
   if (argv[0] === "close-session") {
     printError(
       removedCommand(
-        "The session goes on. A workspace admin ends it with Admin stop in the console's session list, or POST /v1/admin/sessions/{session_id}/terminate. One the admin cannot see is stopped with POST /v1/admin/sessions/{session_id}/execution-revocation.",
+        "The session goes on. A workspace owner ends it with Owner stop in the console's session list, or POST /v1/admin/sessions/{session_id}/terminate. One the owner cannot see is stopped with POST /v1/admin/sessions/{session_id}/execution-revocation.",
       ),
     );
     return 2;

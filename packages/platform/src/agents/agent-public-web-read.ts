@@ -11,7 +11,7 @@ import type { AgentPublicWebReadStore } from "./ports/agent-public-web-read-stor
 
 /**
  * One agent's public web read: read by whoever reads the agent's settings,
- * turned on or off by an admin of the workspace alone, signed in.
+ * turned on or off by an owner of the workspace alone, signed in.
  */
 export function createAgentPublicWebReadService(deps: {
   authorization: AuthorizationPolicy;
@@ -45,7 +45,7 @@ export function createAgentPublicWebReadService(deps: {
       if (caller.subject.principal?.kind !== "user" || !userId) {
         throw new SessionServiceError(
           "FORBIDDEN",
-          "Public web read is turned on or off by a signed-in admin, not with an API key",
+          "Public web read is turned on or off by a signed-in owner, not with an API key",
           undefined,
           { reason_code: "person_required" },
         );

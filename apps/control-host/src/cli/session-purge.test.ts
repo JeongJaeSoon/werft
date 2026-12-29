@@ -244,7 +244,7 @@ test("the next run that can read the setting purges the same session, a run late
     await runSessionPurge({ connect, environment: locked, logger: logger() }),
   ).toBe(1);
 
-  // An admin saves it as off: a session deleted before is still purged.
+  // An owner saves it as off: a session deleted before is still purged.
   await client.query(
     "UPDATE installation_config SET value = '0'::jsonb WHERE key = 'session_cleanup_after_days'",
   );

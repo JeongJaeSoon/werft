@@ -160,7 +160,7 @@ const RETRY_CASES: ReadonlyArray<{
     after: /^최근 세션$/,
   },
   {
-    name: "구성원 목록",
+    name: "멤버 목록",
     path: "/members",
     routes: {
       ...meOk,
@@ -172,7 +172,7 @@ const RETRY_CASES: ReadonlyArray<{
     },
     failingKey: "GET /v1/members",
     answer: () => json(200, memberPage({ items: [], next_cursor: null })),
-    after: /아직 구성원이 없습니다/,
+    after: /아직 멤버가 없습니다/,
   },
   {
     name: "팀 목록",

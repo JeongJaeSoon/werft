@@ -31,7 +31,7 @@ describe("memberVerdict", () => {
     expect(["admin", "member"].filter(managesMembers)).toEqual(["admin"]);
   });
 
-  test("an admin grants every role", () => {
+  test("an owner grants every role", () => {
     expect(assignableRoles()).toEqual(["admin", "member"]);
   });
 
@@ -47,7 +47,7 @@ describe("memberVerdict", () => {
     });
   });
 
-  test("an admin changes and disables another admin like a member", () => {
+  test("an owner changes and disables another owner like a member", () => {
     const admin = { userId: ACTOR, role: "admin" } as const;
     expect(memberActions(admin, target("admin"))).toEqual({
       change_role: {
@@ -80,7 +80,7 @@ describe("memberVerdict", () => {
     expect(managesMembers("member")).toBe(false);
   });
 
-  test("an admin may demote another admin: no count of admins is asked", () => {
+  test("an owner may demote another owner: no count of owners is asked", () => {
     expect(
       memberVerdict({ userId: ACTOR, role: "admin" }, target("admin"), {
         kind: "change_role",

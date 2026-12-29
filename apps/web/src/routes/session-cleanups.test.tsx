@@ -29,7 +29,7 @@ type Counts = ListSessionCleanupsResponse["counts"];
 const iso = (ms: number) => new Date(ms).toISOString();
 const NOW = Date.now();
 
-/** An admin whose role gives the cleanup's list and restore, as the server's does. */
+/** An owner whose role gives the cleanup's list and restore, as the server's does. */
 function cleanupAdmin(): AuthMeResponse {
   const self = me();
   return {
@@ -489,7 +489,7 @@ describe("세션 관리 › 삭제 예정·삭제됨의 권한", () => {
     ).toBe(false);
   });
 
-  test("세션 관리의 마지막 탭은 어드민에게만 있고, 누르면 이 화면이 열린다", async () => {
+  test("세션 관리의 마지막 탭은 오너에게만 있고, 누르면 이 화면이 열린다", async () => {
     const user = await setupUser();
     const { history } = renderAt("/sessions", server({}));
     await user.click(

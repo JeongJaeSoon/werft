@@ -3,7 +3,7 @@ import type { EgressEntryMethod } from "./egress-destinations.ts";
 const READ_ONLY: readonly EgressEntryMethod[] = ["GET", "HEAD", "OPTIONS"];
 
 /**
- * Address sets an admin can bring into the allowed-address table as unsaved
+ * Address sets an owner can bring into the allowed-address table as unsaved
  * rows. They ship with the release and open nothing by themselves: a saved
  * row is an ordinary console row, and a later release's change to a set
  * never reaches it.

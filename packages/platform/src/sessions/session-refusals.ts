@@ -330,7 +330,7 @@ export function sessionRefusals(
     budget_exceeded: () =>
       new SessionServiceError(
         "BUDGET_EXCEEDED",
-        "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
+        "The session reached its token limit, so it cannot carry on; it can once an owner raises the limit",
       ),
     pause_committing: () =>
       new SessionServiceError(

@@ -294,7 +294,7 @@ describe("POST /v1/linked-accounts/slack/start", () => {
     expect(await errorOf(response)).toMatchObject({
       code: "UNAUTHORIZED",
       message:
-        "웹에 로그인한 뒤 다시 열어 주세요. 계정이 없으면 어드민에게 초대를 요청하세요",
+        "웹에 로그인한 뒤 다시 열어 주세요. 계정이 없으면 오너에게 초대를 요청하세요",
     });
   });
 

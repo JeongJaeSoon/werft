@@ -73,7 +73,7 @@ const answerable = (count: number, more = false) => ({
 });
 
 describe("the phone's header line", () => {
-  test("an admin page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
+  test("an owner page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
     renderAt("/agents", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
@@ -193,7 +193,7 @@ describe("the phone's header line", () => {
     });
   }
 
-  test("an admin page has no pen, for a person who cannot write sessions either", async () => {
+  test("an owner page has no pen, for a person who cannot write sessions either", async () => {
     renderAt("/agents", readOnly);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
@@ -442,7 +442,7 @@ describe("the phone's header line", () => {
 
   // The members page and the usage page keep their title over every tab.
   for (const [path, title] of [
-    ["/members/teams", "구성원·팀"],
+    ["/members/teams", "멤버·팀"],
     ["/operations/usage", "사용량"],
   ] as const) {
     test(`${path} is a tab of its item's page: the title on the line, back to More`, async () => {
@@ -463,7 +463,7 @@ describe("the phone's header line", () => {
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
   });
 
-  // The admin side's "Workspace settings" row and the settings' "General" share
+  // The owner side's "Workspace settings" row and the settings' "General" share
   // this address; the line says the page's own word, as its h1 does.
   for (const [locale, title] of [
     ["ko", "일반"],
@@ -500,7 +500,7 @@ describe("the phone's header line", () => {
 });
 
 describe("the phone's tab line", () => {
-  test("four tabs in the prototype's order; on an admin page More is the current one", async () => {
+  test("four tabs in the prototype's order; on an owner page More is the current one", async () => {
     renderAt("/agents", signedIn);
     const bar = await tabBar();
     expect(tabs(bar)).toEqual([

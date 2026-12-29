@@ -840,7 +840,7 @@ describe("[보안] files go only where their answer may", () => {
     expect(await picked()).toBe(1);
   });
 
-  test("where an admin turned them on, once Slack says who shares the channel", async () => {
+  test("where an owner turned them on, once Slack says who shares the channel", async () => {
     await sharedBefore(true);
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
@@ -1352,7 +1352,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     principal,
     receiptId: randomUUID(),
   });
-  /** An admin hides the conversation from the console. */
+  /** An owner hides the conversation from the console. */
   const hideByAdmin = async (at: Work) => {
     const done = await hiding().hide({
       ...admin(),
@@ -1366,7 +1366,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
   for (const [when, bring] of Object.entries(TIMES)) {
     for (const [gone, hides] of Object.entries({
       "its session hidden by the cleanup": hide,
-      "its session hidden by an admin": hideByAdmin,
+      "its session hidden by an owner": hideByAdmin,
       "its agent deleted": () =>
         client.query(
           `UPDATE agents SET status = 'archived', deleted_at = now(),
@@ -1386,7 +1386,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     }
   }
 
-  test("an admin's hide and restore while the post waited tells the thread nothing", async () => {
+  test("an owner's hide and restore while the post waited tells the thread nothing", async () => {
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
     await pass();

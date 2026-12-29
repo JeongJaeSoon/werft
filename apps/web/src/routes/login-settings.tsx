@@ -65,7 +65,7 @@ export const loginSettingsKey = (client: ApiClient) =>
 export const credentialLifetimesKey = (client: ApiClient) =>
   scopedKey(client, "credential-lifetimes");
 
-/** The installation's maximum lifetimes; only an admin may read them. */
+/** The installation's maximum lifetimes; only an owner may read them. */
 export function credentialLifetimesQuery(client: ApiClient, enabled = true) {
   return queryOptions({
     queryKey: credentialLifetimesKey(client),
@@ -126,7 +126,7 @@ type Change =
   | { readonly emergency_admin_user_id: string };
 
 /**
- * Who may sign in with a password, and the emergency admin who always may.
+ * Who may sign in with a password, and the primary owner who always may.
  * What the server would refuse for a reason the page can see is withheld
  * with that reason; the rest it refuses in the dialog.
  */
@@ -231,7 +231,7 @@ export function PasswordLoginSettings() {
           ? undefined
           : t("loginProviders.access.reason.lapsed");
   const failure = <RefusalNote>{dialogError}</RefusalNote>;
-  // The server's rule: the emergency admin keeps a password; anyone else
+  // The server's rule: the primary owner keeps a password; anyone else
   // closing passwords needs a provider account to come back with.
   const lockedOutText = t("loginProviders.access.reason.locksOut");
   // A refusal holds until the read that follows it answers for itself: a
@@ -423,7 +423,7 @@ const ALWAYS_ENDS: LifetimeKind = "org_admin_key_max_days";
 
 /**
  * How long a sign-in and each kind of API key may live at most, and the
- * apply that gives the keys with no expiry one. Shown to an admin, next to
+ * apply that gives the keys with no expiry one. Shown to an owner, next to
  * the password switch.
  */
 export function CredentialLifetimeSettings() {

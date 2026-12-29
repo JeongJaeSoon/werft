@@ -25,7 +25,7 @@ export const OLD_ISOLATION_NAMES = {
   ja: /セキュリティレベル/,
 } as const;
 
-// Werft's people are "구성원". "멤버" is Slack's word for who is in a channel, so
+// Werft's people are "멤버". "멤버" is Slack's word for who is in a channel, so
 // it stays in a sentence that has already said 채널. "멤버십" is the membership
 // record, and the hyphen is the anchor older links to the docs still use.
 export const OLD_MEMBER_NAME_KO = /(?<!-|채널[^.]{0,50})멤버(?!십)/;

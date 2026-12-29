@@ -32,7 +32,7 @@
 #                        while the runtimes or those proxies are replaced must
 #                        be answered once. No agent's public package downloads
 #                        change, and a new agent starts with them off until an
-#                        admin turns the default on.
+#                        owner turns the default on.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
@@ -828,8 +828,8 @@ if [ -n "$FROM_RELEASE" ]; then
   workspace="$(jq -r .workspace_id <<<"$downloads")"
   console POST "/v1/workspaces/${workspace}/new-agent-packages" '{"new_agent_packages":true}'
   made="$(new_agent upgrade-made-on)"
-  echo "an agent made after an admin turned the default on: ${made}"
-  [ "$made" = true ] || fail "an agent made after an admin turned the default on starts with downloads ${made}"
+  echo "an agent made after an owner turned the default on: ${made}"
+  [ "$made" = true ] || fail "an agent made after an owner turned the default on starts with downloads ${made}"
   [ "$(agent_packages | jq -c --argjson b "$packages_before" 'with_entries(select(.key | in($b)))')" = "$packages_before" ] ||
     fail "the default changed an agent that existed: $(agent_packages)"
   pass

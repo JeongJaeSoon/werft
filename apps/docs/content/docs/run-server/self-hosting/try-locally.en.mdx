@@ -51,7 +51,7 @@ export KUBECONFIG="$HOME/.kube/werft-try"
 kubectl config current-context
 ```
 
-Once the output is `kind-werft-try`, continue in the same shell with [3. Test DB and object store for the chart](#3-chart-시험용-db와-object-store). Do not put model keys in the Secret; the first admin enters them in the console.
+Once the output is `kind-werft-try`, continue in the same shell with [3. Test DB and object store for the chart](#3-chart-시험용-db와-object-store). Do not put model keys in the Secret; the first owner enters them in the console.
 
 ### 3. Test DB and object store for the chart [#3-chart-시험용-db와-object-store]
 
@@ -194,7 +194,7 @@ else
 fi
 ```
 
-The empty installation is ready when `/readyz` reports ok for database, schema, and config, and both `/readyz` and `/docs` return 200. To create the first admin, reopen the port-forward and run the Kubernetes command in [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기). Close it with `kill "$PF"` when you are done.
+The empty installation is ready when `/readyz` reports ok for database, schema, and config, and both `/readyz` and `/docs` return 200. To create the first owner, reopen the port-forward and run the Kubernetes command in [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기). Close it with `kill "$PF"` when you are done.
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -204,7 +204,7 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack verification [#compose--localstack-확인]
 
-Check `scripts/test-ops.sh status`, `/readyz` 200, and `/docs` 200, then test authentication with [First admin and keys](/run-server/self-hosting/users-and-keys). Neither trial path confirms production S3 permissions or a restore that holds data.
+Check `scripts/test-ops.sh status`, `/readyz` 200, and `/docs` 200, then test authentication with [First owner and keys](/run-server/self-hosting/users-and-keys). Neither trial path confirms production S3 permissions or a restore that holds data.
 
 ## Troubleshooting [#자주-막히는-곳]
 

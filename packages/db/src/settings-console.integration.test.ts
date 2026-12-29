@@ -267,7 +267,7 @@ integration("settings console writes", () => {
         acknowledged_private: true,
         billing: "none",
       });
-      // The admin who acknowledged it, not the system.
+      // The owner who acknowledged it, not the system.
       expect(audit[0]?.actor).not.toBeNull();
 
       // Disabling and enabling it say what it is held to as well.
@@ -714,7 +714,7 @@ integration("settings console writes", () => {
       }
     });
 
-    test("one in use, a missing one, and a role that is not an admin's change nothing", async () => {
+    test("one in use, a missing one, and a role that is not an owner's change nothing", async () => {
       const owner = await person("admin");
       const member = await person("member");
       await store().create(

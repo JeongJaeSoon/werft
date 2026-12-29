@@ -182,7 +182,7 @@ export function AgentInstructions({
   });
 
   const bytes = text === null ? 0 : utf8.encode(text).length;
-  // The server takes the instructions' own size only from a workspace admin's
+  // The server takes the instructions' own size only from a workspace owner's
   // console; anyone else's whole body fits REQUEST_BODY_MAX_BYTES, so the
   // instructions get what the rest of it leaves.
   const max =

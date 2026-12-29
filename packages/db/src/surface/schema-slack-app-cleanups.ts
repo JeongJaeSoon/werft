@@ -25,7 +25,7 @@ export const slackAppCleanups = pgTable("slack_app_cleanups", {
   receiptId: uuid("receipt_id"),
   /** Tries begun. A try writes its outcome only while this is its own. */
   attempts: integer().notNull(),
-  /** When the next try may begin; null while it waits for an admin. */
+  /** When the next try may begin; null while it waits for an owner. */
   nextAt: timestamp("next_at", { withTimezone: true }),
   /** Slack refused the delete: the tries left are for the bot token alone. */
   deleteRefused: boolean("delete_refused").notNull().default(false),

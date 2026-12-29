@@ -10,7 +10,7 @@ import { pageSchema, paginationQuerySchema } from "../shared/ids.ts";
 import { photoUrlSchema, timestampSchema } from "../shared/index.ts";
 
 /**
- * What a harvest left out of an agent's memory folder, as its admins read it:
+ * What a harvest left out of an agent's memory folder, as its managers read it:
  * the path as the refusal recorded it, never the body or its hash.
  */
 export const memoryHarvestRefusalItemSchema = z
@@ -44,7 +44,7 @@ export const memoryRevisionEraserSchema = z
 
 /**
  * A revision of an agent's memory file kept outside its folder, as its
- * admins read it: never taken in, and never let in from here.
+ * managers read it: never taken in, and never let in from here.
  */
 export const memoryHeldRevisionItemSchema = z
   .object({

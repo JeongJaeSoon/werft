@@ -222,7 +222,7 @@ const runReason = (
 /**
  * Whether the session is paused on a request of a routine's work that nobody
  * answered, as a value in SQL. A request a person's turn made is theirs to
- * answer, not the agent admins'.
+ * answer, not the agent managers'.
  */
 const sessionPausedForInput = (sessionId: SQL, agentId: SQL) =>
   sql`EXISTS (SELECT 1 FROM sessions pa

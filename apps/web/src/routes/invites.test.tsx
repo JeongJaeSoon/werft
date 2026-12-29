@@ -98,7 +98,7 @@ describe("초대 탭", () => {
     // The role stands beside the address only when it is more than a member's.
     const badge = (of: Invite) =>
       rowOf(of).querySelector("[data-slot=badge]")?.textContent;
-    expect([waiting, adminWaiting].map(badge)).toEqual([undefined, "어드민"]);
+    expect([waiting, adminWaiting].map(badge)).toEqual([undefined, "오너"]);
     // On a phone the sender and the expiry are in the line under the address.
     const line = rowOf(waiting).querySelector("[data-slot=table-summary]");
     expect(line?.textContent).toContain("초대 중 · 보낸 사람 Owner · 만료 ");
@@ -179,7 +179,7 @@ describe("초대 탭", () => {
       );
     }
     await screen.findByText(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "멤버 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
     );
     expect(await withdrawOf(waiting)).toBeDefined();
   });
@@ -192,12 +192,12 @@ describe("초대 탭", () => {
     const user = await setupUser();
     await withdrawOf(waiting);
     const role = screen.getByRole("combobox", { name: "역할" });
-    await user.selectOptions(role, "구성원");
+    await user.selectOptions(role, "멤버");
     expect(shown()).toEqual(["late@example.com", "old@example.com"]);
     const box = screen.getByRole("searchbox", { name: "이메일로 찾기" });
     await user.type(box, " LATE");
     expect(shown()).toEqual(["late@example.com"]);
-    await user.selectOptions(role, "어드민");
+    await user.selectOptions(role, "오너");
     expect(screen.getByText("검색어에 맞는 초대가 없습니다")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "검색어 지우기" }));
     expect(shown()).toEqual(["boss@example.com"]);
@@ -236,7 +236,7 @@ describe("초대 탭", () => {
       ),
     );
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "멤버 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
     );
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
@@ -245,9 +245,7 @@ describe("초대 탭", () => {
     const { api } = renderAt("/members/invites", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    await screen.findByText(
-      "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
-    );
+    await screen.findByText("멤버 초대와 관리는 워크스페이스 오너가 합니다.");
     expect(api.calls.some((c) => c.path === "/v1/invites")).toBe(false);
   });
 });

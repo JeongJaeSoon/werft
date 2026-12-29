@@ -921,7 +921,7 @@ describe("the memory files that no folder could be chosen for", () => {
       ["everyone", 3],
       ["team", 2],
     ]);
-    // The team's own and the workspace's admin, never the other member.
+    // The team's own and the workspace's owner, never the other member.
     expect(
       both.destinations
         .find(({ kind }) => kind === "team")

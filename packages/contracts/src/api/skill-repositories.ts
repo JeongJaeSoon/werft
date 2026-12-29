@@ -116,7 +116,7 @@ export const SKILL_REPOSITORY_CHECK_RESULT_VALUES = [
   // The gate or the secret scan gave no answer (busy, out of time, failed).
   // That is never a pass: the next check runs them again.
   "gate_unavailable",
-  // The content is a version a manager rejected or archived: it stays out.
+  // The content is a version an owner rejected or archived: it stays out.
   "withheld",
   // Another version of the skill was approved or rejected while the gate
   // ran; the next check judges again.

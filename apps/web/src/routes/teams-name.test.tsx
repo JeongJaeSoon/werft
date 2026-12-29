@@ -100,7 +100,7 @@ describe("이름이 '팀'으로 끝나는 팀", () => {
     expect(toast).not.toMatch(DOUBLED);
   });
 
-  test("구성원 제외·팀 삭제 확인과 삭제 알림에 '팀'이 겹치지 않는다", async () => {
+  test("멤버 제외·팀 삭제 확인과 삭제 알림에 '팀'이 겹치지 않는다", async () => {
     renderAt(`/members/teams/${TEAM_ID}`, server());
     const user = await setupUser();
 

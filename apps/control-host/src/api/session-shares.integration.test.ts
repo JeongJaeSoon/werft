@@ -88,7 +88,7 @@ const KEEPALIVE_MS = 30_000;
 const catalog: SessionCatalog = litellmCatalog();
 
 // On every session surface, a session outside the share does not
-// exist, owner and admin included.
+// exist, owner included.
 integration("session share scopes over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -419,7 +419,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     };
   }
 
-  test("setup: owner, admin, the creator, a teammate in a team, an outsider; the creator's session", async () => {
+  test("setup: two owners, the creator, a teammate in a team, an outsider; the creator's session", async () => {
     const boot = await send(
       "POST",
       "/v1/auth/bootstrap",
@@ -533,7 +533,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     });
   });
 
-  test("everyone sees a workspace-wide session; only its creator, owner and admin are offered its answers (94S-798)", async () => {
+  test("everyone sees a workspace-wide session; only its creator, owner are offered its answers (94S-798)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -586,7 +586,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     return { who, status: response.status, code, details };
   }
 
-  test("everyone sees a workspace-wide session; only its creator, owner and admin rename it (94S-804)", async () => {
+  test("everyone sees a workspace-wide session; only its creator, owner rename it (94S-804)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -604,7 +604,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     };
     expect(got).toEqual([
       { who: "owner", status: 200, title: "named by owner" },
-      { who: "admin", status: 200, title: "named by admin" },
+      { who: "admin", status: 200, title: "named by owner" },
       { who: "creator", status: 200, title: "named by creator" },
       { who: "teammate", ...refused },
       { who: "outsider", ...refused },
@@ -619,7 +619,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     );
   });
 
-  test("a private session is the creator's on every surface; everyone else, owner and admin included, gets not_found", async () => {
+  test("a private session is the creator's on every surface; everyone else, owner included, gets not_found", async () => {
     await share("private");
     expect(await listed("creator")).toContain(sessionId);
     expect(await listed("creator", "?status=queued")).toContain(sessionId);
@@ -660,7 +660,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     );
   });
 
-  test("reading a private session's share is the creator's alone; owner and admin included, everyone else gets not_found", async () => {
+  test("reading a private session's share is the creator's alone; owner included, everyone else gets not_found", async () => {
     const readShare = (who: Who) =>
       send("GET", `/v1/sessions/${sessionId}/share`, asCookie(cookies[who]));
     for (const who of ["outsider", "admin", "owner"] as const) {
@@ -947,7 +947,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     expect(after).toEqual(before);
-    // The owner is the bootstrapped admin, so the primary owner: another admin
+    // The owner is the bootstrapped owner, so the primary owner: another owner
     // is refused, and the refusal is kept.
     const other = await send(
       "POST",
@@ -1051,7 +1051,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     }
   });
 
-  test("the admin list shows every session's metadata and no content", async () => {
+  test("the owner list shows every session's metadata and no content", async () => {
     const response = await send(
       "GET",
       "/v1/admin/sessions",
@@ -1092,7 +1092,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       ...asCookie(cookies.owner),
       "Idempotency-Key": crypto.randomUUID(),
     });
-    // Recovery: admins only, past the share only with the decision's reason.
+    // Recovery: owners only, past the share only with the decision's reason.
     const decision = {
       decision: "close",
       expected_revision: revision,
@@ -1126,7 +1126,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       { ...asCookie(cookies.admin), "Idempotency-Key": crypto.randomUUID() },
       decision,
     );
-    // Every admin recovers, as the first one does.
+    // Every owner recovers, as the first one does.
     expect(byAdmin.status).toBe(409);
     expect(
       (await decisionsOf("session.recover", "owner")).map((d) => [
@@ -1148,7 +1148,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       expected_revision: revision,
     });
     expect(unreasoned.status).toBe(400);
-    // The admin path is a manager's, even for a member who sees the session.
+    // The owner path is a manager's, even for a member who sees the session.
     const byCreator = await send(
       "POST",
       path,

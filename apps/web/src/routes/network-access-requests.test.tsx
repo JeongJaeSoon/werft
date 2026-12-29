@@ -490,7 +490,7 @@ describe("열린 주소 요청 수", () => {
     });
   }
 
-  test("[보안] 구성원은 요청 수를 묻지 않는다", async () => {
+  test("[보안] 멤버는 요청 수를 묻지 않는다", async () => {
     const { api } = renderAt("/", {
       ...routes([OPEN], [], memberMe()),
     });
@@ -501,7 +501,7 @@ describe("열린 주소 요청 수", () => {
 
   // The menu hides the count's item from a member, so only the hook itself
   // shows that it never asks on its own.
-  test("[보안] 요청 수 훅은 관리자에게만 묻고, 구성원에게는 0을 낸다", async () => {
+  test("[보안] 요청 수 훅은 관리자에게만 묻고, 멤버에게는 0을 낸다", async () => {
     const count = async (signedIn: ReturnType<typeof me>) => {
       const api = fakeApi(routes([OPEN], [], signedIn));
       const client = createApiClient({

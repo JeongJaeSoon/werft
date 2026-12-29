@@ -60,7 +60,7 @@ const RECORD: LoginSettingsRecord = {
   emergencyAdmin: {
     userId: USERS.admin,
     email: "admin@example.com",
-    displayName: "Admin",
+    displayName: "Owner",
     eligible: true,
   },
   enabledProviders: 1,
@@ -70,7 +70,7 @@ const VIEW: LoginSettingsView = {
   emergency_admin: {
     user_id: USERS.admin,
     email: "admin@example.com",
-    display_name: "Admin",
+    display_name: "Owner",
     eligible: true,
   },
   enabled_providers: 1,
@@ -136,7 +136,7 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
 }
 
 describe("sign-in settings service", () => {
-  test("both methods are the signed-in admin's: a member and an admin's API key see and change nothing", async () => {
+  test("both methods are the signed-in owner's: a member and an owner's API key see and change nothing", async () => {
     const { admin, asked } = service();
     for (const who of [caller("member"), apiKey]) {
       for (const attempt of [
@@ -154,7 +154,7 @@ describe("sign-in settings service", () => {
     expect(asked).toEqual([]);
   });
 
-  test("an admin who is not the primary owner changes no sign-in method, and reaches no store", async () => {
+  test("an owner who is not the primary owner changes no sign-in method, and reaches no store", async () => {
     const { admin, asked } = service();
     for (const change of [
       { password_login: "emergency_only" as const },
@@ -203,7 +203,7 @@ describe("sign-in settings service", () => {
     }
   });
 
-  test("an admin's preview reads their workspace, and their apply goes to the store as theirs", async () => {
+  test("an owner's preview reads their workspace, and their apply goes to the store as theirs", async () => {
     const { admin, asked } = service();
     expect(await admin.previewLifetimeApply(caller("admin"))).toEqual(PREVIEW);
 
@@ -223,7 +223,7 @@ describe("sign-in settings service", () => {
     ]);
   });
 
-  test("an admin reads the credential lifetimes, and a change goes to the store as the admin's and answers its receipt", async () => {
+  test("an owner reads the credential lifetimes, and a change goes to the store as the owner's and answers its receipt", async () => {
     const { admin, asked } = service();
     expect(await admin.readLifetimes(caller("admin"))).toEqual({
       lifetimes: LIFETIMES,
@@ -255,7 +255,7 @@ describe("sign-in settings service", () => {
     });
   });
 
-  test("an admin reads the settings with who can be named, and one with no emergency admin", async () => {
+  test("an owner reads the settings with who can be named, and one with no emergency admin", async () => {
     const { admin, asked } = service({
       emergencyAdminCandidates: [
         { userId: USERS.admin, email: "admin@example.com", displayName: "A" },
@@ -286,7 +286,7 @@ describe("sign-in settings service", () => {
     });
   });
 
-  test("a change goes to the store as the admin's, with a receipt id of its own", async () => {
+  test("a change goes to the store as the owner's, with a receipt id of its own", async () => {
     const closed = { ...RECORD, passwordLogin: "emergency_only" as const };
     const { admin, asked } = service({
       setPasswordLogin: {

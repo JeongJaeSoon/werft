@@ -1,9 +1,9 @@
 export const homeKo = {
   "home.checklist.title": "시작하기",
-  "home.checklist.admin": "어드민 계정 만들기",
+  "home.checklist.admin": "오너 계정 만들기",
   "home.checklist.adminHint": "워크스페이스를 만든 계정입니다.",
-  "home.checklist.invite": "구성원 초대하기",
-  "home.checklist.inviteHint": "구성원 화면에서 초대 링크를 만듭니다.",
+  "home.checklist.invite": "멤버 초대하기",
+  "home.checklist.inviteHint": "멤버 화면에서 초대 링크를 만듭니다.",
   "home.checklist.agent": "에이전트 준비하기",
   "home.checklist.agentHint":
     "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
@@ -18,7 +18,7 @@ export const homeKo = {
   "home.checklist.sessionHint": "API로 시작한 세션이 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
   "home.checklist.progress": "{done} / {total} 완료",
-  "home.checklist.toMembers": "구성원 목록",
+  "home.checklist.toMembers": "멤버 목록",
   "home.checklist.toAgents": "에이전트 목록",
   "home.checklist.toSessions": "세션 목록",
   "home.overview.unknown": "—",
@@ -97,7 +97,7 @@ export const homeKo = {
   "home.todo.egress.one": "허용을 기다리는 주소 1개",
   "home.todo.keyService": "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
   "home.todo.keyServiceSince": "{since}부터 쓸 수 없습니다.",
-  "home.todo.egressNote": "어드민이 허용하거나 거절합니다.",
+  "home.todo.egressNote": "오너가 허용하거나 거절합니다.",
   "home.todo.ownerless": "관리자가 없는 에이전트 {count}개",
   "home.todo.ownerless.one": "관리자가 없는 에이전트 1개",
   "home.todo.keys": "곧 만료되는 API 키 {count}개",
@@ -139,7 +139,7 @@ export const homeKo = {
 
 export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.title": "Getting started",
-  "home.checklist.admin": "Create the admin account",
+  "home.checklist.admin": "Create the owner account",
   "home.checklist.adminHint": "The account that created the workspace.",
   "home.checklist.invite": "Invite members",
   "home.checklist.inviteHint": "Create an invite link under Members.",
@@ -241,7 +241,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.keyService":
     "The AWS KMS key that opens stored credentials cannot be used",
   "home.todo.keyServiceSince": "First seen {since}.",
-  "home.todo.egressNote": "A workspace admin allows or declines them.",
+  "home.todo.egressNote": "A workspace owner allows or declines them.",
   "home.todo.ownerless": "{count} agents without a manager",
   "home.todo.ownerless.one": "1 agent without a manager",
   "home.todo.keys": "API keys expiring soon: {count}",
@@ -285,7 +285,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
 
 export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.checklist.title": "はじめに",
-  "home.checklist.admin": "管理者アカウントを作成",
+  "home.checklist.admin": "オーナーアカウントを作成",
   "home.checklist.adminHint": "ワークスペースを作成したアカウントです。",
   "home.checklist.invite": "メンバーを招待",
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
@@ -388,7 +388,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.egress.one": "許可待ちのアドレス 1件",
   "home.todo.keyService": "保存した認証情報を開く AWS KMS のキーを使えません",
   "home.todo.keyServiceSince": "{since}から使えません。",
-  "home.todo.egressNote": "ワークスペース管理者が許可または却下します。",
+  "home.todo.egressNote": "ワークスペースオーナーが許可または却下します。",
   "home.todo.ownerless": "管理者がいないエージェント {count}件",
   "home.todo.ownerless.one": "管理者がいないエージェント 1件",
   "home.todo.keys": "まもなく期限切れになる API キー {count}件",

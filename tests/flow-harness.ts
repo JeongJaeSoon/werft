@@ -88,7 +88,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     pool = new Pool({ connectionString: database.url, max: 16 });
     db = drizzle(pool, { schema });
     agentId = await agentIn(db, owner);
-    // The person `asPerson` signs in as: an admin of the owner's workspace.
+    // The person `asPerson` signs in as: an owner of the owner's workspace.
     await db.insert(schema.users).values({
       id: owner,
       email: `${owner}@example.invalid`,

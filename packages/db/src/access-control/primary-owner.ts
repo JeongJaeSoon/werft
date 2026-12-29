@@ -31,7 +31,7 @@ export type OperatorPrimaryOwnerResult =
       workspaceId: string;
       previousUserId: string | null;
     }
-  /** No live admin has this address. */
+  /** No live owner has this address. */
   | { outcome: "not_found" };
 
 /** The workspace's primary owner, held against every other write of it. */
@@ -227,7 +227,7 @@ export async function loginMethodChanges(
 }
 
 /**
- * `admin set-primary-owner`: names the live admin of this address, for when
+ * `admin set-primary-owner`: names the live owner of this address, for when
  * the primary owner is gone or cannot sign in.
  */
 export async function setPrimaryOwnerAsOperator(
@@ -245,7 +245,7 @@ export async function setPrimaryOwnerAsOperator(
     if (!landing) return { outcome: "not_found" };
     const { workspaceId } = landing;
     // People before the workspace row, as every write by a person locks. The
-    // database refuses the name if they stopped being a live admin meanwhile.
+    // database refuses the name if they stopped being a live owner meanwhile.
     await lockPeople(tx, workspaceId, [user.id]);
     const previousUserId = await lockOwnerName(tx, workspaceId);
     const named = { userId: user.id, workspaceId, previousUserId };

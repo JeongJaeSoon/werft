@@ -243,8 +243,8 @@ describe("워크스페이스 설정", () => {
   });
 
   test.each([
-    ["어드민", adminMe],
-    ["구성원", memberMe],
+    ["오너", adminMe],
+    ["멤버", memberMe],
   ])(
     "Slack 화면에서 %s에게 보이는 스위치는 채널 검색 하나와 함께 쓰는 채널의 셋이다",
     async (_, who) => {
@@ -524,7 +524,7 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("구성원이 MCP 서버 주소를 열면 권한이 없다고 하고 개인 계정 MCP 결과 검토는 없다", async () => {
+  test("멤버가 MCP 서버 주소를 열면 권한이 없다고 하고 개인 계정 MCP 결과 검토는 없다", async () => {
     renderAt(MCP_SERVERS, { "GET /v1/auth/me": () => json(200, memberMe()) });
     await screen.findByText("이 화면을 볼 권한이 없습니다");
     expect(
@@ -643,7 +643,7 @@ describe("워크스페이스 설정", () => {
     expect(api.calls.filter((c) => c.path === RETENTION)).toHaveLength(1);
   });
 
-  test("[보안] 구성원이 일반 주소를 열면 다른 어드민 화면과 같은 권한 안내이고, 설정은 없다", async () => {
+  test("[보안] 멤버가 일반 주소를 열면 다른 오너 화면과 같은 권한 안내이고, 설정은 없다", async () => {
     const { api } = renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
@@ -664,13 +664,13 @@ describe("워크스페이스 설정", () => {
         apiError(
           403,
           "FORBIDDEN",
-          "Only an admin can change the WebFetch host check",
+          "Only an owner can change the WebFetch host check",
         ),
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("switch", PREFLIGHT_SWITCH));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 
@@ -729,7 +729,7 @@ describe("워크스페이스 설정", () => {
     expect(globalThis.getSelection?.()?.toString()).toBe(WORKSPACE_ID);
   });
 
-  test("어드민의 설정 메뉴는 워크스페이스 일반으로 연다", async () => {
+  test("오너의 설정 메뉴는 워크스페이스 일반으로 연다", async () => {
     renderAt("/", { "GET /v1/auth/me": () => json(200, adminMe()) });
     expect(
       (
@@ -738,7 +738,7 @@ describe("워크스페이스 설정", () => {
     ).toBe("/settings/workspace");
   });
 
-  test("구성원의 사이드바에는 워크스페이스 설정이 없다(개인 설정은 계정 메뉴: layout.test)", async () => {
+  test("멤버의 사이드바에는 워크스페이스 설정이 없다(개인 설정은 계정 메뉴: layout.test)", async () => {
     renderAt("/", { "GET /v1/auth/me": () => json(200, memberMe()) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(nav).findByRole("link", { name: "에이전트 관리" });
@@ -1046,7 +1046,7 @@ describe("워크스페이스 설정", () => {
     renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`PUT ${TOKEN}`]: () =>
-        apiError(403, "FORBIDDEN", "Only an admin can set it"),
+        apiError(403, "FORBIDDEN", "Only an owner can set it"),
     });
     const user = await setupUser();
     await openReplace(user);
@@ -1056,7 +1056,7 @@ describe("워크스페이스 설정", () => {
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 
@@ -1538,7 +1538,7 @@ describe("워크스페이스 설정", () => {
     ).toBeDefined();
   });
 
-  test("구성원은 토큰을 읽지 않는다", async () => {
+  test("멤버는 토큰을 읽지 않는다", async () => {
     const { api } = renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });

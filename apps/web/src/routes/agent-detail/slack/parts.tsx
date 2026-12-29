@@ -71,7 +71,7 @@ export function SlackTokenBlock({
   );
 }
 
-/** An app whose creation was cut short; a workspace admin makes it again. */
+/** An app whose creation was cut short; a workspace owner makes it again. */
 export function SlackAppCutShort({
   slack: { connect, busy },
   name,

@@ -70,7 +70,7 @@ export const permissionMatrixRowSchema = z.strictObject({
   agent_admin: z.boolean(),
   agent_inside: z.boolean().optional().meta({
     description:
-      "Whether everyone inside an agent, its admins and its managing team's members, may do it on that agent whatever their role. Absent from a server older than the field.",
+      "Whether everyone inside an agent, its owners and the people in its managing team, may do it on that agent whatever their role. Absent from a server older than the field.",
   }),
   primary_owner: z.boolean(),
   outside_share: z.boolean(),

@@ -711,7 +711,7 @@ describe("입력 검증(W24 규약)", () => {
     expect(within(dialog).getByLabelText("이메일")).toBeDefined();
   });
 
-  test("이미 구성원인 주소를 적으면 누르기 전에 까닭을 말하고 보내지 않는다", async () => {
+  test("이미 멤버인 주소를 적으면 누르기 전에 까닭을 말하고 보내지 않는다", async () => {
     const { api } = renderMembers();
     const { user, dialog } = await open();
     await user.type(
@@ -728,14 +728,14 @@ describe("입력 검증(W24 규약)", () => {
     expect(
       (
         await screen.findAllByText(
-          "이미 이 워크스페이스의 구성원인 주소입니다. 초대하지 않아도 됩니다.",
+          "이미 이 워크스페이스의 멤버인 주소입니다. 초대하지 않아도 됩니다.",
         )
       ).length,
     ).toBeGreaterThan(0);
     expect(invitePosts(api)).toEqual([]);
   });
 
-  test("이미 구성원인 주소라는 서버 거절(409)은 이메일 칸의 오류가 되고 누른 버튼 곁에서 말한다", async () => {
+  test("이미 멤버인 주소라는 서버 거절(409)은 이메일 칸의 오류가 되고 누른 버튼 곁에서 말한다", async () => {
     renderMembers(() =>
       apiError(
         409,
@@ -759,11 +759,11 @@ describe("입력 검증(W24 규약)", () => {
       .map((id) => document.getElementById(id)?.textContent)
       .join(" ");
     expect(described).toContain(
-      "이미 이 워크스페이스의 구성원인 주소입니다. 초대하지 않아도 됩니다.",
+      "이미 이 워크스페이스의 멤버인 주소입니다. 초대하지 않아도 됩니다.",
     );
     expect(document.activeElement?.textContent).toBe("초대 링크 만들기");
     expect((await refusalNote()).textContent).toContain(
-      "이미 이 워크스페이스의 구성원인 주소입니다.",
+      "이미 이 워크스페이스의 멤버인 주소입니다.",
     );
     expect(within(dialog).queryByLabelText("초대 링크") === null).toBe(true);
   });
@@ -814,7 +814,7 @@ describe("입력 검증(W24 규약)", () => {
     );
     const refusal = await screen.findByRole("alert");
     expect(refusal.textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "멤버 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 });

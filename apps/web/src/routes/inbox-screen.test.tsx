@@ -672,7 +672,7 @@ describe("inbox screen", () => {
         }),
     });
 
-    test("an agent's admin sees the setup of the agents they manage and no one else's", async () => {
+    test("an agent's manager sees the setup of the agents they manage and no one else's", async () => {
       const mine = agentItem("managing_channel_invite_needed", {
         id: randomUUID(),
         name: "내 에이전트",
@@ -1650,7 +1650,7 @@ describe("answering", () => {
     const press = within(list).getByRole("button", { name: "거절: 요청 2" });
     await user.click(press);
     expect((await refusalNote()).textContent).toBe(
-      "권한이 없습니다 — 어드민에게 요청하세요.",
+      "권한이 없습니다 — 오너에게 요청하세요.",
     );
     expect(press.isConnected).toBe(true);
     expect(document.activeElement === press).toBe(true);

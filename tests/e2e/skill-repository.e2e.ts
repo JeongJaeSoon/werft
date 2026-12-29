@@ -317,7 +317,7 @@ describe("a skill repository over public HTTP", () => {
       expect(await printed(pinnedId, read.turn_id)).toContain(MARKER);
 
       // 5. upstream moves on: a check leaves the new commit's content
-      // waiting, the version before it current until a manager approves it;
+      // waiting, the version before it current until an owner approves it;
       // approved, it is the skill's current version, which the session's
       // next turn does not take: the agent requires the version it named.
       pushed = true;

@@ -104,7 +104,7 @@ server {
 - The console entrance blocks `/internal` and its subpaths with `404`. nginx normalizes `/%69nternal/x` and `/x/../internal/x` before choosing a `location`, and rejects requests with a backslash (`\`, `%5C`) with `400`.
 - Use `$http_host` so non-443 ports stay intact (`$host` strips the port and breaks `Origin` checks). Disable SSE buffering and keep 1 hour read/send timeouts on the console entrance.
 
-2. If the public entrance's DNS name differs from the console's, an admin saves `https://<hooks-host>` (host only, no path prefix) under **Settings > Connections & tools > App integrations > Slack** ("Address for Slack notifications"). Saving sends the new address to all existing agent apps and shows the results. Use **Resend to failed apps** for any that failed.
+2. If the public entrance's DNS name differs from the console's, an owner saves `https://<hooks-host>` (host only, no path prefix) under **Settings > Connections & tools > App integrations > Slack** ("Address for Slack notifications"). Saving sends the new address to all existing agent apps and shows the results. Use **Resend to failed apps** for any that failed.
 
 The same goes for a tunnel such as Cloudflare Tunnel. Forward only the two Slack paths of the public hostname to `http://127.0.0.1:3000`, return `404` for the rest, and put the console on a separate hostname with restricted access.
 
@@ -183,4 +183,4 @@ Check these on the path you chose too. Local checks alone do not prove real inte
 
 ## Next steps [#다음에-읽을-곳]
 
-[Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).
+[Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys).

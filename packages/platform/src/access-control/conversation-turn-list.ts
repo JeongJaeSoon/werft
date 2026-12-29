@@ -128,7 +128,7 @@ export interface ConversationTurnListStore {
 }
 
 /**
- * Who reads an agent's conversation turns: owners, admins and the people
+ * Who reads an agent's conversation turns: owners and the people
  * inside the agent, each of them the conversations conversation.view gives
  * them alone: a DM's its person's, a private channel's its members' now. Any
  * other turn is not there for them: no line, no count, 404 by id.

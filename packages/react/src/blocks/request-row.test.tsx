@@ -249,13 +249,13 @@ test("who may not answer reads who may, and gets no answers", () => {
     <PermissionRow
       {...SHARED}
       readOnly={true}
-      reason="An admin can answer"
+      reason="An owner can answer"
       request={asked("Bash", { command: "ls" })}
       onAllow={() => {}}
       onDeny={() => {}}
     />,
   );
-  expect(view.getByText("An admin can answer")).toBeTruthy();
+  expect(view.getByText("An owner can answer")).toBeTruthy();
   expect(
     view.queryAllByRole("button").map((button) => button.textContent),
   ).toHaveLength(1);

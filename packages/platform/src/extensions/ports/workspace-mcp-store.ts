@@ -300,7 +300,7 @@ export type WorkspaceMcpServerRecord = {
   /** From the list last read; null when sessions can read it. */
   toolsUnlistable: WorkspaceMcpUnlistableTool | null;
   /**
-   * What a tool no admin chose for gets: `read_only` (the read tools only)
+   * What a tool no owner chose for gets: `read_only` (the read tools only)
    * or `allow_all`; a value a later release stored reads as itself.
    */
   toolDefault: string;
@@ -309,7 +309,7 @@ export type WorkspaceMcpServerRecord = {
    * empty when a release that kept no marks read that list.
    */
   toolsReadOnly: string[];
-  /** An admin's `allow` or `block` by tool name. */
+  /** An owner's `allow` or `block` by tool name. */
   toolChoices: Record<string, string>;
   /** Whether an agent created from now on starts with the server on. */
   defaultInstall: boolean;
@@ -516,7 +516,7 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "not_found" | "actor_inactive" | "already_checked" }
   >;
   /**
-   * Replaces the server's default and every admin word for a listed tool, as
+   * Replaces the server's default and every owner word for a listed tool, as
    * `savedToolWords` says, with a receipt of both before and after and of the
    * allows it dropped; `receiptId` is null when nothing changed. `expected` is what the caller last read: `stale`, and nothing
    * changed, when they are others by now.
@@ -626,7 +626,7 @@ export interface WorkspaceMcpOAuthStore {
   /**
    * Writes the pending flow (and a client DCR just registered), unless the
    * server's client is no longer `expectedClientId`, the one the sign-in
-   * was built for: another admin's registration or a hand-made client
+   * was built for: another owner's registration or a hand-made client
    * landed meanwhile (`client_changed`).
    */
   beginFlow(

@@ -31,10 +31,10 @@ type ActionRule = {
   outOfShare?: true;
   /** Refused to one whom the session's share lets only read it. */
   viewOnlyRefused?: true;
-  /** What an agent's admin may also do on that agent, whatever their role. */
+  /** What an agent's manager may also do on that agent, whatever their role. */
   agentAdmin?: true;
   /**
-   * What everyone inside the agent may do on it: its admins and its managing
+   * What everyone inside the agent may do on it: its owners and its managing
    * team's members as they are now.
    */
   agentInside?: true;
@@ -80,7 +80,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "agent.budget.manage": { roles: MANAGERS },
   "api_connection.manage": { roles: MANAGERS },
   "binding.manage": { roles: MANAGERS, agentAdmin: true },
-  // No role approves: only the agent's own admins do, workspace admins
+  // No role approves: only the agent's own managers do, workspace owners
   // included only when they administer the agent.
   "binding.approve": { roles: [], agentAdmin: true },
   "binding.reenable": { judged: "reenable", recordAllowed: true },

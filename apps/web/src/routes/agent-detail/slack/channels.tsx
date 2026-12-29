@@ -252,7 +252,7 @@ function defaultReportOf(rollout: string | undefined): ReportMode | null {
   return rollout === "on" ? "progress" : "per_step";
 }
 
-/** What an agent's admin answers to a private channel that waits. */
+/** What an agent's manager answers to a private channel that waits. */
 const DECISIONS = [
   {
     decision: "approve",
@@ -676,7 +676,7 @@ export function SlackChannels({
         void cache.invalidateQueries({ queryKey: [...key, "bindings"] });
     },
   });
-  // The server lets only the agent's own admins approve: a workspace admin
+  // The server lets only the agent's own managers approve: a workspace owner
   // who is not one sees the row wait like anyone else.
   const canApprove = useAdministersAgent();
   const resolve = useMutation({

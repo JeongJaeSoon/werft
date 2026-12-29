@@ -42,7 +42,7 @@ export interface LinkedSurfaceAccountStore {
  * no link, or no install left to ask through and nothing known, is a member.
  * `external`: one belongs to another organization. `unconfirmed`: Slack
  * cannot tell now. `unreadable`: it refuses the token of every install, which
- * only an admin can put right.
+ * only an owner can put right.
  */
 export type LinkedSurfaceKind =
   | "member"

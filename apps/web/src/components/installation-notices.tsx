@@ -21,7 +21,7 @@ import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import type { MessageKey } from "../i18n/ko.ts";
 
-// Another admin may close it, and a restart may add to it.
+// Another owner may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
 
 /**
@@ -50,7 +50,7 @@ const dateAndTime = (locale: string, at: string) =>
 /** What a page that fills the screen's height subtracts (tokens.css). */
 const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
-/** What the server tells the people who run the installation (admins) of it. */
+/** What the server tells the people who run the installation (owners) of it. */
 export function useInstallationStatusRead() {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
@@ -227,7 +227,7 @@ function LoginMethodChanges(props: {
   });
 }
 
-/** An admin added: alone, and as one of several. */
+/** An owner added: alone, and as one of several. */
 const ADDED_SAID = {
   role_change: [
     "shell.adminsAdded.role_change",
@@ -249,7 +249,7 @@ const ADDED_SAID = {
   ],
 } as const;
 
-/** The same of the admins added, each with who added them. */
+/** The same of the owners added, each with who added them. */
 function AdminsAdded(props: {
   added: NonNullable<NonNullable<AuthMeResponse["user"]>["admins_added"]>;
   when: (at: string) => string;
@@ -373,7 +373,7 @@ function SlackChannelMembersNotice({
 /**
  * Standing notes above every console page. Checkpoints a test installation
  * gave up when it was switched back on are for the people who run it
- * (admins), and stay until one of them closes the note, which closes it for
+ * (owners), and stay until one of them closes the note, which closes it for
  * all of them.
  */
 export function InstallationNotices() {

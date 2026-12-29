@@ -60,7 +60,7 @@ export const sessionShareSchema = z
     updated_at: timestampSchema.nullable(),
     audience_limited: z.boolean().meta({
       description:
-        "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name.",
+        "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, the agent's managers and the people in its managing team are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name.",
     }),
     audience: z.enum(SESSION_AUDIENCE_VALUES).optional().meta({
       description:
@@ -202,7 +202,7 @@ export const listAdminSessionsResponseSchema = z
   .strict();
 
 const hiddenAtSchema = timestampSchema.nullable().meta({
-  description: "When an admin hid it; null while it is not hidden.",
+  description: "When an owner hid it; null while it is not hidden.",
 });
 
 /** Ids, kinds, counts and times only: nothing anyone wrote. */
@@ -278,7 +278,7 @@ export type AdminClosePullRequestsResponse = z.infer<
 >;
 
 // Ids, a state and times only: a session behind a private channel is
-// revoked by an admin outside it, so nothing of its content comes back.
+// revoked by an owner outside it, so nothing of its content comes back.
 export const adminRevokeSessionExecutionResponseSchema = z
   .object({
     session_id: sessionIdSchema,

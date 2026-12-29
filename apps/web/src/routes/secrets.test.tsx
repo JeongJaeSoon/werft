@@ -248,7 +248,7 @@ describe("[보안] the workspace's secrets", () => {
     ],
     [
       "credential_route_host",
-      "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다. AI 모델의 주소라면 어드민이 외부 사이트 접속에서 먼저 허용해야 합니다.",
+      "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다. AI 모델의 주소라면 오너가 외부 사이트 접속에서 먼저 허용해야 합니다.",
     ],
   ])(
     "a save refused with %s keeps the dialog and says why, without the value",

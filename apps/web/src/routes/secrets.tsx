@@ -38,7 +38,7 @@ export const secretsSearch = ({
   tab: tab === "requests" ? tab : undefined,
 });
 
-/** Settings > Connections and tools > Secrets: the workspace managers'. */
+/** Settings > Connections and tools > Secrets: the workspace owners'. */
 export function SecretsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))

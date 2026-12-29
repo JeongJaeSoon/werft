@@ -76,7 +76,7 @@ async function scopesOf(
       continue;
     }
     // A registered repository's version only as `repositoryVersionUsable`
-    // hands it out; a pin made before managers approved keeps its version.
+    // hands it out; a pin made before owners approved keeps its version.
     if (
       attachment.mode !== "forbidden" &&
       (attachment.ofRepository

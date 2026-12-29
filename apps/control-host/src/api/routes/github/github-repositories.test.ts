@@ -188,7 +188,7 @@ function memoryRepositories() {
 
 function memoryPins() {
   const rows: GitHubRepositoryPin[] = [];
-  /** The request each selection or admin write was handed, in order. */
+  /** The request each selection or owner write was handed, in order. */
   const requests: (string | null | undefined)[] = [];
   const held = (repositoryId: string, role: string) =>
     rows.find((pin) => pin.repositoryId === repositoryId && pin.role === role);

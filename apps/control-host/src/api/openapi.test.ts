@@ -87,7 +87,7 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 
 // Cookie-only operations no console screen calls yet.
 const SCREEN_PENDING_AUTH =
-  "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
+  "console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
   "get /v1/admin/sessions",
   "get /v1/agents/{id}/caller-limits",
@@ -336,7 +336,7 @@ describe("OpenAPI document", () => {
           "Achievements",
         ],
       },
-      { name: "Administration", tags: ["Admin", "Recovery"] },
+      { name: "Administration", tags: ["Owner", "Recovery"] },
       {
         name: "Operations",
         tags: ["Installation settings", "Health", "Limits & receipts"],
@@ -366,7 +366,7 @@ describe("OpenAPI document", () => {
       ["get", "/v1/admin/frozen-sessions"],
       ["post", "/v1/admin/sessions/{id}/pull-requests/close"],
     ] as const) {
-      expect(tagOf(method, path), `${method} ${path}`).toBe("Admin");
+      expect(tagOf(method, path), `${method} ${path}`).toBe("Owner");
     }
     expect(
       tagOf("post", "/v1/workspaces/{id}/members/{userId}/password-reset"),
@@ -993,7 +993,7 @@ describe("OpenAPI document", () => {
     expect(bootstrap?.responses["409"]).toEqual(
       expect.objectContaining({
         description: expect.stringMatching(
-          /^- `BOOTSTRAP_DONE`: An admin already exists/,
+          /^- `BOOTSTRAP_DONE`: An owner already exists/,
         ),
       }),
     );
@@ -1055,7 +1055,7 @@ describe("OpenAPI document", () => {
 
   test("a cookie-only operation's scope is one the member role's session holds", () => {
     // The 403 text omits the scope of a cookie-only operation on that premise.
-    // Admin holds every scope, so only a narrower role can fail this.
+    // Owner holds every scope, so only a narrower role can fail this.
     const memberScopes: readonly string[] = scopesForRole("member");
     for (const route of ROUTES) {
       const scope = operation(route.method, route.path)["x-scope"];

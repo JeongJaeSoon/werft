@@ -406,7 +406,7 @@ test("a member who saves installation settings is refused and nothing is stored 
 });
 
 /**
- * An admin over a saved redirect list and every workspace's allowed
+ * An owner over a saved redirect list and every workspace's allowed
  * addresses, whose store refuses as the Postgres one does under its lock.
  */
 function overlapAdmin(saved: string[]) {

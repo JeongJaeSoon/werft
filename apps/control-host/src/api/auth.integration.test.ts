@@ -167,7 +167,7 @@ integration("auth API on PostgreSQL", () => {
   let workspaceId = "";
   let signedInId = "";
 
-  // Adds a second admin once, so the workspace keeps a live admin while the
+  // Adds a second owner once, so the workspace keeps a live owner while the
   // one these tests sign in as is demoted or disabled; returns that one's id.
   async function keepAnotherAdmin(): Promise<string> {
     if (signedInId !== "") return signedInId;
@@ -190,7 +190,7 @@ integration("auth API on PostgreSQL", () => {
       .select({ id: users.id })
       .from(users)
       .where(eq(users.email, "owner@example.com"));
-    if (!signedIn) throw new Error("no signed-in admin");
+    if (!signedIn) throw new Error("no signed-in owner");
     signedInId = signedIn.id;
     return signedInId;
   }
@@ -218,7 +218,7 @@ integration("auth API on PostgreSQL", () => {
     expect(check.status).toBe(204);
   });
 
-  test("a setup link creates admin + workspace + membership once; reusing it is 401 and no new link is issued", async () => {
+  test("a setup link creates owner + workspace + membership once; reusing it is 401 and no new link is issued", async () => {
     const setupToken = await liveSetupToken(db);
     // Checking the link does not spend it.
     const check = await json("/v1/auth/setup-link/check", {
@@ -254,7 +254,7 @@ integration("auth API on PostgreSQL", () => {
     expect(await db.$count(setupLinks)).toBe(0);
   });
 
-  test("the first workspace's first receipt names the setup link that made its admin", async () => {
+  test("the first workspace's first receipt names the setup link that made its owner", async () => {
     const written = await db
       .select()
       .from(receipts)

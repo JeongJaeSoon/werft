@@ -823,7 +823,7 @@ describe("GET /v1/sessions validation", () => {
     ).toBe(400);
   });
 
-  test("counts answer an admin with out_of_view, and cost and open requests read for the same agent", async () => {
+  test("counts answer an owner with out_of_view, and cost and open requests read for the same agent", async () => {
     const queries: unknown[] = [];
     const none = {
       queued: 0,

@@ -426,11 +426,11 @@ describe("i18n", () => {
       ja: "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
     },
     {
-      name: "the webhook-failed hint for a member asks an admin, in every locale",
+      name: "the webhook-failed hint for a member asks an owner, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
     },
   ] as const;
 
@@ -444,9 +444,9 @@ describe("i18n", () => {
     expect(ja[hint.key]).toBe(hint.ja);
   });
 
-  test("ja names the workspace role apart from the agent administrator in one sentence", () => {
+  test("ja names the workspace role apart from the agent manager in one sentence", () => {
     expect(ja["slack.error.eventsUrl"]).not.toMatch(
-      /(?<!ワークスペースの)管理者/,
+      /(?<!ワークスペースの?)オーナー/,
     );
   });
 
@@ -482,7 +482,7 @@ describe("i18n", () => {
   );
 
   // Old row names that are also plain nouns: a model connection is what a
-  // provider holds, and an agent can have no admin. They are old only where
+  // provider holds, and an agent can have no owner. They are old only where
   // they name the row, so the keys below, which use them as nouns, stay.
   const OLD_MENU_WORDS = {
     ko: [/모델 연결/, /관리자 없는 에이전트/],
@@ -562,7 +562,7 @@ describe("i18n", () => {
     ["ko", "설정의 연동으로 가세요"],
     [
       "ko",
-      "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+      "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 오너가 설정의 허용 주소에서 바꿉니다.",
     ],
     ["ko", "설정 > 실행 환경 > 패키지"],
     ["ko", "설정 > 실행 환경"],
@@ -591,7 +591,7 @@ describe("i18n", () => {
     ["en", "Agents without admins"],
     [
       "en",
-      "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+      "The addresses this agent may reach without a credential. Workspace owners change them under Allowed addresses in settings.",
     ],
     ["en", "Settings > Runtime > Packages: what the worker images can run"],
     ["en", "Pick the images under Settings > Runtime."],
@@ -616,13 +616,13 @@ describe("i18n", () => {
     ["ja", "連携 > GitHub に戻る"],
     ["ja", "ワークスペース設定 > 連携"],
     ["ja", "ワークスペース設定 > モデル接続"],
-    ["ja", "管理者が設定のモデル接続で、そのモデルをオンにします。"],
+    ["ja", "オーナーが設定のモデル接続で、そのモデルをオンにします。"],
     ["ja", "設定のモデル接続でキーを入れます。"],
     ["ja", "設定の「連携」からやり直してください"],
     ["ja", "「連携」を開く"],
     [
       "ja",
-      "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+      "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースオーナーが設定の「許可するアドレス」で変更します。",
     ],
     ["ja", "設定 > 実行環境 > パッケージ"],
     ["ja", "設定 > 実行環境"],
@@ -827,7 +827,7 @@ describe("i18n", () => {
         when: "Dec 27",
       }),
     ).toBe(
-      "Park made you an admin on Dec 27. If you didn't expect this, ask Park or another admin.",
+      "Park made you an owner on Dec 27. If you didn't expect this, ask Park or another owner.",
     );
   });
 

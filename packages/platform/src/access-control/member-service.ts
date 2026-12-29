@@ -24,7 +24,7 @@ const REFUSALS = {
   last_admin: () =>
     new SessionServiceError(
       "LAST_ADMIN",
-      "The workspace must keep at least one live admin",
+      "The workspace must keep at least one live owner",
     ),
   emergency_admin: EMERGENCY_ADMIN,
   primary_owner: PRIMARY_OWNER,
@@ -146,7 +146,7 @@ export function createMemberService(deps: {
     },
 
     /**
-     * For an agent's admins and the workspace's: the sessions of the agent
+     * For an agent's managers and the workspace's: the sessions of the agent
      * that go on without the person who asked for them.
      */
     async listDepartedRequesterSessions(

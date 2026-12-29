@@ -414,7 +414,7 @@ const heldInput = sql`EXISTS (
 const ownsHeldText = (row: Pick<WaitingRow, "grade" | "held">) =>
   row.held && row.grade !== "m1_to_task";
 
-// Lock order, as the switch's lowering and an admin's delete take theirs:
+// Lock order, as the switch's lowering and an owner's delete take theirs:
 // the agent (the gate), then buffered inputs, then judgment rows.
 
 /** A held reply of work going on (`m1_to_task`), its text the receive path's. */
@@ -1105,7 +1105,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             post === undefined ||
             post.body === null
           ) {
-            // Its input went (a delete, an admin's): nothing left to judge.
+            // Its input went (a delete, an owner's): nothing left to judge.
             await db.transaction((tx) =>
               dropReply(tx, row, {
                 outcome: "failed",

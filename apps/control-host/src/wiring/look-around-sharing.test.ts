@@ -51,7 +51,7 @@ const bindingOf = (heard: Heard) => ({
 });
 
 const now = () => NOW;
-/** All an admin can turn on: a look-around is not for a shared channel yet. */
+/** All an owner can turn on: a look-around is not for a shared channel yet. */
 const switchesOf = async () => ({
   workspace: { calls: true, tools: true, files: true },
   channel: { tools: true, files: true },

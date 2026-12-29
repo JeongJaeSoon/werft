@@ -243,7 +243,7 @@ export const loginProviderTestResultSchema = z.discriminatedUnion("passed", [
 ]);
 
 /**
- * Who may sign in with a password. `emergency_only`: the emergency admin
+ * Who may sign in with a password. `emergency_only`: the primary owner
  * alone; everyone else comes in through a provider.
  */
 export const PASSWORD_LOGIN_VALUES = ["on", "emergency_only"] as const;
@@ -282,7 +282,7 @@ export const loginSettingsResponseSchema = z
     ),
     /**
      * The caller has an account of a provider that is on. Without one,
-     * closing passwords is refused unless the caller is the emergency admin.
+     * closing passwords is refused unless the caller is the primary owner.
      */
     caller_has_provider_account: z.boolean(),
   })

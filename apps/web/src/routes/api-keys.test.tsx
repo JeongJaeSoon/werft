@@ -602,7 +602,7 @@ describe("API key", () => {
     ).toBe("에이전트를 고르세요");
   });
 
-  test("에이전트 관리자인 구성원은 자기가 관리하는 에이전트만 고른다", async () => {
+  test("에이전트 관리자인 멤버는 자기가 관리하는 에이전트만 고른다", async () => {
     const { api } = renderAt(NEW_AGENT, { ...memberOk, ...keysServer() });
     const user = await setupUser();
     await user.click(await screen.findByRole("combobox", { name: "에이전트" }));
@@ -611,7 +611,7 @@ describe("API key", () => {
     expect(document.body.textContent).not.toContain("api_key.manage");
   });
 
-  test("에이전트 관리자인 구성원은 자기 에이전트의 key를 받고, 값은 그 화면에서 한 번만 보인다", async () => {
+  test("에이전트 관리자인 멤버는 자기 에이전트의 key를 받고, 값은 그 화면에서 한 번만 보인다", async () => {
     const { api, history, services } = renderAt(NEW_AGENT, {
       ...memberOk,
       ...keysServer(),
@@ -743,7 +743,7 @@ describe("API key", () => {
     expect(screen.queryByText("관리하는 에이전트가 없습니다.")).toBeNull();
   });
 
-  test("관리하는 에이전트가 없는 구성원에게는 에이전트 key와 조직 API key로 가는 길이 없다", async () => {
+  test("관리하는 에이전트가 없는 멤버에게는 에이전트 key와 조직 API key로 가는 길이 없다", async () => {
     const { services } = renderAt(PERSONAL, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
@@ -969,7 +969,7 @@ describe("API key", () => {
       ]),
     });
     expect(
-      await screen.findByText("어드민이 폐기함 · 노트북을 잃어버림"),
+      await screen.findByText("오너가 폐기함 · 노트북을 잃어버림"),
     ).toBeDefined();
     expect(cells(rows()[0])[4]).toStartWith("폐기됨");
   });
@@ -1007,7 +1007,7 @@ describe("API key", () => {
     await chooseAgent(user, "Billing");
     await user.click(screen.getByRole("button", { name: "키 만들기" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "에이전트 키 발급 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "에이전트 키 발급 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
     );
   });
 
@@ -1101,7 +1101,7 @@ describe("최대 수명과 key 목록", () => {
       name: "inside",
       expires_at: fromNow(300),
     }),
-    // Issued long before the maximum; the admin's apply brought it inside.
+    // Issued long before the maximum; the owner's apply brought it inside.
     personal({
       id: crypto.randomUUID(),
       name: "old, applied",
@@ -1211,7 +1211,7 @@ describe("최대 수명과 key 목록", () => {
       ...lifetimesServer,
     });
     await screen.findByText("inside");
-    // The member keeps the no-expiry warning; only the admin's pill is withheld.
+    // The member keeps the no-expiry warning; only the owner's pill is withheld.
     expect(screen.getAllByText("만료 없음").length).toBeGreaterThan(0);
     expect(readsLifetimes(api.calls)).toBe(false);
     expect(pills()).toEqual([]);
@@ -1231,7 +1231,7 @@ describe("최대 수명과 key 목록", () => {
     await screen.findByText("applied");
     const meta = document.querySelector("[data-expiry]") as HTMLElement;
     expect(meta.dataset.expiry).toBe("applied");
-    expect(meta.textContent).toStartWith("어드민이 정함 · ");
+    expect(meta.textContent).toStartWith("오너가 정함 · ");
   });
 });
 

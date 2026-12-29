@@ -746,7 +746,7 @@ function ModelsDialog({
   const { client } = useWerft();
   const role = useRole();
   const [error, setError] = useState<string | null>(null);
-  // Null until an admin toggles one, so the saved list shows through.
+  // Null until an owner toggles one, so the saved list shows through.
   const [checked, setChecked] = useState<ReadonlySet<string> | null>(null);
   const discovery = useQuery(
     connectionModelsQuery(client, id ?? "", id !== null),
@@ -978,7 +978,7 @@ const AGENT_KINDS = CONNECTION_KINDS.filter((kind) => kind !== DECISION_KIND);
 
 /**
  * What a new connection sends. No billing: the server judges each model's
- * charge, and an admin changes it per model afterwards.
+ * charge, and an owner changes it per model afterwards.
  */
 type NewConnection = Omit<
   CreateSettingsConnectionRequest,

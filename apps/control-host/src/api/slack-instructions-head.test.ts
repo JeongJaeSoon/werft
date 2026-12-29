@@ -115,7 +115,7 @@ describe("the branch head read over the real policy", () => {
     await pool?.close();
   });
 
-  test("an admin and the agent's admin read its repository's head", async () => {
+  test("an owner and the agent's manager read its repository's head", async () => {
     for (const caller of [user("admin", "admin"), user("adminOfA", "member")]) {
       reads.length = 0;
       expect(await heads.getSlackInstructionsHead(caller, agents.a)).toEqual({
@@ -127,7 +127,7 @@ describe("the branch head read over the real policy", () => {
     }
   });
 
-  test("an agent this workspace does not have is NOT_FOUND, even for an admin", async () => {
+  test("an agent this workspace does not have is NOT_FOUND, even for an owner", async () => {
     reads.length = 0;
     const missing = await heads
       .getSlackInstructionsHead(user("admin", "admin"), crypto.randomUUID())
@@ -136,7 +136,7 @@ describe("the branch head read over the real policy", () => {
     expect(reads).toEqual([]);
   });
 
-  test("a member, or another agent's admin, is refused before GitHub is read", async () => {
+  test("a member, or another agent's manager, is refused before GitHub is read", async () => {
     for (const caller of [
       user("member", "member"),
       user("adminOfB", "member"),

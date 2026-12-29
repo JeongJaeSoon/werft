@@ -221,7 +221,7 @@ const idByName = async (name: string) => {
   return { id: row?.id ?? "" };
 };
 
-/** Of Kim, whom Park invited: to the other admins, and to Park. */
+/** Of Kim, whom Park invited: to the other owners, and to Park. */
 const INVITE: NewAdminFacts = {
   admin_name: "Kim",
   by_name: "Park",
@@ -233,8 +233,8 @@ const INVITED = [
   ["Park", "admin_added", OWN_INVITE],
 ];
 
-describe("each way to become an admin is told to the admins", () => {
-  test("a role changed by an admin, but not to that admin or to a member", async () => {
+describe("each way to become an owner is told to the owners", () => {
+  test("a role changed by an owner, but not to that owner or to a member", async () => {
     await ownApp();
     const park = await someone("Park", "admin");
     const lee = await someone("Lee", "admin");
@@ -278,7 +278,7 @@ describe("each way to become an admin is told to the admins", () => {
     expect(await inConsole(kim)).toEqual([]);
   });
 
-  test("an invite of somebody who is no admin any more, or has left, is told to the rest by their name", async () => {
+  test("an invite of somebody who is no owner any more, or has left, is told to the rest by their name", async () => {
     await ownApp();
     const lee = await someone("Lee", "admin");
     for (const leaves of [false, true]) {
@@ -333,7 +333,7 @@ describe("each way to become an admin is told to the admins", () => {
     expect(await inConsole(await idByName("Kim"))).toEqual([]);
   });
 
-  test("a suspended person an invite brings back as an admin", async () => {
+  test("a suspended person an invite brings back as an owner", async () => {
     const park = await someone("Park", "admin");
     const kim = await someone("Kim", "member");
     await db
@@ -353,7 +353,7 @@ describe("each way to become an admin is told to the admins", () => {
     expect(await inConsole(kim)).toEqual([]);
   });
 
-  test("the admin the server's operator recovers", async () => {
+  test("the owner the server's operator recovers", async () => {
     await ownApp();
     const park = await someone("Park", "admin");
     const recover = async () =>
@@ -370,11 +370,11 @@ describe("each way to become an admin is told to the admins", () => {
         workspaceName: "ws",
         receiptId: randomUUID(),
       });
-    // While there is an admin to tell, nobody is recovered.
+    // While there is an owner to tell, nobody is recovered.
     await expect(recover()).rejects.toBeInstanceOf(BootstrapDoneError);
     expect(await inConsole(park)).toEqual([]);
 
-    // Only a workspace the triggers no longer keep has no live admin.
+    // Only a workspace the triggers no longer keep has no live owner.
     await client.exec("SET session_replication_role = replica");
     await client.exec("UPDATE memberships SET disabled_at = now()");
     await client.exec("SET session_replication_role = origin");
@@ -398,7 +398,7 @@ describe("each way to become an admin is told to the admins", () => {
   });
 });
 
-describe("what makes nobody an admin is told to nobody", () => {
+describe("what makes nobody an owner is told to nobody", () => {
   test("a member joining by themselves, or by an invite", async () => {
     await ownApp();
     const park = await someone("Park", "admin");
@@ -415,7 +415,7 @@ describe("what makes nobody an admin is told to nobody", () => {
     expect(await inConsole(lee)).toEqual([]);
   });
 
-  test("no sign-in service may let people join by themselves as admins", async () => {
+  test("no sign-in service may let people join by themselves as owners", async () => {
     // Joining by themselves writes no receipt, so nobody would be told.
     const refused = await seedLoginProvider(db, {
       issuer: "https://keycloak.example.invalid",
@@ -428,7 +428,7 @@ describe("what makes nobody an admin is told to nobody", () => {
     expect(refused).toBe("login_providers_jit_role_check");
   });
 
-  test("the same change again, an admin made a member, an admin's own invite", async () => {
+  test("the same change again, an owner made a member, an owner's own invite", async () => {
     await ownApp();
     const park = await someone("Park", "admin");
     const lee = await someone("Lee", "admin");
@@ -455,7 +455,7 @@ describe("what makes nobody an admin is told to nobody", () => {
   });
 });
 
-test("a person is told once, and of no admin made before they were one", async () => {
+test("a person is told once, and of no owner made before they were one", async () => {
   await ownApp();
   const park = await someone("Park", "admin");
   const lee = await someone("Lee", "admin");
@@ -478,7 +478,7 @@ test("a person is told once, and of no admin made before they were one", async (
     ["Lee", "admin_added", facts],
   ]);
   expect(await inConsole(choi)).toEqual([toChoi]);
-  // Kim, an admin by now, is told of both: of themselves, and of Choi.
+  // Kim, an owner by now, is told of both: of themselves, and of Choi.
   expect((await inConsole(kim)).map((one) => one.via)).toEqual([
     "role_change",
     "you_by_role_change",
@@ -490,9 +490,9 @@ test("a person is told once, and of no admin made before they were one", async (
   expect(await inConsole(lee, new Date(Date.now() + 60_000))).toEqual([]);
 });
 
-describe("a new admin's notice goes only to people who are admins when it is sent", () => {
+describe("a new owner's notice goes only to people who are owners when it is sent", () => {
   test.each([
-    ["an admin still", {}, null],
+    ["an owner still", {}, null],
     ["a member by then", { role: "member" as const }, "not_an_admin"],
     ["suspended by then", { disabledAt: new Date() }, "not_a_member"],
   ])("%s", async (_label, change, errorCode) => {
@@ -500,7 +500,7 @@ describe("a new admin's notice goes only to people who are admins when it is sen
     const park = await someone("Park", "admin");
     const lee = await someone("Lee", "admin");
     const kim = await someone("Kim", "member");
-    // An admin elsewhere, which counts for nothing here.
+    // An owner elsewhere, which counts for nothing here.
     const elsewhere = randomUUID();
     await db
       .insert(workspaces)
@@ -540,7 +540,7 @@ describe("a new admin's notice goes only to people who are admins when it is sen
   });
 });
 
-test("another workspace's admins are told nothing", async () => {
+test("another workspace's owners are told nothing", async () => {
   const park = await someone("Park", "admin");
   const kim = await someone("Kim", "member");
   const elsewhere = randomUUID();
@@ -602,7 +602,7 @@ test("a role changes even while no notice can be kept", async () => {
   expect(await inSlack()).toHaveLength(2);
 });
 
-test("a receipt from before the notice says nothing of a new admin", async () => {
+test("a receipt from before the notice says nothing of a new owner", async () => {
   await ownApp();
   const park = await someone("Park", "admin");
   const lee = await someone("Lee", "admin");

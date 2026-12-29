@@ -11,7 +11,7 @@ import type { AgentWebSearchStore } from "./ports/agent-web-search-store.ts";
 
 /**
  * One agent's WebSearch: read by whoever reads the agent's settings, turned
- * off or back on by an admin of the workspace alone, signed in.
+ * off or back on by an owner of the workspace alone, signed in.
  */
 export function createAgentWebSearchService(deps: {
   authorization: AuthorizationPolicy;
@@ -45,7 +45,7 @@ export function createAgentWebSearchService(deps: {
       if (caller.subject.principal?.kind !== "user" || !userId) {
         throw new SessionServiceError(
           "FORBIDDEN",
-          "Web search is turned on or off by a signed-in admin, not with an API key",
+          "Web search is turned on or off by a signed-in owner, not with an API key",
           undefined,
           { reason_code: "person_required" },
         );

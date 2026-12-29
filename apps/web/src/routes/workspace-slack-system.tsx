@@ -60,7 +60,7 @@ const SENDING_POLL_MS = 3_000;
 const systemKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "slack-system-app");
 
-/** The workspace's own Slack app; only admins may read it. */
+/** The workspace's own Slack app; only owners may read it. */
 export function useSlackSystemApp(): UseQueryResult<SlackSystemApp, unknown> {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id ?? "";

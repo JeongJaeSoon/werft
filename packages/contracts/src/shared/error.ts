@@ -74,7 +74,7 @@ export const API_ERROR_CODE_VALUES = [
   "SLACK_APP_GONE",
   "AGENT_NOT_ACTIVE",
   // Installing an agent's Slack app: the install link's state is unknown,
-  // spent, expired or another's; Slack sent the admin back with an error;
+  // spent, expired or another's; Slack sent the owner back with an error;
   // Slack's answer is not the expected app, team or scopes; the app is
   // already installed in that team for another workspace.
   "SLACK_INSTALL_STATE_INVALID",
@@ -90,14 +90,14 @@ export const API_ERROR_CODE_VALUES = [
   // An invite that was revoked, replaced by a newer one, or has expired.
   "INVITE_EXPIRED",
   "INVITE_USED",
-  // The change would leave the workspace with no live admin.
+  // The change would leave the workspace with no live owner.
   "LAST_ADMIN",
   // Removing the last person or team that administers an agent.
   "LAST_AGENT_ADMIN",
-  // Naming an admin of an agent no one administers: a disabled person, or a
+  // Naming a manager of an agent no one administers: a disabled person, or a
   // team that is deleted or has no active member, would leave it so.
   "ADMIN_SUBJECT_INACTIVE",
-  // Naming an admin from the ownerless list for an agent that is archived or
+  // Naming an owner from the ownerless list for an agent that is archived or
   // that someone administers again.
   "AGENT_NOT_OWNERLESS",
   // A manager changing their own role or access.

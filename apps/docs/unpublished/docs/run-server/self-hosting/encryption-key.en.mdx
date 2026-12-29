@@ -3,14 +3,14 @@ title: "Where the encryption key is kept"
 description: "Choose where the key that seals stored secrets is kept, and move to another key"
 pageId: "P46"
 docType: "Task"
-audience: "Installation operators"
+audience: "Server operators"
 outcome: "Choose where the key that seals stored secrets is kept, and move to another key"
 ---
 
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-Werft seals the model keys, MCP server credentials, and Slack and GitHub app secrets registered in the console before it stores them in the database. Here an installation operator chooses where the key that opens them is kept, and moves the values already stored to a new key.
+Werft seals the model keys, MCP server credentials, and Slack and GitHub app secrets registered in the console before it stores them in the database. Here a server operator chooses where the key that opens them is kept, and moves the values already stored to a new key.
 
 One setting names the key: `PLATFORM_SECRET_KEY`, or `PLATFORM_SECRET_KEY_FILE` to give it as a file. It takes either a 64-character hex key or the address of an AWS KMS key. An installation that runs on a hex key now has nothing to change.
 
@@ -146,7 +146,7 @@ As [that section](/run-server/self-hosting/recover#3-마스터-키-바꾸기) sa
 <a id="kms가-답하지-않을-때" />
 ## When KMS does not answer
 
-A value that has been opened is kept in memory for 5 minutes. While KMS does not answer, it is used for up to 1 hour from when it was opened. Settings shows admins the reason.
+A value that has been opened is kept in memory for 5 minutes. While KMS does not answer, it is used for up to 1 hour from when it was opened. Settings shows owners the reason.
 
 | Situation | What happens |
 | --- | --- |

@@ -78,12 +78,12 @@ describe("a member's personal API keys", () => {
     const trail = screen.getByRole("navigation", {
       name: ko["shell.breadcrumb"],
     });
-    expect(within(trail).getByRole("link", { name: "구성원" })).toBeDefined();
+    expect(within(trail).getByRole("link", { name: "멤버" })).toBeDefined();
     expect(within(trail).getByText("Mate")).toBeDefined();
     const tabs = screen.getByRole("navigation", { name: ko["members.tabs"] });
     expect(
       within(tabs)
-        .getByRole("link", { name: "구성원" })
+        .getByRole("link", { name: "멤버" })
         .getAttribute("aria-current"),
     ).toBe("page");
   });
@@ -264,7 +264,7 @@ describe("a member's personal API keys", () => {
     const refused = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.getAttribute("aria-disabled") === "true");
-    // 개인 API 키, 구성원으로 내리기, 비활성화
+    // 개인 API 키, 멤버로 내리기, 비활성화
     expect(refused).toEqual([false, true, true]);
     await user.click(
       within(menu).getByRole("menuitem", { name: "개인 API 키" }),

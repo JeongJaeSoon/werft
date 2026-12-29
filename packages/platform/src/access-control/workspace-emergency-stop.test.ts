@@ -22,9 +22,9 @@ const user = (id: string, role: WorkspaceRole, workspaceId = WORKSPACE) =>
   );
 const admin = user(ADMIN, "admin");
 const member = user(MEMBER, "member");
-// The admin of another workspace.
+// The owner of another workspace.
 const stranger = user(STRANGER, "admin", ELSEWHERE);
-// A key the admin made, holding every scope an admin has.
+// A key the owner made, holding every scope an owner has.
 const adminKey = callerFor(
   {
     kind: "api_key",
@@ -102,7 +102,7 @@ const both = (caller: Caller, workspaceId = WORKSPACE) => {
 };
 
 describe("the workspace's emergency stop service", () => {
-  test("a workspace admin stops it and turns it on, the store handed who acts and why", async () => {
+  test("a workspace owner stops it and turns it on, the store handed who acts and why", async () => {
     const { answers, calls } = await both(admin);
     expect(JSON.parse(answers[0] ?? "")).toMatchObject({
       workspace_id: WORKSPACE,
@@ -124,13 +124,13 @@ describe("the workspace's emergency stop service", () => {
     expect(calls).toEqual([]);
   });
 
-  test("an admin of another workspace is refused before the store, as of a workspace that is not there", async () => {
+  test("an owner of another workspace is refused before the store, as of a workspace that is not there", async () => {
     const { answers, calls } = await both(stranger);
     expect(answers).toEqual(["NOT_FOUND null", "NOT_FOUND null"]);
     expect(calls).toEqual([]);
   });
 
-  test("an API key of an admin is refused before the store", async () => {
+  test("an API key of an owner is refused before the store", async () => {
     const { answers, calls } = await both(adminKey);
     expect(answers).toEqual([
       'FORBIDDEN {"reason_code":"role"}',

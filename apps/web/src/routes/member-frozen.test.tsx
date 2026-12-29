@@ -103,7 +103,7 @@ describe("a disabled member's frozen sessions", () => {
     ).toBeNull();
   });
 
-  // The admin's end leaves a session stopped; only a recovery closes it.
+  // The owner's end leaves a session stopped; only a recovery closes it.
   test.each(ENDED_ADMISSION_STATES)(
     "a %s session offers the pull request close alone",
     async (admission_state) => {

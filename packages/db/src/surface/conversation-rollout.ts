@@ -52,7 +52,7 @@ const actorOf = (userId: string) => ({
 });
 
 /**
- * Whether the user is a live admin of the workspace now, read
+ * Whether the user is a live owner of the workspace now, read
  * without a lock: for what a screen offers, not for a write.
  */
 export async function managesWorkspace(
@@ -109,7 +109,7 @@ export function createPostgresConversationRolloutStore(
 export const ROLLOUT_LOWERED = "rollout_lowered";
 
 /**
- * Changes the agent's conversation switch, by a workspace admin
+ * Changes the agent's conversation switch, by a workspace owner
  * (`by.userId`, checked under its lock), under the agent's row lock. `on` is
  * taken from `shadow` alone. A change writes one `set_conversation_rollout`
  * receipt in its transaction; `off` also empties

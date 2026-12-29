@@ -85,7 +85,7 @@ const askedBy = (requestId: SQL, { agentId, since }: Asker) =>
  * The requests `where` picks, the latest asked first, each with the agents'
  * asks and the latest earlier request for the same address that was
  * returned. With `asker`, only that agent's ask, and only a returned
- * request that agent asked: another agent's reason is not its admins' to read.
+ * request that agent asked: another agent's reason is not its managers' to read.
  */
 async function readRequests(
   db: Database,

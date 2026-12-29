@@ -260,7 +260,7 @@ function useWatchCard(
 
 /**
  * Whether the reader manages the session's agent. The agent is the read the
- * session's head makes for its link; its admins are asked for only where a
+ * session's head makes for its link; its owners are asked for only where a
  * line is another person's.
  */
 function useManagesSessionAgent(id: string, asked: boolean): boolean {

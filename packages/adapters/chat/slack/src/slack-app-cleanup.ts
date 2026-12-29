@@ -146,7 +146,7 @@ export function createSlackAppCleanups(deps: {
   }
 
   /**
-   * Makes the try and keeps its outcome. `asked`: an admin says the app is
+   * Makes the try and keeps its outcome. `asked`: an owner says the app is
    * out of Slack, so any user's token that finds it gone is believed.
    */
   async function run(

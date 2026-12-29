@@ -411,7 +411,7 @@ describe("스킬 저장소 목록", () => {
 });
 
 describe("스킬 저장소 권한", () => {
-  test("구성원에게는 라이브러리에 저장소 탭이 없다", async () => {
+  test("멤버에게는 라이브러리에 저장소 탭이 없다", async () => {
     renderAt("/settings/workspace/skills", {
       [ME]: () => json(200, memberMe()),
       "GET /v1/workspace/skills": () => json(200, { items: [] }),
@@ -427,7 +427,7 @@ describe("스킬 저장소 권한", () => {
     ["목록", TAB],
     ["상세", PAGE],
   ])(
-    "구성원이 저장소 %s 주소를 열면 권한 없음 화면이고 저장소를 묻지 않는다",
+    "멤버가 저장소 %s 주소를 열면 권한 없음 화면이고 저장소를 묻지 않는다",
     async (_name, path) => {
       const { api, container } = renderAt(path, {
         [ME]: () => json(200, memberMe()),
@@ -456,7 +456,7 @@ describe("스킬 저장소 권한", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+        "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();
   });
@@ -486,7 +486,7 @@ describe("스킬 저장소 추가", () => {
     });
     const { user, dialog } = await open();
     expect(dialog.textContent).toContain(
-      "스킬을 켜면 자동 검사를 통과한 버전이 어드민의 승인을 기다리고",
+      "스킬을 켜면 자동 검사를 통과한 버전이 오너의 승인을 기다리고",
     );
     expect(dialog.textContent).not.toContain("추가가 곧 승인");
     await user.type(
@@ -3030,7 +3030,7 @@ describe("스킬을 켠 결과", () => {
     expect(gone.hasAttribute("disabled")).toBe(true);
     expect(gone.getAttribute("aria-checked")).toBe("false");
     expect((await rowOf("docx")).textContent).toContain(
-      "현재 버전이 없습니다. 통과한 버전이 있었다면 어드민이 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+      "현재 버전이 없습니다. 통과한 버전이 있었다면 오너가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
     );
   });
 

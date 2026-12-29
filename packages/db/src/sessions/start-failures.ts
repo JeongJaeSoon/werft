@@ -22,13 +22,13 @@ import { RESUME } from "./drain.ts";
  */
 const START_FAILURES = {
   LAUNCH_FAILED:
-    "The work environment did not start after several tries, so nothing ran. The server log has the reason. Ask an admin to look, then try again.",
+    "The work environment did not start after several tries, so nothing ran. The server log has the reason. Ask an owner to look, then try again.",
   CATALOG_MISMATCH:
-    "The session's model connection, model, repository or engine version is not available on this installation any more, so nothing ran. Once an admin makes it available again in the settings, try again.",
+    "The session's model connection, model, repository or engine version is not available on this installation any more, so nothing ran. Once an owner makes it available again in the settings, try again.",
   CHECKPOINT_UNAVAILABLE:
-    "The session could not be resumed from its checkpoint. The server log has the details. Ask an admin to look, or go on without the checkpoint.",
+    "The session could not be resumed from its checkpoint. The server log has the details. Ask an owner to look, or go on without the checkpoint.",
   RECOVERY_REQUIRED:
-    "The session could not be resumed: no worker got ready to take it on. The server log has the details. Ask an admin to look, then decide how it goes on.",
+    "The session could not be resumed: no worker got ready to take it on. The server log has the details. Ask an owner to look, then decide how it goes on.",
 } as const satisfies Partial<Record<ApiErrorCode, string>>;
 
 /** Resume errors that are not a failed start, and say so in fixed words. */
@@ -56,7 +56,7 @@ export function startFailure<Code extends StartFailureCode>(code: Code) {
   return { code, message: START_FAILURES[code] };
 }
 
-/** What stopped a start, for whoever runs the server. */
+/** What stopped a start, for the server's operator. */
 export function logStartFailure(
   logger: StructuredLogger | undefined,
   /** The attempt, or a launch no attempt claimed. */

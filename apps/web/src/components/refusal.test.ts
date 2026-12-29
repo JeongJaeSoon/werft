@@ -106,7 +106,7 @@ describe("화면별 거절 문구", () => {
     };
     for (const line of refusals("agent_budget_zero")) {
       expect(line).toBe(
-        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민이 예산을 정하면 쓸 수 있습니다.",
+        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너가 예산을 정하면 쓸 수 있습니다.",
       );
     }
     for (const line of refusals("something_else")) {

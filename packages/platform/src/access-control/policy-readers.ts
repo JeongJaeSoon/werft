@@ -90,7 +90,7 @@ export type SessionAccess = Pick<
       | "requestAskedOnlyBy"
       // Without it whoever sees a session goes on with it.
       | "shareAccess"
-      // Without it no session is frozen, so the admin's doors stay shut.
+      // Without it no session is frozen, so the owner's doors stay shut.
       | "frozen"
     >
   >;

@@ -63,7 +63,7 @@ import { CutBadge, useTeamCut } from "./team-review.tsx";
 
 /**
  * What the agent may reach without a credential and what it was refused.
- * Both read only; the workspace's admins change the list in settings.
+ * Both read only; the workspace's owners change the list in settings.
  */
 export function AgentAddresses({ agentId }: { readonly agentId: string }) {
   return (

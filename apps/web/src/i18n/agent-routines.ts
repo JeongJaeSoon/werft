@@ -142,13 +142,13 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.budget_zero":
     "에이전트에 월 예산이 없어 건너뛰었습니다",
   "agent.routines.run.reason.provider_refused":
-    "모델 연결에 문제가 있어 이번 회차를 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
+    "모델 연결에 문제가 있어 이번 회차를 건너뛰었습니다. 워크스페이스 오너에게 알려 주세요.",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
   "agent.routines.run.reason.guest_instructions":
-    "게스트가 만든 루틴이라 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+    "게스트가 만든 루틴이라 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
   "agent.routines.run.reason.writer_unconfirmed":
-    "만든 사람이 구성원인지 확인할 수 없어 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+    "만든 사람이 멤버인지 확인할 수 없어 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
   "agent.routines.held.read": "할 일 확인하기",
   "agent.routines.held.title": "할 일을 확인하고 저장하세요",
   "agent.routines.held.hint":
@@ -455,7 +455,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_zero":
     "Skipped because the agent has no monthly budget",
   "agent.routines.run.reason.provider_refused":
-    "This run was skipped because of a problem with the model connection. Please let a workspace admin know.",
+    "This run was skipped because of a problem with the model connection. Please let a workspace owner know.",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
   "agent.routines.run.reason.guest_instructions":
@@ -479,7 +479,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.source_deleted":
     "Closed: a message the run was based on was deleted",
   "agent.routines.run.pausedForInput":
-    "Paused to wait for an approval or an answer. It goes on once an agent admin answers.",
+    "Paused to wait for an approval or an answer. It goes on once an agent manager answers.",
   "agent.routines.run.skippedBehindInput":
     "At that time the session was paused to wait for an approval or an answer.",
   "agent.routines.run.pausedForTokens":
@@ -773,7 +773,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_zero":
     "エージェントに月間予算がないためスキップしました",
   "agent.routines.run.reason.provider_refused":
-    "モデル接続に問題があるため、今回の実行をスキップしました。ワークスペース管理者に知らせてください。",
+    "モデル接続に問題があるため、今回の実行をスキップしました。ワークスペースオーナーに知らせてください。",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
   "agent.routines.run.reason.guest_instructions":

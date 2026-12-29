@@ -242,7 +242,7 @@ async function unlinkLoginMethod(
 ): Promise<UnlinkLoginMethodResult> {
   return db.transaction(async (tx) => {
     // Ahead of the provider rows. Closing passwords and naming an emergency
-    // admin wait for this; this counts by what they left.
+    // owner wait for this; this counts by what they left.
     const settings = await lockLoginSettings(tx, "share");
     const on = await tx
       .select({ issuer: loginProviders.issuer })

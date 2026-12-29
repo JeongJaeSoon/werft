@@ -1088,7 +1088,7 @@ describe("the account a running turn's calls are held on", () => {
     }
   });
 
-  test("a model nothing prices on an unbilled connection takes nothing from the budget until an admin sets its rates, and only calls after that take them", async () => {
+  test("a model nothing prices on an unbilled connection takes nothing from the budget until an owner sets its rates, and only calls after that take them", async () => {
     const model = "qwen3-coder-nothing-prices";
     const connectionId = `conn-${crypto.randomUUID()}`;
     await db.insert(providerConnections).values({

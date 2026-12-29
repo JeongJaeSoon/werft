@@ -6,7 +6,7 @@ import { receiptIdSchema, timestampSchema } from "../../shared/index.ts";
 import { CONFIG_TOKEN_STATE_VALUES } from "./slack-apps.ts";
 
 // The workspace's own Slack app: the app people link their accounts with
-// (`slack_apps.kind = 'link'`), which an admin may also install so that it
+// (`slack_apps.kind = 'link'`), which an owner may also install so that it
 // tells members of security events in a direct message.
 
 /**
@@ -17,7 +17,7 @@ import { CONFIG_TOKEN_STATE_VALUES } from "./slack-apps.ts";
 export const SLACK_SYSTEM_BOT_SCOPES = ["chat:write"] as const;
 
 /**
- * `not_installed`: never installed, or an admin disconnected it.
+ * `not_installed`: never installed, or an owner disconnected it.
  * `disconnected`: Slack no longer takes the install's token, so somebody
  * removed the app there.
  */

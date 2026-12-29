@@ -131,7 +131,7 @@ const GATE_UNAVAILABLE = () =>
 const SELF_REVIEW = () =>
   new SessionServiceError(
     "FORBIDDEN",
-    "Another workspace manager reviews or archives the version you registered",
+    "Another workspace owner reviews or archives the version you registered",
     undefined,
     { reason_code: "self_review" },
   );

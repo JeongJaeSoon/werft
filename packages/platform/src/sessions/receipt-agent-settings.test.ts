@@ -177,7 +177,7 @@ test("a receipt on an agent's settings is read by those inside it", async () => 
   expect(await readers(onBinding)).toEqual(inside);
 });
 
-test("an admin's personal key finds no receipt on an agent's settings", async () => {
+test("an owner's personal key finds no receipt on an agent's settings", async () => {
   const caller = callerFor(
     {
       kind: "api_key",

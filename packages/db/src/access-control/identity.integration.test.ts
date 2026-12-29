@@ -154,7 +154,7 @@ integration("identity tables on PostgreSQL", () => {
           [
             "23514",
             `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id, scopes)
-               VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', 'x', 'workspace', $4, ARRAY['sessions:admin'])`,
+               VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', 'x', 'workspace', $4, ARRAY['sessions:owner'])`,
             [randomUUID(), workspaceId, userId, workspaceId],
           ],
           [
@@ -170,7 +170,7 @@ integration("identity tables on PostgreSQL", () => {
           ],
           [
             "23514",
-            `INSERT INTO api_keys (id, key_hash, owner_id, kind, scopes) VALUES ($1, sha256('k2'::bytea), 'o', 'operator', ARRAY['sessions:admin'])`,
+            `INSERT INTO api_keys (id, key_hash, owner_id, kind, scopes) VALUES ($1, sha256('k2'::bytea), 'o', 'operator', ARRAY['sessions:owner'])`,
             [randomUUID()],
           ],
           [

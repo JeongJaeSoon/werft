@@ -10,7 +10,7 @@ export const executionLimitsKo = {
   "limits.nav": "세션 규칙",
   "limits.title": "세션 규칙",
   "limits.description":
-    "이 서버의 모든 워크스페이스에 적용되는 값입니다. 워크스페이스 어드민만 바꿀 수 있습니다.",
+    "이 서버의 모든 워크스페이스에 적용되는 값입니다. 워크스페이스 오너만 바꿀 수 있습니다.",
   "limits.sections": "이 쪽의 구역",
   "limits.section.time": "기다리는 시간과 일하는 시간",
   "limits.section.cost": "비용",
@@ -26,8 +26,7 @@ export const executionLimitsKo = {
   "limits.section.history": "오래된 기록 옮기기",
   "limits.section.clean": "세션 정리",
   "limits.section.advanced": "고급",
-  "limits.section.advanced.description":
-    "서버를 운영하는 사람이 점검할 때만 바꿉니다.",
+  "limits.section.advanced.description": "서버 운영자가 점검할 때만 바꿉니다.",
   "limits.section.server": "서버 점검과 연결",
   "limits.section.trace": "동작 기록(트레이스)",
   "limits.section.trace.description":
@@ -92,7 +91,7 @@ export const executionLimitsKo = {
   "limits.cleanup.confirmDelete":
     "{days}일 동안 쓰지 않은 세션을 삭제합니다. 삭제하기 7일 전에 Slack 스레드와 정리 목록으로 알립니다.",
   "limits.cleanup.confirmRestore":
-    "삭제한 세션은 7일 동안 워크스페이스 어드민이 되살릴 수 있습니다. 그 뒤에는 대화 기록과 저장본을 완전히 지웁니다. 작업 공간의 파일도 지워집니다.",
+    "삭제한 세션은 7일 동안 워크스페이스 오너가 되살릴 수 있습니다. 그 뒤에는 대화 기록과 저장본을 완전히 지웁니다. 작업 공간의 파일도 지워집니다.",
   "limits.cleanup.confirmKeep":
     "비용 기록, 감사 기록, PR 목록과 밖에 남긴 결과(PR·commit·Slack 글)는 남습니다.",
   "limits.cleanup.confirmSpared":
@@ -107,7 +106,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.nav": "Session rules",
     "limits.title": "Session rules",
     "limits.description":
-      "These values apply to every workspace on this server. Only a workspace admin changes them.",
+      "These values apply to every workspace on this server. Only a workspace owner changes them.",
     "limits.sections": "Sections of this page",
     "limits.section.time": "Waiting and working time",
     "limits.section.cost": "Cost",
@@ -190,7 +189,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.confirmDelete":
       "Sessions unused for {days} days are deleted. The Slack thread and the cleanup list say so 7 days before.",
     "limits.cleanup.confirmRestore":
-      "A workspace admin can restore a deleted session for 7 days. After that its conversation and saved copies are purged. The files in its workspace are deleted too.",
+      "A workspace owner can restore a deleted session for 7 days. After that its conversation and saved copies are purged. The files in its workspace are deleted too.",
     "limits.cleanup.confirmKeep":
       "Cost records, the audit log, the pull request list and what it left outside (pull requests, commits, Slack posts) stay.",
     "limits.cleanup.confirmSpared":
@@ -205,7 +204,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.nav": "セッションルール",
     "limits.title": "セッションルール",
     "limits.description":
-      "このサーバーのすべてのワークスペースに適用される値です。変更できるのはワークスペースの管理者だけです。",
+      "このサーバーのすべてのワークスペースに適用される値です。変更できるのはワークスペースオーナーだけです。",
     "limits.sections": "このページの区分",
     "limits.section.time": "待ち時間と作業時間",
     "limits.section.cost": "コスト",
@@ -272,7 +271,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.switch.on": "オン",
     "limits.switch.off": "オフ",
     "limits.noDiskQuota":
-      "作業領域の容量が強制されていません。セッションが一時的に容量を超え、ディスクを埋めることがあります。サーバー運用者がディスクを準備すると、この案内は消えます。",
+      "作業領域の容量が強制されていません。セッションが一時的に容量を超え、ディスクを埋めることがあります。サーバーの運用者がディスクを準備すると、この案内は消えます。",
     "limits.noDiskQuota.test":
       "試験用のインストールのため、作業領域の容量が強制されていません。運用には使わないでください。",
     "limits.noDiskQuota.guide": "準備の方法",
@@ -290,7 +289,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.confirmDelete":
       "{days}日間使われていないセッションを削除します。7日前に Slack スレッドと整理の一覧でお知らせします。",
     "limits.cleanup.confirmRestore":
-      "削除したセッションは7日間ワークスペースの管理者が復元できます。その後は会話の記録と保存データを完全に削除します。作業領域のファイルも削除されます。",
+      "削除したセッションは7日間ワークスペースオーナーが復元できます。その後は会話の記録と保存データを完全に削除します。作業領域のファイルも削除されます。",
     "limits.cleanup.confirmKeep":
       "コストの記録、監査記録、PR の一覧、外に残した結果 (PR・コミット・Slack の投稿) は残ります。",
     "limits.cleanup.confirmSpared":

@@ -271,7 +271,7 @@ describe("the place of a request in a public channel session a person opened", (
     return requestPlace(db, async () => [], ownerId, sessionId, requestId);
   }
 
-  test("a question a routine's turn asked goes where only the agent's admins answer", async () => {
+  test("a question a routine's turn asked goes where only the agent's managers answer", async () => {
     const [routineTurn] = await db
       .insert(turns)
       .values({

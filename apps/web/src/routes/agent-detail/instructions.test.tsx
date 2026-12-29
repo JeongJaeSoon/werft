@@ -151,7 +151,7 @@ describe("에이전트 지침 구역", () => {
     expect(found.querySelectorAll("tbody td")).toHaveLength(0);
   });
 
-  test("워크스페이스 구성원인 관리자는 요청 본문이 64 KiB를 넘기 전까지만 저장한다", async () => {
+  test("워크스페이스 멤버인 관리자는 요청 본문이 64 KiB를 넘기 전까지만 저장한다", async () => {
     const patches: unknown[] = [];
     renderAt(SETTINGS, {
       ...routes(agentServer(), patches),
@@ -349,7 +349,7 @@ describe("에이전트 지침 구역", () => {
     ).toBe("지침");
   });
 
-  test("에이전트를 관리하지 않는 구성원은 지침을 읽기만 한다", async () => {
+  test("에이전트를 관리하지 않는 멤버는 지침을 읽기만 한다", async () => {
     const server = agentServer({
       card: { ...CARD, agents_md: "표로 답한다." },
     });

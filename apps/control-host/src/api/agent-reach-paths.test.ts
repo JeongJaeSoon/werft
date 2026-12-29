@@ -689,13 +689,13 @@ describe("who reaches an agent, path by path", () => {
     expect(await relations()).toEqual(["inside", "usage", "outside"]);
     await setScope("workspace");
     expect(await relations()).toEqual(["inside", "usage", "usage"]);
-    // Before publication only its admins are inside, and no one else uses it.
+    // Before publication only its owners are inside, and no one else uses it.
     await client.query(
       "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
       [agentId],
     );
     expect(await relations()).toEqual(["inside", "outside", "outside"]);
-    // Of the holding team, only a lead is its admin.
+    // Of the holding team, only a lead is its owner.
     const setHolding = (holds: boolean) =>
       client.query(
         "UPDATE member_teams SET holds_unassigned = $2 WHERE id = (SELECT managing_team_id FROM agents WHERE id = $1)",

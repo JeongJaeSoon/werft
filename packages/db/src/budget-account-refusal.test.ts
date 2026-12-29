@@ -359,7 +359,7 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   };
   // Beside it, whether the thread may be told that too little is left.
   let tellable: boolean | undefined;
-  const member = { admins: ["Admin"], more_admins: 0, role: "member" };
+  const member = { admins: ["Owner"], more_admins: 0, role: "member" };
   const sharing = (shared: boolean) =>
     client.query(
       "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
@@ -471,7 +471,7 @@ describe("a budget account's refusal on its session", () => {
         turnId: first,
         payload: {
           code: "BUDGET_EXCEEDED",
-          message: `The agent's monthly budget limit was reached, so the model could not be called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace admin raises the limit`,
+          message: `The agent's monthly budget limit was reached, so the model could not be called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace owner raises the limit`,
           budget_owner: "agent",
           budget_time_zone: "UTC",
           budget_lifts_on: NEXT_UTC_FIRST,
@@ -513,7 +513,7 @@ describe("a budget account's refusal on its session", () => {
         turnId: first,
         payload: {
           code: "BUDGET_EXCEEDED",
-          message: `This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace admin raises the monthly budget`,
+          message: `This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace owner raises the monthly budget`,
           budget_owner: "agent",
           budget_short: "true",
           reserve_cost_usd: "0.998040",
@@ -638,7 +638,7 @@ describe("a budget account's refusal on its session", () => {
     expect((await refusalEvents(who.sessionId)).map((e) => e.payload)).toEqual([
       {
         code: "BUDGET_EXCEEDED",
-        message: `The agent's monthly budget limit was reached, so the model could not be called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace admin raises the limit`,
+        message: `The agent's monthly budget limit was reached, so the model could not be called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace owner raises the limit`,
         budget_owner: "agent",
         budget_time_zone: "UTC",
         budget_lifts_on: NEXT_UTC_FIRST,
@@ -681,7 +681,7 @@ describe("a budget account's refusal on its session", () => {
     ).toEqual([
       {
         code: "BUDGET_EXCEEDED",
-        message: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${liftsOn} (Asia/Seoul), or sooner when a workspace admin raises the limit`,
+        message: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${liftsOn} (Asia/Seoul), or sooner when a workspace owner raises the limit`,
         budget_owner: "team",
         budget_time_zone: "Asia/Seoul",
         budget_lifts_on: liftsOn,
@@ -726,7 +726,7 @@ describe("a budget account's refusal on its session", () => {
       expect(await zoneOfRefusalAt("2026-05-31T20:00:00.000Z")).toEqual({
         code: "BUDGET_EXCEEDED",
         message:
-          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-06-01 (UTC), or sooner when a workspace admin raises the limit",
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-06-01 (UTC), or sooner when a workspace owner raises the limit",
         budget_owner: "team",
         budget_time_zone: "UTC",
         budget_lifts_on: "2026-06-01",
@@ -770,7 +770,7 @@ describe("a budget account's refusal on its session", () => {
       expect(await zoneOfRefusalAt("2026-06-20T00:00:00.000Z")).toEqual({
         code: "BUDGET_EXCEEDED",
         message:
-          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-07-01 (America/New_York), or sooner when a workspace admin raises the limit",
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-07-01 (America/New_York), or sooner when a workspace owner raises the limit",
         budget_owner: "team",
         budget_time_zone: "America/New_York",
         budget_lifts_on: "2026-07-01",
@@ -809,7 +809,7 @@ describe("a budget account's refusal on its session", () => {
       expect(await refusalAt("2026-12-31T16:00:00.001Z")).toEqual({
         code: "BUDGET_EXCEEDED",
         message:
-          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace admin raises the limit",
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace owner raises the limit",
         budget_owner: "team",
         budget_time_zone: "UTC",
         budget_lifts_on: "2027-02-01",
@@ -823,7 +823,7 @@ describe("a budget account's refusal on its session", () => {
       expect(await refusalAt("2026-05-31T12:00:00.000Z")).toEqual({
         code: "BUDGET_EXCEEDED",
         message:
-          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-07-01 (Pacific/Kiritimati), or sooner when a workspace admin raises the limit",
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-07-01 (Pacific/Kiritimati), or sooner when a workspace owner raises the limit",
         budget_owner: "team",
         budget_time_zone: "Pacific/Kiritimati",
         budget_lifts_on: "2026-07-01",

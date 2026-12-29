@@ -32,7 +32,7 @@ import {
 
 // Teams. Reading which teams there are and who is in them asks
 // `workspace.read`; every other route asks the policy for `team.manage` on the
-// workspace (admin), and the store re-reads that role under a share lock in
+// workspace (owner), and the store re-reads that role under a share lock in
 // the transaction that writes.
 
 type AgentIds = { agentIds: readonly string[] };
@@ -255,7 +255,7 @@ export function createTeamService(deps: {
       return {
         items: page.items.map(({ id, name, role }) => ({ id, name, role })),
         next_cursor: page.nextCursor,
-        // Names alone: who to ask. The member list stays the admins'.
+        // Names alone: who to ask. The member list stays the owners'.
         workspace_admins: (await store.workspaceAdmins(workspaceId)).map(
           (admin) => ({
             display_name: admin.displayName,
@@ -356,7 +356,7 @@ export function createTeamService(deps: {
           actor_inactive: () =>
             new SessionServiceError(
               "FORBIDDEN",
-              "The caller is no longer a team member or an admin",
+              "The caller is no longer a team member or an owner",
               undefined,
               { reason_code: "role" },
             ),

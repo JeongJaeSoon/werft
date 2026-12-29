@@ -214,8 +214,8 @@ describe("the agents", () => {
   test.each([
     ["2026-12-31T23:59:00.000Z", "admin", 3],
     ["2027-01-01T00:01:00.000Z", "admin", 2],
-    ["2026-12-31T23:59:00.000Z", "agent admin", 3],
-    ["2027-01-01T00:01:00.000Z", "agent admin", 2],
+    ["2026-12-31T23:59:00.000Z", "agent manager", 3],
+    ["2027-01-01T00:01:00.000Z", "agent manager", 2],
   ])(
     "at %s the month's achievements an %s opens add up to the same figure",
     async (now, reader, count) => {
@@ -299,7 +299,7 @@ describe("the agents", () => {
   });
 });
 
-describe("an agent admin's overview", () => {
+describe("an agent manager's overview", () => {
   test("is of the agents they administer, with no cost card and no seats", async () => {
     const { api } = renderAt("/", {
       ...agentAdminReads,

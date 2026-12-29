@@ -25,8 +25,8 @@ const REQUESTS = {
     "rerunWorkflow",
   "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews": "submitReview",
   "POST /graphql": "a query: it changes nothing",
-  "PATCH /app/hook/config": "the App's own setting, by an admin",
-  "POST /app-manifests/{code}/conversions": "the App's making, by an admin",
+  "PATCH /app/hook/config": "the App's own setting, by an owner",
+  "POST /app-manifests/{code}/conversions": "the App's making, by an owner",
 } as const;
 
 type Method = Exclude<keyof GitHubApi, "maxBodyLength">;

@@ -10,9 +10,9 @@ import {
 } from "../schema.ts";
 
 /**
- * Where each admin of the agent is written to directly: a live member of its
+ * Where each manager of the agent is written to directly: a live member of its
  * workspace whose Slack account is linked in a Slack team the agent's app is
- * installed in, once per person. An agent with no Slack app, and an admin with
+ * installed in, once per person. An agent with no Slack app, and an owner with
  * no linked account, are left out.
  */
 export const agentAdminsInSlack = (

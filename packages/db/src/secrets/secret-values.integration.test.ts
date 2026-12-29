@@ -262,7 +262,7 @@ integration("secret values on PostgreSQL", () => {
     expect(put).toMatchObject({
       outcome: "stored",
       summary: {
-        updatedBy: { userId: owner.userId, displayName: "admin person" },
+        updatedBy: { userId: owner.userId, displayName: "owner person" },
       },
     });
     const admin = await person(workspaceId, "admin");
@@ -320,7 +320,7 @@ integration("secret values on PostgreSQL", () => {
       { outcome: "outranked" },
     );
     const disabled = await person(workspaceId, "admin");
-    // Keeps the workspace with a live admin once `disabled` is disabled.
+    // Keeps the workspace with a live owner once `disabled` is disabled.
     await person(workspaceId, "admin");
     await db
       .update(memberships)

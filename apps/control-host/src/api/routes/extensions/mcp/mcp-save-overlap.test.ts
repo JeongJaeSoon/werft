@@ -34,7 +34,7 @@ import { generateWebSessionToken, hashWebSessionToken } from "../../../auth.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./workspace-mcp-servers.ts";
 
-// Two admins have the same settings open and save one after the other, over
+// Two owners have the same settings open and save one after the other, over
 // the real routes, services and stores.
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();

@@ -36,7 +36,7 @@ export function IntegrationsLayout({
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
-  // The GitHub tab is the admins' alone.
+  // The GitHub tab is the owners' alone.
   const canManage = useHasPermission("workspace.manage");
   const tabs = TABS.filter((entry) => entry.id === "slack" || canManage);
   return (

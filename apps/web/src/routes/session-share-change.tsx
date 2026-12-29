@@ -56,7 +56,7 @@ type ShareBody = {
  * After who sees a session, for the person who started it: a team's session
  * changes who sees it, or narrows to them alone; a private one is not widened,
  * and goes on with the team in a new session instead. A key's session is left
- * to its admins, who change it over the API.
+ * to its managers, who change it over the API.
  */
 export function SessionShareAction({
   session,

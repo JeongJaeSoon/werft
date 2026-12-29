@@ -193,7 +193,7 @@ function service(
 }
 
 describe("sign-in provider settings service", () => {
-  test("every method is the signed-in admin's: a member and an admin's API key change and see nothing", async () => {
+  test("every method is the signed-in owner's: a member and an owner's API key change and see nothing", async () => {
     const { admin, asked, started } = service();
     for (const who of [caller("member"), apiKey]) {
       const attempts = [
@@ -245,7 +245,7 @@ describe("sign-in provider settings service", () => {
     expect(unrecorded).toEqual([]);
   });
 
-  test("an admin who is not the primary owner writes to no provider, and reaches no store or sign-in", async () => {
+  test("an owner who is not the primary owner writes to no provider, and reaches no store or sign-in", async () => {
     const { admin, asked, started } = service();
     const writes = [
       () =>
@@ -386,7 +386,7 @@ describe("sign-in provider settings service", () => {
     expect(asked).toEqual([]);
   });
 
-  test("create keeps what discovery named, under a new id, for the admin who asked", async () => {
+  test("create keeps what discovery named, under a new id, for the owner who asked", async () => {
     const { admin, asked } = service();
     const made = await admin.create(caller("admin"), {
       display_name: "Mock",
@@ -685,7 +685,7 @@ describe("sign-in provider settings service", () => {
     }
   });
 
-  test("a test sign-in is started for the admin's own console session", async () => {
+  test("a test sign-in is started for the owner's own console session", async () => {
     const { admin, started } = service();
     expect(await admin.startTest(caller("admin"), ID, SESSION)).toEqual({
       authorizationUrl: "https://idp/auth",

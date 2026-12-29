@@ -79,7 +79,7 @@ function ConfirmOn({
   );
 }
 
-/** The workspace's switch, a row on the screen only its admins open. */
+/** The workspace's switch, a row on the screen only its owners open. */
 export function WorkspacePublicWebRead({
   onOutcome,
 }: {
@@ -151,7 +151,7 @@ export function WorkspacePublicWebRead({
 }
 
 /**
- * One agent's switch. Only the workspace's admins may change it, and while
+ * One agent's switch. Only the workspace's owners may change it, and while
  * the workspace has it on there is nothing for it to change.
  */
 export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {

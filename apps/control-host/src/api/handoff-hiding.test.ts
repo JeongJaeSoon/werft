@@ -28,7 +28,7 @@ import {
   receiverSessionOf,
 } from "../testing/handoffs.ts";
 
-/** What an admin's hiding of a session does to the work it handed on. */
+/** What an owner's hiding of a session does to the work it handed on. */
 
 let client: PGlite;
 let db: Database;
@@ -96,7 +96,7 @@ async function copyOfGiver(): Promise<SessionId> {
   return id;
 }
 
-describe("[보안] an admin hides a conversation that handed work on", () => {
+describe("[보안] an owner hides a conversation that handed work on", () => {
   test("the work ends, its session is hidden with it, and nothing goes on once it is restored", async () => {
     const { id, sessionId } = await working();
     const hiddenId = await hiding.hide(world.giverSessionId);

@@ -38,7 +38,7 @@ function server(
 }
 
 describe("[보안] an agent's web search", () => {
-  test("a workspace admin turns it off for this agent, with what the switch covers said beside it", async () => {
+  test("a workspace owner turns it off for this agent, with what the switch covers said beside it", async () => {
     const { api } = renderAt(
       ACCESS,
       server({ web_search_off: false, workspace_web_search: true }),
@@ -84,7 +84,7 @@ describe("[보안] an agent's web search", () => {
     );
   });
 
-  test("an agent manager who is no workspace admin still reads that the workspace has it off, with no link to the setting", async () => {
+  test("an agent manager who is no workspace owner still reads that the workspace has it off, with no link to the setting", async () => {
     renderAt(
       ACCESS,
       server(
@@ -101,7 +101,7 @@ describe("[보안] an agent's web search", () => {
     ).toHaveLength(0);
   });
 
-  test("an agent manager who is no workspace admin reads it and gets no working switch", async () => {
+  test("an agent manager who is no workspace owner reads it and gets no working switch", async () => {
     const { api } = renderAt(
       ACCESS,
       server({ web_search_off: false, workspace_web_search: true }, memberMe()),
@@ -109,9 +109,7 @@ describe("[보안] an agent's web search", () => {
     const box = await section();
     const toggle = await within(box).findByRole("switch");
     expect(toggle.hasAttribute("disabled")).toBe(true);
-    expect(box.textContent).toContain(
-      "워크스페이스 어드민만 바꿀 수 있습니다.",
-    );
+    expect(box.textContent).toContain("워크스페이스 오너만 바꿀 수 있습니다.");
     expect(
       api.calls.filter((call) => call.method === "PUT" && call.path === SEARCH),
     ).toEqual([]);

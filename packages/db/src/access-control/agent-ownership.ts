@@ -12,7 +12,7 @@ export type OwnershipReconciled = { flagged: string[]; cleared: string[] };
  * makes (`ownerlessNow`): stamped on up to `limit` agents found ownerless
  * that carry none, cleared on up to `limit` that carry one and are not
  * (someone administers them again, or they are archived). Whichever way an
- * agent lost or regained its admins, the mark follows at a later pass, both
+ * agent lost or regained its managers, the mark follows at a later pass, both
  * ways: the next one, unless more than `limit` changed at once or another
  * write holds the row, which is skipped until then. Deleted agents are left
  * as they are. A dry run reports what it would change.

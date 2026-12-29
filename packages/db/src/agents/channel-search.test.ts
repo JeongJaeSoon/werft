@@ -35,7 +35,7 @@ beforeEach(async () => {
   ];
   const keeperId = crypto.randomUUID();
   await db.insert(workspaces).values({ id: ws, slug: ws, name: "ws" });
-  // A second admin, so the first can be demoted: a workspace keeps one.
+  // A second owner, so the first can be demoted: a workspace keeps one.
   for (const id of [adminId, keeperId]) {
     await db
       .insert(users)
@@ -143,7 +143,7 @@ test("[보안] while the workspace has it off, an agent is turned off and never 
   expect(await set(false)).toEqual({ outcome: "saved" });
 });
 
-test("[보안] another workspace's agent is none, and an admin who left the admins saves nothing", async () => {
+test("[보안] another workspace's agent is none, and an owner who left the owners saves nothing", async () => {
   const other = crypto.randomUUID();
   await db.insert(workspaces).values({ id: other, slug: other, name: "other" });
   expect(await store().read(other, agentId)).toBeNull();

@@ -47,7 +47,7 @@ export interface EgressDenialReadStore {
 /**
  * The destinations the egress proxy refused a session, for its record. Only
  * whoever may read the session at all, and of them only the readers of the
- * agent's judgment records: the workspace's admins and the agent's admins.
+ * agent's judgment records: the workspace's owners and the agent's managers.
  */
 export function createEgressDenialReadService(deps: {
   authorization: AuthorizationPolicy;
@@ -78,7 +78,7 @@ export function createEgressDenialReadService(deps: {
       return { items: page.items, next_cursor: page.nextCursor };
     },
 
-    /** Every agent's lines: the workspace's admins only. */
+    /** Every agent's lines: the workspace's owners only. */
     async listWorkspaceEgressDenials(
       caller: Caller,
       query: ListEgressDenialSummariesQuery,
@@ -96,7 +96,7 @@ export function createEgressDenialReadService(deps: {
     },
 
     /**
-     * One agent's lines: the workspace's admins, and the agent's admins those
+     * One agent's lines: the workspace's owners, and the agent's managers those
      * of its present managing team's time.
      */
     async listAgentEgressDenials(

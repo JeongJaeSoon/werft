@@ -84,7 +84,7 @@ export function LoginScreen() {
   const methods = useQuery(loginMethodsQuery(client));
   const [emergency, setEmergency] = useState(false);
   const emailField = useRef<HTMLInputElement>(null);
-  // Passwords closed to everyone but the emergency admin: the form waits
+  // Passwords closed to everyone but the primary owner: the form waits
   // behind a button. A form someone is already filling in stays, since the
   // answer can arrive after they started; so does it when the answer fails.
   // Having started is remembered apart from the values: clearing a field

@@ -25,7 +25,7 @@ import { useI18n } from "../../../i18n/i18n.tsx";
 import { useSlackChannelNames } from "./queries.ts";
 
 /**
- * What a new agent's first day heard, for the admins who may turn speaking
+ * What a new agent's first day heard, for the owners who may turn speaking
  * first off. Empty, failed and not-yours all draw nothing.
  */
 export function SlackDayResult({

@@ -244,7 +244,7 @@ expect_primary() {
   [ "$got" = "$1" ] || fail "the primary owner is ${got:-nobody}, not $1"
 }
 TRANSFER='button[aria-label="프라이머리 오너 넘기기"]'
-# Fills the transfer form for the admin with this name and email.
+# Fills the transfer form for the owner with this name and email.
 transfer_to() {
   B open "$CONSOLE_ORIGIN/settings/workspace" >/dev/null || fail "open the settings"
   local picked=
@@ -274,8 +274,8 @@ transfer_to "$(name_of "$ana_id")" ana@acme.example
 B type-password '[role=dialog] [name=current_password]' owner >/dev/null || fail "no password field"
 shot
 click '[role=dialog] button[type=submit]'
-# The owner is an admin at once, with no transfer row and no reload.
-expect_text '[aria-label="사용자 메뉴"]' "어드민"
+# The owner is an owner at once, with no transfer row and no reload.
+expect_text '[aria-label="사용자 메뉴"]' "오너"
 expect_primary "$ana_id"
 echo "  owner -> ana with the owner's password"
 

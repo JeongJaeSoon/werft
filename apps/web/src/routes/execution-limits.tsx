@@ -89,7 +89,7 @@ const entryOf = (config: InstallationConfig, name: LimitName) =>
 const answered = (config: InstallationConfig, names: readonly LimitName[]) =>
   names.filter((name) => entryOf(config, name) !== undefined);
 
-/** Settings > System > Session rules: the workspace admins'. */
+/** Settings > System > Session rules: the workspace owners'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   if (!useHasPermission(PERMISSION))

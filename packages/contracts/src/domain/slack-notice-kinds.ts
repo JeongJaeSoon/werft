@@ -551,7 +551,7 @@ export const SLACK_NOTICE_KINDS = {
   dockerBlockNoRight: own("not_done"),
   dockerBlockUnavailable: own("not_done"),
 
-  // To an admin, a publisher or a requester in a direct message.
+  // To an owner, a publisher or a requester in a direct message.
   "published.team": log("note"),
   "published.person": dm("log", "done"),
   "ending.failing": dm("turn", "your_turn"),
