@@ -30,7 +30,15 @@ A personal key acts as its issuer and stops with `401` if that user is deactivat
 
 A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: web_session_required`). Only a signed-in person (web console or Slack) answers them. Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Permissions](/agents/permissions)). A personal key writes only the pull requests its creator could write in the web console. When the creator is now a guest, or can't be confirmed as a member, a pull request of a session that counts as a member's work is refused with `403 FORBIDDEN` (`reason_code: member_approval_only`).
 
-Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets its expiry when it is issued: omit `expires_at` and it expires 90 days from now, and a later date is accepted up to the installation's maximum for that kind of key, 365 days unless an owner changed it. A date past the maximum returns `400 BAD_REQUEST` with `details.reason_code: expires_beyond_max` and the maximum in `details.max_days`. The **New agent key** screen prefills 90 days out, and clearing the date gives the same 90 days. A key issued without `expires_at` stays valid until revoked only where an owner set that kind to no maximum ([Maximum lifetime of sign-ins and API keys](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). A changed maximum applies to keys issued afterwards; a key that exists keeps the expiry it has. A key with no expiry gets one 30 days out only when an owner applies the maximum lifetime to existing keys. **Organization API keys** (for Terraform, CI, SCIM) are not available yet—owners see **You can't create one yet**—and will require an expiry date once available.
+Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets its expiry when it is issued: omit `expires_at` and it expires 90 days from now, and a later date is accepted up to the installation's maximum for that kind of key, 365 days unless an owner changed it. A date past the maximum returns `400 BAD_REQUEST` with `details.reason_code: expires_beyond_max` and the maximum in `details.max_days`. The **New agent key** screen prefills 90 days out, and clearing the date gives the same 90 days. A key issued without `expires_at` stays valid until revoked only where an owner set that kind to no maximum ([Maximum lifetime of sign-ins and API keys](#credential-lifetimes)). A changed maximum applies to keys issued afterwards; a key that exists keeps the expiry it has. A key with no expiry gets one 30 days out only when an owner applies the maximum lifetime to existing keys. **Organization API keys** (for Terraform, CI, SCIM) are not available yet—owners see **You can't create one yet**—and will require an expiry date once available.
+
+<a id="personal-keys" />
+
+To let a member see the sessions they made on the web in the same list through the API, that member uses their own personal key.
+
+- A personal key has only the scopes both the key and its maker's current role allow. Once that person's account or membership is disabled, the next request gets `401`.
+- Whatever its scopes, an API key cannot perform management actions (member management, handling frozen sessions, key issuance) (`403`). Management actions use a person's sign-in session.
+- A personal key or an agent key cannot answer permission requests or questions (`403`, `reason_code: web_session_required`). A person signed in on the web or a linked Slack user answers them.
 
 ## 1. Issue an API key
 
@@ -42,6 +50,8 @@ A new key starts with `werft_`. A `csp_` key issued earlier keeps working until 
 # Keep the secret you copied from the screen in MY_KEY
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
+
+Give a key only the scopes the task needs, and keep the secret out of public logs. No command issues a key on the server.
 
 ## 2. List and revoke keys
 
@@ -58,6 +68,12 @@ Changing an agent's responsible team revokes every agent key that was not picked
 
 A workspace owner can revoke a personal key too ([Revoke a member's personal API key](/members#revoke-a-members-personal-api-key)). Your own list then returns that key with `revoked_by_other.reason`, the reason the owner gave. The owner's console shows a notice for 14 days. If the workspace has the [Werft app](/integrations/slack#werft-app) installed and the owner linked their Slack account, they also get one Slack DM.
 
+<a id="revocation-contacts" />
+
+Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **My account › Personal API keys**, and an agent key by a workspace owner or that agent's manager. When the maker of a personal key cannot revoke it, an owner [revokes that key alone](/members) or disables that member ([Offboarding members](/members#offboarding)).
+
+Revoke an incorrectly issued key and create a new one with the correct scopes.
+
 ## 3. Verify a key with the HTTP API
 
 Send the key in the `Authorization: Bearer` header. Keep it out of browser code, and send it only to an `https://` address unless the server is a local trial server. The two requests below take a key that holds `sessions:read`.
@@ -68,6 +84,23 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 ```
 
 Reference: [`GET /v1/auth/me`](/reference/http-api/auth/getAuthMe), [`GET /v1`](/reference/http-api/auth/getApiRoot)
+
+## Maximum lifetime of sign-ins and API keys [#credential-lifetimes]
+
+The installation has a maximum, in days, for a sign-in and for each kind of API key. An owner reads and changes them only on the console screen; an API key or script cannot (`403`). No environment variable sets them. **How long sign-ins and API keys last** under **Settings > Organization > Login** sets the days for each kind, and **Apply to existing keys** below it moves the keys with no expiry. In an owner's key list, a key with no expiry, or one that expires later than a key issued today could, carries **Past the limit**. A member does not see it.
+
+| Kind | Field | Default | Allowed |
+| --- | --- | --- | --- |
+| Sign-in (cookie) | `web_session_max_days` | 90 | 1 to 365, or `null` for no maximum |
+| Personal key | `personal_key_max_days` | 365 | 1 to 365, or `null` |
+| Agent key | `agent_key_max_days` | 365 | 1 to 365, or `null` |
+
+- **Sign-ins.** A sign-in still ends after 14 days without use. It also ends when it reaches the maximum counted from the sign-in itself, however much it is used. The person then signs in again; agent sessions keep running on the server meanwhile. The maximum is read on every request, so a lowered value holds at once, and a sign-in already older than it signs in again on its next request.
+- **Keys.** The maximum is put on a key when it is issued. A key issued without an expiry gets 90 days, or the maximum when that is shorter, and an expiry later than the maximum is refused (`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). A key that exists is not changed by a new maximum, whatever expiry it has or lacks.
+- **No maximum.** With `null`, that kind has no end of its own: a sign-in slides for as long as it is used, and a key issued without an expiry lives until revoked.
+- **Receipt.** Each change leaves a `set_credential_lifetimes` receipt with every kind's days before and after.
+- **Applying to keys with no expiry.** A key with no expiry gets one only when an owner applies the lifetimes. The owner first reads, under **Apply to existing keys**, how many keys of each kind would move, with the latest use among them. Applying then gives every live personal and agent key of the workspace that has no expiry an expiry 30 days from then, so no key ends that day. Applied to existing keys, this gives 30 days of grace whatever the kind's maximum lifetime; a key issued from now on follows the maximum lifetime. A kind set to no maximum, and keys that already have an expiry (however far) stay as they are. A key moved carries `lifetime_applied_at`, which the key list (`GET /v1/api-keys`) shows to whoever sees that key: a personal key's issuer, an agent key's agent managers and workspace owners. No separate notice (Slack, email) is sent. When keys moved, an `apply_credential_lifetimes` receipt holds how many of each kind and their expiry; when none had to, nothing is written. Both screens are for a signed-in owner only (an API key or script gets `403`).
+- **What the sign-in maximum covers.** With password sign-in closed (`emergency_only`), signing in again is when your company's provider is asked whether the person still has an account. With passwords open, a person removed from the provider can still sign in with their password, so disable the member ([Offboarding members](/members#offboarding)).
 
 ## Next steps
 

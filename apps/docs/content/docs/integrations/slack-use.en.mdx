@@ -14,6 +14,7 @@ Members can call agents from Slack channels, threads, and DMs, follow progress r
 ## Call an agent
 
 - **Channel**: Mention `@<agent-slug>` in a connected channel. If channel **Use** is off, mentions are ignored.
+- **Edited messages**: If you edit a message you already posted to add `@agent`, the agent still answers once. Editing a message that had `@agent` from the start does not make it answer again.
 - **Thread**: Replies post in the mentioned message's thread under the agent's name. Follow-ups in an open task thread go to that session, except messages that mention only other agents or bots, unless they come right after the agent's question. While the task is still opening, a follow-up waits for it; if it has not opened after 10 minutes, one line in the thread says the message was not delivered and asks you to send it again. A line only you see (a refusal, a command's answer) to a new mention in a channel shows in the channel, not under the thread; to a mention inside a thread it shows in that thread.
 - **Asking how a session is going**: When you ask in the thread of an open session, the answer uses only what you can see. Members who linked their Slack account, can use the agent, and can see the session are answered from the thread and from how the session is going. Everyone else in your organization is answered only from what is already posted in the thread. An answer to several people at once uses only what all of them can see.
 - **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. All replies and reports post inside the thread of your DM message.
@@ -206,7 +207,7 @@ See [Slack's guide to PR tabs](https://docs.slack.dev/ai/slack-code/pr-tabs) for
 
 Press **Stop** on the progress message, or send only one of `stop`, `please stop`, `그만`, `멈춰`, `중지`, `止めて`, or `停止` in an open task thread (channel or DM). The stop button Slack shows and the [🛑 emoji](#emoji) do the same. The running turn is interrupted and queued messages are dropped. From someone who cannot control the session, it drops only the messages they sent. Someone who may not stop the work is told so alone, and the work goes on.
 
-The progress message then says who stopped it and when. The agent's `What changed` and `What I found` stay, and `Now` is not shown. After a stop the agent goes on only when you mention it and tell it to; a message without a mention does not start it.
+The progress message then says who stopped it and when. The agent's `What changed` and `What I found` stay, and `Now` is not shown. After a stop the agent goes on only when you mention it and tell it to; a message without a mention does not start it. What came in from elsewhere in the meantime, such as a CI result, [goes to the agent](/sessions/waiting-and-resume#stopped) with that message. When someone who cannot control the session stops it, only what was running stops, and something else can start it again.
 
 The session stays open. If it stopped before its first answer, with nothing saved, your next message mentioning it starts it in a new context. The agent says in one line that the earlier attempt was cut off, reads the thread and answers; the request that stopped never runs again by itself ([Stopped before its first answer](/sessions/lifecycle)). See [Stop a task](/integrations/slack#stop-a-task) for permissions and edge cases.
 
@@ -215,7 +216,7 @@ The session stays open. If it stopped before its first answer, with nothing save
 When work waits on a tool permission or question, a message appears in the thread. Its first line says who is asked and what. Linked users authorized on the session answer it ([Approvals and answers](/integrations/slack#approvals-and-answers)).
 
 - **Question**: Press a choice or answer in your own words in the thread. The question stays as it was, and who decided what takes the place of the buttons. If you ask for something else instead, that is done first, and one line under the answer points to the open question.
-- **Tool permission**: Press **Allow** or **Deny**. A denial stops the work at once, and it goes on from what you write next in the thread ([A denial stops the work](/sessions/waiting-and-resume#denial)). The card also lists, each on its own labelled line, the file being changed, the branch to push to, and the reason given for a command, when the request has them.
+- **Tool permission**: Press **Allow** or **Deny**. A denial stops the work at once, and it goes on from what you write next in the thread ([A denial stops the work](/sessions/waiting-and-resume#denial)). What decides what the call does and to what, such as a file path or a pull request number, comes before any long text. A card too long to show everything has **See all**: it opens the whole request in a window, where you can answer it. When the window cannot hold it all either, it links to that request on the web.
 
 When the person who asked is away, the agent may ask someone else who wrote in the thread. It decides whom from the conversation; who may answer does not change.
 

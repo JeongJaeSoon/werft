@@ -147,6 +147,7 @@ export {
   andOfGiver,
   behindPrivateChannel,
   channelsToAnswer,
+  controlledByWriter,
   conversationVisibleTo,
   createPostgresSessionShareStore,
   inPublicChannel,

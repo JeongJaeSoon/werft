@@ -262,7 +262,7 @@ worker は claim 時に `HOME` tmpfs へ `0600` 権限のユーザー設定の�
 - **Gradle の `plugins.gradle.org` と Gradle wrapper の `services.gradle.org`**: 公開パッケージレジストリに含まれません。
 許可リストに GitHub owner がある場合、claim の `packages.github` には owner 名のみが入り（token なし）、worker が `.npmrc` に `replace-registry-host=always`、`@<owner>:registry=<relay>/packages/github-npm/` を、`.bundle/config` に `https://rubygems.pkg.github.com/<owner>/` mirror を追記します（Bundler は小文字キーを読むため `Gemfile` の `source` も小文字 owner を使用。リポジトリ `.npmrc` の `@<owner>:registry=https://npm.pkg.github.com` は削除が必要）。Go は `GOPROXY` に `direct` を置かず `GONOSUMDB`・`GOPRIVATE`・`GONOSUMCHECK` も未設定のため全モジュールが checksum DB 検証を通ります。
 
-proxy は lockfile を検査しないため、セッションでは frozen インストール（`npm ci`、`bundle install --deployment` または `BUNDLE_FROZEN=true`、`go mod download` と `-mod=readonly`）を使います。リポジトリ `.npmrc` の優先順位は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)を参照してください。
+proxy は lockfile を検査しないため、セッションでは frozen インストール（`npm ci`、`bundle install --deployment` または `BUNDLE_FROZEN=true`、`go mod download` と `-mod=readonly`）を使います。リポジトリ `.npmrc` の優先順位は[イメージを自分でビルドする](/run-server/self-hosting/build-images)を参照してください。
 
 <a id="격리-계약-지문과-stale-교체" />
 ### 隔離契約フィンガープリントと stale 交代
@@ -386,7 +386,7 @@ worker イメージには GitHub CLI（`gh`、`/usr/local/bin/gh`、イメージ
 GitHub をオンにしたエージェントのセッションは、共有セッションでも個人セッション（DM、自分だけ）でも、`GH_TOKEN` と `GITHUB_TOKEN` にセッションごとに異なる仮の値を受け取り、`api.github.com:443` は許可するアドレスになくても開きます。egress proxy が HTTPS を検査し、リクエストごとに API に問い合わせます。
 
 - `Authorization` が仮の値なら、GitHub App の読み取り専用 token に置き換えます。token はそのセッションが使えるリポジトリに絞ります。`GET`・`HEAD` と `POST /graphql` 以外のリクエストは `403`（`github_read_only`）と、使える経路の案内で拒否します。
-- 仮の値ではない認証情報は外し、認証なしのリクエストとして送ります。会話に貼り付けた token は `api.github.com` へ出ません。
+- 仮の値ではない認証情報は外し、認証なしのリクエストとして送ります。会話に貼り付けた token は `api.github.com` へ出ません。許可するアドレスに追加していない GitHub API は、このリクエストでも読み取りだけができ、書き込むリクエストは同じ `403` で拒否します。
 - リクエストごとに、セッション、ターン、エージェント、メソッド、パス、名義を書いた行を、token を付ける前に書き込みます。書き込めなければ token を付けません。
 - 許可するアドレスに `api.github.com:443` の行があれば、その行のメソッドとパスの範囲だけが開き、遮断の行があれば閉じます。
 
@@ -394,4 +394,4 @@ GitHub をオンにしたエージェントのセッションは、共有セッ�
 
 GitHub をオフにしたエージェントのセッションには仮の値がなく、`api.github.com` は許可するアドレスの規則だけに従います。行がなければ `gh --version`・`gh help` のようなオフラインコマンドのみ動作し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。ワークスペースオーナーが[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、これらのセッションは自身の token で GitHub API を直接呼べるようになり、この呼び出しはプラットフォームの push ポリシー、検査、記録を通りません。これらのセッションに GitHub へ書き込ませないためには、`api.github.com:443` を許可するアドレスに入れないでください。`gh` は worker Dockerfile がソースからビルドし、バージョンは `GH_VERSION` とソースの sha256 で固定され手動更新します。
 
-ツールが使うパッケージ runtime の追加は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)に従います。
+ツールが使うパッケージ runtime の追加は[イメージを自分でビルドする](/run-server/self-hosting/build-images)に従います。

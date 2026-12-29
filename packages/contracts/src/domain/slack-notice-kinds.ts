@@ -66,17 +66,23 @@ type Notice = {
  */
 type NotANotice = { kind: "part" };
 
-const turn = (sign: SlackNoticeSign) => ({ kind: "turn", sign }) as const;
-const going = (sign: SlackNoticeSign) => ({ kind: "going", sign }) as const;
-const own = (sign: SlackNoticeSign) => ({ kind: "own", sign }) as const;
-const log = (sign: SlackNoticeSign) => ({ kind: "log", sign }) as const;
+const turn = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "turn", sign }) as const;
+const going = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "going", sign }) as const;
+const own = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "own", sign }) as const;
+const log = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "log", sign }) as const;
 /** One person's to do: the thread is told `everyone` of it. */
 const turnOfOne = (everyone?: SlackPublicLine) =>
   ({ ...turn("your_turn"), to: "one", ...(everyone && { everyone }) }) as const;
 const ownBeside = (sign: SlackNoticeSign, everyone: SlackPublicLine) =>
   ({ ...own(sign), everyone }) as const;
-const dm = <K extends "turn" | "log">(kind: K, sign: SlackNoticeSign) =>
-  ({ kind, sign, to: "dm" }) as const;
+const dm = <K extends "turn" | "log", S extends SlackNoticeSign>(
+  kind: K,
+  sign: S,
+) => ({ kind, sign, to: "dm" }) as const;
 const part = { kind: "part" } as const;
 
 type Worded = SlackNoticeWord | `everyone.${SlackPublicLine}`;
@@ -432,6 +438,8 @@ export const SLACK_NOTICE_KINDS = {
   sessionStoppedQueued: log("stopped"),
   taskStoppedBeforeStart: log("stopped"),
   taskStoppedBeforeStartQueued: log("stopped"),
+  turnStopped: log("stopped"),
+  turnStoppedQueued: log("stopped"),
   sessionStoppedOthersWait: log("stopped"),
   sessionStoppedQueuedOthersWait: log("stopped"),
   nothingToStop: own("note"),

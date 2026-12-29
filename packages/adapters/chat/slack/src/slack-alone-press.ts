@@ -39,6 +39,8 @@ export function createAlonePress(
     codeChannels?: Pick<CodeChannelStore, "isOpen">;
     /** A card of the person's own session. */
     ownerCard: AlonePress;
+    /** All of the request such a card cut. */
+    seeAll: AlonePress;
     /** The question about their own account. */
     accountAsk: AlonePress;
   },
@@ -55,7 +57,12 @@ export function createAlonePress(
       return withdraw(agentId, app, payload);
     }
     if (isEmojiPick(action)) return emoji(agentId, app, payload);
-    const press = isOwnerCardAction(action) ? deps.ownerCard : deps.accountAsk;
+    const press =
+      action === SLACK_INTERACTION_ACTIONS.permissionSeeAll
+        ? deps.seeAll
+        : isOwnerCardAction(action)
+          ? deps.ownerCard
+          : deps.accountAsk;
     return press(
       agentId,
       app,

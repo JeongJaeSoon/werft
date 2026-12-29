@@ -3,7 +3,6 @@ import {
   SLACK_EMOJI_GUIDE,
   SLACK_INTERACTION_ACTIONS,
   type SlackInteractionValue,
-  type SlackQuestionViewMetadata,
   slackDateTime,
   slackMcpWaitText,
   type UserLocale,
@@ -11,14 +10,7 @@ import {
 import type { AccountNotice } from "@werft-ai/platform";
 import { mcpAskButton } from "./slack-account-ask.ts";
 import { isSafeLink } from "./slack-presentation.ts";
-import {
-  button,
-  escapeMrkdwn,
-  plain,
-  type SlackPrompt,
-  type SlackPromptMessageOptions,
-  slackPromptMessage,
-} from "./slack-prompts.ts";
+import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
   routineLocalTime,
   routineScheduleWords,
@@ -201,8 +193,6 @@ type HomeMessages = Readonly<{
   notice: string;
   close: string;
   loading: string;
-  /** The window a permission request is answered in. */
-  answerRequest: string;
   /**
    * `link` and `unconfirmed`: to a presser whose account was not confirmed.
    * `move`: what was pressed cannot be done, without saying whether there is
@@ -295,7 +285,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     notice: "안내",
     close: "닫기",
     loading: "불러오고 있어요…",
-    answerRequest: "요청에 답하기",
     refused: {
       move: "권한이 없거나 이미 끝난 일이라 바꿀 수 없어요.",
       unlink: "이미 해제됐거나 다른 계정으로 바뀐 연결이라 해제하지 않았어요.",
@@ -391,7 +380,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     notice: "お知らせ",
     close: "閉じる",
     loading: "読み込んでいます…",
-    answerRequest: "リクエストに回答",
     refused: {
       move: "権限がないか、すでに終了しているため、変更できません。",
       unlink:
@@ -489,7 +477,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     notice: "Notice",
     close: "Close",
     loading: "Loading…",
-    answerRequest: "Answer the request",
     refused: {
       move: "This can't be changed: it is over, or you don't have permission.",
       unlink:
@@ -768,26 +755,6 @@ export function slackHomeNoticeView(
     title: plain(m.notice, 24),
     close: plain(m.close, 24),
     blocks: [section(escapeMrkdwn(text), linkTo(m.openWeb, linkUrl ?? null))],
-  };
-}
-
-/**
- * A permission request as its card in the thread asks it, answered in a
- * window: the same words and buttons, the raw input a card folds laid open.
- */
-export function slackHomePermissionView(
-  asked: Extract<SlackPrompt, { kind: "permission" }>,
-  metadata: SlackQuestionViewMetadata,
-  options: SlackPromptMessageOptions,
-): Record<string, unknown> {
-  const m = SLACK_HOME_MESSAGES[options.locale];
-  return {
-    type: "modal",
-    callback_id: SLACK_HOME_ANSWER_CALLBACK,
-    private_metadata: JSON.stringify(metadata),
-    title: plain(m.answerRequest, 24),
-    close: plain(m.close, 24),
-    blocks: slackPromptMessage(asked, { ...options, inWindow: true }).blocks,
   };
 }
 

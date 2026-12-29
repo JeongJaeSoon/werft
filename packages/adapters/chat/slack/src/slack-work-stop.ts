@@ -49,8 +49,9 @@ export function workStopNotice(
     case "nothing_running":
       return stoppedNotice(stopped);
     case "stopped":
-      // The message says who stopped it, not what became of waiting input.
-      return stopped.othersWait || stopped.cancelled > 0
+      // The message says who stopped it, not what became of waiting input, nor
+      // that the work may go on.
+      return stopped.turnAlone || stopped.othersWait || stopped.cancelled > 0
         ? stoppedNotice(stopped)
         : null;
   }

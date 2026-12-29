@@ -162,7 +162,10 @@ function ownedBy(viewer: SessionViewerIdentity): SQL[] {
 // caller.
 function sharedWith(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
-  if (userId === null) return [];
+  return userId === null ? [] : sharedWithPerson(userId);
+}
+
+function sharedWithPerson(userId: string | SQL): SQL[] {
   return [
     sql`EXISTS (SELECT 1 FROM session_shares sh JOIN session_share_targets st ON st.session_id = sh.session_id WHERE sh.session_id = ${sessions.id} AND sh.scope = 'people' AND st.user_id = ${userId})`,
     sql`EXISTS (SELECT 1 FROM session_shares sh JOIN session_share_targets st ON st.session_id = sh.session_id JOIN member_teams mt ON mt.id = st.team_id AND mt.archived_at IS NULL JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL WHERE sh.session_id = ${sessions.id} AND sh.scope = 'team' AND mm.user_id = ${userId})`,
@@ -313,6 +316,29 @@ export async function giverSession(db: Database, sessionId: string) {
     .limit(1);
   return giver;
 }
+
+/**
+ * Whether the person `userId`, whom the enclosing query reads, may control
+ * `session`: `sessionVisibleTo` for `"control"`, of one who passed its door as
+ * they wrote there, which only Slack could tell again.
+ */
+export const controlledByWriter = (
+  db: Database,
+  session: SQL,
+  userId: SQL,
+): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions}.id = ${session} AND ${anyOf(
+    [
+      sql`${shareScope} = 'private_channel'`,
+      sql`(${shareScope} = 'workspace' AND ${anyOf([
+        sql`${sessions}.workspace_id IS NULL`,
+        openToWorkspace,
+        personInsideTeamAt(db, userId, openedToTeamAt),
+      ])})`,
+      sql`${sessions}.created_by_user_id = ${userId}`,
+      ...sharedWithPerson(userId),
+    ],
+  )})`;
 
 /** `sessionVisibleTo` of a session neither the cleanup nor an owner hid. */
 export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>

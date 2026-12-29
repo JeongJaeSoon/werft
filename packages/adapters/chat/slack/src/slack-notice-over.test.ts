@@ -199,6 +199,8 @@ test("only the one redraw edits or takes down a post", () => {
   expect(callers.sort()).toEqual([
     "slack-card-settle.ts",
     "slack-interactions.ts",
+    // What is over with its session, whose row is gone.
+    "slack-post-removals.ts",
     "slack-restart-notice.ts",
   ]);
 });

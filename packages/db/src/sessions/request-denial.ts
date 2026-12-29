@@ -1,7 +1,4 @@
-import {
-  type ReceiptActor,
-  TURN_REQUEST_DENIED_REASON,
-} from "@werft-ai/contracts";
+import { TURN_REQUEST_DENIED_REASON } from "@werft-ai/contracts";
 import {
   REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_DENIED,
@@ -9,17 +6,13 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { pendingRequests, receipts, sessions, turns } from "../schema.ts";
+import { pendingRequests, receipts, type sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import {
-  goesOnFromDenial,
-  handedInVain,
-  standingDenials,
-} from "./denial-rest.ts";
 import type { HandingSessionParticipation } from "./handed-participation.ts";
 import { interruptTurn } from "./interrupt-control.ts";
-import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
+import { type ContinuationSources, goesOnWithWaiting } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
+import { handedInVain, standingHolds } from "./session-rest.ts";
 import { settleRest } from "./taken-along.ts";
 
 /** What a denial needs of the other domains: what a stop of the turn does. */
@@ -175,38 +168,11 @@ export async function stopOnDenial(
   return {
     resumed: await goesOnWithWaiting(
       tx,
-      session,
+      session.id,
       { at, actor, requestId },
       sources,
     ),
   };
-}
-
-/**
- * What came while the park held the session, and goes on from a denial, runs
- * now that nothing holds it: with no answer to carry the parked turn on,
- * nothing else would wake it.
- */
-async function goesOnWithWaiting(
-  tx: Database,
-  before: typeof sessions.$inferSelect,
-  by: { at: Date; actor: ReceiptActor | null; requestId: string | null },
-  sources: ContinuationSources,
-): Promise<boolean> {
-  if (!(await goesOnFromDenial(tx, before.id))) return false;
-  // The interrupt may have resumed it for another group's answer.
-  const [session] = await tx
-    .select()
-    .from(sessions)
-    .where(eq(sessions.id, before.id));
-  if (session === undefined) return false;
-  const woke = await closeParkedGroup(
-    tx,
-    session,
-    { by: "input", ...by },
-    sources,
-  );
-  return woke.outcome === "ok" && woke.resumed;
 }
 
 const SHOWN_INPUT_CHARS = 300;
@@ -232,7 +198,7 @@ export async function deniedLine(
       SELECT p.payload FROM pending_requests p
       WHERE p.session_id = ${session} AND p.settled_reason = ${REQUEST_DENIED}
         AND (p.request_id IN (
-            SELECT d.request_id ${standingDenials(session, handed)})
+            SELECT d.request_id ${standingHolds(session, handed)})
           OR (p.answered_at < ${handed} AND NOT EXISTS (
             SELECT 1 FROM turns lt WHERE lt.session_id = p.session_id
               AND lt.delivery_started_at > p.answered_at

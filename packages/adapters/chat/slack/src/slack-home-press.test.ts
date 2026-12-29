@@ -16,6 +16,8 @@ import type {
 import type { SlackHome } from "./slack-home.ts";
 import { createHomePress, type HomePressHost } from "./slack-home-press.ts";
 import type { HomeWork } from "./slack-home-view.ts";
+import type { Allowed } from "./slack-owner-card.ts";
+import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
 
 const A = SLACK_INTERACTION_ACTIONS;
 const WORKSPACE = randomUUID();
@@ -106,7 +108,8 @@ function harness(
     stopped?: Awaited<ReturnType<SessionStop["stop"]>>;
     act?: HomePressHost["actOn"];
     fill?: HomePressHost["fillView"];
-    admitted?: object;
+    admitted?: { refused: string };
+    standing?: Awaited<ReturnType<HomePressHost["standing"]>>;
     homeless?: boolean;
   } = {},
 ) {
@@ -173,8 +176,9 @@ function harness(
       },
       admitOnCard: async (at, ts) => {
         acted.push(["admit", at.channelId, ts]);
-        return options.admitted ?? { caller: {} };
+        return options.admitted ?? ({ caller: {}, pressed: at } as Allowed);
       },
+      standing: async () => options.standing ?? "open",
       actOn: async (at, card, actionId, value) => {
         acted.push(["act", at.channelId, at.threadTs, card, actionId, value]);
         return (
@@ -506,8 +510,23 @@ describe("answering from the Home tab", () => {
     expect(h.last()).toContain(A.permissionAllow);
     expect(h.last()).toContain(A.permissionDeny);
     expect(h.last()).toContain("command: bun run release");
-    expect(h.last()).toContain(`/sessions/${SESSION}|웹에서 열기`);
+    expect(h.last()).toContain(
+      `/sessions/${SESSION}#request=${REQUEST}|웹에서 열기`,
+    );
   });
+
+  test.each(["denied", "expired"] as const)(
+    "a permission request that is over (%s) shows how it ended and nothing of it",
+    async (standing) => {
+      const h = harness({ asked: PERMISSION, standing });
+      await h.press(A.homeAnswer);
+      expect(h.last()).toContain(SLACK_PROMPT_MESSAGES.ko.already[standing]);
+      expect(h.last()).not.toContain("bun run release");
+      expect(h.last()).not.toContain(A.permissionAllow);
+      expect(h.results).toEqual(["home:already"]);
+      expect(h.acted.at(-1)).toEqual(["redraw", AT]);
+    },
+  );
 
   test("one who may not answer it reads nothing of it", async () => {
     const h = harness({

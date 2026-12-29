@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { validateRuntimeConfig } from "./profile.ts";
 import { buildSdkOptions } from "./runtime.ts";
+import { isShellRule, workspaceRules } from "./workspace-permissions.ts";
 
 const MODES: (PermissionMode | undefined)[] = [
   undefined,
@@ -57,12 +58,25 @@ describe("disallowedTools", () => {
         }),
         hooks,
       );
+      // In auto the platform's own shell refusals come before them.
+      const own = mode === "auto" ? workspaceRules("/w", { auto: true }) : null;
       expect(options.disallowedTools).toEqual([
+        ...(own?.deny.filter(isShellRule) ?? []),
         "WebSearch",
         "Bash(git push:*)",
       ]);
+      const kept = JSON.stringify(options.settings);
+      expect(kept.includes("Bash(git *add *.env)")).toBe(
+        mode !== "auto" && mode !== "plan",
+      );
     },
   );
+
+  // Linux takes at most 131,072 bytes in one argument.
+  test("the shell refusals fit the one argument they are handed over in", () => {
+    const rules = workspaceRules("/w", { auto: true }).deny.filter(isShellRule);
+    expect(Buffer.byteLength(rules.join(","))).toBeLessThan(110_000);
+  });
 
   test("is left out when nothing is denied, so a claim without rules is what it was", () => {
     expect(buildSdkOptions(configOf(), hooks)).not.toHaveProperty(

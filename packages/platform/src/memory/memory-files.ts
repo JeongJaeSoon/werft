@@ -143,10 +143,15 @@ const EDIT_REFUSALS: Record<MemoryEditRefusal, string> = {
   no_such_line: "That is no line of the file's text",
 };
 
-const REFUSED = (reason: MemoryEditRefusal) =>
-  new SessionServiceError("BAD_REQUEST", EDIT_REFUSALS[reason], undefined, {
-    reason_code: reason,
-  });
+const REFUSED = (reason: MemoryEditRefusal, lines?: readonly number[]) =>
+  new SessionServiceError(
+    "BAD_REQUEST",
+    lines === undefined
+      ? EDIT_REFUSALS[reason]
+      : `${EDIT_REFUSALS[reason]}: see line ${lines.join(", ")}`,
+    undefined,
+    { reason_code: reason, ...(lines !== undefined && { lines }) },
+  );
 
 const written = <R extends { outcome: string }>(
   result: R,
@@ -316,6 +321,7 @@ export function createMemoryFileService(deps: {
           verdict.reason === "secret" || verdict.reason === "size"
             ? verdict.reason
             : "check_failed",
+          verdict.lines,
         );
       }
       const { revision } = written(await store.edit(reader, documentId, input));

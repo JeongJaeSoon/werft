@@ -22,6 +22,7 @@ import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { createDatabaseAgentAuthority } from "./agent-authority.ts";
 import {
+  controlledByWriter,
   createPostgresSessionShareStore,
   sessionAudienceCount,
   sessionShownTo,
@@ -885,6 +886,35 @@ describe("a session passes the door of where it was asked for, then its share", 
         expect(await sees(tx, { ...starter, agentIds: [] })).toBe(false);
       });
     });
+  });
+
+  test("whoever wrote in a session past its door may control it as the policy has it", async () => {
+    let controls = 0;
+    let sees = 0;
+    for (const who of PEOPLE) {
+      const viewer = await viewerOf(who, Object.values(conversation));
+      const writes = await listedBy(who, Object.values(conversation));
+      const judged = await db
+        .select({ id: schema.sessions.id })
+        .from(schema.sessions)
+        .where(sessionVisibleTo(db, viewer, "control"));
+      const asked = [];
+      for (const name of writes) {
+        const session = sql`${sessionOf.get(name)}::uuid`;
+        const rule = controlledByWriter(db, session, sql`${people[who]}::uuid`);
+        const [row] = await db
+          .select({ may: sql<boolean>`${rule}` })
+          .from(schema.users)
+          .limit(1);
+        if (row?.may) asked.push(name);
+      }
+      expect([who, asked]).toEqual([who, named(judged.map(({ id }) => id))]);
+      controls += asked.length;
+      sees += writes.length;
+    }
+    // Some see one they may not control, or this compares nothing.
+    expect(controls).toBeGreaterThan(0);
+    expect(sees).toBeGreaterThan(controls);
   });
 
   test("someone who sees a public channel's by the use of its agent is not told its cost", async () => {

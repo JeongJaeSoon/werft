@@ -19,8 +19,10 @@ trap cleanup EXIT
 
 docker network create --internal "$run" >/dev/null
 # Where the repository has them, so their relative imports find /app's sources.
+# The proxy's own is the checkout's: the worker image holds no other app.
 scripts=/app/.github/scripts
 docker create --name "$run-proxy" -v "$here/image-tools-proxy.ts:$scripts/proxy.ts:ro" \
+  -v "$here/../../apps/egress-proxy/src:/app/apps/egress-proxy/src:ro" \
   "$image" bun "$scripts/proxy.ts" >/dev/null
 docker network connect --alias egress-proxy "$run" "$run-proxy"
 docker start "$run-proxy" >/dev/null

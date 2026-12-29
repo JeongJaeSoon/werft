@@ -1,6 +1,0 @@
-#### The release where a denial stops the work [#거절하면-작업이-멈추는-릴리스]
-
-From this release on, when a person denies a tool permission, the work stops and waits for what a person says next. Other input that comes in meanwhile is set aside and goes to the agent with that message ([A denial stops the work](/sessions/waiting-and-resume#denial)). There is nothing to do for the upgrade.
-
-- You can roll back to `vPREVIOUS` ([in this order](#v080에서-되돌리는-순서)). The one column and the one index added to the database can stay.
-- **Before you roll back, send a message in each conversation stopped by a denial whose set-aside input should reach the agent.** A message sent while you are rolled back does not carry that input, and it is not delivered after you upgrade again either. The text stays on the screen.

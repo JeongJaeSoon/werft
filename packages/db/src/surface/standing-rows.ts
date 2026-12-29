@@ -411,6 +411,10 @@ export const standingReadsOf = (
   standing: (claim) => standingNow(db, claim.id),
 });
 
+/** How the run came out whose first line row `id` is; null while it goes on. */
+export const runOutcomeOfRow = async (db: Database, id: string) =>
+  (await standingNow(db, id)).run ?? null;
+
 /**
  * How outbox row `id`'s thing stands, for its post's redraw: up exactly while
  * `rowStands` says so. Of a row that is gone nothing waits.

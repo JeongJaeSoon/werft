@@ -1,5 +1,5 @@
 ---
-title: "Recovery (sessions & sign-in)"
+title: "Recovery"
 description: "Recover stalled sessions with explicit decisions or regain owner access after an SSO outage"
 pageId: "P18"
 docType: "Task"
@@ -103,14 +103,14 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
 - **An open session in the console's session list**: press **Owner stop** at the end of its row and enter a reason. A running turn ends as failed, and the requester cannot resume the session.
-- **A session the list does not show** (outside your share scope, or in a private channel): [revoke its execution grant](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한) by its session id.
+- **A session the list does not show** (outside your share scope, or in a private channel): [revoke its execution grant](/run-server/self-hosting/incident-response#2-실행-권한-회수) by its session id.
 - **A `recovery_required` session**: use the `close` recovery decision above.
 
 If no owner can sign in, start with the sign-in recovery in step 2 below.
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) knows their password, sign in via **Emergency login** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
+If the [primary owner](/members#primary-owner) knows their password, sign in via **Emergency login** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
 
 1. Inspect the current sign-in state (`password_login`, `emergency_login`, `providers`). In `emergency_login`, `email` is who signs in with a password while password sign-in is closed, and `ready` is whether they can right now.
 
@@ -148,11 +148,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. Only the primary owner can fix and re-enable a provider. If the primary owner cannot sign in, name another owner with the command below. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. Only the primary owner can fix and re-enable a provider. If the primary owner cannot sign in, name another owner with the command below. To close password sign-in again, follow [SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active workspace owner as primary owner. The previous one stays a workspace owner. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
+If the [primary owner](/members#primary-owner) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active workspace owner as primary owner. The previous one stays a workspace owner. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -286,4 +286,4 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 
 ## Next steps [#다음에-읽을-곳]
 
-[Storage and limits](/run-server/self-hosting/reference/storage), [Upgrade compatibility](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [Configure SSO sign-in](/run-server/self-hosting/sso), [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers).
+[Storage and limits](/run-server/self-hosting/reference/storage), [Upgrade compatibility](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO sign-in](/run-server/self-hosting/sso), [SSO provider values](/run-server/self-hosting/reference/sso-providers).

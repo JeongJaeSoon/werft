@@ -37,6 +37,7 @@ import {
   quarantineLaunch,
 } from "../scheduler/launch-quarantine.ts";
 import * as schema from "../schema.ts";
+import { moveToChannel } from "../testing/channel-session.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { launchSession } from "../testing/launches.ts";
 import { acting, idOf, person } from "../testing/people.ts";
@@ -296,48 +297,6 @@ test("losing the agent refuses what submits work, and no control", async () => {
   });
 });
 
-/** Moves the session to a channel; `null` is one no binding tells the kind of. */
-async function moveToChannel(kind: "public_channel" | null) {
-  const conversationId = randomUUID();
-  const channelId = `C0${randomUUID().slice(0, 8).toUpperCase()}`;
-  const agentId = await agentOf(releaseId);
-  const place = { workspaceId, teamId: "T0WRITER", channelId };
-  await db
-    .insert(schema.channelContexts)
-    .values({ id: randomUUID(), ...place });
-  await db.insert(schema.conversations).values({
-    id: conversationId,
-    agentId,
-    kind: "channel",
-    ...place,
-  });
-  if (kind !== null) {
-    const installationId = randomUUID();
-    await db.insert(schema.slackInstallations).values({
-      id: installationId,
-      workspaceId,
-      appId: `A0${installationId.slice(0, 8)}`,
-      teamId: "T0WRITER",
-    });
-    await db.insert(schema.surfaceBindings).values({
-      id: randomUUID(),
-      workspaceId,
-      agentId,
-      surface: "slack",
-      installationId,
-      externalSurfaceId: channelId,
-      surfaceKind: kind,
-      mode: "on",
-      ceilingActions: [],
-      ceilingDisclosure: "summary",
-    });
-  }
-  await db
-    .update(sessions)
-    .set({ parentConversationId: conversationId })
-    .where(eq(sessions.id, sessionId));
-}
-
 // Using the agent, someone goes on with another's session of a public channel
 // and stops its running turn. The rest stays with those inside the agent, and
 // so does everything where the channel is not known to be public.
@@ -375,9 +334,9 @@ test("a public channel's session: whoever may use its agent interrupts it, and c
     recover: "not_found",
   };
   expect(await outcomes(user)).toEqual(refused);
-  await moveToChannel(null);
+  await moveToChannel(db, sessionId, null);
   expect(await outcomes(user)).toEqual(refused);
-  await moveToChannel("public_channel");
+  await moveToChannel(db, sessionId, "public_channel");
   const narrow = (scope: string) =>
     db
       .update(schema.agentUsage)
@@ -461,7 +420,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
   beforeEach(async () => {
     user = await person(db, workspaceId, "member");
     await unshare("workspace");
-    await moveToChannel("public_channel");
+    await moveToChannel(db, sessionId, "public_channel");
     await db.update(sessions).set({ taskClosing: TASK_CLOSING_DEFAULT });
     const open = {
       agentId: await agentOf(releaseId),
@@ -482,6 +441,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       cancelled: 1,
       waits: 0,
       runningTurnId: null,
+      turnAlone: true,
       othersWait: true,
       closed: false,
     });
@@ -510,6 +470,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       cancelled: 1,
       waits: 0,
       runningTurnId: null,
+      turnAlone: true,
       closed: false,
     });
     expect(await admission()).toBe("active");
@@ -574,9 +535,32 @@ describe("a stop by who may interrupt a session but not control it", () => {
       cancelled: 1,
       waits: 0,
       runningTurnId: "1",
+      turnAlone: true,
       closed: false,
     });
   });
+
+  test.each(["stop", "interrupt"] as const)(
+    "a %s of the running turn is kept as of that turn alone, and the session does not rest on it",
+    async (how) => {
+      await setTurn(1, {
+        status: "running",
+        startedAt: new Date(),
+        attemptId: randomUUID(),
+      });
+      await (how === "stop" ? stopBy(user) : CONTROLS.interrupt[1](user));
+      expect(
+        await db
+          .select({
+            turn: schema.sessionStops.runningTurnId,
+            of: schema.sessionStops.ownInputOf,
+            heldBy: schema.sessionStops.heldBy,
+          })
+          .from(schema.sessionStops)
+          .where(eq(schema.sessionStops.sessionId, sessionId)),
+      ).toEqual([{ turn: "1", of: idOf(user), heldBy: null }]);
+    },
+  );
 
   test("leaves a turn of theirs that took another's post in with it", async () => {
     await sendInput(db, user, sessionId, "both of ours");
@@ -668,16 +652,26 @@ describe("a stop by who may interrupt a session but not control it", () => {
           .select({ settledAt: schema.pendingRequests.settledAt })
           .from(schema.pendingRequests)
       )[0]?.settledAt === null;
+    // Nor does the session rest on it (session-rest.ts).
+    const rests = async () =>
+      (
+        await db
+          .select({ heldBy: schema.sessionStops.heldBy })
+          .from(schema.sessionStops)
+          .where(eq(schema.sessionStops.sessionId, sessionId))
+      ).some(({ heldBy }) => heldBy !== null);
     expect(await CONTROLS.interrupt[1](user)).toMatchObject({
       outcome: "accepted",
       response: { receipt_status: "succeeded" },
     });
     expect(await open()).toBe(true);
+    expect(await rests()).toBe(false);
     await CONTROLS.interrupt[1](admin);
     expect(await open()).toBe(false);
+    expect(await rests()).toBe(true);
   });
 
-  test("leaves what the work waits on: another's question, another's approval and the agent's own wait, which who controls the session takes back", async () => {
+  test("leaves what the work waits on: another's question, another's approval and the agent's own wait, of which who controls the session takes back all but the wait", async () => {
     const [turn] = await db
       .select({ id: schema.turns.id })
       .from(schema.turns)
@@ -744,7 +738,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       wait: "waiting",
     });
     expect(await stopBy(admin)).toMatchObject({ waits: 3 });
-    expect(await stands()).toEqual({ requests: [], wait: "ended" });
+    expect(await stands()).toEqual({ requests: [], wait: "waiting" });
   });
 
   describe("in a session that failed for want of its model", () => {
@@ -829,7 +823,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
         principal: starter,
         agentReleaseId: releaseId,
       });
-      await moveToChannel("public_channel");
+      await moveToChannel(db, sessionId, "public_channel");
       await db
         .update(sessions)
         .set({ taskClosing: TASK_CLOSING_DEFAULT })

@@ -170,6 +170,8 @@ test("each call that writes in Slack is one of these", () => {
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,
     [`${slack}/slack-owner-card.ts`]: 3,
+    // The window of a request, to a presser its card would take an answer of.
+    [`${slack}/slack-request-window.ts`]: 3,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account, and what
@@ -185,6 +187,8 @@ test("each call that writes in Slack is one of these", () => {
     // Posts already up: a card or a notice once it is over, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
     [`${slack}/slack-interactions.ts`]: 5,
+    // One of an emptied session: only how it ended, in fixed words.
+    [`${slack}/slack-post-removals.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.
     [`${slack}/slack-session-handler.ts`]: 1,
