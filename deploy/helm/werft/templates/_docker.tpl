@@ -146,9 +146,16 @@ spec:
         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken
         && has(object.spec.serviceAccountName) && object.spec.serviceAccountName == {{ printf "%s-worker" (include "ap.fullname" .) | quote }}
       message: {{ printf "a Pod in the docker namespace runs as %s-worker and mounts no ServiceAccount token" (include "ap.fullname" .) | quote }}
+    {{- if $docker.current }}
     - expression: >-
         object.spec.containers.filter(c, c.name == 'docker').all(c, c.image == {{ include "ap.dockerImage" . | quote }})
       message: {{ printf "the docker container runs %s (worker.vm.docker.image) alone" (include "ap.dockerImage" .) | quote }}
+    {{- else }}
+    # Docker is off: the namespace it left names no image, so none is let in.
+    - expression: >-
+        object.spec.containers.all(c, c.name != 'docker')
+      message: worker.vm.docker is off, so no Pod runs a docker container
+    {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

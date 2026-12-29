@@ -428,9 +428,15 @@ is read, so there an old name is not drawn.
 {{- dict "current" $current "previous" $previous | toJson -}}
 {{- end -}}
 
-{{/* The docker slot's image, pinned by digest: the one image the docker namespace runs privileged. */}}
+{{/*
+The docker slot's image, pinned by digest: the one image the docker namespace
+runs privileged. The chart names none of its own while no session runs docker.
+*/}}
 {{- define "ap.dockerImage" -}}
-{{- $image := dig "docker" "image" "" (default dict .Values.worker.vm) | default "docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c" | toString | trim -}}
+{{- $image := dig "docker" "image" "" (default dict .Values.worker.vm) | default "" | toString | trim -}}
+{{- if not $image -}}
+{{- fail "worker.vm.docker.enabled needs worker.vm.docker.image: the chart no longer brings an image, because no session runs Docker on this version yet. Nothing was changed. Set worker.vm.docker.enabled=false, or name your own image by digest, <image>@sha256:<64 hex digits>" -}}
+{{- end -}}
 {{- if not (regexMatch "^[^@[:space:]]+@sha256:[a-f0-9]{64}$" $image) -}}
 {{- fail (printf "worker.vm.docker.image must name an image by digest, <image>@sha256:<64 hex digits> (got %q)" $image) -}}
 {{- end -}}

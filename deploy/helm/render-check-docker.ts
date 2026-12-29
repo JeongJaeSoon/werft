@@ -44,6 +44,7 @@ const WORKERS = "werft-workers";
 const DOCKER = "werft-docker";
 const VM = "kata-qemu";
 const INSTALLATION = "local";
+// The chart brings none; an operator names one, here the official dind image.
 const DOCKER_IMAGE =
   "docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c";
 // The scheduler's DOCKER_START_DIR and DOCKER_START_COMMAND (specs.ts).
@@ -54,6 +55,12 @@ const DISK_COMMAND = [
   "/bin/sh",
   "-c",
   'set -e; truncate -s "$WERFT_DOCKER_DISK_BYTES" /disk/docker.img; exec mkfs.xfs -q -f /disk/docker.img',
+];
+const ENABLED = [
+  "--set",
+  "worker.vm.docker.enabled=true",
+  "--set",
+  `worker.vm.docker.image=${DOCKER_IMAGE}`,
 ];
 const PSA = "pod-security.kubernetes.io/";
 const KEEP = "helm.sh/resource-policy";
@@ -130,8 +137,27 @@ function dockerSide(manifests: Rendered[]) {
     bound:
       dockerPods?.spec?.matchResources?.namespaceSelector?.matchExpressions?.[0]
         ?.values ?? [],
+    runs: dockerRuns(manifests),
     env,
   };
+}
+
+/** What the docker Pod rule lets the docker container run: an image or nothing. */
+function dockerRuns(manifests: Rendered[]): string | null {
+  const rules: { expression: string }[] =
+    manifests.find(
+      (m) =>
+        m.kind === "ValidatingAdmissionPolicy" &&
+        m.metadata.name.startsWith("ap-werft-docker-pods-"),
+    )?.spec?.validations ?? [];
+  for (const { expression } of rules) {
+    if (expression === "object.spec.containers.all(c, c.name != 'docker')") {
+      return "nothing";
+    }
+    const image = /c\.image == "([^"]+)"/.exec(expression)?.[1];
+    if (image) return image;
+  }
+  return null;
 }
 
 /** A render with the one value each makes anew, the audit export's key, fixed: two are compared by what else they say. */
@@ -168,7 +194,7 @@ export async function checkWorkerDocker(
   };
   const workers = ["--set", `worker.namespace.name=${WORKERS}`];
   const vm = ["--set", `worker.vm.runtimeClassName=${VM}`];
-  const on = [...workers, ...vm, "--set", "worker.vm.docker.enabled=true"];
+  const on = [...workers, ...vm, ...ENABLED];
 
   // Off: as unset, and nothing of docker.
   const plain = helm("template", workers);
@@ -438,11 +464,7 @@ export async function checkWorkerDocker(
     "app.kubernetes.io/component": "worker",
     "werft.installation": INSTALLATION,
   };
-  const oldInstall = helm("template", [
-    ...vm,
-    "--set",
-    "worker.vm.docker.enabled=true",
-  ]);
+  const oldInstall = helm("template", [...vm, ...ENABLED]);
   const WANT_BINDINGS: [string, Rendered[], unknown][] = [
     ["ap-werft-docker-pods-", manifests, inNamespaces([DOCKER])],
     ["ap-werft-workers-no-privileged-", manifests, inNamespaces([WORKERS])],
@@ -468,6 +490,7 @@ export async function checkWorkerDocker(
     levels: { [DOCKER]: "privileged" },
     fenced: [DOCKER],
     bound: [DOCKER],
+    runs: DOCKER_IMAGE,
     env: { EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER },
   });
   if (side !== WANT_SIDE) fail(`on, draws ${side}, not ${WANT_SIDE}`);
@@ -735,11 +758,9 @@ export async function checkWorkerDocker(
     if (!notes.includes(words)) fail(`NOTES do not say "${words}"`);
   }
   if (
-    !helm("install", [
-      ...vm,
-      "--set",
-      "worker.vm.docker.enabled=true",
-    ]).out.includes("holds\n  worker-labelled Pods only")
+    !helm("install", [...vm, ...ENABLED]).out.includes(
+      "holds\n  worker-labelled Pods only",
+    )
   ) {
     fail(
       "NOTES do not say the rule holds only worker Pods in the release namespace",
@@ -777,6 +798,11 @@ export async function checkWorkerDocker(
       "on as text",
       [...workers, ...vm, "--set-string", "worker.vm.docker.enabled=true"],
       'worker.vm.docker.enabled must be true or false (got "true")',
+    ],
+    [
+      "on without an image",
+      [...workers, ...vm, "--set", "worker.vm.docker.enabled=true"],
+      "Set worker.vm.docker.enabled=false, or name your own image",
     ],
     [
       "a docker image by tag",
@@ -848,9 +874,8 @@ export async function checkWorkerDocker(
       namespace: RELEASE,
       objects: [account, ...objects],
     });
-  const enabled = ["--set", "worker.vm.docker.enabled=true"];
   const renamed = (name: string) => [
-    ...enabled,
+    ...ENABLED,
     "--set",
     `worker.vm.docker.namespace.name=${name}`,
   ];
@@ -869,6 +894,7 @@ export async function checkWorkerDocker(
         levels: { [DOCKER]: "restricted" },
         fenced: [DOCKER],
         bound: [DOCKER],
+        runs: "nothing",
         env: { EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER },
       },
     ],
@@ -883,6 +909,7 @@ export async function checkWorkerDocker(
         levels: { [DOCKER]: "restricted" },
         fenced: [DOCKER],
         bound: [DOCKER],
+        runs: "nothing",
         env: { EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER },
       },
     ],
@@ -890,7 +917,7 @@ export async function checkWorkerDocker(
       "off, the old namespace empty",
       [scheduler({ EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER })],
       [],
-      { levels: {}, fenced: [], bound: [], env: {} },
+      { levels: {}, fenced: [], bound: [], runs: null, env: {} },
     ],
     [
       "renamed",
@@ -900,6 +927,7 @@ export async function checkWorkerDocker(
         levels: { [DOCKER]: "restricted", "werft-docker-2": "privileged" },
         fenced: [DOCKER, "werft-docker-2"],
         bound: ["werft-docker-2", DOCKER],
+        runs: DOCKER_IMAGE,
         env: {
           EXECUTION_K8S_DOCKER_NAMESPACE: "werft-docker-2",
           EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER,
@@ -920,7 +948,7 @@ export async function checkWorkerDocker(
     [
       "a cluster without the RuntimeClass",
       [],
-      enabled,
+      ENABLED,
       `the cluster has no RuntimeClass "${VM}"`,
     ],
     [
