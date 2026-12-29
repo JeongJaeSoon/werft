@@ -94,6 +94,7 @@ export function DmComposer({
   agent,
   topicId,
   over = null,
+  joined = false,
   off,
   notOn,
   budgetZero,
@@ -101,8 +102,9 @@ export function DmComposer({
 }: {
   readonly agent: Pick<AgentListItem, "id" | "name">;
   readonly topicId: string | null;
-  /** Stands right on the box. */
+  /** Stands over the box; with `joined` the two are one card. */
   readonly over?: ReactNode;
+  readonly joined?: boolean;
   readonly off: boolean;
   readonly notOn: boolean;
   readonly budgetZero: boolean;
@@ -240,7 +242,7 @@ export function DmComposer({
         {over}
         <Composer
           disabled={shut || waiting}
-          joined={over !== null}
+          joined={joined}
           placeholder={
             topicId === null
               ? t("dm.composer.placeholder", { name: agent.name })

@@ -294,6 +294,8 @@ export type WebInputTurnDue = Pick<
   requeuedAt: Date | null;
   /** Still running when read; one ended since, by the rollout say, is not. */
   running: boolean;
+  /** An earlier version's pass marked it ended: only what it decided is left. */
+  endedBefore?: true;
 };
 
 /**
@@ -314,7 +316,8 @@ export type MentionThreadDue = Pick<
 export interface MentionTurnStatusStore {
   /**
    * Up to `limit` mention turns whose thread status is still due, and web
-   * input turns not ended yet, oldest first; none another pass claimed
+   * input turns not ended yet, oldest first, then the web input turns ended
+   * before all they decided was done; none another pass claimed
    * within `claimMs`, and none still in its queue with nothing of it due at
    * `at`, the pass's clock: one waiting for a place, or running.
    */
@@ -823,12 +826,31 @@ export async function endMentionTurns(deps: {
     return "placed";
   }
 
+  /** Does what the turn decided; "wait" while its answer has no place yet. */
+  async function carriedOut(
+    turnId: ConversationTurnId,
+  ): Promise<"done" | "wait"> {
+    if ((await deps.tasks.spawn(turnId)) === "opened") result.spawned += 1;
+    if ((await deps.tasks.route(turnId)) === "routed") result.routed += 1;
+    const replied = await deps.replies.post(turnId);
+    if (replied === "enqueued") result.replied += 1;
+    // Its answer goes to the thread its topic's mirror is placing: the
+    // turn stays due, unmarked, until that mirror is in Slack or failed.
+    return replied === "mirror_pending" ? "wait" : "done";
+  }
+
   for (const turn of await deps.statuses.due(deps.limit, deps.claimMs, now())) {
     // The pass's own time, whatever clock the turns are judged by.
     if (Date.now() >= deps.deadline) break;
     const at = now();
     const ids = { conversation_turn_id: turn.turnId, agent_id: turn.agentId };
     try {
+      if ("web" in turn && turn.endedBefore) {
+        if ((await carriedOut(turn.turnId)) === "done") {
+          await deps.statuses.confirmReset(turn.turnId);
+        }
+        continue;
+      }
       const age = at.getTime() - turn.createdAt.getTime();
       const queued = await deps.queue.outcome(turn.turnId, at);
       let outcome: ConversationTurnOutcome | undefined;
@@ -929,17 +951,7 @@ export async function endMentionTurns(deps: {
       const web = "web" in turn;
       // Before the thread is set back: a failure here leaves the turn due,
       // and the next pass runs it again under the same key.
-      if ((await deps.tasks.spawn(turn.turnId)) === "opened") {
-        result.spawned += 1;
-      }
-      if ((await deps.tasks.route(turn.turnId)) === "routed") {
-        result.routed += 1;
-      }
-      const replied = await deps.replies.post(turn.turnId);
-      if (replied === "enqueued") result.replied += 1;
-      // Its answer goes to the thread its topic's mirror is placing: the
-      // turn stays due, unmarked, until that mirror is in Slack or failed.
-      if (replied === "mirror_pending") continue;
+      if ((await carriedOut(turn.turnId)) === "wait") continue;
       const retry = web ? deps.retryWeb : deps.retry;
       const tried = await triedAgain(turn.turnId, outcome, ended, at, retry);
       // Not due yet: the turn stays due, its thread "processing".

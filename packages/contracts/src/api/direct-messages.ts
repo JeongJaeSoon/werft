@@ -168,8 +168,13 @@ export const dmTurnSchema = z
      */
     channels_read: answerChannelsReadSchema.nullable().optional(),
     /**
-     * A `spawn_task` decision that opened no session: why. Absent otherwise,
-     * and from an older server.
+     * The answer was not posted to Slack, as a day had passed since it was
+     * given. Absent otherwise, and from an older server.
+     */
+    slack_late: z.literal(true).optional(),
+    /**
+     * A `spawn_task` or `route_to_task` decision whose message no session
+     * took: why. Absent otherwise, and from an older server.
      */
     task_refused: z.enum(DM_TASK_REFUSED_VALUES).optional(),
     /**

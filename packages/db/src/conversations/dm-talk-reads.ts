@@ -39,6 +39,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionAnswerLate } from "../surface/index.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import {
   dmPerson,
@@ -148,7 +149,10 @@ function workItem(row: TalkRow, work: Work, answers: Answers): DmTalkItem {
 /** By `turnName`. */
 type Answers = Map<
   string,
-  Pick<Extract<DmTalkItem, { kind: "answer" }>, "text" | "sent_files">
+  Pick<
+    Extract<DmTalkItem, { kind: "answer" }>,
+    "text" | "sent_files" | "slack_late"
+  >
 >;
 
 /** What each turn answered, and the files with it; no word of either for one whose own source Slack deleted. */
@@ -164,9 +168,11 @@ async function answersOf(
     sequence: number;
     completed: boolean;
     deleted: boolean;
+    late: boolean;
   }>(
     await db.execute(sql`
       SELECT t.id, t.session_id, t.sequence, t.status = 'completed' AS completed,
+        ${sessionAnswerLate({ session: sql`t.session_id`, sequence: sql`t.sequence` })} AS late,
         ${directSourceDeletedAt(sql`t.sources`, sql`${workspaceId}::uuid`)}
           IS NOT NULL AS deleted
       FROM turns t WHERE (t.session_id, t.sequence) IN (${sql.join(
@@ -194,6 +200,7 @@ async function answersOf(
         {
           text: said.get(Number(row.id)) ?? null,
           ...(sent_files.length > 0 && { sent_files }),
+          ...(row.late && { slack_late: true as const }),
         },
       ];
     }),

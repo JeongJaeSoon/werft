@@ -15,7 +15,7 @@ import {
   useMediaQuery,
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { TopicHideRequest } from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -52,6 +52,7 @@ export function DmTalkScreen({
   const sideOpen = openThread !== null || listOpen;
   const [sought, setSought] = useState<string | null>(null);
   const bar = <TalkBar agentId={agentId} />;
+  useFocusBetween(openThread, listOpen);
   return (
     <>
       {head === null ? bar : null}
@@ -102,6 +103,38 @@ export function DmTalkScreen({
       </TalkLayout>
     </>
   );
+}
+
+/**
+ * What led to a thread or the list, and back, often goes as it is pressed.
+ * Then the focus goes to the head of what opened, and on the way back to the
+ * line that leads to the thread again.
+ */
+function useFocusBetween(openThread: string | null, listOpen: boolean) {
+  const before = useRef({ openThread, listOpen });
+  useEffect(() => {
+    const left = before.current;
+    before.current = { openThread, listOpen };
+    if (left.openThread === openThread && left.listOpen === listOpen) return;
+    const on = document.activeElement;
+    // Where it still is on something in sight, it stays there.
+    if (on !== null && on !== document.body && on.checkVisibility()) return;
+    const seen = (selector: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(
+        (one) => one.checkVisibility(),
+      );
+    const line =
+      openThread === null && left.openThread !== null
+        ? seen(
+            `[data-slot=talk-layout] a[href*="topic=${CSS.escape(left.openThread)}"]`,
+          ).at(-1)
+        : undefined;
+    (
+      line ??
+      seen("[data-slot=talk-layout] > section h2")[0] ??
+      seen("[data-slot=threads-button]")[0]
+    )?.focus({ preventScroll: true });
+  }, [openThread, listOpen]);
 }
 
 const toTalk =
@@ -229,7 +262,8 @@ function Talk({
         <DmComposer
           agent={agent}
           topicId={null}
-          over={requests}
+          over={requests.over}
+          joined={requests.asked}
           off={!dmOn(newest)}
           notOn={!rolloutOn(newest)}
           budgetZero={Boolean(agent.awaiting_budget)}

@@ -63,7 +63,7 @@ function said(
   body: string,
   minute: number,
   to: DmThread | null,
-  over: { answer?: string } = {},
+  over: { answer?: string; slack_late?: true } = {},
 ): Said {
   const talk = readDmTalkResponseSchema.parse({
     ...EMPTY,
@@ -90,7 +90,8 @@ function said(
             ended_at: at(minute),
             decision: to === null ? "reply" : "spawn_task",
             end_reason: "decided",
-            answer: over.answer ?? null,
+            answer: null,
+            ...over,
           },
         ],
       },
@@ -99,11 +100,14 @@ function said(
   return talk.items[0] as Said;
 }
 
+type Answered = Extract<DmTalkItem, { kind: "answer" }>;
+
 const answered = (
   from: DmThread,
   minute: number,
   text: string | null,
-  sent_files?: Extract<DmTalkItem, { kind: "answer" }>["sent_files"],
+  sent_files?: Answered["sent_files"],
+  over: Partial<Pick<Answered, "status" | "slack_late">> = {},
 ): DmTalkItem =>
   readDmTalkResponseSchema.parse({
     ...EMPTY,
@@ -118,6 +122,7 @@ const answered = (
         status: "completed",
         text,
         ...(sent_files && { sent_files }),
+        ...over,
       },
     ],
   }).items[0] as DmTalkItem;
@@ -184,6 +189,65 @@ describe("나와 에이전트의 대화", () => {
     expect(theirs?.textContent).toContain("진행 중");
     // "네, 할게요" stays in the thread.
     expect(list.textContent).not.toContain("작업으로 넘겼습니다");
+  });
+
+  test.each(["failed", "interrupted", "cancelled", "outcome_unknown"] as const)(
+    "끝나지 않은 답(%s)은 말이 없든, 글이나 파일이 있든, 뒤에 새 줄이 있든 그 줄에 그렇다고 적는다",
+    async (status) => {
+      const work = thread("매출 정리");
+      const file = {
+        id: crypto.randomUUID().replaceAll("-", ""),
+        path: "매출.xlsx",
+        bytes: 2048,
+        state: "ready" as const,
+      };
+      const unfinished = [
+        answered(work, 3, null, undefined, { status }),
+        answered(work, 4, null, [file], { status }),
+        answered(work, 5, "여기까지 했습니다.", undefined, { status }),
+      ];
+      const done = answered(work, 6, "다 했습니다.");
+      renderAt(
+        `/dm/${AGENT.id}`,
+        talkServer(
+          [said("매출을 정리해 주세요", 1, work), ...unfinished, done],
+          [work],
+        ),
+      );
+      await feed();
+      await screen.findByText("다 했습니다.");
+      const lineOf = ({ id }: DmTalkItem) =>
+        document.getElementById(`talk-${id}`)?.textContent;
+      const words = dmTalkKo[`dm.talk.ended.${status}`];
+      for (const answer of unfinished) expect(lineOf(answer)).toContain(words);
+      expect(lineOf(done)).not.toContain(words);
+    },
+  );
+
+  test("하루가 지나 Slack에 올리지 않은 답은 그대로 있고, 그 답에만 그렇다고 적는다", async () => {
+    const work = thread("매출 정리");
+    renderAt(
+      `/dm/${AGENT.id}`,
+      talkServer(
+        [
+          said("안녕하세요", 1, null, { answer: "네.", slack_late: true }),
+          said("또 왔어요", 2, null, { answer: "반갑습니다." }),
+          answered(work, 3, "다 했습니다.", undefined, { slack_late: true }),
+        ],
+        [work],
+      ),
+    );
+    const list = await feed();
+    await within(list).findByText("다 했습니다.");
+    const late = dmTalkKo["dm.talk.slackLate"];
+    expect(
+      ["네.", "반갑습니다.", "다 했습니다."].map((text) =>
+        within(list)
+          .getByText(text)
+          .closest("article")
+          ?.textContent?.includes(late),
+      ),
+    ).toEqual([true, false, true]);
   });
 
   test("일이 만든 파일은 스레드를 열지 않아도 답 아래에서 받고, 준비하는 동안은 다시 읽는다", async () => {
@@ -305,6 +369,66 @@ describe("나와 에이전트의 대화", () => {
     });
     await moveTo("릴리스 노트");
     await screen.findByText(dmTalkKo["dm.talk.move.moved"]);
+  });
+
+  test("말을 옮기면 초점이 그 말에 남고, 되돌려 달라고 전하지 못했으면 그렇다고 알린다", async () => {
+    const work = thread("환불 화면 문구");
+    const message = said("0.8 노트에 환불도 넣어 주세요", 3, work);
+    let moved = false;
+    renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer([], [work]),
+      [`GET /v1/agents/${AGENT.id}/dm/talk`]: () =>
+        json(200, {
+          ...EMPTY,
+          items: [moved ? { ...message, threads: [] } : message],
+        }),
+      [`POST /v1/agents/${AGENT.id}/dm/messages/${message.id}/move`]: () => {
+        moved = true;
+        return json(200, { topic_id: null, undo_not_asked: true });
+      },
+    });
+    const menu = await within(await feed()).findByRole("button", {
+      name: "다른 스레드로 옮기기",
+    });
+    menu.focus();
+    fireEvent.click(menu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /빼기/ }));
+    await screen.findByText(dmTalkKo["dm.talk.move.undoNotAsked"]);
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe(`talk-${message.id}`),
+    );
+  });
+
+  test("스레드를 열면 초점이 그 머리로 가고, 닫으면 다시 여는 줄로 간다", async () => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(
+      `/dm/${AGENT.id}`,
+      talkServer([said("고쳐 주세요", 2, work)], [work]),
+    );
+    await feed();
+    const row = await waitFor(() => {
+      const found = screen
+        .getAllByRole("link", { name: /결제 테스트 고치기/ })
+        .find((link) => link.getAttribute("href")?.includes("threads=true"));
+      if (found === undefined) throw new Error("not listed yet");
+      return found;
+    });
+    row.focus();
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect([
+        document.activeElement?.tagName,
+        document.activeElement?.textContent,
+      ]).toEqual(["H2", "결제 테스트 고치기"]),
+    );
+    const back = screen.getByRole("link", { name: "스레드 목록으로" });
+    back.focus();
+    fireEvent.click(back);
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("href")).toContain(
+        `topic=${work.id}`,
+      ),
+    );
   });
 
   test("Slack에 있는 대화만 Slack으로 가는 길을 둔다", async () => {

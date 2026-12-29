@@ -368,7 +368,8 @@ export function createPostgresWebTaskDrafts(db: Database): {
           WHERE turn_id = ${request.turnId}::uuid`);
         // Back in the pass that opens a turn's task.
         await tx.execute(sql`
-          UPDATE conversation_turns SET slack_status_reset_at = NULL
+          UPDATE conversation_turns
+          SET slack_status_reset_at = NULL, web_effects_due = true
           WHERE id = ${request.turnId}::uuid`);
         await wakeSlack(tx, "turn_ended");
         return "started";

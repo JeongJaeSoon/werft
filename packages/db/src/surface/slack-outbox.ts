@@ -168,6 +168,8 @@ import { unaskedOfHanded, unaskedOfTaken } from "./handed-posts.ts";
 import {
   ANSWER_LATE_CODE,
   lateAnswer,
+  lateInDm,
+  lateInDmEvent,
   lateOfGone,
   lateTried,
 } from "./late-answers.ts";
@@ -342,7 +344,7 @@ export const addressed = (
   AND NOT ${endedByStop(row)}
   AND NOT ${silenced(row)}
   AND NOT ${unaskedOfTaken(row)}
-  AND NOT ${lateOfGone(row)}
+  AND NOT ${lateOfGone(row)} AND NOT ${lateInDm(row)}
   AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- Its row has no session: an older image closes one with no link to go with.
@@ -1926,10 +1928,8 @@ export function createPostgresSlackOutboxStore(
       await detachLinks(db);
       return withoutJit(db, async (tx) => {
         await reopenClosedByOlderImage(tx);
-        const late = lateAnswer(
-          outboxRow('"slack_outbox"'),
-          expression(sql`"slack_outbox".session_id`),
-        );
+        const row = outboxRow('"slack_outbox"');
+        const late = lateAnswer(row, expression(sql`${row}.session_id`));
         const closed = await tx
           .update(t)
           .set({
@@ -1940,12 +1940,12 @@ export function createPostgresSlackOutboxStore(
               SELECT 1 FROM slack_apps a
               WHERE a.id = ${t.slackAppId} AND a.state = 'deleted'
             ) THEN ${SLACK_OUTBOX_APP_DELETED}
-            WHEN ${endedByStop(outboxRow('"slack_outbox"'))} THEN ${TURN_EMERGENCY_STOPPED_REASON}
-            WHEN ${late} IS NOT NULL THEN ${ANSWER_LATE_CODE}
-            ELSE ${closedAs(outboxRow('"slack_outbox"'))} END`,
+            WHEN ${endedByStop(row)} THEN ${TURN_EMERGENCY_STOPPED_REASON}
+            WHEN ${late} IS NOT NULL OR ${lateInDm(row)} THEN ${ANSWER_LATE_CODE}
+            ELSE ${closedAs(row)} END`,
             // Kept on the row, as the event itself may be archived.
             body: sql`${t.body} || jsonb_strip_nulls(
-              jsonb_build_object('late_event_id', ${late}::text))`,
+              jsonb_build_object('late_event_id', coalesce(${late}, ${lateInDmEvent(row)})::text))`,
             ...released,
           })
           .where(

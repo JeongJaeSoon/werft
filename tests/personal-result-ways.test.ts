@@ -184,6 +184,8 @@ const READER_WAYS: Record<string, string> = {
   "sessions/turn-timing.ts": FIGURES,
   "sessions/worker-unit-of-work.ts": ITSELF,
   "surface/bot-talk-facts.ts": ITSELF,
+  // Which event the answer was, and nothing in it.
+  "surface/late-answers.ts": FIGURES,
   "usage/session-figures.ts": FIGURES,
   "waits/held-cause.ts": FIGURES,
 };

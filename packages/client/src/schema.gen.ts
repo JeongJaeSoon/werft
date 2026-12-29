@@ -13731,7 +13731,7 @@ export interface components {
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
             }[];
-            /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
+            /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
              * @description Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.
@@ -13951,7 +13951,7 @@ export interface components {
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
             }[];
-            /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
+            /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
              * @description Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.
@@ -15235,7 +15235,7 @@ export interface components {
                          */
                         state: "ready" | "preparing" | "too_large" | "missing";
                     }[];
-                    /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
+                    /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
                     slack_late_answers?: string[];
                     /**
                      * @description Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.
@@ -27408,6 +27408,8 @@ export interface components {
                         /** @constant */
                         in_conversation?: true;
                     } | null;
+                    /** @constant */
+                    slack_late?: true;
                     /** @enum {string} */
                     task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "failed";
                     task_draft?: {
@@ -27543,6 +27545,8 @@ export interface components {
                         /** @constant */
                         in_conversation?: true;
                     } | null;
+                    /** @constant */
+                    slack_late?: true;
                     /** @enum {string} */
                     task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "failed";
                     task_draft?: {
@@ -27620,6 +27624,8 @@ export interface components {
                         /** @constant */
                         in_conversation?: true;
                     } | null;
+                    /** @constant */
+                    slack_late?: true;
                     /** @enum {string} */
                     task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "failed";
                     task_draft?: {
@@ -27664,6 +27670,8 @@ export interface components {
                      */
                     state: "ready" | "preparing" | "too_large" | "missing";
                 }[];
+                /** @constant */
+                slack_late?: true;
             } | {
                 /** @constant */
                 kind: "request";
@@ -27800,6 +27808,8 @@ export interface components {
         };
         MoveDmMessageResponse: {
             topic_id: string | null;
+            /** @constant */
+            undo_not_asked?: true;
         };
         StartDmTaskDraftRequest: {
             /** @description At most 32768 bytes of UTF-8 */

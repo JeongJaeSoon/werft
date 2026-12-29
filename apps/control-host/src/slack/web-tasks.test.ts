@@ -711,7 +711,7 @@ test("[보안] a draft is not shown where a turn of the topic read a channel no 
   expect(turn?.task_refused).toBe("unclear");
 });
 
-test("a task its turn ended without opening is told as failed, asked for or started from a draft", async () => {
+test("a task its turn ended without opening is opened by the next pass, asked for or started from a draft", async () => {
   /** As a Slack role that knows nothing of these tasks ends a turn. */
   const ended = (turnId: string) =>
     w.client.query(
@@ -730,14 +730,16 @@ test("a task its turn ended without opening is told as failed, asked for or star
   };
   for (const make of [async () => {}, drafted]) {
     await make();
+    expect((await dmRead()).open).toBe(true);
+    expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
     expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
     const { open, messages } = await dmRead();
     expect(open).toBe(false);
     const turn = messages.at(-1)?.turns[0];
-    expect(turn).toMatchObject({ task_refused: "failed" });
+    expect(turn?.task_refused).toBeUndefined();
     expect(turn?.task_draft).toBeUndefined();
   }
-  expect(await sessions()).toBe(before);
+  expect(await sessions()).toBe(before + 2);
 });
 
 test("[보안] a draft of a hidden topic can no longer be started", async () => {

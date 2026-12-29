@@ -17,6 +17,7 @@ import {
   AgentFace,
   HandedFileCards,
   Markdown,
+  statusDot,
 } from "@werft-ai/react/components";
 import {
   Button,
@@ -28,6 +29,8 @@ import {
   formatDay,
   Skeleton,
   type SpokenLine,
+  StatusDot,
+  Text,
 } from "@werft-ai/ui";
 import { Fragment, type ReactNode } from "react";
 import { useMe } from "../auth/guard.tsx";
@@ -42,10 +45,11 @@ import { outcomeOf, threadTitle } from "./dm-state.ts";
 import { useDmThread, useDmThreads, useMoveDmMessage } from "./dm-talk-data.ts";
 import { TaskDraft } from "./dm-task-draft.tsx";
 import {
-  ChannelsReadLine,
+  AnswerNotes,
   MirrorLine,
   messageWords,
   OutcomeNote,
+  SlackLateLine,
   Time,
   useNowFor,
 } from "./dm-topic.tsx";
@@ -178,6 +182,26 @@ const threadsIn = (item: DmTalkItem) =>
     : item.kind === "answer"
       ? [item.topic_id]
       : [];
+
+/** The work a line answers for did not come to its end: how it was left. */
+function UnfinishedLine({
+  status,
+}: {
+  readonly status: Exclude<TalkAnswer["status"], "completed">;
+}) {
+  const { t } = useI18n();
+  return (
+    <Text
+      as="p"
+      variant="meta"
+      data-unfinished={status}
+      className="flex items-baseline gap-2"
+    >
+      <StatusDot status={statusDot("turn", status)} className="shrink-0" />
+      <span>{t(`dm.talk.ended.${status}`)}</span>
+    </Text>
+  );
+}
 
 /** Said nothing, and nothing went wrong: the thread's own line has it all. */
 const silent = (item: DmTalkItem) =>
@@ -326,10 +350,22 @@ export function TalkFeed({
         opener={began}
         inSight={message === lastSent}
         disabled={move.isPending}
+        focusMoved={() =>
+          document
+            .getElementById(talkLineId(id))
+            ?.focus({ preventScroll: true })
+        }
         onMove={(to) =>
           move.mutate(
             { messageId: id, from, to },
             {
+              onSuccess: ({ undo_not_asked }) => {
+                if (undo_not_asked)
+                  notify(t("dm.talk.move.undoNotAsked"), {
+                    tone: "error",
+                    persistent: true,
+                  });
+              },
               onError: (error) =>
                 notify(
                   t(
@@ -389,11 +425,7 @@ export function TalkFeed({
             named={looks.get(`a-${key}`)?.named === true}
             face={<AgentFace agent={agent} size="lg" />}
             time={turn?.ended_at ? <Time at={turn.ended_at} /> : undefined}
-            footer={
-              turn?.channels_read ? (
-                <ChannelsReadLine read={turn.channels_read} />
-              ) : null
-            }
+            footer={<AnswerNotes turn={turn} />}
           >
             {outcome.answer === null ? (
               <span className="italic">{t("dm.answer.unavailable")}</span>
@@ -425,12 +457,23 @@ export function TalkFeed({
     return drawn;
   };
 
-  const drawAnswer = (answer: TalkAnswer) =>
-    line(
+  const drawAnswer = (answer: TalkAnswer) => {
+    const notes = (
+      <>
+        {answer.status === "completed" ? null : (
+          <UnfinishedLine status={answer.status} />
+        )}
+        {answer.slack_late ? <SlackLateLine /> : null}
+      </>
+    );
+    const wordless = answer.text === null && answer.sent_files === undefined;
+    return line(
       answer.id,
-      answer.text === null && answer.sent_files === undefined ? (
-        // It ended with nothing said: how is the thread's state to say.
-        threadLine(answer.topic_id, answer)
+      wordless ? (
+        <div className="flex flex-col items-start gap-1">
+          {threadLine(answer.topic_id, answer)}
+          {notes}
+        </div>
       ) : (
         <ChatMessage
           side="other"
@@ -447,12 +490,14 @@ export function TalkFeed({
               />
             ) : null
           }
+          footer={notes}
         >
           {answer.text === null ? null : words(answer.text)}
         </ChatMessage>
       ),
-      answer.text === null && answer.sent_files === undefined,
+      wordless,
     );
+  };
 
   /** The hidden threads that began after one line and before another. */
   const hiddenIn = (after: string | undefined, before: string | undefined) =>

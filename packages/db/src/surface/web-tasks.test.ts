@@ -460,10 +460,19 @@ describe("what the work of a thread says", () => {
       "SELECT id FROM session_links WHERE session_id = $1",
       [thread.session_id],
     );
-    const told = async (turn: number) => {
+    const told = async (
+      turn: number,
+      over: {
+        kind?: "reply" | "failure_notice" | "notice";
+        channelId?: string;
+        threadTs?: string;
+      } = {},
+    ) => {
       // What went out before is not in the way of this one.
-      await client.query("DELETE FROM slack_outbox WHERE kind = 'reply'");
-      const dedupeKey = `reply:${links[0]?.id}:${turn}`;
+      await client.query("DELETE FROM slack_outbox WHERE session_id = $1", [
+        thread.session_id,
+      ]);
+      const dedupeKey = `${over.kind ?? "reply"}:${links[0]?.id}:${turn}`;
       await world.outbox.enqueue({
         workspaceId: world.workspaceId,
         agentId: world.agentId,
@@ -472,14 +481,15 @@ describe("what the work of a thread says", () => {
         kind: "reply",
         channelId: dm.channelId,
         threadTs: ts,
-        surfaceUserId: null,
+        surfaceUserId: over.kind === "notice" ? "U0PERSON" : null,
         sessionLinkId: links[0]?.id ?? null,
         sessionId: thread.session_id,
         body: { text: "done" },
         dedupeKey,
         sources: { direct: [], inherited: [] },
         sourcesTurn: turn,
-      });
+        ...over,
+      } as Parameters<typeof world.outbox.enqueue>[0]);
       const claims = await world.outbox.claim({ limit: 10, leaseMs: 60_000 });
       const row = claims.find((each) => each.dedupeKey === dedupeKey);
       if (row === undefined) throw new Error("nothing to send");
@@ -493,6 +503,15 @@ describe("what the work of a thread says", () => {
     expect(await told(3)).toEqual({ inTalk: true, answers: "and the logs" });
     // The message it goes on with stands above the thread.
     expect(await told(4)).toEqual({ inTalk: true, answers: null });
+
+    // Its end is told there, not what it says on the way, nor a post of it
+    // that goes to another place than the thread's own.
+    const inTalk = async (...of: Parameters<typeof told>) =>
+      (await told(...of)).inTalk;
+    expect(await inTalk(1, { kind: "failure_notice" })).toBe(true);
+    expect(await inTalk(1, { kind: "notice" })).toBe(false);
+    expect(await inTalk(1, { threadTs: world.nextTs() })).toBe(false);
+    expect(await inTalk(1, { channelId: "D0ELSEWHERE" })).toBe(false);
 
     // Deleted in Slack, the words are not said again.
     const { ts: gone } = await dm.mirrored(third.receipt.inputId);

@@ -59,8 +59,14 @@ const own = (dm: Dm) => ({
 });
 
 function moves(
-  over: { store?: Partial<DmMoveStore>; post?: ThreadPostText } = {},
+  over: {
+    store?: Partial<DmMoveStore>;
+    post?: ThreadPostText;
+    /** The refusal the threads' work gives every message. */
+    refusing?: ConstructorParameters<typeof SessionServiceError>[0];
+  } = {},
 ) {
+  const { refusing } = over;
   const authorization = {
     authorize: async () =>
       ({ outcome: "allow", reason_code: "allowed" }) as never,
@@ -78,7 +84,14 @@ function moves(
           ]),
         ),
     },
-    sessions: work,
+    sessions: {
+      ...work,
+      ...(refusing && {
+        appendMessage: async () => {
+          throw new SessionServiceError(refusing, "takes no more messages");
+        },
+      }),
+    },
     stops: createPostgresSessionStops(db),
     interrupts: createInterruptService({
       authorization,
@@ -323,6 +336,24 @@ describe("moving a message of the talk", () => {
     ]);
     await work.ended(report.sessionId, 2, "named back");
     expect(await linesOf(dm)).toEqual([["rename the file", []]]);
+  });
+
+  test("out of a thread that takes no more messages: it is moved, and the person is told that nobody was asked to undo it", async () => {
+    const dm = await world.person({ linked: false });
+    const report = await work.askedFor(dm, "rename the file");
+    await work.ended(report.sessionId, 1, "renamed");
+    expect(
+      await move(
+        dm,
+        report.messageId,
+        report.topicId,
+        { kind: "talk" },
+        { refusing: "SESSION_CLOSED" },
+      ),
+    ).toEqual({ topic_id: null, undo_not_asked: true });
+    expect((await threadOf(dm, report.topicId))?.from_talk).toMatchObject([
+      { moved: true, undo_turn_id: null },
+    ]);
   });
 
   test.each([

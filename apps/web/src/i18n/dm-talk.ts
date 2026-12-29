@@ -25,6 +25,16 @@ export const dmTalkKo = {
   "dm.talk.move.budgetZero": "이 에이전트의 월 예산이 0이라 옮기지 못했습니다.",
   "dm.talk.move.noSettings":
     "이 에이전트에 적용된 설정이 없어 옮기지 못했습니다.",
+  "dm.talk.move.undoNotAsked":
+    "글은 옮겼지만, 앞의 스레드가 말을 받지 않아 그 글로 한 일을 되돌려 달라고 전하지 못했습니다. 남은 일이 없는지 앞의 스레드에서 확인하십시오.",
+  "dm.talk.ended.failed":
+    "일을 끝내지 못했습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
+  "dm.talk.ended.interrupted":
+    "일이 도중에 멈췄습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
+  "dm.talk.ended.cancelled": "취소되어 끝내지 않은 일입니다.",
+  "dm.talk.ended.outcome_unknown":
+    "일이 어떻게 끝났는지 확인하지 못했습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
+  "dm.talk.slackLate": "하루가 지나 Slack에 올리지 않았습니다.",
 } as const;
 
 export const dmTalkEn: Record<keyof typeof dmTalkKo, string> = {
@@ -55,6 +65,16 @@ export const dmTalkEn: Record<keyof typeof dmTalkKo, string> = {
     "This message was not moved because the agent's monthly budget is 0.",
   "dm.talk.move.noSettings":
     "This message was not moved because the agent has no settings in use.",
+  "dm.talk.move.undoNotAsked":
+    "The message was moved, but the thread it left takes no messages, so the agent was not asked to undo what it did because of it. Check that thread for anything left.",
+  "dm.talk.ended.failed":
+    "The work was not finished. See the thread for details.",
+  "dm.talk.ended.interrupted":
+    "The work stopped partway. See the thread for details.",
+  "dm.talk.ended.cancelled": "The work was cancelled before it was finished.",
+  "dm.talk.ended.outcome_unknown":
+    "How the work ended could not be confirmed. See the thread for details.",
+  "dm.talk.slackLate": "Not posted to Slack, as a day had passed.",
 };
 
 export const dmTalkJa: Record<keyof typeof dmTalkKo, string> = {
@@ -85,4 +105,14 @@ export const dmTalkJa: Record<keyof typeof dmTalkKo, string> = {
     "このエージェントの月予算が0のため、移せませんでした。",
   "dm.talk.move.noSettings":
     "このエージェントに適用中の設定がないため、移せませんでした。",
+  "dm.talk.move.undoNotAsked":
+    "メッセージは移しましたが、元のスレッドがメッセージを受け付けないため、そのメッセージで行ったことを元に戻すよう伝えられませんでした。残っているものがないか、元のスレッドで確認してください。",
+  "dm.talk.ended.failed":
+    "作業を終えられませんでした。詳しくはスレッドで確認できます。",
+  "dm.talk.ended.interrupted":
+    "作業が途中で止まりました。詳しくはスレッドで確認できます。",
+  "dm.talk.ended.cancelled": "取り消されたため、終えていない作業です。",
+  "dm.talk.ended.outcome_unknown":
+    "作業がどのように終わったか確認できませんでした。詳しくはスレッドで確認できます。",
+  "dm.talk.slackLate": "1日が過ぎたため、Slackには投稿していません。",
 };

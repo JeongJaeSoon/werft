@@ -8,7 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
-import { json, memberMe, USER_ID } from "../test-support/fake-api.ts";
+import { apiError, json, memberMe, USER_ID } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
@@ -387,6 +387,121 @@ describe("열린 스레드", () => {
           .map((call) => call.path),
       ).toEqual([answer.slice("POST ".length)]),
     );
+  });
+});
+
+describe("여러 스레드가 함께 기다릴 때", () => {
+  const cards = (foot: HTMLElement) =>
+    [...foot.querySelectorAll("li[data-request]:not([hidden])")].map((card) =>
+      card.getAttribute("data-request"),
+    );
+  const next = (foot: HTMLElement) =>
+    within(foot).getByRole("button", { name: "다음 요청" });
+
+  test("요청이 몇이든 카드는 하나이고, 넘겨서 모든 요청에 닿는다", async () => {
+    const names = ["하나", "둘", "셋", "넷"];
+    const threads = names.map((name) => thread(name, { group: "waiting" }));
+    const asks = threads.map((_, index) => [
+      command(`req_${index}`, `run ${index}`),
+      // One thread asks for two things.
+      ...(index === 1 ? [command("req_1b", "run 1b")] : []),
+    ]);
+    renderAt(`/dm/${AGENT.id}`, {
+      ...server(threads),
+      ...Object.assign(
+        {},
+        ...threads.map((one, index) =>
+          workOf(one, { asks: asks[index] ?? [] }),
+        ),
+      ),
+    });
+    const foot = await talkFoot();
+    await within(foot).findByText("기다리는 요청 5개");
+    fireEvent.click(within(foot).getByRole("button", { name: "이전 요청" }));
+    const seen = new Set<string>();
+    for (const _ of [1, 2, 3, 4, 5]) {
+      const [card, ...more] = cards(foot);
+      expect(more).toEqual([]);
+      seen.add(String(card));
+      const at = Number(String(card).match(/\d/)?.[0]);
+      // Each stands with the thread it is of, and no other.
+      expect(
+        within(foot)
+          .getAllByRole("link", { name: /^스레드 열기/ })
+          .map((link) => link.getAttribute("aria-label")),
+      ).toEqual([`스레드 열기: ${names[at]}`]);
+      fireEvent.click(next(foot));
+    }
+    expect(seen).toEqual(
+      new Set(["req_0", "req_1", "req_1b", "req_2", "req_3"]),
+    );
+  });
+
+  test("답하면 다른 스레드의 요청이 그 자리에 오고 초점도 거기로 가며, 거절된 답의 요청은 그 까닭과 함께 돌아온다", async () => {
+    const [one, other] = [
+      thread("하나", { group: "waiting" }),
+      thread("둘", { group: "waiting" }),
+    ];
+    const waiting = new Set(["req_1", "req_2"]);
+    const refusing = new Set<string>();
+    const work = (of: DmThread, id: string): Routes => ({
+      ...workOf(of, { asks: [command(id, `run ${id}`)] }),
+      [`GET /v1/sessions/${sessionOf(of)}/pending-requests`]: () =>
+        json(200, {
+          answerable: true,
+          items: waiting.has(id) ? [command(id, `run ${id}`)] : [],
+        }),
+      [`POST /v1/sessions/${sessionOf(of)}/answers`]: () => {
+        if (refusing.has(id))
+          return apiError(409, "REQUEST_STALE", "stale", false);
+        waiting.delete(id);
+        return json(202, {
+          receipt_id: crypto.randomUUID(),
+          receipt_status: "accepted",
+        });
+      },
+    });
+    renderAt(`/dm/${AGENT.id}`, {
+      ...server([one, other]),
+      ...work(one, "req_1"),
+      ...work(other, "req_2"),
+    });
+    const foot = await talkFoot();
+    await within(foot).findByText("기다리는 요청 2개");
+    const answer = async (id: string) => {
+      const allow = within(foot).getByRole("button", { name: /^허용/ });
+      expect(cards(foot)).toEqual([id]);
+      allow.focus();
+      fireEvent.click(allow);
+    };
+    const first = String(cards(foot)[0]);
+    const second = first === "req_1" ? "req_2" : "req_1";
+
+    refusing.add(first);
+    await answer(first);
+    await waitFor(() => {
+      expect(cards(foot)).toEqual([first]);
+      expect(foot.textContent).toContain("이 요청은 더 이상 유효하지 않습니다");
+    });
+
+    refusing.clear();
+    await answer(first);
+    await waitFor(() => {
+      expect(cards(foot)).toEqual([second]);
+      expect(
+        document.activeElement
+          ?.closest("li[data-request]")
+          ?.getAttribute("data-request"),
+      ).toBe(second);
+    });
+
+    // With the last one answered nothing is left over the message box.
+    await answer(second);
+    await waitFor(() => {
+      expect(cards(foot)).toEqual([]);
+      expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    });
+    expect(foot.querySelector("[data-slot=request-pages]") === null).toBe(true);
   });
 });
 

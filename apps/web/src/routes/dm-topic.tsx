@@ -4,6 +4,7 @@ import type {
   AgentListItem,
   AnswerChannelsRead,
   DmMessage,
+  DmTurn,
   ReadDmTopicResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -357,11 +358,7 @@ function TopicMessages({
               time={
                 answer?.ended_at ? <Time at={answer.ended_at} /> : undefined
               }
-              footer={
-                answer?.channels_read ? (
-                  <ChannelsReadLine read={answer.channels_read} />
-                ) : null
-              }
+              footer={<AnswerNotes turn={answer} />}
             >
               {outcome.answer === null ? (
                 <span className="italic">{t("dm.answer.unavailable")}</span>
@@ -382,15 +379,33 @@ function TopicMessages({
   );
 }
 
+/** Under the agent's own answer: where it read, and that Slack has it not. */
+export function AnswerNotes({ turn }: { readonly turn: DmTurn | undefined }) {
+  return (
+    <>
+      {turn?.channels_read ? (
+        <ChannelsReadLine read={turn.channels_read} />
+      ) : null}
+      {turn?.slack_late ? <SlackLateLine /> : null}
+    </>
+  );
+}
+
+/** The answer came too late to be posted to Slack: it is here alone. */
+export function SlackLateLine() {
+  const { t } = useI18n();
+  return (
+    <Text variant="meta" className="px-1">
+      {t("dm.talk.slackLate")}
+    </Text>
+  );
+}
+
 /**
  * The other channels the answer was made from, as the server kept them:
  * Slack shows the same line under the same answer.
  */
-export function ChannelsReadLine({
-  read,
-}: {
-  readonly read: AnswerChannelsRead;
-}) {
+function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
   const { t } = useI18n();
   const { list, found: foundIn } = useFoundChannels();
   const found = foundIn(read);

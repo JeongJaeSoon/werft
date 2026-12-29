@@ -155,7 +155,39 @@ describe("an answer more than a day old", () => {
   });
 });
 
-test("the day holds back no turn's reply, and no card that waits for a person", async () => {
+describe("a turn's own answer in a direct message", () => {
+  /** An answer Slack took no send of, its turn ended `ago`. */
+  const waiting = async (ago: string) => {
+    const at = await work("per_step", "D0PERSON");
+    await turn(at, 1, "completed", "the report");
+    slack.answers = false;
+    expect(await passes()).toEqual([]);
+    await query(
+      `UPDATE turns SET created_at = now() - interval '4 days',
+         started_at = now() - interval '4 days', ended_at = now() - $2::interval
+       WHERE session_id = $1`,
+      [at.session, ago],
+    );
+    await exec("UPDATE slack_outbox SET next_attempt_at = NULL");
+    slack.answers = true;
+    return at;
+  };
+
+  test("is not posted a day after the turn ended, and the console says so", async () => {
+    const at = await waiting("24 hours 1 minute");
+    expect(await passes()).toEqual([]);
+    expect(await late(at)).toEqual(["the report"]);
+    expect(await passes()).toEqual([]);
+  });
+
+  test("is posted within the day, however long the turn took", async () => {
+    const at = await waiting("23 hours 50 minutes");
+    expect(await passes()).toEqual(inThread(at, "the report"));
+    expect(await late(at)).toEqual([]);
+  });
+});
+
+test("the day holds back no turn's reply in a channel, and no card that waits for a person", async () => {
   const at = await work("per_step");
   await turn(at, 1, "completed", "an old reply");
   slack.answers = false;

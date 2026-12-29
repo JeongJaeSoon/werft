@@ -13,7 +13,6 @@ import {
   ConfirmDialog,
   cn,
   formatTimestamp,
-  RequestPages,
   RequestStack,
   Text,
   Tooltip,
@@ -61,6 +60,11 @@ import {
   PermissionRow,
   QuestionRow,
 } from "./request-row.tsx";
+import {
+  type RequestView,
+  RequestViewPages,
+  useRequestView,
+} from "./request-view.tsx";
 import { requestTitle, waitedWords } from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
@@ -103,9 +107,22 @@ const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
   "stopped",
 ]);
 
-function Reason({ text }: { readonly text: string }) {
-  return <p className="m-0 text-muted-foreground text-body">{text}</p>;
+function Reason({
+  text,
+  padded = false,
+}: {
+  readonly text: string;
+  readonly padded?: boolean;
+}) {
+  return (
+    <p className={cn("m-0 text-muted-foreground text-body", padded && IN_CARD)}>
+      {text}
+    </p>
+  );
 }
+
+/** A line of its own inside the card several sessions share. */
+const IN_CARD = "px-3 not-empty:pt-2";
 
 // Refusals that read the same on any host; the rest are the host's words.
 const SESSION_REFUSALS = [
@@ -395,6 +412,7 @@ export function PendingAnswers({
   title,
   typed = false,
   joined = true,
+  among,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -435,23 +453,16 @@ export function PendingAnswers({
   readonly typed?: boolean;
   /** `composer`: a message box stands right under the requests. */
   readonly joined?: boolean;
+  /** `composer`: the card is `SharedRequests`, which other sessions' are in. */
+  readonly among?: RequestView | undefined;
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
   const stacked = layout === "composer";
   const arrived = useArrived(stacked ? items : NO_REQUESTS);
-  // The one in view, of several; once it goes, the one that takes its place.
-  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(null);
-  const viewedAt = (() => {
-    const found = items.findIndex((one) => one.request_id === viewed?.id);
-    return found >= 0
-      ? found
-      : Math.max(0, Math.min(viewed?.at ?? 0, items.length - 1));
-  })();
-  const view = (at: number) => {
-    const request = items[at];
-    if (stacked && request) setViewed({ id: request.request_id, at });
-  };
+  const ownView = useRequestView(items.map(({ request_id }) => request_id));
+  const view = among ?? ownView;
+  const inView = items.find(({ request_id }) => request_id === view.id);
   const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
@@ -543,7 +554,8 @@ export function PendingAnswers({
     if (busyId !== undefined && items.length > 0 && !nextRequest(root)) return;
     answered.current = null;
     const next =
-      nextRequest(root) ??
+      // In a shared card the next may be another session's.
+      nextRequest(root?.closest("[data-slot=request-stack]") ?? root) ??
       // The box under the requests is where the reader goes on.
       (stacked
         ? root
@@ -615,7 +627,7 @@ export function PendingAnswers({
     returned.current = null;
     sentRequest.current =
       items.find((request) => request.request_id === body.request_id) ?? null;
-    view(items.findIndex((request) => request.request_id === body.request_id));
+    view.see(body.request_id);
     const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
@@ -641,13 +653,7 @@ export function PendingAnswers({
       onError: (error) => {
         answered.current = null;
         returned.current = { id: body.request_id, from };
-        setViewed({
-          id: body.request_id,
-          at: Math.max(
-            0,
-            items.findIndex((one) => one.request_id === body.request_id),
-          ),
-        });
+        view.see(body.request_id);
         setOutcome({
           kind: "error",
           requestId: body.request_id,
@@ -768,6 +774,31 @@ export function PendingAnswers({
       />
     );
   };
+  const stackedInView = (
+    <>
+      {subject === undefined || inView === undefined ? null : (
+        <div className="flex min-w-0 px-3 pt-2">{subject}</div>
+      )}
+      <ul className="m-0 flex list-none flex-col p-0">
+        {drawnItems
+          .filter((request) => request === going || request === inView)
+          .map((request) => (
+            <li
+              key={request.request_id}
+              data-request={request.request_id}
+              hidden={request === going}
+            >
+              {stackedRow(request)}
+            </li>
+          ))}
+      </ul>
+    </>
+  );
+  // What holds for the whole list; in a shared card, while it is in view.
+  const listNote = (text: string | undefined) =>
+    text === undefined || summary || (among && !inView) ? null : (
+      <Reason text={text} padded={among !== undefined} />
+    );
   // An error shows on its card; once the card is gone, it shows here.
   const shownHere =
     outcome !== null &&
@@ -779,7 +810,7 @@ export function PendingAnswers({
     <div
       ref={listRef}
       data-slot="pending-answers"
-      className={cn("flex flex-col", summary ? null : "gap-2")}
+      className={cn("flex flex-col", summary || among ? null : "gap-2")}
     >
       <OutcomeLine
         ref={noticeRef}
@@ -796,9 +827,13 @@ export function PendingAnswers({
             ? "px-[var(--werft-row-padding-x)] [&:not(:empty)]:pt-[var(--werft-row-padding-y)]"
             : // The row that went says it was answered; the words are for whom
               // cannot see that, and for the keyboard when it lands here.
-              stacked && shownHere && outcome?.kind === "notice"
-              ? "not-focus:sr-only"
-              : undefined
+              cn(
+                among && IN_CARD,
+                stacked &&
+                  shownHere &&
+                  outcome?.kind === "notice" &&
+                  "not-focus:sr-only",
+              )
         }
       />
       <output className="sr-only">
@@ -806,20 +841,18 @@ export function PendingAnswers({
           ? null
           : t("request.arrived", { request: requestTitle(t, arrived).text })}
       </output>
-      {reason === undefined || summary ? null : <Reason text={reason} />}
-      {parkedUntil === undefined || summary ? null : (
-        <Reason
-          text={
-            parkHeld
-              ? t("session.pending.parkedHeld", {
-                  at: formatTimestamp(parkedUntil, locale),
-                })
-              : t("session.pending.parked", {
-                  at: formatTimestamp(parkedUntil, locale),
-                  continue: goOn,
-                })
-          }
-        />
+      {listNote(reason)}
+      {listNote(
+        parkedUntil === undefined
+          ? undefined
+          : parkHeld
+            ? t("session.pending.parkedHeld", {
+                at: formatTimestamp(parkedUntil, locale),
+              })
+            : t("session.pending.parked", {
+                at: formatTimestamp(parkedUntil, locale),
+                continue: goOn,
+              }),
       )}
       {items.length === 0 && showEmpty ? (
         <p className="m-0 text-muted-foreground text-body">
@@ -827,41 +860,17 @@ export function PendingAnswers({
         </p>
       ) : null}
       {drawnItems.length === 0 ? null : stacked ? (
-        <RequestStack
-          hidden={items.length === 0}
-          joined={joined}
-          pages={
-            items.length > 1 ? (
-              <RequestPages
-                label={t("request.waiting", { count: items.length })}
-                at={viewedAt + 1}
-                total={items.length}
-                previousLabel={t("request.previous")}
-                nextLabel={t("request.next")}
-                onMove={(at) => view(at - 1)}
-              />
-            ) : undefined
-          }
-        >
-          {subject === undefined ? null : (
-            <div className="flex min-w-0 px-3 pt-2">{subject}</div>
-          )}
-          <ul className="m-0 flex list-none flex-col p-0">
-            {drawnItems
-              .filter(
-                (request) => request === going || request === items[viewedAt],
-              )
-              .map((request) => (
-                <li
-                  key={request.request_id}
-                  data-request={request.request_id}
-                  hidden={request === going}
-                >
-                  {stackedRow(request)}
-                </li>
-              ))}
-          </ul>
-        </RequestStack>
+        among ? (
+          stackedInView
+        ) : (
+          <RequestStack
+            hidden={items.length === 0}
+            joined={joined}
+            pages={<RequestViewPages view={view} />}
+          >
+            {stackedInView}
+          </RequestStack>
+        )
       ) : (
         <ul
           className={cn(

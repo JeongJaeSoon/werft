@@ -59,6 +59,8 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       text: z.string().nullable(),
       /** The files the agent handed over with it; absent when there are none. */
       sent_files: z.array(turnSentFileSchema).min(1).optional(),
+      /** Not posted to Slack, as a day had passed since it was given. */
+      slack_late: z.literal(true).optional(),
     })
     .strict(),
   /** What a thread's work asked the person for, answering such a message. */
@@ -198,6 +200,11 @@ export const moveDmMessageResponseSchema = z
   .object({
     /** The thread it is in now; null for the talk. */
     topic_id: conversationTopicIdSchema.nullable(),
+    /**
+     * The thread it left had worked on it and takes no more messages: the
+     * agent was not asked to undo that work. Absent otherwise.
+     */
+    undo_not_asked: z.literal(true).optional(),
   })
   .strict();
 

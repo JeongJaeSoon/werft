@@ -41,6 +41,7 @@ import {
   sessionCleanedUp,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { replyLate } from "../surface/index.ts";
 import { answerChannelsRead } from "./answer-channels.ts";
 import {
   hidesTopic,
@@ -199,6 +200,7 @@ function turnOf(
     answer:
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
     channels_read: reads.get(row.id) ?? null,
+    ...(row.slack_late === true && { slack_late: true as const }),
     ...(row.task_refused === null ? {} : { task_refused: row.task_refused }),
     ...draftOf(row),
   };
@@ -310,6 +312,7 @@ type TopicTurnRow = TurnRow & {
   draft_repository: string | null;
   draft_accepted: boolean;
   draft_source_deleted: boolean | null;
+  slack_late: boolean | null;
   topic_id: ConversationTopicId;
   us: string;
   engaged_channel_id: string | null;
@@ -349,27 +352,35 @@ export const shownTopic = (input: {
   AND tp.conversation_id = ${input.conversationId}::uuid
   AND NOT ${topicHidden("tp")}`;
 
-/** The web turn `ct` asked for a session, with no word yet of what came of it. */
-const TASK_UNSETTLED = sql`(ct.state = 'decided' AND ct.decision = 'spawn_task'
-  AND ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'
-  AND ct.task_effect IS NULL
+const WEB_TURN = sql`ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'`;
+
+/**
+ * The web turn `ct` gave its message to a session, a new one or one there is,
+ * with no word yet of what came of it.
+ */
+const TASK_UNSETTLED = sql`(ct.state = 'decided'
+  AND ct.decision IN ('spawn_task', 'route_to_task')
+  AND ${WEB_TURN} AND ct.task_effect IS NULL
   -- A draft waits on its person, however long.
   AND NOT EXISTS (SELECT 1 FROM web_task_drafts wd
     WHERE wd.turn_id = ct.id AND wd.accepted_body IS NULL))`;
+
+/** A pass is still to look at turn `ct`, and does what it decided. */
+const PASS_DUE = sql`(ct.slack_status_reset_at IS NULL
+  OR ct.web_effects_due IS TRUE)`;
 
 /**
  * The turn `ct` has something still to come: its answer, or the session a web
  * message's decision asked for, or why there is none.
  */
 const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running'
-  OR (${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NULL)))`;
+  OR (${TASK_UNSETTLED} AND ${PASS_DUE})))`;
 
-/**
- * Why there is no session. An older image's Slack role ends a turn without
- * opening its task, and no pass looks at an ended turn again.
- */
+/** Why no session has the message, or that no pass is to give it one. */
 const TASK_REFUSED = sql`CASE
-  WHEN ${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NOT NULL THEN 'failed'
+  WHEN ${TASK_UNSETTLED} AND NOT ${PASS_DUE} THEN 'failed'
+  WHEN ct.decision = 'route_to_task' AND ${WEB_TURN}
+    AND ct.task_effect IN ('refused', 'failed') THEN 'failed'
   ELSE ct.task_refused END AS task_refused`;
 
 /**
@@ -389,7 +400,7 @@ const DRAFT_COLUMNS = sql`COALESCE(wd.accepted_body, wd.body) AS draft_text,
       AND ds.ts = COALESCE(k ->> 'ts', ki.slack_ts)) AS draft_source_deleted`;
 const DRAFT_FROM = sql`LEFT JOIN web_task_drafts wd
   ON wd.turn_id = ct.id AND ct.task_effect IS NULL
-    AND (wd.accepted_body IS NULL OR ct.slack_status_reset_at IS NULL)`;
+    AND (wd.accepted_body IS NULL OR ${PASS_DUE})`;
 
 /** Those of `topicIds` that are the conversation's. */
 export async function topicHeads(
@@ -484,6 +495,7 @@ export async function placedMessages(
   const turnRows = rowsOf<TopicTurnRow>(
     await db.execute(sql`
       SELECT ${TURN_COLUMNS}, ct.topic_id, ${TASK_REFUSED}, ${DRAFT_COLUMNS},
+        ct.decision = 'reply' AND ${replyLate(sql`ct.id`)} AS slack_late,
         (SELECT p.refused_reserve_cost_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id AND p.refusal = 'budget'
