@@ -18,6 +18,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
+  createPostgresAccessEnds,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
@@ -28,17 +29,21 @@ import {
   agents,
   apiKeys,
   installationConfig,
+  memberships,
   sessionStops,
   sessions,
   turns,
+  workspaces,
 } from "./schema.ts";
 import {
   CUT_OFF_INPUT_LINE,
   STOPPED_INPUT_LINE,
 } from "./sessions/cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
+import { slackLink } from "./testing/departing-member.ts";
+import { FOLLOW_UP_TEAM } from "./testing/follow-ups.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
-import { newWorkspaceAdmin } from "./testing/people.ts";
+import { idOf, newWorkspaceAdmin, person } from "./testing/people.ts";
 import {
   AT_REST,
   BY_ROUTINE,
@@ -186,6 +191,46 @@ describe.each(PLACES)("stopped in %s", (place) => {
     expect(after?.message).toEndWith("checks finished again");
     expect(after?.message).not.toContain(MATERIAL);
   });
+
+  test.each(["disabled", "kept from signing in"] as const)(
+    "with whoever stopped it %s since, it rests on, and somebody else's words take it on",
+    async (how) => {
+      const writer = owner;
+      const workspaceId = writer.ownerId;
+      const stopper = await person(db, workspaceId, "owner");
+      const slackUserId = await slackLink(db, stopper);
+      if (how === "kept from signing in") {
+        await db
+          .update(workspaces)
+          .set({ primaryOwnerUserId: idOf(stopper) })
+          .where(eq(workspaces.id, workspaceId));
+      }
+      const worker = await running();
+      owner = stopper;
+      await stops[place](worker);
+      owner = writer;
+      await createPostgresAccessEnds(db).slackAccountsSeen({
+        workspaceId,
+        teamId: FOLLOW_UP_TEAM,
+        at: new Date(),
+        accounts: [{ slackUserId, deactivated: true }],
+      });
+      const [left] = await db
+        .select({ off: memberships.disabledAt, blocked: memberships.blockedAt })
+        .from(memberships)
+        .where(eq(memberships.userId, idOf(stopper)));
+      expect([left?.off != null, left?.blocked != null]).toEqual(
+        how === "disabled" ? [true, false] : [false, true],
+      );
+      await ends(worker);
+      await noOneSends(worker.sessionId, "checks finished");
+      expect(await handed(worker)).toBeNull();
+
+      await sendInput(db, writer, worker.sessionId, "do the docs instead");
+      const taken = await takesTurn(worker);
+      expectWords(taken.message, "do the docs instead", ["checks finished"]);
+    },
+  );
 
   const lost = {
     "its worker goes with no word": goes["with no word"],

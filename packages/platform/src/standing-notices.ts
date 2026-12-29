@@ -50,6 +50,10 @@ export type StandingFact =
   | "look_back_over"
   /** Its channel does not answer to mentions alone any more. */
   | "listen_changed"
+  /** The account its work needs is there or may be used, and it goes on. */
+  | "ask_taken"
+  /** Its work waits for the account no more, though none came. */
+  | "ask_lapsed"
   /** Its question about a person's account is answered or expired. */
   | "ask_over"
   /** Its channel's agent account is no longer paused for guests. */
@@ -63,8 +67,11 @@ export type StandingFact =
   /** The work its line links is not under way any more. */
   | "handed_work_over";
 
-/** What became of the thing: work went on, or there is nothing left to do. */
-export type StandingEnd = "went_on" | "over" | "muted";
+/**
+ * What became of the thing: work went on, or there is nothing left to do.
+ * `lapsed`: what it said would come of an answer does not any more.
+ */
+export type StandingEnd = "went_on" | "over" | "muted" | "lapsed";
 export type Standing = "up" | StandingEnd;
 /**
  * The same as one word, `now:` before an end that may be taken back: its post
@@ -118,6 +125,11 @@ const ROUTINE = [
   ["routine_over", "over"],
 ] as const satisfies Rule;
 const ASK = [["ask_over", "over"]] as const satisfies Rule;
+const ACCOUNT = [
+  ["ask_taken", "went_on"],
+  ["ask_lapsed", "lapsed"],
+  ["ask_over", "over"],
+] as const satisfies Rule;
 const CLEANUP = [["cleanup_over", "over"]] as const satisfies Rule;
 const HANDED = [["handed_work_over", "over"]] as const satisfies Rule;
 
@@ -198,13 +210,13 @@ export const STANDING_RULES = {
   approvalWaitEnded: WORK,
   approvalWaitCut: WORK,
 
-  "tool.reconnect_own": ASK,
-  "tool.connect_own": ASK,
-  "tool.reconnect": ASK,
-  "tool.unconnected": ASK,
+  "tool.reconnect_own": ACCOUNT,
+  "tool.connect_own": ACCOUNT,
+  "tool.reconnect": ACCOUNT,
+  "tool.unconnected": ACCOUNT,
   "account.asked": ASK,
-  "account.ask": ASK,
-  "account.connect": ASK,
+  "account.ask": ACCOUNT,
+  "account.connect": ACCOUNT,
   "account.hold": REQUEST,
   "everyone.confirmationAwaited": ASK,
   hideAsk: ASK,

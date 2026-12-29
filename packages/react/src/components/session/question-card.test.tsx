@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupDom, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import type {
   QuestionAnswer,
   QuestionCardMessages,
@@ -156,10 +156,10 @@ describe("QuestionCard", () => {
     ]);
   });
 
-  test("답하지 않은 질문이 있으면 보내지 않고 그 질문 아래에 알린다", async () => {
+  test("답하지 않은 질문이 있으면 보낼 수 없고, 버튼이 어느 질문인지 말한다", async () => {
     const user = await setupUser();
     const onSubmit = mock((_answers: QuestionAnswer[]) => {});
-    const { getByRole, getAllByRole } = render(
+    const { getByRole } = render(
       <QuestionCard
         request={REQUEST}
         messages={MESSAGES}
@@ -168,18 +168,12 @@ describe("QuestionCard", () => {
       />,
     );
     await user.click(getByRole("radio", { name: "Red" }));
-    await user.click(getByRole("button", { name: "Send answer" }));
-    expect(onSubmit).not.toHaveBeenCalled();
-    const alerts = getAllByRole("alert");
-    expect(alerts.map((alert) => alert.textContent)).toEqual([
-      "Pick one or write an answer.",
-    ]);
-    expect(alerts[0]?.closest("fieldset")?.textContent).toContain(
-      "Which tools?",
-    );
+    const why = () =>
+      whyNot(user, getByRole("button", { name: "Send answer" }));
+    expect(await why()).toBe("Which tools?Pick one or write an answer.");
     // Whitespace alone is no answer.
-    await user.type(getByRole("textbox", { name: "Other" }), "   ");
-    await user.click(getByRole("button", { name: "Send answer" }));
+    await user.type(getByRole("textbox", { name: "Other" }), "   {Enter}");
+    expect(await why()).toBe("Which tools?Pick one or write an answer.");
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -227,9 +221,10 @@ describe("QuestionCard", () => {
       />,
     );
     expect(
-      (getByRole("button", { name: "Send answer" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+      getByRole("button", { name: "Send answer" }).getAttribute(
+        "aria-disabled",
+      ),
+    ).toBe("true");
     expect(getByRole("alert").textContent).toBe("already answered");
   });
 

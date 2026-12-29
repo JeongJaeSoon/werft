@@ -150,12 +150,6 @@ export function slackNamedPost<Input extends Words>(
   };
 }
 
-/** Slack's answers that an ephemeral will not reach its person on a retry. */
-export const EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
-  "user_not_in_channel",
-  "user_not_found",
-]);
-
 /** A line of Werft's own that one person alone sees. */
 export async function postWerftEphemeral(
   deps: {

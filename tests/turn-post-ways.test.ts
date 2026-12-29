@@ -68,6 +68,8 @@ const ORIGINS: Record<string, string[]> = {
   ],
   // The post of the person whose own session it is.
   "packages/platform/src/surface/own-account-work.ts": [ALONE],
+  // The post the work that goes on was asked with.
+  "packages/platform/src/surface/connection-wait-work.ts": [ALONE],
 };
 
 test("each place that gives a turn its posts has its way in the test that judges them", async () => {

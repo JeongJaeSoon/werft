@@ -18,6 +18,7 @@ import {
   DialogTitle,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowList,
   RowListItem,
   SettingRow,
@@ -30,7 +31,6 @@ import {
 import { ArrowRight, ChevronRight, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
@@ -254,11 +254,11 @@ function MoveForm({
         </Text>
       </Part>
       {move.error ? (
-        <FormError>
+        <RefusalNote>
           {reasonCode(move.error) === "team_changed"
             ? t("agent.memory.files.teamChanged")
             : refusalText(t, move.error, "agent.manage", role)}
-        </FormError>
+        </RefusalNote>
       ) : null}
       <div data-window-foot="" className="flex flex-wrap gap-2">
         <Button
@@ -620,7 +620,7 @@ export function DeleteFiles({
         <Skeleton lines={1} label={t("agent.memory.files.deleteChecking")} />
       )}
       {remove.error ? (
-        <FormError>{deletionRefusal(t, remove.error, role)}</FormError>
+        <RefusalNote>{deletionRefusal(t, remove.error, role)}</RefusalNote>
       ) : null}
     </ConfirmDialog>
   );

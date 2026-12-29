@@ -11,7 +11,6 @@ import {
   type ConversationRolloutStore,
   liveRuntimes,
   proactiveStateOf,
-  roleHolds,
   shadowDayOf,
   shadowDayOver,
 } from "@werft-ai/platform";
@@ -29,11 +28,12 @@ import {
   turnThreads,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { agents, memberships, users } from "../schema.ts";
+import { agents } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { managesWorkspace } from "./manages-workspace.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -50,31 +50,6 @@ const actorOf = (userId: string) => ({
   actor_user_id: userId,
   agent_id: null,
 });
-
-/**
- * Whether the user is a live owner of the workspace now, read
- * without a lock: for what a screen offers, not for a write.
- */
-export async function managesWorkspace(
-  db: Database,
-  workspaceId: string,
-  userId: string,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ role: memberships.role })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(
-        eq(memberships.workspaceId, workspaceId),
-        eq(memberships.userId, userId),
-        isNull(memberships.disabledAt),
-        isNull(users.disabledAt),
-      ),
-    )
-    .limit(1);
-  return roleHolds(row?.role, "workspace.manage");
-}
 
 /** The workspace's agents that answer when called: their switch is `on`. */
 export async function answeringAgents(

@@ -434,6 +434,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     JOIN agent_releases r ON r.id = s.agent_release_id
     JOIN agents a ON a.id = r.agent_id
     WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO mcp_connection_waits (id, server_id, session_id, turn_sequence,
+      requester_user_id, judged_at, since, expires_at)
+    VALUES (gen_random_uuid(), ${serverId}::uuid, ${id}, 1, ${ownerId}::uuid,
+      now(), now(), now() + interval '1 day')`);
 
   // A second turn, the first one's continuation.
   const [next] = rowsOf<{ id: number }>(
@@ -773,7 +778,7 @@ describe("claiming a deleted session for its purge", () => {
     expect((await run()).claimed).toHaveLength(1);
   });
 
-  test("a deleted session something keeps is not purged, whatever keeps it", async () => {
+  test("a deleted session something keeps is not purged, whatever keeps it; a push request an earlier version left undecided keeps none", async () => {
     const undecided = await closedSession();
     const pushReceipt = await receipt(undecided.ownerId);
     await db.execute(sql`
@@ -801,10 +806,13 @@ describe("claiming a deleted session for its purge", () => {
     await hideSessions(db, randomUUID(), [
       { sessionId: hidden.sessionId, relation: "own" },
     ]);
-    const kept = [undecided, launched, unanswered, hidden];
-    for (const s of kept) await deleted(s.sessionId);
+    const kept = [launched, unanswered, hidden];
+    for (const s of [undecided, ...kept]) await deleted(s.sessionId);
 
-    expect(await run()).toEqual({ claimed: [], waiting: 4 });
+    expect(await run()).toEqual({
+      claimed: [{ sessionId: undecided.sessionId, takenOver: false }],
+      waiting: 3,
+    });
     for (const s of kept) {
       expect(await stateOf(s.sessionId)).toBe("deleted");
     }

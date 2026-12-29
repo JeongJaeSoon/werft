@@ -1,7 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
   type PendingQuestion,
-  pushRequestIdSchema,
   type QuestionAnswer,
   requestIdSchema,
   SLACK_INTERACTION_ACTIONS,
@@ -52,7 +51,7 @@ import {
 } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
-import { createAlonePress } from "./slack-alone-press.ts";
+import { createAlonePress, goesByDm } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
@@ -71,11 +70,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
-import {
-  createEmojiPickPress,
-  isEmojiPick,
-  type SlackEmojiPicker,
-} from "./slack-emoji-pick.ts";
+import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -94,7 +89,6 @@ import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
-  routineUrl,
   sessionUrl,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
@@ -105,11 +99,7 @@ import {
   type SlackPermissionAnswer,
 } from "./slack-permission-press.ts";
 import { cardGuard, type Pressed, type PressHost } from "./slack-press-host.ts";
-import {
-  slackAlreadySaid,
-  slackSettledSaid,
-  slackUnavailableSaid,
-} from "./slack-prompt-said.ts";
+import { slackAlreadySaid, slackUnavailableSaid } from "./slack-prompt-said.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -132,6 +122,7 @@ import {
   ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
+  routineUrl,
 } from "./slack-routine-notice.ts";
 import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
@@ -236,8 +227,6 @@ const CARD_ACTIONS: ReadonlySet<string> = new Set([
   SLACK_INTERACTION_ACTIONS.permissionAllowChoice,
   SLACK_INTERACTION_ACTIONS.permissionDeny,
   SLACK_INTERACTION_ACTIONS.questionOption,
-  SLACK_INTERACTION_ACTIONS.pushApprove,
-  SLACK_INTERACTION_ACTIONS.pushReject,
 ]);
 
 const REQUEST_GONE_CODES = new Set([
@@ -245,7 +234,6 @@ const REQUEST_GONE_CODES = new Set([
   "REQUEST_STALE",
   "NOT_FOUND",
   "IDEMPOTENCY_CONFLICT",
-  "PUSH_REQUEST_RESOLVED",
 ]);
 
 export type SlackInteractionService = ReturnType<
@@ -658,20 +646,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return "answered";
   }
 
-  /**
-   * A press on the card of a push request, which nothing makes any more:
-   * nothing is decided. The card is redrawn from its request, which the
-   * update ends unsent, and the person is told so.
-   */
-  async function retiredPush(
-    { pressed }: Allowed,
-    card: SettleCard,
-  ): Promise<string> {
-    await card();
-    await tell(pressed, slackSettledSaid(pressed.locale, "notPushed"));
-    return "push_not_sent";
-  }
-
   function handled(agentId: string, outcome: SlackInteractionOutcome) {
     if (outcome.kind === "ok") {
       deps.logger.info("Slack interaction handled", {
@@ -698,11 +672,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   function promptKey(r: string): SurfacePostedCardKey | null {
     const parsed = requestIdSchema.safeParse(r);
     return parsed.success ? { kind: "prompt", requestId: parsed.data } : null;
-  }
-
-  function pushKey(r: string): SurfacePostedCardKey | null {
-    const parsed = pushRequestIdSchema.safeParse(r);
-    return parsed.success ? { kind: "push", pushRequestId: parsed.data } : null;
   }
 
   function buttonValue(raw: string | undefined): SlackInteractionValue | null {
@@ -732,7 +701,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     // The session has no conversation in Slack: its text is outside it.
     cardGuard: (pressed) => cardGuard(pressed, null),
   });
-  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const requests = createRequestWindow({
     ...pressHost,
     slack: deps.slack,
@@ -816,9 +784,20 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     if (routineMove !== undefined) {
       return pressRoutine(agentId, app, payload, action?.value, routineMove);
     }
-    if (action !== undefined && isEmojiPick(action.action_id)) {
-      const container = { message_ts: payload.message.ts };
-      return pressEmojiPick(agentId, app, { ...payload, container });
+    // On the copy in its person's direct messages, as on what they alone saw.
+    if (
+      action !== undefined &&
+      goesByDm(action.action_id) &&
+      payload.channel.id.startsWith("D")
+    ) {
+      return pressAlone(agentId, app, {
+        ...payload,
+        container: {
+          type: "message",
+          is_ephemeral: true,
+          message_ts: payload.message.ts,
+        },
+      });
     }
     const press = action && presses.get(action.action_id);
     if (press) return press(agentId, app, payload, action.value);
@@ -1141,17 +1120,14 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const kind = cardActionKind(actionId);
       if (!CARD_ACTIONS.has(kind)) return ok("ignored");
       // A press names its request, so the policy reads where a tool
-      // permission or question was asked. A retired push button names none.
-      const push =
-        kind === SLACK_INTERACTION_ACTIONS.pushApprove ||
-        kind === SLACK_INTERACTION_ACTIONS.pushReject;
+      // permission or question was asked.
       const admitted = await admitOnCard(
         pressed,
         payload.message.ts,
         value,
-        push ? pushKey(value.r) : promptKey(value.r),
+        promptKey(value.r),
         "session.approve",
-        push ? {} : { pendingRequestId: value.r },
+        { pendingRequestId: value.r },
       );
       if ("refused" in admitted) return ok(`refused:${admitted.refused}`);
       const card = () => settle(pressed, payload.message.ts);
@@ -1177,9 +1153,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
             await answer(admitted, value, { kind: "question", answers }, card),
           );
         }
-        case SLACK_INTERACTION_ACTIONS.pushApprove:
-        case SLACK_INTERACTION_ACTIONS.pushReject:
-          return ok(await retiredPush(admitted, card));
         default:
           return ok("ignored");
       }

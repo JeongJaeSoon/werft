@@ -11,6 +11,7 @@ import {
   ConfirmDialog,
   Fold,
   formatTimestamp,
+  RefusalNote,
   RowLines,
   RowList,
   RowListItem,
@@ -195,11 +196,9 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
             </SegmentedControl>
           </RowListItem>
         </RowList>
-        {save.error ? (
-          <Text as="p" variant="sub" role="alert">
-            {agentRefusal(t, save.error, role)}
-          </Text>
-        ) : null}
+        <RefusalNote>
+          {save.error ? agentRefusal(t, save.error, role) : null}
+        </RefusalNote>
         {configs?.length ? (
           <>
             <h3 className="mt-2 font-semibold text-control">
@@ -268,10 +267,10 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
           consequence={t("agent.docker.effect")}
           confirmLabel={t("agent.docker.block")}
           cancelLabel={t("common.cancel")}
-          onConfirm={() => {
-            setConfirming(false);
-            save.mutate("blocked");
-          }}
+          busy={save.isPending}
+          onConfirm={() =>
+            save.mutate("blocked", { onSuccess: () => setConfirming(false) })
+          }
         />
       </div>
     </Section>

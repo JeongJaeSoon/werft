@@ -143,7 +143,7 @@ function memorySession() {
       await afterRead();
       return found;
     },
-    async readPushPinnedRevisions() {
+    async readForkPinnedRevisions() {
       return [...state.pinned];
     },
     async readRetiredRevisions() {

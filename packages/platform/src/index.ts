@@ -152,9 +152,13 @@ export * from "./surface/ports/code-channel-store.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";
+export * from "./surface/account-notices.ts";
 export * from "./surface/asked-language.ts";
+export * from "./surface/connection-wait-work.ts";
 export * from "./surface/own-account-work.ts";
 export * from "./surface/ports/account-ask-pass-store.ts";
+export * from "./surface/ports/account-notice-store.ts";
+export * from "./surface/ports/connection-wait-store.ts";
 export * from "./surface/surface-binding-service.ts";
 export * from "./access-control/team-service.ts";
 export * from "./access-control/ports/agent-admin-store.ts";
@@ -341,12 +345,10 @@ export * from "./access-control/ports/member-store.ts";
 export * from "./sessions/ports/pending-requests.ts";
 export * from "./ports/deletion-records.ts";
 export * from "./ports/setting-section.ts";
-export * from "./action/ports/asked-push.ts";
 export * from "./action/ports/pull-requests.ts";
 export * from "./action/ports/push-looks.ts";
 export * from "./action/ports/push-outcome.ts";
 export * from "./action/ports/push-targets.ts";
-export * from "./action/ports/retired-pushes.ts";
 export * from "./action/ports/session-pushes.ts";
 export * from "./sessions/ports/repository-attachments.ts";
 export * from "./scheduler/ports/scheduler-store.ts";
@@ -385,6 +387,7 @@ export * from "./surface/ports/surface-install-store.ts";
 export * from "./surface/ports/surface-system-app-store.ts";
 export * from "./surface/ports/surface-thread-status-store.ts";
 export * from "./ports/surface-outbox-said.ts";
+export * from "./surface/outbox-pace.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./ports/surface-post-removal-store.ts";
 export * from "./surface/ports/sent-files-store.ts";
@@ -518,7 +521,6 @@ export type { PushActor } from "./action/change-request/push-decision.ts";
 export { switchedOff } from "./action/tools/dispatch.ts";
 export { createSessionPushPolicy } from "./action/change-request/push-policy.ts";
 export { createPushSender } from "./action/change-request/push-sender.ts";
-export { createRetiredPushes } from "./action/change-request/retired-pushes.ts";
 export {
   createSessionPush,
   PUSH_NOT_LENT,
@@ -622,6 +624,7 @@ export {
   SKILL_REPOSITORY_LIMITS,
   type SkillListing,
 } from "./extensions/skills/skill-repository-listing.ts";
+export * from "./extensions/ports/mcp-token-revocations.ts";
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
@@ -635,6 +638,7 @@ export {
 } from "./sessions/mcp-confirm.ts";
 export * from "./workers/mcp-egress/refusal-told.ts";
 export {
+  sameIssuer,
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";

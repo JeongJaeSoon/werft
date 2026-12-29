@@ -6,7 +6,7 @@ import {
   sharingHeard,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -27,31 +27,13 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
+import { agentAccountOn, bindingNowOf } from "./channel-agent-account.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 import {
   channelHasOutsiderNow,
   channelReadByMembersNow,
 } from "./slack-channel-left.ts";
-import { agentAccountOn } from "./surface-binding-record.ts";
-
-/**
- * The id of the binding a link's thread is judged by: the agent's live one of
- * the channel in the same Slack workspace, so a thread begun before the app
- * was installed again goes on under it, else the one the link was made on.
- */
-const bindingNowOf = (
-  link: Record<
-    "installationId" | "agentId" | "channelId" | "surfaceBindingId",
-    AnyPgColumn
-  >,
-) => sql`coalesce((
-  SELECT nb.id FROM surface_bindings nb
-  JOIN slack_installations ni ON ni.id = nb.installation_id
-  JOIN slack_installations li ON li.team_id = ni.team_id
-  WHERE li.id = ${link.installationId} AND nb.agent_id = ${link.agentId}
-    AND nb.external_surface_id = ${link.channelId} AND nb.revoked_at IS NULL
-  LIMIT 1), ${link.surfaceBindingId})`;
 
 // Whether the outer statement's `session_links` thread answering its `turns`
 // row is one outsiders read whoever is in its channel: a guest or a person of

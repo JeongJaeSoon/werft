@@ -66,7 +66,6 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
   raiseSettingsGeneration,
-  rebindCarriedPushes,
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 import { providerConnectionColumns } from "./live-columns.ts";
@@ -518,7 +517,7 @@ function consoleWrites(
     if (workspaceId === null) {
       throw new Error("no workspace yet to keep a stored value under");
     }
-    const changed = await writeSecretInTx(
+    return writeSecretInTx(
       tx,
       keys,
       {
@@ -529,10 +528,6 @@ function consoleWrites(
       value,
       actor.userId,
     );
-    if (owner.kind === "repository") {
-      await rebindCarriedPushes(tx, owner.id);
-    }
-    return changed;
   };
 
   /** The locks, then the actor's role for `kind`, then `write`. */
@@ -861,8 +856,10 @@ function consoleWrites(
 
     retryConnection(id, actor) {
       return asWriter("connection", actor, async (tx) => {
-        if ((await heldRow(tx, "connection", id)) === null) {
-          return { outcome: "not_found" as const };
+        const held = await heldRow(tx, "connection", id);
+        if (held === null) return { outcome: "not_found" as const };
+        if (held.disabled) {
+          return { outcome: "conflict" as const, reason: "disabled" };
         }
         await clearProviderRefusals(tx, id);
         const receiptId = await consoleReceipt(tx, actor, "retry_connection", {

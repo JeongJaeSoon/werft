@@ -64,6 +64,11 @@ describe("member policy truth table", () => {
         change_role: { owner, member },
         disable,
         enable,
+        // None of these is blocked.
+        unblock: {
+          allowed: false,
+          reason: subject === "self" ? "self_protected" : "unchanged",
+        },
       });
       expect(
         actions.map((action) => memberVerdict(actor, target, action)),

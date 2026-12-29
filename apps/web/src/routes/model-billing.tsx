@@ -25,7 +25,6 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
-  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
@@ -268,7 +267,7 @@ export function ModelBillingDialog({
       error={error}
       submitLabel={t("settings.billing.save")}
       pendingLabel={t("settings.models.saving")}
-      blocked={changes.length === 0}
+      blocked={changes.length === 0 && t("common.noChange")}
       onSubmit={() => {
         if (item === undefined || changes.length === 0) return;
         setError(null);
@@ -386,11 +385,6 @@ function ModelBillingField({
           {unlisted(entry) ? (
             <Badge>{t("settings.billing.unlisted")}</Badge>
           ) : null}
-          {entry.not_carried === "prompt_tiers" ? (
-            <StatusText status="wait" className="whitespace-normal">
-              {t("settings.billing.notCarried")}
-            </StatusText>
-          ) : null}
           <span>
             {/* Production only warns on a value the contract lacks, so a newer API's basis reaches here. */}
             {t(
@@ -430,11 +424,6 @@ function ModelBillingField({
             ))}
           </div>
           <div id={hintId} className="flex flex-col gap-1">
-            {entry.not_carried === "prompt_tiers" ? (
-              <Text as="p" variant="meta">
-                {t("settings.billing.notCarriedHint")}
-              </Text>
-            ) : null}
             <Text as="p" variant="meta">
               {t("settings.billing.rates.exactName")}
             </Text>

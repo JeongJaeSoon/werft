@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import {
-  FieldError,
   formatClockTime,
+  RefusalNote,
   SettingRow,
   Skeleton,
   Switch,
@@ -132,7 +132,7 @@ export function SlackProactive({
         <>
           {off ? null : <UnansweredAgentsNotice agentId={agentId} />}
           {toggle.error ? (
-            <FieldError>{slackFailure(toggle.error, t)}</FieldError>
+            <RefusalNote>{slackFailure(toggle.error, t)}</RefusalNote>
           ) : null}
         </>
       }

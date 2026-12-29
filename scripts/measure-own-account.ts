@@ -388,6 +388,8 @@ export function werftServer(scene: Scene, seen: Seen) {
           seen.needs.push(server);
           return PERSONAL_SERVERS.includes(server);
         },
+        unconnected: async () => [],
+        waitFor: async () => false,
       },
     }),
     threadPostPart({

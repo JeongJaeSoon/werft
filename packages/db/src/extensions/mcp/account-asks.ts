@@ -9,7 +9,7 @@ import {
   type McpAccountAskForPress,
   type McpAccountAskStore,
 } from "@werft-ai/platform";
-import { and, eq, gt, isNull, lte, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, not, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { mcpAccountAsks, turns, workspaceMcpServers } from "../../schema.ts";
@@ -98,9 +98,41 @@ export async function insertAccountNeed(
   return true;
 }
 
+// The card that says to connect the account, with nothing to use yet.
+const ONLY_WAITS = sql`ARRAY['decline']::text[]`;
+
+/** Whether question `a` only waits for its person to connect the account. */
+export const askWaitsForAccount = sql`(a.state = 'open'
+  AND a.offered = ${ONLY_WAITS} AND a.expires_at > now())`;
+
 /**
- * A need becomes a question with the buttons its card shows, open for a day
- * from now. False when it is no need any more.
+ * Whether question `a` waited its day for an account that did not come. One
+ * whose account is there stays open until its person answers.
+ */
+export const askLapsed = sql`(a.state = 'open'
+  AND a.offered = ${ONLY_WAITS} AND a.expires_at <= now())`;
+
+/** The same of a question's own row. */
+const lapsed = sql<boolean>`(${asks.offered} = ${ONLY_WAITS} AND ${asks.expiresAt} <= ${DB_NOW})`;
+
+/** Question `id` while it is a need, or waits for an account alone. */
+const stillToAsk = (id: string) =>
+  and(
+    eq(asks.id, id),
+    or(
+      eq(asks.state, "needed"),
+      and(
+        eq(asks.state, "open"),
+        eq(asks.offered, ["decline"]),
+        gt(asks.expiresAt, DB_NOW),
+      ),
+    ),
+  );
+
+/**
+ * A need, or a question that only waited for an account, becomes a question
+ * with the buttons its card shows, open for a day from now. False when it is
+ * neither any more.
  */
 export async function openAccountAsk(
   db: Database,
@@ -115,7 +147,7 @@ export async function openAccountAsk(
       openedAt: DB_NOW,
       expiresAt: OPEN_UNTIL,
     })
-    .where(and(eq(asks.id, id), eq(asks.state, "needed")))
+    .where(stillToAsk(id))
     .returning({ id: asks.id });
   return rows.length === 1;
 }
@@ -143,12 +175,9 @@ export async function chooseAsBefore(
   return rows.length === 1;
 }
 
-/** A need nobody is asked about after all. */
+/** A need nobody is asked about after all, or not any more. */
 export async function dropAccountNeed(db: Database, id: string): Promise<void> {
-  await db
-    .update(asks)
-    .set({ state: "dropped" })
-    .where(and(eq(asks.id, id), eq(asks.state, "needed")));
+  await db.update(asks).set({ state: "dropped" }).where(stillToAsk(id));
 }
 
 /**
@@ -189,8 +218,8 @@ export async function accountAskCarriedOut(
 
 /**
  * The questions a turn's requester alone is asked in Slack about their own
- * account of an MCP server. Time is the database's: a question opens and
- * runs out by its clock, whatever the caller's says.
+ * account of an MCP server. Time is the database's: one that waits for an
+ * account opens and runs out by its clock, whatever the caller's says.
  */
 export function createPostgresMcpAccountAskStore(
   db: Database,
@@ -209,7 +238,7 @@ export function createPostgresMcpAccountAskStore(
           threadTs: asks.slackThreadTs,
           offered: asks.offered,
           state: asks.state,
-          expired: sql<boolean>`${asks.expiresAt} <= ${DB_NOW}`,
+          expired: lapsed,
           turnRequesterKind: turns.requesterKind,
           turnRequesterId: turns.requesterId,
         })
@@ -267,7 +296,7 @@ export function createPostgresMcpAccountAskStore(
           and(
             eq(asks.id, id),
             eq(asks.state, "open"),
-            gt(asks.expiresAt, DB_NOW),
+            not(lapsed),
             sql`${choice} = ANY(${asks.offered})`,
           ),
         )

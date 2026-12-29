@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { translate } from "../i18n/i18n.tsx";
 import { AGENT_ID, agentServer, TEAM } from "../test-support/fake-agents.ts";
 import {
@@ -302,10 +302,9 @@ describe("주소 이름 형식", () => {
     await waitFor(() =>
       expect(input.getAttribute("aria-invalid")).toBe("true"),
     );
-    expect(
-      input.closest("[data-slot=field]")?.querySelector("[role=alert]")
-        ?.textContent,
-    ).toContain("영어 소문자·숫자·하이픈(-)");
+    expect((await refusalNote()).textContent).toContain(
+      "영어 소문자·숫자·하이픈(-)",
+    );
   });
 
   for (const item of [

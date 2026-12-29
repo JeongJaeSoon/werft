@@ -10,10 +10,10 @@ import {
   FieldLabel,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowList,
   RowListItem,
   Section,
-  Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import {
@@ -173,11 +173,11 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
             })}
           </RowList>
         </RadioGroup>
-        {save.error ? (
-          <Text as="p" variant="sub" role="alert">
-            {refusal ? t(refusal) : agentRefusal(t, save.error, role)}
-          </Text>
-        ) : null}
+        <RefusalNote>
+          {refusal
+            ? t(refusal)
+            : save.error && agentRefusal(t, save.error, role)}
+        </RefusalNote>
         <ConfirmDialog
           role="alertdialog"
           open={lowering !== null && manages}
