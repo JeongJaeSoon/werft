@@ -27,12 +27,15 @@ export {
   lookAroundPart,
   WERFT_PROPOSE_TASK_TOOL,
 } from "./parts/look-around.ts";
-export { OWN_ACCOUNT_TOOL, ownAccountPart } from "./parts/own-account.ts";
+export {
+  CONNECTION_TOOL,
+  OWN_ACCOUNT_TOOL,
+  ownAccountPart,
+} from "./parts/own-account.ts";
 export {
   type ProgressCall,
   type ProgressNoteStore,
   progressPart,
-  WERFT_PROGRESS_TOOL,
 } from "./parts/progress.ts";
 export {
   type RepositoryCommandStore,

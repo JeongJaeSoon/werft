@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { PROGRESS_TEXT_MAX, type ProgressNoteText } from "@werft-ai/contracts";
+import {
+  PROGRESS_TEXT_MAX,
+  type ProgressNoteText,
+  WERFT_PROGRESS_TOOL,
+} from "@werft-ai/contracts";
 import { REDACTED } from "@werft-ai/system";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
-import {
-  type ProgressCall,
-  progressPart,
-  WERFT_PROGRESS_TOOL,
-} from "./progress.ts";
+import { type ProgressCall, progressPart } from "./progress.ts";
 
 const CALL = { sessionId: "session-1", attemptId: "att-1", requestId: "req-1" };
 

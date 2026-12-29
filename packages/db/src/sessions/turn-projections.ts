@@ -9,13 +9,13 @@ import {
   TURN_TAKEN_ALONG_REASON,
   UNFINISHED_TURN_STATUSES,
   WERFT_MCP_SERVER,
+  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
   SHARED_TOOLS_HINTS,
   type SurfaceUnansweredTurn,
   WERFT_CODE_CHANNEL_TOOL,
-  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { budgetMonthStartInstant } from "../limits/index.ts";
@@ -336,6 +336,12 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     SELECT si.told->>'name', 'sign_in_again', 'none'
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
     WHERE ${privateSession(sessionAlias("sessions"))}
+      -- One its work waits for has a notice of its own.
+      AND NOT EXISTS (
+        SELECT 1 FROM mcp_connection_waits cw
+        WHERE cw.session_id = ${turns.sessionId}
+          AND cw.turn_sequence = ${turns.sequence}
+          AND cw.server_id::text = si.told->>'id')
   ) u
 )`;
 
