@@ -2,10 +2,10 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "./queries.ts";
 import { rowsOf } from "./statement-rows.ts";
 
-type Each = (db: Database, calls: never[]) => Promise<unknown[]>;
 type Ask = (...call: unknown[]) => Promise<unknown>;
 
-const gathering = new WeakMap<Database, Map<Each, Ask>>();
+// Of each `oneRead`, what asks for each `readEach` called with it.
+const gathering = new WeakMap<Database, Map<unknown, Ask>>();
 
 /**
  * `db` for the reads of one request or one delivery: calls of the same
@@ -30,10 +30,10 @@ export function readEach<Call extends unknown[], Answer>(
   return async (db, ...call) => {
     const asks = gathering.get(db);
     if (asks === undefined) return (await each(db, [call]))[0] as Answer;
-    let ask = asks.get(each as Each);
+    let ask = asks.get(each);
     if (ask === undefined) {
       ask = gathered((calls) => each(db, calls as Call[]));
-      asks.set(each as Each, ask);
+      asks.set(each, ask);
     }
     return ask(...call) as Promise<Answer>;
   };

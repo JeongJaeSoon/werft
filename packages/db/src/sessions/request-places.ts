@@ -1,11 +1,18 @@
 import {
+  type PendingRequestKind,
   type PushRoot,
   ROOTED_REQUESTER_METHODS,
   type SessionShareScope,
 } from "@werft-ai/contracts";
 import type { ApprovalPlace, RequestPlace } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import {
+  behindPrivateChannel,
+  channelKindOf,
+} from "../access-control/index.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
+import { pendingRequests, sessions } from "../schema.ts";
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -91,6 +98,61 @@ export async function repeatKeptShares(
       AND s.handed_by_agent_id IS NULL
       AND s.handed_share_scope IS DISTINCT FROM sh.chosen_scope`);
 }
+
+/** The channel a session's own conversation is in, by whether it is private. */
+const channelOfSession = (kind: "private" | "public") =>
+  readEach(async (db, asked: [ownerId: string, sessionId: string][]) => {
+    const answers = await rowsOfEach<{
+      conversationId: string;
+      agentId: string;
+      channelId: string;
+      kindKnown: boolean;
+    }>(
+      db,
+      {
+        owner_id: ["text", asked.map(([owner]) => owner)],
+        session_id: ["uuid", asked.map(([, session]) => session)],
+      },
+      sql`SELECT c.id AS "conversationId", c.agent_id AS "agentId",
+          c.channel_id AS "channelId",
+          (${channelKindOf(sql`c`)} IS NOT NULL) AS "kindKnown"
+        FROM ${sessions}
+        JOIN conversations c ON c.id = ${sessions.parentConversationId}
+        WHERE ${sessions.id} = asked.session_id
+          AND ${sessions.ownerId} = asked.owner_id
+          AND ${kind === "private" ? sql`` : sql`NOT`} ${behindPrivateChannel}
+          AND c.kind = 'channel' AND c.channel_id IS NOT NULL`,
+    );
+    return answers.map((rows) =>
+      rows.map(({ kindKnown, ...place }) =>
+        kindKnown ? place : { ...place, kindUnknown: true as const },
+      ),
+    );
+  });
+// Apart, so the one is never answered with the other's channels.
+export const privateChannelOf = channelOfSession("private");
+export const publicChannelOf = channelOfSession("public");
+
+export const kindOfRequest = readEach(
+  async (
+    db,
+    asked: [ownerId: string, sessionId: string, requestId: string][],
+  ) =>
+    (
+      await rowsOfEach<{ kind: PendingRequestKind }>(
+        db,
+        {
+          owner_id: ["text", asked.map(([owner]) => owner)],
+          session_id: ["uuid", asked.map(([, session]) => session)],
+          request_id: ["text", asked.map(([, , request]) => request)],
+        },
+        sql`SELECT p.kind FROM ${pendingRequests} p
+          JOIN ${sessions} s ON s.id = p.session_id
+          WHERE s.owner_id = asked.owner_id AND s.id = asked.session_id
+            AND p.request_id = asked.request_id`,
+      )
+    ).map(([row]) => row?.kind ?? null),
+);
 
 /**
  * The place a session's requests are asked in. A routine's run is asked

@@ -25,6 +25,7 @@ import {
   type AgentStore,
   type AuthorizationPolicy,
   type ChannelMemberCheckable,
+  type ChannelMemberReads,
   type ChannelReadAudience,
   type ChannelSharingReadable,
   channelNameGate,
@@ -82,7 +83,7 @@ export function agentSettingRoutes(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
   threads: RoutineThreadFinder;
-  channelMembers: ChannelMemberCheckable;
+  channelMembers: ChannelMemberCheckable & ChannelMemberReads;
   channelSharing: ChannelSharingReadable;
   channelReads: Pick<ChannelReadAudience, "outsidersIn">;
   startChannels: SessionStartChannels;

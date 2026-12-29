@@ -67,6 +67,7 @@ import {
   type SessionToolsGate,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
+  type SurfaceBindingReads,
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
@@ -802,7 +803,7 @@ export interface SlackInteractionsStageDeps {
   answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
-  bindings: SurfaceBindingStore;
+  bindings: SurfaceBindingStore & SurfaceBindingReads;
   sharing: ChannelSharingReadable;
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */

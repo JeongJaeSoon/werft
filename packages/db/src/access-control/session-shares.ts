@@ -2,7 +2,6 @@ import type {
   ConversationKind,
   ConversationTopicId,
   ListAuditTargetsResponse,
-  PendingRequestKind,
   SessionRelation,
   SessionShareScope,
   SessionStatus,
@@ -26,7 +25,6 @@ import {
   desc,
   eq,
   inArray,
-  isNotNull,
   isNull,
   not,
   type SQL,
@@ -42,7 +40,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
-import { readEach, rowsOfEach } from "../one-read.ts";
+import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -62,6 +60,9 @@ import {
 import {
   approvalPlaceOf,
   insertPrincipalReceipt,
+  kindOfRequest,
+  privateChannelOf,
+  publicChannelOf,
   repeatKeptShares,
   requestAskedOnlyBy,
   requesterOfPlace,
@@ -99,6 +100,7 @@ import {
   personInsideTeamAt,
   sessionMadeAt,
 } from "./session-team.ts";
+import { type DoorViewerOf, viewersTogether } from "./viewers-together.ts";
 
 /**
  * The scope the share row `share` names: the people or team chosen, if kept.
@@ -237,11 +239,7 @@ function startedBy(viewer: SessionViewerIdentity): SQL[] {
   ];
 }
 
-/** A SessionViewer, whose channels a row of the statement may carry. */
-type DoorViewer = Omit<SessionViewer, "privateChannels" | "guest"> & {
-  privateChannels?: Ids;
-  guest?: { publicIn: Ids; dms: boolean };
-};
+type DoorViewer = DoorViewerOf<SessionViewer>;
 
 const anyOf = (branches: SQL[]): SQL =>
   branches.length === 0 ? sql`false` : sql`(${sql.join(branches, sql` OR `)})`;
@@ -968,136 +966,14 @@ async function sessionChannels(
   return channelOf(db, ownerId, sessionId.toLowerCase());
 }
 
-const channelOfSession = (kind: "private" | "public") =>
-  readEach(async (db, asked: [ownerId: string, sessionId: string][]) => {
-    const rows = await db
-      .select({
-        ownerId: sessions.ownerId,
-        sessionId: sessions.id,
-        conversationId: conversations.id,
-        agentId: conversations.agentId,
-        channelId: sql<string>`${conversations.channelId}`,
-        kindKnown: sql<boolean>`(${channelKindOf(sql`${conversations}`)} IS NOT NULL)`,
-      })
-      .from(sessions)
-      .innerJoin(
-        conversations,
-        eq(conversations.id, sessions.parentConversationId),
-      )
-      .where(
-        and(
-          inArray(
-            sessions.id,
-            asked.map(([, session]) => session),
-          ),
-          kind === "private"
-            ? behindPrivateChannel
-            : sql`NOT ${behindPrivateChannel}`,
-          eq(conversations.kind, "channel"),
-          isNotNull(conversations.channelId),
-        ),
-      );
-    return asked.map(([ownerId, sessionId]) =>
-      rows.flatMap(
-        ({ ownerId: owner, sessionId: session, kindKnown, ...place }) =>
-          owner !== ownerId || session !== sessionId
-            ? []
-            : [kindKnown ? place : { ...place, kindUnknown: true as const }],
-      ),
-    );
-  });
-// Apart, so the one is never answered with the other's channels.
-const privateChannelOf = channelOfSession("private");
-const publicChannelOf = channelOfSession("public");
-
-/**
- * SessionShareStore.visibleTo. Each session is asked about with the channels
- * found for it alone: another's, though the same person is in it, would open
- * work one of its sessions handed on.
- */
-const visibleToEach = readEach(
-  async (
-    db,
-    asked: [
-      ownerId: string,
-      sessionId: string,
-      viewer: SessionViewer,
-      act: SessionReachAct | undefined,
-    ][],
-  ): Promise<boolean[]> => {
-    const seen = asked.map(() => false);
-    const alike: Record<string, number[]> = {};
-    asked.forEach(
-      ([ownerId, , { privateChannels: _, guest, ...viewer }, act], at) => {
-        const key = JSON.stringify([ownerId, viewer, guest?.dms, act]);
-        alike[key] = [...(alike[key] ?? []), at];
-      },
-    );
-    await Promise.all(
-      Object.values(alike).map(async (places) => {
-        const calls = places.map((at) => asked[at] as (typeof asked)[number]);
-        const [ownerId, , viewer, act] = calls[0] as (typeof asked)[number];
-        const listed = (ids: readonly string[] = []) =>
-          `{${ids.filter((id) => UUID.test(id)).join(",")}}`;
-        const rows = await rowsOfEach(
-          db,
-          {
-            session_id: ["uuid", calls.map(([, session]) => session)],
-            present: [
-              "text",
-              calls.map(([, , of]) => listed(of.privateChannels)),
-            ],
-            public_in: [
-              "text",
-              calls.map(([, , of]) => listed(of.guest?.publicIn)),
-            ],
-          },
-          sql`SELECT ${sessions.id} FROM ${sessions}
-            WHERE ${sessions.id} = asked.session_id
-              AND ${sessions.ownerId} = ${ownerId}
-              AND ${sessionVisibleTo(
-                db,
-                {
-                  ...viewer,
-                  privateChannels: sql`asked.present::uuid[]`,
-                  ...(viewer.guest && {
-                    guest: {
-                      publicIn: sql`asked.public_in::uuid[]`,
-                      dms: viewer.guest.dms,
-                    },
-                  }),
-                },
-                act,
-              )}`,
-        );
-        places.forEach((at, i) => {
-          seen[at] = rows[i]?.length === 1;
-        });
-      }),
-    );
-    return seen;
-  },
-);
-
-const kindOfRequest = readEach(
-  async (
-    db,
-    asked: [ownerId: string, sessionId: string, requestId: string][],
-  ) =>
-    (
-      await rowsOfEach<{ kind: PendingRequestKind }>(
-        db,
-        {
-          owner_id: ["text", asked.map(([owner]) => owner)],
-          session_id: ["uuid", asked.map(([, session]) => session)],
-          request_id: ["text", asked.map(([, , request]) => request)],
-        },
-        sql`SELECT p.kind FROM ${pendingRequests} p
-          JOIN ${sessions} s ON s.id = p.session_id
-          WHERE s.owner_id = asked.owner_id AND s.id = asked.session_id
-            AND p.request_id = asked.request_id`,
-      )
-    ).map(([row]) => row?.kind ?? null),
+/** SessionShareStore.visibleTo. */
+const visibleToEach = viewersTogether<
+  SessionViewer,
+  SessionReachAct | undefined
+>(
+  (db, ownerId, viewer, act) =>
+    sql`SELECT ${sessions.id} FROM ${sessions} WHERE ${sessions.id} = asked.session_id
+      AND ${sessions.ownerId} = ${ownerId} AND ${sessionVisibleTo(db, viewer, act)}`,
 );
 
 export function createPostgresSessionShareStore(

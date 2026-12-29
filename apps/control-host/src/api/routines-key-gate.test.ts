@@ -166,6 +166,7 @@ describe("routines, with the real stores and policy", () => {
         answerMembership: async ({ userId }) =>
           userId === agentAdminId ? "member" : "not_member",
         cachedMembership: async () => "member",
+        forOneRead: () => ({ cachedMembership: async () => "member" }),
       },
     });
     app = createApiApp({

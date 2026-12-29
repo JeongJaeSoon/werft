@@ -637,9 +637,9 @@ describe("the private channels a read across sessions takes", () => {
       return "member" as const;
     };
     const check: ChannelMemberCheckable = {
-      isMember: async () => true,
+      isMember: async () => (await answer()) === "member",
       membership: answer,
-      answerMembership: async () => "member",
+      answerMembership: answer,
       cachedMembership: answer,
     };
     const places = Array.from({ length: 20 }, (_, i) => ({

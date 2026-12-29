@@ -61,7 +61,7 @@ import {
   UUID,
 } from "../control-shared.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
-import { oneRead, readEach } from "../one-read.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -77,6 +77,7 @@ import {
   NOTE_NOT_ACCEPTED,
 } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { confirms } from "./confirm-reads.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
 import {
@@ -730,49 +731,6 @@ const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
     eq(sessions.ownerId, ownerId),
   );
 
-const confirmOf = readEach(
-  async (
-    db,
-    asked: [ownerId: string, sessionId: string, requestId: string][],
-  ): Promise<ReturnType<typeof mcpConfirmOf>[]> => {
-    const rows = await db
-      .select({
-        ownerId: sessions.ownerId,
-        sessionId: pendingRequests.sessionId,
-        requestId: pendingRequests.requestId,
-        payload: pendingRequests.payload,
-      })
-      .from(pendingRequests)
-      .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-      .where(
-        and(
-          inArray(
-            pendingRequests.requestId,
-            asked.map(([, , requestId]) => requestId),
-          ),
-          inArray(
-            pendingRequests.sessionId,
-            asked.map(([, sessionId]) => sessionId),
-          ),
-          inArray(
-            sessions.ownerId,
-            asked.map(([ownerId]) => ownerId),
-          ),
-        ),
-      );
-    return asked.map(([ownerId, sessionId, requestId]) =>
-      mcpConfirmOf(
-        rows.find(
-          (row) =>
-            row.requestId === requestId &&
-            row.sessionId === sessionId.toLowerCase() &&
-            row.ownerId === ownerId,
-        )?.payload ?? null,
-      ),
-    );
-  },
-);
-
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
   | "servedTitle"
@@ -809,14 +767,6 @@ export function createPostgresPendingRequests(
   }
   const readable = (sessionId: string) =>
     readableRequests(db, sources.withheldTurns, sessionId);
-  const confirms = (
-    from: Database,
-  ): Pick<PendingRequestStore, "confirmOf"> => ({
-    confirmOf: async (ownerId, sessionId, requestId) =>
-      UUID.test(sessionId)
-        ? confirmOf(from, ownerId, sessionId, requestId)
-        : undefined,
-  });
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
       const [row] = await db

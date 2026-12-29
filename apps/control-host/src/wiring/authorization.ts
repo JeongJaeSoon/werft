@@ -122,7 +122,7 @@ export function wireAuthorization(deps: {
         linkedSlack: linkedSlack.forOneRead(
           createPostgresLinkedSlackAccountStore(one),
         ),
-        channelMembers: channelMembers.forOneRead?.() ?? channelMembers,
+        channelMembers: channelMembers.forOneRead(),
       };
     },
   );

@@ -78,7 +78,7 @@ import {
   installDefaultsForNewAgent,
 } from "../extensions/index.ts";
 import { saveBudgetLimit, toStoredCost } from "../limits/index.ts";
-import { oneRead, readEach } from "../one-read.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentActivationEvents,
@@ -118,6 +118,7 @@ import {
   type ReleaseRow,
 } from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
+import { findRelease } from "./release-reads.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type VersionRow = typeof agentVersions.$inferSelect;
@@ -205,14 +206,14 @@ async function activationSpans(
   return spans;
 }
 
-type ReadRelease =
+export type ReadRelease =
   | AgentRelease
   | { unreadable: UnreadableRelease; agent_id: string };
 
-const readable = (read: ReadRelease): read is AgentRelease =>
+export const readable = (read: ReadRelease): read is AgentRelease =>
   !("unreadable" in read);
 
-async function readReleases(
+export async function readReleases(
   db: Database,
   where: SQL | undefined,
 ): Promise<ReadRelease[]> {
@@ -232,41 +233,6 @@ async function readReleases(
     releaseOf(release, earlier, spans.get(release.id)),
   );
 }
-
-const findRelease = readEach(
-  async (
-    db,
-    asked: [workspaceId: string, releaseId: string][],
-  ): Promise<(ReadRelease | null)[]> => {
-    const read = await Promise.all(
-      [...new Set(asked.map(([workspaceId]) => workspaceId))].map(
-        async (workspaceId) => ({
-          workspaceId,
-          releases: await readReleases(
-            db,
-            and(
-              eq(agents.workspaceId, workspaceId),
-              inArray(
-                agentReleases.id,
-                asked.flatMap(([of, id]) => (of === workspaceId ? [id] : [])),
-              ),
-            ),
-          ),
-        }),
-      ),
-    );
-    return asked.map(
-      ([of, releaseId]) =>
-        read
-          .find(({ workspaceId }) => workspaceId === of)
-          ?.releases.find(
-            (release) =>
-              (readable(release) ? release.id : release.unreadable.id) ===
-              releaseId.toLowerCase(),
-          ) ?? null,
-    );
-  },
-);
 
 /**
  * A row as this build reads it. A row a newer build wrote (a pin key or switch

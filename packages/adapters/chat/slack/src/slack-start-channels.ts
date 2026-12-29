@@ -1,5 +1,6 @@
 import type {
   ChannelMemberCheckable,
+  ChannelMemberReads,
   SearchedStartChannels,
   SecretStore,
   SessionStartChannels,
@@ -42,7 +43,8 @@ export function createSlackStartChannels(deps: {
   apps: Pick<SurfaceAppLookup, "findForAgent">;
   secrets: Pick<SecretStore, "get">;
   slack: Pick<SlackBotApi, "channelNamed" | "listChannels">;
-  members: Pick<ChannelMemberCheckable, "cachedMembership" | "forOneRead">;
+  members: Pick<ChannelMemberCheckable, "cachedMembership"> &
+    ChannelMemberReads<"cachedMembership">;
   logger: Pick<SlackInboxLogger, "warn">;
   now?: () => number;
 }): Pick<SessionStartChannels, "named" | "forOneRead"> & SearchedStartChannels {
@@ -249,7 +251,6 @@ export function createSlackStartChannels(deps: {
       : { answer: withheld, sure: membership === "not_member" };
   }
 
-  const membersForOneRead = () => deps.members.forOneRead?.() ?? deps.members;
   const namedBy = (
     members: Pick<ChannelMemberCheckable, "cachedMembership">,
   ): Pick<SessionStartChannels, "named"> => ({
@@ -264,7 +265,7 @@ export function createSlackStartChannels(deps: {
 
   return {
     ...namedBy(deps.members),
-    forOneRead: () => namedBy(membersForOneRead()),
+    forOneRead: () => namedBy(deps.members.forOneRead()),
 
     async namedInSearch(viewer, places) {
       const byAgent = new Map<string, Set<string>>();
@@ -283,7 +284,7 @@ export function createSlackStartChannels(deps: {
           ),
         ),
       );
-      const members = membersForOneRead();
+      const members = deps.members.forOneRead();
       return Promise.all(
         places.map(async (place) => {
           const read = reads.get(place.agentId)?.get(place.channelId);

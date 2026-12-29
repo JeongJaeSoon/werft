@@ -1,5 +1,5 @@
 import type { ConversationViewer } from "@werft-ai/platform";
-import { is, SQL, sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { slackInstallations, surfaceBindings } from "../schema.ts";
 
@@ -25,7 +25,7 @@ export const channelKindOf = (conversation: SQL) =>
 export type Ids = readonly string[] | SQL;
 
 export const uuidIn = (column: SQL, ids: Ids): SQL => {
-  if (is(ids, SQL)) return sql`${column} = ANY(${ids})`;
+  if ("getSQL" in ids) return sql`${column} = ANY(${ids})`;
   const known = ids.filter((id) => UUID.test(id));
   return known.length === 0
     ? sql`false`

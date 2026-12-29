@@ -1,5 +1,4 @@
 import { MEMORY_HARVEST_WHOLE_TURN_PATH } from "@werft-ai/contracts";
-import type { SessionViewer } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionCleanupHid } from "./cleaned-sessions.ts";
@@ -15,6 +14,7 @@ import {
 import {
   onceBehindPrivateChannel,
   scopeOnceRead,
+  type sessionShownTo,
   sessionStarter,
   sessionVisibleTo,
 } from "./session-shares.ts";
@@ -126,7 +126,7 @@ const sourcesOf = sql`jsonb_array_elements(
 const readFrom = (test: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${sourcesOf} WHERE ${test})`;
 
-type Viewer = SessionViewer;
+type Viewer = Parameters<typeof sessionShownTo>[1];
 
 /**
  * Whether `at` is the direct message of the person `userId` with the agent.

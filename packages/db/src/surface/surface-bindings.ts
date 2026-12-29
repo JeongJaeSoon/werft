@@ -11,6 +11,7 @@ import type {
   ResolveSurfaceBindingInput,
   ResolveSurfaceBindingResult,
   SetSurfaceBindingResult,
+  SurfaceBindingReads,
   SurfaceBindingRecord,
   SurfaceBindingStore,
 } from "@werft-ai/platform";
@@ -559,7 +560,7 @@ async function endEmergencyStop(
 
 export function createPostgresSurfaceBindingStore(
   db: Database,
-): SurfaceBindingStore {
+): SurfaceBindingStore & SurfaceBindingReads {
   return {
     set: (input) => set(db, input),
     change: (input) => save(db, input),

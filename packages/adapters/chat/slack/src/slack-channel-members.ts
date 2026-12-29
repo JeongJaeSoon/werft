@@ -8,6 +8,7 @@ import type {
   ChannelMemberCheckable,
   ChannelMemberQuestion,
   ChannelMemberRead,
+  ChannelMemberReads,
   ChannelMemberStore,
   ChannelMembership,
   SurfaceCardSettleStore,
@@ -89,43 +90,44 @@ type MembershipRead = "member" | "not_member" | SlackMemberCheckUnconfirmed;
 const membershipOf = (read: MembershipRead): ChannelMembership =>
   read === "member" || read === "not_member" ? read : "unconfirmed";
 
-export type SlackChannelMembers = ChannelMemberCheckable & {
-  /**
-   * `rateLimited` is told the wait Slack named when its 429 is why the
-   * answer is `unconfirmed`.
-   */
-  membership(
-    input: ChannelMemberQuestion,
-    rateLimited?: (retryAfterSeconds: number) => void,
-  ): Promise<ChannelMembership>;
-  answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
-  /**
-   * membership for one Slack account rather than a Werft user: what a
-   * message addressed to that account would reach.
-   */
-  slackMembership(input: SlackMemberQuestion): Promise<ChannelMembership>;
-  /** Reads the channel's list again in the background: a member event. */
-  refill(ref: SlackChannelRef): void;
-  /**
-   * Reads the channel's list in the background, unless it is being read or
-   * a failed read is still held. Settles once no such read is under way.
-   */
-  fill(ref: SlackChannelRef): Promise<void>;
-  /**
-   * Why a Slack app of the workspace cannot tell who is in its channels, for
-   * the person told; null while every one can. Once Slack may be asked again,
-   * the read that failed is made again in the background.
-   */
-  appFailure(input: {
-    workspaceId: string;
-    userId: string;
-  }): Promise<Pick<
-    SurfaceMemberCheckFailure,
-    "cause" | "againAt" | "linked"
-  > | null>;
-  /** Settles once no background read is waiting or running. */
-  idle(): Promise<void>;
-};
+export type SlackChannelMembers = ChannelMemberCheckable &
+  ChannelMemberReads & {
+    /**
+     * `rateLimited` is told the wait Slack named when its 429 is why the
+     * answer is `unconfirmed`.
+     */
+    membership(
+      input: ChannelMemberQuestion,
+      rateLimited?: (retryAfterSeconds: number) => void,
+    ): Promise<ChannelMembership>;
+    answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
+    /**
+     * membership for one Slack account rather than a Werft user: what a
+     * message addressed to that account would reach.
+     */
+    slackMembership(input: SlackMemberQuestion): Promise<ChannelMembership>;
+    /** Reads the channel's list again in the background: a member event. */
+    refill(ref: SlackChannelRef): void;
+    /**
+     * Reads the channel's list in the background, unless it is being read or
+     * a failed read is still held. Settles once no such read is under way.
+     */
+    fill(ref: SlackChannelRef): Promise<void>;
+    /**
+     * Why a Slack app of the workspace cannot tell who is in its channels, for
+     * the person told; null while every one can. Once Slack may be asked again,
+     * the read that failed is made again in the background.
+     */
+    appFailure(input: {
+      workspaceId: string;
+      userId: string;
+    }): Promise<Pick<
+      SurfaceMemberCheckFailure,
+      "cause" | "againAt" | "linked"
+    > | null>;
+    /** Settles once no background read is waiting or running. */
+    idle(): Promise<void>;
+  };
 
 function unconfirmedOf(error: unknown): SlackMemberCheckUnconfirmed {
   if (error instanceof SlackRateLimitedError) return "rate_limited";
@@ -509,9 +511,7 @@ export function createSlackChannelMembers(deps: {
 
   return {
     ...askedOf(deps.store),
-    ...(deps.storeForOneRead && {
-      forOneRead: () => askedOf(deps.storeForOneRead?.() ?? deps.store),
-    }),
+    forOneRead: () => askedOf(deps.storeForOneRead?.() ?? deps.store),
     slackMembership,
     refill(ref) {
       failedUntil.delete(keyOf(ref));

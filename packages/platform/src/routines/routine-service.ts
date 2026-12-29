@@ -45,9 +45,13 @@ import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
-import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
+import type {
+  ChannelMemberCheckable,
+  ChannelMemberReads,
+} from "../surface/ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingLookup,
+  SurfaceBindingReads,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
 import { watchedChannels } from "./look-around-channels.ts";
@@ -254,17 +258,16 @@ function routineView(
 export function createRoutineService(deps: {
   authorization: ReadingPolicy;
   store: RoutineStore;
-  bindings: Pick<
-    SurfaceBindingLookup,
-    "findBinding" | "findLiveSlackChannel" | "forOneRead"
-  >;
+  bindings: Pick<SurfaceBindingLookup, "findBinding" | "findLiveSlackChannel"> &
+    SurfaceBindingReads;
   github: Pick<AgentGitHubStore, "enabled" | "settings">;
   workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">;
   threads: RoutineThreadFinder;
   members: Pick<
     ChannelMemberCheckable,
-    "answerMembership" | "cachedMembership" | "forOneRead"
-  >;
+    "answerMembership" | "cachedMembership"
+  > &
+    ChannelMemberReads<"cachedMembership">;
   channelNames: ChannelNameGate;
   /** Asked for a look-around routine alone. */
   sharingOf: ChannelSharingNow;
@@ -878,8 +881,8 @@ export function createRoutineService(deps: {
       const reading: RoutineReads = {
         authorization: authorization.forOneRead?.() ?? authorization,
         store: store.forOneRead?.() ?? store,
-        bindings: bindings.forOneRead?.() ?? bindings,
-        members: deps.members.forOneRead?.() ?? deps.members,
+        bindings: bindings.forOneRead(),
+        members: deps.members.forOneRead(),
         channelNames: deps.channelNames.forOneRead?.() ?? deps.channelNames,
       };
       const allowed = await allowedFor(caller, agentId, reading);

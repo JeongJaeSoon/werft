@@ -407,8 +407,6 @@ export interface SurfaceBindingStore {
     installationId: string,
     channelId: string,
   ): Promise<SurfaceBindingRecord | null>;
-  /** The same for one read, dropped with it: many go together. */
-  forOneRead?(): Pick<SurfaceBindingStore, "findLiveSlackChannel">;
   /**
    * Whether the channel's last binding was a private one rejected before it
    * was ever approved; for a channel with no live binding.
@@ -643,6 +641,11 @@ export type SurfaceBindingAdmin = Pick<
   | "reject"
 >;
 
+/** The lookups for one read, dropped with it: many go together. */
+export interface SurfaceBindingReads {
+  forOneRead(): Pick<SurfaceBindingStore, "findLiveSlackChannel">;
+}
+
 /**
  * The binding a place resolves to, as a message or an event finds it, and
  * the one an authorization decision reads by id.
@@ -652,7 +655,6 @@ export type SurfaceBindingLookup = Pick<
   | "findBinding"
   | "resolveSlackChannel"
   | "findLiveSlackChannel"
-  | "forOneRead"
   | "findPendingApproval"
   | "wasRejected"
   | "ensureDmBinding"
