@@ -9,6 +9,7 @@ import {
 import { StructuredLogger } from "@werft-ai/observability";
 import {
   authenticatedIdentity,
+  createAnswerCheckService,
   createAuthorizationPolicy,
   createEgressAccessReadService,
   createEgressDenialReadService,
@@ -47,6 +48,7 @@ import {
 } from "./routes/github/github-work.ts";
 import { registerSessionHandoffRoutes } from "./routes/handoffs/session-handoffs.ts";
 import { registerSessionAchievementRoutes } from "./routes/sessions/achievements.ts";
+import { registerAnswerCheckRoutes } from "./routes/sessions/answer-checks.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
@@ -263,6 +265,13 @@ function app(reached: Record<string, unknown> = {}) {
           judgeConnections: store("judges"),
         } as never),
       );
+      registerAnswerCheckRoutes(
+        router,
+        createAnswerCheckService({
+          authorization,
+          store: store("answer checks"),
+        }),
+      );
       registerPendingRoutes(
         router,
         createPendingRequestService({ authorization, store: store("pending") }),
@@ -400,6 +409,7 @@ const ROUTES: Record<string, Call> = {
   listSessionGitHubRefusals: {},
   listSessionOutcomes: {},
   listSessionAchievements: {},
+  listAnswerChecks: {},
   listSessionEgressAccesses: {},
   listSessionEgressDenials: {},
   listSessionLaunchRecords: {},

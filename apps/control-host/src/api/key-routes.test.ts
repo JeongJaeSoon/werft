@@ -336,6 +336,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "GET /v1/sessions/{id}/github/refusals",
     "GET /v1/sessions/{id}/outcomes",
     "GET /v1/sessions/{id}/achievements",
+    "GET /v1/sessions/{id}/answer-checks",
     "POST /v1/sessions/{id}/github/pull-requests/{number}/reviews",
     "GET /v1/teams",
     "GET /v1/teams/{team_id}",

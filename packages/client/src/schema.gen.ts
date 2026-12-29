@@ -3761,6 +3761,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{id}/answer-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the session's answers differ from what it ran
+         * @description After a turn's answer is out, the server compares it with the turn's own tool calls and records what differs. The answer itself never changes. A turn that called no tool is not checked. Checks are off in every installation unless its build names the workspace, and the list is empty then. Each `quote` is copied from the answer, or from the request when `kind` is `request_missing`, with secret-shaped values masked. `tool_calls` counts the turn's own tool calls from 1, leaving out those of subagents. A turn whose Slack message was deleted is left out. Whoever may read the session may read its checks, and they are deleted with it.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["listAnswerChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}/achievement-judgments": {
         parameters: {
             query?: never;
@@ -10980,7 +11002,7 @@ export interface components {
             /** @description Only the calls over these model connections. */
             connection_id?: string[];
             /** @description Only the calls made for one of these. */
-            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
             /** @description `true` keeps the calls that took ten seconds or more. */
             slow?: string;
             /**
@@ -11033,7 +11055,7 @@ export interface components {
             /** @description Only the calls over these model connections. */
             connection_id?: string[];
             /** @description Only the calls made for one of these. */
-            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
             /** @description `true` keeps the calls that took ten seconds or more. */
             slow?: string;
             /**
@@ -11079,7 +11101,7 @@ export interface components {
             /** @description Only the calls over these model connections. */
             connection_id?: string[];
             /** @description Only the calls made for one of these. */
-            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
             /** @description `true` keeps the calls that took ten seconds or more. */
             slow?: string;
             /**
@@ -11163,7 +11185,7 @@ export interface components {
             /** @description Only the calls over these model connections. */
             connection_id?: string[];
             /** @description Only the calls made for one of these. */
-            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
             /** @description `true` keeps the calls that took ten seconds or more. */
             slow?: string;
             /**
@@ -16569,6 +16591,21 @@ export interface components {
             judge_cost_usd?: number;
             judge_estimated_call_count?: number;
         };
+        ListAnswerChecksResponse: {
+            items: {
+                turn_id: string;
+                /** @enum {string} */
+                outcome: "agrees" | "differs" | "no_answer" | "no_budget" | "failed";
+                mismatches: {
+                    /** @enum {string} */
+                    kind: "no_record" | "changed_after" | "last_run_failed" | "request_missing";
+                    quote: string;
+                    tool_calls: number[];
+                }[];
+                /** Format: date-time */
+                checked_at: string;
+            }[];
+        };
         RejudgeSessionResponse: {
             /** Format: uuid */
             judgment_id: string;
@@ -20906,7 +20943,7 @@ export interface components {
                 /** @enum {string} */
                 result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
                 /** @enum {string} */
-                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check";
                 model: string;
                 connection_id: string | null;
                 agent_id: string | null;
@@ -20943,7 +20980,7 @@ export interface components {
                 /** @enum {string} */
                 result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
                 /** @enum {string} */
-                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check";
                 model: string;
                 connection_id: string | null;
                 agent_id: string | null;
@@ -20979,7 +21016,7 @@ export interface components {
                 /** @enum {string} */
                 result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
                 /** @enum {string} */
-                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check";
                 model: string;
                 connection_id: string | null;
                 agent_id: string | null;
@@ -21027,7 +21064,7 @@ export interface components {
                     /** @enum {string} */
                     result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
                     /** @enum {string} */
-                    kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                    kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check";
                     model: string;
                     connection_id: string | null;
                     agent_id: string | null;
@@ -55453,6 +55490,113 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ListSessionAchievementsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAnswerChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The finished checks, in the order of their turns. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "turn_id": "3",
+                     *           "outcome": "differs",
+                     *           "mismatches": [
+                     *             {
+                     *               "kind": "changed_after",
+                     *               "quote": "All 12 tests pass.",
+                     *               "tool_calls": [
+                     *                 4,
+                     *                 6
+                     *               ]
+                     *             }
+                     *           ],
+                     *           "checked_at": "2026-12-29T03:10:42.000Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAnswerChecksResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -100282,7 +100426,7 @@ export interface operations {
                 model?: string[];
                 agent_id?: string[];
                 connection_id?: string[];
-                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
                 slow?: string;
                 session_id?: string;
                 conversation_id?: string;
@@ -100457,7 +100601,7 @@ export interface operations {
                 model?: string[];
                 agent_id?: string[];
                 connection_id?: string[];
-                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
                 slow?: string;
                 session_id?: string;
                 conversation_id?: string;
@@ -100664,7 +100808,7 @@ export interface operations {
                 model?: string[];
                 agent_id?: string[];
                 connection_id?: string[];
-                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
                 slow?: string;
                 session_id?: string;
                 conversation_id?: string;
@@ -100904,7 +101048,7 @@ export interface operations {
                 model?: string[];
                 agent_id?: string[];
                 connection_id?: string[];
-                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
                 slow?: string;
                 session_id?: string;
                 conversation_id?: string;
@@ -101004,7 +101148,7 @@ export interface operations {
                 model?: string[];
                 agent_id?: string[];
                 connection_id?: string[];
-                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment" | "answer_check")[];
                 slow?: string;
                 session_id?: string;
                 conversation_id?: string;

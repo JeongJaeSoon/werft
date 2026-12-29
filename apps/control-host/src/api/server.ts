@@ -10,6 +10,7 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
+  createPostgresAnswerCheckStore,
   createPostgresAuditRetention,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
@@ -89,6 +90,7 @@ import {
   sanitizeText,
 } from "@werft-ai/observability";
 import {
+  ANSWER_CHECKED_WORKSPACE_IDS,
   type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
@@ -99,6 +101,7 @@ import {
   createAgentPullRequestService,
   createAgentService,
   createAgentUsageService,
+  createAnswerCheckService,
   createApiKeyService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
@@ -146,6 +149,7 @@ import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
+import { startAnswerChecks } from "../wiring/answer-checks.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -409,6 +413,7 @@ import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
+import { registerAnswerCheckRoutes } from "./routes/sessions/answer-checks.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
@@ -1555,6 +1560,13 @@ const m1Judgments =
         wakeup: conversationTurnNotifier,
       }).start();
 startStarterQuestions({ ...judging, egressUrl: judgeEgressUrl, slackApps });
+const answerCheckStore = createPostgresAnswerCheckStore(db);
+const answerChecks = startAnswerChecks({
+  ...judging,
+  store: answerCheckStore,
+  egressUrl: judgeEgressUrl,
+  workspaceIds: ANSWER_CHECKED_WORKSPACE_IDS,
+});
 const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),
@@ -2137,6 +2149,10 @@ const app = createApiApp({
         judgeConnections,
       }),
     );
+    registerAnswerCheckRoutes(
+      router,
+      createAnswerCheckService({ authorization, store: answerCheckStore }),
+    );
     registerPendingRoutes(router, pendingRequests);
     registerPullRequestRoutes(
       router,
@@ -2337,6 +2353,7 @@ onStopSignals(
         ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
+        { name: "answer-checks", close: async () => answerChecks?.stop() },
         ...(m1Judgments === undefined
           ? []
           : [{ name: "m1-judgments", close: () => m1Judgments.stop() }]),

@@ -259,6 +259,7 @@ import {
   listAgentsResponseSchema,
   listAgentsWithoutManagerResponseSchema,
   listAnswerablePendingRequestsResponseSchema,
+  listAnswerChecksResponseSchema,
   listApiConnectionsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
@@ -1056,6 +1057,7 @@ const responseComponents = {
   ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
   ListSessionAchievementsResponse: listSessionAchievementsResponseSchema,
+  ListAnswerChecksResponse: listAnswerChecksResponseSchema,
   RejudgeSessionResponse: rejudgeSessionResponseSchema,
   ReviewAchievementResponse: reviewAchievementResponseSchema,
   AgentGitHubResponse: agentGitHubResponseSchema,
@@ -8457,6 +8459,39 @@ export const API_ROUTE_DECLARATIONS = [
         judgment_count: 1,
         judge_cost_usd: 0,
         judge_estimated_call_count: 0,
+      },
+    },
+    errors: [401, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/answer-checks",
+    operationId: "listAnswerChecks",
+    tag: "Sessions",
+    summary: "Where the session's answers differ from what it ran",
+    description:
+      "After a turn's answer is out, the server compares it with the turn's own tool calls and records what differs. The answer itself never changes. A turn that called no tool is not checked. Checks are off in every installation unless its build names the workspace, and the list is empty then. Each `quote` is copied from the answer, or from the request when `kind` is `request_missing`, with secret-shaped values masked. `tool_calls` counts the turn's own tool calls from 1, leaving out those of subagents. A turn whose Slack message was deleted is left out. Whoever may read the session may read its checks, and they are deleted with it.",
+    scope: "read",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListAnswerChecksResponse",
+      description: "The finished checks, in the order of their turns.",
+      example: {
+        items: [
+          {
+            turn_id: "3",
+            outcome: "differs",
+            mismatches: [
+              {
+                kind: "changed_after",
+                quote: "All 12 tests pass.",
+                tool_calls: [4, 6],
+              },
+            ],
+            checked_at: "2026-12-29T03:10:42.000Z",
+          },
+        ],
       },
     },
     errors: [401, 404, 503],

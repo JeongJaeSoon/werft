@@ -26,6 +26,7 @@ import type {
   AgentUsageService,
   AgentWebSearchService,
   AgentWorkspaceMcpService,
+  AnswerCheckService,
   ApiConnectionService,
   ApiKeyService,
   AuditLogService,
@@ -175,6 +176,7 @@ import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
+import { registerAnswerCheckRoutes } from "./routes/sessions/answer-checks.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
@@ -418,6 +420,7 @@ function apiApp() {
       registerAuditLogRoutes(router, {} as AuditLogService);
       registerAchievementRoutes(router, {} as AchievementRuleService);
       registerSessionAchievementRoutes(router, {} as SessionAchievementService);
+      registerAnswerCheckRoutes(router, {} as AnswerCheckService);
       registerSlackSecretRoutes(router, {} as SlackSecretService);
       registerSlackOverduePurgeRoutes(
         router,

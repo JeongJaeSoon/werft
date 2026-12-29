@@ -14,6 +14,7 @@ import {
   sessionPinSqlValues,
 } from "@werft-ai/db/testing/spec-pins";
 import {
+  createAnswerCheckService,
   createAuthorizationPolicy,
   createSessionAchievementService,
   createSessionService,
@@ -30,6 +31,7 @@ import { createApiApp } from "./app.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "./auth.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerSessionAchievementRoutes } from "./routes/sessions/achievements.ts";
+import { registerAnswerCheckRoutes } from "./routes/sessions/answer-checks.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
@@ -44,6 +46,11 @@ const sessionId = randomUUID();
 const unstarted = randomUUID();
 const COST = "5.125000";
 const JUDGE_COST = 0.000321;
+const MISMATCH = {
+  kind: "no_record" as const,
+  quote: "All tests pass.",
+  tool_calls: [],
+};
 const WHO = {
   admin: { role: "owner", told: true },
   agentAdmin: { role: "member", told: true },
@@ -128,18 +135,37 @@ beforeAll(async () => {
       userId: idOf(who),
     });
   }
-  await db.insert(schema.turns).values({
-    sessionId,
-    sequence: 1,
-    message: "go",
-    status: "completed",
-    actorId: idOf("starter"),
-    resultJson: {
-      result: { subtype: "success" },
-      usage: { output_tokens: 7 },
-      cost_usd: Number(COST),
-    },
-  });
+  const answered = await db
+    .insert(schema.turns)
+    .values([
+      {
+        sessionId,
+        sequence: 1,
+        message: "go",
+        status: "completed",
+        actorId: idOf("starter"),
+        resultJson: {
+          result: { subtype: "success" },
+          usage: { output_tokens: 7 },
+          cost_usd: Number(COST),
+        },
+      },
+      {
+        sessionId: unstarted,
+        sequence: 1,
+        message: "go",
+        status: "completed",
+      },
+    ])
+    .returning({ turnId: schema.turns.id, sessionId: schema.turns.sessionId });
+  await db.insert(schema.answerChecks).values(
+    answered.map((turn) => ({
+      ...turn,
+      outcome: "differs" as const,
+      mismatches: [MISMATCH],
+      checkedAt: new Date(),
+    })),
+  );
   await db.insert(schema.events).values({
     sessionId,
     type: "result",
@@ -222,6 +248,13 @@ beforeAll(async () => {
           judgeConnections: { ids: async () => [] },
         }),
       );
+      registerAnswerCheckRoutes(
+        router,
+        createAnswerCheckService({
+          authorization,
+          store: schema.createPostgresAnswerCheckStore(db),
+        }),
+      );
     },
   });
 }, 60_000);
@@ -271,6 +304,20 @@ describe.each(
     );
   });
 
+  test("not in what checking its answers found, which everyone reads", async () => {
+    const listed = await read(who, `/v1/sessions/${sessionId}/answer-checks`);
+    expect(listed).toEqual({
+      items: [
+        {
+          turn_id: "1",
+          outcome: "differs",
+          mismatches: [MISMATCH],
+          checked_at: expect.any(String),
+        },
+      ],
+    });
+  });
+
   test("never in its turns and events, whose token counts everyone reads", async () => {
     const turns = `/v1/sessions/${sessionId}/turns`;
     const detail = await read(who, `${turns}/1`);
@@ -294,6 +341,24 @@ describe.each(
       expect(body).not.toContain("5.125");
     }
   });
+});
+
+test("nobody reads the answer checks of a session they do not see, nor of one that was hidden", async () => {
+  const status = async (who: Who, id: string) =>
+    (await get(who, `/v1/sessions/${id}/answer-checks`)).status;
+  for (const who of Object.keys(WHO) as Who[]) {
+    expect([who, await status(who, unstarted)]).toEqual([who, 404]);
+  }
+  await client.query(
+    "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, $2, 'own')",
+    [sessionId, randomUUID()],
+  );
+  for (const who of Object.keys(WHO) as Who[]) {
+    expect([who, await status(who, sessionId)]).toEqual([who, 404]);
+  }
+  await client.query("DELETE FROM hidden_sessions WHERE session_id = $1", [
+    sessionId,
+  ]);
 });
 
 test("an owner finds a private session no person started, which they do not see, and ends it with a reason", async () => {
