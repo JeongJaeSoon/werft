@@ -376,6 +376,17 @@ export async function uploadFilesOf(
   );
 }
 
+/** Found out while the files were read, before anything was sent. */
+class NotSent extends Error {
+  constructor(
+    readonly why:
+      | "skills.uploadDialog.readFailed"
+      | "skills.uploadDialog.tooLarge",
+  ) {
+    super(why);
+  }
+}
+
 function UploadSkill({
   open,
   opener,
@@ -390,20 +401,30 @@ function UploadSkill({
   const { t } = useI18n();
   const { client } = useWerft();
   const [error, setError] = useState<string | null>(null);
-  // Reading the files comes before the request; the dialog stays busy
-  // through both so it can be neither closed nor sent twice meanwhile.
-  const [reading, setReading] = useState(false);
+  // Reading the files is part of the write: the dialog stays busy through
+  // both, and why either failed stands by the button that began them.
   const upload = useSkillWrite(
-    (body: UploadBody) =>
-      unwrap(
+    async ({ name, picked }: { name: string; picked: readonly File[] }) => {
+      const files = await uploadFilesOf(picked).catch(() => {
+        throw new NotSent("skills.uploadDialog.readFailed");
+      });
+      const body: UploadBody = { name, files };
+      // The limit is on the request's bytes; a non-ASCII path is more bytes
+      // than characters.
+      const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
+      if (bytes > UPLOAD_MAX_BYTES)
+        throw new NotSent("skills.uploadDialog.tooLarge");
+      return unwrap(
         client.POST("/v1/workspace/skills", { body }),
-      ) as Promise<RegisterSkillResponse>,
+      ) as Promise<RegisterSkillResponse>;
+    },
     {
       onDone: (answer) => {
         onOpenChange(false);
         onOutcome({ kind: "notice", text: registeredText(t, answer) });
       },
-      onRefused: setError,
+      onRefused: (text, error: Error) =>
+        setError(error instanceof NotSent ? t(error.why) : text),
     },
   );
   return (
@@ -414,7 +435,7 @@ function UploadSkill({
         setError(null);
         onOpenChange(next);
       }}
-      pending={reading || upload.isPending}
+      pending={upload.isPending}
       title={t("skills.uploadDialog.title")}
       description={t("skills.uploadDialog.description")}
       error={error}
@@ -440,21 +461,7 @@ function UploadSkill({
           );
           return;
         }
-        setReading(true);
-        uploadFilesOf(picked)
-          .then((files) => {
-            const body = { name: String(form.get("name")).trim(), files };
-            // The limit is on the request's bytes; a non-ASCII path is more
-            // bytes than characters.
-            const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
-            if (bytes > UPLOAD_MAX_BYTES) {
-              setError(t("skills.uploadDialog.tooLarge"));
-              return;
-            }
-            upload.mutate(body);
-          })
-          .catch(() => setError(t("skills.uploadDialog.readFailed")))
-          .finally(() => setReading(false));
+        upload.mutate({ name: String(form.get("name")).trim(), picked });
       }}
     >
       <Field>
