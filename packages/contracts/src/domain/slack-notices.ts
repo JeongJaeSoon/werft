@@ -9,6 +9,7 @@ import {
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
+import { SLACK_ACCOUNT_ASK_NOTICES } from "./slack-account-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
 import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
@@ -507,15 +508,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineRunStopped: "이 회차는 멈췄어요",
   routineRunFailed: "이 회차는 실패했어요",
   routineRunSkipped: "이 회차는 건너뛰었어요",
-  // What the presser alone is told when a press of the card that asks which
-  // account to try an MCP server with again chose nothing.
-  mcpAskExpired: "이 물음은 기한이 지나 닫혔어요. 필요하면 다시 요청해 주세요",
-  mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
-  mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
-  mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
-  // To who let their account be used, where the work's post is gone or another's.
-  mcpAskPostNotFound:
-    "직접 쓴 요청 글을 찾지 못해 시작하지 못했어요. 필요한 내용을 이 스레드에 새로 적어 주세요",
+  ...SLACK_ACCOUNT_ASK_NOTICES.ko,
   // A channel that turned public, its `{count}` sessions now seen more widely.
   channelNowPublic:
     "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.",
@@ -916,13 +909,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
     routineRunSkipped: "この回はスキップしました",
-    mcpAskExpired:
-      "この質問は期限が過ぎたため閉じました。必要な場合は、もう一度依頼してください",
-    mcpAskAlreadyChosen: "この質問にはすでに答えています",
-    mcpAskNotYours: "この質問には依頼した人だけが答えられます",
-    mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
-    mcpAskPostNotFound:
-      "ご自身が書いた依頼が見つからず、始められませんでした。必要な内容をこのスレッドに新しく書いてください",
+    ...SLACK_ACCOUNT_ASK_NOTICES.ja,
     channelNowPublic:
       "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
     listenMentionOnly: "このチャンネルでは呼ばれた時だけ答える",
@@ -1309,13 +1296,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
     routineRunSkipped: "This run was skipped",
-    mcpAskExpired:
-      "This question has closed because its time ran out. Ask again if it is still needed",
-    mcpAskAlreadyChosen: "This question has already been answered",
-    mcpAskNotYours: "Only the person who asked can answer this question",
-    mcpAskChanged: "This button can't be handled. Please ask again",
-    mcpAskPostNotFound:
-      "This couldn't start because no request you wrote yourself was found. Write what you need in this thread",
+    ...SLACK_ACCOUNT_ASK_NOTICES.en,
     channelNowPublic:
       "This channel is now public, so everyone who can use this agent can now see its {count} sessions from this channel in the web console.",
     listenMentionOnly: "Only answer when mentioned here",
