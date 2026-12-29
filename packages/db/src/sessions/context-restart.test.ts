@@ -411,15 +411,21 @@ describe("asking for a restart", () => {
           .where(eq(turns.id, carrying.id))
       )[0]?.status;
 
-    // A stop leaves that turn: it is the platform's, no input of a person's.
+    // A stop takes it too: it is the work stopped, and no input of a person's.
+    const queuedAgain = () =>
+      db
+        .update(turns)
+        .set({ status: "queued", terminalReason: null, endedAt: null })
+        .where(eq(turns.id, carrying.id));
     await createPostgresSessionStops(db).cancelQueued({
       principal: { ownerId: session.ownerId },
       sessionId: session.id,
       idempotencyKey: "stop:first",
     });
-    expect(await carryingStatus()).toBe("queued");
+    expect(await carryingStatus()).toBe("cancelled");
+    await queuedAgain();
 
-    // A restart cancels it too, and counts no input for it.
+    // So does a restart, which counts no input for it.
     expect(await restart(session)).toMatchObject({
       outcome: "cancelled",
       cancelled: 0,

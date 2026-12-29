@@ -32,6 +32,7 @@ export {
   isSessionWait,
   listOpenWaitsOfPlace,
   moveWait,
+  openSessionWaits,
   type SessionWait,
   type WaitArmInput,
   type WaitAsker,
