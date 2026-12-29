@@ -310,7 +310,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 1. Open **Agents › Needs a manager** (earliest `without_manager_since` first, up to 100 items plus the total, web owner only).
 2. Click **Name manager** and pick an active member or a team with an active team manager (writes an `assign_agent_manager` receipt). Naming a manager, changing the responsible team, or making a member of that team its manager also clears `without_manager`.
-3. Naming a manager does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
+3. Naming a manager does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/audit#outside-share-scope) or close their open pull requests.
 
 | Status / code (naming a manager) | Cause |
 | --- | --- |
@@ -466,7 +466,7 @@ Once a session only you can see has used your account, you have to allow it the 
 
 When another account was used because you need to sign in to yours again, one line says so: under the answer in Slack, and under the answer and in the session's activity on the web. On the web, others who see the session read only which account was used; the words to sign in again are shown to you alone. When there is no other account to use, the session goes without that server's tools, and a line in the same place asks you to sign in again, with a link to your account page. That line appears once in a session, and the agent can tell you why if you ask. Once you sign in again, the tools are back from the next turn. For a server you never connected, the line appears only when a tool that writes was called with the agent's account. Once you disconnect, the next call uses the next account of that place, and is refused when there is none. Once an owner turns the server off, calls are refused from the next one. The list of tools changes from the next turn.
 
-When the primary owner reads such a session through [Audit view](/run-server/self-hosting/users-and-keys#audit-view), what your account brought back is not shown. From the turn that used your account on, what files held and commands printed is not shown either, since it may hold what your account brought back; the results of unrelated commands are hidden along with it. What the agent copied into its answer or into the input of a later tool call is shown, and so is what it wrote somewhere outside, such as a PR body or a web page, and then read back.
+When the primary owner reads such a session through [Audit view](/audit#audit-view), what your account brought back is not shown. From the turn that used your account on, what files held and commands printed is not shown either, since it may hold what your account brought back; the results of unrelated commands are hidden along with it. What the agent copied into its answer or into the input of a later tool call is shown, and so is what it wrote somewhere outside, such as a PR body or a web page, and then read back.
 
 ### Using your account in a channel thread [#slack-account-card]
 

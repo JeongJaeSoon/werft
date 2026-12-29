@@ -553,11 +553,9 @@ The scheduler reads the result of the finished Jobs and keeps it in the database
 | `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
 | `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. Something in the Pod (a service mesh sidecar, ztunnel) accepted a connection to an address nothing answers (`192.0.2.1:9`), so it cannot tell whether an address was reached; an `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` line says so. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so, and when an address handed over is not a `<host>:<port>`, an `UNPROVEN a Service address handed over is not <host>:<port>` line does | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`). If the control address line is there, check that the check Pod and the worker Pods carry the `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels, and the mesh injection settings of their namespace ([Clusters with a service mesh (Istio)](#service-mesh)) |
 
-4. Check the kubelet configuration for every node workers run on (the node pool `worker.nodeSelector` picks).
+4. On every node workers run on (the node pool `worker.nodeSelector` picks), do the [worker node check](/run-server/self-hosting/after-install#node-check). It covers IMDS, a dedicated worker node pool, node-local-dns and the kubelet's `podPidsLimit`, and how to find connections that bypass the egress proxy.
 
-- **The kubelet's `podPidsLimit` is set**: a worker Pod has no field for a PID count, so only the node kubelet's `podPidsLimit` bounds one worker's processes. Unset, one worker can use up the node's PIDs. Set it in the node pool's kubelet configuration (on EKS, the kubelet arguments of the launch template; on a managed node pool, its kubelet settings).
-
-The worker image protects engine memory from tools running as the same user. For the IMDS, worker-only node pool, and node-local-dns checks, and for finding connections that bypass the egress proxy, see [Check worker nodes and find bypass connections](/run-server/self-hosting/worker-nodes).
+The worker image protects engine memory from tools running as the same user.
 
 ### Read the node port lines [#node-ports]
 
@@ -589,58 +587,4 @@ Do not automatically roll back to a previous revision. After a failed first inst
 
 ## Next steps [#다음에-읽을-곳]
 
-[Access](/run-server/self-hosting/access) → [First owner and keys](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
-
-## Previous URLs [#이전-주소-안내]
-
-<details>
-<summary>Find the current guide for an older section</summary>
-
-<a id="requirements" />
-<a id="1-choose-a-version" />
-<a id="2-create-the-namespace-and-secret" />
-<a id="3-write-the-values-file" />
-<a id="4-install" />
-<a id="5-check" />
-<a id="next" />
-<a id="必要なもの" />
-<a id="1-バージョンを決める" />
-<a id="2-namespace-と-secret-を作る" />
-<a id="3-values-ファイルを作る" />
-<a id="4-設置する" />
-<a id="5-確認する" />
-<a id="次のステップ" />
-<a id="1-버전-정하기" />
-<a id="2-namespace와-secret-만들기" />
-<a id="3-values-파일-만들기" />
-<a id="4-설치하기" />
-<a id="5-확인하기" />
-<a id="다음-단계" />
-
-[Kubernetes installation](/run-server/self-hosting/kubernetes#무엇을-하게-되나)
-
-<a id="workspace-storage-and-its-limits" />
-<a id="workspace-のストレージと上限" />
-<a id="workspace-저장소와-상한" />
-
-[Storage and limits](/run-server/self-hosting/reference/storage#계약)
-
-<a id="6-first-owner-and-api-key" />
-<a id="6-最初の-owner-と-api-key" />
-<a id="6-첫-owner와-api-key" />
-
-[Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
-
-<a id="try-it-on-kind-first" />
-<a id="まず-kind-で試す" />
-<a id="kind에서-먼저-해-보기" />
-
-[Try an installation on kind](/run-server/self-hosting/try-locally#무엇을-하게-되나)
-
-<a id="upgrade-and-remove" />
-<a id="アップグレードと削除" />
-<a id="업그레이드와-제거" />
-
-[Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)
-
-</details>
+[Access](/run-server/self-hosting/access) → [Create the first owner](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).

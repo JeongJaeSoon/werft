@@ -57,7 +57,7 @@ The primary owner is always an active owner. They differ from other owners as fo
 
 The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team or a role. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
 
-Other owners cannot disable the primary owner or change them to a member. See [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) for how to transfer the role.
+Other owners cannot disable the primary owner or change them to a member. See [Offboarding members](/members#primary-owner) for how to transfer the role.
 
 ## Assignable actions [#assignable]
 
@@ -155,7 +155,7 @@ Who sees a session, by where it was asked for and how it is shared, is in the ta
 
 A **Responsible team** session belongs to the team that was responsible when it was shared. Changing the responsible team does not open past sessions to the new one ([When the responsible team changes](/agents/permissions#change-team)).
 
-For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. The person who started a private channel's session stops seeing it when they leave the channel. While Werft cannot check a channel's members in Slack, the top of the console says what it found and what to do next. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace owner handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
+For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. The person who started a private channel's session stops seeing it when they leave the channel. While Werft cannot check a channel's members in Slack, the top of the console says what it found and what to do next. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace owner handles a session outside its share, see [Sessions outside the share scope](/audit#outside-share-scope).
 
 A [session with work another agent handed over](/sessions/waiting-and-resume#handoffs) is visible only to people who can see the session or conversation the work came from and can use the agent that does it. Whoever stops seeing the first one stops seeing this one too. Its sharing cannot be changed on its own.
 

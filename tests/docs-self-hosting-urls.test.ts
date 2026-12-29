@@ -158,10 +158,10 @@ describe("self-hosting public URL contract", () => {
     const lost: string[] = [];
     for (const old of baseline.pages) {
       const path = `${prefix}${old.page ? `/${old.page}` : "/index"}`;
-      const anchors = moves.get(`/${path}`)?.anchors;
-      const kept = anchors
-        ? Object.keys(anchors)
-        : inspect(readPage(path, old.locale)).ids;
+      // The index is served at its folder, and a page that stays keeps its ids.
+      const move = moves.get(`/${path.replace(/\/index$/, "")}`);
+      const kept = Object.keys(move?.anchors ?? {});
+      if (!move?.to) kept.push(...inspect(readPage(path, old.locale)).ids);
       for (const id of old.fragments)
         if (!kept.includes(id)) lost.push(`${old.locale}/${old.page}#${id}`);
     }
