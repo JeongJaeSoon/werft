@@ -35506,7 +35506,6 @@
       "\"agents\".\"name\",",
       "\"agents\".\"active_release_id\",",
       "\"agents\".\"status\",",
-      "\"agent_versions\".\"version_no\",",
       "\"agent_releases\".\"created_at\",",
       "(SELECT count(*)::int",
       "FROM agent_releases AS same_second",
@@ -35518,8 +35517,7 @@
       "same_second.id) < (\"agent_releases\".\"created_at\",",
       "\"agent_releases\".\"id\"))",
       "from \"agent_releases\" inner",
-      "join \"agents\" on \"agents\".\"id\" = \"agent_releases\".\"agent_id\" inner",
-      "join \"agent_versions\" on \"agent_versions\".\"id\" = \"agent_releases\".\"version_id\"",
+      "join \"agents\" on \"agents\".\"id\" = \"agent_releases\".\"agent_id\"",
       "where \"agent_releases\".\"id\" in ($1)"
     ],
     [
@@ -36059,7 +36057,6 @@
       "\"agents\".\"name\",",
       "\"agents\".\"active_release_id\",",
       "\"agents\".\"status\",",
-      "\"agent_versions\".\"version_no\",",
       "\"agent_releases\".\"created_at\",",
       "(SELECT count(*)::int",
       "FROM agent_releases AS same_second",
@@ -36071,8 +36068,7 @@
       "same_second.id) < (\"agent_releases\".\"created_at\",",
       "\"agent_releases\".\"id\"))",
       "from \"agent_releases\" inner",
-      "join \"agents\" on \"agents\".\"id\" = \"agent_releases\".\"agent_id\" inner",
-      "join \"agent_versions\" on \"agent_versions\".\"id\" = \"agent_releases\".\"version_id\"",
+      "join \"agents\" on \"agents\".\"id\" = \"agent_releases\".\"agent_id\"",
       "where \"agent_releases\".\"id\" in ($1)"
     ],
     [

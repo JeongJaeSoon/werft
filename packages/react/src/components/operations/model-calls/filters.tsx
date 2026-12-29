@@ -356,7 +356,6 @@ function FacetRow({
 export interface CallToolsProps {
   readonly picks: CallPicks;
   readonly onPicksChange: (picks: CallPicks) => void;
-  readonly chips: readonly CallChip[];
   /** Undefined while read. */
   readonly filters: Filters | undefined;
   readonly sort: CallSort;
@@ -369,11 +368,10 @@ export interface CallToolsProps {
   readonly onSearchEnter: (text: string) => void;
 }
 
-/** Over the list: the search, the quick picks, the order and what is picked. */
+/** Over the list: the search, the quick picks and the order. */
 export function CallTools({
   picks,
   onPicksChange,
-  chips,
   filters,
   sort,
   onSortChange,
@@ -477,32 +475,47 @@ export function CallTools({
           </NativeSelect>
         </div>
       </div>
-      {chips.length === 0 ? null : (
-        <ul className="m-0 flex w-full list-none flex-wrap items-center gap-2 p-0">
-          {chips.map(({ key, label, without }) => (
-            <li
-              key={key}
-              className="inline-flex h-7 max-w-full items-center gap-1 rounded-control border bg-card pr-1 pl-2 text-control"
-            >
-              <span className="truncate">{label}</span>
-              <RemoveButton
-                aria-label={m.remove(label)}
-                onClick={() => onPicksChange(without)}
-              />
-            </li>
-          ))}
-          <li>
-            <button
-              type="button"
-              className={LINK_BUTTON}
-              onClick={() => onPicksChange(NO_PICKS)}
-            >
-              {m.clear}
-            </button>
-          </li>
-        </ul>
-      )}
     </div>
+  );
+}
+
+/** What is picked, each with its way out: it counts for all the tab shows. */
+export function CallChips({
+  chips,
+  onPicksChange,
+}: {
+  readonly chips: readonly CallChip[];
+  readonly onPicksChange: (picks: CallPicks) => void;
+}): JSX.Element | null {
+  const { m } = useCallsMessages();
+  if (chips.length === 0) return null;
+  return (
+    <ul
+      data-slot="call-chips"
+      className="m-0 flex w-full list-none flex-wrap items-center gap-2 p-0"
+    >
+      {chips.map(({ key, label, without }) => (
+        <li
+          key={key}
+          className="inline-flex h-7 max-w-full items-center gap-1 rounded-control border bg-card pr-1 pl-2 text-control"
+        >
+          <span className="truncate">{label}</span>
+          <RemoveButton
+            aria-label={m.remove(label)}
+            onClick={() => onPicksChange(without)}
+          />
+        </li>
+      ))}
+      <li>
+        <button
+          type="button"
+          className={LINK_BUTTON}
+          onClick={() => onPicksChange(NO_PICKS)}
+        >
+          {m.clear}
+        </button>
+      </li>
+    </ul>
   );
 }
 

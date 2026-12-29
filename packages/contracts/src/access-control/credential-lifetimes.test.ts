@@ -60,38 +60,23 @@ describe("the expiry a key gets when it is issued", () => {
 });
 
 describe("the lifetimes an owner may save", () => {
-  test("the defaults are a sign-in's 90 days, a key's 365 and the organization admin key's 90", () => {
+  test("the defaults are a sign-in's 90 days and a key's 365", () => {
     expect(CREDENTIAL_LIFETIME_DEFAULT_DAYS).toEqual({
       web_session_max_days: 90,
       personal_key_max_days: 365,
       agent_key_max_days: 365,
-      operator_key_max_days: 365,
-      workspace_key_max_days: 90,
     });
     expect(
       credentialLifetimesSchema.parse(CREDENTIAL_LIFETIME_DEFAULT_DAYS),
     ).toEqual(CREDENTIAL_LIFETIME_DEFAULT_DAYS);
   });
 
-  test("the organization admin key lifetime cannot be set to no maximum", () => {
+  test("every kind may have no maximum", () => {
     const save = (body: unknown) =>
       updateCredentialLifetimesRequestSchema.safeParse(body).success;
-    for (const kind of [
-      "web_session_max_days",
-      "personal_key_max_days",
-      "agent_key_max_days",
-      "operator_key_max_days",
-    ]) {
+    for (const kind of Object.keys(CREDENTIAL_LIFETIME_DEFAULT_DAYS)) {
       expect(save({ [kind]: null }), kind).toBe(true);
     }
-    expect(save({ workspace_key_max_days: null })).toBe(false);
-    expect(save({ workspace_key_max_days: 365 })).toBe(true);
-    expect(
-      credentialLifetimesSchema.safeParse({
-        ...CREDENTIAL_LIFETIME_DEFAULT_DAYS,
-        workspace_key_max_days: null,
-      }).success,
-    ).toBe(false);
   });
 
   test("a kind takes 1 to 365 whole days, and a change names at least one kind it knows", () => {

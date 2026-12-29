@@ -37,7 +37,6 @@ const connection = (
   auth_kind: "bearer",
   credential: { source: "stored", last4: "abcd" },
   models: ["qwen3-coder"],
-  model_families: null,
   created_at: "2026-12-12T00:00:00.000Z",
   disabled_at: null,
   model_billing,

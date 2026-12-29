@@ -104,12 +104,10 @@ const detail: AgentRecord = {
     status: "active",
     active_settings_id: null,
     activation_revision: -1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard" as const,
     docker_policy: "repository" as const,
     dm_enabled: true,
-    model_migration_failure: null,
     without_manager: false,
     without_manager_since: null,
     created_by: OWNER,
@@ -783,7 +781,7 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error),
     ).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(memory.activations()).toBe(0);
@@ -814,7 +812,7 @@ describe("agent service", () => {
       .catch((error: unknown) => error);
     // The refusal names the model that left.
     expect(refused).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       message: expect.stringContaining("claude-sonnet-5"),
       details: { reason_code: "model_removed" },
     });
@@ -849,7 +847,7 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error),
     ).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(memory.activations()).toBe(0);
@@ -893,13 +891,13 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error);
     expect(await refused(legacy.id)).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       message:
         "Connection conn-1 of these settings is disabled or not in this host's settings (it ran the Codex engine, which has been removed); choose an enabled connection in the agent's settings and save",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(await refused(made.id)).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       message:
         "Connection conn-1 of these settings is disabled or not in this host's settings; choose an enabled connection in the agent's settings and save",
     });
@@ -960,7 +958,7 @@ describe("agent service", () => {
         })
         .catch((error: unknown) => error),
     ).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(asked).toEqual([Object.keys(TEST_RUNTIMES)]);
@@ -983,7 +981,7 @@ describe("agent service", () => {
       })
       .catch((error: unknown) => error);
     expect(refused).toMatchObject({
-      code: "RELEASE_SPEC_UNAVAILABLE",
+      code: "AGENT_SETTINGS_UNAVAILABLE",
       details: { reason_code: "model_removed", connection_id: "conn-1" },
     });
     expect(memory.activations()).toBe(0);
@@ -1297,14 +1295,14 @@ describe("a release's GitHub settings", () => {
     }
   });
 
-  test("repositories that leave out the release's own are release_repository_outside", async () => {
+  test("repositories that leave out the release's own are settings_repository_outside", async () => {
     expect(
       await refusal({ github: { ...github, repositories: ["docs-app"] } }),
     ).toEqual({
       code: "BAD_REQUEST",
       details: {
         field: "github.repositories",
-        reason_code: "release_repository_outside",
+        reason_code: "settings_repository_outside",
       },
     });
   });
@@ -1431,7 +1429,7 @@ describe("a release's GitHub settings", () => {
     });
   });
 
-  test("inherited settings are checked as sent ones: a move to a repository outside them is release_repository_outside", async () => {
+  test("inherited settings are checked as sent ones: a move to a repository outside them is settings_repository_outside", async () => {
     const { store } = memoryStore();
     const first = (
       await service(store).createRelease(owner, AGENT, { ...release, github })
@@ -1448,7 +1446,7 @@ describe("a release's GitHub settings", () => {
       );
     expect(error).toBeInstanceOf(SessionServiceError);
     expect((error as SessionServiceError).details).toMatchObject({
-      reason_code: "release_repository_outside",
+      reason_code: "settings_repository_outside",
     });
   });
 });
@@ -1772,10 +1770,10 @@ describe("a release row this build cannot read", () => {
     );
     expect(error).toBeInstanceOf(SessionServiceError);
     const refused = error as SessionServiceError;
-    expect(refused.code).toBe("RELEASE_SPEC_UNAVAILABLE");
+    expect(refused.code).toBe("AGENT_SETTINGS_UNAVAILABLE");
     expect(refused.details).toEqual({
-      reason_code: "release_unreadable",
-      release_id: ID,
+      reason_code: "settings_unreadable",
+      settings_id: ID,
       unreadable: "policy_pins_unreadable",
     });
     expect(refused.message).toContain(ID);
@@ -2217,7 +2215,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       activate,
       answers("activate", { outcome: "runtime_unsupported" }),
       error(
-        "RELEASE_SPEC_UNAVAILABLE",
+        "AGENT_SETTINGS_UNAVAILABLE",
         "Connection conn-1 of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save",
         409,
         { reason_code: "connection_missing", connection_id: "conn-1" },

@@ -7,7 +7,7 @@ import type { ReplacedWorkspace } from "./replaced-workspace.ts";
  * restore read back, which only take a shape that may be shown.
  */
 export function unrestoredInputLine(unrestored: LeftOutPaths): string {
-  return `This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): ${named(unrestored, "file")}.`;
+  return `This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out or symbolic links git does not track. These are not on disk now and may need to be made again (for example by installing dependencies or building again): ${named(unrestored, "file")}.`;
 }
 
 /** The same, for submodules it had checked out. */

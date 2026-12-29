@@ -342,7 +342,7 @@ How managers control where an agent responds in Slack:
 
 ### An install that removed its response server [#no-response-server]
 
-With the response server gone, an agent that answered when called cannot answer a mention or a DM. To have it open a session instead, remove the response server first. About 3 minutes 20 seconds later, call `POST /v1/agents/{id}/slack/notice/rollout` (body `{"rollout": "off"}`) for each agent with a workspace owner's web session. An agent lowered while a response server is still there is raised again by itself. Lowering cancels conversation turns that have not started. The console has no such setting. When you add a response server again, the agents answer when called by themselves with Propose first off, so turn it on where you want it.
+With the response server gone, an agent that answered when called cannot answer a mention or a DM. To have it open a session instead, remove the response server first. About 3 minutes 20 seconds later, call `POST /v1/agents/{id}/slack/conversation/rollout` (body `{"rollout": "off"}`) for each agent with a workspace owner's web session. An agent lowered while a response server is still there is raised again by itself. Lowering cancels conversation turns that have not started. The console has no such setting. When you add a response server again, the agents answer when called by themselves with Propose first off, so turn it on where you want it.
 
 ## When an agent is first invited to a channel [#channel-introduction]
 

@@ -636,7 +636,6 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/github-repositories/{repositoryId}/app-pins/{role}",
         "/v1/workspaces/{id}/github-settings",
         "/v1/workspaces/{id}/github-settings/oauth-client-secret",
-        "/v1/workspaces/{id}/github-settings/pull-request",
         "/v1/workspaces/{id}/github-settings/user-link-app",
         "/v1/workspaces/{id}/github-setup-skip",
         "/v1/workspaces/{id}/github-packages",
@@ -675,6 +674,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/slack/app/events/recheck",
         "/v1/agents/{id}/slack/app/manifest",
         "/v1/agents/{id}/slack/app/settings",
+        "/v1/agents/{id}/slack/conversation",
+        "/v1/agents/{id}/slack/conversation/rollout",
         "/v1/agents/{id}/slack/notice",
         "/v1/agents/{id}/slack/notice/rollout",
         "/v1/agents/{id}/slack/proactive",
@@ -696,7 +697,6 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folders",
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/impact",
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account",
-        "/v1/agents/{id}/github/pull-request",
         "/v1/agents/{id}/github/activity",
         "/v1/agents/{id}/slack-channels",
         "/v1/agents/{id}/slack/channels",
@@ -1263,34 +1263,12 @@ describe("OpenAPI document", () => {
       Boolean(route.description) &&
       (route.body === undefined || route.requestExample !== undefined) &&
       // A retired route lists no success to describe.
-      ("never" in route.success || Boolean(route.success.description)) &&
+      Boolean(route.success.description) &&
       (!("schema" in route.success) || route.success.example !== undefined);
     const incomplete = ROUTES.filter(
       (route) => route.path.startsWith("/v1") && !complete(route),
     ).map((route) => route.operationId);
     expect(incomplete.sort()).toEqual([...UNDOCUMENTED_OPERATIONS].sort());
-  });
-
-  test("a retired route lists 410 and no success", () => {
-    const paths = buildOpenApiDocument().paths as Record<
-      string,
-      Record<
-        string,
-        { deprecated?: boolean; responses: Record<string, unknown> }
-      >
-    >;
-    const retired = ROUTES.filter((route) => "never" in route.success);
-    expect(retired.map((route) => route.operationId).sort()).toEqual([
-      "putAgentPullRequestSettings",
-      "putGitHubPullRequestSettings",
-    ]);
-    for (const route of retired) {
-      const operation = paths[route.path]?.[route.method];
-      expect(operation?.deprecated).toBe(true);
-      const codes = Object.keys(operation?.responses ?? {});
-      expect(codes).toContain("410");
-      expect(codes.filter((code) => code.startsWith("2"))).toEqual([]);
-    }
   });
 
   test("widening the receipt target keeps every alpha response valid", () => {

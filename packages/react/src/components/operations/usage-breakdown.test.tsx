@@ -113,6 +113,7 @@ describe("나눠 보기 카드", () => {
       tokenCount: 2000,
       costUsd: 179,
       conversationUsd: 0,
+      unknownCalls: 0,
       totalUsd: 1000,
     });
     const rest = within(table)
@@ -141,7 +142,13 @@ describe("나눠 보기 카드", () => {
     const base = limited(12);
     const answer: UsageBreakdownResponse = {
       rows: base.rows.map((row, i) =>
-        i === 10 ? { ...row, conversation: talk("5.00") } : row,
+        i === 10
+          ? {
+              ...row,
+              conversation: talk("5.00"),
+              unknown_price: { call_count: 3, token_count: 10 },
+            }
+          : row,
       ),
       totals: { ...base.totals, conversation: talk("100.00") },
       rest: {
@@ -155,6 +162,7 @@ describe("나눠 보기 카드", () => {
       tokenCount: 2000,
       costUsd: 190,
       conversationUsd: 11,
+      unknownCalls: 3,
       totalUsd: 1100,
     });
     expect(foldBreakdown(answer, false, false).rest).toEqual({
@@ -163,6 +171,7 @@ describe("나눠 보기 카드", () => {
       tokenCount: 2000,
       costUsd: 179,
       conversationUsd: 0,
+      unknownCalls: 3,
       totalUsd: 1000,
     });
     const { getByRole } = card(answer);
@@ -174,9 +183,9 @@ describe("나눠 보기 카드", () => {
     expect(phoneLine(rest)).toContain("· 전체의 17.3%");
     // The figure stands in the column and in the phone line, both opening its
     // parts.
-    expect(within(rest).getAllByText("$190.00")).toHaveLength(2);
+    expect(within(rest).getAllByText("$190.00 이상")).toHaveLength(2);
     expect(
-      within(rest).getAllByText("세션 $179.00 · 대화 $11.00"),
+      within(rest).getAllByText("세션 $179.00 · 대화 $11.00 · 단가 미상 3건"),
     ).toHaveLength(2);
     expect(within(rest).getByText("$11.00")).toBeTruthy();
   });

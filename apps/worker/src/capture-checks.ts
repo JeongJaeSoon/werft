@@ -199,6 +199,20 @@ export async function lineEndingProblem(
   return undefined;
 }
 
+type Ignored = { count: number; paths: string[] };
+
+/** The links come first, so that a long ignore list does not crowd them out. */
+export function withLinks(
+  links: readonly string[],
+  { count, paths }: Ignored,
+): Ignored {
+  const named = links.filter((path) => UNRESTORED_PATH_PATTERN.test(path));
+  return {
+    count: links.length + count,
+    paths: [...named, ...paths].slice(0, MAX_UNRESTORED_PATHS),
+  };
+}
+
 /** Enough for the names a person reads; past it they are not listed. */
 export const IGNORED_LISTING_BYTES = 1024 * 1024;
 /**

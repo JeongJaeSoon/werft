@@ -96,6 +96,35 @@ describe("BarChart", () => {
     }
   });
 
+  test("손가락으로 짚은 값은 손을 떼도 남고, 다른 곳을 눌러야 사라진다", () => {
+    const { container } = render(
+      <>
+        <Chart />
+        <p>밖</p>
+      </>,
+    );
+    const chart = container.querySelector(
+      "[data-slot=bar-chart]",
+    ) as HTMLElement;
+    const plot = container.querySelector(
+      "[data-slot=bar-chart-plot]",
+    ) as HTMLElement;
+    plot.getBoundingClientRect = () =>
+      ({ left: 100, width: 300, top: 0, height: 160 }) as DOMRect;
+    const tipBox = container.querySelector(
+      "[data-slot=bar-chart-tip]",
+    ) as HTMLElement;
+    fireEvent.pointerDown(plot, { clientX: 399, pointerType: "touch" });
+    fireEvent.pointerUp(plot, { pointerType: "touch" });
+    fireEvent.pointerLeave(chart, { pointerType: "touch" });
+    expect(tipBox.hidden).toBe(false);
+    expect(tipBox.textContent).toBe(TIPS[29] as string);
+    fireEvent.pointerDown(container.querySelector("p") as HTMLElement, {
+      pointerType: "touch",
+    });
+    expect(tipBox.hidden).toBe(true);
+  });
+
   test("막대는 포인터가 그 위 어디를 누르든, 키보드로 눌러도 한 번 눌리고, 눌린 막대를 읽어 준다", async () => {
     const user = await setupUser();
     const pressed: string[] = [];

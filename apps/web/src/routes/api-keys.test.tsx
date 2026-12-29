@@ -52,12 +52,10 @@ function agent(id: string, name: string): Agent {
     status: "active",
     active_settings_id: null,
     activation_revision: -1,
-    auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard" as const,
     docker_policy: "repository" as const,
     dm_enabled: true,
-    model_migration_failure: null,
     without_manager: false,
     without_manager_since: null,
     created_by: USER_ID,
@@ -1076,8 +1074,6 @@ describe("최대 수명과 key 목록", () => {
       web_session_max_days: 90,
       personal_key_max_days: 365,
       agent_key_max_days: 365,
-      operator_key_max_days: 365,
-      workspace_key_max_days: 90,
     },
   };
   const personal = (overrides: Partial<ApiKeyView>) =>

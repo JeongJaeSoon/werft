@@ -3,7 +3,6 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
-  DEFAULT_PULL_REQUEST_SETTINGS,
   GITHUB_CEILING_NONE,
   type GitHubCeiling,
   githubSettingsResponseSchema,
@@ -283,8 +282,6 @@ describe("the GitHub settings API", () => {
     expect(githubSettingsResponseSchema.parse(read.json)).toEqual({
       ceiling: GITHUB_CEILING_NONE,
       revision: 0,
-      pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
-      pull_request_revision: 0,
       agents_using: {
         workflows: 0,
         actions: 2,
@@ -401,52 +398,6 @@ describe("the GitHub settings API", () => {
     for (const method of ["GET", "PUT"] as const) {
       expect((await call(method)).status).toBe(401);
     }
-  });
-});
-
-describe("PUT the retired pull request settings", () => {
-  const path = "/pull-request";
-
-  test("a console session is 410 whatever its body, and the reads stay the defaults", async () => {
-    const { call, memory } = appWith();
-    for (const body of [
-      undefined,
-      { pull_request: { session_link: "id" }, revision: 0 },
-      { anything: 1 },
-    ]) {
-      const response = await call("PUT", {
-        cookie: cookieFor("owner"),
-        path,
-        body,
-      });
-      expect(response.status).toBe(410);
-      expect(code(response.json)).toMatchObject({
-        code: "ENDPOINT_RETIRED",
-        details: { reason_code: "pull_request_settings_retired" },
-      });
-    }
-    expect(memory.writes).toEqual([]);
-    const read = await call("GET", { cookie: cookieFor("member") });
-    expect(githubSettingsResponseSchema.parse(read.json)).toMatchObject({
-      pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
-      pull_request_revision: 0,
-    });
-  });
-
-  test("an API key is 403, no login 401, a body past the request limit 413", async () => {
-    const { call } = appWith();
-    const refused = await call("PUT", { key: true, path });
-    expect(refused.status).toBe(403);
-    expect(code(refused.json).details).toEqual({
-      reason_code: "web_session_required",
-    });
-    expect((await call("PUT", { path })).status).toBe(401);
-    const huge = await call("PUT", {
-      cookie: cookieFor("owner"),
-      path,
-      body: { pad: "a".repeat(REQUEST_BODY_MAX_BYTES) },
-    });
-    expect(huge.status).toBe(413);
   });
 });
 

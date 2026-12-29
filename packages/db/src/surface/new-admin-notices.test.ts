@@ -278,7 +278,7 @@ describe("each way to become an owner is told to the owners", () => {
     expect(await inConsole(kim)).toEqual([]);
   });
 
-  test("an invite of somebody who is no owner any more, or has left, is told to the rest by their name", async () => {
+  test("an invite whose sender is no owner any more, or has left, since it was taken is told to the rest by their name", async () => {
     await ownApp();
     const lee = await someone("Lee", "owner");
     for (const leaves of [false, true]) {
@@ -288,14 +288,14 @@ describe("each way to become an owner is told to the owners", () => {
         `${randomUUID()}@example.invalid`,
         "owner",
       );
-      await db
-        .update(memberships)
-        .set(leaves ? { disabledAt: new Date() } : { role: "member" })
-        .where(eq(memberships.userId, park.id));
       expect(await accept(tokenHash, { name: "Kim" })).toMatchObject({
         outcome: "accepted",
         role: "owner",
       });
+      await db
+        .update(memberships)
+        .set(leaves ? { disabledAt: new Date() } : { role: "member" })
+        .where(eq(memberships.userId, park.id));
       expect(await inSlack()).toEqual([["Lee", "admin_added", INVITE]]);
       if (!leaves) expect(await inConsole(park)).toEqual([]);
     }

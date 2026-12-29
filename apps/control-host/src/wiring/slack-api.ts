@@ -600,7 +600,7 @@ export const slackActiveReleaseWarning =
   ): SlackServicesStageDeps["activeReleaseWarning"] =>
   async (workspaceId, agentId) => {
     const release = (await agents.get(workspaceId, agentId))?.active_settings;
-    if (!release) return { code: "no_active_release" };
+    if (!release) return { code: "no_active_settings" };
     try {
       await resolveAgentRelease(
         { store: agents, catalog },
@@ -610,9 +610,9 @@ export const slackActiveReleaseWarning =
     } catch (error) {
       if (
         error instanceof SessionServiceError &&
-        error.code === "RELEASE_SPEC_UNAVAILABLE"
+        error.code === "AGENT_SETTINGS_UNAVAILABLE"
       ) {
-        return { code: "release_unavailable", settings_id: release.id };
+        return { code: "settings_unavailable", settings_id: release.id };
       }
       throw error;
     }

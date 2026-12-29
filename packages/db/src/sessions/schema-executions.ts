@@ -1346,11 +1346,12 @@ export const providerConnections = pgTable(
      */
     carriedAuth: jsonb("carried_auth").$type<Record<string, unknown>>(),
     /**
-     * The models an agent may name on this connection, and their families
-     * for a retired model's successor. Beside `definition`, never in it: this
-     * list changes over a connection's life where the definition does not.
+     * The models an agent may name on this connection. Beside `definition`,
+     * never in it: this list changes over a connection's life where the
+     * definition does not.
      */
     models: jsonb().$type<string[]>().notNull().default([]),
+    /** Retired: a model has no family any more. */
     modelFamilies: jsonb("model_families").$type<Record<string, unknown>>(),
     /**
      * Unused: the operator's old judgement of the engine's auto mode
@@ -1415,7 +1416,7 @@ export const providerConnections = pgTable(
   ],
 );
 
-retireColumns(providerConnections, "autoMode");
+retireColumns(providerConnections, "autoMode", "modelFamilies");
 
 /**
  * One row per request refused at once because no one may answer it where it
