@@ -7,7 +7,6 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memoryDocuments, memoryFolders, sessions } from "../schema.ts";
-import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import {
   type OldRevision,
   oldMemoryScene,
@@ -94,14 +93,6 @@ describe("the files from before an agent's memory had folders", () => {
     // Not a file or a letter fewer, and each as a release before reads it.
     expect(await everything()).toEqual(before);
     expect(await s.sort()).toEqual({ sorted: 0, left: 0 });
-  });
-
-  test("a session the whole workspace sees teaches everyone's folder", async () => {
-    const s = await scene();
-    await holdFixtureTeam(db, s.workspaceId);
-    await s.file("a.md", { by: await s.session() });
-    await s.sort();
-    expect(await s.folders()).toEqual({ "a.md": "everyone" });
   });
 
   test("a file of more places than one, or of one not known for certain, stays in none", async () => {
@@ -213,7 +204,6 @@ describe("the files from before an agent's memory had folders", () => {
 
   test("what was said in a channel goes to everyone's folder only when it is known to have been public all along", async () => {
     const s = await scene();
-    await holdFixtureTeam(db, s.workspaceId);
     const was = await s.channel("C0WAS", { kind: "workspace" });
     const open = await s.channel("C0OPEN", { kind: "workspace" });
     const inside = await s.channel("C0PRIVATE", {
@@ -226,12 +216,10 @@ describe("the files from before an agent's memory had folders", () => {
       scope: "private_channel",
     });
     for (const session of [then, earlier]) await s.purge(session);
-    const by = await s.session();
+    // Of one session that everyone sees, so the channel alone tells them apart.
+    const by = await s.session({ under: open });
     await s.file("was.md", { by, from: [said("C0WAS")] });
-    await s.file("open.md", {
-      by: await s.session({ under: open }),
-      from: [said("C0OPEN")],
-    });
+    await s.file("open.md", { by, from: [said("C0OPEN")] });
     await s.file("private.md", {
       by: await s.session({ under: inside, scope: "private_channel" }),
       from: [said("C0PRIVATE")],

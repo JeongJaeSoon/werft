@@ -56,6 +56,9 @@ export function mcpRefusalTold(
       if ("connection_owner" in result && result.connection_owner) {
         return { server, reason: "unavailable" };
       }
+      if ("agent_account_todo" in result && result.agent_account_todo) {
+        return { server, reason: result.agent_account_todo };
+      }
       return { server, reason: takesOwn ? "not_connected" : "no_account" };
     case "tool_not_allowed":
       return "blocked_by" in result && result.blocked_by !== undefined

@@ -13,7 +13,6 @@ import {
   agents,
   agentUsage,
   agentUsageTargets,
-  memberTeams,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
@@ -130,7 +129,7 @@ test("[보안] the managers a query finds are those the shared judgment names, a
   expect(await manages(demoted)).toBe(false);
 });
 
-test("[보안] through its team: who manages it does each, who is in it all but the preview, and of the holding team no more than using it", async () => {
+test("[보안] through its team: who manages it does each, and who is in it all but the preview", async () => {
   const owner = await person(db, workspaceId, "owner");
   const manager = await person(db, workspaceId, "member");
   const mate = await person(db, workspaceId, "member");
@@ -156,11 +155,6 @@ test("[보안] through its team: who manages it does each, who is in it all but 
     "answers what its session asks",
     "uses the agent",
   ]);
-  await db
-    .update(memberTeams)
-    .set({ holdsUnassigned: true })
-    .where(eq(memberTeams.id, team));
-  expect(await does(mate)).not.toContain("answers what its session asks");
 });
 
 test("[보안] an agent opened to teams is used by who is in one of them", async () => {

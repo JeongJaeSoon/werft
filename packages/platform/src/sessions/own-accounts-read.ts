@@ -1,4 +1,4 @@
-import type { ReceiptRead } from "@werft-ai/contracts";
+import type { McpRefusal, ReceiptRead } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
 import type { TurnRecord } from "./ports/session-unit-of-work.ts";
 import { viewerOf } from "./session-viewer.ts";
@@ -17,9 +17,18 @@ function isAskedBy(turn: TurnRecord | null, actor: Caller): boolean {
 }
 
 /**
+ * Whether a refusal says nothing of how the asker's accounts stand, and is for
+ * a reader who is not them: a key to make anew is for whoever sees it fail,
+ * and a client of the API reads why its session goes without a server.
+ */
+const toldToOthers = ({ reason }: McpRefusal, actor: Caller): boolean =>
+  reason === "new_key" ||
+  (reason === "new_session" && viewerOf(actor).apiKeyId !== null);
+
+/**
  * The turn as `actor` reads it: where its asker's own account was not used,
  * which calls were refused, and the notices for one person are told to them
- * alone, as each says how their accounts stand.
+ * alone, as each says how their accounts stand (but `toldToOthers`).
  */
 export function withOwnAccounts<T extends TurnRecord>(
   turn: T,
@@ -35,7 +44,10 @@ export function withOwnAccounts<T extends TurnRecord>(
   const asked = isAskedBy(turn, actor);
   const told = notices?.filter((notice) => asked || notice.only_you !== true);
   const read = { ...rest, ...(told?.length && { notices: told }) };
-  if (!asked) return read as T;
+  if (!asked) {
+    const others = refusals?.filter((refusal) => toldToOthers(refusal, actor));
+    return { ...read, ...(others?.length && { mcp_refusals: others }) } as T;
+  }
   return {
     ...read,
     ...(unused?.length && { own_accounts_unused: unused }),
@@ -72,13 +84,21 @@ export async function withOwnAccountReason(
   const {
     own_account_unused: unused,
     told,
+    agent_account_todo: todo,
     ...rest
   } = result as Record<string, unknown>;
   // One refused with no connection to call on names no owner.
   const refused =
     ACCOUNT_REASONS.includes(rest.reason) &&
     (rest.connection_owner ?? "user") === "user";
-  if (unused === undefined && told === undefined && !refused) return receipt;
+  if (
+    unused === undefined &&
+    told === undefined &&
+    todo === undefined &&
+    !refused
+  ) {
+    return receipt;
+  }
   const turn =
     "turn_id" in target && target.session_id && target.turn_id
       ? await turnOf(target.session_id, target.turn_id)

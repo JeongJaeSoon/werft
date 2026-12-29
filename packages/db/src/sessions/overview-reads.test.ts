@@ -200,25 +200,7 @@ beforeAll(async () => {
       userId,
     })),
   );
-  // Of the team that holds unassigned agents only the managers staff, so
-  // the asker is inside `other` and none of its staff.
-  const teamId = randomUUID();
-  await db.insert(schema.memberTeams).values({
-    id: teamId,
-    workspaceId: ws,
-    name: "Unassigned agents",
-    holdsUnassigned: true,
-  });
-  await db.insert(schema.memberTeamMembers).values({
-    id: randomUUID(),
-    workspaceId: ws,
-    teamId,
-    userId: person.asker,
-  });
-  await db
-    .update(schema.agents)
-    .set({ managingTeamId: teamId })
-    .where(eq(schema.agents.id, agent.other));
+  // The asker may use `other`, as every member may, and is none of its staff.
   const installationId = randomUUID();
   await db.insert(schema.slackInstallations).values({
     id: installationId,

@@ -194,13 +194,10 @@ async function judgeMove(
     await lockTeamsForRule(tx, [teamId]);
   }
   const manager = roleHolds(people[0]?.role, "agent.managers.manage");
-  const allowed = await managingTeamAllowed(
-    tx,
-    workspaceId,
-    teamId,
-    { userId, manager },
-    before.teamId,
-  );
+  const allowed = await managingTeamAllowed(tx, workspaceId, teamId, {
+    userId,
+    manager,
+  });
   if (allowed !== "ok") return { outcome: allowed };
   if (before.teamId === teamId) return { outcome: "unchanged" as const };
   if (!(await teamHasManager(tx, teamId))) {
