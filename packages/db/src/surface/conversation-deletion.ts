@@ -43,7 +43,7 @@ import {
   withdrawalOf,
   withdrawalUnkept,
 } from "./conversation-hiding.ts";
-import { keepFileOrigins, keepOriginsOfHanded } from "./file-origins.ts";
+import { keepFileOrigins } from "./file-origins.ts";
 import {
   codeChannelsOf,
   type HidingPlace,
@@ -210,7 +210,10 @@ export function createPostgresConversationDeletion(
       return true;
     });
 
-  /** What sessions outside it have to know of the messages they came of. */
+  /**
+   * What the copies left out of it have to know of the messages they came of,
+   * some of which an input alone names, before the inputs go.
+   */
   const keepOrigins = (workspaceId: string, hiddenId: string) =>
     db.transaction(async (tx) => {
       const row = await lockedHidden(tx, workspaceId, hiddenId);
@@ -218,10 +221,6 @@ export function createPostgresConversationDeletion(
       for (const { id } of await sessionsOf(tx, hiddenId)) {
         await keepFileOrigins(tx, id);
       }
-      await keepOriginsOfHanded(
-        tx,
-        topicsWithCodeChannelsAt(placeOfHidden(workspaceId, row)),
-      );
     });
 
   /**

@@ -673,30 +673,3 @@ const firstOfCopy = async (db: Database, sessionId: string) =>
       FROM checkpoints c WHERE c.session_id = ${sessionId}::uuid
         AND c.revision = ${FORK_REVISION}`),
   );
-
-/**
- * The same of the sessions that were given work in the topics, whose own
- * turns name some of it by inputs that go with the conversation.
- */
-export async function keepOriginsOfHanded(
-  db: Database,
-  topics: SQL,
-): Promise<void> {
-  const receivers = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      SELECT h.receiver_session_id::text AS id FROM agent_handoffs h
-      WHERE h.giver_topic_id IN (${topics})
-        AND h.receiver_session_id IS NOT NULL`),
-  );
-  for (const { id } of receivers) {
-    const session = await requestsOf(db, id);
-    if (session === null || session.workspaceId === null) continue;
-    await writeOrigins(
-      db,
-      session.workspaceId,
-      placesIn(session)
-        .filter((place) => judgeTurns(session, (one) => one === place).all)
-        .map((place) => ({ session_id: id, place, scope: "handed" })),
-    );
-  }
-}

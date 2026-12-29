@@ -63,7 +63,7 @@ async function judged(db: Database, sessionId: string): Promise<Judged | null> {
 
 /** Of a session's checkpoints, the changed files nobody is told the name of. */
 type ChangesHeld = {
-  held(revision: number, path: string): FilesWithheld | null;
+  held(path: string): FilesWithheld | null;
   /** Why some are; empty when none is. */
   why: readonly FilesWithheld[];
 };
@@ -77,16 +77,15 @@ async function changesHeld(
   db: Database,
   { session, deleted, revisions, own: ownTurns, held }: Judged,
 ): Promise<ChangesHeld> {
-  const named = (revisions.get(session.id) ?? []).filter(
+  const named = (revisions.get(session.id) ?? []).some(
     ({ files }) => (files ?? 0) > 0,
   );
   const every = (why: FilesWithheld): ChangesHeld => ({
     held: () => why,
-    why: named.length > 0 ? [why] : [],
+    why: named ? [why] : [],
   });
   if (ownTurns.all) return every("session_request");
   const paths = new Map<string, FilesWithheld>();
-  const own = new Set<number>();
   const chain: string[] = [];
   let through = Number.POSITIVE_INFINITY;
   let told = false;
@@ -110,7 +109,6 @@ async function changesHeld(
         revision <= upTo && (copied === null || revision !== FORK_REVISION),
     );
     const marked = all ? made : revisionsOfTurns(made, turns);
-    if (id === session.id) for (const one of marked) own.add(one.revision);
     if (all && marked.length === 0) return every(why);
     chain.unshift(id);
     if (marked.length > 0) {
@@ -166,14 +164,8 @@ async function changesHeld(
                 OR p.path = ANY(${array(paths.keys(), "text")}))`),
         );
   return {
-    held: (revision, path) =>
-      own.has(revision) ? "later_request" : whyOf(path),
-    why: [
-      ...listed.flatMap(({ path }) => whyOf(path) ?? []),
-      ...(named.some(({ revision }) => own.has(revision))
-        ? ["later_request" as const]
-        : []),
-    ],
+    held: whyOf,
+    why: listed.flatMap(({ path }) => whyOf(path) ?? []),
   };
 }
 

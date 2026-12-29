@@ -29,7 +29,7 @@ export function createCheckpointHistorySource(
   withheldChanges: (
     tx: Database,
     sessionId: string,
-  ) => Promise<(revision: number, path: string) => FilesWithheld | null>,
+  ) => Promise<(path: string) => FilesWithheld | null>,
 ): CheckpointHistorySource {
   return {
     async listCheckpoints(sessionId, query: ListSessionCheckpointsQuery) {
@@ -105,9 +105,7 @@ export function createCheckpointHistorySource(
                 .filter((file) => {
                   if (file.revision !== row.revision) return false;
                   const [reason] = [file.path, file.previousPath].flatMap(
-                    (path) =>
-                      (path === null ? null : withheld(row.revision, path)) ??
-                      [],
+                    (path) => (path === null ? null : withheld(path)) ?? [],
                   );
                   if (reason !== undefined) why.push(reason);
                   return reason === undefined;

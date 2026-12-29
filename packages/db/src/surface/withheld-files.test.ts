@@ -278,8 +278,12 @@ describe("[보안] a deleted request takes its files from everyone", () => {
     );
   });
 
-  test("a request known by the input alone takes its own", async () => {
+  test.each([
+    ["", false],
+    [", and read again by its tools,", true],
+  ])("a request known by the input alone%s takes its own", async (_, read) => {
     const [input, ts] = [randomUUID(), "1792800000.000950"];
+    const direct = [{ input_id: input }];
     await lay(sql`
       INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
         seq, requester_kind, requester_id, slack_team_id, slack_channel_id,
@@ -290,8 +294,12 @@ describe("[보안] a deleted request takes its files from everyone", () => {
         'pending', 'x')`);
     await lay(sql`
       UPDATE turns SET slack_message = NULL,
-        sources = ${JSON.stringify({ direct: [{ input_id: input }], inherited: [] })}::jsonb
+        sources = ${JSON.stringify({ direct, inherited: read ? direct : [] })}::jsonb
       WHERE session_id = ${sessionId}::uuid AND sequence = 2`);
+    await lay(sql`
+      UPDATE conversation_inputs SET turn_id = (SELECT id FROM turns
+        WHERE session_id = ${sessionId}::uuid AND sequence = 2)
+      WHERE id = ${input}::uuid`);
     await lay(sql`
       INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
         deleted_at)
@@ -436,15 +444,22 @@ describe("[보안] a deleted request's files are withheld in", () => {
   test("a copy of a session emptied since, whose requests nobody knows", async () => {
     const copy = randomUUID();
     await copyRow(copy, { from: sessionId, revision: 2 });
+    await checkpoint(copy, 1, null, null);
+    await lay(
+      sql`DELETE FROM checkpoints WHERE session_id = ${sessionId}::uuid`,
+    );
     await seedSessionCleanup(db, {
       sessionId,
       workspaceId: stage.workspaceId,
       state: "purged",
     });
-    expect((await withheld(copy)).output("out/a.md")).toBeNull();
+    const files = await withheld(copy);
+    expect([files.output("out/a.md"), files.unnamed]).toEqual([null, []]);
     await lay(sql`UPDATE sessions SET source_deleted_at = now()
       WHERE id = ${sessionId}::uuid`);
-    expect((await withheld(copy)).output("out/a.md")).toBe("copied_request");
+    const since = await withheld(copy);
+    expect(since.output("out/a.md")).toBe("copied_request");
+    expect(since.unnamed).toEqual(["copied_request"]);
   });
 
   test("a copy of the session, and a copy of that", async () => {
@@ -698,8 +713,10 @@ describe("[보안] every read of a session's files leaves them out", () => {
     await change(2, "src/newer.ts", "src/new.ts");
     await checkpoint(sessionId, 3, 3, []);
     await change(3, "src/old.ts");
+    await checkpoint(sessionId, 4, 3, []);
+    await change(4, "src/newer.ts");
     await deleted(SECOND_TS);
-    expect(await listed()).toEqual([[], [], [], ["src/a.ts"]]);
+    expect(await listed()).toEqual([[], [], [], [], ["src/a.ts"]]);
   });
 
   test("the names alone of a session that made no other file, and says why", async () => {
@@ -972,6 +989,37 @@ describe("the judgment itself", () => {
     });
     expect(outputWithheld(held, "out/a", at(0))).toBeNull();
     expect(outputWithheld(held, "out/a", at(1))).toBe("copied_request");
+  });
+
+  test("a copy gives what it took of another request, and what it made since", () => {
+    const from = asked(["first", "second"]);
+    const copy = asked(["own"], { id: "c", copied: { from, through: 1 } });
+    const made = (
+      revision: number,
+      turn: number | null,
+      paths: string[] | null,
+    ) => ({ revision, turn, outputs: paths && outputs(paths), files: 0 });
+    const held = (second_: string[] | null) =>
+      heldOutputs(
+        copy,
+        second,
+        new Map([
+          ["s", [made(0, 1, ["out/a=same"]), made(1, 2, second_)]],
+          [
+            "c",
+            [
+              made(1, null, ["out/a=same", "out/b=same"]),
+              made(2, 1, ["out/c=same"]),
+            ],
+          ],
+        ]),
+      );
+    const why = (of: ReturnType<typeof held>) =>
+      ["out/a", "out/b", "out/c"].map((path) => outputWithheld(of, path));
+    // The same words in both files: under a third name they may be either's.
+    expect(why(held(["out/b=same"]))).toEqual([null, "copied_request", null]);
+    // Which files the deleted one wrote is not known, but which were taken.
+    expect(why(held(null))).toEqual(["copied_request", "copied_request", null]);
   });
 
   test("one handed over before a deleted request changed it is given", () => {

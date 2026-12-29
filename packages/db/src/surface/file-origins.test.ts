@@ -304,12 +304,13 @@ test.each(["message", "input"] as const)(
   },
 );
 
-test("[보안] of a source deleted for good, only the files of the message deleted since", async () => {
-  const { sessionId, ts, copy } = await scene();
+/** A scene whose session was asked twice, and a copy of what both made. */
+async function askedTwice() {
+  const made = await scene();
+  const { sessionId } = made;
   const second = nextTs();
   await turnAsked(sessionId, 2, second);
   await checkpoint(sessionId, 2, 2, { "out/b.md": "second" });
-  // A copy of both, which renamed one and wrote its own.
   const later = await copyOf(db, world, sessionId, world.admin);
   await lay(sql`UPDATE sessions SET forked_from_revision = 2
     WHERE id = ${later}::uuid`);
@@ -317,10 +318,28 @@ test("[보안] of a source deleted for good, only the files of the message delet
     "out/a.md": "first",
     "out/b.md": "second",
   });
+  return { ...made, second, later };
+}
+
+test("[보안] of a source emptied since, only the files of the message deleted before", async () => {
+  const { sessionId, second, later } = await askedTwice();
+  await markDeleted(second);
+  await cleanedUp(sessionId);
+  expect(await why(later, "out/a.md")).toBeNull();
+  expect(await why(later, "out/b.md")).toBe("copied_request");
+});
+
+test("[보안] of a source deleted for good, only the files of the message deleted since", async () => {
+  const { sessionId, ts, copy, second, later } = await askedTwice();
+  // It renamed one of them, and wrote its own.
   await checkpoint(later, 2, 1, {
     "out/moved.md": "second",
     "out/own.md": "x",
   });
+  await lay(sql`UPDATE checkpoints SET changed_files = 1
+    WHERE session_id = ${later}::uuid`);
+  const names = async () =>
+    (await createWithheldFilesReader(db).withheldFiles(later)).unnamed;
   await booked(sessionId, [copy, later]);
   await pass();
   await purge();
@@ -332,7 +351,9 @@ test("[보안] of a source deleted for good, only the files of the message delet
   // what the copy says follows Slack alone.
   const untouched = await all();
   expect(untouched).toEqual([null, null, null, null]);
+  expect(await names()).toEqual([]);
   await markDeleted(second);
+  expect(await names()).toEqual(["copied_request"]);
   expect(await all()).toEqual([null, "copied_request", "later_request", null]);
   expect(await why(copy)).toBeNull();
   await markDeleted(ts);
@@ -374,6 +395,35 @@ test("[보안] a copy of a copy, and work handed on, after each before them is g
   await markDeleted(ts);
   expect(await why(second)).toBe("copied_request");
   expect(await why(next)).toBe("session_request");
+});
+
+test("[보안] work handed on before a request deleted since, once its giver is gone", async () => {
+  const { sessionId } = await scene();
+  const second = nextTs();
+  await turnAsked(sessionId, 2, second);
+  const receiver = await copyOf(db, world, sessionId, world.admin);
+  await lay(sql`UPDATE sessions SET forked_from_session_id = NULL,
+    forked_from_revision = NULL WHERE id = ${receiver}::uuid`);
+  // Nothing says which word of the giver's this one goes on.
+  await lay(sql`
+    INSERT INTO turns (session_id, sequence, message, status)
+    VALUES (${receiver}::uuid, 2, 'and more', 'completed')`);
+  await checkpoint(receiver, 1, 1, { "out/a.md": "first" });
+  await checkpoint(receiver, 2, 2, { "out/b.md": "since" });
+  await lay(sql`
+    INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+      receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+      asked_by_user_id, person_wrote_at, state, receiver_session_id, opened_at)
+    VALUES (${randomUUID()}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${randomUUID()}::uuid, ${sessionId}::uuid, 1,
+      'k', ${idOf(world.member)}::uuid, now(), 'working', ${receiver}::uuid,
+      now())`);
+  await cleanedUp(sessionId);
+  const both = () =>
+    Promise.all(["out/a.md", "out/b.md"].map((path) => why(receiver, path)));
+  expect(await both()).toEqual([null, null]);
+  await markDeleted(second);
+  expect(await both()).toEqual([null, "later_request"]);
 });
 
 test("what is kept for a copy says no word, no name and nobody", async () => {
