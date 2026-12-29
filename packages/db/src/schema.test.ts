@@ -259,6 +259,7 @@ describe("database schema", () => {
       "look_around_marks",
       "lost_checkpoint_notices",
       "mcp_account_asks",
+      "mcp_connection_waits",
       "member_team_members",
       "member_teams",
       "memberships",

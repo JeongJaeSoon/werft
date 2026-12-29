@@ -486,3 +486,54 @@ export const mcpAccountAsks = pgTable(
     ),
   ],
 );
+
+// Work a turn stopped at for want of an account of a server, which goes on by
+// itself, once, when one is connected before `expires_at`. Whether it may go
+// on is read as it does, from what holds then; nothing here says so.
+export const mcpConnectionWaits = pgTable(
+  "mcp_connection_waits",
+  {
+    id: uuid().primaryKey(),
+    serverId: uuid("server_id")
+      .notNull()
+      .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** No foreign key: the store writes it only for a turn the session has. */
+    turnSequence: integer("turn_sequence").notNull(),
+    /** No foreign key: for a person gone, no work goes on. */
+    requesterUserId: uuid("requester_user_id").notNull(),
+    /** Whose connection had ended; null when there was none to use. */
+    account: text().$type<"own" | "agent" | "workspace">(),
+    /**
+     * `going_on`: taken up, its message still to be queued. `ended`: queued,
+     * or not to go on after all.
+     */
+    state: text()
+      .$type<"waiting" | "going_on" | "ended">()
+      .notNull()
+      .default("waiting"),
+    since: timestamp({ withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("mcp_connection_waits_turn_server_idx").on(
+      table.sessionId,
+      table.turnSequence,
+      table.serverId,
+    ),
+    index("mcp_connection_waits_server_idx").on(table.serverId),
+    index("mcp_connection_waits_todo_idx")
+      .on(table.since)
+      .where(sql`${table.state} <> 'ended'`),
+    check(
+      "mcp_connection_waits_account_check",
+      sql`${table.account} IS NULL OR ${table.account} IN ('own', 'agent', 'workspace')`,
+    ),
+    check(
+      "mcp_connection_waits_state_check",
+      sql`${table.state} IN ('waiting', 'going_on', 'ended')`,
+    ),
+  ],
+);
