@@ -219,7 +219,7 @@ export function AgentBasics({
     <SettingRow
       title={label}
       meta={said(setting)}
-      stackOnPhone
+      stackOnPhone={setting === "description"}
       actions={
         <>
           <Text as="span" variant="sub" className={VALUE}>
@@ -279,7 +279,6 @@ export function AgentBasics({
                 <RefusalNote>{t("agent.card.copyFailed")}</RefusalNote>
               ) : null
             }
-            stackOnPhone
             actions={
               <>
                 <Badge variant="gray" className="min-w-0 font-mono">
@@ -307,7 +306,6 @@ export function AgentBasics({
             <>
               <SettingRow
                 title={t("agentCard.model")}
-                description={t("agent.basic.modelHint")}
                 meta={
                   <>
                     {manages ? null : current?.label}
@@ -418,9 +416,7 @@ function CharacterRow({
   return (
     <SettingRow
       title={t("agent.basic.character")}
-      description={t("agent.basic.characterHint")}
       meta={said}
-      stackOnPhone
       actions={
         <>
           <AgentFace

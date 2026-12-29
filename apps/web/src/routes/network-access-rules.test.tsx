@@ -21,7 +21,7 @@ const DENIALS = "/v1/workspace/egress-denials";
 const AT = "2026-12-01T09:00:00.000Z";
 
 const INSPECTED =
-  "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구(Maven, Gradle), 인증서를 고정한 도구는 이 주소에서 실패합니다. 그런 도구가 쓰는 주소는 메서드와 경로를 걸지 않은 항목으로 두세요.";
+  "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구, 인증서를 고정한 도구는 이 주소에서 실패합니다.";
 const GIT_FETCH =
   'git 받기가 막혔습니다. "모든 요청"으로 바꾸거나 문서의 받기만 예를 쓰세요.';
 
@@ -421,9 +421,9 @@ describe("허용 주소 줄의 메서드와 경로", () => {
     within(await screen.findByRole("table", { name }))
       .getAllByRole("row")
       .slice(1);
-  const NOTE = /Werft가 HTTPS를 풀어 확인합니다. Java와 JVM 도구/;
+  const NOTE = /^요청이나 경로를 좁힌 주소에서는 Java와 JVM 도구/;
 
-  test("표 아래의 풀어 본다는 안내는 좁힌 줄이 있을 때만 보인다", async () => {
+  test("표 아래의 실패하는 도구 안내는 좁힌 줄이 있을 때만 보인다", async () => {
     renderAt(PAGE, routes([destination({ host: "e.example.com" })]));
     await rowsOf("허용 주소");
     expect(screen.queryByText(NOTE)).toBe(null);

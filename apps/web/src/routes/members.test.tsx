@@ -245,9 +245,6 @@ describe("멤버 화면", () => {
       ...noInvites,
     });
     const region = await screen.findByRole("table", { name: "멤버 표" });
-    screen.getByText(
-      "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.",
-    );
     expect(
       within(region)
         .getAllByRole("columnheader")
@@ -278,11 +275,10 @@ describe("멤버 화면", () => {
         ...(rowOf(name).querySelector("[data-slot=table-summary]")?.children ??
           []),
       ].map((part) => part.textContent);
-    expect(line("Mate")).toEqual([
-      "mate@example.com",
-      `활성 · 문서 팀, 플랫폼 팀 · 콘솔 마지막 접속 ${seen}`,
-    ]);
-    expect(line("Owner")[1]).toBe("활성 · 콘솔 마지막 접속 들어온 적 없음");
+    expect(line("Mate")).toEqual(["mate@example.com", "문서 팀, 플랫폼 팀"]);
+    // The state is said only when it is not the usual one.
+    expect(line("Owner")).toEqual(["owner@example.com"]);
+    expect(line("Gone")[1]).toStartWith("비활성");
     expect(cellsOf(mateRow).map((cell) => cell.dataset.keep)).toEqual([
       undefined,
       undefined,

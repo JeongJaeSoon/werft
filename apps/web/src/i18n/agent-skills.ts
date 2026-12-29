@@ -1,7 +1,5 @@
 export const agentSkillsKo = {
   "agentSkills.title": "스킬",
-  "agentSkills.description":
-    "스킬 라이브러리에서 승인된 스킬 가운데 이 에이전트가 쓸 것을 고릅니다. 바꾼 것은 다음 메시지부터 적용됩니다.",
   "agentSkills.empty": "이 에이전트가 쓰는 스킬이 없습니다.",
   "agentSkills.library": "스킬 라이브러리",
   "agentSkills.fromWorkspace": "워크스페이스",
@@ -56,8 +54,6 @@ export const agentSkillsKo = {
 
 export const agentSkillsEn = {
   "agentSkills.title": "Skills",
-  "agentSkills.description":
-    "Choose which approved skills from the Skill library this agent uses. A change applies from the next message.",
   "agentSkills.empty": "This agent uses no skills.",
   "agentSkills.library": "Skill library",
   "agentSkills.fromWorkspace": "Workspace",
@@ -112,8 +108,6 @@ export const agentSkillsEn = {
 
 export const agentSkillsJa = {
   "agentSkills.title": "スキル",
-  "agentSkills.description":
-    "スキルライブラリで承認されたスキルのうち、このエージェントが使うものを選びます。変更は次のメッセージから適用されます。",
   "agentSkills.empty": "このエージェントが使うスキルはありません。",
   "agentSkills.library": "スキルライブラリ",
   "agentSkills.fromWorkspace": "ワークスペース",

@@ -103,7 +103,6 @@ export function SlackApps() {
       {...sectionTarget(SLACK_APPS_ANCHOR)}
       titleAs="h3"
       title={t("workspace.slackApps")}
-      description={t("workspace.slackAppsHint")}
       box={apps.isPending || apps.isError || none}
       result={<ResultLine outcome={outcome} />}
     >

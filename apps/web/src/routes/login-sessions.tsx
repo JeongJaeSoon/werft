@@ -343,9 +343,6 @@ function LoginSessionsSection() {
               </TableBody>
             </Table>
           </TableContainer>
-          <Text as="p" variant="meta">
-            {t("loginSessions.lastSeenNote")}
-          </Text>
         </>
       )}
       <ConfirmDialog

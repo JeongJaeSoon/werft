@@ -33,8 +33,8 @@ import { sectionTarget } from "./integration-sections.tsx";
 const DOES = {
   off: "memoryAccess.ceiling.does.off",
   read_only: "memoryAccess.ceiling.does.read_only",
-  read_write: "memoryAccess.ceiling.does.read_write",
-} as const satisfies Record<MemoryAccess, MessageKey>;
+  read_write: null,
+} as const satisfies Record<MemoryAccess, MessageKey | null>;
 
 export function ceilingQuery(client: ApiClient, workspaceId: string) {
   return queryOptions({
@@ -98,7 +98,7 @@ export function MemoryCeilingSetting() {
           <SettingRow
             stackOnPhone
             title={t("memoryAccess.ceiling.row")}
-            description={t(DOES[value])}
+            description={DOES[value] && t(DOES[value])}
             meta={
               save.error ? (
                 <RefusalNote>

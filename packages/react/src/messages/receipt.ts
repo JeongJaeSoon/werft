@@ -1,7 +1,7 @@
 /** Words around a receipt: the link's text and the summary's field names. */
 export const receiptKo = {
   "receipt.link": "접수 내역",
-  "receipt.linkId": ", 접수 번호 ",
+  "receipt.linkId": ", 접수 ID ",
   "receipt.field.session": "세션",
   "receipt.field.turn": "턴",
   "receipt.field.request": "요청",
@@ -25,7 +25,7 @@ export const receiptEn: Record<keyof typeof receiptKo, string> = {
 
 export const receiptJa: Record<keyof typeof receiptKo, string> = {
   "receipt.link": "受付履歴",
-  "receipt.linkId": "、受付番号 ",
+  "receipt.linkId": "、受付ID ",
   "receipt.field.session": "セッション",
   "receipt.field.turn": "ターン",
   "receipt.field.request": "リクエスト",

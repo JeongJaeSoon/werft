@@ -165,9 +165,7 @@ function MembersPage() {
   return (
     <Page
       title={t("nav.members")}
-      description={t(
-        onTeams || manages ? "members.description" : "members.withheld",
-      )}
+      description={onTeams || manages ? undefined : t("members.withheld")}
       actions={
         path === "/members" || onInvites ? (
           <InviteButton />
@@ -585,17 +583,9 @@ function MemberTable({
                   summary={
                     <>
                       <span className="block truncate">{member.email}</span>
-                      <TableFacts
-                        facts={[
-                          state,
-                          teams,
-                          lastSeen ? (
-                            <span key="seen" className="whitespace-normal">
-                              {t("members.column.lastSeen")} {lastSeen}
-                            </span>
-                          ) : null,
-                        ]}
-                      />
+                      {disabled || teams ? (
+                        <TableFacts facts={[disabled ? state : null, teams]} />
+                      ) : null}
                     </>
                   }
                 >

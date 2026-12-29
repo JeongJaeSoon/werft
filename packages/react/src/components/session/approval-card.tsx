@@ -141,8 +141,13 @@ export function ApprovalCard({
       <FolderLine request={request} names={messages.inputNames} />
       <ToAgentNote tool={request.tool} note={messages.toAgent} />
       <ClassifierNote
-        classifier={request.classifier}
-        messages={messages.classifier}
+        request={request}
+        messages={
+          messages.classifier && {
+            ...messages.classifier,
+            once: expired ? undefined : messages.classifier.once,
+          }
+        }
       />
       {expired ? (
         <FieldError>{error}</FieldError>

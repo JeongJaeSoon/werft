@@ -278,6 +278,7 @@ domains:
       - tests/session-turn-clock.
       - tests/tool-call-audit.
       - tests/turn-trace-context.
+      - tests/unsaved-worker-change.
   # Slack and the contracts, clients and web apps that consume the API.
   # PostgreSQL only: no file here reads object storage, and LocalStack
   # took 30-39s to get ready for nothing. A file that comes to need it

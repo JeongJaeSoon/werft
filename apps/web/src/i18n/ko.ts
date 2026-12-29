@@ -201,7 +201,7 @@ export const slackKo = {
   "slack.delete": "앱 삭제",
   "slack.deleteTitle": "Slack 앱 삭제",
   "slack.deleteWarning":
-    "Slack에서 앱을 지우고 저장한 자격도 삭제합니다. 되돌릴 수 없고, 다시 연결하면 새 앱이 생깁니다.",
+    "Slack 앱과 저장한 자격을 삭제합니다. 되돌릴 수 없습니다.",
   "slack.deleted": "Slack 앱을 삭제했습니다.",
   "slack.deletedStillCleaning":
     "Slack 앱을 삭제했습니다. Slack이 아직 답하지 않아, Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
@@ -212,7 +212,7 @@ export const slackKo = {
   "slack.revoke": "연결 해제",
   "slack.revokeTitle": "Slack 연결 해제",
   "slack.revokeWarning":
-    "이 에이전트의 Slack 신원과 채널 연결을 해제합니다. 이후 이벤트는 받지 않고, Slack 앱은 남아 다시 설치할 수 있습니다.",
+    "채널 연결도 모두 해지되고, Slack의 글을 더 받지 않습니다. 앱은 남지만, 다시 설치하면 채널을 새로 연결해야 합니다.",
   "slack.revoked": "Slack 연결을 해제했습니다.",
   "slack.activateFirst": "에이전트를 먼저 켠 뒤 Slack 앱을 만들 수 있습니다.",
   "slack.channels": "채널",
@@ -228,14 +228,11 @@ export const slackKo = {
     "에이전트가 소개와 알림을 올릴 홈 채널을 먼저 고르세요. 고른 채널은 바로 사용으로 켜집니다. 비공개 채널은 채널에서 /invite로 봇을 초대해야 합니다.",
   "slack.channelHome": "{channel} 홈 지정",
   "slack.channelConnect": "{channel} 연결",
-  "slack.channelsAudience":
-    "이 채널의 모든 사람이 답을 읽습니다. 담당 팀 밖 사람도 포함됩니다.",
+  "slack.channelsAudience": "담당 팀 밖 사람도 이 채널의 답을 읽습니다.",
   "slack.connectedChannels": "연결된 채널",
   "slack.noConnectedChannels": "연결된 채널이 없습니다",
   "slack.addChannelHint": "채널 추가에서 이 에이전트가 반응할 채널을 고르세요.",
   "slack.addChannel": "채널 추가",
-  "slack.tokenHint":
-    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 앱 연동 > Slack에서 합니다.",
   "slack.tokenManage": "앱 연동 > Slack에서 관리",
   "slack.appsEmpty": "이 에이전트의 Slack 앱이 아직 없습니다.",
   "slack.appName": "{name} 앱",
@@ -287,8 +284,7 @@ export const slackKo = {
   "slack.agentAccount.resume": "다시 켜기",
   "slack.agentAccount.resumeOf": "{channel}에서 에이전트 계정 다시 켜기",
   "slack.judgments": "판단 기록",
-  "slack.judgments.hint":
-    "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다. 글 본문은 링크를 눌러 Slack에서 봅니다.",
+  "slack.judgments.hint": "채널 글에 답할지 판단한 기록입니다.",
   "slack.judgments.visibleOnly":
     "비공개 채널의 기록은 그 채널에 있는 사람에게만 보이고, 숫자는 내가 볼 수 있는 채널만 센 것입니다.",
   "slack.judgments.hintQuiet":
@@ -302,7 +298,7 @@ export const slackKo = {
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
   "slack.judgments.empty": "볼 수 있는 판단 기록이 없습니다",
   "slack.judgments.emptyHint":
-    "먼저 제안하기를 켜고 듣기가 '모든 글'인 채널에 글이 쌓이면 판단 기록이 생깁니다.",
+    "먼저 제안하기를 켜고 듣기를 ‘모든 글’로 두면 생깁니다.",
   "slack.judgments.byChannel": "채널별 판단",
   "slack.judgments.count": "판단 수",
   "slack.judgments.deferred": "미룸",
@@ -462,8 +458,7 @@ export const slackKo = {
   "slack.partial": "일부 채널이 없거나 이전 검색 결과일 수 있습니다.",
   "slack.more": "더 보기",
   "slack.reinstallTitle": "Slack 앱 다시 설치",
-  "slack.reinstallHint":
-    "권한이나 이벤트 설정이 바뀌었을 때 다시 설치합니다. Slack 동의 화면으로 이동합니다.",
+  "slack.reinstallHint": "권한이 바뀌었을 때 다시 설치합니다.",
   "slack.installHint":
     "Slack 동의 화면으로 이동해 이 워크스페이스에 앱을 설치합니다.",
   "slack.installed": "Slack에 앱을 설치했습니다.",
@@ -472,8 +467,7 @@ export const slackKo = {
   "slack.copied": "복사됨",
   "slack.copy": "복사",
   "slack.inviteTitle": "채널에 초대",
-  "slack.inviteHint":
-    "Slack 채널 입력창에 붙여 넣어 보내면 봇이 그 채널에 초대됩니다.",
+  "slack.inviteHint": "채널에 붙여 넣으면 초대됩니다.",
   "slack.openInSlack": "Slack에서 열기",
   "slack.newTab": "(새 탭에서 열림)",
   "slack.copyFailed":

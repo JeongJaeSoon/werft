@@ -91,11 +91,11 @@ export const settingsKo = {
 
   "settings.connections.title": "AI 모델",
   "settings.connections.description":
-    "에이전트가 쓰는 AI 모델의 연결과 단가입니다. 이 설치의 모든 워크스페이스가 함께 씁니다.",
+    "이 설치의 모든 워크스페이스가 함께 씁니다.",
   "settings.connections.add": "연결 추가",
   "settings.prices.title": "모델 단가",
   "settings.prices.description":
-    "토큰 100만 개당 값입니다. —는 가격표에 따로 적힌 단가가 없는 칸으로, 무료가 아니라 입력 단가를 바탕으로 계산합니다. 줄을 누르면 그 밖의 요금을 봅니다.",
+    "토큰 100만 개당 값입니다. —는 무료가 아니라 입력 단가를 바탕으로 계산합니다.",
   "settings.prices.search": "모델 검색",
   "settings.prices.provider": "제공 회사",
   "settings.prices.series": "시리즈",
@@ -324,11 +324,11 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
 
   "settings.connections.title": "AI models",
   "settings.connections.description":
-    "The AI model connections agents use, and their prices. Shared by every workspace on this installation.",
+    "Shared by every workspace on this installation.",
   "settings.connections.add": "Add connection",
   "settings.prices.title": "Model prices",
   "settings.prices.description":
-    "Prices per million tokens. — means the price table gives no rate of its own: it is not free, it is worked out from the input rate. Press a row for other charges.",
+    "Prices per million tokens. — is not free: it is worked out from the input rate.",
   "settings.prices.search": "Search models",
   "settings.prices.provider": "Provider",
   "settings.prices.series": "Series",
@@ -561,11 +561,11 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
 
   "settings.connections.title": "AI モデル",
   "settings.connections.description":
-    "エージェントが使う AI モデルの接続と単価です。このインストールのすべてのワークスペースで共有します。",
+    "このインストールのすべてのワークスペースで共有します。",
   "settings.connections.add": "接続を追加",
   "settings.prices.title": "モデル単価",
   "settings.prices.description":
-    "100万トークンあたりの価格です。—は単価表に個別の単価がない欄で、無料ではなく入力単価をもとに計算します。行を押すとその他の料金を確認できます。",
+    "100万トークンあたりの価格です。—は無料ではなく、入力単価をもとに計算します。",
   "settings.prices.search": "モデルを検索",
   "settings.prices.provider": "提供元",
   "settings.prices.series": "シリーズ",

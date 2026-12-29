@@ -138,6 +138,11 @@ describe("스킬 라이브러리 목록", () => {
     await within(table).findByRole("link", { name: "triage" });
     expect(beside("triage")).toBe("acme/skills");
     expect(beside("release-notes")).toBe("웹에서 업로드");
+    expect(
+      screen
+        .getByText(/오너가 한 명뿐이면 그 사람이 승인합니다/)
+        .closest("details"),
+    ).toBeNull();
   });
 
   const using = (...names: string[]) =>

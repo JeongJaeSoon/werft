@@ -36,8 +36,6 @@ type ReasonFormProps = {
   /** Between the body and the field: who stopped it, when and why. */
   readonly record?: ReactNode;
   readonly reasonHint: string;
-  /** Under the field: what others will read. */
-  readonly notice?: ReactNode;
   readonly danger: boolean;
   readonly submitLabel: string;
   readonly pendingLabel: string;
@@ -107,7 +105,6 @@ function ReasonForm({
   body,
   record,
   reasonHint,
-  notice,
   danger,
   submitLabel,
   pendingLabel,
@@ -168,7 +165,6 @@ function ReasonForm({
         <FieldDescription>{reasonHint}</FieldDescription>
         <FieldError className="text-control">{lengthError}</FieldError>
       </Field>
-      {notice}
       {write.error ? <RefusalNote>{refusal(write.error)}</RefusalNote> : null}
       {/* Side by side on a phone too, as the design draws them. */}
       <DialogFooter className="flex-row justify-end">

@@ -101,7 +101,14 @@ import {
   sessionEndedAt,
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
-import { FromSaveNote, savesGoneOnFrom } from "./session-from-save.tsx";
+import {
+  CheckpointHeld,
+  FromSaveNote,
+  RestartLosesNote,
+  restartLoses,
+  savesGoneOnFrom,
+  WaitsForSaveNote,
+} from "./session-from-save.tsx";
 import { isByAgent } from "./session-handoff-lines.ts";
 import {
   goesOn,
@@ -958,6 +965,15 @@ export function SessionDetail({
               handedOver={handedOver}
             />
           ) : null}
+          {detail.durability.next_turn_waits_for_save && foot !== null ? (
+            <WaitsForSaveNote
+              session={detail}
+              restarts={
+                !onlyViews &&
+                detail.available_actions?.includes("restart") === true
+              }
+            />
+          ) : null}
           {/* Words not sent yet stay in the field, to be copied. */}
           {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
@@ -1156,8 +1172,10 @@ export function SessionDetail({
             chat. */}
         {stopped || onlyViews ? null : (
           <div className="border-t pt-3">
+            <RestartLosesNote session={detail} />
             <SessionControls
               at="tab"
+              discards={restartLoses(detail)}
               beforeEnd={carryOn?.(detail, "tab")}
               session={detail}
               unavailable={unavailable}
@@ -1382,31 +1400,6 @@ function Cost({
         </span>
       )}
     </span>
-  );
-}
-
-/**
- * A running session whose workspace the worker could not checkpoint keeps
- * its worker until a checkpoint lands (the Slack thread is told once).
- */
-function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
-  const { t } = useBlockText();
-  const reason = session.durability.checkpoint_pending_reason;
-  const text =
-    session.admission_state !== "active"
-      ? null
-      : reason === "workspace_too_large"
-        ? t("session.checkpointHeld.tooLarge")
-        : reason === "publish_failed"
-          ? t("session.checkpointHeld.failed")
-          : null;
-  return text === null ? null : (
-    <output
-      data-slot="session-checkpoint-held"
-      className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body"
-    >
-      {text}
-    </output>
   );
 }
 

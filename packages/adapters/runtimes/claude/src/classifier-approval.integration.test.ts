@@ -447,6 +447,43 @@ test("only the third refusal in a row goes to a person: as the denial limit's as
   expect(marked).toEqual(["toolu_one", "toolu_two"]);
 }, 120_000);
 
+test("the third refusal in a row says how many there were and why, apart from the engine's words; a call a person allowed does not end the row, one that passes does", async () => {
+  const flagged = (id: string, command: string): Call[] => [
+    { id, name: "Bash", input: { command }, verdict: "flagged" },
+  ];
+  const { asked, errored } = await runAuto(
+    [
+      flagged("one", "hostname"),
+      flagged("two", "hostname -s"),
+      flagged("three", "hostname -f"),
+      flagged("four", "hostname -d"),
+      [{ id: "passes", name: "Bash", input: { command: "uname" } }],
+      flagged("after", "uname -a"),
+    ],
+    () => ALLOWED,
+  );
+
+  expect(
+    asked.map(({ toolUseId, classifierLimit: limit }) => [
+      toolUseId,
+      limit?.kind,
+      limit?.count,
+    ]),
+  ).toEqual([
+    ["toolu_three", "in_a_row", 3],
+    ["toolu_four", "in_a_row", 4],
+  ]);
+  for (const { classifier, classifierLimit } of asked) {
+    const why = classifierLimit?.reason ?? "";
+    expect(why).not.toBe("");
+    expect(why).not.toMatch(/consecutive|transcript/);
+    expect(classifier?.reason).toMatch(/^\d consecutive actions were blocked/);
+    expect(classifier?.reason.endsWith(why)).toBe(true);
+  }
+  expect(errored.has("toolu_three")).toBe(false);
+  expect(errored.has("toolu_after")).toBe(true);
+}, 120_000);
+
 test("a person is told the folder the engine's shell stands in, whether the refusal or the denial limit asks", async () => {
   const flagged = (id: string, command: string): Call[] => [
     { id, name: "Bash", input: { command }, verdict: "flagged" },

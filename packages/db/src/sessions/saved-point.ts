@@ -216,6 +216,7 @@ export async function goOnFromSave(
     leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
     unsavedTurnSequence: point.turn.sequence,
     checkpointPendingReason: null,
+    checkpointPendingCause: null,
     checkpointPendingAttemptId: null,
     ...UNSAVED_TOLD_CLEARED,
     updatedAt: now,

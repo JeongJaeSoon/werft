@@ -19,6 +19,7 @@ function restart(
   options: {
     headers?: Record<string, string>;
     authorization?: AuthorizationPolicy;
+    query?: string;
   } = {},
 ) {
   const cancels: StopQueuedInput[] = [];
@@ -44,7 +45,7 @@ function restart(
           },
         },
       ),
-  }).request(`/v1/sessions/${SESSION}/restart`, {
+  }).request(`/v1/sessions/${SESSION}/restart${options.query ?? ""}`, {
     method: "POST",
     headers: {
       Authorization: bearerFor("owner-a"),
@@ -103,6 +104,39 @@ describe("restart route", () => {
       },
     ]);
   });
+
+  test.each([
+    ["", false],
+    ["?discard_unsaved=false", false],
+    ["?discard_unsaved=true", true],
+  ])(
+    "gives up work that could not be saved only when asked to (%p)",
+    async (query, discards) => {
+      const { response, cancels } = restart(
+        {
+          outcome: "cancelled",
+          cancelled: 0,
+          waits: 0,
+          runningTurnId: null,
+          closed: false,
+        },
+        { query },
+      );
+      expect((await response).status).toBe(200);
+      expect(cancels.map((cancel) => cancel.discardUnsaved === true)).toEqual([
+        discards,
+      ]);
+    },
+  );
+
+  test.each(["?discard_unsaved=yes", "?discard=true"])(
+    "%p is 400, and nothing is stopped",
+    async (query) => {
+      const { response, cancels } = restart({ outcome: "closed" }, { query });
+      expect((await response).status).toBe(400);
+      expect(cancels).toHaveLength(0);
+    },
+  );
 
   test("with nothing running it is still a restart", async () => {
     const settled = await restart({

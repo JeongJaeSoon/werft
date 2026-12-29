@@ -109,14 +109,21 @@ describe("긴급 정지 대화상자", () => {
     const dialog = within(await within(document.body).findByRole("dialog"));
     expect(dialog.getByRole("heading").textContent).toBe("결제 담당 긴급 정지");
     await dialog.findByText(
-      "열린 세션 6개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 하던 일 1개는 실패로 끝납니다.",
+      "열린 세션 6개를 멈추고, 다시 켤 때까지 새 일을 받지 않습니다. 하던 일 1개는 실패로 끝납니다.",
     );
-    dialog.getByText(
-      "되돌리기: [다시 켜기]를 누르면 새 세션을 다시 받습니다. 멈춘 세션은 저절로 이어지지 않고, 세션에 쓸 수 있는 사람이 [다시 시작]으로 재개합니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
-    );
-    dialog.getByText(
-      "에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
-    );
+    // What is cancelled, what cannot be taken back and that sessions do not go
+    // on by themselves is never folded.
+    for (const said of [
+      "기다리던 승인과 질문은 취소됩니다. push처럼 이미 밖에 한 일은 되돌리지 않습니다.",
+      "다시 켜도 멈춘 세션은 저절로 이어지지 않습니다. 세션에서 [다시 시작]을 누릅니다.",
+    ])
+      expect(dialog.getByText(said).closest("details")).toBeNull();
+    const fold = dialog
+      .getByText(
+        "세션 요청자에게는 “에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
+      )
+      .closest("details");
+    expect(fold?.open).toBe(false);
     const posted = () =>
       api.calls.filter((call) => call.method === "POST" && call.path === STOP);
 
@@ -148,17 +155,17 @@ describe("긴급 정지 대화상자", () => {
     [
       "여러 턴",
       { open_sessions: 6, running_turns: 3 },
-      "열린 세션 6개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 하던 일 3개는 실패로 끝납니다.",
+      "열린 세션 6개를 멈추고, 다시 켤 때까지 새 일을 받지 않습니다. 하던 일 3개는 실패로 끝납니다.",
     ],
     [
       "도는 턴 0",
       { open_sessions: 0, running_turns: 0 },
-      "열린 세션 0개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 지금 하던 일은 없습니다.",
+      "열린 세션 0개를 멈추고, 다시 켤 때까지 새 일을 받지 않습니다. 지금 하던 일은 없습니다.",
     ],
     [
       "읽기 실패",
       null,
-      "열린 세션을 모두 바로 멈추고, 기다리던 승인과 질문은 취소합니다.",
+      "열린 세션을 모두 멈추고, 다시 켤 때까지 새 일을 받지 않습니다.",
     ],
   ])(
     "멈추기 전의 수를 보인다(%s): 읽지 못해도 [긴급 정지]는 눌린다",
@@ -251,9 +258,7 @@ describe("긴급 정지 대화상자", () => {
         expect(button.closest(".max-sm\\:row-start-3")).not.toBeNull();
       }
       expect(
-        zone.textContent?.includes(
-          "열린 세션을 모두 바로 멈추고, 다시 켤 때까지 새 세션과 대화를 받지 않습니다.",
-        ),
+        zone.textContent?.includes("열린 세션을 모두 바로 멈춥니다."),
       ).toBe(emergencyStop === null);
       cleanup();
     }

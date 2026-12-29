@@ -2051,9 +2051,7 @@ describe("새 에이전트", () => {
     await user.type(await screen.findByLabelText("이름"), "결제 담당");
     await typeSlug(user, "billing");
     expect(
-      screen.getByText(
-        "목록과 상세 화면에 보입니다. 모델에게는 전해지지 않습니다.",
-      ),
+      screen.getByText("목록에 보이는 글입니다. 모델에게는 전해지지 않습니다."),
     ).toBeDefined();
     await user.type(screen.getByLabelText("설명 (선택)"), ` ${DESCRIPTION} `);
     await user.click(screen.getByRole("button", { name: "다음" }));
@@ -5269,7 +5267,7 @@ describe("식별자와 상태 문구", () => {
     expect(
       document.getElementById(slug.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toContain("워크스페이스에서 겹칠 수 없고");
+    ).toContain("나중에 바꿀 수 없습니다.");
     await user.type(screen.getByLabelText("이름"), "Billing Bot 2");
     expect(slug.value).toBe("billing-bot-2");
     // What the name gives stays in sight beside the label.
