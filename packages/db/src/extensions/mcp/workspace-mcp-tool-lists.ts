@@ -117,14 +117,19 @@ async function writeChanges(
     name: server.name,
     ...changes,
   };
-  const operation = "read_workspace_mcp_tools" as const;
   if (principal !== null) {
-    const ws = server.workspaceId;
-    return writeReceipt(tx, principal, ws, operation, result, subject);
+    return writeReceipt(
+      tx,
+      principal,
+      server.workspaceId,
+      "read_workspace_mcp_tools",
+      result,
+      subject,
+    );
   }
   await systemReceipt(tx, {
     ownerId: server.workspaceId,
-    operation,
+    operation: "read_workspace_mcp_tools",
     targetRef: {
       resource:
         subject.kind === "agent"

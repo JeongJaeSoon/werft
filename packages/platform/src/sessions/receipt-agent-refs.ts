@@ -243,6 +243,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     set_workspace_mcp_credential: { target: "agent" },
     connect_workspace_mcp_server: { target: "agent" },
     disconnect_workspace_mcp_server: { target: "agent" },
+    read_workspace_mcp_tools: { target: "agent" },
     // An extension on one agent (the bundle's own receipts carry no agent).
     attach_extension: { target: "agent" },
     detach_extension: { target: "agent" },
