@@ -56,7 +56,7 @@ import {
   type AddressAsker,
   createAddressAskPress,
 } from "./slack-address-ask.ts";
-import { createAlonePress } from "./slack-alone-press.ts";
+import { createAlonePress, goesByDm } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
@@ -75,11 +75,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
-import {
-  createEmojiPickPress,
-  isEmojiPick,
-  type SlackEmojiPicker,
-} from "./slack-emoji-pick.ts";
+import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -98,7 +94,6 @@ import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
-  routineUrl,
   sessionUrl,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
@@ -136,6 +131,7 @@ import {
   ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
+  routineUrl,
 } from "./slack-routine-notice.ts";
 import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
@@ -738,7 +734,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     // The session has no conversation in Slack: its text is outside it.
     cardGuard: (pressed) => cardGuard(pressed, null),
   });
-  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const requests = createRequestWindow({
     ...pressHost,
     slack: deps.slack,
@@ -823,9 +818,20 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     if (routineMove !== undefined) {
       return pressRoutine(agentId, app, payload, action?.value, routineMove);
     }
-    if (action !== undefined && isEmojiPick(action.action_id)) {
-      const container = { message_ts: payload.message.ts };
-      return pressEmojiPick(agentId, app, { ...payload, container });
+    // On the copy in its person's direct messages, as on what they alone saw.
+    if (
+      action !== undefined &&
+      goesByDm(action.action_id) &&
+      payload.channel.id.startsWith("D")
+    ) {
+      return pressAlone(agentId, app, {
+        ...payload,
+        container: {
+          type: "message",
+          is_ephemeral: true,
+          message_ts: payload.message.ts,
+        },
+      });
     }
     const press = action && presses.get(action.action_id);
     if (press) return press(agentId, app, payload, action.value);

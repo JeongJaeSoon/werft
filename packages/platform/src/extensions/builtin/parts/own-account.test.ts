@@ -1,6 +1,10 @@
 import { beforeEach, expect, test } from "bun:test";
 import { createWerftMcpServer } from "../server.ts";
-import { OWN_ACCOUNT_TOOL, ownAccountPart } from "./own-account.ts";
+import {
+  CONNECTION_TOOL,
+  OWN_ACCOUNT_TOOL,
+  ownAccountPart,
+} from "./own-account.ts";
 
 // The thread reads what the model answers, so what the tool tells the model
 // never says whether the person has connected an account.
@@ -9,11 +13,15 @@ const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 
 let inThread: boolean;
 let usable: string[];
+let unconnected: string[];
+let waits: "goes_on" | "told";
 let noted: unknown[];
 
 beforeEach(() => {
+  waits = "goes_on";
   inThread = true;
   usable = ["calendar", "linear"];
+  unconnected = [];
   noted = [];
 });
 
@@ -28,6 +36,12 @@ const handle = createWerftMcpServer({
           noted.push([server, answeredRest, call.sessionId, call.attemptId]);
           return true;
         },
+        unconnected: async () => unconnected,
+        waitFor: async ({ server, ...call }) => {
+          if (!unconnected.includes(server)) return false;
+          noted.push([server, call.sessionId, call.attemptId]);
+          return waits;
+        },
       },
     }),
   ],
@@ -36,9 +50,9 @@ const handle = createWerftMcpServer({
 
 const send = (method: string, params: object = {}) =>
   handle(GRANT, { jsonrpc: "2.0", id: 1, method, params }, "req-1");
-const call = async (args: object = {}) => {
+const call = async (args: object = {}, name = OWN_ACCOUNT_TOOL) => {
   const answer = await send("tools/call", {
-    name: OWN_ACCOUNT_TOOL,
+    name,
     arguments: args,
   });
   return answer as {
@@ -100,4 +114,30 @@ test("a session answering in no channel's thread neither finds it nor calls it",
     "Unknown tool",
   );
   expect(noted).toEqual([]);
+});
+
+test("a turn that lacks no connection finds no tool to say so", async () => {
+  expect(await listed()).not.toContain(CONNECTION_TOOL);
+  unconnected = ["tracker"];
+  expect(await listed()).toContain(CONNECTION_TOOL);
+});
+
+test("work that stops for a connection is noted for this call, once it names one of them", async () => {
+  unconnected = ["tracker"];
+  expect((await call({}, CONNECTION_TOOL)).result?.structuredContent).toEqual({
+    servers: ["tracker"],
+  });
+  const wrong = await call({ server: "payroll" }, CONNECTION_TOOL);
+  expect(wrong.result?.isError).toBe(true);
+  expect(noted).toEqual([]);
+  const { result } = await call({ server: "tracker" }, CONNECTION_TOOL);
+  expect(result?.isError).toBeUndefined();
+  expect(noted).toEqual([["tracker", "session-1", "att_1"]]);
+  expect(result?.content[0]?.text).toContain("Do not tell them to ask again");
+  // Only a person's word goes on with it: nothing is promised.
+  waits = "told";
+  const told = await call({ server: "tracker" }, CONNECTION_TOOL);
+  expect(told.result?.isError).toBeUndefined();
+  expect(told.result?.content[0]?.text).toContain("they can ask again");
+  expect(told.result?.content[0]?.text).not.toContain("goes on with this work");
 });

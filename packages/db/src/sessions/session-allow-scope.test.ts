@@ -364,6 +364,7 @@ describe("a session started over", () => {
       queuedInputCancelled: async () => {},
       contextRestarted: async () => {},
       handingSessionStopped: async () => false,
+      accountWaitsStopped: async () => 0,
       waitsTakenBack: async () => 0,
       waitsOpen: async () => 0,
     });

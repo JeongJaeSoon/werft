@@ -464,6 +464,10 @@ export const mcpAccountAsks = pgTable(
       .where(
         sql`${table.state} = 'needed' OR (${table.state} = 'chosen' AND ${table.carriedOutAt} IS NULL)`,
       ),
+    // What waits on a person, for their Home tab and inbox.
+    index("mcp_account_asks_open_idx")
+      .on(table.requesterUserId)
+      .where(sql`${table.state} = 'open'`),
     check(
       "mcp_account_asks_offered_check",
       sql`cardinality(${table.offered}) <= 5 AND (cardinality(${table.offered}) >= 1 OR ${table.state} IN ('needed', 'dropped')) AND ${table.offered} <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]`,
@@ -483,6 +487,72 @@ export const mcpAccountAsks = pgTable(
     check(
       "mcp_account_asks_expiry_check",
       sql`${table.expiresAt} > ${table.openedAt}`,
+    ),
+  ],
+);
+
+// Work a turn stopped at for want of an account of a server, which goes on by
+// itself, once, when one is connected before `expires_at`. Whether it may go
+// on is read as it does, from what holds then; nothing here says so.
+export const mcpConnectionWaits = pgTable(
+  "mcp_connection_waits",
+  {
+    id: uuid().primaryKey(),
+    serverId: uuid("server_id")
+      .notNull()
+      .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /**
+     * The turn that began the work, which later ones may carry on. No foreign
+     * key: the store writes it only for a turn the session has.
+     */
+    turnSequence: integer("turn_sequence").notNull(),
+    /** No foreign key: for a person gone, no work goes on. */
+    requesterUserId: uuid("requester_user_id").notNull(),
+    /** Whose connection had ended; null when there was none to use. */
+    account: text().$type<"own" | "agent" | "workspace">(),
+    /**
+     * `going_on`: taken up, its message still to be queued. `went_on`: queued.
+     * `ended`: not to go on after all.
+     */
+    state: text()
+      .$type<"waiting" | "going_on" | "went_on" | "ended">()
+      .notNull()
+      .default("waiting"),
+    /**
+     * Why a connection alone does not go on with it, and a person has to speak:
+     * `stopped` by one, or the agent may not carry on with it by itself, as
+     * someone from `outside` is heard in it (`carryingOnNeedsPerson`).
+     */
+    needsPerson: text("needs_person").$type<"stopped" | "outside">(),
+    /** By when whose words the work took in was last read for that. */
+    judgedAt: timestamp("judged_at", { withTimezone: true }).notNull(),
+    since: timestamp({ withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("mcp_connection_waits_turn_server_idx").on(
+      table.sessionId,
+      table.turnSequence,
+      table.serverId,
+    ),
+    index("mcp_connection_waits_server_idx").on(table.serverId),
+    index("mcp_connection_waits_todo_idx")
+      .on(table.since)
+      .where(sql`${table.state} IN ('waiting', 'going_on')`),
+    check(
+      "mcp_connection_waits_account_check",
+      sql`${table.account} IS NULL OR ${table.account} IN ('own', 'agent', 'workspace')`,
+    ),
+    check(
+      "mcp_connection_waits_needs_person_check",
+      sql`${table.needsPerson} IS NULL OR ${table.needsPerson} IN ('stopped', 'outside')`,
+    ),
+    check(
+      "mcp_connection_waits_state_check",
+      sql`${table.state} IN ('waiting', 'going_on', 'went_on', 'ended')`,
     ),
   ],
 );

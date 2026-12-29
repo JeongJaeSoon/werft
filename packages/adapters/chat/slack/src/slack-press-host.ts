@@ -25,6 +25,11 @@ export type Pressed = PressPlace &
     locale: UserLocale;
     /** For a press made elsewhere than in the thread: where it is told. */
     say?: (said: SlackSaid, linkUrl?: string) => Promise<void>;
+    /**
+     * For a press on a question's copy in a direct message: the channel it was
+     * asked in, whose row the copy is.
+     */
+    askedIn?: string;
   };
 
 /**

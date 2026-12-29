@@ -107,6 +107,7 @@ export const PURGED_BY = {
   unassigned_sessions: "session_id",
   no_approver_notices: "session_id",
   mcp_account_asks: "session_id",
+  mcp_connection_waits: "session_id",
   retired_catalog_mcp_notices: "session_id",
   session_shares: "session_id",
   session_share_targets: "cascade",

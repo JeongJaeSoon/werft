@@ -577,6 +577,7 @@ function deps(): SlackInteractionDeps {
         githubLinkable: false,
       }),
       codeChannels: async () => new Set(),
+      answerAccount: async () => "taken",
       unlink: async (...args) => {
         calls.push({ method: "home_unlink", args });
         return "unlinked";
@@ -3816,6 +3817,32 @@ describe("a press on the MCP account question, as Slack sends it", () => {
       result: "app_mismatch",
     });
     expect(chosen).toEqual([]);
+  });
+
+  test("on its copy in their direct messages is taken as in the thread, once, and only from them", async () => {
+    const value = { a: askId, c: "review" };
+    const inDm = (user = LINKED) =>
+      sendAlone(
+        press(SLACK_INTERACTION_ACTIONS.mcpAskReview, value, user, {
+          channel: "D0PERSON",
+          thread: undefined as never,
+        }),
+      );
+    expect(await inDm(STRANGER)).toMatchObject({
+      result: "mcp_ask:not_requester",
+    });
+    expect(chosen).toEqual([]);
+    expect(await inDm()).toMatchObject({ result: "mcp_ask:chosen" });
+    // Its post is drawn again from its row, not at the press's address.
+    expect(after).toEqual([["carryOut", askId]]);
+    // What is still shown in the thread answers a press too.
+    expect(
+      await sendAlone(alone(SLACK_INTERACTION_ACTIONS.mcpAskReview, value)),
+    ).toMatchObject({ result: "mcp_ask:already" });
+    expect(JSON.stringify(called("ephemeral").at(-1)?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.mcpAskAlreadyChosen,
+    );
+    expect(chosen).toHaveLength(1);
   });
 
   test("a press on a message the channel sees goes where it went before, whatever its id", async () => {

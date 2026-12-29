@@ -80,6 +80,7 @@ export const GROWING_TABLES: readonly string[] = [
   "launch_plans",
   "look_around_channels",
   "mcp_account_asks",
+  "mcp_connection_waits",
   "memory_candidate_releases",
   "memory_candidates",
   "memory_derivations",

@@ -31,6 +31,7 @@ import type {
   SurfaceOutboxBody,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
+  SurfaceOutboxFact,
   SurfaceOutboxWriter,
   SurfacePendingPrompt,
   SurfaceProgressDue,
@@ -912,8 +913,16 @@ export async function enqueueSlackTurnAnswers(deps: {
     const text = said?.text ?? answer;
     const facts =
       card !== null || retrying || alone !== null
-        ? { under: [], alone: [] }
+        ? { under: [], alone: [], links: [] }
         : slackTurnFacts(turn, locale, deps.consoleOrigin);
+    const ownLinks = (of: readonly SurfaceOutboxFact[]) => {
+      const own_links = facts.links.filter((url) =>
+        of.some(({ text, for_members }) =>
+          `${text}\n${for_members ?? ""}`.includes(`](${url})`),
+        ),
+      );
+      return own_links.length === 0 ? {} : { own_links };
+    };
     const called =
       turn.state === "completed" &&
       turn.endsWait === true &&
@@ -932,6 +941,7 @@ export async function enqueueSlackTurnAnswers(deps: {
     };
     const body = {
       ...withSlackFacts(`${called}${text}`, facts.under),
+      ...ownLinks(facts.under),
       locale,
       ...(link_url === undefined ? {} : { link_url }),
       ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
@@ -984,7 +994,12 @@ export async function enqueueSlackTurnAnswers(deps: {
         ...place,
         kind: "notice",
         surfaceUserId: turn.requesterSlackUserId,
-        body: { tells: first, ...withSlackFacts("", facts.alone), locale },
+        body: {
+          tells: first,
+          ...withSlackFacts("", facts.alone),
+          ...ownLinks(facts.alone),
+          locale,
+        },
         dedupeKey,
       });
       await putNotes();

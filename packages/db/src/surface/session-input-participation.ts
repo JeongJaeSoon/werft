@@ -18,6 +18,7 @@ import {
 import type { Database } from "../queries.ts";
 import type { SessionInputParticipation } from "../sessions/index.ts";
 import { attachAskedSession } from "./account-ask-pass.ts";
+import { takenUpStands } from "./connection-wait-rule.ts";
 import {
   channelEmergencyStopped,
   lockChannelBindingsBeforeSession,
@@ -198,6 +199,11 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     // An owner stopped the agent in the session's channel, or hid the
     // session: nothing goes in, a continuation included, until it is undone.
     sessionHeld,
+
+    async goesOnStopped(tx, from) {
+      const id = from.origin?.part.connectionWaitId;
+      return id !== undefined && !(await takenUpStands(tx, id));
+    },
 
     async inputSources(tx, { workspaceId, sessionId, from, readBefore }) {
       // The turn would carry a source Slack deleted: its own message, one an
