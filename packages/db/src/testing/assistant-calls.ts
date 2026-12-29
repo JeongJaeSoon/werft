@@ -22,13 +22,14 @@ import { testWorkerGateway } from "./gateway.ts";
 import { databasePolicy } from "./policy.ts";
 import { claimLaunch } from "./sessions.ts";
 import { testSessionCatalog } from "./spec-pins.ts";
+import { testBox } from "./web-address-key.ts";
 
 /** A gateway that judges calls to connected and built-in servers. */
 export const callGateway = (db: Database) =>
   testWorkerGateway(db, testSessionCatalog(), {
     pending: createPostgresWorkerPendingStore(db),
     workspaceMcp: {
-      store: createPostgresWorkspaceMcpEgressStore(db),
+      store: createPostgresWorkspaceMcpEgressStore(db, testBox),
       credentialFor: async () => ({ kind: "none" }),
       tools: async () => ({ refused: null, shared: false }),
       confirms: {
@@ -37,7 +38,7 @@ export const callGateway = (db: Database) =>
       },
     },
     werftMcp: { grantKey: async () => new Uint8Array(32), tools: [] },
-    webAddresses: createPostgresAssistantWebAddresses(db),
+    webAddresses: createPostgresAssistantWebAddresses(db, testBox),
   });
 
 /**

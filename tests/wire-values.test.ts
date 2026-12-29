@@ -161,6 +161,9 @@ describe("the one definition", () => {
     "packages/db/src/sessions/audit-export-key.ts": [
       "the key the audit export's marks are proved with",
     ],
+    "packages/db/src/sessions/web-address-key.ts": [
+      "the key web addresses are compared with",
+    ],
     "packages/db/src/sessions/workspace-stamp.ts": [
       "a mark that tells one kept workspace from another",
     ],

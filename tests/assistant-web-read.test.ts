@@ -23,6 +23,7 @@ import { dmWork } from "../packages/db/src/testing/dm-work.ts";
 import { testWorkerGateway } from "../packages/db/src/testing/gateway.ts";
 import { claimLaunch } from "../packages/db/src/testing/sessions.ts";
 import { testSessionCatalog } from "../packages/db/src/testing/spec-pins.ts";
+import { testBox } from "../packages/db/src/testing/web-address-key.ts";
 import { createLogger } from "../packages/observability/src/index.ts";
 import {
   createWerftMcpServer,
@@ -178,6 +179,7 @@ async function reading(
   try {
     const wired = wireWebReads({
       db,
+      secretKey: testBox,
       logger,
       objectStoreUrl: null,
       installationHosts: async () => hosts,
@@ -239,9 +241,9 @@ reached(
     for (const name of ["authorization", "cookie", "referer", "x-api-key"]) {
       expect(sent[name]).toBeUndefined();
     }
-    expect(await sessionMetAddress(db, assistant, "https://next.test/")).toBe(
-      true,
-    );
+    expect(
+      await sessionMetAddress(db, testBox, assistant, "https://next.test/"),
+    ).toBe(true);
     expect(page.logged).not.toContain("secret-word");
   },
 );

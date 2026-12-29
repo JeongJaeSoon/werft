@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   eventText,
   eventToolCall,
@@ -25,6 +24,11 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { isAssistantSession } from "./assistant-session.ts";
 import type { WebAddressKind } from "./schema-web-reads.ts";
+import {
+  type WebAddressBox,
+  type WebAddressDigester,
+  webAddressDigester,
+} from "./web-address-key.ts";
 
 /** Whose addresses they are, and the session or topic they came up in. */
 type Place = { personId: string } & (
@@ -37,17 +41,6 @@ type Place = { personId: string } & (
  * have made the address itself, is in `ownWords` alone.
  */
 export type WebAddressSource = "person" | "search" | "page" | "tool";
-
-const salted = (salt: string, digest: string): Buffer =>
-  createHash("sha256").update(`${salt}\n${digest}`).digest();
-
-/** An address is compared over all of a person's sessions with it. */
-const ofPerson = ({ personId }: { personId: string }, digest: string) =>
-  salted(personId, digest);
-
-/** What went into a tool is compared within its session alone. */
-const ofSession = (sessionId: string, digest: string) =>
-  salted(sessionId, digest);
 
 /** Kept in one order, so that two calls at once never wait on each other. */
 async function keep(
@@ -95,12 +88,13 @@ const hex = (digests: readonly Buffer[]) =>
 /** Of `exact` digests, the ones already met where the text stands. */
 async function metAmong(
   tx: Database,
+  digester: WebAddressDigester,
   place: Place,
   exact: readonly string[],
 ): Promise<Set<string>> {
   if (exact.length === 0) return new Set();
   const byRow = new Map(
-    exact.map((one) => [ofPerson(place, one).toString("hex"), one]),
+    exact.map((one) => [digester.ofPerson(place, one).toString("hex"), one]),
   );
   // An answer in the talk itself quotes what any of the person's sessions met.
   const within =
@@ -124,6 +118,7 @@ async function metAmong(
  * condition on what is left out of what a session met stands here.
  */
 function ownWords(
+  digester: WebAddressDigester,
   source: WebAddressSource,
   { personId, sessionId }: { personId: string; sessionId: string },
   found: WebAddressDigests,
@@ -131,7 +126,7 @@ function ownWords(
   if (source === "person") return [];
   const wrote = (kind: "given" | "said", inSession: boolean) => ({
     kind,
-    digest: ofPerson({ personId }, found.loose),
+    digest: digester.ofPerson({ personId }, found.loose),
     inSession,
   });
   if (source === "search") return [wrote("given", true)];
@@ -141,12 +136,12 @@ function ownWords(
     ...anywhere,
     {
       kind: "host" as const,
-      digest: ofSession(sessionId, found.host),
+      digest: digester.ofSession(sessionId, found.host),
       inSession: true,
     },
     ...found.values.map((value) => ({
       kind: "value" as const,
-      digest: ofSession(sessionId, value),
+      digest: digester.ofSession(sessionId, value),
       inSession: true,
     })),
   ];
@@ -155,13 +150,16 @@ function ownWords(
 /** Keeps the addresses a session came upon, less the assistant's own words. */
 export async function keepMetAddresses(
   tx: Database,
+  box: WebAddressBox,
   place: { personId: string; sessionId: string },
   source: WebAddressSource,
   found: readonly WebAddressDigests[],
 ): Promise<void> {
+  if (found.length === 0) return;
+  const digester = await webAddressDigester(tx, box);
   const rows = found.map((one) => ({
-    exact: ofPerson(place, one.exact),
-    own: ownWords(source, place, one),
+    exact: digester.ofPerson(place, one.exact),
+    own: ownWords(digester, source, place, one),
   }));
   const asked = rows.flatMap(({ own }) => own.map(({ digest }) => digest));
   const written = new Map<string, Set<string | null>>();
@@ -220,15 +218,18 @@ export async function keepMetAddresses(
 /** Keeps the addresses in a person's own words, in their session or talk. */
 export async function keepPersonsAddresses(
   tx: Database,
+  box: WebAddressBox,
   place: Place,
   words: string,
 ): Promise<void> {
+  if (!hasAddress([words])) return;
+  const digester = await webAddressDigester(tx, box);
   await keep(
     tx,
     place,
     [...webAddressesIn(words, { bare: true })].map((address) => ({
       kind: "met" as const,
-      digest: ofPerson(place, webAddressDigests(address).exact),
+      digest: digester.ofPerson(place, webAddressDigests(address).exact),
     })),
   );
 }
@@ -236,6 +237,7 @@ export async function keepPersonsAddresses(
 /** As `keepPersonsAddresses`, of what was sent to a session: its own person's alone. */
 export async function keepSentAddresses(
   tx: Database,
+  box: WebAddressBox,
   {
     sessionId,
     requesterId,
@@ -245,12 +247,18 @@ export async function keepSentAddresses(
   if (!hasAddress(words)) return;
   const personId = await assistantsPerson(tx, sessionId);
   if (personId === null || personId !== requesterId) return;
-  await keepPersonsAddresses(tx, { personId, sessionId }, words.join("\n"));
+  await keepPersonsAddresses(
+    tx,
+    box,
+    { personId, sessionId },
+    words.join("\n"),
+  );
 }
 
 /** `keepSentAddresses` for what a person wrote as the answer to a question. */
 export async function keepAnsweredAddresses(
   tx: Database,
+  box: WebAddressBox,
   sessionId: string,
   actor: { readonly actor_user_id?: string | null } | null | undefined,
   answer:
@@ -260,6 +268,7 @@ export async function keepAnsweredAddresses(
   if (!("answers" in answer)) return;
   await keepSentAddresses(
     tx,
+    box,
     { sessionId, requesterId: actor?.actor_user_id ?? null },
     answer.answers.flatMap((item) => item.free_text ?? []),
   );
@@ -272,7 +281,8 @@ export async function keepAnsweredAddresses(
  */
 export async function keepWrittenAddresses(
   tx: Database,
-  sessionId: string,
+  box: WebAddressBox,
+  { sessionId }: { sessionId: string },
   stored: readonly { type: string; payload: unknown; neutral: unknown }[],
 ): Promise<void> {
   const texts = stored.flatMap((event) => {
@@ -285,7 +295,7 @@ export async function keepWrittenAddresses(
   if (writtenAddressesIn(texts).size === 0) return;
   const personId = await assistantsPerson(tx, sessionId);
   if (personId === null) return;
-  await keepSaidAddresses(tx, { personId, sessionId }, texts);
+  await keepSaidAddresses(tx, box, { personId, sessionId }, texts);
 }
 
 /** Asked first: most text holds none, and any agent's comes by here. */
@@ -298,23 +308,30 @@ const hasAddress = (texts: readonly string[]) =>
  */
 export async function keepGivenToTool(
   tx: Database,
+  box: WebAddressBox,
   place: { personId: string; sessionId: string },
   given: GivenDigests,
 ): Promise<void> {
+  if (given.addresses.length === 0 && given.values.length === 0) return;
+  const digester = await webAddressDigester(tx, box);
   const met = await metAmong(
     tx,
+    digester,
     place,
     given.addresses.map(({ exact }) => exact),
   );
   const own = given.addresses.filter(({ exact }) => !met.has(exact));
   await keep(tx, place, [
     ...own.flatMap(({ loose, host }) => [
-      { kind: "given" as const, digest: ofPerson(place, loose) },
-      { kind: "host" as const, digest: ofSession(place.sessionId, host) },
+      { kind: "given" as const, digest: digester.ofPerson(place, loose) },
+      {
+        kind: "host" as const,
+        digest: digester.ofSession(place.sessionId, host),
+      },
     ]),
     ...given.values.map((value) => ({
       kind: "value" as const,
-      digest: ofSession(place.sessionId, value),
+      digest: digester.ofSession(place.sessionId, value),
     })),
   ]);
 }
@@ -322,29 +339,31 @@ export async function keepGivenToTool(
 /** As `keepGivenToTool`, for the session a call is from: the assistant's alone. */
 export async function keepGivenOfSession(
   tx: Database,
+  box: WebAddressBox,
   sessionId: string,
   given: GivenDigests,
 ): Promise<void> {
   const personId = await assistantsPerson(tx, sessionId);
   if (personId !== null) {
-    await keepGivenToTool(tx, { personId, sessionId }, given);
+    await keepGivenToTool(tx, box, { personId, sessionId }, given);
   }
 }
 
 /** What the egress proxy tells of, kept. */
 export function createPostgresAssistantWebAddresses(
   db: Database,
+  box: WebAddressBox,
 ): AssistantWebAddresses {
   return {
     keepGiven: ({ sessionId, given }) =>
-      db.transaction((tx) => keepGivenOfSession(tx, sessionId, given)),
+      db.transaction((tx) => keepGivenOfSession(tx, box, sessionId, given)),
     keepFound: ({ sessionId, source, given, found }) =>
       db.transaction(async (tx) => {
         const personId = await assistantsPerson(tx, sessionId);
         if (personId === null) return;
         const place = { personId, sessionId };
-        if (given !== undefined) await keepGivenToTool(tx, place, given);
-        await keepMetAddresses(tx, place, source, found);
+        if (given !== undefined) await keepGivenToTool(tx, box, place, given);
+        await keepMetAddresses(tx, box, place, source, found);
       }),
   };
 }
@@ -352,22 +371,26 @@ export function createPostgresAssistantWebAddresses(
 /** Keeps the addresses the assistant wrote in an answer without having met. */
 export async function keepSaidAddresses(
   tx: Database,
+  box: WebAddressBox,
   place: Place,
   texts: readonly string[],
 ): Promise<void> {
-  const addresses = writtenAddressesIn(texts);
-  if (addresses.size === 0) return;
-  await keepSaidDigests(tx, place, [...addresses].map(webAddressDigests));
+  const said = [...writtenAddressesIn(texts)].map(webAddressDigests);
+  await keepSaidDigests(tx, box, place, said);
 }
 
 /** As `keepSaidAddresses`, of a text read elsewhere. */
 export async function keepSaidDigests(
   tx: Database,
+  box: WebAddressBox,
   place: Place,
   said: readonly Pick<WebAddressDigests, "exact" | "loose">[],
 ): Promise<void> {
+  if (said.length === 0) return;
+  const digester = await webAddressDigester(tx, box);
   const met = await metAmong(
     tx,
+    digester,
     place,
     said.map(({ exact }) => exact),
   );
@@ -378,7 +401,7 @@ export async function keepSaidDigests(
       .filter(({ exact }) => !met.has(exact))
       .map(({ loose }) => ({
         kind: "said" as const,
-        digest: ofPerson(place, loose),
+        digest: digester.ofPerson(place, loose),
       })),
   );
 }
@@ -386,11 +409,13 @@ export async function keepSaidDigests(
 /** Whether the session came upon this very address, in `webAddressOf`'s spelling. */
 export async function sessionMetAddress(
   db: Database,
+  box: WebAddressBox,
   place: { personId: string; sessionId: string },
   address: string,
 ): Promise<boolean> {
   const { exact } = webAddressDigests(address);
-  return (await metAmong(db, place, [exact])).has(exact);
+  const digester = await webAddressDigester(db, box);
+  return (await metAmong(db, digester, place, [exact])).has(exact);
 }
 
 /**

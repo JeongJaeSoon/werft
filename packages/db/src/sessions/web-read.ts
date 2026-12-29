@@ -20,6 +20,7 @@ import { attempts, sessions, turns, webReadGrants } from "../schema.ts";
 import { findForEntryRules, publicWebReadOf } from "./egress-forward.ts";
 import { egressStopped, lastHandedTurn } from "./egress-turn.ts";
 import { attemptHoldsConditions } from "./fence.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
 import {
   keepGivenToTool,
   keepMetAddresses,
@@ -72,7 +73,10 @@ async function readerOf(db: Database, caller: WebReadCaller) {
 }
 
 /** What stands for a web read of the assistant's, and the pages let out. */
-export function createPostgresWebReadStore(db: Database): WebReadStore {
+export function createPostgresWebReadStore(
+  db: Database,
+  box: WebAddressBox,
+): WebReadStore {
   return {
     async find(caller, { address, host, port }) {
       const reader = await readerOf(db, caller);
@@ -91,6 +95,7 @@ export function createPostgresWebReadStore(db: Database): WebReadStore {
         }),
         sessionMetAddress(
           db,
+          box,
           { personId, sessionId: caller.sessionId },
           address,
         ),
@@ -129,6 +134,7 @@ export function createPostgresWebReadStore(db: Database): WebReadStore {
         if (unmet) {
           await keepGivenToTool(
             tx,
+            box,
             { personId, sessionId: page.sessionId },
             givenDigests({
               address: page.address,
@@ -177,6 +183,7 @@ export function createPostgresWebReadStore(db: Database): WebReadStore {
         if (session?.personId == null) return;
         await keepMetAddresses(
           tx,
+          box,
           { personId: session.personId, sessionId: caller.sessionId },
           asked ? "tool" : "page",
           addresses.map(webAddressDigests),

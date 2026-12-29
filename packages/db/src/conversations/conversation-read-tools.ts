@@ -40,6 +40,7 @@ import {
   sessionCleanedUp,
   shareScopeOf,
   toldSession,
+  type WebAddressBox,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -207,6 +208,8 @@ const NAMED_READS: readonly string[] = [
  */
 export function createPostgresConversationReadToolStore(
   db: Database,
+  /** For an answer of the assistant's. */
+  box?: WebAddressBox,
 ): ConversationReadToolStore {
   return {
     async toolTurn(turnId) {
@@ -390,7 +393,7 @@ export function createPostgresConversationReadToolStore(
                 WHERE id = ${turnId}::uuid`,
           );
           if (state === "decided" && "body" in decision) {
-            await keepAnsweredAddresses(tx, turnId, decision.body);
+            await keepAnsweredAddresses(tx, box, turnId, decision.body);
           }
           // An introduction's tasks are its own row's, beside its words.
           if (state === "decided" && decision.tool === "introduce") {

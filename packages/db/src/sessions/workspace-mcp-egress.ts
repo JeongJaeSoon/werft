@@ -75,6 +75,7 @@ import {
   userSubjectOf,
 } from "./session-mcp-audience.ts";
 import { serversAllowedInThread } from "./thread-attachment.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
 import { keepGivenOfSession } from "./web-addresses.ts";
 
 /** A stored snapshot this image cannot read names no server. */
@@ -518,6 +519,8 @@ export function createPostgresWorkspaceMcpEgressStore(
     db: Database,
     refused: { sessionId: string; turn: number; result: McpRefusedResult },
   ) => Promise<McpRefusal | null>,
+  /** For what the assistant gives a tool. */
+  box?: WebAddressBox,
 ): WorkspaceMcpEgressStore {
   return {
     async sessionState(input): Promise<WorkspaceMcpSessionState | null> {
@@ -850,7 +853,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           }),
         );
         if (record.given !== undefined) {
-          await keepGivenOfSession(tx, record.sessionId, record.given);
+          await keepGivenOfSession(tx, box, record.sessionId, record.given);
         }
         return "recorded";
       });

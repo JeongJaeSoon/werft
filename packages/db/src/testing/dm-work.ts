@@ -49,12 +49,13 @@ export const NOTHING_READ = {
 };
 
 export function dmWork(db: Database, world: World) {
+  const acceptance = createPostgresSessionUnitOfWork(db, world.secretKey);
   /** The session a start makes, by the real acceptance. */
   const createSession: SessionService["createSession"] = async (
     caller,
     { body, idempotencyKey, ...given },
   ) => {
-    const taken = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+    const taken = await acceptance.acceptInputAtomic({
       principal: caller,
       callerSubject: caller.subject,
       idempotencyKey,
@@ -82,7 +83,7 @@ export function dmWork(db: Database, world: World) {
     sessionId,
     { body, ...given },
   ) => {
-    const taken = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    const taken = await acceptance.appendInputAtomic({
       principal: caller,
       callerSubject: caller.subject,
       sessionId,

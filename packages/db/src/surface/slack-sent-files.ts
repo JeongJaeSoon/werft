@@ -30,6 +30,7 @@ import {
   fromTurns,
   handedFilesOf,
   keepSaidDigests,
+  type WebAddressBox,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached, toldPlaceOf } from "./detached-threads.ts";
@@ -98,6 +99,8 @@ type SentFilesPlace = {
 
 export function createPostgresSentFiles(
   db: Database,
+  /** For what is told of the assistant's files. */
+  box?: WebAddressBox,
 ): FileSender & SentFilesPlace & WorkerSentFilesStore & SentFilesStore {
   /** A file its worker has yet to tell of, of a turn the attempt ran. */
   const unlooked = (turn: SentFilesTurn) =>
@@ -286,7 +289,7 @@ export function createPostgresSentFiles(
         const { sessionId } = turn;
         const personId = await assistantsPerson(tx, sessionId);
         if (personId !== null && addresses !== undefined) {
-          await keepSaidDigests(tx, { personId, sessionId }, addresses);
+          await keepSaidDigests(tx, box, { personId, sessionId }, addresses);
         }
         const untold = personId !== null && addresses === undefined;
         for (const one of found) {

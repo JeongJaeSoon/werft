@@ -55,6 +55,7 @@ export function workerStores(
   db: Database,
   logger: StructuredLogger,
   tools: SessionToolsGate,
+  box: SecretBox,
 ): Pick<
   GatewayDeps,
   | "attachedEnvironment"
@@ -74,7 +75,7 @@ export function workerStores(
     startups: { store: createPostgresWorkerStartups(db), logger },
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
     hideAsk: createPostgresHideAskReader(db).ofSession,
-    webAddresses: createPostgresAssistantWebAddresses(db),
+    webAddresses: createPostgresAssistantWebAddresses(db, box),
   };
 }
 

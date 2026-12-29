@@ -46,7 +46,8 @@ const LEASE_MS = 10 * 60_000;
  * objects, as a session's files are not kept there.
  */
 export function wireSentFiles(
-  deps: Parameters<typeof slackThreadFiles>[0],
+  deps: Parameters<typeof slackThreadFiles>[0] &
+    Pick<SentFilesDeps, "secretKey">,
   outputs: Pick<SessionOutputSource, "readOutputs">,
   objects: Parameters<typeof createWorkerSentFiles>[0]["objects"] | undefined,
 ): {
@@ -54,7 +55,7 @@ export function wireSentFiles(
   gateway: { sentFiles?: WorkerSentFiles };
 } {
   if (objects === undefined) return { tool: {}, gateway: {} };
-  const store = createPostgresSentFiles(deps.db);
+  const store = createPostgresSentFiles(deps.db, deps.secretKey);
   const sharingOf = slackThreadFiles(deps);
   const pick: FileSender["pick"] = async (call, paths) => {
     const linkOf = async () => (await store.goesTo(call))?.linkId ?? null;

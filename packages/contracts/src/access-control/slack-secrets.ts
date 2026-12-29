@@ -34,6 +34,8 @@ export const SECRET_PURPOSE_VALUES = [
   "api_connection_key",
   // What the server's monitoring data is sent with.
   "monitoring_credential",
+  // The server's own: the assistant's web addresses are compared with it.
+  "web_address_key",
 ] as const;
 export type SecretPurpose = (typeof SECRET_PURPOSE_VALUES)[number];
 

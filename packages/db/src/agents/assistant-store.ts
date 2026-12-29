@@ -40,9 +40,18 @@ export type AssistantBudget = {
   ): Promise<unknown>;
 };
 
+/**
+ * A transaction that can make the key an assistant's web addresses are kept
+ * with, where there is none yet. `work` may run more than once.
+ */
+export type WithAddressKey = <T>(
+  work: (tx: Database, keepKey: () => Promise<void>) => Promise<T>,
+) => Promise<T>;
+
 export function createPostgresAssistantStore(
   db: Database,
   budget: AssistantBudget,
+  withAddressKey: WithAddressKey,
 ): AssistantStore {
   return {
     async find(workspaceId, userId) {
@@ -62,10 +71,10 @@ export function createPostgresAssistantStore(
       return row ?? null;
     },
 
-    turnOn(input) {
+    async turnOn(input) {
       const { workspaceId, userId } = input;
       const teamIds = input.usage.teamIds.map((id) => id.toLowerCase()).sort();
-      return db.transaction(async (tx) => {
+      return withAddressKey(async (tx, keepKey) => {
         if (!(await lockManager(tx, workspaceId, userId))) {
           return { outcome: "actor_inactive" };
         }
@@ -113,6 +122,7 @@ export function createPostgresAssistantStore(
           .onConflictDoNothing()
           .returning({ id: agents.id });
         if (inserted.length === 0) return { outcome: "already_on" };
+        await keepKey();
         const budgetUsd = budget.stored(input.monthlyBudgetUsd);
         if (budgetUsd > 0) {
           await budget.save(tx, workspaceId, agentId, budgetUsd);

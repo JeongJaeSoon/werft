@@ -337,6 +337,23 @@ export async function writeSecretInTx(
   return changed;
 }
 
+/**
+ * Seals what `make` answers into the slot, unless it holds a value already,
+ * whether or not that one opens. True when it did.
+ */
+export async function createSecretInTx(
+  tx: Database,
+  keys: KeysAtHand,
+  named: SecretSlot,
+  make: () => string,
+): Promise<boolean> {
+  const slot = canonical(named);
+  if ((await lockedRow(tx, slot)) !== undefined) return false;
+  keys.need({ seal: [contextOf(slot)] });
+  await write(tx, keys, slot, undefined, make(), null);
+  return true;
+}
+
 /** The value in the slot, read under the slot's lock; null when unset. */
 export async function readSecretInTx(
   tx: Database,

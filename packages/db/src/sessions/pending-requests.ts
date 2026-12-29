@@ -129,6 +129,7 @@ import {
   type SessionSourceParticipation,
 } from "./source-participation.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
 import { keepAnsweredAddresses } from "./web-addresses.ts";
 
 const ANSWER = "answer";
@@ -740,6 +741,8 @@ type PendingRequestSources = Pick<
 export function createPostgresPendingRequests(
   db: Database,
   sources: PendingRequestSources,
+  /** For the answers of a session with the assistant. */
+  box?: WebAddressBox,
 ): PendingRequestStore & PendingRequestDisplayReader {
   refuseWithoutSources(sources, [
     "servedTitle",
@@ -1339,7 +1342,13 @@ export function createPostgresPendingRequests(
                 : null,
           })
           .where(eq(pendingRequests.requestId, pending.requestId));
-        await keepAnsweredAddresses(tx, sessionId, scope.actor, input.answer);
+        await keepAnsweredAddresses(
+          tx,
+          box,
+          sessionId,
+          scope.actor,
+          input.answer,
+        );
         // Posts of a session with no workspace were refused above.
         if (posts.length > 0 && session.workspaceId !== null) {
           await sources.nameAnswerPosts(

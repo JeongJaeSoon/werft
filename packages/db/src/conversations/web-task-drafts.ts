@@ -26,6 +26,7 @@ import {
   conversationMemory,
   creditedRequesterKindOf,
   sessionAlias,
+  type WebAddressBox,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -319,9 +320,10 @@ export function createTalkToldStoreWith(
 }
 
 /** A person starting the draft their DM shows. */
-export function createPostgresWebTaskDrafts(db: Database): {
-  start: WebTaskDraftStart;
-} {
+export function createPostgresWebTaskDrafts(
+  db: Database,
+  box: WebAddressBox,
+): { start: WebTaskDraftStart } {
   return {
     start: (request) =>
       db.transaction(async (tx) => {
@@ -362,7 +364,7 @@ export function createPostgresWebTaskDrafts(db: Database): {
           UPDATE web_task_drafts
           SET accepted_body = ${request.text}, accepted_at = now()
           WHERE turn_id = ${request.turnId}::uuid`);
-        await keepStartedAddresses(tx, request.turnId, request.text);
+        await keepStartedAddresses(tx, box, request.turnId, request.text);
         // Back in the pass that opens a turn's task.
         await tx.execute(sql`
           UPDATE conversation_turns SET slack_status_reset_at = NULL

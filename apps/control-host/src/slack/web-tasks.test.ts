@@ -111,7 +111,7 @@ function writes() {
       catalog: w.catalog,
       runtimeKinds: installedRuntimeKinds,
     }),
-    drafts: schema.createPostgresWebTaskDrafts(db),
+    drafts: schema.createPostgresWebTaskDrafts(db, w.secretKey),
     moves: {
       move: async () => {
         throw new Error("nothing is moved here");

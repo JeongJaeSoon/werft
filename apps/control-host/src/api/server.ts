@@ -688,6 +688,7 @@ const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackStores = slackRemovalStores(db, secretKey, deletionRecords);
 const slackReads = {
   db,
+  secretKey,
   ...hearingPrivateChannels({ ...outbound.slack, db, secretKey, logger }),
   appStore: slackStores.apps,
   secrets: slackSecretStore,
@@ -750,7 +751,7 @@ const sessionControls = createPostgresSessionControl(db, {
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
-  inputs: createPostgresSessionUnitOfWork(db),
+  inputs: createPostgresSessionUnitOfWork(db, secretKey),
   controls: sessionControls,
   reader: sessionReader,
   catalog,
@@ -768,7 +769,10 @@ const sessionOutputs = createSessionOutputService({
   sessions,
   source: checkpoints.outputs,
 });
-const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
+const { pendingRequests, ...inboxNotices } = wireInbox(
+  slackReads,
+  authorization,
+);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -1582,23 +1586,18 @@ if (titleEgressUrl === null) {
 }
 const githubMcpGrantKey =
   egressAuthorizer === null ? null : githubMcpGrantKeyOf(secretKey);
-const slackFiles = wireSlackTurns(
-  { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
-  checkpoints.outputs,
-  skillObjects,
-);
+const slackDeps = { ...slackReads, slack: slackBotApi, access, consoleOrigin };
+const slackFiles = wireSlackTurns(slackDeps, checkpoints.outputs, skillObjects);
 const webReads = wireWebReads({
-  db,
-  logger,
+  ...slackReads,
   objectStoreUrl,
   installationHosts,
   proxy: proxyAddresses,
 });
-const slackTools = { ...slackReads, slack: slackBotApi, access, consoleOrigin };
 const werftMcp = wireWerftMcpServer(
   werftVersionOf(process.env),
   handoffs.tools,
-  { ...slackTools, webPages: webReads.reader },
+  { ...slackDeps, webPages: webReads.reader },
   installationConfig,
   github,
   tools,
@@ -1671,7 +1670,10 @@ const conversationCallStore = createPostgresConversationCalls(db);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const conversationReadToolStore = createPostgresConversationReadToolStore(db);
+const conversationReadToolStore = createPostgresConversationReadToolStore(
+  db,
+  secretKey,
+);
 const foldTalk = wireTalkFolding(
   { ...judging, ...slackLookups.postTexts },
   judgeEgressUrl,
@@ -1732,7 +1734,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  ...workerStores(db, logger, tools),
+  ...workerStores(db, logger, tools, secretKey),
   memory: agentMemory,
   ...slackFiles.gateway,
   attribution: {
@@ -1748,7 +1750,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access, authorization),
+    ...wireMcpEgress(db, logger, access, authorization, secretKey),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,
@@ -1908,8 +1910,7 @@ const authorizerListener =
                       ...wireEgressLedgers(
                         settingsConsole.connectionKeyRefused,
                         {
-                          db,
-                          logger,
+                          ...slackReads,
                           sessionBudget: installationConfig.sessionBudget,
                           counters,
                         },

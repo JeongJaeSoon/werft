@@ -7,7 +7,11 @@ import {
   recordEgressAccess,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { createWebReadService, type WebPageReader } from "@werft-ai/platform";
+import {
+  createWebReadService,
+  type SecretBox,
+  type WebPageReader,
+} from "@werft-ai/platform";
 import { egressCredentialRoutesOf } from "../api/egress/egress-credential-route.ts";
 import { askProxyToRead, type WebReadGrants } from "../api/egress/web-read.ts";
 
@@ -17,6 +21,7 @@ import { askProxyToRead, type WebReadGrants } from "../api/egress/web-read.ts";
  */
 export function wireWebReads(deps: {
   db: Database;
+  secretKey: SecretBox;
   logger: StructuredLogger;
   /** Where the object store route sends; null with checkpoints off. */
   objectStoreUrl: string | null;
@@ -25,7 +30,7 @@ export function wireWebReads(deps: {
   proxy: { host: string; port: number } | null;
 }): { reader: WebPageReader; grants: WebReadGrants } {
   const { db, logger, installationHosts, proxy } = deps;
-  const store = createPostgresWebReadStore(db);
+  const store = createPostgresWebReadStore(db, deps.secretKey);
   const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
   const service = createWebReadService({
     store,

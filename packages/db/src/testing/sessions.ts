@@ -20,6 +20,7 @@ import { settleStatus } from "../sessions/session-events.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
+import { testBox } from "./web-address-key.ts";
 
 /** Whether a start_fresh decision would be taken on the session now. */
 export async function startFreshAvailable(
@@ -103,7 +104,11 @@ export async function sendInput(
   sessionId: string,
   message: string,
 ): Promise<void> {
-  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+  const appended = await createPostgresSessionUnitOfWork(
+    db,
+    undefined,
+    testBox,
+  ).appendInputAtomic({
     principal,
     sessionId,
     idempotencyKey: crypto.randomUUID(),

@@ -9,6 +9,7 @@ import {
 import * as schema from "@werft-ai/db";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import {
   createAgentBudgetService,
   createAgentService,
@@ -142,7 +143,7 @@ beforeAll(async () => {
   });
   const service = createAssistantService({
     authorization,
-    store: schema.createPostgresAssistantStore(db),
+    store: schema.createPostgresAssistantStore(db, testBox),
     agents: store,
     saveSettings: agents.saveSettings,
   });
@@ -224,6 +225,22 @@ test("an admin turns on the one assistant, and nobody turns on a second", async 
     settings: null,
     awaiting_budget: null,
   });
+  await remove();
+});
+
+test("[보안] the key for web addresses is made with the first assistant, and the next one keeps it", async () => {
+  const key = () =>
+    db
+      .select()
+      .from(schema.secretValues)
+      .where(eq(schema.secretValues.purpose, "web_address_key"));
+  await db.delete(schema.secretValues);
+  await ask("admin", "POST", turnOn);
+  const first = await key();
+  expect(first).toHaveLength(1);
+  await remove();
+  await ask("admin", "POST", turnOn);
+  expect(await key()).toEqual(first);
   await remove();
 });
 

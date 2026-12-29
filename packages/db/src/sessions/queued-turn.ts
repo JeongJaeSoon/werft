@@ -5,10 +5,12 @@ import { turns } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { TurnGiven, TurnPlace } from "./input-participation.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
 import { keepSentAddresses } from "./web-addresses.ts";
 
 export async function insertQueuedTurn(
   tx: Database,
+  box: WebAddressBox,
   input: {
     callerChannel?: string | null;
     callerLimitDigest?: string | null;
@@ -85,6 +87,7 @@ export async function insertQueuedTurn(
       : null;
   await keepSentAddresses(
     tx,
+    box,
     { sessionId: input.sessionId, requesterId: writerId ?? null },
     [input.message],
   );

@@ -9,6 +9,7 @@ export {
 } from "./master-key-rewrap.ts";
 export {
   createPostgresSecretStore,
+  createSecretInTx,
   deleteSecretInTx,
   deleteSecretsOf,
   describeSecret,

@@ -28,6 +28,7 @@ import { dmWork } from "../testing/dm-work.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimLaunch } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { testBox } from "../testing/web-address-key.ts";
 import { recordEgressAccess } from "./egress-accesses.ts";
 import {
   insertEgressBundleEntries,
@@ -109,7 +110,7 @@ async function working(
     return { sessionId, attemptId: worker.scope.attempt_id };
   };
   const caller = await session(text);
-  const store = createPostgresWebReadStore(db);
+  const store = createPostgresWebReadStore(db, testBox);
   /** What went out: the proxy's side, with the site behind it. */
   const reached: string[] = [];
   const tokens: string[] = [];
@@ -144,6 +145,7 @@ async function working(
     met: (address: string) =>
       sessionMetAddress(
         db,
+        testBox,
         { personId: person.userId, sessionId: caller.sessionId },
         address,
       ),
@@ -224,6 +226,7 @@ test("[보안] what the assistant put in an allowed address does not come back a
   const next = await one.session("and this");
   await keepMetAddresses(
     db,
+    testBox,
     { personId, sessionId: next.sessionId },
     "tool",
     [asked, inside].map(webAddressDigests),
@@ -232,6 +235,7 @@ test("[보안] what the assistant put in an allowed address does not come back a
     expect(
       await sessionMetAddress(
         db,
+        testBox,
         { personId, sessionId: next.sessionId },
         address,
       ),

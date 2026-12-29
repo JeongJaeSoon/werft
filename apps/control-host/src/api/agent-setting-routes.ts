@@ -50,6 +50,7 @@ import {
   createWorkspaceEmergencyStopService,
   type DeletionRecords,
   type RoutineThreadFinder,
+  type SecretBox,
   type SessionStartChannels,
   type SurfaceBindingService,
   viewerFor,
@@ -101,6 +102,8 @@ export function agentSettingRoutes(deps: {
   appStore: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
   catalog: Parameters<typeof wireLookAroundWatch>[0]["catalog"];
   deletionRecords: DeletionRecords;
+  /** Turning the assistant on seals a key of the server's own. */
+  secretKey: SecretBox;
   logger: StructuredLogger;
 }): (router: ApiRouter) => void {
   const { db, authorization, agents, logger } = deps;
@@ -196,7 +199,7 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresShadowDayResultStore(db),
   });
-  const assistants = createPostgresAssistantStore(db);
+  const assistants = createPostgresAssistantStore(db, deps.secretKey);
   const assistant = createAssistantService({
     authorization,
     store: assistants,

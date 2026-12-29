@@ -10,6 +10,7 @@ import {
   admitsReservations,
   type ProviderExchangeDeps,
   providerExchangesOf,
+  type SecretBox,
   type SessionBudget,
 } from "@werft-ai/platform";
 
@@ -24,6 +25,7 @@ export function wireEgressLedgers(
   keyRefused: (connectionId: string) => Promise<boolean>,
   deps: {
     db: Parameters<typeof createProviderLine>[0];
+    secretKey: SecretBox;
     logger: ProviderExchangeDeps["logger"];
     sessionBudget: () => Promise<SessionBudget>;
     counters: { modelCallRecordsDropped: { add: (count: number) => void } };
@@ -40,7 +42,7 @@ export function wireEgressLedgers(
       }),
       logger: deps.logger,
     }),
-    webAddresses: createPostgresAssistantWebAddresses(deps.db),
+    webAddresses: createPostgresAssistantWebAddresses(deps.db, deps.secretKey),
     ...createProviderLine(deps.db),
     ...createProviderRefusals(deps.db, keyRefused),
   };

@@ -94,6 +94,7 @@ import {
   stopRoutinesOfTeam,
 } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
+import { secretTransaction } from "./secrets/secret-values.ts";
 import {
   createPostgresAchievementJudgments as createAchievementJudgmentsWith,
   createPostgresJudgmentEgress as createJudgmentEgressWith,
@@ -157,6 +158,7 @@ import {
 } from "./sessions/team-change-requests.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
+import { keepWebAddressKey } from "./sessions/web-address-key.ts";
 import { dropWrittenAddressesOfAssistant } from "./sessions/web-addresses.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
@@ -603,13 +605,20 @@ const continuationSources = {
   notices: slackSessionThreadNotices,
 };
 
-/** The acceptance of a session's input: a parked turn it wakes keeps its sources. */
-export const createPostgresSessionUnitOfWork = (db: Database) =>
+/**
+ * The acceptance of a session's input: a parked turn it wakes keeps its
+ * sources. A web address a person sends the assistant takes the box.
+ */
+export const createPostgresSessionUnitOfWork = (
+  db: Database,
+  box?: SecretBox,
+) =>
   createSessionUnitOfWorkWith(
     db,
     slackSessionInputParticipation,
     continuationSources,
     handedSessions,
+    box,
   );
 /**
  * The acceptance alone, for an installation no surface takes part in. A
@@ -618,11 +627,18 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
 export const createSessionUnitOfWorkWithoutSurface = (
   db: Database,
   participation?: Parameters<typeof createSessionUnitOfWorkWith>[1],
+  box?: SecretBox,
 ) =>
-  createSessionUnitOfWorkWith(db, participation, {
-    continuedSources: async () => null,
-    notices: slackSessionThreadNotices,
-  });
+  createSessionUnitOfWorkWith(
+    db,
+    participation,
+    {
+      continuedSources: async () => null,
+      notices: slackSessionThreadNotices,
+    },
+    undefined,
+    box,
+  );
 
 /** The pending store: an approval no one can give tells the thread. */
 export const createPostgresWorkerPendingStore = (
@@ -954,11 +970,15 @@ export const forgetRestartedNotes = async (db: Database) =>
   (await forgetWaitNotes(db)) + (await forgetFollowUpNotes(db));
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
-export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
+export const createPostgresWorkspaceMcpEgressStore = (
+  db: Database,
+  box?: SecretBox,
+) =>
   createWorkspaceMcpEgressStoreWith(
     db,
     slackSessionPlaceParticipation,
     tellMcpRefusal,
+    box,
   );
 
 /** An API connection's requests. */
@@ -1193,8 +1213,12 @@ export const createPostgresSessionPurge = (
   );
 
 /** The pending requests: a deleted source hides its request and title. */
-export const createPostgresPendingRequests = (db: Database) =>
-  createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
+export const createPostgresPendingRequests = (db: Database, box?: SecretBox) =>
+  createPendingRequestsWith(
+    db,
+    { ...continuationSources, ...stopsHandedOn },
+    box,
+  );
 
 /** The achievement judgments: a session with a deleted source is not judged. */
 export const createPostgresAchievementJudgments = (db: Database) =>
@@ -1258,12 +1282,27 @@ export const settleDeadUnknownBudget = (
     input,
   );
 
-export const createPostgresAssistantStore = (db: Database) =>
-  createAssistantStoreWith(db, {
-    stored: toStoredCost,
-    save: (tx, workspaceId, agentId, costUsd) =>
-      saveBudgetLimit(tx, workspaceId, { kind: "agent", agentId }, { costUsd }),
-  });
+/** Without `box` the assistant is found, and cannot be turned on. */
+export const createPostgresAssistantStore = (db: Database, box?: SecretBox) =>
+  createAssistantStoreWith(
+    db,
+    {
+      stored: toStoredCost,
+      save: (tx, workspaceId, agentId, costUsd) =>
+        saveBudgetLimit(
+          tx,
+          workspaceId,
+          { kind: "agent", agentId },
+          { costUsd },
+        ),
+    },
+    async (work) => {
+      if (box === undefined) throw new Error("no box to keep a key in");
+      return secretTransaction(db, box, (tx, keys) =>
+        work(tx, () => keepWebAddressKey(tx, keys)),
+      );
+    },
+  );
 
 export {
   credentialLifetimesSection,

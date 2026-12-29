@@ -562,7 +562,7 @@ export function slackSessionHandler(deps: {
         }),
     }),
     restarts: createPostgresSessionRestartStore(db),
-    pending: wireInbox(db, authorization).pendingRequests,
+    pending: wireInbox({ db, secretKey }, authorization).pendingRequests,
     agentDetails: agentStore,
     releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);

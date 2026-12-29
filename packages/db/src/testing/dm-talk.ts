@@ -17,7 +17,6 @@ import {
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   hashConversationCallToken,
-  SecretKey,
   type WebInputReceipt,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -47,6 +46,7 @@ import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 import { makeFixtureRelease } from "./spec-pins.ts";
+import { fixtureWebAddressKey, testBox } from "./web-address-key.ts";
 
 const TTL_MS = 180_000;
 
@@ -63,10 +63,7 @@ export async function dmTalkWorld(
   const installationId = randomUUID();
   const short = agentId.slice(0, 8).toUpperCase();
   const teamId = `T${short}`;
-  const secretKey = SecretKey.fromHex(
-    randomUUID().replaceAll("-", "").repeat(2),
-    "TEST_KEY",
-  );
+  const secretKey = testBox;
   await db.execute(sql`
     INSERT INTO workspaces (id, slug, name)
     VALUES (${workspaceId}::uuid, ${`ws-${short}`}, 'ws')`);
@@ -81,6 +78,7 @@ export async function dmTalkWorld(
     status: "active",
     conversationRollout: "on",
   });
+  if (kind === "assistant") await fixtureWebAddressKey(db);
   const releaseId = await makeFixtureRelease(db, { workspaceId, agentId });
   const slackAppId = randomUUID();
   await db.insert(slackApps).values({

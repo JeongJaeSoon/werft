@@ -693,6 +693,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/topic-turn-rows.ts",
   "packages/db/src/testing/turn-permit.ts",
   "packages/db/src/testing/waits.ts",
+  "packages/db/src/testing/web-address-key.ts",
   "packages/platform/src/testing/agent-welcomable-contract.ts",
   "packages/platform/src/testing/approvable-contract.ts",
   "packages/platform/src/testing/catalog-fakes.ts",

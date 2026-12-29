@@ -467,12 +467,18 @@ test("[보안] an address in the instructions is its person's word, in each run'
   const dm = await person({ linked: false });
   const { sessionId } = await opened(dm, { instructions: `Read ${mine}` });
   const met = (address: string, of = dm.userId as string) =>
-    sessionMetAddress(db, { personId: of, sessionId }, address);
+    sessionMetAddress(
+      db,
+      world.secretKey,
+      { personId: of, sessionId },
+      address,
+    );
   expect([await met(mine), await met(near)]).toEqual([true, false]);
   const other = await opened(dm);
   expect(
     await sessionMetAddress(
       db,
+      world.secretKey,
       { personId: dm.userId, sessionId: other.sessionId },
       near,
     ),

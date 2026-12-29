@@ -31,6 +31,8 @@ import { idOf, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { testBox } from "../testing/web-address-key.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
 import {
   keepGivenToTool,
   keepMetAddresses,
@@ -64,6 +66,7 @@ async function session(asked = "look into it") {
     db.transaction((tx) =>
       keepMetAddresses(
         tx,
+        testBox,
         place,
         source,
         [...webAddressesIn(text)].map(webAddressDigests),
@@ -88,8 +91,11 @@ async function session(asked = "look into it") {
     linked: (text: string) => found("page", text),
     answered: (text: string) => found("tool", text),
     given: (input: unknown) =>
-      db.transaction((tx) => keepGivenToTool(tx, place, givenDigests(input))),
-    met: (address: string) => sessionMetAddress(db, place, address),
+      db.transaction((tx) =>
+        keepGivenToTool(tx, testBox, place, givenDigests(input)),
+      ),
+    met: (address: string, box: WebAddressBox = testBox) =>
+      sessionMetAddress(db, box, place, address),
   };
 }
 
@@ -103,31 +109,30 @@ async function engineWrote(
   const { scope } = worker;
   const block =
     content.type === "text" ? content : { ...content, id: "t1", name: "Bash" };
-  const committed = await createPostgresWorkerUnitOfWork(db).commitEventsAtomic(
-    {
-      fence: {
-        sessionId,
-        attemptId: scope.attempt_id,
-        leaseEpoch: scope.lease_epoch,
-        executionGeneration: scope.execution_generation,
-        authRevision: scope.auth_revision,
-      },
-      turnId: null,
-      now: new Date(),
-      events: [
-        {
-          event: content.type === "text" ? "assistant" : "tool_use",
-          data: { type: "assistant", message: { content: [block] } },
-          source_sequence: 1,
-          occurred_at: new Date().toISOString(),
-        } as WorkerEvent,
-      ],
-      neutral: () =>
-        content.type === "text"
-          ? { text: content.text }
-          : { tool_call: { id: "t1", name: "Bash", input: content.input } },
+  const work = createPostgresWorkerUnitOfWork(db, { secretKey: testBox });
+  const committed = await work.commitEventsAtomic({
+    fence: {
+      sessionId,
+      attemptId: scope.attempt_id,
+      leaseEpoch: scope.lease_epoch,
+      executionGeneration: scope.execution_generation,
+      authRevision: scope.auth_revision,
     },
-  );
+    turnId: null,
+    now: new Date(),
+    events: [
+      {
+        event: content.type === "text" ? "assistant" : "tool_use",
+        data: { type: "assistant", message: { content: [block] } },
+        source_sequence: 1,
+        occurred_at: new Date().toISOString(),
+      } as WorkerEvent,
+    ],
+    neutral: () =>
+      content.type === "text"
+        ? { text: content.text }
+        : { tool_call: { id: "t1", name: "Bash", input: content.input } },
+  });
   expect(committed.outcome).toBe("ok");
 }
 
@@ -163,7 +168,7 @@ test("one in a drafted task is met once its person starts the text they were sho
     draft: `read ${A} and ${B}`,
     text: `read ${A}`,
   };
-  const { start: started } = createPostgresWebTaskDrafts(db);
+  const { start: started } = createPostgresWebTaskDrafts(db, testBox);
   expect(await started({ ...start, draft: B })).toBe("conflict");
   expect(await one.met(A)).toBe(false);
   expect(await started(start)).toBe("started");
@@ -203,19 +208,26 @@ test("no other agent's session or talk keeps an address", async () => {
   const [thread] = await opened.threadsOf(theirs);
   const sessionId = thread?.session_id as string;
   await opened.saidInThread(theirs, sessionId, A);
-  await keepSentAddresses(db, { sessionId, requesterId: theirs.userId }, [A]);
+  await keepSentAddresses(
+    db,
+    testBox,
+    { sessionId, requesterId: theirs.userId },
+    [A],
+  );
   await engineWrote(sessionId, { type: "text", text: A });
-  await keepAnsweredAddresses(db, turnId, A);
+  await keepAnsweredAddresses(db, testBox, turnId, A);
   expect(await kept(theirs.userId)).toEqual([]);
 });
 
 test("what goes into a session in no one's name, or another's, is not its person's words", async () => {
   const { sessionId, met } = await session();
   for (const requesterId of [null, (await world.person()).userId]) {
-    await keepSentAddresses(db, { sessionId, requesterId }, [A]);
+    await keepSentAddresses(db, testBox, { sessionId, requesterId }, [A]);
     expect(await met(A)).toBe(false);
   }
-  await keepSentAddresses(db, { sessionId, requesterId: dm.userId }, [A]);
+  await keepSentAddresses(db, testBox, { sessionId, requesterId: dm.userId }, [
+    A,
+  ]);
   expect(await met(A)).toBe(true);
 });
 
@@ -335,7 +347,12 @@ test("nor one it wrote with a tool of the worker's own, or in the talk", async (
     input: { command: `echo ${A} > note` },
   });
   const { turnId } = await dm.writeOnWeb("hello");
-  await keepAnsweredAddresses(db, turnId, "see https://talk.example/a");
+  await keepAnsweredAddresses(
+    db,
+    testBox,
+    turnId,
+    "see https://talk.example/a",
+  );
   const next = await session();
   await next.answered(`${A} https://talk.example/a`);
   expect(await next.met(A)).toBe(false);
@@ -347,7 +364,7 @@ test("a source an answer quotes may be met again in the next session", async () 
   await one.searched(A);
   await engineWrote(one.sessionId, { type: "text", text: `source: ${A}` });
   const { turnId } = await dm.writeOnWeb("and?");
-  await keepAnsweredAddresses(db, turnId, `source: ${A}`);
+  await keepAnsweredAddresses(db, testBox, turnId, `source: ${A}`);
   const next = await session();
   await next.answered(A);
   expect(await next.met(A)).toBe(true);
@@ -402,7 +419,7 @@ test("[보안] a session's and a talk's go when they are deleted, and of those t
   const one = await session(`read ${A}`);
   await one.given({ note: MADE });
   const { turnId } = await dm.writeOnWeb("and?");
-  await keepAnsweredAddresses(db, turnId, "see https://said.example/");
+  await keepAnsweredAddresses(db, testBox, turnId, "see https://said.example/");
   const left = async () =>
     rowsOf<{ of_session: number; of_topic: number }>(
       await db.execute(sql`
@@ -428,7 +445,7 @@ test("[보안] an address the assistant wrote in a deleted session or talk is me
   const one = await session();
   await one.given({ note: MADE });
   const { turnId } = await dm.writeOnWeb("and?");
-  await keepAnsweredAddresses(db, turnId, `see ${said}`);
+  await keepAnsweredAddresses(db, testBox, turnId, `see ${said}`);
   await purge(one.sessionId);
   await deleteTalk();
   for (const address of [MADE, said]) {

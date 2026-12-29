@@ -5,6 +5,7 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { StructuredLogger } from "@werft-ai/observability";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -109,7 +110,7 @@ test("the conversation turns are given the read-tool store's earlier reads", () 
     "conversationReadToolStore.earlierReads",
   ]);
   expect(madeOf("conversationReadToolStore")).toEqual([
-    "createPostgresConversationReadToolStore(db)",
+    "createPostgresConversationReadToolStore(\n  db,\n  secretKey,\n)",
   ]);
 });
 
@@ -119,7 +120,7 @@ test("a turn and a session are given how their person asks for a hide", async ()
     "turnHandOut(db, conversationCallStore, foldTalk)",
   );
   expect(spreadInto("createWorkerGateway")).toContain(
-    "workerStores(db, logger, tools)",
+    "workerStores(db, logger, tools, secretKey)",
   );
 
   const hide = { locale: "ja", page: true, mention: true } as const;
@@ -135,9 +136,14 @@ test("a turn and a session are given how their person asks for a hide", async ()
     { boundTurnPermitAtomic: async () => {} },
     () => {},
   );
-  const worker = workerStores(db, new StructuredLogger({ sinks: [] }), () => {
-    throw new Error("a claim asks nothing of connected tools");
-  });
+  const worker = workerStores(
+    db,
+    new StructuredLogger({ sinks: [] }),
+    () => {
+      throw new Error("a claim asks nothing of connected tools");
+    },
+    testBox,
+  );
   const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
   expect(await turn.hideAsk?.(turnId)).toEqual(hide);
   expect(await worker.hideAsk?.(crypto.randomUUID())).toEqual(hide);
