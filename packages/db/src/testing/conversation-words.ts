@@ -49,7 +49,8 @@ export async function putWords(
       result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
   await run(sql`
     UPDATE sessions SET title = ${word}, task_request = ${said}::jsonb,
-      task_interpretation = ${said}::jsonb, restore_failure_reason = ${word}
+      task_interpretation = ${said}::jsonb, restore_failure_reason = ${word},
+      checkpoint_pending_cause = ${JSON.stringify({ kind: "nested_repository", path: word })}::jsonb
     WHERE id = ${sessionId}::uuid`);
   await failed(db, world, sessionId, word);
   await run(sql`

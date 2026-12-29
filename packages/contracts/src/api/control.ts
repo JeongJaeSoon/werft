@@ -75,6 +75,14 @@ export const recoveryDecisionRequestSchema = z.discriminatedUnion("decision", [
     .object({ ...recoveryDecisionBase, decision: z.literal("retry_restore") })
     .strict(),
 ]);
+export const restartSessionQuerySchema = z
+  .object({
+    discard_unsaved: z.enum(["true", "false"]).optional().meta({
+      description:
+        "`true` gives up work that could not be saved (`durability.checkpoint_pending_reason`): the next worker writes the workspace of the last checkpoint over the folder. Only where there is such a checkpoint; without one, or without this, the folder stays as it is. Tell whoever asks that what was done after the last save may be lost before you send it.",
+    }),
+  })
+  .strict();
 // What a restart did at once. The new context itself starts with the
 // session's next worker, so nothing here waits on one.
 export const restartSessionResponseSchema = z

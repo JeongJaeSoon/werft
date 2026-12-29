@@ -1034,9 +1034,10 @@ function commandFor(
   session: SessionDetailData,
   // The admission a terminate's dialog was opened on, when it was.
   decidedOn: SessionDetailData["admission_state"] = session.admission_state,
+  discardUnsaved = false,
 ): SessionControl {
   const expected_revision = session.revision;
-  if (action === "restart") return { action };
+  if (action === "restart") return { action, discardUnsaved };
   if (action !== "terminate") return { action, body: { expected_revision } };
   return {
     action,
@@ -1048,6 +1049,8 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
   /** The session was started over: the chat has a line of it now. */
   readonly onRestarted?: () => void;
+  /** Starting over gives up unsaved work, as is said beside the button. */
+  readonly discards?: boolean;
   /** What else its end stops, said after what an end does. */
   readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
@@ -1072,6 +1075,7 @@ export function SessionControls({
   unavailable,
   refusal,
   onRestarted,
+  discards,
   endsToo,
 }: SessionControlsProps) {
   const { t } = useBlockText();
@@ -1152,7 +1156,7 @@ export function SessionControls({
   const run = (action: ControlAction) => {
     setOutcome(null);
     ranOn.current = actionSet;
-    control.mutate(commandFor(action, session, confirmingOn), {
+    control.mutate(commandFor(action, session, confirmingOn, discards), {
       onSuccess: (response) => {
         if (action === "restart") onRestarted?.();
         settle(

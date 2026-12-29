@@ -687,8 +687,9 @@ export type SessionControl =
       readonly body: Body["TerminateSessionRequest"];
     }
   | { readonly action: "resume"; readonly body: Body["ResumeSessionRequest"] }
-  // A new context on the same session; it takes no body.
-  | { readonly action: "restart" };
+  // A new context on the same session. `discardUnsaved`: whoever asks was told
+  // that work which is not saved goes with it.
+  | { readonly action: "restart"; readonly discardUnsaved?: boolean };
 
 /**
  * Interrupts a running turn, or pauses, terminates, resumes or restarts the
@@ -739,7 +740,11 @@ export function useSessionControl(id: string) {
           ) as Promise<ResumeSessionResponse>;
         case "restart":
           return unwrap(
-            client.POST("/v1/sessions/{id}/restart", { params }),
+            client.POST("/v1/sessions/{id}/restart", {
+              params: command.discardUnsaved
+                ? { ...params, query: { discard_unsaved: "true" } }
+                : params,
+            }),
           ) as Promise<RestartSessionResponse>;
       }
     },

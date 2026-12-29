@@ -109,6 +109,7 @@ const BUILT = [
   "session.outcomes.event.*",
   "session.outcomes.state.*",
   "session.refused.*",
+  "session.saveBlock.*",
   "sessionList.relation.*",
   "sessions.admission.*",
   "sessions.status.*",

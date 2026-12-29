@@ -97,7 +97,14 @@ import {
   sessionEndedAt,
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
-import { FromSaveNote, savesGoneOnFrom } from "./session-from-save.tsx";
+import {
+  CheckpointHeld,
+  FromSaveNote,
+  RestartLosesNote,
+  restartLoses,
+  savesGoneOnFrom,
+  WaitsForSaveNote,
+} from "./session-from-save.tsx";
 import { isByAgent } from "./session-handoff-lines.ts";
 import {
   goesOn,
@@ -112,7 +119,7 @@ import {
   SessionHeadLine,
   SessionInfo,
 } from "./session-info.tsx";
-import { BudgetExceeded, CheckpointHeld } from "./session-limits.tsx";
+import { BudgetExceeded } from "./session-limits.tsx";
 import {
   blockedReason,
   SessionBlocked,
@@ -967,6 +974,15 @@ export function SessionDetail({
               handedOver={handedOver}
             />
           ) : null}
+          {detail.durability.next_turn_waits_for_save && foot !== null ? (
+            <WaitsForSaveNote
+              session={detail}
+              restarts={
+                !onlyViews &&
+                detail.available_actions?.includes("restart") === true
+              }
+            />
+          ) : null}
           {/* Words not sent yet stay in the field, to be copied. */}
           {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
@@ -1195,8 +1211,10 @@ export function SessionDetail({
             chat. */}
         {stopped || onlyViews ? null : (
           <div className="border-t pt-3">
+            <RestartLosesNote session={detail} />
             <SessionControls
               at="tab"
+              discards={restartLoses(detail)}
               beforeEnd={carryOn?.(detail, "tab")}
               session={detail}
               unavailable={unavailable}
