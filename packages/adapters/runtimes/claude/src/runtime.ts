@@ -502,8 +502,10 @@ export function buildSdkOptions(
       : undefined;
   const rulesNotLoaded =
     judgedRules !== undefined && rulesSize(judgedRules) > RULES_SIZE;
+  // Rules of any length fit the settings, but not one argument on Linux.
+  const asArgument = (rule: string) => !rulesNotLoaded && isShellRule(rule);
   const disallowed = [
-    ...(judgedRules?.deny.filter(isShellRule) ?? []),
+    ...(judgedRules?.deny.filter(asArgument) ?? []),
     ...(config.disallowedTools ?? []),
   ];
   const notes = new Map<string, string>();
@@ -1029,7 +1031,7 @@ export function buildSdkOptions(
             ...settings,
             permissions: {
               ...judgedRules,
-              deny: judgedRules.deny.filter((rule) => !isShellRule(rule)),
+              deny: judgedRules.deny.filter((rule) => !asArgument(rule)),
             },
           },
     // A key of its own, beside the mode's settings: plan mode builds its

@@ -21,6 +21,7 @@ import {
 } from "./runtime.ts";
 import { sessionRuleUpdate } from "./session-rules.ts";
 import {
+  isShellRule,
   RULES_SIZE,
   rulesSize,
   workspaceRules,
@@ -1257,10 +1258,14 @@ test("auto: the rules together stay within a set size", async () => {
   expect(sent).toContain("Bash(git *add *.env)");
   expect(sent).toContain(`${cwd}/`);
   // What a session's start counts is what is sent, and no less.
-  const counted = rulesSize(workspaceRules(cwd, { auto: true }));
+  const rules = workspaceRules(cwd, { auto: true });
+  const counted = rulesSize(rules);
   expect(counted).toBeLessThan(RULES_SIZE);
   expect(counted).toBeGreaterThanOrEqual(sent.length);
   expect(counted).toBeLessThan(sent.length * 1.05);
+  // Refusals that fill the set size are still one argument Linux takes.
+  const argument = rules.deny.filter(isShellRule).join(",").length;
+  expect(argument + RULES_SIZE - counted).toBeLessThan(128 * 1024);
 }, 60_000);
 
 // The narrowed shell allow leaves the rules a person adds alone: a shell line
