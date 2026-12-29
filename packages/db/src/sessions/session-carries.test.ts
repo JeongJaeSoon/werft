@@ -90,7 +90,13 @@ test("a session carried on has of its source's row what the definition says it c
   const accepted = await carryOn(admin, agentReleaseId, {
     sessionId: source,
     turns: [
-      { turn: 1, asked: "asked", askedBy: "Someone", answered: "answered" },
+      {
+        turn: 1,
+        asked: "asked",
+        askedBy: "Someone",
+        answered: "answered",
+        answerLost: false,
+      },
     ],
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);

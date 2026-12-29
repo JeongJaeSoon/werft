@@ -38,7 +38,12 @@ export const carriedTurnSchema = z.object({
     description: "Who wrote it, by their name when the session was carried on.",
   }),
   answered: z.string().nullable().meta({
-    description: "What the agent said in answer; null when it said nothing.",
+    description:
+      "What the agent said in answer; null when it said nothing, or, with `answer_lost`, when what it said is not known.",
+  }),
+  answer_lost: z.literal(true).optional().meta({
+    description:
+      "Present when the installation's file storage lost records that all or part of the answer may have been in.",
   }),
   said_at: timestampSchema,
   withheld: z.boolean().meta({

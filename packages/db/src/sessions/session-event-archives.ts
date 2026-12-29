@@ -118,9 +118,16 @@ const chunkOf = (row: ChunkRecord): ArchiveChunkRow => ({
   eventCount: Number(row.event_count),
 });
 
+/** Whether the turn `t` has events in the chunk `a`, as far as times tell. */
+const mayHold = sql`a.last_created_at >= t.created_at AND NOT EXISTS (
+  SELECT 1 FROM ${sessionEventArchives} p
+  WHERE p.session_id = a.session_id AND p.through_id < a.from_id
+    AND p.last_created_at >= t.ended_at)`;
+
 /**
  * A session's chunks that hold an id past `after`, oldest first. One whose
- * file was lost has the line of the one event that stands for all of its own.
+ * file was lost has the line of the one event that stands for all of its own,
+ * with the turns that may have had some of them.
  */
 export async function archiveChunksAfter(
   db: Database,
@@ -133,17 +140,20 @@ export async function archiveChunksAfter(
         CASE WHEN version_id = ${LOST_VERSION} THEN json_build_object(
           'id', through_id, 'type', 'system',
           'payload', json_build_object('type', 'system',
-            'subtype', 'archived_events_lost', 'event_count', event_count),
+            'subtype', 'archived_events_lost', 'event_count', event_count,
+            'turn_ids', (SELECT coalesce(json_agg(t.sequence::text ORDER BY t.sequence), '[]'::json)
+              FROM ${turns} t WHERE t.session_id = a.session_id
+                AND t.started_at IS NOT NULL AND ${mayHold})),
           'occurred_at', last_occurred_at,
           'created_at', last_created_at)::text END AS lost_line
-      FROM ${sessionEventArchives}
+      FROM ${sessionEventArchives} a
       WHERE session_id = ${sessionId} AND through_id > ${after}
       ORDER BY from_id`),
   );
   return rows.map((row) => ({ ...chunkOf(row), lostLine: row.lost_line }));
 }
 
-/** Whether a turn has events in the chunk, as far as their times tell. */
+/** `mayHold` of one turn. */
 export async function chunkMayHoldTurn(
   db: Database,
   sessionId: string,
@@ -152,10 +162,7 @@ export async function chunkMayHoldTurn(
 ): Promise<boolean> {
   const [row] = rowsOf<{ may: boolean }>(
     await db.execute(sql`
-      SELECT a.last_created_at >= t.created_at AND NOT EXISTS (
-        SELECT 1 FROM ${sessionEventArchives} p
-        WHERE p.session_id = a.session_id AND p.through_id < a.from_id
-          AND p.last_created_at >= t.ended_at) AS may
+      SELECT ${mayHold} AS may
       FROM ${sessionEventArchives} a, ${turns} t
       WHERE a.session_id = ${sessionId} AND a.from_id = ${chunk.fromId}
         AND t.id = ${turnRowId}`),

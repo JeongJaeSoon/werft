@@ -183,6 +183,7 @@ async function keptWords(
       asked: said?.asked ?? null,
       askedBy: said?.asked == null ? null : said.askedBy,
       answered: said?.answered ?? null,
+      answerLost: said?.answerLost ?? false,
       saidAt,
       sources,
     };
@@ -284,7 +285,15 @@ const carriedOf = async (
     .where(eq(sessionCarriedTurns.sessionId, sessionId))
     .orderBy(asc(sessionCarriedTurns.position));
   return rows.map((row) =>
-    row.withheld ? { ...row, asked: null, askedBy: null, answered: null } : row,
+    row.withheld
+      ? {
+          ...row,
+          asked: null,
+          askedBy: null,
+          answered: null,
+          answerLost: false,
+        }
+      : row,
   );
 };
 
@@ -315,6 +324,7 @@ export async function carriedTurnViews(
     asked: row.asked,
     asked_by: row.askedBy,
     answered: row.answered,
+    ...(row.answerLost ? { answer_lost: true as const } : {}),
     said_at: row.saidAt.toISOString(),
     withheld: row.withheld,
   }));
@@ -326,6 +336,8 @@ const CARRIED_CUT_LINE =
   "The conversation was longer: its earlier part is left out here.";
 const CARRIED_CUT_WITHIN_LINE =
   "The conversation was longer: its earlier part is left out here, and the first message below is only the end of a longer one.";
+const ANSWER_LOST_LINE =
+  "The server's file storage lost records that all or part of your answer here may have been in. Do not take it that you left this unanswered.";
 const CARRIED_END_LINE = "End of that conversation. The request now:";
 
 /**
@@ -364,9 +376,10 @@ export async function carriedInput(
     )
     .limit(1);
   if (heard !== undefined) return null;
-  const messages = said.flatMap(({ asked, askedBy, answered }) => [
+  const messages = said.flatMap(({ asked, askedBy, answered, answerLost }) => [
     ...(asked === null ? [] : [{ from: "person", name: askedBy, text: asked }]),
     ...(answered === null ? [] : [{ from: "you", text: answered }]),
+    ...(answerLost ? [{ from: "platform", text: ANSWER_LOST_LINE }] : []),
   ]);
   const lines: string[] = [];
   let room = GIVEN_CHARS_MAX;

@@ -238,6 +238,8 @@ export type CarriedTurn = {
   asked: string | null;
   askedBy: string | null;
   answered: string | null;
+  /** The file storage lost records that some of the answer may have been in. */
+  answerLost: boolean;
 };
 
 /** `not_found`: the requester does not see the session (any more). */

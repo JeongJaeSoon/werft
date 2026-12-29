@@ -79,7 +79,7 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "context_gap_detected",
   "checkpoint_objects_lost",
   // Never stored: in place of the `event_count` events of an archive file the
-  // object store lost.
+  // object store lost. `turn_ids`: the turns some of them may have been of.
   "archived_events_lost",
   "checkpoint_restore_failed",
   "checkpoint_restore_fallback",
