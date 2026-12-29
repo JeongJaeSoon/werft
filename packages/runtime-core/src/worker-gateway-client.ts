@@ -28,6 +28,8 @@ import type {
   ParkDeclinedResponse,
   PendingControlRequest,
   PendingControlResponse,
+  PrivateRepositoriesRequest,
+  PrivateRepositoriesResponse,
   ProtectedCommitsRequest,
   ProtectedCommitsResponse,
   RegisterPendingRequest,
@@ -113,6 +115,13 @@ export interface WorkerGatewayClient {
   attachedEnvironment?(
     request: AttachedEnvironmentRequest,
   ): Promise<AttachedEnvironmentResponse>;
+  /**
+   * Which of the session's repositories are private. Optional: a worker
+   * without it takes them all for public.
+   */
+  privateRepositories?(
+    request: PrivateRepositoriesRequest,
+  ): Promise<PrivateRepositoriesResponse>;
   /**
    * Seals the workspace volume on the way out. Optional: a worker without it
    * leaves the volume to be restored over.

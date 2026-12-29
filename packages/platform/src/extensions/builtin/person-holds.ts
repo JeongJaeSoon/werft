@@ -1,6 +1,7 @@
-import type {
-  AuthorizationRequest,
-  AuthorizationSubject,
+import {
+  type AuthorizationRequest,
+  type AuthorizationSubject,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -17,7 +18,7 @@ export const personSubject = (
     id: userId,
     workspace_id: workspaceId,
     role: "member",
-    scopes: [],
+    scopes: [...scopesForRole("member")],
   },
   actor_user_id: userId,
   surface: { kind: "api" },
@@ -30,22 +31,22 @@ export const unlessUndecided = <T>(error: unknown, otherwise: T): T => {
 };
 
 /**
- * Whether a person holds `action` on the agent now, asked of the policy as the
+ * Whether a person holds `action` on `resource` now, asked of the policy as the
  * console asks it. Whatever cannot be confirmed is not held, save a store that
  * could not be read: the call fails, to be tried again.
  */
-export async function personHolds(
+async function holdsOn(
   authorization: AuthorizationPolicy,
-  person: { workspaceId: string; agentId: string; userId: string },
+  { workspaceId, userId }: { workspaceId: string; userId: string },
   action: AuthorizationRequest["action"],
+  resource: { kind: "agent" | "session"; id: string },
   requestId: string,
 ): Promise<boolean> {
-  const { workspaceId, agentId, userId } = person;
   try {
     const { outcome } = await authorization.authorize({
       subject: personSubject(workspaceId, userId),
       action,
-      resource: { kind: "agent", id: agentId, owner_scope: workspaceId },
+      resource: { ...resource, owner_scope: workspaceId },
       request_id: requestId,
     });
     return outcome === "allow";
@@ -53,3 +54,33 @@ export async function personHolds(
     return unlessUndecided(error, false);
   }
 }
+
+/** Whether a person holds `action` on the agent now. */
+export const personHolds = (
+  authorization: AuthorizationPolicy,
+  person: { workspaceId: string; agentId: string; userId: string },
+  action: AuthorizationRequest["action"],
+  requestId: string,
+): Promise<boolean> =>
+  holdsOn(
+    authorization,
+    person,
+    action,
+    { kind: "agent", id: person.agentId },
+    requestId,
+  );
+
+/** Whether a person may open the session now. */
+export const personReads = (
+  authorization: AuthorizationPolicy,
+  person: { workspaceId: string; userId: string },
+  sessionId: string,
+  requestId: string,
+): Promise<boolean> =>
+  holdsOn(
+    authorization,
+    person,
+    "session.read",
+    { kind: "session", id: sessionId },
+    requestId,
+  );

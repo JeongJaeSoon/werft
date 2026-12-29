@@ -36,7 +36,7 @@ docker rm bun-copy
 ~/.local/bin/bun --version
 ```
 
-번들에서 checkout으로 처음 올리거나 LocalStack 정의가 바뀔 때는 컨테이너가 재생성될 수 있다. `postgres`는 `postgres-data` 볼륨이 남지만, 메모리 기반 LocalStack(`TEST_OPS_OBJECT_STORE=localstack`)은 재생성 시 bucket이 비므로 `upgrade`가 writer를 멈추고 미수거 checkpoint 객체를 상태 디렉터리의 `upgrade-objects`로 옮긴 뒤 되돌려 넣고 re-pin한다. 공간 부족으로 실패하면 아무것도 재생성하지 않고 기존 release를 다시 연다(이때 `backup --stop`을 다시 받는다). 이미 LocalStack bucket이 비어 있으면 `upgrade`가 멈추므로 `reseed`로 백업을 복원([시험 설치 자주 막히는 곳](/run-server/self-hosting/try-locally#자주-막히는-곳))하거나 `start`로 checkpoint를 포기한 뒤 진행한다. AWS S3(`TEST_OPS_OBJECT_STORE=s3`) 설치에는 이 단계가 필요 없다.
+번들에서 checkout으로 처음 올리거나 LocalStack 정의가 바뀔 때는 컨테이너가 재생성될 수 있다. `postgres`는 `postgres-data` 볼륨이 남지만, 메모리 기반 LocalStack(`TEST_OPS_OBJECT_STORE=localstack`)은 재생성 시 bucket이 비므로 `upgrade`가 writer를 멈추고 미수거 checkpoint 객체와 옮긴 세션 기록·모델 호출의 파일을 상태 디렉터리의 `upgrade-objects`로 옮긴 뒤 되돌려 넣고 re-pin한다. 공간 부족으로 실패하면 아무것도 재생성하지 않고 기존 release를 다시 연다(이때 `backup --stop`을 다시 받는다). 이미 LocalStack bucket이 비어 있으면 `upgrade`가 멈추므로 `reseed`로 백업을 복원([시험 설치 자주 막히는 곳](/run-server/self-hosting/try-locally#자주-막히는-곳))하거나 `start`로 checkpoint를 포기한 뒤 진행한다. 옮긴 세션 기록이나 모델 호출은 `start`로 포기되지 않으므로 `reseed`로만 되돌린다. AWS S3(`TEST_OPS_OBJECT_STORE=s3`) 설치에는 이 단계가 필요 없다.
 
 ### 2. control-host → egress proxy → worker 순서
 
@@ -141,6 +141,745 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 �
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 
 <NextRelease />
+
+### `v0.7.0` 다음 판으로 올릴 때
+
+**이 판에서 되돌릴 때는 이미지만 되돌리지 않고 [SQL을 먼저 돌린다](#v080에서-되돌리는-순서).** 아래 절의 "`v0.7.0`로 되돌릴 수 있다"도 이 순서를 지킨다는 뜻이다.
+
+#### `v0.8.0`으로 올리기 전에 할 일
+
+해당하는 것만 한다. 백업은 모두 한다.
+
+1. **`v0.7.0`을 건너뛰고 올리는 설치**: [`v0.7.0` 절의 올리기 전과 올린 뒤에 할 일](#v070으로-올리기-전에-할-일)도 한다. 올리는 순서는 이 절을 따른다.
+2. **`Unassigned agents` 팀이 있는 설치**: [명단을 보고 맡을 사람을 정한다](#모든-팀이-같은-규칙을-따르는-릴리스). 그 팀의 에이전트를 맡을 팀이 따로 있으면 담당 팀을 바꾼다.
+3. **API 키로 도는 자동 작업**: [누가 만든 키를 쓰는지 본다](#agent-account-sessions).
+4. **API를 직접 부르는 프로그램, 서버 명령이나 `login-recovery.ts` 출력을 읽는 스크립트**: [변경 기록](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)의 `v0.8.0` "맞지 않는 변경"과 [지우는 이름의 표](#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)를 보고 고친다.
+5. **복제한 세션**: [필요한 파일을 내려받는다](#지운-부탁의-파일을-가리는-릴리스).
+6. **"옮기는 작업이 할 일"을 "실제로 옮김"으로 정한 설치**: [오래된 모델 호출을 먼저 세어 볼지 정한다](#오래된-모델-호출을-옮기는-릴리스). 그대로 두면 올린 뒤 첫 주간 실행에서 옮기기 시작한다. 파일 저장소가 LocalStack이면 옮긴 뒤에는 [되돌리지 못하므로](#moved-calls-no-rollback), 되돌리지 않기로 정할 때까지 "세어 보기만 함"으로 둔다. `v0.7.0`보다 앞선 판에서 올리고 그 판으로 되돌릴 수 있으면 "세어 보기만 함"으로 둔다.
+7. **DB의 `application_name` 전체를 맞춰 보는 경보나 화면**: 끝에 `+moved-calls`가 붙으므로 앞부분만 보게 고친다.
+8. **콘솔 앞에 reverse proxy를 둔 설치**: [64MB 본문을 받게 한다](#웹-콘솔에서-파일을-주고받는-릴리스).
+9. **바깥으로 나가는 주소를 좁혔고 Google Drive를 쓸 설치**: [Google 주소를 연다](#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스).
+10. **[백업](/run-server/self-hosting/backup-and-restore)한다.**
+
+#### `v0.8.0`으로 올리는 순서
+
+**`api`, `slack`, `scheduler`를 모두 내린 뒤에 migrate한다.** [2단계](#2-control-host--egress-proxy--worker-순서)의 중간 release는 만들지 않는다. [1단계](#1-대상-입력과-백업)의 준비를 마치고, 최종 release 파일로 [`upgrade`](#3-upgrade와-영향-세션)를 한 번만 실행하면 서버와 worker를 내린 뒤 migrate한다.
+
+- 그동안 웹과 Slack은 답하지 않고 로그인할 수 없으며, 도는 턴은 끊길 수 있다. 도는 턴이 없거나 적을 때 올린다.
+- 도중에 멈추면 원인을 고치고 같은 release 파일로 `upgrade`를 다시 실행한다. 멈춘 채로 앞선 판으로 되돌리지 않는다([migrate가 실패하는 때](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)).
+- **콘솔(web)을 따로 서비스하는 설치**: `api`와 egress proxy를 먼저 올리고 콘솔을 나중에 올린다. 새 콘솔은 앞선 `api`에서 공유 채널, 웹 검색, 채널 읽기 설정을 저장하지 못한다.
+
+#### `v0.8.0`으로 올린 뒤에 할 일
+
+1. 열어 둔 콘솔을 새로 고친다.
+2. [끊긴 턴 재시도 시각을 적는다](#4-끊긴-턴-재시도-시각-적기).
+3. 팀마다 관리자로 둘 사람만 남기고 나머지를 [팀 멤버로 낮춘다](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
+4. 프라이머리 오너가 없는 워크스페이스는 `Unassigned agents` 팀의 [팀 관리자를 정한다](#올리기-전에-팀-관리자를-정한다).
+
+#### `v0.8.0`에서 되돌리는 순서
+
+**파일 저장소가 LocalStack이고 모델 호출을 하나라도 옮겼으면 [되돌리지 않는다](#moved-calls-no-rollback).** 작업의 로그에 `Model call archive moved a day`가 있으면 옮긴 것이다.
+
+먼저 새 판이 떠 있는 동안 해당하는 것을 한다.
+
+1. 콘솔에서 [예약한 삭제를 확인한다](#지운-부탁의-파일을-가리는-릴리스).
+2. [거절로 멈춘 대화](#거절하면-작업이-멈추는-릴리스)에 메시지를 보낸다.
+3. [파일이 붙은 기다리는 일](#웹-콘솔에서-파일을-주고받는-릴리스)을 끝낸다.
+4. [서비스 계정으로 연결한 Google Drive](#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스)를 해제한다.
+5. 세션에서 남길 변경을 [commit해서 push한다](#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스).
+
+그다음 아래 순서로 한다. **SQL 없이 앞선 판을 띄우면 아무도 워크스페이스를 관리할 수 없다.**
+
+1. `scripts/test-ops.sh backup --stop --before-rollback`으로 서버를 모두 내린 채 백업한다. 옮긴 모델 호출이 있는 LocalStack 설치이면 아무것도 멈추지 않고 까닭을 말하며 끝난다. 그때는 다음으로 가지 않는다. PostgreSQL은 켜져 있어야 하므로 `scripts/test-ops.sh stop`은 쓰지 않는다.
+2. [되돌리는 SQL](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)을 한 번에 실행한다.
+3. 앞선 판의 checkout에서 그 판의 release 파일로 `upgrade`한다([되돌리기](#되돌리기)).
+
+#### 멤버가 나가도 워크스페이스와 에이전트의 MCP 연결이 남는 릴리스
+
+지금까지는 멤버를 비활성화하면 그 멤버가 워크스페이스나 에이전트에 붙인 MCP 연결도 끊겼다. 이 릴리스부터는 그 멤버의 개인 연결만 지우고, 워크스페이스와 에이전트의 연결은 로그인, token, 서비스 계정 가운데 무엇으로 붙였든 남긴다. 올릴 때 꼭 할 일은 없다.
+
+- 나간 사람의 계정으로 붙인 연결을 더 쓰고 싶지 않으면 끊거나 다시 연결한다. 워크스페이스의 연결은 오너가, 에이전트의 연결은 오너나 그 에이전트의 관리자가 한다. 누가 연결했는지는 연결 화면에 나온다.
+- 나간 사람이 서비스 계정의 키 파일을 가지고 있을 수 있으면 [키를 새로 만든다](/integrations/google-drive).
+- 이 릴리스 전에 끊긴 연결은 되살아나지 않는다. 다시 연결한다.
+- 앞선 판으로 되돌리면 그 뒤에 비활성화한 멤버의 연결은 전처럼 끊긴다.
+
+#### 쓰지 않는 이름과 설정을 API에서 지우는 릴리스
+
+앞선 판에서 이미 없앤 기능의 이름, 필드, 설정을 API에서 지운다. **Werft API를 직접 부르는 프로그램이 있으면 올리기 전에 아래 표를 보고 고친다.** 콘솔과 Slack만 쓰면 할 일이 없다. `api`와 `web`을 따로 올리는 설치는 `api`를 먼저 올리고, 올린 뒤 열어 둔 콘솔을 새로 고친다. 새로 고치기 전에는 GitHub 설정 저장이 실패하고, 일부 에이전트의 Slack 탭이 오류 화면이 될 수 있다.
+
+이름이 바뀐 것이다.
+
+| 어디 | 옛 이름 | 새 이름 |
+| --- | --- | --- |
+| Slack 대화 스위치의 주소 | `/v1/agents/{id}/slack/notice`, `/v1/agents/{id}/slack/notice/rollout` | `/v1/agents/{id}/slack/conversation`, `/v1/agents/{id}/slack/conversation/rollout` |
+| 오류 코드 | `RELEASE_SPEC_UNAVAILABLE` | `AGENT_SETTINGS_UNAVAILABLE` |
+| 오류의 `details.reason_code` | `release_unreadable`, `release_unapproved`, `release_repository_outside` | `settings_unreadable`, `settings_unapproved`, `settings_repository_outside` |
+| 오류의 `details` | `release_id` | `settings_id` |
+| 저장한 설정을 적용하지 못한 까닭(`draft.failure` 등) | `release_refused`, `release_unreadable` | `settings_refused`, `settings_unreadable` |
+| Slack 앱의 `warnings` | `no_active_release`, `release_unavailable` | `no_active_settings`, `settings_unavailable` |
+| Slack 판정과 웹 DM의 까닭 | `no_active_release` | `no_active_settings` |
+| Slack 지침 비교의 까닭 | `no_release` | `no_active_settings` |
+| 에이전트 설정을 저장한 영수증의 `operation` | `create_agent_release` | `save_agent_settings` |
+| 저장과 적용 영수증의 `result` | `release_id`, `previous_release_id` | `settings_id`, `previous_settings_id` |
+| 저장소를 붙이지 못한 까닭 | `allowed_in_newer_release` | `allowed_in_newer_settings` |
+| 세션 이벤트의 `subtype` | `agent_release_changed` | `agent_settings_changed` |
+
+Slack 대화 스위치의 옛 주소는 이 릴리스까지 새 주소와 같은 답을 하고, 다음에 가운데 숫자가 오르는 릴리스에서 사라진다. 나머지 옛 이름은 이 릴리스에서 바로 사라진다.
+
+지운 것이다. 응답에서는 필드가 빠지고, 요청에 넣으면 `400`이다.
+
+| 어디 | 지운 필드나 주소 |
+| --- | --- |
+| 세션의 `agent` | `settings_version_no` |
+| 에이전트 | `auto_model_migration`, `model_migration_failure` |
+| 모델 연결 | `model_successors`, `model_families` |
+| 에이전트의 GitHub 설정 | `start_repository_id` |
+| 자격 증명 수명 | `operator_key_max_days`, `org_admin_key_max_days`, 적용 미리보기의 `operator_without_expiry` |
+| 설치 설정 | `max_turn_seconds`, `queue_long_session_sec`, `turn_yield_after_sec`, `conversation_cells`, `trace_content_mode`, `trace_content_bytes`, `trace_bytes_per_trace` |
+| 워크스페이스의 GitHub 설정 | `pull_request`, `pull_request_revision` |
+| 없앤 주소(이제 `404`) | `/v1/agents/{id}/github/pull-request`, `/v1/workspaces/{id}/github-settings/pull-request` |
+
+- 이미 저장한 값은 지우지 않는다. 값이 남아 있어도 그대로 올라가고, 새 판은 그 값을 읽지 않는다.
+- 감사 기록과 영수증은 고치지 않는다. 옛 이름으로 남은 기록은 콘솔, API, 내보내기에서 그대로 읽힌다. 설정을 저장한 기록을 모두 찾으려면 `create_agent_release`와 `save_agent_settings`를 각각 고른다.
+- 무시해도 안전한 옛 환경 변수(`MAX_TURN_SECONDS`, `TRACE_CONTENT_MODE` 등)가 남아 있어도 migrate는 더는 경고하지 않는다. 보안, 데이터, 비용이 달라지는 값(`SESSION_COST_LIMIT_USD`, `STORAGE_LIMIT_BYTES` 등)은 전처럼 무시했다고 migrate의 로그에 적는다. 두 쪽 모두 앞선 판부터 읽지 않는 값이니 지운다.
+- 앞선 릴리스에서 이미 없앤 서버 명령은 대신할 방법을 알려 주던 안내도 사라지고, 부르면 없는 명령으로 실패한다. 스크립트에 남아 있으면 뺀다: `agents-without-budget.ts`, `budget-unknown.ts`, `conversation-records.ts`, `conversation-runtime-tokens.ts`, `conversation-turn.ts`, `private-channel-sessions.ts`, `slack-app.ts`, `slack-inbound-payloads.ts`, `slack-install.ts`, `slack-interaction-sign.ts`, `slack-notice.ts`, `admin.ts close-session`, `grants.ts revoke`.
+- `v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다). 되돌린 뒤에는 이 릴리스에서 설정을 저장한 기록이 에이전트의 GitHub 활동 목록에 보이지 않는다. 감사 기록에는 남는다.
+
+#### 모든 팀이 같은 규칙을 따르는 릴리스
+
+**올리기 전에 `Unassigned agents` 팀의 명단을 보고, 그 팀의 에이전트를 함께 맡을 사람이 아니면 뺀다.** 담당 팀이 없던 에이전트를 모으려고 예전 업그레이드가 만든 팀이다. 이 릴리스부터 이 팀도 다른 팀과 같은 규칙을 따른다. 팀, 에이전트, 팀에 든 사람은 그대로 남는다.
+
+이름을 바꿨을 수 있으므로 DB에서 찾는다. 결과가 없으면 이 절에서 할 일은 없다.
+
+```sql
+SELECT w.name AS workspace, t.name AS team
+FROM member_teams t JOIN workspaces w ON w.id = t.workspace_id
+WHERE t.holds_unassigned AND t.archived_at IS NULL;
+```
+
+##### 올리기 전에 팀 관리자를 정한다
+
+**이 팀에 활성 리드가 없으면 올릴 때 프라이머리 오너가 팀 관리자가 된다.** 그러면 프라이머리 오너는 이 팀을 골라 공유한 세션도 보고, 이 팀이 맡은 에이전트의 비공개 채널 연결을 승인하고, 루틴이 묻는 승인에 답할 수 있다. 팀 관리자가 된 일은 감사 기록에 남는다. 활성 리드가 있으면 그 사람이 팀 관리자가 되고, 프라이머리 오너는 들어가지 않는다.
+
+다른 사람에게 맡기려면 `v0.7.0`의 화면에서 먼저 정한다. 워크스페이스 어드민이 한다.
+
+1. 사이드바의 **관리**에서 **구성원·팀**을 열고 **팀** 탭에서 이 팀을 고른다.
+2. 맡길 사람이 팀에 없으면 **구성원 추가**로 넣는다.
+3. 그 사람 줄의 메뉴에서 **리드로 바꾸기**를 누르고 확인한다.
+4. 함께 맡을 사람이 아니면 팀에서 뺀다.
+
+프라이머리 오너가 정해지지 않은 워크스페이스에서는 아무도 팀 관리자로 세우지 않는다. 올린 뒤 워크스페이스 오너가 **멤버·팀**의 **팀** 탭에서 이 팀을 열고, 맡길 사람의 메뉴에서 **팀 관리자로 바꾸기**를 누른다.
+
+##### 이 팀의 팀 멤버가 새로 할 수 있게 되는 것
+
+이 팀이 맡은 에이전트와, 이 팀을 추가한 에이전트에서 다른 팀의 팀 멤버와 같은 일을 한다. 설정을 바꾸거나 긴급 정지를 푸는 일은 팀 관리자가 한다.
+
+- 승인 요청을 받고 답한다. 루틴이 시킨 일처럼 물을 사람이 없는 일이 밖에서 끝났는지 모른 채 세션이 끝나면 그 알림도 받는다.
+- 에이전트를 긴급 정지하고 루틴을 멈춘다.
+- 게시하지 않은 에이전트를 보고, 예산, 판정, 실행, 바깥 통신의 기록을 본다.
+- 팀 메모리를 보고, 이 팀의 세션에서 새로 배운 것을 팀 메모리에 쌓는다.
+- 볼 수 있는 세션의 성과를 확인하거나 거절한다. **확인과 거절은 되돌릴 수 없다.**
+- 다른 사람이 시작한 공유 세션의 이름을 바꾼다.
+- **API 키로 시작한 세션을 볼 수 있는 사람을 팀 멤버가 바꿀 수 있다.** 사람이 시작한 세션의 공유 범위는 팀 멤버가 바꾸지 못한다.
+- 개요와 타임라인에서 이 팀의 에이전트가 자기 담당으로 보인다.
+- 팀 안쪽 사람이 시작하고 팀 안쪽 사람만 말을 건 공유 웹 세션은 에이전트에 연결된 MCP 계정을 먼저 쓴다.
+
+##### 공유한 세션을 보는 사람
+
+**이 팀의 에이전트에서 "담당 팀이 보기"로 공유한 세션은 팀 안쪽만 본다.** 담당 팀과 추가한 팀의 사람, 에이전트 관리자, 워크스페이스 오너다. 올리기 전에 공유한 세션도 같다.
+
+- 대화는 지워지지 않는다. 시작한 사람과 이름으로 공유받은 사람은 계속 본다.
+- 팀 밖의 사람이 계속 봐야 하는 세션은 시작한 사람이 [공유 범위](/sessions/start)에서 그 사람을 이름으로 더한다.
+- 에이전트를 맡을 팀이 따로 있으면 올리기 전에 담당 팀을 바꾼다. 그러면 지난 세션도 새 팀이 본다. 올린 뒤에 바꾸면 지난 세션은 앞 팀에 남는다([담당 팀을 바꾸면](/agents/permissions#change-team)).
+
+##### 에이전트의 MCP 계정을 쓰는 세션 [#agent-account-sessions]
+
+**웹 세션과 API로 시작한 세션은 시작한 사람과 말을 건 사람이 모두 지금 에이전트의 안쪽일 때만 에이전트의 MCP 계정을 쓴다.** 안쪽은 담당 팀과 추가한 팀의 사람, 에이전트 관리자, 워크스페이스 오너다. 모든 팀의 에이전트가 같다. 에이전트 계정을 켠 Slack 채널은 그대로 쓴다. 에이전트가 스스로 도는 루틴이 연 세션은 루틴을 만든 사람과 관계없이 루틴이 도는 채널의 스위치를 따른다. 꺼진 채널에서는 워크스페이스 연결을 쓴다. 새 채널은 꺼진 채로 시작한다.
+
+MCP 서버를 에이전트 계정으로만 연결했다면, 올린 뒤 아래 세션에서 그 서버의 도구가 나오지 않는다. 워크스페이스 연결도 있으면 그 계정으로 부른다.
+
+- **안쪽이 아닌 사람이 만든 API 키로 도는 자동 작업**: 에이전트 팀의 사람이나 에이전트 관리자가 새 키를 만들고, 작업의 키를 바꾸고, 새 세션을 시작하게 한다. 만든 사람이 팀을 떠난 키도 같다. 올리기 전에 자동 작업마다 누가 만든 키를 쓰는지 본다. 까닭과 할 일은 턴의 `mcp_refusals`에 `new_key`로 나온다.
+- 안쪽이 아닌 사람이 시작한 웹 세션: 안쪽 사람이 새 세션을 직접 시작한다.
+- 담당 팀이 바뀌기 전에 공유한 세션: 새 세션을 시작하거나, 시작한 사람이 지금 팀에 다시 공유한다.
+- 다른 에이전트가 넘긴 일의 세션: 안쪽 사람이 받는 에이전트에게 직접 부탁한다.
+
+자세한 표는 [에이전트 계정](/agents/permissions#workspace-mcp-agent-account)에 있다.
+
+##### 앞선 판으로 되돌리면
+
+[역할의 이름이 바뀌는 절](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)의 되돌리는 SQL이 이 변경도 함께 되돌린다. 팀, 에이전트, 사람은 그대로이고, 올릴 때 팀 관리자가 된 프라이머리 오너는 이 팀의 리드로 남는다.
+
+**되돌리는 SQL은 이 팀의 에이전트에서 "담당 팀"에 공유한 세션을 이 팀을 고른 공유로 바꾼다.** 올리기 전에 공유한 세션과, 다른 팀으로 옮긴 에이전트의 지난 세션도 든다. 되돌린 판에서도 팀 밖의 사람에게 열리지 않는다.
+
+- 시작한 사람, 이 팀의 사람, 그 에이전트를 지금 함께 맡는 추가한 팀의 사람이 계속 본다.
+- 팀에 들지 않은 에이전트 관리자와 워크스페이스 어드민은 되돌린 뒤 이 세션을 보지 못한다. 봐야 하는 사람은 팀에 넣거나, 시작한 사람이 [공유 범위](/sessions/start)에서 이름으로 더한다.
+- 공개 채널에서 시작한 세션은 그대로다.
+- 다시 올려도 이 공유는 그대로 남는다. 담당 팀이 보게 하려면 시작한 사람이 공유 범위를 다시 고른다.
+- **SQL을 빼거나 고쳐서 돌리지 않는다.** 이 단계가 빠지면 이 세션들이 워크스페이스의 모든 구성원에게 열린다.
+
+#### 지운 부탁의 파일을 가리는 릴리스
+
+**복제한 세션에서 필요한 파일은 올리기 전에 내려받아 둔다.** 원래 세션이 [정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)되거나 삭제돼 비워졌으면, 올린 뒤에는 복제할 때 가져온 파일을 열 수 없다. 복제한 뒤에 만든 파일은 그대로 열린다. 넘겨받은 일은 넘긴 세션이 비워졌고 어느 부탁의 것인지 기록이 없으면 그 세션의 파일을 모두 열 수 없다.
+
+올린 뒤에는 Slack에서 지워진 부탁의 파일을 아무도 내려받을 수 없다. 올리기 전에 지워진 부탁의 파일도 같다. 무엇이 가려지는지는 [근거가 된 글이 지워지면](/integrations/slack-data#근거가-된-글이-지워지면)을 본다.
+
+- **지워지지 않은 부탁의 옛 파일이 함께 가려질 수 있다.** 올리기 전에 저장한 것에는 어느 부탁이 파일을 바꿨는지가 없다. 그래서 같은 세션에서 지워진 부탁보다 뒤에 만들었거나 고친 파일은 가린다. 올린 뒤에 저장한 것은 부탁마다 가린다.
+- **올리기 전의 요청은 에이전트가 읽기만 한 글이 지워져도 파일이 가려질 수 있다.** 올리기 전의 기록은 부탁한 글과 읽은 글을 나누지 않는다. 올린 뒤의 요청은 부탁한 글이 지워질 때만 가린다.
+- **가려진 파일은 다시 열 수 없다.** 만든 파일과 웹에서 건넨 파일은 서버에 남지만, 여는 설정은 없다. 필요한 것은 새 글로 다시 부탁해 만든다.
+- **워크스페이스 오너도 자기의 숨긴 대화를 [삭제할 수 있다](/run-server/self-hosting/reference/storage#삭제하면).** 프라이머리 오너는 오너가 예약한 것을 7일 안에 취소할 수 있다. DM으로 알림을 받으려면 [Werft 앱](/integrations/slack#werft-app)을 연결한다.
+
+`v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다). 되돌리기 전에 콘솔의 **세션 관리 > 숨긴 대화**에서 예약한 삭제를 확인하고, 하지 않을 것을 취소한다. 이 판의 가리기는 되돌린 동안과 옛 api가 함께 도는 동안에는 적용되지 않는다. 그동안 저장한 파일은 다시 올린 뒤 어느 부탁의 것인지 알 수 없는 파일로 다룬다.
+
+#### 거절하면 작업이 멈추는 릴리스
+
+이 릴리스부터 사람이 도구 권한을 거절하면 작업이 멈추고 사람의 말을 기다린다. 멈춰 있는 동안 온 다른 입력은 따로 두었다가 그 말과 함께 전한다([거절하면 멈춘다](/sessions/waiting-and-resume#denial)). 올릴 때 할 일은 없다.
+
+- `v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다). DB에 더한 칸 하나와 색인 하나는 그대로 두어도 된다.
+- **되돌리기 전에, 거절로 멈춰 있는 대화에서 따로 둔 입력을 에이전트에게 전하려면 그 대화에 먼저 메시지를 보낸다.** 되돌린 동안 보낸 메시지에는 따로 둔 입력이 실리지 않고, 다시 올린 뒤에도 전해지지 않는다. 글은 화면에 남는다.
+
+#### 오래된 모델 호출을 옮기는 릴리스
+
+**파일 저장소를 켜고 콘솔의 설정 > 시스템 > 세션 규칙에서 "옮기는 작업이 할 일"을 "실제로 옮김"으로 정한 설치만 올리기 전에 읽는다.** 이 릴리스부터 그 작업이 정한 일수가 지난 [모델 호출](/run-server/self-hosting/reference/storage#모델-호출-보관)도 따로 묻지 않고 파일 저장소로 옮기고 DB에서 지운다. 옮긴 뒤에도 화면과 API에는 전과 같이 나오며, DB로 되돌려 넣는 명령은 없다.
+
+- **파일 저장소가 LocalStack이면** 올리기 전에 "세어 보기만 함"으로 바꾸고, 앞선 판으로 되돌리지 않기로 정할 때까지 그대로 둔다. 하나라도 옮긴 뒤에는 [되돌리지 않는다](#moved-calls-no-rollback).
+- **이미 "실제로 옮김"이면 올린 뒤 첫 주간 실행에서 옮기기 시작한다.** 따로 알리지 않는다. Compose는 매주 목요일 00:00(UTC), Helm의 기본은 일요일 05:00이다. 그 시각 바로 앞에 올리면 몇 분 만에 시작할 수도 있다. 이미 올렸으면 그 전에 "세어 보기만 함"으로 바꾼다.
+- **먼저 얼마나 옮기는지 보려면** 올리기 전에 "세어 보기만 함"으로 바꾼다. 올린 뒤 작업의 로그 `Model call archive would move a day`에 날과 호출 수가 남는다.
+- **옮기지 않으려면** "세어 보기만 함"으로 두거나 일수를 `0`으로 정한다. 세션 기록도 함께 멈춘다. 모델 호출만 따로 끄는 설정은 없다.
+- **모든 서버가 이 판이 된 뒤에 옮기기 시작한다.** 앞 판의 서버가 하나라도 떠 있거나 확인할 수 없으면 옮기지 않고 다음 실행에서 다시 본다. 모니터링 도구나 `psql`이 Werft와 같은 DB 사용자로 붙어 있어도 옮기지 않는다. 앞 판의 서버가 다른 DB 사용자로 붙고 `application_name`도 직접 정한 것이면 작업이 알아낼 수 없으니, 그런 서버는 올리기 전에 내린다. [까닭을 보는 법](/run-server/self-hosting/reference/storage#모델-호출-보관)을 본다.
+- **DB 연결의 이름은 모든 설치에서 바뀐다.** `application_name`의 끝에 `+moved-calls`가 붙는다. `werft:api`처럼 이름 전체를 맞춰 보는 경보나 화면이 있으면 앞부분만 보게 고친다.
+- **백업과 복원에는 이 판의 checkout을 쓴다.** 앞 판의 `scripts/restore.sh`는 옮긴 파일을 되돌려 넣어도 새 version을 DB에 적지 않고 legal hold도 걸지 않아, 복원한 설치에서 옮긴 날을 읽지 못한다.
+
+아직 옮긴 호출이 없으면 `v0.7.0`까지 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다). 옮긴 뒤에는 파일 저장소에 따라 다르다.
+
+- **LocalStack**(`TEST_OPS_OBJECT_STORE=localstack`): [되돌리지 않는다](#moved-calls-no-rollback).
+- **AWS S3**: `v0.7.0`으로 되돌려도 옮긴 날의 목록과 상세가 보인다. `v0.7.0`의 `upgrade`가 S3의 파일을 다시 올리지 않아 version이 그대로이기 때문이다. 코드로만 확인했고 실제로 되돌려 보지는 않았다.
+
+##### LocalStack 설치는 모델 호출을 옮긴 뒤 되돌리지 않는다 [#moved-calls-no-rollback]
+
+`v0.7.0`의 `upgrade`가 LocalStack을 다시 만들면 파일마다 version이 새로 생기는데, `v0.7.0`은 옮긴 모델 호출의 새 version을 DB에 적지 않는다. `upgrade`는 성공으로 끝나지만 옮긴 날의 모델 호출 목록, 요약, CSV가 503으로 답하고, `v0.8.0`으로 다시 올리기도 멈춘다.
+
+[되돌리는 순서](#v080에서-되돌리는-순서)의 `backup --stop --before-rollback`은 옮긴 호출이 있는 LocalStack 설치이면 아무것도 멈추지 않고 끝난다. 그러면 이 판에 그대로 있는다. 이미 되돌렸으면 [아래](#moved-calls-unreadable)를 본다.
+
+##### 옮긴 모델 호출의 파일 때문에 `upgrade`가 멈출 때 [#moved-calls-unreadable]
+
+`upgrade refused: the object store does not hold … file(s) of moved model calls`는 옮긴 모델 호출의 파일이 DB에 적힌 대로 읽히지 않는다는 뜻이다. 옮긴 호출이 있는 LocalStack 설치를 `v0.7.0`으로 되돌린 뒤 다시 올릴 때 나올 수 있다.
+
+- 서버를 내리기 전에 멈추므로 떠 있던 판이 계속 돈다. 로그인, 세션, 비용 요약은 되고, 옮긴 날의 모델 호출 목록, 요약, CSV는 503으로 답한다.
+- 세션의 checkpoint와는 다른 문제다. `--approve-sessions`로는 넘어가지 않는다.
+
+되돌린 뒤에도 파일의 내용이 저장소에 남아 있으면 DB에 적힌 version만 고쳐 다시 읽을 수 있다. 서버는 내리지 않는다.
+
+1. `v0.8.0`의 checkout에서 `scripts/test-ops.sh repin-moved-calls`를 실행한다. 옮긴 파일을 모두 읽어 내용이 DB에 적힌 sha256과 같은지 확인하고, 모두 같을 때만 지금의 version을 DB에 적는다. 이미 맞는 파일은 그대로 두며, 도중에 끊기면 다시 실행한다.
+2. 콘솔에서 옮긴 날의 모델 호출이 열리는지 본다. 이대로 앞선 판을 계속 써도 된다.
+3. 다시 올리려면 같은 checkout에서 `v0.8.0`의 release 파일로 `upgrade`한다.
+
+내용이 다르거나 없는 파일이 하나라도 있으면 그 이름을 말하고 아무것도 고치지 않는다. 그 파일은 이 명령으로 되살리지 못한다. 고친 뒤 앞선 판의 `upgrade`가 LocalStack을 또 다시 만들면 같은 일이 생기므로 1번부터 다시 한다.
+
+##### `v0.6.21`로 되돌리면 비어 보이는 것 [#moved-calls-v0621]
+
+LocalStack 설치는 여기서도 [되돌리지 않는다](#moved-calls-no-rollback).
+
+**`v0.7.0`을 건너뛰고 올린 설치가 `v0.6.21`로 되돌리면 옮긴 날의 모델 호출이 비어 보인다.** `v0.6.21`은 옮긴 파일을 읽지 못한다.
+
+- 비어 보이는 것: 옮긴 날의 모델 호출 목록, 상세, CSV, 그리고 턴이나 도구 호출에서 모델 호출로 가는 링크. 옮긴 날이 든 기간의 요약도 비거나 적게 나올 수 있다.
+- 그대로인 것: 비용과 예산, 세션과 대화의 내용.
+- 파일은 지워지지 않는다. `v0.7.0` 이상으로 다시 올리면 모두 다시 보인다.
+- `v0.6.21`로 되돌릴 수도 있으면, 되돌리지 않기로 정할 때까지 "세어 보기만 함"으로 둔다.
+
+#### 막힌 주소와 허용 요청의 API 칸이 바뀌는 릴리스
+
+이 API를 읽는 프로그램이 있을 때만 할 일이 있다. `v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다).
+
+- **호환되지 않는 API 변경이 있다.** `GET /v1/workspace/egress-denials`와 `GET /v1/agents/{id}/egress-denials`의 줄, 허용 요청(`…/egress-allow-requests`)의 `agents`에서 `first_denied_at`은 `first_denied_on`, `last_denied_at`은 `last_denied_on`이 되고 값은 UTC 날짜(`YYYY-MM-DD`)다. 새로 남는 `request_egress_destination` receipt도 같다. 허용 요청의 `agents`에서는 두 칸이 답에 없을 수 있다. 이 값을 읽는 프로그램을 고친다.
+- **턴 수가 선택 칸이 된다.** 막힌 주소 목록의 `denied_turns`, 접속한 주소 목록(`GET /v1/workspace/egress-accesses`, `GET /v1/agents/{id}/egress-accesses`)의 `turns`, 허용 요청의 `recorded_denied_turns`는 답에 없을 수 있다. 새로 남는 `request_egress_destination` receipt에는 `recorded_denied_turns`가 없다. 이 값이 늘 있다고 보는 프로그램을 고친다.
+- 올리기 전에 받은 두 막힌 주소 목록의 `next_cursor`는 `400`으로 거절된다. 첫 쪽부터 다시 읽는다.
+- git과 공개 패키지 받기의 요청 수와 바이트는 api와 egress proxy가 모두 새 판이 된 뒤의 접속부터 센다. 그 전의 접속은 `GET /v1/workspace/egress-log`에서 `null`(알 수 없음)이다.
+
+#### 역할의 이름과 팀 멤버의 권한이 바뀌는 릴리스
+
+**`api`, `slack`, `scheduler`를 모두 내린 뒤에 migrate를 돌린다.** worker 이미지가 바뀌는 `upgrade`는 옛 서버를 멈춘 뒤에 migrate를 돌리므로, [2단계](#2-control-host--egress-proxy--worker-순서)의 중간 release를 쓰지 않고 최종 release로 한 번만 실행하면 된다. 순서를 어겨 옛 서버가 남으면 옛 서버에서는 워크스페이스 오너의 로그인이 500으로 실패한다. 옛 서버가 누구에게도 올리기 전보다 많은 일을 허락하지는 않는다. Kubernetes에서는 제어 영역을 바꾸기 바로 앞에서 셋을 0으로 줄인다([제어 영역 교체](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
+
+이 릴리스는 역할을 이렇게 옮긴다.
+
+- **워크스페이스 어드민은 워크스페이스 오너가 된다.** 할 수 있는 일은 같다. 프라이머리 오너는 그대로다.
+- **팀의 리드와 팀원은 모두 그 팀의 팀 관리자가 된다.** 앞선 판에서는 팀에 든 사람이 모두 그 팀이 맡은 에이전트의 관리자였다. 그래서 올린 직후에 에이전트의 일을 잃는 사람은 없다. 담당 팀이 없던 에이전트를 모아 둔 팀만 다르다. 이 팀은 리드만 팀 관리자가 되고 나머지는 팀 멤버로 남는다([이 팀에서 달라지는 것](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)). 팀 관리자는 이제 자기 팀의 사람을 넣고 빼고, 팀 관리자를 정하고, 팀 이름을 바꾼다. 앞선 판에서는 워크스페이스 어드민만 했다.
+- **팀에 넣은 사람에게는 그 팀의 것이 열린다.** 팀이 맡은 에이전트와 그 팀에 공유한 세션을 보고 쓴다. 팀 관리자에게도 이 점을 알린다.
+- **역할이나 예외를 받은 팀의 사람은 워크스페이스 오너만 넣고 뺀다.** 앞선 판에서 팀에 준 권한 그룹도 여기에 든다. 자세한 것은 [역할이나 예외를 받은 팀](/roles-and-permissions#assigned-teams)에서 본다.
+- **이메일은 워크스페이스 오너에게만 보인다.** 자기 팀의 사람과 에이전트 관리자의 목록에서도 오너가 아니면 이름만 나온다.
+- **이름에 적힌 이메일은 `@` 앞부분만 남는다.** 이름 칸에 이메일을 적은 사람은 `@` 앞부분이 이름이 되고, 앞으로 저장하는 이름도 같다. 다른 이름을 쓰려면 본인이 **내 계정**에서 바꾼다. 앞선 판으로 되돌려도 바뀐 이름은 돌아오지 않는다.
+- **올린 뒤에 팀에 넣는 사람은 팀 멤버다.** 팀 멤버는 에이전트를 쓰고, 기록을 보고, 승인을 묻는 것에 답하고, 긴급 정지하고, 루틴을 멈춘다. 설정, 연결, 채널, API 키, 쓸 수 있는 사람은 팀 관리자가 정한다. 자세한 것은 [권한](/agents/permissions)에서 본다. 올린 뒤에 팀마다 관리자로 남을 사람을 고르고 나머지를 팀 멤버로 낮춘다.
+- **권한 설정의 권한 그룹은 역할이 된다.** 모든 사람이 할 수 있는 일은 그대로다. 역할에 담겨 있던 그룹은 그 역할에 합치고, 팀이나 사람에게 바로 준 그룹은 같은 이름의 역할로 바꿔 그대로 준다. 이름이 겹치면 뒤에 번호를 붙이고, 쓰지 않던 그룹은 아무에게도 주지 않은 역할로 남긴다. 앞선 판에서 내보낸 권한 문서도 그대로 가져올 수 있다.
+- **다 쓰지 않은 첫 설정 링크는 지운다.** 필요하면 다시 만든다.
+- **비밀번호 로그인을 닫아 둔 설치에서는 프라이머리 오너만 비밀번호로 로그인한다.** 프라이머리 오너에게 비밀번호가 없으면 앞에서 정한 사람이 그대로 남고, 프라이머리 오너가 비밀번호를 만들면 바뀐다. 프라이머리 오너로 바뀌면 앞 사람이 비밀번호로 연 로그인은 끊긴다([비상 로그인](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
+- **비밀번호가 없는 사람이 처음 비밀번호를 만드는 것은 프라이머리 오너와 워크스페이스 오너만 할 수 있다.** 이미 있는 비밀번호를 바꾸는 일과 초대 링크, 재설정 링크로 만드는 일은 그대로다. 회사 로그인만 쓰게 하려면 비밀번호 로그인을 닫고, 나간 사람은 Werft에서도 끈다([비밀번호 로그인 닫기](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
+- **API를 부르는 프로그램을 고친다.** 역할의 값, 경로와 칸의 이름, 오류 코드가 바뀐다. 옛 이름으로 요청하면 거절하며 `reason_code: renamed`와 새 이름을 알려 준다. 응답에는 새 이름만 온다. 바뀐 이름은 [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)에 있다.
+
+migrate는 올린 뒤에 에이전트를 관리하지 못하게 되는 사람이 하나라도 있으면 그 수를 적고 실패하며, 이 migration은 아무것도 바꾸지 않는다. `users`, `memberships`, `invites`, `agents`와 팀의 표를 잠그고, 30초 안에 잠금을 얻지 못하면 실패한다. 이때는 다시 실행한다. 도중에 멈춘 채로 앞선 판으로 되돌리지 않는다. 업그레이드를 끝낸 뒤에 아래 되돌리는 SQL을 돌린다.
+
+**앞선 판으로 되돌리려면 아래 SQL을 먼저 돌린다.** 이미지만 되돌리면 서버는 뜨지만, 앞선 판이 오너라는 역할을 몰라 아무도 워크스페이스를 관리할 수 없다. 서버를 모두 내리고, 백업을 받고, 아래를 한 번에 실행한 뒤 앞선 판을 띄운다.
+
+- **팀 멤버가 다시 에이전트 관리자가 된다.** 앞선 판의 규칙이다. 올린 뒤에 팀 멤버로 넣거나 낮춘 사람도 여기에 든다.
+- 팀 관리자는 모두 리드가 된다. 올리기 전에 누가 리드였는지는 되살리지 못한다. 앞선 판에서 리드와 팀원이 할 수 있는 일은 같다.
+- **되돌렸다가 다시 올리면 팀 멤버로 낮춰 둔 사람도 다시 팀 관리자가 된다.** 처음 올릴 때와 같은 규칙으로 옮기기 때문이다. 다시 올린 뒤에 팀마다 한 번 더 낮춘다.
+- 권한 설정에서 만든 역할과 할당은 앞선 판에서도 같은 판정을 낸다. 합치거나 바꾼 그룹이 다시 나뉘지는 않는다.
+- **`Unassigned agents` 팀의 에이전트에서 "담당 팀"에 공유한 세션은 그 팀을 고른 공유로 바뀐다.** 누가 계속 보는지는 [모든 팀이 같은 규칙을 따르는 절](#모든-팀이-같은-규칙을-따르는-릴리스)의 되돌리기에 있다.
+- 마지막의 `DELETE`는 다시 올릴 때 migration이 돌게 한다. 빠뜨리고 다시 올리면 역할이 옮겨지지 않는다.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '30s';
+LOCK TABLE users, memberships, invites, member_teams, member_team_members
+  IN SHARE ROW EXCLUSIVE MODE;
+
+DROP TRIGGER setup_link_epoch_on_membership_change ON memberships;
+DROP TRIGGER setup_link_epoch_on_membership_delete ON memberships;
+DROP TRIGGER memberships_keep_admin_update ON memberships;
+DROP TRIGGER memberships_keep_admin_delete ON memberships;
+DROP TRIGGER memberships_hold_new_admin ON memberships;
+DROP TRIGGER memberships_keep_primary_owner_update ON memberships;
+DROP TRIGGER memberships_keep_primary_owner_delete ON memberships;
+DROP TRIGGER team_managers_keep_one ON member_team_members;
+DROP FUNCTION team_managers_keep_one();
+DROP TRIGGER users_name_without_email ON users;
+DROP FUNCTION users_name_without_email();
+ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
+ALTER TABLE invites DROP CONSTRAINT invites_role_check;
+ALTER TABLE member_team_members DROP CONSTRAINT member_team_members_role_check;
+
+UPDATE memberships SET role = 'admin' WHERE role = 'owner';
+UPDATE invites SET role = 'admin' WHERE role = 'owner';
+UPDATE member_team_members SET role = 'lead' WHERE role = 'manager';
+DELETE FROM setup_links;
+
+ALTER TABLE memberships ADD CONSTRAINT memberships_role_check
+  CHECK (role IN ('admin', 'member'));
+ALTER TABLE invites ADD CONSTRAINT invites_role_check
+  CHECK (role IN ('admin', 'member'));
+ALTER TABLE member_team_members ADD CONSTRAINT member_team_members_role_check
+  CHECK (role IN ('lead', 'member'));
+
+CREATE OR REPLACE FUNCTION "memberships_keep_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  places uuid[];
+  place uuid;
+  account uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'users' THEN
+    IF TG_OP = 'INSERT' THEN
+      account := NEW."id";
+    ELSE
+      account := OLD."id";
+    END IF;
+    SELECT array_agg(DISTINCT m."workspace_id" ORDER BY m."workspace_id")
+    INTO places
+    FROM "memberships" AS m
+    WHERE m."user_id" = account;
+  ELSE
+    places := ARRAY[OLD."workspace_id"];
+  END IF;
+  IF cardinality(places) > 0 AND current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'a write that can take a live admin away runs under READ COMMITTED only'
+      USING ERRCODE = 'invalid_transaction_state';
+  END IF;
+  FOREACH place IN ARRAY coalesce(places, '{}'::uuid[]) LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('memberships_keep_admin'), hashtext(place::text));
+    IF account IS NOT NULL AND NOT EXISTS (
+      SELECT 1
+      FROM "memberships" AS m
+      WHERE m."workspace_id" = place
+        AND m."user_id" = account
+        AND m."role" = 'admin'
+        AND m."disabled_at" IS NULL
+    ) THEN
+      CONTINUE;
+    END IF;
+    IF EXISTS (SELECT 1 FROM "workspaces" WHERE "id" = place) AND NOT EXISTS (
+      SELECT 1
+      FROM "memberships" AS m
+      JOIN "users" AS u ON u."id" = m."user_id"
+      WHERE m."workspace_id" = place
+        AND m."role" = 'admin'
+        AND m."disabled_at" IS NULL
+        AND u."disabled_at" IS NULL
+    ) THEN
+      RAISE EXCEPTION 'workspace % would be left with no live admin', place
+        USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "primary_owner_stays_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  place uuid;
+  account uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'workspaces' THEN
+    place := NEW."id";
+  ELSIF TG_TABLE_NAME = 'memberships' THEN
+    place := OLD."workspace_id";
+  ELSE
+    account := OLD."id";
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM "workspaces" AS w
+    WHERE (w."id" = place OR w."primary_owner_user_id" = account)
+      AND w."primary_owner_user_id" IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "memberships" AS m
+        JOIN "users" AS u ON u."id" = m."user_id"
+        WHERE m."workspace_id" = w."id"
+          AND m."user_id" = w."primary_owner_user_id"
+          AND m."role" = 'admin'
+          AND m."disabled_at" IS NULL
+          AND u."disabled_at" IS NULL
+      )
+  ) THEN
+    RAISE EXCEPTION 'the primary owner would no longer be a live admin'
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER "setup_link_epoch_on_membership_change"
+  AFTER UPDATE OF "role", "disabled_at" ON "memberships"
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL))
+  EXECUTE FUNCTION "setup_link_epoch_bump"();
+CREATE TRIGGER "setup_link_epoch_on_membership_delete"
+  AFTER DELETE ON "memberships"
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "setup_link_epoch_bump"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_admin_update"
+  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL OR NEW."workspace_id" IS DISTINCT FROM OLD."workspace_id" OR NEW."user_id" IS DISTINCT FROM OLD."user_id"))
+  EXECUTE FUNCTION "memberships_keep_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_admin_delete"
+  AFTER DELETE ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "memberships_keep_admin"();
+CREATE TRIGGER "memberships_hold_new_admin"
+  AFTER INSERT OR UPDATE OF "role", "disabled_at", "user_id", "workspace_id" ON "memberships"
+  FOR EACH ROW WHEN (NEW."role" = 'admin' AND NEW."disabled_at" IS NULL)
+  EXECUTE FUNCTION "memberships_hold_new_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_update"
+  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "primary_owner_stays_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_delete"
+  AFTER DELETE ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "primary_owner_stays_admin"();
+
+CREATE OR REPLACE FUNCTION "agent_admins_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW."agent_id" = OLD."agent_id" THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  -- Only a delete rides on its team's archive, and only one made in this
+  -- transaction: the archive stamps now(), the transaction's start. A row
+  -- moved to another agent is checked. Nested: OLD of agent_admins has no
+  -- team_id to read.
+  IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'agent_admin_teams' THEN
+    IF EXISTS (
+      SELECT 1 FROM "member_teams"
+      WHERE "id" = OLD."team_id" AND "archived_at" = now()
+    ) THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  -- Locked before the rows are read: two transactions taking the agent's last
+  -- two rows queue here, and the second reads the first one's commit.
+  PERFORM 1 FROM "agents" AS a
+  JOIN "member_teams" AS t ON t."id" = a."managing_team_id"
+  WHERE a."id" = OLD."agent_id" AND a."deleted_at" IS NULL
+    AND t."holds_unassigned"
+  FOR NO KEY UPDATE OF a;
+  IF FOUND AND NOT EXISTS (
+    SELECT 1 FROM "agent_admins" WHERE "agent_id" = OLD."agent_id"
+  ) AND NOT EXISTS (
+    SELECT 1 FROM "agent_admin_teams" WHERE "agent_id" = OLD."agent_id"
+  ) THEN
+    RAISE EXCEPTION 'agent % would be left with no admin', OLD."agent_id"
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER "agent_admin_teams_keep_one"
+  AFTER DELETE OR UPDATE OF agent_id ON "agent_admin_teams"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();
+CREATE CONSTRAINT TRIGGER "agent_admins_keep_one"
+  AFTER DELETE OR UPDATE OF agent_id ON "agent_admins"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();
+
+CREATE OR REPLACE FUNCTION "agent_team_periods_follow"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  changed_at timestamptz;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
+    VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", '-infinity');
+    RETURN NULL;
+  END IF;
+  -- The clock, not the transaction's start: a session made while this waited
+  -- for the agent's row was still made for the team it leaves. Never at or
+  -- before the period it ends, should the clock have gone back.
+  SELECT greatest(clock_timestamp(), "started_at" + interval '1 microsecond') INTO changed_at
+  FROM "public"."agent_team_periods"
+  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+  INSERT INTO "public"."agent_team_changes" ("agent_id", "workspace_id", "from_team_id", "to_team_id", "changed_at")
+  VALUES (NEW."id", NEW."workspace_id", OLD."managing_team_id", NEW."managing_team_id", changed_at)
+  ON CONFLICT ("agent_id") DO UPDATE SET
+    "from_team_id" = excluded."from_team_id", "to_team_id" = excluded."to_team_id",
+    "changed_at" = excluded."changed_at", "record" = NULL,
+    "connections_reviewed_at" = NULL, "repositories_reviewed_at" = NULL,
+    "routines_reviewed_at" = NULL, "keys_reviewed_at" = NULL;
+  IF EXISTS (
+    SELECT 1 FROM "public"."member_teams"
+    WHERE "id" = OLD."managing_team_id" AND "holds_unassigned"
+  ) THEN
+    UPDATE "public"."agent_team_periods" SET "team_id" = NEW."managing_team_id"
+    WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+    RETURN NULL;
+  END IF;
+  UPDATE "public"."agent_team_periods" SET "ended_at" = changed_at
+  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+  INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
+  VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", changed_at);
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "managing_team_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  team uuid;
+  only_agent uuid;
+  emptied uuid[];
+BEGIN
+  IF TG_TABLE_NAME = 'member_team_members' THEN
+    IF TG_OP = 'UPDATE' AND NEW."removed_at" IS NULL
+      AND NEW."team_id" = OLD."team_id" AND NEW."user_id" = OLD."user_id" THEN
+      RETURN NULL;
+    END IF;
+    IF OLD."removed_at" IS NOT NULL THEN
+      RETURN NULL;
+    END IF;
+    -- Only an active person leaving can empty the team: one already disabled
+    -- held nothing, and a team with no active member stays as it was.
+    IF NOT EXISTS (
+      SELECT 1 FROM "public"."memberships" AS m
+      JOIN "public"."users" AS u ON u."id" = m."user_id"
+      WHERE m."workspace_id" = OLD."workspace_id" AND m."user_id" = OLD."user_id"
+        AND m."disabled_at" IS NULL AND u."disabled_at" IS NULL
+    ) THEN
+      RETURN NULL;
+    END IF;
+    team := OLD."team_id";
+  ELSIF TG_TABLE_NAME = 'agents' THEN
+    IF NEW."managing_team_id" = OLD."managing_team_id" THEN
+      RETURN NULL;
+    END IF;
+    team := NEW."managing_team_id";
+    only_agent := NEW."id";
+  ELSE
+    IF NEW."archived_at" IS NULL OR OLD."archived_at" IS NOT NULL THEN
+      RETURN NULL;
+    END IF;
+    team := NEW."id";
+  END IF;
+  -- Locked before the members are read: the changes above take this row
+  -- first, so two of them on one team queue here and the second reads the
+  -- first one's commit.
+  PERFORM 1 FROM "public"."member_teams" WHERE "id" = team FOR NO KEY UPDATE;
+  SELECT array_agg(a."id" ORDER BY a."id") INTO emptied
+  FROM "public"."agents" AS a
+  JOIN "public"."member_teams" AS t ON t."id" = a."managing_team_id"
+  WHERE a."managing_team_id" = team
+    AND (only_agent IS NULL OR a."id" = only_agent)
+    AND a."deleted_at" IS NULL
+    AND a."status" <> 'archived'
+    AND NOT t."holds_unassigned"
+    AND (t."archived_at" IS NOT NULL OR NOT EXISTS (
+      SELECT 1 FROM "public"."member_team_members" AS mm
+      JOIN "public"."memberships" AS m
+        ON m."workspace_id" = a."workspace_id" AND m."user_id" = mm."user_id"
+      JOIN "public"."users" AS u ON u."id" = mm."user_id"
+      WHERE mm."team_id" = t."id" AND mm."removed_at" IS NULL
+        AND m."disabled_at" IS NULL AND u."disabled_at" IS NULL
+    ));
+  IF emptied IS NOT NULL THEN
+    RAISE EXCEPTION 'agents % would be left with no admin', emptied
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME,
+        DETAIL = array_to_string(emptied, ',');
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP INDEX receipts_member_notice_idx;
+CREATE INDEX "receipts_member_notice_idx"
+  ON "receipts" USING btree ("owner_id","created_at")
+  WHERE "receipts"."operation" IN ('revoke_api_key',
+    'transfer_primary_owner',
+    'set_primary_owner',
+    'disconnect_slack_system_app',
+    'delete_slack_app',
+    'link_login_method',
+    'unlink_login_method',
+    'change_member_role',
+    'accept_invite',
+    'recover_admin');
+
+CREATE TABLE "grants" (
+  "id" uuid PRIMARY KEY NOT NULL,
+  "workspace_id" uuid NOT NULL,
+  "actor_kind" text NOT NULL,
+  "actor_id" text NOT NULL,
+  "service_principal_id" text,
+  "actions" text[] NOT NULL,
+  "resource_kind" text NOT NULL,
+  "resource_id" text NOT NULL,
+  "audience_kind" text NOT NULL,
+  "audience_id" text NOT NULL,
+  "scopes" text[] DEFAULT '{}' NOT NULL,
+  "revision" integer DEFAULT 0 NOT NULL,
+  "expires_at" timestamp with time zone,
+  "revoked_at" timestamp with time zone,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "grants_actor_kind_check"
+    CHECK ("actor_kind" IN ('user', 'service')),
+  CONSTRAINT "grants_resource_kind_check"
+    CHECK ("resource_kind" IN ('workspace','session','invite','agent','agent_release','surface_binding','session_link','dispatch','memory','routine','artifact')),
+  CONSTRAINT "grants_audience_kind_check"
+    CHECK ("audience_kind" IN ('workspace','surface_binding','session_link','session')),
+  CONSTRAINT "grants_actions_check"
+    CHECK (cardinality("actions") > 0 AND coalesce(array_ndims("actions"), 1) = 1 AND "actions" <@ ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','session.read','session.submit','session.approve','session.control','session.recover','memory.read','memory.write','artifact.read','delivery.send']::text[]),
+  CONSTRAINT "grants_actions_resource_check"
+    CHECK ("actions" <@ CASE "resource_kind"
+    WHEN 'workspace' THEN ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
+    WHEN 'session' THEN ARRAY['session.read','session.submit','session.approve','session.control','session.recover','artifact.read','delivery.send']::text[]
+    WHEN 'invite' THEN ARRAY[]::text[]
+    WHEN 'agent' THEN ARRAY['agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
+    WHEN 'agent_release' THEN ARRAY[]::text[]
+    WHEN 'surface_binding' THEN ARRAY['binding.manage','binding.approve','session.submit','delivery.send']::text[]
+    WHEN 'session_link' THEN ARRAY['session.read','session.submit','session.approve','session.control','delivery.send']::text[]
+    WHEN 'dispatch' THEN ARRAY[]::text[]
+    WHEN 'memory' THEN ARRAY['memory.read','memory.write']::text[]
+    WHEN 'routine' THEN ARRAY['routine.manage']::text[]
+    WHEN 'artifact' THEN ARRAY['artifact.read']::text[]
+    ELSE ARRAY[]::text[] END),
+  CONSTRAINT "grants_scopes_check"
+    CHECK (coalesce(array_ndims("scopes"), 1) = 1 AND "scopes" <@ ARRAY['sessions:read','sessions:write','sessions:approve','sessions:control','sessions:recover']::text[]),
+  CONSTRAINT "grants_revision_check"
+    CHECK ("revision" >= 0),
+  CONSTRAINT "grants_id_length_check"
+    CHECK (length("actor_id") BETWEEN 1 AND 128 AND ("service_principal_id" IS NULL OR length("service_principal_id") BETWEEN 1 AND 128) AND length("resource_id") BETWEEN 1 AND 512 AND length("audience_id") BETWEEN 1 AND 512),
+  CONSTRAINT "grants_workspace_ref_check"
+    CHECK (("resource_kind" <> 'workspace' OR "resource_id" = "workspace_id"::text) AND ("audience_kind" <> 'workspace' OR "audience_id" = "workspace_id"::text))
+);
+ALTER TABLE "grants"
+  ADD CONSTRAINT "grants_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id")
+  REFERENCES "workspaces"("id") ON DELETE no action ON UPDATE no action;
+CREATE INDEX "grants_lookup_idx" ON "grants"
+  USING btree ("workspace_id","actor_kind","actor_id","resource_kind","resource_id")
+  WHERE "revoked_at" IS NULL;
+
+CREATE TEMP TABLE opened_to_team ON COMMIT DROP AS
+SELECT s."id", s."owner_id", s."workspace_id", s."handed_share_scope" IS NOT NULL AS "handed",
+  p."team_id", CASE WHEN p."ended_at" = 'infinity' THEN p."agent_id" END AS "agent_id"
+FROM "sessions" AS s
+JOIN "agent_releases" AS r ON r."id" = s."agent_release_id"
+LEFT JOIN "session_shares" AS sh ON sh."session_id" = s."id"
+JOIN "agent_team_periods" AS p ON p."agent_id" = r."agent_id"
+JOIN "member_teams" AS t ON t."id" = p."team_id" AND t."holds_unassigned"
+CROSS JOIN LATERAL (
+  SELECT greatest(s."created_at", CASE WHEN sh."scope" = 'workspace' AND sh."revision" > 0 THEN sh."updated_at" END) AS "at"
+) AS o
+WHERE p."started_at" <= o."at" AND p."ended_at" > o."at"
+  AND s."workspace_id" IS NOT NULL
+  AND coalesce(s."handed_share_scope", sh."scope", 'workspace') = 'workspace'
+  AND NOT EXISTS (
+    SELECT 1 FROM "session_cleanups" AS pu
+    WHERE pu."session_id" = s."id" AND pu."state" IN ('purging', 'purged')
+  )
+  AND (
+    SELECT pb."surface_kind"
+    FROM "conversations" AS c
+    JOIN "surface_bindings" AS pb
+      ON pb."workspace_id" = c."workspace_id" AND pb."external_surface_id" = c."channel_id"
+    JOIN "slack_installations" AS pi
+      ON pi."id" = pb."installation_id" AND pi."team_id" = c."team_id"
+    WHERE c."id" = s."parent_conversation_id" AND c."kind" = 'channel' AND pb."surface_kind" IS NOT NULL
+    ORDER BY CASE
+      WHEN pb."surface_kind" = 'private_channel' THEN CASE WHEN pb."revoked_at" IS NULL THEN 0 ELSE 2 END
+      WHEN pb."revoked_at" IS NULL AND pb."membership" = 'joined' THEN 1
+      ELSE 3 END
+    LIMIT 1
+  ) IS DISTINCT FROM 'public_channel';
+INSERT INTO "session_shares" ("session_id", "owner_id", "workspace_id", "scope")
+  SELECT "id", "owner_id", "workspace_id", 'team' FROM opened_to_team
+  ON CONFLICT ("session_id") DO UPDATE SET
+    "scope" = 'team', "updated_by" = NULL, "updated_at" = now(),
+    "revision" = "session_shares"."revision" + 1;
+DELETE FROM "session_share_targets" WHERE "session_id" IN (SELECT "id" FROM opened_to_team);
+INSERT INTO "session_share_targets" ("id", "workspace_id", "session_id", "team_id")
+  SELECT gen_random_uuid(), o."workspace_id", o."id", o."team_id" FROM opened_to_team AS o
+  UNION ALL
+  SELECT gen_random_uuid(), o."workspace_id", o."id", at."team_id"
+  FROM opened_to_team AS o
+  JOIN "agent_admin_teams" AS at ON at."agent_id" = o."agent_id" AND at."team_id" <> o."team_id";
+UPDATE "sessions" SET "handed_share_scope" = 'team'
+  WHERE "id" IN (SELECT "id" FROM opened_to_team WHERE "handed");
+
+DELETE FROM drizzle.__drizzle_migrations
+  WHERE created_at IN (1798483801000, 1798483802000, 1798483803000, 1798483804000, 1798483805000, 1798515901000);
+COMMIT;
+```
+
+#### 웹 콘솔에서 파일을 주고받는 릴리스
+
+이 릴리스부터 콘솔의 글 쓰는 칸에 파일을 붙이고, 에이전트가 건넨 파일을 답 바로 아래에서 받는다. 콘솔(web)을 따로 서비스하는 설치는 api를 web보다 먼저 올린다.
+
+- **콘솔 앞에 reverse proxy를 두었으면 64MB 본문을 받게 한다.** nginx의 기본값은 1MB라서, 콘솔 입구에 `client_max_body_size 65m;`을 더하지 않으면 그보다 큰 파일을 붙이지 못한다. 다른 proxy도 본문 크기의 상한을 본다. 설정 예시는 [사용자 접속 경로 구성](/run-server/self-hosting/access)에 있다.
+- **올린 파일은 object store의 `uploads/`에 놓인다.** 보내지 않은 파일은 24시간이 지난 뒤의 정리 때 지운다. 객체 보호를 쓰지 않는 저장소에서는 Werft가 객체를 지우지 않으므로 올린 파일도 남는다. object store를 쓰지 않는 설치에서는 파일을 붙일 수 없고, 콘솔이 그렇게 말한다.
+- **시작하기의 GitHub 단계가 한 번 다시 보일 수 있다.** 건너뛴 것을 브라우저가 아니라 워크스페이스에 적기 때문이다. 저장소를 쓰지 않으면 다시 건너뛴다.
+- **`v0.7.0`로 되돌릴 수 있다**([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다). 새 표 둘과 칸은 그대로 남는다. 세션에 들어간 파일과, 이 판으로 올린 뒤에 에이전트가 건넨 파일은 되돌린 동안에도 object store에 남아, 다시 올리면 전처럼 받는다. 그보다 먼저 건넨 파일은 남지 않을 수 있다. 되돌린 동안에는 콘솔에서 파일을 붙이거나 받을 수 없고, 아직 세션에 옮기지 않은 파일은 에이전트에게 가지 않는다. 그런 말은 되돌린 뒤 파일 없이 처리되므로, 기다리는 일이 끝난 뒤에 되돌린다.
+
+#### Google Drive를 연결하고 한국어·일본어 글꼴을 넣는 릴리스
+
+이 릴리스부터 [Google Drive](/integrations/google-drive)를 MCP 서버 목록에서 골라 연결한다. 올릴 때 꼭 할 일은 없다.
+
+- **api와 egress proxy를 web보다 먼저 올린다.** 콘솔을 따로 서비스하는 설치에만 해당한다. 올린 뒤 열어 둔 콘솔을 새로 고친다. egress proxy가 앞선 판인 동안에는 Drive의 문서와 스프레드시트 도구가 빠진다.
+- 바깥으로 나가는 주소를 방화벽에서 좁혀 두었고 Google Drive를 쓸 생각이면 [바깥 통신](/run-server/self-hosting/explanation/outbound-traffic)의 표에 있는 Google 주소를 연다.
+- worker 이미지에 한국어와 일본어 글꼴이 들어가 압축을 푼 크기가 약 44MB 커진다. 파생 이미지는 새 이미지에서 다시 만든다.
+- 앞선 판으로 되돌리려면 먼저 서비스 계정으로 연결한 계정을 해제하고 [되돌리는 순서](#v080에서-되돌리는-순서)를 따른다. 앞선 판은 올린 키를 쓰지 못하고, 연결을 해제해도 그 키를 지우지 않는다. 새 표와 칸은 그대로 두어도 된다.
+
+#### 원격에 있는 이력을 checkpoint에 넣지 않는 릴리스
+
+이 릴리스부터 저장소를 골라 연 세션의 checkpoint에는 세션이 만든 것만 넣고, 그 저장소의 원격에서 받은 이력은 되살릴 때 저장소에서 다시 받는다. 도중에 붙인 저장소에서 브랜치를 만들어 일하면 그 저장소의 이력은 checkpoint에 들어간다. submodule이 있는 저장소도 저장한다([저장되는 것](/sessions/lifecycle)). 설정할 것은 없다. DB migration 하나가 push 기록(`session_pushes`)에 열을 더하고 index를 만든다. 있던 줄은 바꾸지 않고, 되돌릴 때는 그대로 두면 된다.
+
+- **올리는 동안**: 옛 worker는 이력을 모두 넣은 checkpoint를 계속 만들고, 새 worker는 새 방식으로 만든다. 새 worker는 두 가지를 모두 되살린다. `v0.7.0`의 worker도 두 가지를 되살리지만, 이력이 큰 저장소의 세션은 아래 "되돌릴 때"와 같은 크기에서 저장하지 못하거나 되살리지 못한다.
+- **되돌릴 때**: `v0.7.0`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다). 되돌리기 전에 세션에서 남겨야 할 변경을 stash와 `git add`해 둔 것까지 모두 commit해서 저장소에 push해 둔다. 되돌린 동안에는 다음이 달라진다.
+  - **이력이 큰 저장소**: 이력이 256 MiB(저장 한도)를 넘는 세션은 새로 저장되지 않는다. 약 500 MiB를 넘으면 새 방식으로 만든 checkpoint를 되살리지 못해, 다시 올릴 때까지 세션이 이어지지 않는다. checkpoint는 상하지 않고, 다시 올리면 그대로 되살아난다. 그보다 작으면 새 방식으로 만든 checkpoint도 되살아난다.
+  - **submodule이 있는 저장소**: 세션이 새로 저장되지 않는다.
+  - **stash와 `git add`한 내용**: 되돌린 판이 만드는 checkpoint에는 작업 폴더에 그대로 있는 변경만 들어간다. 되돌린 판이 한 번 저장하면 stash의 내용과, `git add`한 뒤 작업 폴더에서 지운 내용은 사라지고 알림도 없다. 다시 올려도 돌아오지 않는다.
+  - 새로 저장되지 않는 세션에서 한 일은 worker가 끝나면 남지 않고, 세션은 마지막 checkpoint에서 이어진다. 되돌린 동안 한 일도 저장소에 push해 둔다.
+- **세션 디스크**: 이력이 큰 저장소를 쓰면 되살릴 때 그 이력만큼 자리가 더 든다. [복원 여유](/run-server/self-hosting/reference/storage)를 보고 세션 디스크를 정한다.
+- **저장소 접근**: 세션을 이어 가려면 그때도 저장소를 읽을 수 있어야 한다. GitHub App의 권한을 거두거나 저장소를 지우면 그 저장소의 세션은 권한이나 저장소가 돌아올 때까지 이어 가지 못한다.
+- **원격에서 커밋이 사라진 때**: 새 방식으로 저장한 세션이 받았던 커밋이 원격에서 사라졌으면(강제 push로 밀려난 커밋은 GitHub이 나중에 지울 수 있다), 지금 브랜치를 새로 받아 세션의 변경을 합친다. 세션의 커밋은 커밋하지 않은 변경으로 합쳐지고, 원격에 없는 다른 로컬 브랜치의 커밋과 stash는 옮겨지지 않는다. 스레드에 그 수를 알린다. `v0.7.0`는 이력을 모두 저장해 커밋과 브랜치가 남았다. 오래 쉴 세션은 지금 일하는 브랜치를 새 이름으로 push해 둔다. 그 브랜치가 원격에 남아 있으면 그 이력 위에서 만든 커밋, 다른 브랜치, stash는 그대로 돌아온다.
 
 ### `v0.6.21` 다음 판으로 올릴 때
 

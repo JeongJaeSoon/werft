@@ -8,6 +8,7 @@ import {
   type Options,
   type PostToolUseFailureHookInput,
   type PostToolUseHookInput,
+  type Query,
   query,
   type SpawnedProcess,
   type SpawnOptions,
@@ -23,6 +24,10 @@ import type {
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
+import {
+  type PLATFORM_AUTO_MODE,
+  privateRepositoriesHook,
+} from "./auto-mode.ts";
 import {
   ALLOWED_ELSEWHERE,
   allowedNote,
@@ -75,9 +80,11 @@ import { TurnLedger } from "./turn-ledger.ts";
 import { WAKEUP_TOOL } from "./wakeups.ts";
 import { workingFolder } from "./working-folder.ts";
 import {
+  isShellRule,
   RULES_SIZE,
   refusedFileNames,
   rulesSize,
+  workspaceRules,
 } from "./workspace-permissions.ts";
 
 const MIN_BUDGET_USD = 0.000001;
@@ -326,7 +333,26 @@ export class ClaudeSdkRuntime {
         hooks: [attachedValuesHook(hooks.repositoryEnvironments, shell.attach)],
       });
     }
-    const sdkQuery = this.launch({
+    const { autoMode } = options.settings as {
+      autoMode?: typeof PLATFORM_AUTO_MODE;
+    };
+    if (hooks.privateRepositories !== undefined && autoMode !== undefined) {
+      const tell = privateRepositoriesHook(
+        autoMode,
+        RULES_SIZE - rulesSize(workspaceRules(launched.cwd, { auto: true })),
+        hooks.privateRepositories,
+        (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
+      );
+      options.hooks = {
+        ...options.hooks,
+        UserPromptSubmit: [{ hooks: [tell] }],
+        PostToolUse: [
+          ...(options.hooks?.PostToolUse ?? []),
+          { matcher: ATTACH_TOOL, hooks: [tell] },
+        ],
+      };
+    }
+    const sdkQuery: Query = this.launch({
       prompt: input,
       options: {
         ...options,
@@ -508,11 +534,18 @@ export function buildSdkOptions(
     }),
   };
   // Outside auto the engine judges by the rules itself and sends them nowhere.
+  const judgedRules =
+    config.permissionMode === "auto" && "permissions" in settings
+      ? settings.permissions
+      : undefined;
   const rulesNotLoaded =
-    config.permissionMode === "auto" &&
-    "permissions" in settings &&
-    rulesSize(settings.permissions) > RULES_SIZE;
-  const disallowed = [...(config.disallowedTools ?? [])];
+    judgedRules !== undefined && rulesSize(judgedRules) > RULES_SIZE;
+  // Rules of any length fit the settings, but not one argument on Linux.
+  const asArgument = (rule: string) => !rulesNotLoaded && isShellRule(rule);
+  const disallowed = [
+    ...(judgedRules?.deny.filter(asArgument) ?? []),
+    ...(config.disallowedTools ?? []),
+  ];
   const notes = new Map<string, string>();
   // Where each call that has not settled was made. The ask itself does not
   // say: the engine names it to the hooks alone.
@@ -1019,7 +1052,16 @@ export function buildSdkOptions(
           sessionStore: config.sessionStore,
           sessionStoreFlush: "eager" as const,
         }),
-    settings,
+    settings:
+      judgedRules === undefined
+        ? settings
+        : {
+            ...settings,
+            permissions: {
+              ...judgedRules,
+              deny: judgedRules.deny.filter((rule) => !asArgument(rule)),
+            },
+          },
     // A key of its own, beside the mode's settings: plan mode builds its
     // settings without permission rules, and a deny must hold there too.
     ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),

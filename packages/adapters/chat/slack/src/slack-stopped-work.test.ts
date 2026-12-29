@@ -305,6 +305,7 @@ test("a stop's line says when the work goes on with another's request, whatever 
     ({ outcome: "stopped", cancelled }) as const;
   const nothing = { outcome: "nothing_running" } as const;
   const othersWait = true as const;
+  const turnAlone = true as const;
   expect([
     stoppedNotice(stopped(0)),
     stoppedNotice(stopped(2)),
@@ -312,6 +313,9 @@ test("a stop's line says when the work goes on with another's request, whatever 
     stoppedNotice({ ...stopped(0), othersWait }),
     stoppedNotice({ ...stopped(2), othersWait }),
     stoppedNotice({ ...nothing, othersWait }),
+    stoppedNotice({ ...stopped(0), turnAlone }),
+    stoppedNotice({ ...stopped(2), turnAlone }),
+    stoppedNotice({ ...stopped(0), turnAlone, othersWait }),
   ]).toEqual([
     { message: "sessionStopped" },
     { message: "sessionStoppedQueued", count: 2 },
@@ -319,6 +323,9 @@ test("a stop's line says when the work goes on with another's request, whatever 
     { message: "sessionStoppedOthersWait" },
     { message: "sessionStoppedQueuedOthersWait", count: 2 },
     { message: "nothingToStopOthersWait" },
+    { message: "turnStopped" },
+    { message: "turnStoppedQueued", count: 2 },
+    { message: "sessionStoppedOthersWait" },
   ]);
 });
 

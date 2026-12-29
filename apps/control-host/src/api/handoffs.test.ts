@@ -28,6 +28,7 @@ import {
   recordBudgetAccountRefusal,
   recordSessionLimitRefusal,
   saveBudgetLimit,
+  sessionStops,
   sessions,
   slackOutbox,
   turns,
@@ -870,6 +871,65 @@ describe("telling the giver what came back", () => {
     await pass();
     expect(await giverTurns()).toHaveLength(2);
   });
+
+  test.each([
+    "whoever stopped it",
+    "whoever asked for the turn",
+    "whoever may control the session",
+  ])(
+    "what a turn stopped on its own handed on waits for the word of %s",
+    async (whose) => {
+      const id = await handIn(db, world);
+      await pass();
+      await finish(id, "Sales are 1,204.");
+      const stopper = await person(db, world.workspaceId, "member");
+      const asked = await person(db, world.workspaceId, "member");
+      await db
+        .update(turns)
+        .set({ requesterId: idOf(asked) })
+        .where(eq(turns.sessionId, world.giverSessionId));
+      await db.insert(sessionStops).values({
+        sessionId: world.giverSessionId,
+        idempotencyKey: randomUUID(),
+        kind: "interrupt",
+        cancelled: 0,
+        runningTurnId: "1",
+        ownInputOf: idOf(stopper),
+      });
+      await giverDone();
+      await pass();
+      expect(await giverTurns()).toHaveLength(1);
+      const says = async (who: typeof stopper, sequence: number) =>
+        db.insert(turns).values({
+          sessionId: world.giverSessionId,
+          sequence,
+          message: "go on",
+          status: "completed",
+          requesterKind: "user",
+          requesterId: idOf(who),
+          requesterAuth: { method: "web_session" },
+          sentByPerson: true,
+          deliveryStartedAt: sql`clock_timestamp()`,
+        });
+      await says(await person(db, world.workspaceId, "member"), 2);
+      await pass();
+      expect(await giverTurns()).toHaveLength(2);
+      const may = {
+        "whoever stopped it": stopper,
+        "whoever asked for the turn": asked,
+        "whoever may control the session": await person(
+          db,
+          world.workspaceId,
+          "owner",
+        ),
+      };
+      await says(may[whose as keyof typeof may], 3);
+      await pass();
+      const back = (await giverTurns()).at(-1);
+      expect(back).toMatchObject({ sequence: 4, status: "queued" });
+      expect(back?.message).toContain("| Sales are 1,204.");
+    },
+  );
 
   test("a question and work that cannot be done come at once, the rest once all is over", async () => {
     const { sales, costs } = await handedTwo();

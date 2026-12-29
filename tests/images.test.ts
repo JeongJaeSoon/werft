@@ -143,8 +143,8 @@ describe("app Dockerfiles", () => {
     "%s prunes test and demo sources before the shipped stage",
     (app) => {
       const source = basePins[app].source;
-      expect(source).toMatch(
-        /^FROM deps AS pruned\nRUN --mount=type=bind,source=scripts\/image-prune\.sh,target=\/tmp\/image-prune\.sh \\\n {2}sh \/tmp\/image-prune\.sh --delete \/app$/m,
+      expect(source).toContain(
+        `\nFROM deps AS pruned\nRUN --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \\\n  sh /tmp/image-prune.sh --delete /app ${app}\n`,
       );
       expect(source).toMatch(
         /^COPY --from=pruned (--chown=1000:1000 )?\/app \/app$/m,
@@ -181,7 +181,7 @@ describe("app Dockerfiles", () => {
   test("the image smoke counts test and demo files in every published image", () => {
     const smoke = read(".github/scripts/image-smoke.sh");
     expect(smoke).toContain('assert_published_tree "$image"');
-    expect(smoke).toContain("image-prune.sh --list /app");
+    expect(smoke).toContain('image-prune.sh --list /app "$app"');
     expect(smoke).toContain("Module not found");
   });
 
@@ -288,7 +288,7 @@ describe("app Dockerfiles", () => {
     const contracts = shippedOf("contracts");
     const { source } = basePins["egress-proxy"];
     expect(source).toContain(
-      "sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \\\n  && sh /tmp/image-prune.sh --delete /app\n",
+      "sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \\\n  && sh /tmp/image-prune.sh --delete /app egress-proxy\n",
     );
     const shipped = shippedStage(source);
     expect(shipped.match(/^RUN .*$/gm)).toEqual([
@@ -633,7 +633,13 @@ describe("app Dockerfiles", () => {
       mkdirSync(join(tree, dist), { recursive: true });
       cpSync(join(root, dist), join(tree, dist), { recursive: true });
       const prune = (mode: string) =>
-        Bun.spawnSync(["sh", join(root, "scripts/image-prune.sh"), mode, tree])
+        Bun.spawnSync([
+          "sh",
+          join(root, "scripts/image-prune.sh"),
+          mode,
+          tree,
+          "egress-proxy",
+        ])
           .stdout.toString()
           .split("\n")
           .filter((line) => line !== "")
@@ -646,6 +652,65 @@ describe("app Dockerfiles", () => {
         readdirSync(join(root, dist))
           .filter((name) => !fakes.includes(name))
           .sort(),
+      );
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    [
+      "control-host",
+      [
+        "apps/control-host/src/main.ts",
+        "apps/docs/content/index.mdx",
+        "apps/web/dist/index.html",
+        "node_modules/@electric-sql/other/index.js",
+        "node_modules/pg/index.js",
+      ],
+    ],
+    [
+      "worker",
+      [
+        "apps/worker/src/main.ts",
+        "node_modules/@electric-sql/other/index.js",
+        "node_modules/@electric-sql/pglite/index.js",
+        "node_modules/@types/pg/index.d.ts",
+        "node_modules/bun-types/index.d.ts",
+        "node_modules/pg/index.js",
+      ],
+    ],
+  ])("the prune leaves the %s image what its app runs", (app, kept) => {
+    const tree = mkdtempSync(join(tmpdir(), "image-prune-"));
+    try {
+      for (const file of [
+        "apps/control-host/src/main.ts",
+        "apps/docs/content/index.mdx",
+        "apps/docs/src/page.tsx",
+        "apps/egress-proxy/src/main.ts",
+        "apps/web/dist/index.html",
+        "apps/web/src/page.tsx",
+        "apps/worker/src/main.ts",
+        "node_modules/@electric-sql/other/index.js",
+        "node_modules/@electric-sql/pglite/index.js",
+        "node_modules/@types/pg/index.d.ts",
+        "node_modules/bun-types/index.d.ts",
+        "node_modules/pg/index.js",
+      ]) {
+        mkdirSync(dirname(join(tree, file)), { recursive: true });
+        writeFileSync(join(tree, file), "");
+      }
+      // The runner's find has -xtype, macOS's has not: a tree with no
+      // workspace link is the same with either.
+      Bun.spawnSync([
+        "sh",
+        join(root, "scripts/image-prune.sh"),
+        "--delete",
+        tree,
+        app,
+      ]);
+      expect([...new Bun.Glob("**/*").scanSync({ cwd: tree })].sort()).toEqual(
+        kept,
       );
     } finally {
       rmSync(tree, { recursive: true, force: true });
@@ -665,14 +730,16 @@ describe("app Dockerfiles", () => {
 
   // The notices list what the image holds, so a package the image build
   // deletes after install (the Claude runtime's image:verify) is left out of them.
-  test("the worker deletes exactly what the notices leave out", () => {
+  test("the image builds delete exactly what the notices leave out", () => {
     const [pattern] = REMOVED_AFTER_INSTALL.worker;
     const verify = read(CLAUDE_IMAGE_VERIFY);
     expect(verify).toContain(`new Bun.Glob("${pattern}")`);
     expect(verify).toContain(
       "rmSync(join(nodeModules, name), { force: true, recursive: true });",
     );
-    expect(REMOVED_AFTER_INSTALL["control-host"]).toEqual([]);
+    const prune = read("scripts/image-prune.sh");
+    for (const name of REMOVED_AFTER_INSTALL["control-host"])
+      expect(prune).toContain(`-path node_modules/${name.replace("/*", "")} `);
     expect(REMOVED_AFTER_INSTALL["egress-proxy"]).toEqual([]);
   });
 

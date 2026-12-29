@@ -78,13 +78,15 @@ export type HandedSessionParticipation = {
 /** The part handed work has in a stop of the session that handed it on. */
 export type HandingSessionParticipation = {
   /**
-   * Ends what the session handed to other agents, that person's requests
-   * alone where `askedBy` names one: nothing of it comes back. Called with
-   * the session's row held; true when any of it still went on.
+   * Ends what the session handed to other agents and still goes on, that
+   * person's requests alone where `askedBy` names one: no answer of it comes.
+   * One that came back by then is told still, unless the session `forgets`
+   * what it was doing. Called with the session's row held; true when any of
+   * it still went on.
    */
   handingSessionStopped(
     tx: Database,
-    stop: { sessionId: string; askedBy: string | null },
+    stop: { sessionId: string; askedBy: string | null; forgets?: true },
   ): Promise<boolean>;
 };
 

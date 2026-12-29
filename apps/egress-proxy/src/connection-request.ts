@@ -87,7 +87,7 @@ const KEY_NOT_USED: Record<
     next: "ask_person",
   },
   github_read_only: {
-    why: "this session's GitHub token only reads. git pushes, and the github tools do pull requests, reviews, merges and workflow runs",
+    why: "GitHub's API is only read from this session. git pushes, and the github tools do pull requests, reviews, merges and workflow runs",
     next: "fix_call",
   },
   github_api_only: {

@@ -10,7 +10,7 @@ import {
   type WerftMcpToolResult,
   werftTool,
 } from "../part.ts";
-import { personHolds } from "../person-holds.ts";
+import { personHolds, personReads } from "../person-holds.ts";
 
 const DESCRIPTION =
   "Shows the person who asked a card that offers to ask the workspace's owners to allow an address this session was refused. Nothing is asked until they press it, and a workspace owner then decides. Offer it only for an address the work needs. It says when that person cannot send such a request, and who can.";
@@ -82,13 +82,23 @@ export function addressAskPart(deps: {
             }
             let userId: string | undefined;
             for (const asker of askers) {
+              const person = { workspaceId, agentId, userId: asker };
               const holds = await personHolds(
                 deps.authorization,
-                { workspaceId, agentId, userId: asker },
+                person,
                 "egress_request.create",
                 call.requestId,
               );
-              if (holds) userId = asker;
+              // The card tells what the session's work is for.
+              const reads =
+                holds &&
+                (await personReads(
+                  deps.authorization,
+                  person,
+                  call.sessionId,
+                  call.requestId,
+                ));
+              if (reads) userId = asker;
             }
             if (userId === undefined) {
               return errorResult(agentError("ADDRESS_ASK_NEEDS_MANAGER"));

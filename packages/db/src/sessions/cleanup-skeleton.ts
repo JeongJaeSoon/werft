@@ -307,6 +307,8 @@ export const TURN_SKELETON = {
   agents_md_digest: NULLED,
   prepended_turn: "keep",
   prepend_skip_reason: "keep",
+  quoted_after: "keep",
+  quoted_through: "keep",
   asked_sequence: "keep",
   taken_along_by: "keep",
   first_reply_at: "keep",

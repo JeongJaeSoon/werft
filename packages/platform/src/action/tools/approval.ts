@@ -1,5 +1,6 @@
 import {
   type AuthorizationResource,
+  GITHUB_TOOL_PREFIX,
   type GitHubMcpTool,
   givenSubjectSchema,
 } from "@werft-ai/contracts";
@@ -12,7 +13,6 @@ import type {
   GivenAllow,
 } from "../../github/ports/github-mcp.ts";
 import {
-  GITHUB_TOOL_PREFIX,
   hiddenFields,
   maskedFieldsError,
   shownInput,

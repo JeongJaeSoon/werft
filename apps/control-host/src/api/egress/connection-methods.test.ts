@@ -377,13 +377,18 @@ test("[보안] a key given paths and no methods goes with reads of those paths a
   }
 });
 
-test("[보안] a request to GitHub's API that carries no key is held to the methods and paths its allowed address names", async () => {
+test("[보안] GitHub's API is only read without an allowed address, and with one a request that carries no key is held to its methods and paths", async () => {
   HOST = "api.github.com";
-  expect(await send(null, "POST", "/repos/acme/app")).toBe("keyless");
-  await allow(["GET"], ["^/repos/acme/"]);
+  expect(await send(null, "GET", "/repos/acme/app")).toBe("keyless");
+  expect(await send(null, "POST", "/graphql")).toBe("keyless");
+  expect(await send(null, "POST", "/repos/acme/app")).toBe("github_read_only");
+  const reads = await allow(["GET"], ["^/repos/acme/"]);
   expect(await send(null, "GET", "/repos/acme/app")).toBe("keyless");
   expect(await send(null, "POST", "/repos/acme/app")).toBe("method");
   expect(await send(null, "GET", "/user")).toBe("path");
+  await close(reads);
+  await allow(["POST"], ["^/repos/acme/"]);
+  expect(await send(null, "POST", "/repos/acme/app")).toBe("keyless");
 });
 
 test("[보안] at a model's endpoint a key goes with what the entry naming it allows, not with what a wildcard's does", async () => {

@@ -3,11 +3,14 @@ import type {
   AttachedEnvironmentResponse,
   ImagePackagesRequest,
   ImagePackagesResponse,
+  PrivateRepositoriesRequest,
+  PrivateRepositoriesResponse,
   StartupReportRequest,
   WorkerScope,
   WorkspaceStampRequest,
   WorkspaceStampResponse,
 } from "@werft-ai/contracts";
+import type { GitHubGate } from "../github/ports/github-gate.ts";
 import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
 import {
   recordWorkerStartup,
@@ -28,6 +31,8 @@ export type WorkerReportDeps = {
   attachedEnvironment?: (
     fence: WorkerFence,
   ) => Promise<AttachedEnvironmentResponse["repositories"]>;
+  // Absent, no repository is known to be private.
+  github?: Pick<GitHubGate, "privateRepositories">;
   // Absent, `/startup` reports are answered and not recorded.
   startups?: WorkerStartupReportDeps;
   // Seals under the fence: the nonce, or null where it is refused. Absent,
@@ -49,7 +54,7 @@ export function workerReportCalls<Principal>(
     fence: WorkerFence,
     request: ImagePackagesRequest,
   ) => Promise<ImagePackagesResponse>,
-  { attachedEnvironment, startups, workspaceStamps }: WorkerReportDeps,
+  { attachedEnvironment, github, startups, workspaceStamps }: WorkerReportDeps,
 ) {
   return {
     attachedEnvironment: async (
@@ -58,6 +63,15 @@ export function workerReportCalls<Principal>(
     ): Promise<AttachedEnvironmentResponse> => {
       const fence = requireScope(principal, request);
       return { repositories: (await attachedEnvironment?.(fence)) ?? [] };
+    },
+
+    privateRepositories: async (
+      principal: Principal,
+      request: PrivateRepositoriesRequest,
+    ): Promise<PrivateRepositoriesResponse> => {
+      const { sessionId } = requireScope(principal, request);
+      const known = await github?.privateRepositories?.(sessionId);
+      return { repositories: [...(known?.names ?? [])] };
     },
 
     imagePackages: (principal: Principal, request: ImagePackagesRequest) =>

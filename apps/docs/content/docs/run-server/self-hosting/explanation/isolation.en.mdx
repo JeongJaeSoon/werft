@@ -262,7 +262,7 @@ These tools cannot fetch packages this way.
 - **Gradle's `plugins.gradle.org` and the Gradle wrapper's `services.gradle.org`**: They are not among the public package registries.
 When GitHub owners are allowlisted, `packages.github` in the claim lists owner names only (no tokens), and the worker adds `replace-registry-host=always` and `@<owner>:registry=<relay>/packages/github-npm/` to `.npmrc`, plus `https://rubygems.pkg.github.com/<owner>/` mirrors to `.bundle/config` (use lowercase owners in `Gemfile` `source` because Bundler reads lowercase mirror keys; remove any repo `.npmrc` line pinning `@<owner>:registry=https://npm.pkg.github.com`). Go omits `direct` from `GOPROXY` and leaves `GONOSUMDB`, `GOPRIVATE`, and `GONOSUMCHECK` unset so every module is verified against the checksum DB.
 
-Because the proxy does not inspect lockfiles, use frozen installs in sessions (`npm ci`, `bundle install --deployment` or `BUNDLE_FROZEN=true`, `go mod download` with `-mod=readonly`). See [Build images for your registry](/run-server/self-hosting/build-images) for repo `.npmrc` precedence.
+Because the proxy does not inspect lockfiles, use frozen installs in sessions (`npm ci`, `bundle install --deployment` or `BUNDLE_FROZEN=true`, `go mod download` with `-mod=readonly`). See [Build the images yourself](/run-server/self-hosting/build-images) for repo `.npmrc` precedence.
 
 <a id="격리-계약-지문과-stale-교체" />
 ### Isolation contract fingerprint and stale replacement
@@ -386,7 +386,7 @@ The worker image bundles the GitHub CLI (`gh`, `/usr/local/bin/gh`, adding about
 A session of an agent with GitHub on, shared or private (DM, only me), gets a placeholder of its own in `GH_TOKEN` and `GITHUB_TOKEN`, and `api.github.com:443` opens to it without an allowed address. The egress proxy inspects the HTTPS and asks the API about each request.
 
 - When `Authorization` carries the placeholder, it is swapped for a read-only GitHub App token limited to the repositories the session may use. Anything but `GET`, `HEAD` and `POST /graphql` is refused with `403` (`github_read_only`) and a hint of the way that works.
-- Any other credential is removed and the request goes out without one. A token pasted into the conversation does not reach `api.github.com`.
+- Any other credential is removed and the request goes out without one. A token pasted into the conversation does not reach `api.github.com`. While the GitHub API is not an allowed address, such a request also only reads, and one that writes is refused with the same `403`.
 - A row with the session, turn, agent, method, path and identity is written for each request before the token is attached. If it cannot be written, no token is attached.
 - If the allowed addresses have a row for `api.github.com:443`, only that row's methods and paths are open, and a block row closes it.
 
@@ -394,4 +394,4 @@ A session of an agent with GitHub on, shared or private (DM, only me), gets a pl
 
 Sessions of an agent with GitHub off get no placeholder, and `api.github.com` follows the allowed address rules alone. Without a row only offline commands (`gh --version`, `gh help`) work; even if the session supplies `GH_TOKEN`, the proxy blocks CONNECT to `api.github.com:443` with `destination is not allowlisted` (`Forbidden`). A workspace owner adding `api.github.com:443` to the [allowed addresses](/agents/network-access) allows these sessions to call the GitHub API directly with their own tokens, past the platform's push policy, checks and records. Keep `api.github.com:443` off the allowed addresses if these sessions must not write to GitHub. The `gh` version is pinned via `GH_VERSION` and a source sha256 checksum in the worker Dockerfile, which builds it from source, and updated manually.
 
-To add package runtimes for tools, see [Build images for your registry](/run-server/self-hosting/build-images).
+To add package runtimes for tools, see [Build the images yourself](/run-server/self-hosting/build-images).

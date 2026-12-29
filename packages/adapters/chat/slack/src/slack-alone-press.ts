@@ -28,6 +28,8 @@ export function createAlonePress(
     codeChannels?: Pick<CodeChannelStore, "isOpen">;
     /** A card of the person's own session. */
     ownerCard: AlonePress;
+    /** All of the request such a card cut. */
+    seeAll: AlonePress;
     /** The question about their own account. */
     accountAsk: AlonePress;
     /** The card about an address the session was refused. */
@@ -49,7 +51,12 @@ export function createAlonePress(
     if (action === SLACK_INTERACTION_ACTIONS.addressAsk) {
       return deps.addressAsk(agentId, app, payload);
     }
-    const press = isOwnerCardAction(action) ? deps.ownerCard : deps.accountAsk;
+    const press =
+      action === SLACK_INTERACTION_ACTIONS.permissionSeeAll
+        ? deps.seeAll
+        : isOwnerCardAction(action)
+          ? deps.ownerCard
+          : deps.accountAsk;
     return press(
       agentId,
       app,

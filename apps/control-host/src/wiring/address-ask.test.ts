@@ -11,8 +11,6 @@ import { ADDRESS_ASK_TOOL, type WorkspaceRole } from "@werft-ai/contracts";
 import { readAgentError } from "@werft-ai/contracts/agent-error";
 import * as schema from "@werft-ai/db";
 import {
-  createDatabaseAgentAuthority,
-  createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresEgressAllowRequestStore,
   createPostgresLinkedAccountStore,
@@ -22,15 +20,12 @@ import {
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   makeFixtureRelease,
   releaseAgent,
 } from "@werft-ai/db/testing/spec-pins";
-import {
-  type AuthorizationPolicy,
-  type Caller,
-  createAuthorizationPolicy,
-} from "@werft-ai/platform";
+import type { AuthorizationPolicy, Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
@@ -107,9 +102,7 @@ beforeAll(async () => {
     "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
     [installation],
   );
-  authorization = createAuthorizationPolicy({
-    identity: createDatabaseIdentityReader(db),
-    agents: createDatabaseAgentAuthority(db),
+  authorization = databasePolicy(db, {
     decisions: createPostgresDecisionLog(db),
   });
 }, 60_000);
@@ -305,6 +298,77 @@ describe("offering the card", () => {
       expect(await cards()).toEqual([]);
     },
   );
+
+  test("[보안] whoever asked is shown it only while they may open the session", async () => {
+    const call = await asked("manager");
+    await refuse(call);
+    const chosen = (who: Who) =>
+      run(
+        "INSERT INTO session_share_targets (id, workspace_id, session_id, user_id) VALUES (gen_random_uuid(), $1, $2, $3)",
+        [ws, call.sessionId, idOf(people[who])],
+      );
+    await run(
+      "UPDATE session_shares SET scope = 'people', revision = 1 WHERE session_id = $1",
+      [call.sessionId],
+    );
+    await chosen("teamManager");
+    expect((await offer(call)).code).toBe("address_ask_needs_manager");
+    expect(await cards()).toEqual([]);
+    await chosen("manager");
+    expect((await offer(call)).said).toMatchObject({ state: "card_shown" });
+    // On the web: the thread in the room is not the session's any more.
+    expect(await cards()).toEqual([]);
+  });
+
+  test("[보안] a session a person stopped stays at rest when its card is pressed and the address is allowed", async () => {
+    const call = await asked("owner");
+    await refuse(call);
+    await offer(call);
+    await run("UPDATE turns SET status = 'cancelled' WHERE session_id = $1", [
+      call.sessionId,
+    ]);
+    await run(
+      `INSERT INTO session_stops (session_id, idempotency_key, cancelled, running_turn_id, held_by)
+       VALUES ($1, 'stop', 0, '1', $2::jsonb)`,
+      [
+        call.sessionId,
+        JSON.stringify({
+          principal: { kind: "user", id: idOf(people.owner) },
+        }),
+      ],
+    );
+    const session = async () =>
+      (
+        await run(
+          `SELECT s.status, s.admission_state, s.updated_at,
+            (SELECT count(*)::int FROM turns t WHERE t.session_id = s.id) AS turns,
+            (SELECT count(*)::int FROM queue_messages q WHERE q.session_id = s.id) AS queued
+           FROM sessions s WHERE s.id = $1`,
+          [call.sessionId],
+        )
+      ).rows;
+    const before = await session();
+    expect(before).toMatchObject([{ turns: 1, queued: 0 }]);
+    expect(await press("owner")).toBe("asked");
+    expect(await session()).toEqual(before);
+    const [open] = (
+      await run<{ id: string }>("SELECT id FROM egress_allow_requests")
+    ).rows;
+    const { outcome } = await createPostgresEgressAllowRequestStore(db).allow({
+      workspaceId: ws,
+      principal: people.owner,
+      actorUserId: idOf(people.owner),
+      viewer: { userId: idOf(people.owner), apiKeyId: null, agentIds: [] },
+      id: open?.id,
+      scope: "agent",
+      network: "public",
+      methods: null,
+      newId: () => crypto.randomUUID(),
+    } as never);
+    expect(outcome).toBe("allowed");
+    expect(await session()).toEqual(before);
+    expect((await offer(call)).code).toBe("turn_over");
+  });
 
   test("[보안] a turn no person asked, a session handed on, and one outsiders read are shown none", async () => {
     const routine = await asked("owner", {

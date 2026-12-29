@@ -1960,7 +1960,7 @@ export function createPostgresWorkerUnitOfWork(
           .select({ id: sessions.id })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
-          .for("update");
+          .for("no key update");
         // Then the attempt row, which serializes the exchanges the proxy
         // refuses at once, so the check below and the insert see each other.
         const [attempt] = await tx
@@ -1973,7 +1973,7 @@ export function createPostgresWorkerUnitOfWork(
             ),
           )
           .limit(1)
-          .for("update");
+          .for("no key update");
         if (!attempt) return { recorded: false };
         const [seen] = await tx
           .select({ id: events.id })
@@ -2131,7 +2131,7 @@ export function createPostgresWorkerUnitOfWork(
         const { delivered, memory, preface } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
-          await recordCutOff(tx, turn.id, delivered.record);
+          await recordCutOff(tx, turn.id, delivered);
           await tx
             .update(queueMessages)
             .set({

@@ -27,6 +27,8 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   permissionAllowChoice: "permission.allow_choice",
   permissionDeny: "permission.deny",
+  /** Opens a window with all of a request its card could not hold. */
+  permissionSeeAll: "permission.see_all",
   questionOption: "question.option",
   questionOpen: "question.open",
   pushApprove: "push.approve",
@@ -253,6 +255,8 @@ export const slackQuestionViewMetadataSchema = z
     t: slackTs,
     /** Opened from the Home tab, which is drawn again once it is answered. */
     h: z.literal(true).optional(),
+    /** Where Slack changes the card, of one that a single person sees. */
+    u: z.string().max(512).optional(),
   })
   .strict();
 

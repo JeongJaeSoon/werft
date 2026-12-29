@@ -245,6 +245,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * repeat it. Without it both say so.
    */
   readonly budgetZeroSaid?: boolean | undefined;
+  /** Of several requests that wait, the one the viewer came for: shown first. */
+  readonly requestId?: string | undefined;
   /**
    * The viewer opened the session after long away from it: the panel over the
    * composer says where the work stands.
@@ -318,6 +320,7 @@ export function SessionDetail({
   budgetLink,
   setsBudget = false,
   budgetZeroSaid = false,
+  requestId,
   longAway = false,
   viewerUserId,
   unavailable,
@@ -607,6 +610,7 @@ export function SessionDetail({
       joined={joined}
       sessionId={id}
       items={pending.data.items}
+      first={requestId}
       answerable={pending.data.answerable}
       status={detail.status}
       continueIn={detail.channel === "slack" ? "thread" : "session"}

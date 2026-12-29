@@ -1,8 +1,0 @@
-### 拒否されたアドレスと許可の申請の API の項目が変わるリリース [#막힌-주소와-허용-요청의-api-칸이-바뀌는-릴리스]
-
-これらの API を読むプログラムがある場合だけ、することがあります。`vPREVIOUS` に戻せます（[戻す順序](#v080에서-되돌리는-순서)に従います）。
-
-- **互換性のない API の変更があります。** `GET /v1/workspace/egress-denials` と `GET /v1/agents/{id}/egress-denials` の行、許可の申請（`…/egress-allow-requests`）の `agents` で、`first_denied_at` は `first_denied_on`、`last_denied_at` は `last_denied_on` になり、値は UTC の日付（`YYYY-MM-DD`）です。新しく残る `request_egress_destination` receipt も同じです。許可の申請の `agents` では、二つの項目が応答にないことがあります。この値を読むプログラムを直します。
-- **ターン数が任意の項目になります。** 拒否されたアドレスの一覧の `denied_turns`、接続したアドレスの一覧（`GET /v1/workspace/egress-accesses`、`GET /v1/agents/{id}/egress-accesses`）の `turns`、許可の申請の `recorded_denied_turns` は、応答にないことがあります。新しく残る `request_egress_destination` receipt に `recorded_denied_turns` はありません。この値が必ずあるとみなすプログラムを直します。
-- 上げる前に受け取った、二つの拒否されたアドレス一覧の `next_cursor` は `400` で拒否されます。最初のページから読み直します。
-- git と公開パッケージの取得のリクエスト数とバイト数は、api と egress proxy の両方が新しいリリースになった後の接続から数えます。それより前の接続は `GET /v1/workspace/egress-log` で `null`（不明）です。

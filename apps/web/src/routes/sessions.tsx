@@ -5,7 +5,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import {
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearch,
+} from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -826,6 +831,11 @@ export function SessionDetailScreen() {
   const principal = useMe()?.principal;
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const longAway = useBackAfterLong(id);
+  // What a link to one of the session's requests carries after `#request=`.
+  const requestId = useLocation({
+    select: ({ hash }) =>
+      new URLSearchParams(hash.replace(/^#/, "")).get("request") ?? undefined,
+  });
   const info = useOpened("panel");
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
@@ -840,6 +850,7 @@ export function SessionDetailScreen() {
           setsBudget={budgetZero.sets}
           budgetZeroSaid={budgetZero.said}
           longAway={longAway}
+          requestId={requestId}
           phoneHeaderSlot={phoneHeaderSlot}
           viewerUserId={principal?.kind === "user" ? principal.id : undefined}
           tab={tab}

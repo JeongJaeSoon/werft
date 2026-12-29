@@ -104,51 +104,46 @@ describe("control host executable", () => {
     TIMEOUT_MS,
   );
 
-  test(
-    "--serve refuses to run outside the pass loop",
-    async () => {
-      await Promise.all(
-        ["scheduler", "reconciler", "slack"].map(async (role) => {
-          const { exitCode, stderr } = await run([role, "--serve"]);
-          expect(exitCode, role).not.toBe(0);
-          expect(stderr, role).toContain("no IPC channel");
-        }),
-      );
+  // One process at a time here and below: a burst of them takes every core
+  // from the test files running beside this one.
+  test.each(["scheduler", "reconciler", "slack"])(
+    "%s --serve refuses to run outside the pass loop",
+    async (role) => {
+      const { exitCode, stderr } = await run([role, "--serve"]);
+      expect(exitCode).not.toBe(0);
+      expect(stderr).toContain("no IPC channel");
     },
     TIMEOUT_MS,
   );
 
-  test(
-    "each role validates its own settings and nothing else",
-    async () => {
-      // Without DATABASE_URL every role refuses, each in its own words: the
-      // API before any listener, the loops before any pass, a pass before
-      // it touches anything.
-      await Promise.all(
-        [
-          ["api"],
-          ["reconciler"],
-          ["reconciler", "--once"],
-          ["reconciler", "--once", "--dry-run"],
-          ["scheduler"],
-          ["scheduler", "--once"],
-          ["slack"],
-          ["slack", "--once"],
-        ].map(async (args) => {
-          const { exitCode, stderr } = await run(args);
-          expect(exitCode, args.join(" ")).not.toBe(0);
-          expect(stderr, args.join(" ")).toContain(
-            args[0] === "api"
-              ? "DATABASE_URL is required"
-              : "DATABASE_URL or QUEUE_DATABASE_URL is required",
-          );
-          // A pass's error is its stack alone, not the runtime's print of it
-          // with the source lines around it.
-          if (args.includes("--once")) {
-            expect(stderr, args.join(" ")).not.toMatch(/^\s*\d+ \| /m);
-          }
-        }),
+  // Without DATABASE_URL every role refuses, each in its own words: the API
+  // before any listener, the loops before any pass, a pass before it touches
+  // anything.
+  test.each([
+    "api",
+    "reconciler",
+    "reconciler --once",
+    "reconciler --once --dry-run",
+    "scheduler",
+    "scheduler --once",
+    "slack",
+    "slack --once",
+  ])(
+    "%s validates its own settings and nothing else",
+    async (command) => {
+      const args = command.split(" ");
+      const { exitCode, stderr } = await run(args);
+      expect(exitCode).not.toBe(0);
+      expect(stderr).toContain(
+        args[0] === "api"
+          ? "DATABASE_URL is required"
+          : "DATABASE_URL or QUEUE_DATABASE_URL is required",
       );
+      // A pass's error is its stack alone, not the runtime's print of it
+      // with the source lines around it.
+      if (args.includes("--once")) {
+        expect(stderr).not.toMatch(/^\s*\d+ \| /m);
+      }
     },
     TIMEOUT_MS,
   );
@@ -349,34 +344,29 @@ describe("control host executable", () => {
     TIMEOUT_MS,
   );
 
-  test(
-    "on a production installation the api refuses to start on a test-only override, before it waits for the database, without the value",
-    async () => {
-      const cases = [
-        ["MOCK_SLACK_API_URL", "https://slack-proxy.example/api"],
-        ["MOCK_SLACK_OIDC_ISSUER", "https://slack-issuer.example"],
-        ["MOCK_GITHUB_API_URL", "https://github-proxy.example/api"],
-      ] as const;
-      await Promise.all(
-        cases.map(async ([name, value]) => {
-          // Nothing answers on the database address: a start that reached the
-          // wait for it would sit there for its whole budget.
-          const api = await run(["api"], {
-            DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-            PLATFORM_SECRET_KEY: "ab".repeat(32),
-            CHECKPOINT_OBJECT_STORE: "disabled",
-            [name]: value,
-          });
-          expect(api.exitCode, name).not.toBe(0);
-          expect(api.stderr, name).toContain(
-            `${name} is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`,
-          );
-          expect(`${api.stdout}${api.stderr}`, name).not.toContain(
-            "Waiting for the database",
-          );
-          expect(`${api.stdout}${api.stderr}`, name).not.toContain(".example");
-        }),
+  test.each([
+    ["MOCK_SLACK_API_URL", "https://slack-proxy.example/api"],
+    ["MOCK_SLACK_OIDC_ISSUER", "https://slack-issuer.example"],
+    ["MOCK_GITHUB_API_URL", "https://github-proxy.example/api"],
+  ])(
+    "on a production installation the api refuses to start on %s, before it waits for the database, without the value",
+    async (name, value) => {
+      // Nothing answers on the database address: a start that reached the
+      // wait for it would sit there for its whole budget.
+      const api = await run(["api"], {
+        DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+        PLATFORM_SECRET_KEY: "ab".repeat(32),
+        CHECKPOINT_OBJECT_STORE: "disabled",
+        [name]: value,
+      });
+      expect(api.exitCode).not.toBe(0);
+      expect(api.stderr).toContain(
+        `${name} is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`,
       );
+      expect(`${api.stdout}${api.stderr}`).not.toContain(
+        "Waiting for the database",
+      );
+      expect(`${api.stdout}${api.stderr}`).not.toContain(".example");
     },
     TIMEOUT_MS,
   );

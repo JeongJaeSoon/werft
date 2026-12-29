@@ -563,18 +563,24 @@ describe("[보안] a session told of another channel, in its thread", () => {
     expect(await pass()).toEqual([ON_WEB]);
   });
 
-  test("one told of a channel the agent is not in now waits until Slack shows that one as public", async () => {
-    for (const away of [
-      "UPDATE surface_bindings SET membership = 'awaiting_invite' WHERE external_surface_id = 'C0PUB'",
-      "UPDATE surface_bindings SET membership = 'join_failed' WHERE external_surface_id = 'C0PUB'",
-      "UPDATE surface_bindings SET status = 'gone' WHERE external_surface_id = 'C0PUB'",
-      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id, channel_state)
-       VALUES (gen_random_uuid(), '${WORKSPACE}', '${AGENT}', 'channel', 'T0TOLD', 'C0PUB', 'archived')`,
-      "UPDATE conversations SET channel_state = 'deleted' WHERE channel_id = 'C0PUB'",
-    ]) {
-      await client.exec(
-        `UPDATE surface_bindings SET membership = 'joined', status = 'ready'; ${away}`,
-      );
+  const binding = (set: string) =>
+    `UPDATE surface_bindings SET ${set} WHERE external_surface_id = 'C0PUB'`;
+  const archived = `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id, channel_state)
+    VALUES (gen_random_uuid(), '${WORKSPACE}', '${AGENT}', 'channel', 'T0TOLD', 'C0PUB', 'archived')`;
+
+  test.each([
+    ["its invite is awaited", binding("membership = 'awaiting_invite'")],
+    ["joining it failed", binding("membership = 'join_failed'")],
+    ["it is gone", binding("status = 'gone'")],
+    ["it is archived", archived],
+    [
+      "it is deleted",
+      `${archived}; UPDATE conversations SET channel_state = 'deleted' WHERE channel_id = 'C0PUB'`,
+    ],
+  ])(
+    "one told of a channel the agent is not in now, as %s, waits until Slack shows that one as public",
+    async (_, away) => {
+      await client.exec(away);
       for (const channel of [HERE, DM]) {
         await clear();
         slack.shows = {};
@@ -586,8 +592,8 @@ describe("[보안] a session told of another channel, in its thread", () => {
         slack.shows = { C0PUB: "public" };
         expect(await later()).toEqual(["held"]);
       }
-    }
-  }, 30_000);
+    },
+  );
 
   test("one told of a private channel says nothing anywhere but there", async () => {
     const at = await work(["C0PUB", "C0PRIV"]);

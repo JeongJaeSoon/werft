@@ -1,58 +1,13 @@
 import {
-  GITHUB_MCP_SERVER,
-  type GitHubMcpTool,
+  approvalFieldsOf,
+  GITHUB_TOOL_PREFIX,
   isRecord,
-  MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
 import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import { maskForReader, storable } from "@werft-ai/system";
 
 /**
- * `decides`: what the call acts on and what it does there. `text`: words that
- * go with it.
- */
-type ApprovalField = "decides" | "text";
-
-/**
- * Every argument of the GitHub tools a person is asked about. An argument
- * with no entry counts as `decides`.
- */
-export const APPROVAL_FIELDS: Readonly<
-  Partial<Record<GitHubMcpTool, Readonly<Record<string, ApprovalField>>>>
-> = {
-  close_other_pull_request: {
-    repository_id: "decides",
-    number: "decides",
-    title: "decides",
-    opened_by: "decides",
-  },
-  merge_pull_request: {
-    repository_id: "decides",
-    number: "decides",
-    title: "decides",
-    opened_by: "decides",
-    commit_sha: "decides",
-    method: "decides",
-  },
-  submit_review: {
-    number: "decides",
-    event: "decides",
-    commit_id: "decides",
-    body: "text",
-  },
-  dispatch_workflow: {
-    workflow: "decides",
-    ref: "decides",
-    inputs: "decides",
-  },
-  rerun_workflow: { run_id: "decides", failed_only: "decides" },
-};
-
-/** The engine's names of those tools start with this. */
-export const GITHUB_TOOL_PREFIX = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__`;
-
-/**
- * The fields of `input` that decide what the tool `name` does, of those
+ * The fields of `input` that decide what the GitHub tool `name` does, of those
  * `hidden` picks. None for a tool that is not in the table.
  */
 export function hiddenFields(
@@ -61,8 +16,7 @@ export function hiddenFields(
   hidden: (field: string, value: unknown) => boolean,
 ): string[] {
   if (!name.startsWith(GITHUB_TOOL_PREFIX) || !isRecord(input)) return [];
-  const tool = name.slice(GITHUB_TOOL_PREFIX.length) as GitHubMcpTool;
-  const kinds = APPROVAL_FIELDS[tool];
+  const kinds = approvalFieldsOf(name);
   if (kinds === undefined) return [];
   return Object.keys(input).filter(
     (field) => kinds[field] !== "text" && hidden(field, input[field]),

@@ -290,6 +290,7 @@
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_post_authors` | `surface` | Wache. Werft가 읽은 Slack 글마다 글쓴이의 종류와 id. 사람 이름과 본문은 두지 않는다. 턴의 입력이 된 글이면 붙어 있던 파일의 Slack id와 파일 이름도 둔다(`files`). 글을 읽을 때 근거와 같은 트랜잭션에서 쓰고, 글을 가리키는 것이 없으면 지운다 |
+| `slack_post_removals` | `surface` | Wache. 비워진 세션의 안내 가운데 Slack에서 지우거나 고칠 글. 글의 자리와 대신 넣을 정해진 문구만 두고 내용과 세션은 적지 않는다. 지웠거나 고쳤거나 글이나 앱이 이미 없으면 지우고, 30일 동안 지우지 못해도 지운다 |
 | `slack_request_marks` | `surface` | Wache. 부탁한 글에 붙인 상태 이모지 하나. 지금 보이는 것과 Slack에 남아 있을 수 있는 것(`placed`)을 둔다. 일이 끝나 더 바뀌지 않으면 `settled_at`을 적고 다시 보지 않는다. 세션이 스레드를 떠나면 그것도 다시 보아 이모지를 뗀다 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |

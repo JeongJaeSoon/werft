@@ -225,10 +225,17 @@ export const slackAnswerBlocks = (
   slackReplyBlocks(body, guard) ??
   slackTextSections(slackOutboxText(body, guard), !body.unasked);
 
-export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
+/** The session on the web, at the request that waits there when one is named. */
+export function sessionUrl(
+  consoleOrigin: string | null,
+  sessionId: string,
+  requestId?: string,
+) {
+  const at =
+    requestId === undefined ? "" : `#request=${encodeURIComponent(requestId)}`;
   return consoleOrigin === null
     ? undefined
-    : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
+    : new URL(`/sessions/${sessionId}${at}`, consoleOrigin).toString();
 }
 
 export function routineUrl(

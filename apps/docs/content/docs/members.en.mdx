@@ -99,10 +99,10 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 ### Disable and re-enable
 
 1. Open **Manage** on the person's row, choose **Disable** and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. Their personal MCP connections are deleted. Connections they made for the workspace or an agent stay. Disconnect or reconnect any you no longer want to use: an owner does this for the workspace's, and an owner or a manager of the agent for an agent's. Disabling a member also cancels the invites they sent. If any are still waiting to be accepted, the confirmation dialog shows how many. It also writes a `disable_member` receipt. If the person was the last active team manager of a responsible team, the screen lists the agents left without a manager. Click **Choose their managers** to name new managers, or give the responsible team a team manager. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. Their personal MCP connections are deleted. Connections they made for the workspace or an agent stay. Disconnect or reconnect any you no longer want to use: an owner does this for the workspace's, and an owner or a manager of the agent for an agent's. Disabling a member also cancels the invites they sent. If any are still waiting to be accepted, the confirmation dialog shows how many. It also writes a `disable_member` receipt. If the person was the last active team manager of a responsible team, the screen lists the agents left without a manager. Click **Choose their managers** to name new managers, or give the responsible team a team manager.
 3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys. Canceled invites do not return either, so send new ones if they are still needed.
 
-For frozen sessions and suspending an account across the installation, see [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수).
+For frozen sessions and suspending an account across the installation, see [Offboarding members](#offboarding).
 
 ### Revoke a member's personal API key
 
@@ -123,6 +123,36 @@ Another owner can revoke the primary owner's key too. Only a signed-in owner can
 | `409 LAST_OWNER` | Attempted to demote or disable the only `owner` (make someone else an owner first) |
 | `409 ACCOUNT_DISABLED` | Attempted to change role or re-enable a suspended account |
 | `409 MEMBER_DISABLED` | Attempted to change the role of a disabled member (re-enable first) |
+
+## Offboarding members [#offboarding]
+
+A workspace owner disables a member on the console **Members** screen. This action is screen-only; it is not for API keys or scripts. Another owner can be disabled too. You cannot disable yourself (`403 SELF_PROTECTED`), and the last live owner cannot be disabled (`409 LAST_OWNER`). While the primary owner has no password and the [emergency login holder (earlier setting)](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) still holds the emergency login, that person cannot be disabled either (`409 REVISION_CONFLICT`, `reason_code: emergency_login`).
+
+### Primary owner [#primary-owner]
+
+A workspace has one **primary owner**, who is always a live workspace owner. Only this person can use [Audit view](/audit#outside-share-scope) and change the [audit retention period](/audit#audit-log), the unused session cleanup period (`session_cleanup_after_days`) and the sign-in methods ([login providers](/run-server/self-hosting/sso), and closing and reopening password sign-in). Other owners can only read them. The primary owner is also the one person who can sign in with a password while password sign-in is closed. Other owners cannot do the following four things to the primary owner. Each is refused with `409 REVISION_CONFLICT`, `reason_code: primary_owner`. Transfer the role first.
+
+- Disable the membership
+- Change them to member
+- Suspend the account
+- Issue a password reset link (a link issued before they became primary owner stops working too)
+
+Creating the first owner or recovering an owner makes that person the primary owner. For a workspace that predates this feature, the upgrade picks the owner most recently created or recovered this way, or the oldest live owner if that person is no longer a live owner.
+
+**Transfer.** The current primary owner clicks **Transfer primary owner** under **Settings > Organization > General**, or from a signed-in session sends `user_id` (the owner who receives the role) and `current_password` to `POST /v1/workspaces/{id}/primary-owner`. The role moves at once without the other person accepting it, and you stay a workspace owner. The receiver must be an active owner of this workspace. While password sign-in is closed the receiver must also have a password (otherwise `409`, `reason_code: no_password`), and after the transfer you can no longer sign in with yours. API keys cannot call it. The audit log records a `transfer_primary_owner` receipt, and both people's consoles show a notice for 14 days. The one for the person who gave the role says what to do if it was not them, and each of their logins closes it for itself. With the [Werft app](/integrations/slack#werft-app) installed, both people also get a Slack DM if they linked their Slack accounts. A primary owner who signs in only with SSO goes to the sign-in service from the same dialog and signs in again instead of typing a password. The role moves as soon as that is done. If the sign-in service gives no proof that the person just signed in ([how providers differ](/run-server/self-hosting/reference/sso-providers#reauth)), or the method they signed in with is [not confirmed](/run-server/self-hosting/sso#8-계정-연결과-끊기), the console cannot transfer the role. The server's operator then transfers it with the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
+
+### What disabling does [#after-disable]
+
+- In one step it disables the membership, revokes all of that person's sign-in sessions and their personal keys in that workspace, revokes the linked Slack account, deletes their personal MCP connections, and cancels the invites they sent that nobody has accepted yet. The receipt lists the canceled invites in `revoked_invite_ids`. Agent keys and the MCP connections of the workspace and agents are not touched.
+- The turns that person asked for stop. Queued ones are cancelled, running ones are interrupted, and ones parked waiting for an answer are given up. Turns other people asked for go on.
+- The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. A turn already running for another person finishes first. If the departed member's turn does not finish within 10 seconds, other people's queued turns also wait for a recovery decision.
+- Their open sessions shared as "Only me" freeze. They take no new messages, approval answers or resume, and nothing new starts in them. Nobody else can continue them. An owner can see the list of [frozen sessions](/audit#outside-share-scope), end them and close their open pull requests.
+- A frozen session hidden by the automatic cleanup is not in the frozen list. To close its open pull requests, restore it from the session cleanup list first. After the restore period, close them on GitHub.
+- Sessions with any other share scope are not marked. Whoever can write to them carries on, and the creator stays the same. An agent's manager or a workspace owner reads the agent's sessions whose requester has left (session id, creation time, the person who left) with `GET /v1/agents/{id}/departed-requester-sessions`. It lists only sessions they can see.
+- **Re-enable** restores only the membership. Revoked sign-in sessions, personal keys, Slack links and stopped turns do not come back, so the person signs in again and gets new keys. Frozen sessions that are not closed open again.
+- When you upgrade from an earlier version, sessions that were frozen but are not "Only me" are released on the reconciler's next pass. Turns the departed person had asked for there stop.
+- The console has no screen to suspend or restore a whole account right now. Suspend and activate on the console **Members** screen only affect membership in this workspace.
+- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so disable them separately in the console. Until you do, the [maximum lifetime of a sign-in](/api-keys#credential-lifetimes) bounds how long their sign-in lasts, and their Slack link keeps working.
 
 ## Assign roles and permissions
 
@@ -160,6 +190,15 @@ Other members see your display name and photo. Find both under **My account › 
 - **Delete the photo**: Unlink that Google account under **Sign-in methods**, and the stored photo is deleted too. Your name stays.
 
 The Werft server stores the photo and shows it only to signed-in members of the same workspace.
+
+## Ending sign-ins on other devices [#login-sessions]
+
+A person sees and ends only their own sign-ins, from a sign-in session of their own. An API key cannot (`403`).
+
+- `GET /v1/auth/me/login-sessions` lists the person's live sign-ins. The one asking has `current: true`.
+- `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
+- An ended sign-in gets `401` from its next request. A session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
+- Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past 10.
 
 ## Read next
 

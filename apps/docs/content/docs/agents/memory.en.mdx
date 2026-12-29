@@ -13,16 +13,7 @@ Each run attempt initializes `.memory` from the server's current revisions, so a
 
 Which folders a turn reads, and where it writes, follow from **who can see the answer**, not from who asked. When someone on the managing team asks in a public channel, the team's folder is not read.
 
-| Where it answers | Folders it reads | Folder it writes |
-| --- | --- | --- |
-| A public channel with members only, a session the whole workspace sees | Everyone | Everyone |
-| A session only the managing team sees | Everyone, managing team | Managing team |
-| A 1:1 conversation or "only me" session (someone on the managing team) | Everyone, managing team, me | Me |
-| A 1:1 conversation or "only me" session (another member) | Everyone, me | Me |
-| A private channel or group DM with members only | Everyone, that channel | That channel |
-| A channel or group DM shared with another company or with a guest in it | That channel (its folder for when someone from outside is there) | That channel (its folder for when someone from outside is there) |
-| A session shared with chosen people or teams | Everyone | None |
-| A place whose readers could not be confirmed | None | None |
+The folders each place reads and writes are in the table of [Connections and memory by place](/agents/access-by-place#places-table).
 
 - **When someone from outside the company joins a channel**, only a separate folder is used while they are there. It starts empty. Once they have all left, the folder used before is used again.
 - **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place. Work moved to a [code channel](/integrations/slack-use#code-channel) and [work done with your own account from a channel's thread](/agents/permissions#slack-account-card) are judged this way too.
@@ -48,7 +39,7 @@ On the agent's **Memory** page you read the files of each folder, find them by n
 
 A folder you cannot see is not there by name or by file count. Another person's "me" folder, and the folder of a channel you are not in, are not shown to an owner either.
 
-- **Edit**: saves a new revision and keeps the earlier ones. Text that looks like a secret, or a file over the [limits](#파일과-폴더-한도), is not saved. If the file changed while you were reading it, nothing is saved and you are asked to read it again.
+- **Edit**: saves a new revision and keeps the earlier ones. Text that looks like a secret, or a file over the [limits](#파일과-폴더-한도), is not saved. You are told every line that has text like a secret. An example value of a setting can be refused too, so write a placeholder such as `<your-password>` instead. If the file changed while you were reading it, nothing is saved and you are asked to read it again.
 - **Delete a part**: saves a new revision without the lines you picked, and deletes the text of every earlier revision. When no line is left, the file is deleted.
 - **Delete file**: every revision goes, with the file's changes.
 

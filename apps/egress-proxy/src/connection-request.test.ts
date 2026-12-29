@@ -48,7 +48,9 @@ describe("a refusal by an API connection", () => {
     expect(github.status).toBe("HTTP/1.1 403 Forbidden");
     expect(github.type).toBe("application/json; charset=utf-8");
     const said = JSON.parse(github.body);
-    expect(said.message).toContain("this session's GitHub token only reads");
+    expect(said.message).toContain(
+      "GitHub's API is only read from this session",
+    );
     expect(said.error).toMatchObject({
       code: "connection_key_not_used",
       message: said.message,
