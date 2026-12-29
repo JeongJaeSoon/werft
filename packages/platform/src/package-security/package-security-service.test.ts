@@ -323,6 +323,8 @@ describe("having an agent update a repository", () => {
           body: {
             agent_id: AGENT.id,
             repository_id: "app",
+            title:
+              "Update the vulnerable packages of acme/app to their fixed versions.",
             message: expect.stringMatching(
               /acme\/app.*lib 2\.3\.0 -> 2\.3\.2.*zlib 2\.3\.0/s,
             ),

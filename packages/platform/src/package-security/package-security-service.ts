@@ -39,7 +39,7 @@ import {
   decodeUpdatePlace,
   encodeUpdatePlace,
   placeOf,
-  updateMessage,
+  updateRequest,
   updateViewOf,
 } from "./repository-updates.ts";
 
@@ -248,7 +248,7 @@ export function createPackageSecurityService(deps: {
           body: {
             agent_id,
             repository_id,
-            message: updateMessage(row.name, row.packages, locale),
+            ...updateRequest(row.name, row.packages, locale),
           },
         });
         await store.startedUpdate(session_id, repository_id);

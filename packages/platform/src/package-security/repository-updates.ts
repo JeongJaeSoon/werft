@@ -144,10 +144,15 @@ export const updatesBlock = (
     ),
   ].join("\n");
 
-/** The first message of a session a person starts for the updates. */
-export const updateMessage = (
+/** The name and first message of a session a person starts for the updates. */
+export const updateRequest = (
   repository: string,
   packages: readonly VulnerablePackage[],
   locale: UserLocale,
-): string =>
-  `${ASKED[locale](repository)}\n\n${updatesBlock(repository, packages)}`;
+) => {
+  const title = ASKED[locale](repository);
+  return {
+    title,
+    message: `${title}\n\n${updatesBlock(repository, packages)}`,
+  };
+};
