@@ -515,7 +515,7 @@ describe("[보안] moving a message of the talk", () => {
     const dm = await world.person({ linked: false });
     const leak = await work.askedFor(dm, "look into the leak");
     const ours = await work.askedFor(dm, "my plan");
-    const owner = await person(db, world.workspaceId, "admin");
+    const owner = await person(db, world.workspaceId, "owner");
     await client.query(
       "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
       [world.workspaceId, idOf(owner)],

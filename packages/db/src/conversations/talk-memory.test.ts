@@ -36,7 +36,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await dmTalkWorld(db);
-  owner = await person(db, world.workspaceId, "admin");
+  owner = await person(db, world.workspaceId, "owner");
   await client.query(
     "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
     [world.workspaceId, idOf(owner)],

@@ -116,7 +116,7 @@ test("the conversation turns are given the read-tool store's earlier reads", () 
 // Optional in both: without it the engine's words on hiding are in English.
 test("a turn and a session are given how their person asks for a hide", async () => {
   expect(spreadInto("createConversationRuntimeTurns")).toContain(
-    "turnHandOut(db, conversationCallStore, foldTalk)",
+    "turnHandOut(db, conversationCallStore, fold)",
   );
   expect(spreadInto("createWorkerGateway")).toContain(
     "workerStores(db, logger, tools)",

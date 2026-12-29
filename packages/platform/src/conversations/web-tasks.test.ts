@@ -132,7 +132,11 @@ function stage(options: {
           { id: "repo", repo: { owner: "acme", name: "shop" } },
         ],
         channelReads: { standing: async () => options.standing ?? OPEN },
-        talkBefore: async () => ({ text: "the talk before", sources: [] }),
+        talkBefore: async () => ({
+          text: "the talk before",
+          sources: [],
+          said: [],
+        }),
         talk: {
           told: async () => (options.told === undefined ? TOLD : options.told),
           readsItsMemory,
@@ -254,8 +258,12 @@ test("an unclear task is shown to its person as a draft first, and nothing start
   expect(made()).toBe(0);
 });
 
-test("the text its person accepted is the session's message letter for letter, and its sources go with it", async () => {
+test("the text its person accepted is the session's message letter for letter, and its sources and its turn's go with it", async () => {
   const text = "  Fix it.\r\n\nAnd tell me. \n";
+  const both = {
+    direct: SOURCES.direct,
+    inherited: [{ team_id: "T1", channel_id: "C9", ts: "1700.1000" }],
+  };
   const { run, opened } = stage({
     opens: true,
     drafted: {
@@ -270,8 +278,8 @@ test("the text its person accepted is the session's message letter for letter, a
       body: { message: text, repository_id: "repo" },
       titleFrom: text,
       readBefore: {
-        sources: SOURCES,
-        restsOn: SOURCES,
+        sources: both,
+        restsOn: both,
         standings: STANDINGS,
       },
       closedToGuests: { channels: ["C2"] },
