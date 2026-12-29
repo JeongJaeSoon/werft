@@ -9,7 +9,7 @@ import {
 // ready report. A gateway older than a field refuses it with BAD_REQUEST, and
 // the worker then reports ready without it.
 
-// `unrestored_paths`: what .gitignore kept from being stored.
+// `unrestored_paths`: what was not stored, by .gitignore or as an untracked link.
 export const unrestoredPathsSchema = z
   .object({
     paths: z
