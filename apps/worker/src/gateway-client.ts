@@ -124,6 +124,7 @@ const REFUSABLE_CAPABILITIES = [
   "workspace_stale",
   "workspace_reuse",
   "remote_base_restore",
+  "attached_base_restore",
   "egress_trust",
   "agents_md",
   "session_environment",

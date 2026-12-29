@@ -1,22 +1,17 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type components, isApiError, unwrap } from "@werft-ai/client";
-import { useWerft } from "@werft-ai/react";
+import type { components } from "@werft-ai/client";
 import { Markdown } from "@werft-ai/react/components";
 import {
-  Button,
   Link as ExternalLink,
   KeyValueList,
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
-import { inboxProposalsKey } from "../components/inbox-proposals.ts";
-import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import {
-  ProposalStart,
-  repositoryReadLine,
-} from "./agent-detail/conversation-turn-detail.tsx";
+import type { ReactNode } from "react";
+import { goalPastTitle } from "../components/inbox-proposals.ts";
+import { ProposalAnswers } from "../components/proposal-answers.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { repositoryReadLine } from "./agent-detail/conversation-turn-detail.tsx";
 
 export type InboxProposal =
   components["schemas"]["ListTaskProposalsResponse"]["items"][number];
@@ -36,31 +31,6 @@ export function ProposalInboxDetail({
   readonly onSkipped: () => void;
 }) {
   const { t, locale } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const [skipping, setSkipping] = useState(false);
-  const [failed, setFailed] = useState<MessageKey | null>(null);
-  // Start came to something a second press would not change.
-  const [ended, setEnded] = useState(false);
-  const skip = async () => {
-    setSkipping(true);
-    setFailed(null);
-    try {
-      await unwrap(
-        client.POST("/v1/task-proposals/{proposal_id}/skip", {
-          params: { path: { proposal_id: proposal.id } },
-        }),
-      );
-    } catch (error) {
-      setFailed(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
-      setSkipping(false);
-      return;
-    }
-    onSkipped();
-    await queryClient.invalidateQueries({
-      queryKey: inboxProposalsKey(client),
-    });
-  };
   const places = proposal.repository_reads ?? [];
   const run = proposal.routine?.run_id ? proposal.routine : null;
   const why: { label: string; value: ReactNode }[] = [
@@ -95,7 +65,14 @@ export function ProposalInboxDetail({
           </span>
         ),
     },
-    { label: t("agent.proposals.goal"), value: proposal.goal },
+    {
+      label: t("agent.proposals.goal"),
+      value: (
+        <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+          {goalPastTitle(proposal)}
+        </span>
+      ),
+    },
     ...(proposal.done_when
       ? [{ label: t("agent.proposals.doneWhen"), value: proposal.done_when }]
       : []),
@@ -109,41 +86,15 @@ export function ProposalInboxDetail({
       {proposal.words ? (
         <Markdown text={proposal.words} className="wrap-anywhere" />
       ) : null}
-      <div data-window-answers className="contents">
-        <div
-          data-window-buttons
-          className="flex min-w-0 flex-wrap items-start gap-2"
-        >
-          <ProposalStart
-            agentId={proposal.agent_id}
-            proposalId={proposal.id}
-            open={!ended}
-            onPressed={(said) => {
-              // A person who has to link their account presses again after.
-              if (said !== null && said.reason !== "unlinked") setEnded(true);
-              onPressed(said?.session_id);
-            }}
-          />
-          {ended ? null : (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={skipping}
-              // The next proposal's [Skip] takes this one's place.
-              once={true}
-              onClick={() => void skip()}
-            >
-              {t("inbox.proposal.skip")}
-            </Button>
-          )}
-        </div>
-        {failed ? (
-          <Text variant="sub" role="alert">
-            {t(failed)}
-          </Text>
-        ) : null}
-      </div>
+      <ProposalAnswers
+        agentId={proposal.agent_id}
+        proposalId={proposal.id}
+        teamId={proposal.slack_thread?.team_id}
+        open
+        skippable
+        onPressed={(said) => onPressed(said?.session_id)}
+        onSkipped={onSkipped}
+      />
       <section
         aria-label={t("inbox.proposal.why")}
         className="mt-1 flex min-w-0 flex-col gap-2 border-t pt-4"

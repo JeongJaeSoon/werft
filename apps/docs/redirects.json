@@ -1412,5 +1412,89 @@
         "백업과-복원"
       ]
     }
+  },
+  "/integrations/slack-use": {
+    "anchors": {
+      "/autonomy/routines#create": ["routine"],
+      "/autonomy/routines#routine-edit": ["routine-edit"],
+      "/autonomy/routines#routine-in-words": ["routine-in-words"],
+      "/autonomy/waiting-and-handoffs#look-back": ["look-back"],
+      "/autonomy/waiting-and-handoffs#handoffs-in-slack": ["handoffs"],
+      "/autonomy/proposals": [
+        "먼저-제안하기",
+        "proposals-from-the-agent",
+        "エージェントからの提案"
+      ],
+      "/integrations/slack-use#stop": ["멈추기", "stop-a-task", "止める"],
+      "/integrations/slack-use#approvals": [
+        "승인-카드에-답하기",
+        "answer-approval-cards",
+        "承認カードに答える"
+      ],
+      "/integrations/slack-use#thread-commands": [
+        "스레드-명령",
+        "スレッドコマンド"
+      ]
+    }
+  },
+  "/integrations/slack": {
+    "anchors": {
+      "/integrations/slack-use#approvals": [
+        "승인과-답변",
+        "approvals-and-answers",
+        "承認と回答"
+      ],
+      "/integrations/slack-use#stop": [
+        "작업-멈추기",
+        "stop-a-task",
+        "作業を止める"
+      ],
+      "/integrations/slack-use#thread-commands": [
+        "스레드-명령",
+        "thread-commands",
+        "スレッドコマンド"
+      ],
+      "/autonomy/proposals#task-proposals": ["task-proposals"],
+      "/autonomy/routines#routine-drafts": ["routine-drafts"]
+    }
+  },
+  "/sessions/waiting-and-resume": {
+    "anchors": {
+      "/autonomy/waiting-and-handoffs#waits": ["waits"],
+      "/autonomy/waiting-and-handoffs#thread-waits": ["thread-waits"],
+      "/autonomy/waiting-and-handoffs#opened-reviews": ["opened-reviews"],
+      "/autonomy/waiting-and-handoffs#wait-ends": [
+        "멈추거나-끝나는-때",
+        "when-a-wait-stops-or-ends",
+        "止まるときと終わるとき"
+      ],
+      "/autonomy/waiting-and-handoffs#wait-turn-off": [
+        "보고-끄기",
+        "see-and-turn-off-waits",
+        "待機を確認してオフにする"
+      ],
+      "/autonomy/waiting-and-handoffs#handoffs": ["handoffs"],
+      "/autonomy/waiting-and-handoffs#handoffs-when": [
+        "맡길-수-있는-때",
+        "when-work-can-be-handed-over",
+        "任せられるとき"
+      ],
+      "/autonomy/waiting-and-handoffs#handoffs-permissions": [
+        "권한과-비용",
+        "permissions-and-cost",
+        "権限と費用"
+      ],
+      "/autonomy/waiting-and-handoffs#handoffs-ends": [
+        "멈추는-때",
+        "when-it-stops",
+        "止まるとき"
+      ]
+    }
+  },
+  "/sessions/lifecycle": {
+    "anchors": {
+      "/autonomy/waiting-and-handoffs#follow-ups": ["follow-ups"],
+      "/autonomy/waiting-and-handoffs#reminder-ends": ["reminder-ends"]
+    }
   }
 }

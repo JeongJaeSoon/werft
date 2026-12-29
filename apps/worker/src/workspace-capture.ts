@@ -11,10 +11,10 @@ import {
   CHECKPOINT_SOURCE_PREFIX,
   CHECKPOINT_STASH_PREFIX,
   CHECKPOINT_WORKTREE_REF,
+  type CheckpointAttachedBase,
   type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
-  MAX_CHECKPOINT_MERGED,
   OutsideError,
   openWorkspaceFile,
   UNTRACKED_PART_BYTES,
@@ -32,6 +32,7 @@ import {
   withLinks,
 } from "./capture-checks.ts";
 import {
+  describeNeeds,
   localSources,
   mergedTips,
   originUpstream,
@@ -118,6 +119,7 @@ export type WorkspaceCapture = {
     commits: string[];
     needs: string[];
     merged?: CheckpointMergedCommit[];
+    attached?: CheckpointAttachedBase[];
     history: CheckpointMergedCommit[];
   };
   /** Stash entries left behind: some held ignored files, some did not fit. */
@@ -406,12 +408,14 @@ type WorkspaceCaptureInput = {
    * hold of the remote's trees and files, and `needs` the commits they need.
    * A bundle then needs the remote to be opened (`light-bundle.ts`). Commits
    * this workspace no longer holds are dropped; with none left, or none that
-   * the history meets, the bundle is a whole one.
+   * the history meets, the bundle is a whole one. `commits` are of the
+   * session's own repository and `attached` of those it attached.
    */
   remoteBase?: {
     carried?: readonly string[];
     needs?: readonly string[];
     commits: readonly string[];
+    attached?: readonly CheckpointAttachedBase[];
     history?: SessionHistory;
   };
   /** For tests that need procfs to be missing. */
@@ -907,7 +911,12 @@ async function captureWorkspaceOnce(
       }
       return here;
     };
-    const remote = await stillHere(input.remoteBase?.commits ?? []);
+    const own = await stillHere(input.remoteBase?.commits ?? []);
+    const attached = input.remoteBase?.attached ?? [];
+    const remote = [
+      ...own,
+      ...(await stillHere(attached.flatMap(({ commits }) => commits))),
+    ];
     // Leaves out `chain`'s tips and, for a light bundle, the remote's commits.
     const incremental = async (chain: string[], maxBytes: number) => {
       const negatives = [...remote, ...chain];
@@ -1090,24 +1099,12 @@ async function captureWorkspaceOnce(
             remote,
             input.remoteBase?.history ?? {},
           );
-    // One left to the remote is told by the commits a restore asks for: what
-    // the session may have pushed is gone with any of those below it.
-    const mergedNeeds = new Map<string, CheckpointMergedCommit>();
-    for (const one of merged) {
-      if (!remote.includes(one.commit)) {
-        mergedNeeds.set(one.commit, one);
-        continue;
-      }
-      for (const commit of light?.needs ?? []) {
-        const below = await workspace([
-          "merge-base",
-          "--is-ancestor",
-          commit,
-          one.commit,
-        ]);
-        if (below.code === 0) mergedNeeds.set(commit, { ...one, commit });
-      }
-    }
+    const described = await describeNeeds(workspace, light?.needs ?? [], {
+      merged,
+      remote,
+      own,
+      attached,
+    });
     const fingerprint = createHash("sha256")
       .update(
         JSON.stringify([
@@ -1136,14 +1133,7 @@ async function captureWorkspaceOnce(
               remoteBase: {
                 ...light,
                 commits: light.needs,
-                ...(mergedNeeds.size === 0
-                  ? {}
-                  : {
-                      merged: [...mergedNeeds.values()].slice(
-                        0,
-                        MAX_CHECKPOINT_MERGED,
-                      ),
-                    }),
+                ...described,
                 history: merged,
               },
             }),

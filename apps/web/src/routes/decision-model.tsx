@@ -13,6 +13,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   PHONE_QUERY,
   RowAction,
   RowList,
@@ -263,13 +264,18 @@ function DecisionRow({
             </RowAction>
           ) : null}
           {actions.enable ? (
-            <RowAction
-              disabled={busy}
-              aria-label={t("settings.enableFor", { id: item.id })}
-              onClick={onEnable}
+            <DisabledReason
+              mode="control"
+              reason={firstValue ? t("settings.enableNeedsValue") : undefined}
             >
-              {t("settings.enable")}
-            </RowAction>
+              <RowAction
+                disabled={busy}
+                aria-label={t("settings.enableFor", { id: item.id })}
+                onClick={onEnable}
+              >
+                {t("settings.enable")}
+              </RowAction>
+            </DisabledReason>
           ) : null}
         </>
       }

@@ -187,6 +187,8 @@ export type SessionThreadNotices = {
       sessionId: string;
       checkpointRevision: number;
       restoreSuccessCount?: number;
+      /** The attached repository that refused; absent for the session's own. */
+      attachedId?: string;
     },
   ): Promise<number>;
   /**

@@ -8,9 +8,11 @@ import {
 } from "@werft-ai/contracts";
 import {
   Button,
+  FieldError,
   formatTimestamp,
   Input,
   LINK_TOUCH_CLASS,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
@@ -376,11 +378,9 @@ export function SessionRename({
             {t("session.rename.cancel")}
           </Button>
         </div>
-        {problem ? (
-          <p id={problemId} className="m-0 text-caption text-destructive">
-            {t(problem, { max: SESSION_TITLE_MAX_GRAPHEMES })}
-          </p>
-        ) : null}
+        <FieldError id={problemId}>
+          {problem && t(problem, { max: SESSION_TITLE_MAX_GRAPHEMES })}
+        </FieldError>
       </form>
     );
   }
@@ -403,9 +403,7 @@ export function SessionRename({
         {t("session.rename")}
       </Button>
       {rename.isError ? (
-        <span role="alert" className="text-caption text-destructive">
-          {t("session.rename.failed")}
-        </span>
+        <RefusalNote>{t("session.rename.failed")}</RefusalNote>
       ) : null}
     </span>
   );

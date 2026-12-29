@@ -23,6 +23,8 @@ const REQUEST_TEXT_MAX = 40_000;
 export const TASK_INTERPRETATION_TEXT_MAX = 4_000;
 /** The most a proposal's card says: what is suggested and why. */
 export const PROPOSAL_BODY_MAX = 300;
+/** The longest name a proposed task is asked for: one line of a list. */
+export const PROPOSAL_TITLE_MAX = 40;
 
 const PROPOSAL_SENTENCES_MAX = 2;
 // Where a sentence ends: never the dot inside a name or a number or after a

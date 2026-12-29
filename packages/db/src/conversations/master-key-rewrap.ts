@@ -10,6 +10,7 @@ import {
   type MasterKeyRewrapSource,
   rewrapMasterKey,
   secretValueRewrapSource,
+  tokenRevocationRewrapSource,
 } from "../secrets/index.ts";
 import {
   CONVERSATION_TURN_QUEUE_KEY_USE,
@@ -65,6 +66,7 @@ const queueRewrapSource: MasterKeyRewrapSource = {
 const sources = (egressCas: MasterKeyRewrapSource) => [
   egressCas,
   secretValueRewrapSource,
+  tokenRevocationRewrapSource,
   queueRewrapSource,
 ];
 

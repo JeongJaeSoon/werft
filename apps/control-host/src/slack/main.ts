@@ -36,6 +36,7 @@ import {
   createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresPostRemovalStore,
   createPostgresRoutinePausedLines,
   createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
@@ -200,6 +201,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackCodeChannelStep } from "./code-channels.ts";
+import { slackDeactivatedAccountStep } from "./deactivated-accounts.ts";
 import { earlierNoticeNames } from "./earlier-notices.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackHandoffWakes } from "./handoff-wakes.ts";
@@ -1284,6 +1286,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
         bindings: createPostgresSurfaceBindingStore(db),
         members,
         handoffLines: createPostgresHandoffLineStore(db),
+        removals: createPostgresPostRemovalStore(db),
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
         ...wireOutboxReadChecks(reads, passOver.signal),
         readersUntold,
@@ -1402,6 +1405,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       kinds: linkedKinds,
       logger,
     });
+    await slackDeactivatedAccountStep({ ...reads, slack: slackApi });
     // Before the outbox, so a line a changed channel writes goes out now.
     await slackChannelKindCheckStep(
       slackChannelKindCheck({

@@ -26,6 +26,8 @@ export const UNCARRIED_CLAIMS: Record<Uncarried["outcome"], string> = {
     "The session goes on without its earlier conversation and this worker does not bring its workspace back, or start it over, without one yet",
   remote_base_restore_unsupported:
     "The session's checkpoint leaves out history its remote has and this worker does not fetch a remote base yet",
+  attached_base_restore_unsupported:
+    "The session's checkpoint leaves out history a repository it attached has and this worker does not fetch one from there yet",
 };
 
 /** The claim's announced capabilities that decide which sessions it may bind. */
@@ -42,6 +44,7 @@ export function claimCapabilitiesOf(
   | "workspaceStale"
   | "workspaceReuse"
   | "remoteBaseRestore"
+  | "attachedBaseRestore"
   | "sessionEnvironment"
   | "attachedEnvironment"
   | "reportsRepositoryCommands"
@@ -67,5 +70,6 @@ export function claimCapabilitiesOf(
     ...on("workspaceStale", capabilities?.workspace_stale),
     ...on("workspaceReuse", capabilities?.workspace_reuse),
     ...on("remoteBaseRestore", capabilities?.remote_base_restore),
+    ...on("attachedBaseRestore", capabilities?.attached_base_restore),
   };
 }

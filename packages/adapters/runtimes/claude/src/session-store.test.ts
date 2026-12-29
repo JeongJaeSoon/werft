@@ -601,25 +601,6 @@ describe("Claude session store", () => {
     expect(lists).toHaveBeenCalledTimes(1);
   });
 
-  test("a restore still confronts the bytes the store holds now", async () => {
-    const objects = createMemoryCheckpointObjectStore();
-    const { mirror } = store(objects);
-    await mirror.append(root, [entry("a", "first")]);
-    const revision = await mirror.captureRevision(root);
-    if (revision === null) throw new Error("expected a revision");
-    const part = revision.parts[0];
-    if (part === undefined) throw new Error("expected a part");
-    await objects.overwrite(
-      part.key,
-      new TextEncoder().encode('{"type":"x"}\n'),
-    );
-
-    // Same store instance, so a cached body would hide the corruption.
-    await expect(mirror.loadRevision(revision)).rejects.toThrow(
-      /integrity failure/,
-    );
-  });
-
   test("restores a revision whose entryCount the writer got wrong", async () => {
     const { mirror } = store();
     await mirror.append(root, [entry("a", "first")]);

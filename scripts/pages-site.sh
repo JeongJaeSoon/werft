@@ -38,5 +38,7 @@ if [ -e "$site/api" ]; then
 fi
 
 mkdir -p "$site/api"
-cp docs/api/index.html docs/api/scalar.js docs/openapi.json "$site/api/"
+cp docs/api/index.html docs/api/scalar.js "$site/api/"
+# The committed spec is indented for review; the published one need not be.
+jq -c . docs/openapi.json > "$site/api/openapi.json"
 ls "$site" "$site/api"

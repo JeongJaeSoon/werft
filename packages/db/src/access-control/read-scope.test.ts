@@ -8,6 +8,7 @@ const SRC = join(import.meta.dir, "..");
 const NAMING = {
   "access-control/approval-wait-recipients.ts":
     "asks as stored: handed work asks its person alone",
+  "access-control/person-columns.ts": "says what its person columns hold",
   "access-control/requester-locks.ts": "locks the row",
   "access-control/schema.ts": "declares the table",
   "access-control/session-shares.ts": "holds readScope and the share's writes",
@@ -19,6 +20,8 @@ const NAMING = {
   "sessions/cleanup-tables.ts": "names the table",
   "sessions/private-channel-scope.ts":
     "moves the stored scope with its channel's kind",
+  "sessions/request-places.ts":
+    "repeats a kept choice on the session's own row",
   "sessions/session-state.ts": "names the table",
 };
 

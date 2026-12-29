@@ -6,7 +6,7 @@ import {
   SERVICE_ACCOUNT_KEY_FILE_MAX,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -166,9 +166,9 @@ describe("Google Drive 등록", () => {
     await user.click(await screen.findByRole("button", { name: "서버 등록" }));
     const pick = await dialog("MCP 서버 등록");
     await press(pick, "Google Drive");
-    expect(
-      await within(pick).findByText(/콘솔 주소\(CONSOLE_ORIGIN\)/),
-    ).toBeTruthy();
+    expect((await refusalNote()).textContent).toMatch(
+      /콘솔 주소\(CONSOLE_ORIGIN\)/,
+    );
   });
 
   test("a server only named like it gets letters, and a page like any other's", async () => {
@@ -336,14 +336,14 @@ describe("Google Drive의 워크스페이스 계정", () => {
       input,
       keyFile("0".repeat(SERVICE_ACCOUNT_KEY_FILE_MAX + 1)),
     );
-    expect(await within(form).findByText(/너무 큽니다/)).toBeTruthy();
+    expect(await screen.findByText(/너무 큽니다/)).toBeTruthy();
     await press(form, "다음");
     expect(writes(api.calls)).toEqual([]);
     await user.upload(input, keyFile("{}"));
     await press(form, "다음");
-    const alert = await within(form).findByRole("alert");
-    expect(alert.textContent).not.toBe("");
-    expect(writes(api.calls)).toHaveLength(1);
+    await waitFor(() => expect(writes(api.calls)).toHaveLength(1));
+    expect((await refusalNote()).textContent).not.toBe("");
+    expect(form.isConnected).toBe(true);
   });
 
   test("its row opens the account, and disconnecting counts what stands on it", async () => {

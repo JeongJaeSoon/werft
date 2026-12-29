@@ -532,6 +532,19 @@ export async function cancelSessionWaits(
   return taken;
 }
 
+/** How many waits armed in the session are open. */
+export async function openSessionWaits(
+  tx: Database,
+  sessionId: string,
+): Promise<number> {
+  const [row] = rowsOf<{ open: number }>(
+    await tx.execute(sql`
+      SELECT count(*)::integer AS open FROM agent_waits
+      WHERE session_id = ${sessionId}::uuid AND state <> 'ended'`),
+  );
+  return row?.open ?? 0;
+}
+
 /** Takes a wait back: the agent that armed it, or a person, ends it. */
 export const cancelWait = (
   db: Database,

@@ -37,6 +37,7 @@ export {
 export { approverCandidatePages } from "./approver-candidates.ts";
 export {
   authzDecisionsAuditSource,
+  decidedTransaction,
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
@@ -53,6 +54,7 @@ export {
   conversationsSeenBy,
   uuidIn,
 } from "./conversation-visibility.ts";
+export { departedPastKeeping, holdPastKeeping } from "./departed-traces.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
 export { handedScope } from "./handed-scope.ts";
@@ -147,13 +149,16 @@ export {
   andOfGiver,
   behindPrivateChannel,
   channelsToAnswer,
+  controlledByWriter,
   conversationVisibleTo,
   createPostgresSessionShareStore,
   inPublicChannel,
+  keepChosenShares,
   ownerPrivateChannels,
   placeMostlySeen,
   readScope,
   requestPlace,
+  scopeOfShare,
   seenGivers,
   sessionAudienceCount,
   sessionCostSeenBy,

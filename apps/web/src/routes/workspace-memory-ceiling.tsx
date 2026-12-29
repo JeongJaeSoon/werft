@@ -13,7 +13,7 @@ import {
 import type { MemoryAccess, MemoryCeiling } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  FieldError,
+  RefusalNote,
   SegmentedControl,
   SegmentedControlItem,
   SettingRow,
@@ -101,9 +101,9 @@ export function MemoryCeilingSetting() {
             description={DOES[value] && t(DOES[value])}
             meta={
               save.error ? (
-                <FieldError>
+                <RefusalNote>
                   {refusalText(t, save.error, "workspace.manage", role)}
-                </FieldError>
+                </RefusalNote>
               ) : null
             }
             actions={

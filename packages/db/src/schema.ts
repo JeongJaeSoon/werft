@@ -38,6 +38,7 @@ export {
   sessionStatus,
 } from "./schema-shared.ts";
 export * from "./secrets/schema.ts";
+export * from "./secrets/schema-token-revocations.ts";
 export * from "./sessions/schema.ts";
 export * from "./sessions/schema-achievements.ts";
 export * from "./sessions/schema-approval-spends.ts";
@@ -61,6 +62,7 @@ export * from "./surface/schema-file-origins.ts";
 export * from "./surface/schema-install-states.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-member-notices.ts";
+export * from "./surface/schema-post-removals.ts";
 export * from "./surface/schema-session-files.ts";
 export * from "./surface/schema-slack-app-cleanups.ts";
 export * from "./surface/schema-slack-emoji.ts";

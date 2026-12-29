@@ -2,8 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
-  FieldError,
+  RefusalNote,
   SettingRow,
   SettingsSection,
   Switch,
@@ -71,14 +72,9 @@ export function AgentAccountChannels({
               {/* The switch says it to whoever has one. */}
               {manages ? null : value}
               {save.error ? (
-                <FieldError>{agentRefusal(t, save.error, role)}</FieldError>
+                <RefusalNote>{agentRefusal(t, save.error, role)}</RefusalNote>
               ) : null}
-              <output
-                aria-live="polite"
-                className={notice ? "text-control" : "sr-only"}
-              >
-                {notice}
-              </output>
+              <DoneNotice>{notice}</DoneNotice>
             </>
           }
           control={

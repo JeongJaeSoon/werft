@@ -152,7 +152,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/members#primary-owner) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active workspace owner as primary owner. The previous one stays a workspace owner. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
+If the [primary owner](/members#primary-owner) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active workspace owner as primary owner. The previous one stays a workspace owner, unless [their login is blocked because their Slack account was deactivated](/members#slack-deactivated): then they are disabled about a minute later, as long as another owner can sign in. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com

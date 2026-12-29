@@ -14,6 +14,7 @@ import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import {
   createPostgresLinkedSlackAccountStore,
   heldRequesterKind,
+  linkedSlackTeams,
 } from "./linked-slack-accounts.ts";
 
 const ws = randomUUID();
@@ -362,6 +363,44 @@ test("an account is asked about only through agents still connected", async () =
     .update(schema.agentIdentities)
     .set({ status: "revoked", revokedAt: new Date() });
   expect(await mine()).toMatchObject({ installs: [], ask: false });
+});
+
+test("a team's people are read through its live apps, newest first, and not once the apps or the links are gone", async () => {
+  const first = await install(3);
+  const second = await install(2);
+  await install(1, { teamId: "T0NOBODY" });
+  expect(await linkedSlackTeams(db)).toEqual([
+    {
+      workspaceId: ws,
+      teamId: TEAM,
+      agentIds: [second.agentId, first.agentId],
+    },
+  ]);
+
+  await db
+    .update(schema.slackInstallations)
+    .set({ status: "revoked", revokedAt: new Date() })
+    .where(eq(schema.slackInstallations.id, second.id));
+  await db
+    .update(schema.agentIdentities)
+    .set({ status: "revoked", revokedAt: new Date() })
+    .where(eq(schema.agentIdentities.agentId, first.agentId));
+  expect(await linkedSlackTeams(db)).toEqual([]);
+
+  const third = await install(0);
+  await unlink(userId);
+  expect(await linkedSlackTeams(db)).toEqual([]);
+  // One turned off is still asked about: turned on again, the next time counts.
+  await db.insert(schema.slackAccountStates).values({
+    workspaceId: ws,
+    teamId: TEAM,
+    slackUserId: "U0A",
+    deactivated: true,
+    seenAt: new Date(),
+  });
+  expect(await linkedSlackTeams(db)).toMatchObject([
+    { agentIds: [third.agentId] },
+  ]);
 });
 
 test("a person's accounts are the ones linked in the workspace asked about", async () => {

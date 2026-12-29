@@ -1,18 +1,19 @@
 import { TURN_TAKEN_ALONG_REASON } from "@werft-ai/contracts";
-import {
-  REQUEST_DENIED,
-  type TakenAlongInput,
-  takenAlongText,
-} from "@werft-ai/platform";
+import { type TakenAlongInput, takenAlongText } from "@werft-ai/platform";
 import { and, asc, eq, gt, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { pendingRequests, turns } from "../schema.ts";
+import { turns } from "../schema.ts";
 import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 import { failInputReceipts, settleCancelledTurns } from "./cancelled-turns.ts";
 import { type InputSources, readCutOff } from "./cut-off-input.ts";
-import { handedInVain, leavesNoRest, waitsOut } from "./denial-rest.ts";
 import { settleStatus } from "./session-events.ts";
+import {
+  everHeld,
+  handedInVain,
+  leavesNoRest,
+  waitsOut,
+} from "./session-rest.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { cancelledFor } from "./turn-stops.ts";
 
@@ -20,7 +21,7 @@ import { cancelledFor } from "./turn-stops.ts";
 const SET_ASIDE = {
   code: "CONTROL_SUPERSEDED",
   message:
-    "a denied call holds the session: the input does not run by itself, and is kept for the agent to read with the next message that takes the work on",
+    "the session's work was stopped: the input does not run by itself, and is kept for the agent to read with the next message that takes the work on",
 } as const;
 
 /** The same, for an input set aside before its receipt was written. */
@@ -37,27 +38,19 @@ export async function settleSetAsideReceipt(
 }
 
 /**
- * Has `sessionId` rest as its denials say. A queued turn that waits the rest
- * out is closed and never runs: its input is kept for the turn that ends the
- * rest, which takes along all that was. So does the next one when that turn
- * was handed it in vain, and whichever goes on from it when it was lost. Called under the session's lock wherever a turn is
- * queued, a call denied or an input handed out; again, it changes nothing.
+ * Has `sessionId` rest as its denied calls and its stops say. A queued turn
+ * that waits the rest out is closed and never runs: its input is kept for the
+ * turn that ends the rest, which takes along all that was. So does the next
+ * one when that turn was handed it in vain, and whichever goes on from it when
+ * it was lost. Called under the session's lock wherever a turn is queued, a
+ * call denied, the work stopped or an input handed out; again, it changes
+ * nothing. Returns how many it closed.
  */
 export async function settleRest(
   tx: Database,
   sessionId: string,
-): Promise<void> {
-  const [denied] = await tx
-    .select({ id: pendingRequests.requestId })
-    .from(pendingRequests)
-    .where(
-      and(
-        eq(pendingRequests.sessionId, sessionId),
-        eq(pendingRequests.settledReason, REQUEST_DENIED),
-      ),
-    )
-    .limit(1);
-  if (denied === undefined) return;
+): Promise<number> {
+  if (!(await everHeld(tx, sessionId))) return 0;
   const queued = and(
     eq(turns.sessionId, sessionId),
     eq(turns.status, "queued"),
@@ -87,7 +80,7 @@ export async function settleRest(
     .where(and(queued, leavesNoRest(TURNS)))
     .orderBy(asc(turns.sequence))
     .limit(1);
-  if (word === undefined) return;
+  if (word === undefined) return cancelled.length;
   await tx
     .update(turns)
     .set({ takenAlongBy: word.sequence })
@@ -99,6 +92,7 @@ export async function settleRest(
         notTakenYet(TURNS),
       ),
     );
+  return cancelled.length;
 }
 
 const TURNS = sql.raw('"turns"');
@@ -172,6 +166,8 @@ export async function takenAlongLine(
         // The platform's own word to go on, which brought nothing.
         sql`${turns.requesterAuth} #>> '{carried_from,reason}'
           IS DISTINCT FROM ${CARRIED_BY_BOUNDARY_STOP}`,
+        // A run of a lost turn's input again: that input is put first.
+        sql`${turns.prependSkipReason} IS DISTINCT FROM 'retry'`,
       ),
     )
     .orderBy(asc(turns.sequence));

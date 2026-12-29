@@ -2,7 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { RowList, Section, SettingRow, Switch, Text } from "@werft-ai/ui";
+import {
+  RefusalNote,
+  RowList,
+  Section,
+  SettingRow,
+  Switch,
+  Text,
+} from "@werft-ai/ui";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useMe, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
@@ -63,11 +70,9 @@ export function AgentPackages({ detail }: { readonly detail: AgentDetail }) {
             }
           />
         </RowList>
-        {toggle.error ? (
-          <Text as="p" variant="sub" role="alert">
-            {agentRefusal(t, toggle.error, role)}
-          </Text>
-        ) : null}
+        <RefusalNote>
+          {toggle.error ? agentRefusal(t, toggle.error, role) : null}
+        </RefusalNote>
       </div>
     </Section>
   );

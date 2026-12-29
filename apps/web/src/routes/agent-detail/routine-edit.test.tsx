@@ -143,9 +143,7 @@ describe("루틴 고치기", () => {
     };
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(dialog).findByText(
-        /^그 사이 루틴이 바뀌어 저장하지 않았습니다\./,
-      ),
+      await screen.findByText(/^그 사이 루틴이 바뀌어 저장하지 않았습니다\./),
     ).toBeDefined();
     expect(within(dialog).getByText(/다른 사람이 쓴 글/).textContent).toBe(
       "어제 실패한 배포\n평일 09:00 (Asia/Seoul)\n다른 사람이 쓴 글",
@@ -186,27 +184,24 @@ describe("루틴 고치기", () => {
     });
   });
 
-  test("a schedule that cannot run is refused in the window's words", async () => {
+  test("a one-time schedule already past is said at its date, and nothing is sent", async () => {
     const user = await setupUser();
     const state = {
       line: routine({
         schedule: { kind: "once", date: "2026-12-01", time: "09:00" },
       }),
     };
-    renderAt(detailAt(state.line.id), {
-      ...pageOver(state),
-      [`PUT ${routinePath(state.line.id)}`]: () =>
-        apiError(400, "BAD_REQUEST", "past", false, {
-          reason_code: "no_run_left",
-        }),
-    });
+    const { api } = renderAt(detailAt(state.line.id), pageOver(state));
     await user.click(await screen.findByRole("button", { name: "고치기" }));
     await user.click(await screen.findByRole("button", { name: "저장" }));
     expect(
-      await within(screen.getByRole("dialog")).findByText(
-        "한 번 도는 일정의 시각이 이미 지났습니다.",
-      ),
-    ).toBeDefined();
+      (await screen.findAllByText("한 번 도는 일정의 시각이 이미 지났습니다."))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      (await screen.findByLabelText("날짜")).getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
   const { edit: _, ...olderServer } = EVERYTHING;

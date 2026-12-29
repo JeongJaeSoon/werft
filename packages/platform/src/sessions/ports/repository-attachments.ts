@@ -111,15 +111,19 @@ export type RepositoryPin = { repositoryId: string; commit: string };
  * The commit a session first fetched each attached repository at, by
  * repository id. Written once: a later pin of the same repository keeps the
  * first commit. A pin a worker could not fetch again stays as a restore
- * failure until the agent attaches the repository anew.
+ * failure until the agent attaches the repository anew, or a worker that
+ * restored a checkpoint which needs the repository could fetch it after all.
  */
 export interface RepositoryPinStore {
   /** The pins still in force, restore failures left out. */
   list(sessionId: string): Promise<Map<string, string>>;
   /** The pins a worker could not fetch again, with the commit each named. */
   restoreFailures(sessionId: string): Promise<Map<string, string>>;
+  /** The repositories the checkpoint the session goes on from left history to. */
+  neededByCheckpoint(sessionId: string): Promise<ReadonlySet<string>>;
   /**
-   * Pins what is not pinned yet and answers the kept commit of each one
+   * Pins what is not pinned yet, a failed one the checkpoint needs included,
+   * and answers the kept commit of each one
    * asked, in the same transaction that holds the fence: a pin outlives the
    * attempt, so only the session's owner writes one. Each restore failure
    * marks its pin when the commit is still the pin's and records the

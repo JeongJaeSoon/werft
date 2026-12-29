@@ -4,8 +4,8 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  FieldError,
   MoreLink,
+  RefusalNote,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -117,9 +117,9 @@ export function SlackSearchSection({
                   </div>
                 ) : null}
                 {save.error ? (
-                  <FieldError>
+                  <RefusalNote>
                     {refusalText(t, save.error, "workspace.manage", role)}
-                  </FieldError>
+                  </RefusalNote>
                 ) : null}
               </>
             }

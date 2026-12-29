@@ -4,7 +4,7 @@ import type {
   SessionAchievement,
   SessionDetail,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
@@ -332,7 +332,7 @@ describe("session achievements", () => {
     release();
   });
 
-  test("a refused review says why in its row", async () => {
+  test("a refused review says why", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       routes(() => json(200, listed), me(), {
@@ -344,12 +344,7 @@ describe("session achievements", () => {
     await (await setupUser()).click(
       within(card).getByRole("button", { name: "머지된 PR 성과 거절" }),
     );
-    const [merged] = within(card).getAllByRole("listitem");
-    await waitFor(() =>
-      expect(merged?.querySelector('[data-slot="field-error"]') != null).toBe(
-        true,
-      ),
-    );
+    expect((await refusalNote()).textContent).not.toBe("");
   });
 
   test("rejudging asks for a manual judgment and shows it waiting", async () => {

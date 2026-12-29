@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { Alert, AlertDescription, AlertTitle, FieldError } from "@werft-ai/ui";
+import { Alert, AlertDescription, AlertTitle, RefusalNote } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { useRole } from "../../auth/guard.tsx";
 import { reasonCode } from "../../components/refusal.ts";
@@ -58,7 +58,7 @@ export function useRoutineSave<Written>(
   });
   const refusal: ReactNode = save.error ? (
     <>
-      <FieldError>{routineRefusal(t, save.error, role)}</FieldError>
+      <RefusalNote>{routineRefusal(t, save.error, role)}</RefusalNote>
       {savedMeanwhile(save.error) && now ? (
         <Alert>
           <AlertTitle>{t("agent.routines.form.now")}</AlertTitle>

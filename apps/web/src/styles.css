@@ -26,11 +26,18 @@ html {
   }
 }
 
-/* Under a dialog the page has no scrollbar, and Radix holds its room on the
-   body. A gutter kept as well would stay bright beside the overlay and move
-   the page over by its width. */
+/* Under a dialog the page has no scrollbar. A gutter kept would stay bright
+   beside the overlay, so the body keeps its room instead, as wide as
+   scrollbar-room.ts found it. Important, as Radix's own margin is. */
 html:has(> body[data-scroll-locked]) {
   scrollbar-gutter: auto;
+
+  /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+  @variant md {
+    & > body {
+      margin-right: var(--scrollbar-room, 0) !important;
+    }
+  }
 }
 
 /* Below md the phone's header line and tab line lie over the page; what takes
@@ -57,9 +64,14 @@ body {
 }
 
 /* Japanese has no spaces, so keep-all would leave a whole sentence unbroken
-   and push the page sideways; it wraps between characters instead. */
+   and push the page sideways; it wraps between phrases, or between characters
+   in a browser that cannot tell them. */
 :lang(ja) body {
   word-break: normal;
+
+  @supports (word-break: auto-phrase) {
+    word-break: auto-phrase;
+  }
 }
 
 /* Pretendard carries the kana and a few hundred kanji but not the rest, so a

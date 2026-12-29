@@ -8,6 +8,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   createAgentWorkspaceMcpService,
+  type WorkspaceMcpService,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
 import { workerAnswerLogs } from "../api/gateway-wiring.ts";
@@ -34,8 +35,10 @@ export function wireMcpEgress(
     "channelGuests" | "guestPauses"
   >,
   authorization: AuthorizationPolicy,
+  { credentialFor }: Pick<WorkspaceMcpService, "credentialFor">,
 ) {
   return {
+    credentialFor,
     store: createPostgresWorkspaceMcpEgressStore(db),
     confirms: {
       store: createPostgresMcpConfirmStore(db),

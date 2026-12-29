@@ -33,6 +33,20 @@ export const guides: MenuEntry[] = [
   },
   {
     title: {
+      ko: "스스로 일하는 에이전트",
+      en: "Agents that work on their own",
+      ja: "自分で働くエージェント",
+    },
+    pages: [
+      "autonomy/overview",
+      "autonomy/routines",
+      "autonomy/proposals",
+      "autonomy/waiting-and-handoffs",
+      "agents/memory",
+    ],
+  },
+  {
+    title: {
       ko: "에이전트 만들고 관리하기 (에이전트 관리자)",
       en: "Building and managing agents (agent managers)",
       ja: "エージェントの作成と管理（エージェント管理者）",
@@ -45,7 +59,6 @@ export const guides: MenuEntry[] = [
       "agents/permissions",
       "agents/access-by-place",
       "agents/network-access",
-      "agents/memory",
     ],
   },
   {

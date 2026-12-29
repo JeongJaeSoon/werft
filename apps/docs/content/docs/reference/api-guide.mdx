@@ -34,6 +34,8 @@ WERFT_COOKIE=<login-cookie>
 
 POST 요청에는 `Idempotency-Key` 헤더도 붙인다. 예시는 `$(uuidgen)`으로 새 값을 만든다([9절](#9-idempotency-key로-안전하게-재시도하기)).
 
+콘솔과 API는 같은 입력 규칙을 쓴다.
+
 {/*
 ```bash
 scripts/local.sh up --fake-model

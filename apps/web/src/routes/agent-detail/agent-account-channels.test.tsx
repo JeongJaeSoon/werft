@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, screen, waitFor } = await appHarness();
 const PATH = `/v1/agents/${AGENT_ID}`;
 const PAGE = `/agents/${AGENT_ID}?tab=mcp`;
 const LABEL = "모든 공개 채널에서 에이전트 계정 사용";
@@ -68,8 +68,7 @@ test("a refused save leaves the switch as it was and says why", async () => {
   const user = await setupUser();
   const toggle = await screen.findByRole("switch", { name: LABEL });
   await user.click(toggle);
-  const section = within(toggle.closest("section") as HTMLElement);
-  expect((await section.findByRole("alert")).textContent).toMatch(
+  expect((await refusalNote()).textContent).toMatch(
     /^에이전트 관리자와 오너만 할 수 있습니다/,
   );
   expect(

@@ -433,6 +433,7 @@ export function createPostgresWorkerPendingStore(
             transcriptBytes: checkpoint.transcriptBytes ?? null,
             ...runtimeColumns(checkpoint.runtime),
             remoteBaseCommit: checkpoint.remoteBaseCommit ?? null,
+            remoteBaseAttached: checkpoint.remoteBaseAttached ?? null,
             attemptId: fence.attemptId,
             turnId: turn.id,
             answersThrough: checkpoint.answersThrough,
@@ -541,7 +542,7 @@ export function createPostgresWorkerPendingStore(
         // Due at once: parked here, not at the next reconciler pass, which
         // would hold the slot for up to its interval.
         if (terms?.parkAfterMs === 0) {
-          await parkDueSession(tx, fence.sessionId);
+          await parkDueSession(tx, fence.sessionId, "no key update");
         }
         return {
           outcome: "registered",

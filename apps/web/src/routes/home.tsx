@@ -5,6 +5,7 @@ import { useMinute } from "@werft-ai/react/components";
 import {
   Card,
   Page,
+  RefusalNote,
   RowAction,
   Section,
   Skeleton,
@@ -18,7 +19,6 @@ import {
   invitesQuery,
 } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
@@ -322,7 +322,7 @@ function Checklist({
           }))}
         />
       </Card>
-      {failure ? <FormError>{failure}</FormError> : null}
+      <RefusalNote>{failure}</RefusalNote>
     </Section>
   );
 }

@@ -7,6 +7,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -60,7 +61,9 @@ export const sessionModelUsage = pgTable(
 // truncate triggers (migration session_data_rollups), for the platform
 // metrics. Unbounded numerics: the sums of every call an installation ever
 // made, as each was first recorded. A late correction of an estimate is left
-// out, or a counter would go down.
+// out, or a counter would go down. A connection adds to its own of 16 slots,
+// so reports of one model do not wait for each other's commit: the sum of a
+// pair is over its slots.
 export const providerUsageTotals = pgTable(
   "provider_usage_totals",
   {
@@ -73,8 +76,11 @@ export const providerUsageTotals = pgTable(
     cacheCreationInputTokens: numeric("cache_creation_input_tokens").notNull(),
     costUsd: numeric("cost_usd").notNull(),
     firstAt: timestamp("first_at", { withTimezone: true }).notNull(),
+    slot: smallint().notNull().default(0),
   },
-  (table) => [primaryKey({ columns: [table.model, table.pricedBy] })],
+  (table) => [
+    primaryKey({ columns: [table.model, table.pricedBy, table.slot] }),
+  ],
 );
 
 // The part of a session's cost_usd no metered call explains: the engine's

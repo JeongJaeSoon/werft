@@ -18,7 +18,6 @@ import {
   Checkbox,
   Field,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -87,21 +86,17 @@ export function TeamPicks({
   chosen,
   onChange,
   access,
-  missing,
   disabled,
 }: {
   readonly managing: ManagingTeam | undefined;
   readonly chosen: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
   readonly access: SessionShareAccess | undefined;
-  /** Saved with none chosen. */
-  readonly missing: boolean;
   readonly disabled: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const itemId = useId();
-  const errorId = useId();
   const teams = useQuery(teamsQuery(client));
   const listed: readonly TeamView[] = [...(teams.data?.items ?? [])].sort(
     (a, b) => Number(b.id === managing?.id) - Number(a.id === managing?.id),
@@ -109,11 +104,7 @@ export function TeamPicks({
   // Named over the API, or archived since: kept as named.
   const others = chosen.filter((id) => !listed.some((team) => team.id === id));
   return (
-    <FieldSet
-      className={LIST}
-      aria-describedby={missing ? errorId : undefined}
-      disabled={disabled}
-    >
+    <FieldSet className={LIST} disabled={disabled}>
       <FieldLegend variant="label" className="sr-only">
         {t("session.shareChange.teams")}
       </FieldLegend>
@@ -178,9 +169,6 @@ export function TeamPicks({
           )}
         </FieldDescription>
       ) : null}
-      <FieldError id={errorId} className="pt-2">
-        {missing ? t("session.shareChange.teamsRequired") : null}
-      </FieldError>
     </FieldSet>
   );
 }
@@ -300,7 +288,6 @@ export function PeoplePicks({
   chosen,
   onChange,
   access,
-  missing,
   disabled,
 }: {
   /** Sees it whoever is chosen, so is not offered. */
@@ -313,11 +300,9 @@ export function PeoplePicks({
   readonly chosen: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
   readonly access: SessionShareAccess | undefined;
-  readonly missing: boolean;
   readonly disabled: boolean;
 }) {
   const { t } = useI18n();
-  const errorId = useId();
   const search = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState("");
   const q = useSearchTerm(typed);
@@ -353,11 +338,7 @@ export function PeoplePicks({
     search.current?.focus();
   };
   return (
-    <FieldSet
-      className={LIST}
-      aria-describedby={missing ? errorId : undefined}
-      disabled={disabled}
-    >
+    <FieldSet className={LIST} disabled={disabled}>
       <FieldLegend variant="label" className="sr-only">
         {t("session.shareChange.people")}
       </FieldLegend>
@@ -434,9 +415,6 @@ export function PeoplePicks({
           })}
         </ul>
       )}
-      <FieldError id={errorId} className="pt-2">
-        {missing ? t("session.shareChange.peopleRequired") : null}
-      </FieldError>
     </FieldSet>
   );
 }

@@ -117,10 +117,12 @@ describe("the card step keeps what its base has", () => {
     expect("judgment_model" in cleared).toBe(false);
   });
 
-  test("a new card has no role or instructions", () => {
-    const card = agentCardStep().parse(DRAFT);
-    expect("role" in card).toBe(false);
-    expect("instructions" in card).toBe(false);
+  test("a new card is the draft and the contract's defaults: no role, instructions or tool field", () => {
+    expect<unknown>(agentCardStep().parse(DRAFT)).toStrictEqual({
+      ...DRAFT,
+      capabilities: { mcp: null },
+      rules: [],
+    });
   });
 
   test("input kept from a form that had an agent instructions field is read without it", () => {
@@ -131,20 +133,6 @@ describe("the card step keeps what its base has", () => {
     expect("agent_instructions" in card).toBe(false);
   });
 
-  test("the form's inputs win over the base", () => {
-    const card = agentCardStep(BASE).parse({ ...DRAFT, language: "ko" });
-    expect(card.language).toBe("ko");
-    expect(card.capabilities.tool_policy).toEqual(
-      BASE.capabilities.tool_policy,
-    );
-    expect(card.rules).toEqual(BASE.rules);
-  });
-
-  test("a card has no tool field to send", () => {
-    const card = agentCardStep().parse(DRAFT);
-    expect<unknown>(card.capabilities).toEqual({ mcp: null });
-  });
-
   test("the MCP server set elsewhere survives a wizard edit", () => {
     const base: AgentCard = {
       ...BASE,
@@ -152,12 +140,6 @@ describe("the card step keeps what its base has", () => {
     };
     const card = agentCardStep(base).parse(DRAFT);
     expect<unknown>(card.capabilities.mcp).toEqual([{ server: "docs" }]);
-  });
-
-  test("without a base the contract's defaults fill in", () => {
-    const card = agentCardStep().parse(DRAFT);
-    expect(card.rules).toEqual([]);
-    expect("tool_policy" in card.capabilities).toBe(false);
   });
 });
 

@@ -15,6 +15,8 @@ Three things decide a permission together.
 
 An assignment does not change the base role. An action with no assignment follows the base role.
 
+The console dims the button of what you cannot do, and says why and who to ask before you press it. When a press is refused, the reason appears beside that button. The server always makes the decision.
+
 ## Base roles
 
 | Role | What they can do |
@@ -157,7 +159,7 @@ A **Responsible team** session belongs to the team that was responsible when it 
 
 For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. The person who started a private channel's session stops seeing it when they leave the channel. While Werft cannot check a channel's members in Slack, the top of the console says what it found and what to do next. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace owner handles a session outside its share, see [Sessions outside the share scope](/audit#outside-share-scope).
 
-A [session with work another agent handed over](/sessions/waiting-and-resume#handoffs) is visible only to people who can see the session or conversation the work came from and can use the agent that does it. Whoever stops seeing the first one stops seeing this one too. Its sharing cannot be changed on its own.
+A [session with work another agent handed over](/autonomy/waiting-and-handoffs#handoffs) is visible only to people who can see the session or conversation the work came from and can use the agent that does it. Whoever stops seeing the first one stops seeing this one too. Its sharing cannot be changed on its own.
 
 ## What you can do on a session you see [#session-acts]
 
