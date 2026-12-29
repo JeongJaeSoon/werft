@@ -56,43 +56,22 @@ interface EntryHead {
   readonly ratio: number;
 }
 
-/** Entries in a table with the picked one beside it, or in a sheet. */
+/** A list with the picked entry beside it, or in a sheet. */
 export function EntrySplit({
   label,
-  heads,
-  rows,
-  status,
+  list,
   picked,
   onPick,
-  empty,
   children,
 }: {
   readonly label: string;
-  readonly heads: readonly EntryHead[];
-  readonly rows: readonly EntryRow[];
-  /** A last cell that stays beside the name on a phone. */
-  readonly status?: (key: string) => ReactNode;
+  readonly list: ReactNode;
   readonly picked: Pick;
   readonly onPick: (next: Pick) => void;
-  /** Stands in for the table while it has no rows. */
-  readonly empty: ReactNode;
   /** The picked entry's editor; nothing when there is no entry at all. */
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
-  const list =
-    rows.length === 0 ? (
-      empty
-    ) : (
-      <EntryTable
-        label={label}
-        heads={heads}
-        rows={rows}
-        status={status}
-        picked={picked}
-        onPick={onPick}
-      />
-    );
   return (
     <DetailPanelRoot
       open={picked.open && !!children}
@@ -100,19 +79,20 @@ export function EntrySplit({
     >
       {children ? (
         <DetailLayout>
-          <div className="min-w-0">{list}</div>
+          <div className="flex min-w-0 flex-col gap-6">{list}</div>
           <DetailPanel label={label} closeLabel={t("common.close")}>
             <div className="flex flex-col gap-5">{children}</div>
           </DetailPanel>
         </DetailLayout>
       ) : (
-        list
+        <div className="flex min-w-0 flex-col gap-6">{list}</div>
       )}
     </DetailPanelRoot>
   );
 }
 
-function EntryTable({
+/** Entries by name; pressing one picks it. */
+export function EntryTable({
   label,
   heads,
   rows,
@@ -123,7 +103,8 @@ function EntryTable({
   readonly label: string;
   readonly heads: readonly EntryHead[];
   readonly rows: readonly EntryRow[];
-  readonly status: ((key: string) => ReactNode) | undefined;
+  /** A last cell that stays beside the name on a phone. */
+  readonly status?: (key: string) => ReactNode;
   readonly picked: Pick;
   readonly onPick: (next: Pick) => void;
 }) {
@@ -181,26 +162,22 @@ function EntryTable({
   );
 }
 
-/** The roles or groups an entry is given. */
-export function Checks({
-  section,
+/** The roles a member or a team is given. */
+export function RoleChecks({
   policy,
   ids,
   onChange,
 }: {
-  readonly section: "roles" | "groups";
   readonly policy: PermissionPolicy;
   readonly ids: readonly string[];
   readonly onChange: (ids: string[]) => void;
 }) {
   const { t } = useI18n();
-  const rows = policy[section];
+  const rows = policy.roles;
   if (rows.length === 0) return null;
   return (
     <FieldSet>
-      <FieldLegend variant="label">
-        {t(section === "roles" ? "permissions.roles" : "permissions.groups")}
-      </FieldLegend>
+      <FieldLegend variant="label">{t("permissions.ownRoles")}</FieldLegend>
       <FieldGroup data-slot="checkbox-group">
         {rows.map((row) => (
           <Field key={row.id} orientation="horizontal">
@@ -215,7 +192,7 @@ export function Checks({
               }
             />
             <FieldLabel className="min-w-0 font-normal [overflow-wrap:anywhere]">
-              <bdi>{entryName(t, section, row, rows)}</bdi>
+              <bdi>{entryName(t, row, rows)}</bdi>
             </FieldLabel>
           </Field>
         ))}

@@ -8,8 +8,8 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import {
-  administers,
   agentAdminDmReaderHolds,
+  hasAgentRelation,
   repositoryNoticeFallback,
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -36,7 +36,13 @@ function recipient(db: Database) {
     isNull(memberships.disabledAt),
     isNull(users.disabledAt),
     or(
-      administers(db, agents.workspaceId, memberships.userId, agents.id),
+      hasAgentRelation(
+        db,
+        agents.workspaceId,
+        memberships.userId,
+        agents.id,
+        "manager",
+      ),
       repositoryNoticeFallback(
         db,
         agents.workspaceId,
@@ -48,8 +54,8 @@ function recipient(db: Database) {
 }
 
 /**
- * Has the notice of each who is an owner now, on the Docker the block is of,
- * say who made it. One already redrawn for the change itself is drawn again.
+ * Has the notice of each who manages the agent now, on the Docker the block is
+ * of, say who made it. One already redrawn for the change itself is drawn again.
  */
 export async function tellDockerBlocked(
   db: Database,

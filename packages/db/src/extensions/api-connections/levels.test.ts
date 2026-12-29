@@ -136,7 +136,7 @@ describe("a workspace's and an agent's API connections", () => {
       workspaceId,
       agentId: parseAgentId(agent.id),
       other: parseAgentId(other),
-      admin: parseUserId(idOf(await person(db, workspaceId, "admin"))),
+      admin: parseUserId(idOf(await person(db, workspaceId, "owner"))),
       sessionId: worker.sessionId,
       attemptId: worker.scope.attempt_id,
       reportHash: report.hash,
@@ -1333,7 +1333,7 @@ describe("a workspace's and an agent's API connections", () => {
 
   test("[보안] a connection to an address Werft's own credentials go to is refused, and nothing is kept", async () => {
     await serverRepository();
-    const admin = await person(db, world.workspaceId, "admin");
+    const admin = await person(db, world.workspaceId, "owner");
     const register = async (
       host: string,
       routes: CredentialRoutes,

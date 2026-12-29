@@ -622,11 +622,10 @@ describe("POST /v1/invites/accept", () => {
     const closed: Pick<LoginSettingsStore, "read"> = {
       read: async () => ({
         passwordLogin: "emergency_only",
-        emergencyAdmin: {
+        emergencyLogin: {
           userId: OWNER_USER,
           email: "owner@example.com",
-          displayName: "Owner",
-          eligible: true,
+          ready: true,
         },
         enabledProviders: 1,
       }),
@@ -683,11 +682,10 @@ describe("POST /v1/invites/accept", () => {
       loginSettings: {
         read: async () => ({
           passwordLogin: "emergency_only",
-          emergencyAdmin: {
+          emergencyLogin: {
             userId: EXISTING_USER,
             email: PENDING.email,
-            displayName: "Existing",
-            eligible: true,
+            ready: true,
           },
           enabledProviders: 1,
         }),
@@ -713,11 +711,10 @@ describe("POST /v1/invites/accept", () => {
       loginSettings: {
         read: async () => ({
           passwordLogin: "emergency_only",
-          emergencyAdmin: {
+          emergencyLogin: {
             userId: EXISTING_USER,
             email: PENDING.email,
-            displayName: "Existing",
-            eligible: true,
+            ready: true,
           },
           enabledProviders: 1,
         }),
@@ -757,7 +754,6 @@ describe("POST /v1/invites/accept", () => {
 
   test("a refusal no password decides, and an outage, are not counted as guesses", async () => {
     for (const acceptInvite of [
-      async () => ({ outcome: "emergency_admin" }) as const,
       async () => ({ outcome: "expired" }) as const,
       outage,
     ]) {
@@ -768,22 +764,6 @@ describe("POST /v1/invites/accept", () => {
       expect(lockout.store.size).toBe(0);
       expect((await accept(api)).status).toBe(first.status);
     }
-  });
-
-  test("an invite that would move the primary owner's sign-in is refused with why, and no session is made", async () => {
-    const response = await accept(
-      app(
-        inviteStore({
-          acceptInvite: async () => ({ outcome: "emergency_admin" }),
-        }),
-      ),
-    );
-    expect(response.status).toBe(409);
-    expect(await errorOf(response)).toMatchObject({
-      code: "REVISION_CONFLICT",
-      details: { reason_code: "emergency_admin" },
-    });
-    expect(response.headers.getSetCookie()).toEqual([]);
   });
 
   test("needs the browser header, a password and a well-formed body", async () => {

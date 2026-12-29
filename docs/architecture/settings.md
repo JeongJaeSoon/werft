@@ -62,7 +62,6 @@
 | `public_web_read` | `workspaces.settings` | `workspace.manage` | `now` | `set_public_web_read` | ○ |
 | `new_agent_packages` | `workspaces.settings` | `workspace.manage` | `now` | `set_new_agent_packages` | ○ |
 | `web_fetch_preflight` | `workspaces.settings` | `workspace.manage` | `next_session` | `set_web_fetch_preflight` | ○ |
-| `personal_mcp_review_all` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_personal_mcp_review_all` | ○ |
 | `channel_history_days` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_channel_reading` | ○ |
 | `channel_history_posts` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_channel_reading` | ○ |
 | `channel_search` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_channel_reading` | ○ |
@@ -93,9 +92,8 @@
 | `personal_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `agent_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `operator_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
-| `org_admin_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
+| `workspace_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `password_login` | `login_settings` | `login_method.manage` | `now` | `set_password_login` | × `this_installation` |
-| `emergency_admin` | `login_settings` | `login_method.manage` | `now` | `set_emergency_admin` | × `people_agents` |
 | `slack_events_address` | `slack_settings` | `installation.settings.manage` | `now` | `update_slack_settings` | × `this_installation` |
 | `pending_request_ttl_sec` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `storage_limit_bytes` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |

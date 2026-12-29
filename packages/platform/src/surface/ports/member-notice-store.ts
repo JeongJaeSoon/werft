@@ -47,7 +47,7 @@ export type MemberNotice =
    */
   | {
       kind: "conversation_hidden_yours" | "conversation_hide_done";
-      facts: NoticedConversation & { restored_by: "admin" | "primary_owner" };
+      facts: NoticedConversation & { restored_by: "owner" | "primary_owner" };
     }
   /** To who asked for one to be hidden, which stays as it was. */
   | { kind: "conversation_hide_refused"; facts: NoticedConversation }

@@ -30,7 +30,7 @@ const OWN_BOT = "U0NOTES";
 const WERFT_BOT = "U0WRITER";
 const NOW = new Date("2026-11-22T00:00:00.000Z");
 
-function admin(role: WorkspaceRole = "admin"): Caller {
+function admin(role: WorkspaceRole = "owner"): Caller {
   return callerFor(
     {
       kind: "user",
@@ -47,7 +47,7 @@ function admin(role: WorkspaceRole = "admin"): Caller {
 const agentAuthority: AgentAuthority = {
   agentOf: async (_workspace, resource) =>
     resource.kind === "agent" ? resource.id : null,
-  isAdmin: async () => false,
+  relationTo: async () => null,
 };
 
 const bot = (

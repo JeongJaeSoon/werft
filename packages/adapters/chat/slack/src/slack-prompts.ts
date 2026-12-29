@@ -1,5 +1,6 @@
 import {
   answerTextInputSchema,
+  type McpConfirmView,
   type PendingQuestion,
   type PermissionClassifier,
   type QuestionAnswer,
@@ -21,6 +22,12 @@ import {
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import { maskForReader } from "@werft-ai/system";
+import {
+  confirmAsked,
+  confirmButtons,
+  confirmLasting,
+  lastingChoice,
+} from "./slack-confirm-card.ts";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { PROMPT_META_BLOCK, slackDate } from "./slack-prompt-expiry.ts";
@@ -59,6 +66,8 @@ export type SlackPrompt =
       rememberOffer?: readonly { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call; an allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** The call's MCP server itself asks: its options are the card's. */
+      confirm?: McpConfirmView;
       expiresAt: string;
     }
   | {
@@ -398,7 +407,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
 
 // Slack's limits on the fields used here.
 const PLAIN_TEXT_MAX = 3000;
-const BUTTON_TEXT_MAX = 75;
+export const BUTTON_TEXT_MAX = 75;
 const OPTION_TEXT_MAX = 75;
 const LABEL_MAX = 2000;
 const MODAL_TITLE_MAX = 24;
@@ -503,7 +512,7 @@ export function slackOwnershipLostNotice(input: {
 
 export function slackPromptValue(
   prompt: Pick<SlackPrompt, "sessionId" | "requestId">,
-  option?: number,
+  option?: number | string,
 ): string {
   const value: SlackInteractionValue = {
     s: prompt.sessionId,
@@ -937,6 +946,10 @@ export function slackPromptMessage(
     if (summary.excerpt !== null && !open) {
       blocks.push(preformatted(summary.excerpt));
     }
+    const { confirm } = prompt;
+    if (confirm !== undefined) {
+      blocks.push(...confirmAsked(confirm, options.locale));
+    }
     const refused = prompt.classifier;
     if (refused !== undefined) {
       blocks.push({
@@ -974,16 +987,22 @@ export function slackPromptMessage(
     blocks.push({
       type: "actions",
       elements: [
-        ...(allowable
-          ? [
-              button(
-                copy.allow,
-                SLACK_INTERACTION_ACTIONS.permissionAllow,
-                value,
-                "primary",
-              ),
-            ]
-          : []),
+        ...(!allowable
+          ? []
+          : confirm !== undefined
+            ? confirmButtons(
+                confirm,
+                (choice) => slackPromptValue(prompt, choice),
+                options.locale,
+              )
+            : [
+                button(
+                  copy.allow,
+                  SLACK_INTERACTION_ACTIONS.permissionAllow,
+                  value,
+                  "primary",
+                ),
+              ]),
         ...(!offered
           ? []
           : [
@@ -1013,6 +1032,9 @@ export function slackPromptMessage(
         ),
       ],
     });
+    if (confirm !== undefined) {
+      blocks.push(...confirmLasting(confirm, options.locale));
+    }
     // The rules the session button keeps, in the card itself and not only in
     // the dialog behind the button.
     if (offered) {
@@ -1074,10 +1096,12 @@ function settledSummary(display: DecisionDisplay, locale: UserLocale): string {
     display.context,
     locale,
   );
-  const line = summaryLine(summary);
-  return summary.folder === undefined
-    ? line
-    : `${line}\n${namedValue(summary.folder)}`;
+  const lasting = lastingChoice(display.confirm, display.choice);
+  return [
+    summaryLine(summary),
+    ...(summary.folder === undefined ? [] : [namedValue(summary.folder)]),
+    ...(lasting === null ? [] : [spelledOut(lasting)]),
+  ].join("\n");
 }
 
 type SlackCard = { text: string; blocks: unknown[] };

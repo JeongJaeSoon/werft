@@ -38,11 +38,11 @@ import { useOpened } from "../../components/window-steps.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { MemberAccess, PermissionMatrix } from "./access.tsx";
 import { Assignments } from "./assignments.tsx";
-import { type DefinitionPick, Definitions } from "./definitions.tsx";
 import { ExportDialog, ImportDialog } from "./documents.tsx";
 import type { Pick } from "./entry.tsx";
 import { failureText } from "./names.tsx";
 import { Review } from "./review.tsx";
+import { Roles } from "./roles.tsx";
 
 export function WorkspacePermissionsScreen() {
   const { client } = useWerft();
@@ -81,6 +81,17 @@ export function WorkspacePermissionsScreen() {
   );
 }
 
+/** The people this page showed of each team the policy gives something. */
+const shownTeams = (data: WorkspacePermissions, policy: PermissionPolicy) =>
+  data.teams.flatMap(({ id, member_ids }) =>
+    member_ids &&
+    policy.assignments.some(
+      ({ target }) => target.kind === "team" && target.id === id,
+    )
+      ? [{ team_id: id, member_ids }]
+      : [],
+  );
+
 const tabs = [
   ["matrix", "permissions.matrix"],
   ["edit", "permissions.edit"],
@@ -101,29 +112,22 @@ function Editor({
   const cache = useQueryClient();
   const notify = useNotify();
   const importOff = useId();
-  // "roles:…", "groups:…", or the assigned "user:…" and "team:…".
+  // "roles:…", or the assigned "user:…" and "team:…".
   const opened = useOpened("entry");
   const [kind, id] = opened.id?.split(/:(.*)/s) ?? [];
-  const defined = kind === "roles" || kind === "groups";
   const [tab, setTab] = useState(
-    kind === undefined ? "matrix" : defined ? "edit" : "assign",
+    kind === undefined ? "matrix" : kind === "roles" ? "edit" : "assign",
   );
-  const [section, setSection] = useState<DefinitionPick["section"]>(
-    kind === "groups" ? "groups" : "roles",
-  );
-  const definition: DefinitionPick = {
-    section,
-    id: kind === section ? id : undefined,
+  const definition: Pick = {
+    id: kind === "roles" ? id : undefined,
     open: opened.open,
   };
   const setAssigned = (next: Pick) =>
     next.open && next.id !== undefined
       ? opened.show(next.id)
       : opened.setOpen(false);
-  const setDefinition = (next: DefinitionPick) => {
-    setSection(next.section);
-    setAssigned({ ...next, id: next.id && `${next.section}:${next.id}` });
-  };
+  const setDefinition = (next: Pick) =>
+    setAssigned({ ...next, id: next.id && `roles:${next.id}` });
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<PermissionPolicySnapshot | null>(null);
   const [preview, setPreview] = useState<PermissionPreview | null>(null);
@@ -159,7 +163,9 @@ function Editor({
   const save = useMutation({
     mutationFn: ({ revision, policy }: PermissionPreview) =>
       unwrap(
-        client.PUT("/v1/workspace/permissions", { body: { revision, policy } }),
+        client.PUT("/v1/workspace/permissions", {
+          body: { revision, policy, shown_teams: shownTeams(data, policy) },
+        }),
       ),
     onSuccess: async (result) => {
       reset();
@@ -212,11 +218,10 @@ function Editor({
     review.reset();
   }
   function startReview() {
-    for (const section of ["roles", "groups"] as const) {
-      const nameless = policy[section].find(({ name }) => !name.trim());
-      if (!nameless) continue;
+    const nameless = policy.roles.find(({ name }) => !name.trim());
+    if (nameless) {
       setAttempt(attempt + 1);
-      setDefinition({ section, id: nameless.id, open: true });
+      setDefinition({ id: nameless.id, open: true });
       setTab("edit");
       return;
     }
@@ -375,7 +380,7 @@ function Editor({
               <PermissionMatrix matrix={data.matrix} />
             </TabsContent>
             <TabsContent value="edit">
-              <Definitions
+              <Roles
                 {...props}
                 picked={definition}
                 onPick={setDefinition}

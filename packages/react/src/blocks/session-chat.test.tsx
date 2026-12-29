@@ -98,6 +98,60 @@ const EVENTS: SessionEventFrame[] = [
   }),
 ];
 
+describe("a long answer the record keeps in parts", () => {
+  const answer = `# 답\n\n${"아주 긴 답 ".repeat(10_000)}\n\n끝`;
+  const part = (id: number, text: string): SessionEventFrame =>
+    frame(`${id}`, "1", "1", {
+      event: "assistant",
+      data: {
+        type: "assistant",
+        text,
+        ...(id === 1 ? {} : { continues: true as const }),
+      },
+    });
+  // Parted beside a space, which a part shown alone would lose.
+  const parts = [
+    part(1, answer.slice(0, 20_001)),
+    part(2, answer.slice(20_001, 40_002)),
+    part(3, answer.slice(40_002)),
+  ];
+  const replies = (frames: SessionEventFrame[]) =>
+    chatItems(frames, undefined, ({ key }) => key).flatMap((item) =>
+      item.kind === "reply" ? [item.text] : [],
+    );
+
+  test("is one reply with every letter of it, a part sent twice or a line of the server's between them too", () => {
+    expect(answer.length).toBeGreaterThan(60_000);
+    expect(replies(parts)).toEqual([answer]);
+    const [first, second, third] = parts as [
+      SessionEventFrame,
+      SessionEventFrame,
+      SessionEventFrame,
+    ];
+    const status = frame("s", "1", "1", {
+      event: "status",
+      data: { phase: "running" },
+    } as SessionEventFrame["payload"]);
+    expect(replies([first, second, second, status, third])).toEqual([answer]);
+  });
+
+  test("grows as its parts come, and shows a part whose start is gone as it is", () => {
+    expect(replies(parts.slice(0, 2))).toEqual([
+      answer.slice(0, 40_002).trim(),
+    ]);
+    expect(replies(parts.slice(2))).toEqual([answer.slice(40_002).trim()]);
+    // An answer of another turn is no start of it.
+    const other = frame("0", "0", "1", {
+      event: "assistant",
+      data: { type: "assistant", text: "Before" },
+    });
+    expect(replies([other, ...parts.slice(2)])).toEqual([
+      "Before",
+      answer.slice(40_002).trim(),
+    ]);
+  });
+});
+
 const shape = (items: ReturnType<typeof chatItems>) =>
   items.map((item) =>
     item.kind === "user"

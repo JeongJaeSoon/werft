@@ -28,7 +28,7 @@ async function workspace() {
   return id;
 }
 
-async function person(workspaceId: string, role: "admin" | "member") {
+async function person(workspaceId: string, role: "owner" | "member") {
   const id = randomUUID();
   await db.insert(schema.users).values({
     id,
@@ -45,7 +45,7 @@ const skip = (workspaceId: string, actorUserId: string, skipped = true) =>
     workspaceId,
     actorUserId,
     principal: callerFor(
-      userPrincipal(actorUserId, workspaceId, "admin"),
+      userPrincipal(actorUserId, workspaceId, "owner"),
       { kind: "web" },
       randomUUID(),
     ),
@@ -64,7 +64,7 @@ const stored = async (id: string) =>
 
 test("an owner's skip is kept on the workspace, with the value before and after", async () => {
   const id = await workspace();
-  const receiptId = await skip(id, await person(id, "admin"));
+  const receiptId = await skip(id, await person(id, "owner"));
   expect(await stored(id)).toBe(true);
   expect(
     await db
@@ -86,6 +86,6 @@ test("[보안] only an owner of that workspace changes it", async () => {
   const id = await workspace();
   const elsewhere = await workspace();
   expect(await skip(id, await person(id, "member"))).toBeNull();
-  expect(await skip(id, await person(elsewhere, "admin"))).toBeNull();
+  expect(await skip(id, await person(elsewhere, "owner"))).toBeNull();
   expect(await stored(id)).toBeUndefined();
 });

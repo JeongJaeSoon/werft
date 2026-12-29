@@ -152,7 +152,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("a new workspace has the three built-in types, which cannot be archived", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const types = await store().listTypes(workspaceId);
     expect(
       types.map(({ key, name, evidence_kind, builtin, created_by }) => ({
@@ -197,7 +197,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("an edit is the next version and supersedes the one before, receipts naming ids and versions only", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const delivery = await category(owner);
     const report = await type(owner);
     const createReceipt = randomUUID();
@@ -264,7 +264,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("one rule in use per type: create, edit and enable answer type_in_use", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const delivery = await category(owner);
     const report = await type(owner);
     const other = await type(owner);
@@ -316,7 +316,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("the database refuses a second rule in use for one type", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const delivery = await category(owner);
     const report = await type(owner);
     const existing = await rule(owner, ruleOf(delivery.id, report.id));
@@ -362,7 +362,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("disable and enable act on the latest version; a disabled family stays disabled when edited, its disable moving to the new version", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const delivery = await category(owner);
     const report = await type(owner);
     const first = await rule(owner, ruleOf(delivery.id, report.id));
@@ -414,7 +414,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("a category or type with a rule in use is not archived; without one it is", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const delivery = await category(owner);
     const report = await type(owner);
     const used = await rule(owner, ruleOf(delivery.id, report.id));
@@ -467,7 +467,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("a type keeps its key and evidence kind; a key is unique in the workspace", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const report = await type(owner, "report");
     const renamed = await store().updateType({
       ...write(owner),
@@ -494,7 +494,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("category names are unique among the unarchived, and new ones go last", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const first = await category(owner, "Delivery");
     const second = await category(owner, "Review");
     expect([first.position, second.position]).toEqual([0, 1]);
@@ -516,7 +516,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test(`at most ${ACHIEVEMENT_TYPE_LIMIT} unarchived types and ${ACHIEVEMENT_RULE_LIMIT} rules in use`, async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const delivery = await category(owner);
     const made = [];
     for (let i = 3; i < ACHIEVEMENT_TYPE_LIMIT; i++) {
@@ -559,7 +559,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("the judge settings read their defaults and save with a receipt", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     expect(await store().getJudge(workspaceId)).toEqual(
       achievementJudgeSettingsSchema.parse({}),
     );
@@ -589,7 +589,7 @@ integration("achievement rules on PostgreSQL", () => {
 
   test("a judge key this build does not know is left out of the read and survives a save", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     await db
       .update(workspaces)
       .set({

@@ -389,7 +389,7 @@ export function useHomeTodos(now: number) {
           to="/sessions"
           search={{
             pick: "waiting",
-            ...(admin ? {} : { relation: "administered" }),
+            ...(admin ? {} : { relation: "assigned" }),
           }}
         />
       ),

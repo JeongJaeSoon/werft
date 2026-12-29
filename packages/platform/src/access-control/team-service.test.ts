@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AuthorizationAction,
   type Principal,
   scopesForRole,
   type WorkspaceRole,
@@ -28,11 +29,15 @@ import type {
 import { SessionServiceError } from "./service-errors.ts";
 import { createTeamService, type TeamService } from "./team-service.ts";
 
-// Only an owner changes a team. An agent's
-// owner — directly or through a team — and a team's own members do not.
+// An owner makes, deletes and changes any team; its own manager changes that
+// one. An agent's manager and a team's plain members do not.
 
 // The store calls the tests below never reach.
+const NO_CANDIDATES = { items: [], nextCursor: null };
 const NO_OWNERLESS = {
+  async managerCandidates() {
+    return NO_CANDIDATES;
+  },
   async listOwnerless() {
     return { items: [], count: 0 };
   },
@@ -47,7 +52,7 @@ const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
 const NO_ADMINS: AgentAdmins = {
   users: [],
   teams: [],
-  managingTeam: { teamId: TEAM, name: "team", memberNames: [] },
+  managingTeam: { teamId: TEAM, name: "team", managerNames: [] },
 };
 const PAGE = { limit: 50 };
 const USERS = {
@@ -56,27 +61,38 @@ const USERS = {
   member: "019a0000-0000-7000-8000-0000000000c3",
   agent_admin: "019a0000-0000-7000-8000-0000000000c4",
   team_member: "019a0000-0000-7000-8000-0000000000c5",
+  team_manager: "019a0000-0000-7000-8000-0000000000c6",
 } as const;
 type Who = keyof typeof USERS;
 const ROLE: Record<Who, WorkspaceRole> = {
-  owner: "admin",
-  admin: "admin",
+  owner: "owner",
+  admin: "owner",
   member: "member",
   agent_admin: "member",
   team_member: "member",
+  team_manager: "member",
 };
 
-// The team member administers AGENT through TEAM; the agent manager directly.
+// TEAM manages AGENT, which the agent manager manages directly.
 const agents: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" ? resource.id : null;
   },
-  async isAdmin(_workspaceId, agentId, userId) {
-    return (
-      agentId === AGENT &&
-      (userId === USERS.agent_admin || userId === USERS.team_member)
-    );
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT &&
+    (userId === USERS.agent_admin || userId === USERS.team_manager)
+      ? "manager"
+      : agentId === AGENT && userId === USERS.team_member
+        ? "team_member"
+        : null,
+  relationToTeam: async (_workspaceId, teamId, userId) =>
+    teamId !== TEAM
+      ? null
+      : userId === USERS.team_manager
+        ? "manager"
+        : userId === USERS.team_member
+          ? "member"
+          : null,
 };
 
 function caller(who: Who): Caller {
@@ -152,10 +168,10 @@ const TEAM_ROW: Team = {
   managingSlackChannelId: null,
 };
 
-// The list line also names the team's active leads: a name, never an email.
+// The list line also names the team's active managers: a name, never an email.
 const LISTED_ROW: TeamListItem = {
   ...TEAM_ROW,
-  leads: [{ userId: USERS.team_member, displayName: "Lead" }],
+  managers: [{ userId: USERS.team_member, displayName: "Lead" }],
 };
 
 // The team manager is active; the other's workspace membership is off.
@@ -164,7 +180,7 @@ const PEOPLE: TeamMember[] = [
     userId: USERS.team_member,
     email: "lead@example.com",
     displayName: "Lead",
-    role: "lead",
+    role: "manager",
     addedBy: USERS.owner,
     addedAt: new Date("2026-10-12T00:00:00Z"),
     disabledAt: null,
@@ -183,6 +199,10 @@ const PEOPLE: TeamMember[] = [
 function recordingStore() {
   const calls: string[] = [];
   const store: TeamStore = {
+    async memberCandidates(_workspaceId, teamId) {
+      calls.push(`candidates:${teamId}`);
+      return NO_CANDIDATES;
+    },
     async create(input) {
       calls.push(`create:${input.actor.userId}`);
       return { outcome: "created", team: { ...TEAM_ROW, name: input.name } };
@@ -220,11 +240,11 @@ function recordingStore() {
     },
     async get(_workspaceId, teamId) {
       calls.push(`get:${teamId}`);
-      return { ...TEAM_ROW, members: PEOPLE };
+      return { ...TEAM_ROW, members: PEOPLE, hasAssignment: true };
     },
     async listJoined(workspaceId, userId, query) {
       calls.push(`joined:${workspaceId}:${userId}:${JSON.stringify(query)}`);
-      return { items: [{ ...TEAM_ROW, role: "lead" }], nextCursor: null };
+      return { items: [{ ...TEAM_ROW, role: "manager" }], nextCursor: null };
     },
     async workspaceAdmins(workspaceId) {
       calls.push(`admins:${workspaceId}`);
@@ -286,25 +306,40 @@ const CHANGES = {
   delete: (s: ReturnType<typeof services>, c: Caller) =>
     s.teams.deleteTeam(c, TEAM),
   add: (s: ReturnType<typeof services>, c: Caller) =>
-    s.teams.addTeamMember(c, TEAM, USERS.member),
+    s.teams.addTeamMember(c, TEAM, { user_id: USERS.member }),
   remove: (s: ReturnType<typeof services>, c: Caller) =>
     s.teams.removeTeamMember(c, TEAM, USERS.team_member),
 };
 
-describe("team.manage by role", () => {
+const ACTION_OF = (name: string) =>
+  name === "create" || name === "delete"
+    ? "team.manage"
+    : "team.members.manage";
+
+describe("changing a team by role", () => {
   for (const [name, run] of Object.entries(CHANGES)) {
-    for (const who of ["admin"] as const) {
+    const action = ACTION_OF(name);
+    const managers =
+      action === "team.manage"
+        ? (["admin"] as const)
+        : (["admin", "team_manager"] as const);
+    for (const who of managers) {
       test(`${who} may ${name} a team`, async () => {
         const s = services();
         expect(await refusal(run(s, caller(who)))).toBe("allowed");
         expect(s.calls).toHaveLength(1);
         // A management action is recorded even when it is allowed.
         expect(s.recorded).toEqual([
-          { action: "team.manage", outcome: "allow", reason: "ok" },
+          { action, outcome: "allow", reason: "ok" },
         ]);
       });
     }
-    for (const who of ["member", "agent_admin", "team_member"] as const) {
+    for (const who of [
+      "member",
+      "agent_admin",
+      "team_member",
+      ...(action === "team.manage" ? (["team_manager"] as const) : []),
+    ] as const) {
       test(`${who} may not ${name} a team`, async () => {
         const s = services();
         expect(await refusal(run(s, caller(who)))).toEqual({
@@ -313,7 +348,7 @@ describe("team.manage by role", () => {
         });
         expect(s.calls).toEqual([]);
         expect(s.recorded).toEqual([
-          { action: "team.manage", outcome: "deny", reason: "role" },
+          { action, outcome: "deny", reason: "role" },
         ]);
       });
     }
@@ -334,6 +369,27 @@ describe("team.manage by role", () => {
       }
     });
   }
+
+  test("a team's manager changes no other team", async () => {
+    const other = "019a0000-0000-7000-8000-00000000b0b1";
+    const s = services();
+    const manager = caller("team_manager");
+    for (const work of [
+      s.teams.renameTeam(manager, other, { name: "x" }),
+      s.teams.addTeamMember(manager, other, { user_id: USERS.member }),
+      s.teams.removeTeamMember(manager, other, USERS.member),
+      s.teams.setTeamMemberRole(manager, other, USERS.member, {
+        role: "manager",
+      }),
+      s.teams.setManagingChannel(manager, other, { channel_id: null }),
+    ]) {
+      expect(await refusal(work)).toEqual({
+        code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+    }
+    expect(s.calls).toEqual([]);
+  });
 
   test("a store refusal maps to the API's codes", async () => {
     const { store } = recordingStore();
@@ -364,14 +420,16 @@ describe("team.manage by role", () => {
       { code: "ALREADY_EXISTS" },
     );
     expect(
-      await refusal(teams.addTeamMember(owner, TEAM, USERS.member)),
+      await refusal(
+        teams.addTeamMember(owner, TEAM, { user_id: USERS.member }),
+      ),
     ).toMatchObject({ code: "NOT_FOUND" });
     expect(
       await refusal(teams.removeTeamMember(owner, TEAM, USERS.member)),
     ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
     expect(
       await refusal(
-        teams.setTeamMemberRole(owner, TEAM, USERS.member, { role: "lead" }),
+        teams.setTeamMemberRole(owner, TEAM, USERS.member, { role: "manager" }),
       ),
     ).toMatchObject({ code: "MEMBER_DISABLED" });
     expect(
@@ -380,7 +438,7 @@ describe("team.manage by role", () => {
   });
 });
 
-test("the agent's last owner's removal is LAST_AGENT_ADMIN", async () => {
+test("the agent's last owner's removal is LAST_AGENT_MANAGER", async () => {
   const service = createAgentAdminService({
     authorization: createAuthorizationPolicy({ agents }),
     store: {
@@ -391,7 +449,7 @@ test("the agent's last owner's removal is LAST_AGENT_ADMIN", async () => {
         return { outcome: "not_found" };
       },
       async remove() {
-        return { outcome: "last_admin" };
+        return { outcome: "last_manager" };
       },
       async listAdministered() {
         return [];
@@ -399,12 +457,13 @@ test("the agent's last owner's removal is LAST_AGENT_ADMIN", async () => {
       ...NO_OWNERLESS,
     },
   });
-  for (const kind of ["users", "teams"] as const) {
-    expect(
-      await refusal(
-        service.removeAgentAdmin(caller("admin"), AGENT, kind, TEAM),
-      ),
-    ).toMatchObject({ code: "LAST_AGENT_ADMIN" });
+  for (const remove of [
+    service.removeAgentManager,
+    service.removeAgentAdditionalTeam,
+  ]) {
+    expect(await refusal(remove(caller("admin"), AGENT, TEAM))).toMatchObject({
+      code: "LAST_AGENT_MANAGER",
+    });
   }
 });
 
@@ -424,7 +483,7 @@ test("a disabled member's removal from a team is MEMBER_DISABLED", async () => {
   ).toMatchObject({ code: "MEMBER_DISABLED" });
 });
 
-describe("agent.admin.manage by role", () => {
+describe("agent.managers.manage by role", () => {
   function agentAdmins() {
     const changed: AgentAdminSubject[] = [];
     const store: AgentAdminStore = {
@@ -448,16 +507,15 @@ describe("agent.admin.manage by role", () => {
       authorization: createAuthorizationPolicy({ agents }),
       store,
     });
-    return { service, changed };
+    return { service, changed, store };
   }
 
   for (const who of ["admin"] as const) {
     test(`${who} may name a team the agent's manager`, async () => {
       const { service, changed } = agentAdmins();
-      const result = await service.addAgentAdmin(
+      const result = await service.addAgentAdditionalTeam(
         caller(who),
         AGENT,
-        "teams",
         TEAM,
       );
       expect(result.receipt_id).not.toBeNull();
@@ -467,16 +525,16 @@ describe("agent.admin.manage by role", () => {
 
   // A team lends every member to the agent, so naming one is for the people who
   // manage teams. The agent's manager only takes one off.
-  for (const who of ["agent_admin", "team_member"] as const) {
+  for (const who of ["agent_admin", "team_manager"] as const) {
     test(`${who} is refused naming a team, and may still take one off or name a person`, async () => {
       const { service, changed } = agentAdmins();
       expect(
-        await refusal(service.addAgentAdmin(caller(who), AGENT, "teams", TEAM)),
+        await refusal(service.addAgentAdditionalTeam(caller(who), AGENT, TEAM)),
       ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
       expect(changed).toEqual([]);
 
-      await service.removeAgentAdmin(caller(who), AGENT, "teams", TEAM);
-      await service.addAgentAdmin(caller(who), AGENT, "users", USERS.member);
+      await service.removeAgentAdditionalTeam(caller(who), AGENT, TEAM);
+      await service.addAgentManager(caller(who), AGENT, USERS.member);
       expect(changed).toEqual([
         { kind: "team", id: TEAM },
         { kind: "user", id: USERS.member },
@@ -505,7 +563,7 @@ describe("agent.admin.manage by role", () => {
     });
     expect(
       await refusal(
-        service.addAgentAdmin(caller("admin"), AGENT, "teams", TEAM),
+        service.addAgentAdditionalTeam(caller("admin"), AGENT, TEAM),
       ),
     ).toEqual({
       code: "FORBIDDEN",
@@ -517,27 +575,93 @@ describe("agent.admin.manage by role", () => {
     const { service, changed } = agentAdmins();
     expect(
       await refusal(
-        service.addAgentAdmin(caller("member"), AGENT, "users", USERS.member),
+        service.addAgentManager(caller("member"), AGENT, USERS.member),
+      ),
+    ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
+    expect(
+      await refusal(
+        service.addAgentManager(caller("team_member"), AGENT, USERS.member),
       ),
     ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
     const other = "019a0000-0000-7000-8000-00000000a0b1";
     expect(
       await refusal(
-        service.removeAgentAdmin(caller("agent_admin"), other, "teams", TEAM),
+        service.removeAgentAdditionalTeam(caller("agent_admin"), other, TEAM),
       ),
     ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
     expect(changed).toEqual([]);
   });
 
+  test("the emails of an agent's managers are an owner's to read, whatever is asked", async () => {
+    const admins = {
+      ...NO_ADMINS,
+      users: [
+        {
+          userId: USERS.agent_admin,
+          email: "named@example.com",
+          displayName: null,
+          createdBy: null,
+          createdAt: new Date("2026-10-11T00:00:00Z"),
+        },
+      ],
+    };
+    const { store } = agentAdmins();
+    const changed = async () => ({ outcome: "added" as const, admins });
+    const service = createAgentAdminService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store: {
+        ...store,
+        list: async () => admins,
+        add: changed,
+        remove: changed,
+      },
+    });
+    for (const [who, email] of [
+      ["admin", "named@example.com"],
+      ["agent_admin", undefined],
+      ["team_manager", undefined],
+    ] as const) {
+      for (const read of [
+        service.listAgentManagers(caller(who), AGENT),
+        service.addAgentManager(caller(who), AGENT, USERS.member),
+        service.removeAgentManager(caller(who), AGENT, USERS.member),
+      ]) {
+        const { managers } = await read;
+        expect(managers.map((one) => one.email)).toEqual([email]);
+      }
+    }
+  });
+
   test("only a person lists the agents they administer", async () => {
     const { service } = agentAdmins();
-    expect(await service.listAdministeredAgents(caller("member"))).toEqual({
+    expect(await service.listAssignedAgents(caller("member"))).toEqual({
       items: [],
     });
     expect(
-      await refusal(service.listAdministeredAgents(keyCaller())),
+      await refusal(service.listAssignedAgents(keyCaller())),
     ).toMatchObject({ code: "FORBIDDEN" });
   });
+});
+
+test("a team manager refused for the team's assignment is told why and whom to ask", async () => {
+  const { store } = recordingStore();
+  const refused = async () => ({ outcome: "team_has_assignment" as const });
+  const teams = createTeamService({
+    authorization: createAuthorizationPolicy({ agents, identity: keys }),
+    store: { ...store, addMember: refused, removeMember: refused },
+  });
+  const who = caller("team_manager");
+  for (const call of [
+    () => teams.addTeamMember(who, TEAM, { user_id: USERS.member }),
+    () => teams.removeTeamMember(who, TEAM, USERS.member),
+  ]) {
+    const error = await call().catch((thrown) => thrown);
+    expect(error).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "team_has_assignment" },
+    });
+    expect(error.message).toContain("ask an owner");
+  }
 });
 
 describe("every member reads the teams (item 2014)", () => {
@@ -551,7 +675,6 @@ describe("every member reads the teams (item 2014)", () => {
     revision: 1,
     managing_slack_channel_id: null,
   };
-  // What main answered an owner and the team's own members, byte for byte.
   const WHOLE = {
     ...TEAM_VIEW,
     members: [
@@ -559,7 +682,7 @@ describe("every member reads the teams (item 2014)", () => {
         user_id: USERS.team_member,
         email: "lead@example.com",
         display_name: "Lead",
-        role: "lead" as const,
+        role: "manager" as const,
         added_by: USERS.owner,
         added_at: "2026-10-12T00:00:00.000Z",
         disabled_at: null,
@@ -575,21 +698,37 @@ describe("every member reads the teams (item 2014)", () => {
       },
     ],
   };
+  const IN_TEAM = {
+    ...WHOLE,
+    members: WHOLE.members.map(({ email: _, ...member }) => member),
+  };
   const PUBLIC = {
     ...TEAM_VIEW,
     members: [
       {
         user_id: USERS.team_member,
         display_name: "Lead",
-        role: "lead" as const,
+        role: "manager" as const,
       },
     ],
   };
 
-  test("an owner and the team's own member read the whole team as before", async () => {
-    for (const who of ["admin", "team_member"] as const) {
+  test("an owner reads the whole team, and its own people all but the emails", async () => {
+    const actions: AuthorizationAction[] = [
+      "team.members.manage",
+      "team.channel.manage",
+    ];
+    // `team_member` is the first of the team's people here, its manager.
+    for (const [who, view] of [
+      ["admin", WHOLE],
+      ["team_member", IN_TEAM],
+    ] as const) {
       const s = services();
-      expect(await s.teams.getTeam(caller(who), TEAM)).toEqual(WHOLE);
+      const read = await s.teams.getTeam(caller(who), TEAM);
+      expect(read).toEqual({ ...view, actions, has_assignment: true });
+      expect(JSON.stringify(read).includes("@example.com")).toBe(
+        who === "admin",
+      );
       expect(s.calls).toEqual([`get:${TEAM}`]);
     }
   });
@@ -597,7 +736,7 @@ describe("every member reads the teams (item 2014)", () => {
   test("any other member reads names and team roles of the active people only", async () => {
     const s = services();
     const read = await s.teams.getTeam(caller("member"), TEAM);
-    expect(read).toEqual(PUBLIC);
+    expect(read).toEqual({ ...PUBLIC, actions: [] });
     expect(JSON.stringify(read)).not.toContain("@example.com");
     expect(JSON.stringify(read)).not.toContain(USERS.agent_admin);
     // Probing for team.manage is no refusal to record; the read itself is.
@@ -645,7 +784,7 @@ describe("every member reads the teams (item 2014)", () => {
         items: [
           {
             ...TEAM_VIEW,
-            leads: [{ user_id: USERS.team_member, display_name: "Lead" }],
+            managers: [{ user_id: USERS.team_member, display_name: "Lead" }],
           },
         ],
         next_cursor: "next",
@@ -669,6 +808,7 @@ describe("every member reads the teams (item 2014)", () => {
           ...TEAM_ROW,
           id: teamId,
           members: PEOPLE,
+          hasAssignment: true,
         }),
         isMember: async (_workspaceId, teamId, userId) =>
           userId === USERS.member && teamId !== THIRD,
@@ -678,13 +818,19 @@ describe("every member reads the teams (item 2014)", () => {
     expect(
       (await teams.listTeams(person, PAGE)).items.map((team) => team.id),
     ).toEqual([TEAM, SECOND, THIRD]);
-    expect(await teams.getTeam(person, TEAM)).toEqual(WHOLE);
+    // The rows of this store do not name them, and `actions` reads the rows.
+    expect(await teams.getTeam(person, TEAM)).toEqual({
+      ...IN_TEAM,
+      actions: [],
+    });
     expect(await teams.getTeam(person, SECOND)).toEqual({
-      ...WHOLE,
+      ...IN_TEAM,
+      actions: [],
       id: SECOND,
     });
     expect(await teams.getTeam(person, THIRD)).toEqual({
       ...PUBLIC,
+      actions: [],
       id: THIRD,
     });
   });
@@ -707,9 +853,9 @@ describe("one's own teams", () => {
   test("any signed-in person reads their own, names only, asking no policy", async () => {
     const s = services();
     expect(await s.teams.listMyTeams(caller("member"), PAGE)).toEqual({
-      items: [{ id: TEAM_ROW.id, name: TEAM_ROW.name, role: "lead" }],
+      items: [{ id: TEAM_ROW.id, name: TEAM_ROW.name, role: "manager" }],
       next_cursor: null,
-      workspace_admins: [{ display_name: "Owner", primary_owner: true }],
+      owners: [{ display_name: "Owner", primary_owner: true }],
     });
     expect(s.calls).toEqual([
       `joined:${WORKSPACE}:${USERS.member}:${JSON.stringify(PAGE)}`,
@@ -728,7 +874,7 @@ describe("one's own teams", () => {
   });
 });
 
-describe("agent.ownerless.manage: the workspace's owners only", () => {
+describe("agent.without_manager.assign: the workspace's owners only", () => {
   function ownerlessService(
     assigned: Awaited<ReturnType<AgentAdminStore["assignOwnerless"]>> = {
       outcome: "assigned",
@@ -739,6 +885,7 @@ describe("agent.ownerless.manage: the workspace's owners only", () => {
     const calls: AgentAdminSubject[] = [];
     let listed = 0;
     const store: AgentAdminStore = {
+      ...NO_OWNERLESS,
       async list() {
         return NO_ADMINS;
       },
@@ -771,17 +918,15 @@ describe("agent.ownerless.manage: the workspace's owners only", () => {
   for (const who of ["owner", "admin"] as const) {
     test(`${who} lists them and names an owner, with a receipt`, async () => {
       const { service, calls, listed } = ownerlessService();
-      expect(await service.listOwnerlessAgents(caller(who))).toEqual({
+      expect(await service.listAgentsWithoutManager(caller(who))).toEqual({
         items: [],
         count: 0,
       });
       expect(listed()).toBe(1);
-      const assigned = await service.assignOwnerlessAgentAdmin(
-        caller(who),
-        AGENT,
-        "teams",
-        TEAM,
-      );
+      const assigned = await service.assignAgentManager(caller(who), AGENT, {
+        kind: "team",
+        id: TEAM,
+      });
       expect(assigned.receipt_id).toBe("019a0000-0000-7000-8000-00000000e0a1");
       expect(calls).toEqual([{ kind: "team", id: TEAM }]);
     });
@@ -791,30 +936,26 @@ describe("agent.ownerless.manage: the workspace's owners only", () => {
     const { service, calls, listed } = ownerlessService();
     for (const who of ["member", "agent_admin", "team_member"] as const) {
       expect(
-        await refusal(service.listOwnerlessAgents(caller(who))),
+        await refusal(service.listAgentsWithoutManager(caller(who))),
       ).toMatchObject({ code: "FORBIDDEN" });
       expect(
         await refusal(
-          service.assignOwnerlessAgentAdmin(
-            caller(who),
-            AGENT,
-            "users",
-            USERS.member,
-          ),
+          service.assignAgentManager(caller(who), AGENT, {
+            kind: "user",
+            id: USERS.member,
+          }),
         ),
       ).toMatchObject({ code: "FORBIDDEN" });
     }
     expect(
-      await refusal(service.listOwnerlessAgents(keyCaller())),
+      await refusal(service.listAgentsWithoutManager(keyCaller())),
     ).toMatchObject({ code: "FORBIDDEN" });
     expect(
       await refusal(
-        service.assignOwnerlessAgentAdmin(
-          keyCaller(),
-          AGENT,
-          "users",
-          USERS.member,
-        ),
+        service.assignAgentManager(keyCaller(), AGENT, {
+          kind: "user",
+          id: USERS.member,
+        }),
       ),
     ).toMatchObject({ code: "FORBIDDEN" });
     expect(listed()).toBe(0);
@@ -824,20 +965,20 @@ describe("agent.ownerless.manage: the workspace's owners only", () => {
   test("the store's refusals become their error codes", async () => {
     const cases = [
       [
-        { outcome: "subject_inactive", reason: "team_no_active_member" },
+        { outcome: "subject_inactive", reason: "team_without_manager" },
         {
-          code: "ADMIN_SUBJECT_INACTIVE",
-          details: { reason_code: "team_no_active_member" },
+          code: "MANAGER_SUBJECT_INACTIVE",
+          details: { reason_code: "team_without_manager" },
         },
       ],
       [
         { outcome: "subject_inactive", reason: "user_disabled" },
         {
-          code: "ADMIN_SUBJECT_INACTIVE",
+          code: "MANAGER_SUBJECT_INACTIVE",
           details: { reason_code: "user_disabled" },
         },
       ],
-      [{ outcome: "not_ownerless" }, { code: "AGENT_NOT_OWNERLESS" }],
+      [{ outcome: "not_ownerless" }, { code: "AGENT_HAS_MANAGER" }],
       [{ outcome: "subject_changing" }, { code: "REVISION_CONFLICT" }],
       [{ outcome: "subject_not_found" }, { code: "NOT_FOUND" }],
       [{ outcome: "not_found" }, { code: "NOT_FOUND" }],
@@ -850,12 +991,10 @@ describe("agent.ownerless.manage: the workspace's owners only", () => {
       const { service } = ownerlessService(outcome);
       expect(
         await refusal(
-          service.assignOwnerlessAgentAdmin(
-            caller("owner"),
-            AGENT,
-            "teams",
-            TEAM,
-          ),
+          service.assignAgentManager(caller("owner"), AGENT, {
+            kind: "team",
+            id: TEAM,
+          }),
         ),
       ).toMatchObject(error);
     }
@@ -866,20 +1005,25 @@ describe("naming the channel a team's agents announce themselves in", () => {
   const name = (s: ReturnType<typeof services>, c: Caller) =>
     s.teams.setManagingChannel(c, TEAM, { channel_id: "C0123ABCD" });
 
-  test("an owner may, under team.manage", async () => {
+  test("an owner may", async () => {
     const s = services();
     expect(await refusal(name(s, caller("admin")))).toBe("allowed");
     expect(s.calls).toEqual([`channel:${USERS.admin}:C0123ABCD`]);
     expect(s.recorded).toEqual([
-      { action: "team.manage", outcome: "allow", reason: "ok" },
+      { action: "team.channel.manage", outcome: "allow", reason: "ok" },
     ]);
   });
 
-  test("a member of the team may, with no manager's right asked", async () => {
+  test("a member of the team may, manager or not", async () => {
     const s = services();
     expect(await refusal(name(s, caller("team_member")))).toBe("allowed");
     expect(s.calls).toEqual([`channel:${USERS.team_member}:C0123ABCD`]);
-    expect(s.recorded).toEqual([]);
+    expect(s.recorded).toEqual([
+      { action: "team.channel.manage", outcome: "allow", reason: "ok" },
+    ]);
+    expect(await refusal(name(services(), caller("team_manager")))).toBe(
+      "allowed",
+    );
   });
 
   test("a member of another team, or of none, may not", async () => {
@@ -891,7 +1035,7 @@ describe("naming the channel a team's agents announce themselves in", () => {
       });
       expect(s.calls).toEqual([]);
       expect(s.recorded).toEqual([
-        { action: "team.manage", outcome: "deny", reason: "role" },
+        { action: "team.channel.manage", outcome: "deny", reason: "role" },
       ]);
     }
   });
@@ -946,8 +1090,8 @@ describe("who may search the channels to pick a team's managing channel from", (
         kind: "user",
         id: USERS.admin,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       crypto.randomUUID(),
@@ -1015,7 +1159,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     delete: ["delete", (t: TeamService, c: Caller) => t.deleteTeam(c, TEAM)],
     add: [
       "addMember",
-      (t: TeamService, c: Caller) => t.addTeamMember(c, TEAM, USERS.member),
+      (t: TeamService, c: Caller) =>
+        t.addTeamMember(c, TEAM, { user_id: USERS.member }),
     ],
     remove: [
       "removeMember",
@@ -1024,7 +1169,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     role: [
       "setMemberRole",
       (t: TeamService, c: Caller) =>
-        t.setTeamMemberRole(c, TEAM, USERS.member, { role: "lead" }),
+        t.setTeamMemberRole(c, TEAM, USERS.member, { role: "manager" }),
     ],
   } as const;
 
@@ -1048,7 +1193,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   );
   const OUTRANKED = error(
     "FORBIDDEN",
-    "The caller no longer holds team.manage",
+    "The caller may no longer change this team",
     403,
     { reason_code: "role" },
   );
@@ -1068,14 +1213,13 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     "The member is disabled; reactivate them first",
     409,
   );
-  const EMPTIED_NONE = error(
-    "LAST_AGENT_ADMIN",
-    "The managing team has no active member; add one first",
+  const LAST_MANAGER = error(
+    "LAST_TEAM_MANAGER",
+    "This is the team's last manager; make someone else in it a manager first",
     409,
-    { agent_ids: [] },
   );
   const EMPTIED = error(
-    "LAST_AGENT_ADMIN",
+    "LAST_AGENT_MANAGER",
     "No active member would be left in the managing team of these agents; add one first",
     409,
     { agent_ids: AGENT_IDS },
@@ -1126,11 +1270,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         [method, { outcome: "not_member" }, NO_SUCH_USER],
         [method, { outcome: "actor_inactive" }, OUTRANKED],
         [method, { outcome: "member_disabled" }, DISABLED],
-        [
-          method,
-          { outcome: "managing_team_emptied", agentIds: [] },
-          EMPTIED_NONE,
-        ],
+        [method, { outcome: "last_team_manager" }, LAST_MANAGER],
         [
           method,
           { outcome: "managing_team_emptied", agentIds: AGENT_IDS },
@@ -1144,7 +1284,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ["role", { outcome: "not_member" }, NOT_FOUND],
     ["role", { outcome: "actor_inactive" }, OUTRANKED],
     ["role", { outcome: "member_disabled" }, DISABLED],
-    ["role", { outcome: "managing_team_emptied", agentIds: [] }, EMPTIED_NONE],
+    ["role", { outcome: "last_team_manager" }, LAST_MANAGER],
     [
       "role",
       { outcome: "managing_team_emptied", agentIds: AGENT_IDS },

@@ -308,6 +308,63 @@ const account = (userId: string, slackId: string) =>
     verifiedAt: new Date(),
   });
 
+test.each(["person", "agent"] as const)(
+  "a tool blocked while the turn runs is refused from the next call on, on the %s's own account too",
+  async (whoseAccount) => {
+    const MINE = "mcp__tracker__mine";
+    const own = async () => {
+      const { personConnection, agentConnection } = await state();
+      const used =
+        whoseAccount === "person" ? personConnection : agentConnection;
+      return used && { tools: used.tools, blocks: used.toolBlocks };
+    };
+    const setServer = (set: Partial<typeof workspaceMcpServers.$inferInsert>) =>
+      db
+        .update(workspaceMcpServers)
+        .set(set)
+        .where(eq(workspaceMcpServers.id, serverId));
+    if (whoseAccount === "agent") {
+      await connect(`agent:${slackWorld.agentId}`, TOOLS.owner);
+    }
+    expect(await own()).toEqual({ tools: [MINE], blocks: {} });
+
+    await setServer({ toolChoices: { mine: "block" } });
+    expect(await own()).toEqual({ tools: [], blocks: { [MINE]: "admin" } });
+
+    await setServer({ toolChoices: {}, toolDefault: "read_only" });
+    expect((await own())?.tools).toEqual([]);
+    await setServer({ toolChoices: { mine: "allow" } });
+    expect((await own())?.tools).toEqual([MINE]);
+
+    await db.insert(schema.agentWorkspaceMcpServerTools).values({
+      agentId: slackWorld.agentId,
+      workspaceId: slackWorld.workspaceId,
+      serverId,
+      blocked: ["mine"],
+    });
+    expect((await own())?.tools).toEqual([]);
+  },
+);
+
+test("a session taken over uses neither the account of the one before nor that of the one who holds it now", async () => {
+  await turn(1, asked(owner));
+  attempt = await newAttempt();
+  await turn(2, { status: "running", ...asked(owner) });
+  expect(await whose()).toBe(owner);
+
+  const taker = await member();
+  await connect(`user:${taker}`, TOOLS.other);
+  await db
+    .update(sessions)
+    .set({ createdByUserId: taker })
+    .where(eq(sessions.id, sessionId));
+  await turn(2, asked(owner));
+  attempt = await newAttempt();
+  await turn(3, { status: "running", ...asked(taker) });
+  expect(await whose()).toBeNull();
+  expect(await nextListed(asked(taker), 4)).toEqual(["mcp__tracker__create"]);
+});
+
 describe("the account of whoever holds a session only they see", () => {
   test("is theirs to use there, on its own list, and nobody else's is ever read", async () => {
     const other = await member();

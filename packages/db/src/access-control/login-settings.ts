@@ -15,14 +15,12 @@ import {
   asc,
   eq,
   inArray,
-  isNotNull,
   isNull,
   ne,
   notExists,
   or,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -33,9 +31,11 @@ import {
   memberships,
   users,
   webSessions,
+  workspaces,
 } from "../schema.ts";
 import {
   insertRequestReceipt,
+  insertRequestReceiptAs,
   insertSystemReceipt,
   receiptExists,
   receiptsWrittenWith,
@@ -45,23 +45,19 @@ import { notDeleted } from "../soft-delete.ts";
 import { holdPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
-const olderMembership = alias(memberships, "older_membership");
-
-/** How many owners the primary owner's change offers at most. */
-export const EMERGENCY_ADMIN_CANDIDATES = 100;
-
 export type LockedLoginSettings = {
   passwordLogin: PasswordLogin;
-  emergencyAdminUserId: string | null;
+  /** The column alone; ask `emergencyLoginOf`. */
+  emergencyLoginUserId: string | null;
 };
 
 /**
  * The settings row, locked ahead of every provider, user, membership and
  * session row the transaction touches. `share` for a change that only depends
  * on the settings, `update` for one that changes them or what they rest on.
- * Everything that could take the primary owner's password or ownership away
- * takes this first, so those who hold it for update need no lock on that
- * person's rows.
+ * Everything that could take the password or the role away from whoever signs
+ * in with one while passwords are closed takes this first, so those who hold
+ * it for update need no lock on that person's rows.
  */
 export async function lockLoginSettings(
   tx: Database,
@@ -70,7 +66,7 @@ export async function lockLoginSettings(
   const [row] = await tx
     .select({
       passwordLogin: loginSettings.passwordLogin,
-      emergencyAdminUserId: loginSettings.emergencyAdminUserId,
+      emergencyLoginUserId: loginSettings.emergencyLoginUserId,
     })
     .from(loginSettings)
     .for(strength);
@@ -79,20 +75,26 @@ export async function lockLoginSettings(
 }
 
 /**
- * Whether a password sign-in is open to this user: to everyone while
- * passwords are on, to the primary owner alone otherwise.
+ * Who alone signs in with a password while passwords are closed; null while
+ * they are open. That is the primary owner. An installation upgraded while
+ * closed, whose primary owner had no password, keeps the one it had named
+ * until they set one.
  */
+export const emergencyLoginOf = (settings: LockedLoginSettings) =>
+  settings.passwordLogin === "on" ? null : settings.emergencyLoginUserId;
+
+/** Whether a password sign-in is open to this user. */
 export const passwordOpenTo = (
   settings: LockedLoginSettings,
   userId: string,
 ): boolean =>
-  settings.passwordLogin === "on" || settings.emergencyAdminUserId === userId;
+  settings.passwordLogin === "on" || emergencyLoginOf(settings) === userId;
 
 /**
  * Whether the user is an owner who can sign in with a password: account and
  * membership on, a password set.
  */
-async function adminWithPassword(
+export async function adminWithPassword(
   db: Database,
   userId: string,
   workspaceId?: string,
@@ -138,7 +140,8 @@ export async function adminBySignIn(
  * Whether the user's sign-in stays where it lands once their membership of
  * `workspaceId`, now off, is on again with `role`. A membership older than
  * the one they sign in through takes its place (adminBySignIn), so one that
- * is not an owner's does not come back to the primary owner.
+ * is not an owner's does not come back to whoever signs in while passwords
+ * are closed.
  */
 export async function keepsAdminSignIn(
   db: Database,
@@ -165,37 +168,15 @@ export async function keepsAdminSignIn(
   );
 }
 
-/** The providers that are on, held so none goes off under the caller. */
-const enabledIssuers = async (tx: Database): Promise<string[]> =>
+/** Whether a provider is on, held so it does not go off under the caller. */
+const providerIsOn = async (tx: Database): Promise<boolean> =>
   (
     await tx
-      .select({ issuer: loginProviders.issuer })
+      .select({ id: loginProviders.id })
       .from(loginProviders)
       .where(and(eq(loginProviders.enabled, true), notDeleted(loginProviders)))
       .for("share")
-  ).map((row) => row.issuer);
-
-/** Whether the user has an account of a provider that is on. */
-async function signsInThroughProvider(
-  tx: Database,
-  userId: string,
-  issuers: string[],
-): Promise<boolean> {
-  if (issuers.length === 0) return false;
-  const [row] = await tx
-    .select({ id: loginMethods.id })
-    .from(loginMethods)
-    .where(
-      and(
-        eq(loginMethods.userId, userId),
-        eq(loginMethods.kind, "oidc"),
-        inArray(loginMethods.issuer, issuers),
-        notDeleted(loginMethods),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
+  ).length > 0;
 
 /**
  * Ends the live password sessions of everyone but `keep`, or of `only`. A
@@ -238,43 +219,79 @@ export async function revokePasswordSessions(
 }
 
 /**
+ * Passwords being closed, ends the password sessions of everyone but who still
+ * signs in with one; how many. An upgrade moves that to the primary owner, and
+ * the sessions of whoever had it are left for the next start.
+ */
+export function endOthersPasswordSessions(db: Database): Promise<number> {
+  return db.transaction(async (tx) => {
+    const keep = emergencyLoginOf(await lockLoginSettings(tx, "share"));
+    return keep === null ? 0 : revokePasswordSessions(tx, { keep });
+  });
+}
+
+/**
+ * Passwords being closed, makes the primary owner the one who still signs in
+ * with one: the password sessions of whoever did before end. For a caller that
+ * holds the settings for update and knows they have a password. Null where
+ * there was nothing to move.
+ */
+export async function moveEmergencyLogin(
+  tx: Database,
+  settings: LockedLoginSettings,
+  toUserId: string,
+): Promise<{ from: string; sessionsRevoked: number } | null> {
+  const from = emergencyLoginOf(settings);
+  if (from === null || from === toUserId) return null;
+  await tx
+    .update(loginSettings)
+    .set({ emergencyLoginUserId: toUserId, updatedAt: DB_NOW });
+  return {
+    from,
+    sessionsRevoked: await revokePasswordSessions(tx, { only: from }),
+  };
+}
+
+/**
  * The receipt of a change a signed-in person made to how people sign in. The
  * workspace is its target: a change to a person's own login methods has the
  * person as its actor, and a receipt has no target kind for one.
  */
+export const userWorkspaceReceipt = (
+  audit: { userId: string; workspaceId: string; requestId: string },
+  operation: ReceiptOperation,
+  result: Record<string, unknown>,
+) => ({
+  ownerId: audit.workspaceId,
+  requestId: parseRequestId(audit.requestId),
+  operation,
+  targetRef: {
+    resource: { kind: "workspace" as const, id: audit.workspaceId },
+    workspace_id: audit.workspaceId,
+  },
+  status: "succeeded" as const,
+  result,
+  actor: {
+    principal: { kind: "user" as const, id: audit.userId },
+    actor_user_id: audit.userId,
+    agent_id: null,
+  },
+});
+
 export async function writeUserWorkspaceReceipt(
   tx: Database,
-  audit: {
-    userId: string;
-    workspaceId: string;
-    receiptId: string;
-    requestId: string;
-  },
+  audit: Parameters<typeof userWorkspaceReceipt>[0] & { receiptId: string },
   operation: ReceiptOperation,
   result: Record<string, unknown>,
 ): Promise<void> {
   await insertRequestReceipt(tx, {
     id: audit.receiptId,
-    ownerId: audit.workspaceId,
-    requestId: parseRequestId(audit.requestId),
-    operation,
-    targetRef: {
-      resource: { kind: "workspace", id: audit.workspaceId },
-      workspace_id: audit.workspaceId,
-    },
-    status: "succeeded",
-    result,
-    actor: {
-      principal: { kind: "user", id: audit.userId },
-      actor_user_id: audit.userId,
-      agent_id: null,
-    },
+    ...userWorkspaceReceipt(audit, operation, result),
   });
 }
 
-/** Whether such a receipt was written under this id. */
-export const userWorkspaceReceiptExists = (tx: Database, id: string) =>
-  receiptExists(tx, id);
+/** How such a receipt is written once for a proof (`onceProven`). */
+export const provenReceipts = { receiptExists, insertRequestReceiptAs };
 
 /**
  * Whether a way to sign in confirms its person. A row that does not say does,
@@ -291,28 +308,40 @@ export const confirmsPerson = (db: Database) => {
   return sql<boolean>`coalesce(${loginMethods.confirmed}, ${notExists(linked)})`;
 };
 
+/** The primary owner of the workspace the installation's own records are under. */
+async function installationPrimaryOwner(db: Database): Promise<string | null> {
+  const workspaceId = await secretOwnerWorkspace(db);
+  if (workspaceId === null) return null;
+  const [row] = await db
+    .select({ userId: workspaces.primaryOwnerUserId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId));
+  return row?.userId ?? null;
+}
+
 async function recordOf(
   db: Database,
   settings: LockedLoginSettings,
 ): Promise<LoginSettingsRecord> {
-  const adminId = settings.emergencyAdminUserId;
-  const [admin] =
-    adminId === null
+  const primaryOwner = await installationPrimaryOwner(db);
+  const userId = emergencyLoginOf(settings) ?? primaryOwner;
+  const [person] =
+    userId === null
       ? []
       : await db
-          .select({ email: users.email, displayName: users.displayName })
+          .select({ email: users.email })
           .from(users)
-          .where(eq(users.id, adminId));
+          .where(eq(users.id, userId));
   return {
     passwordLogin: settings.passwordLogin,
-    emergencyAdmin:
-      adminId !== null && admin
-        ? {
-            userId: adminId,
-            ...admin,
-            eligible: await adminWithPassword(db, adminId),
-          }
-        : null,
+    emergencyLogin: {
+      userId,
+      email: person?.email ?? null,
+      ready:
+        primaryOwner !== null &&
+        passwordOpenTo(settings, primaryOwner) &&
+        (await adminWithPassword(db, primaryOwner)),
+    },
     enabledProviders: await db.$count(
       loginProviders,
       and(eq(loginProviders.enabled, true), notDeleted(loginProviders)),
@@ -376,7 +405,7 @@ const lifetimeColumns = {
   personal_key_max_days: loginSettings.personalKeyMaxDays,
   agent_key_max_days: loginSettings.agentKeyMaxDays,
   operator_key_max_days: loginSettings.operatorKeyMaxDays,
-  org_admin_key_max_days: loginSettings.orgAdminKeyMaxDays,
+  workspace_key_max_days: loginSettings.orgAdminKeyMaxDays,
 };
 
 type AppliedKind = "personal" | "agent";
@@ -406,60 +435,18 @@ export function createPostgresLoginSettingsStore(
       const [row] = await db
         .select({
           passwordLogin: loginSettings.passwordLogin,
-          emergencyAdminUserId: loginSettings.emergencyAdminUserId,
+          emergencyLoginUserId: loginSettings.emergencyLoginUserId,
         })
         .from(loginSettings);
       if (!row) throw new Error("login_settings has no row");
       return recordOf(db, row);
     },
 
-    emergencyAdminCandidates(workspaceId) {
-      // adminWithPassword as one query, so the cap counts people the naming
-      // takes and not owners it would refuse: no older live membership
-      // means this one is where their sign-in lands (adminBySignIn).
-      return db
-        .select({
-          userId: users.id,
-          email: users.email,
-          displayName: users.displayName,
-        })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .where(
-          and(
-            eq(memberships.workspaceId, workspaceId),
-            eq(memberships.role, "admin"),
-            isNull(memberships.disabledAt),
-            isNull(users.disabledAt),
-            isNotNull(users.passwordHash),
-            notExists(
-              db
-                .select({ one: sql`1` })
-                .from(olderMembership)
-                .where(
-                  and(
-                    eq(olderMembership.userId, memberships.userId),
-                    isNull(olderMembership.disabledAt),
-                    sql`(${olderMembership.createdAt}, ${olderMembership.workspaceId}) < (${memberships.createdAt}, ${memberships.workspaceId})`,
-                  ),
-                ),
-            ),
-          ),
-        )
-        .orderBy(asc(memberships.createdAt), asc(memberships.userId))
-        .limit(EMERGENCY_ADMIN_CANDIDATES);
-    },
-
-    hasProviderAccount(userId) {
-      return db.transaction(async (tx) =>
-        signsInThroughProvider(tx, userId, await enabledIssuers(tx)),
-      );
-    },
-
     setPasswordLogin({ value, audit }) {
       return db.transaction(async (tx) => {
-        await holdPrimaryOwner(tx, audit);
+        // The settings first, as a handover of the workspace takes them.
         const settings = await lockLoginSettings(tx, "update");
+        await holdPrimaryOwner(tx, audit);
         if (settings.passwordLogin === value) {
           return {
             outcome: "unchanged" as const,
@@ -467,85 +454,29 @@ export function createPostgresLoginSettingsStore(
           };
         }
         let sessionsRevoked = 0;
+        const next = { ...settings, passwordLogin: value };
         if (value === "emergency_only") {
-          const issuers = await enabledIssuers(tx);
-          if (issuers.length === 0) return { outcome: "no_provider" as const };
-          const admin = settings.emergencyAdminUserId;
-          if (admin === null || !(await adminWithPassword(tx, admin))) {
-            return { outcome: "no_emergency_admin" as const };
+          if (!(await providerIsOn(tx))) {
+            return { outcome: "no_provider" as const };
           }
-          if (
-            audit.userId !== admin &&
-            !(await signsInThroughProvider(tx, audit.userId, issuers))
-          ) {
-            return { outcome: "locks_out_actor" as const };
+          if (!(await adminWithPassword(tx, audit.userId, audit.workspaceId))) {
+            return { outcome: "no_password" as const };
           }
+          next.emergencyLoginUserId = audit.userId;
           // A password sign-in holds the settings for share until its
           // session is in, so none is missed here.
-          sessionsRevoked = await revokePasswordSessions(tx, { keep: admin });
+          sessionsRevoked = await revokePasswordSessions(tx, {
+            keep: audit.userId,
+          });
         }
-        await tx
-          .update(loginSettings)
-          .set({ passwordLogin: value, updatedAt: DB_NOW });
+        await tx.update(loginSettings).set({ ...next, updatedAt: DB_NOW });
         await writeUserWorkspaceReceipt(tx, audit, "set_password_login", {
           password_login: value,
           sessions_revoked: sessionsRevoked,
         });
         return {
           outcome: "changed" as const,
-          settings: await recordOf(tx, { ...settings, passwordLogin: value }),
-          sessionsRevoked,
-        };
-      });
-    },
-
-    setEmergencyAdmin({ userId, audit }) {
-      return db.transaction(async (tx) => {
-        await holdPrimaryOwner(tx, audit);
-        const settings = await lockLoginSettings(tx, "update");
-        const previous = settings.emergencyAdminUserId;
-        if (previous === userId) {
-          return {
-            outcome: "unchanged" as const,
-            settings: await recordOf(tx, settings),
-          };
-        }
-        if (!(await adminWithPassword(tx, userId, audit.workspaceId))) {
-          return { outcome: "not_eligible" as const };
-        }
-        let sessionsRevoked = 0;
-        if (settings.passwordLogin === "emergency_only" && previous !== null) {
-          // The one who was the primary owner is now like everyone else:
-          // their password sessions end, and the owner asking must still
-          // have a way back in.
-          if (
-            audit.userId !== userId &&
-            !(await signsInThroughProvider(
-              tx,
-              audit.userId,
-              await enabledIssuers(tx),
-            ))
-          ) {
-            return { outcome: "locks_out_actor" as const };
-          }
-          sessionsRevoked = await revokePasswordSessions(tx, {
-            only: previous,
-          });
-        }
-        await tx
-          .update(loginSettings)
-          .set({ emergencyAdminUserId: userId, updatedAt: DB_NOW });
-        await writeUserWorkspaceReceipt(tx, audit, "set_emergency_admin", {
-          user_id: userId,
-          previous_user_id: previous,
-          sessions_revoked: sessionsRevoked,
-        });
-        return {
-          outcome: "changed" as const,
-          settings: await recordOf(tx, {
-            ...settings,
-            emergencyAdminUserId: userId,
-          }),
+          settings: await recordOf(tx, next),
           sessionsRevoked,
         };
       });
@@ -572,7 +503,7 @@ export function createPostgresLoginSettingsStore(
             personalKeyMaxDays: change.personal_key_max_days,
             agentKeyMaxDays: change.agent_key_max_days,
             operatorKeyMaxDays: change.operator_key_max_days,
-            orgAdminKeyMaxDays: change.org_admin_key_max_days,
+            orgAdminKeyMaxDays: change.workspace_key_max_days,
             updatedAt: DB_NOW,
           })
           .returning(lifetimeColumns);

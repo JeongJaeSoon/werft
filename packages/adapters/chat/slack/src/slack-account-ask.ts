@@ -28,25 +28,19 @@ export const MCP_ASK_CHOICE_ACTIONS: ReadonlySet<string> = new Set(
   Object.values(CHOICE_ACTIONS),
 );
 
-/** What takes the card's place once each is chosen. */
+/**
+ * What takes the card's place once each is chosen. `allow` is a button of an
+ * earlier release's card, and holds no more than `review` does.
+ */
 export const MCP_ASK_TAKEN: Readonly<
   Record<McpAskChoice, SlackOwnAccountWord>
-> = { allow: "allowed", review: "reviewed", decline: "declined" };
+> = { allow: "taken", review: "taken", decline: "declined" };
 
 /**
- * What the card asks. `open`: use the account, a sensitive answer shown
- * first. The next three show every answer first and say why, so there is no
- * [Allow]. `connect`: there is no account to use yet.
+ * What the card asks. `open`: use the account, each answer shown first.
+ * `connect`: there is no account to use yet.
  */
-export type McpAskCardKind = "open" | "guest" | "unknown" | "admin" | "connect";
-
-const HOW: Readonly<Record<McpAskCardKind, SlackOwnAccountWord>> = {
-  open: "how",
-  guest: "guest",
-  unknown: "unknown",
-  admin: "admin",
-  connect: "needsHow",
-};
+export type McpAskCardKind = "open" | "connect";
 
 const isOwnAccountWord = (word: string): word is SlackOwnAccountWord =>
   word in SLACK_OWN_ACCOUNT_MESSAGES.en;
@@ -63,13 +57,15 @@ export function ownAccountWordAt(
   return isChannelThread(threadTs) && isOwnAccountWord(there) ? there : word;
 }
 
-/** The choices the card offers, in the order it shows them. */
-export const mcpAskOffered = (kind: McpAskCardKind): McpAskChoice[] =>
-  kind === "connect"
-    ? ["decline"]
-    : kind === "open"
-      ? ["allow", "review", "decline"]
-      : ["review", "decline"];
+/**
+ * The choices the card offers, in the order it shows them. Using the account
+ * is kept as `review`: a release before this one that reads it asks before
+ * each post too.
+ */
+export const mcpAskOffered = (
+  kind: McpAskCardKind,
+): Exclude<McpAskChoice, "allow">[] =>
+  kind === "connect" ? ["decline"] : ["review", "decline"];
 
 /** The card a turn's requester alone is shown about their account of a server. */
 export function slackMcpAskCard(input: {
@@ -92,7 +88,7 @@ export function slackMcpAskCard(input: {
   const say = (word: SlackOwnAccountWord) =>
     slackOwnAccountText(locale, ownAccountWordAt(input.threadTs, word), said);
   const head = say(kind === "connect" ? "needs" : "head");
-  const how = say(HOW[kind]);
+  const how = say(kind === "connect" ? "needsHow" : "how");
   const connect =
     kind === "connect" &&
     input.connectUrl !== undefined &&
@@ -121,7 +117,10 @@ export function slackMcpAskCard(input: {
           ...connect,
           ...mcpAskOffered(kind).map((choice) =>
             button(
-              slackOwnAccountText(locale, choice),
+              slackOwnAccountText(
+                locale,
+                choice === "review" ? "use" : "decline",
+              ),
               CHOICE_ACTIONS[choice],
               JSON.stringify({ a: input.askId, c: choice }),
             ),

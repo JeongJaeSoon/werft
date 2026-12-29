@@ -50,7 +50,7 @@ export const START_ASKERS = {
   "a person": async (_db, s) => s.caller,
   "an agent's key": async (db, s) => {
     const id = randomUUID();
-    const scopes = [...scopesForRole("admin")];
+    const scopes = [...scopesForRole("owner")];
     await db.insert(apiKeys).values({
       id,
       keyHash: Buffer.from(randomUUID()),

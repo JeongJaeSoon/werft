@@ -441,6 +441,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
       userId: string;
       sessionId: string;
       action: ReauthAction;
+      passwordHash?: string;
     }): Promise<Started> {
       return begin(await enabledProvider(input.providerId), {
         purpose: "reauth",
@@ -448,6 +449,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           userId: input.userId,
           sessionId: input.sessionId,
           action: input.action,
+          ...(input.passwordHash && { passwordHash: input.passwordHash }),
           confirmationId: randomUUID(),
         },
       });
@@ -475,7 +477,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
         throw new ProviderLoginError("rejected", "reauth_session");
       }
       const answer = await answerOf(input, flow);
-      const { action, confirmationId } = flow.reauth;
+      const { action, passwordHash, confirmationId } = flow.reauth;
       const timed = showsSignInDuring(flow, answer.identity.claims, now());
       if (!timed && action.kind !== "link_login_method") {
         throw new ProviderLoginError(
@@ -483,7 +485,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           REAUTH_REASONS.loginTimeMissing,
         );
       }
-      return { ...answer, action, confirmationId, timed };
+      return { ...answer, action, passwordHash, confirmationId, timed };
     },
 
     /**

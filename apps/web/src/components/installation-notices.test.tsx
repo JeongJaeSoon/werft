@@ -30,6 +30,35 @@ const banner = () =>
   document.querySelector<HTMLElement>("[data-slot=installation-notice]");
 const shell = () => screen.findByRole("navigation", { name: "주요 메뉴" });
 
+test("an owner is told once that everyone in the teams started as their manager", async () => {
+  const told = /지금 팀에 있던 사람은 모두 팀 관리자로 시작했습니다/;
+  const self = me();
+  const open = () =>
+    renderAt("/", {
+      [ME]: () =>
+        json(200, {
+          ...self,
+          user: self.user && {
+            ...self.user,
+            team_managers_made_at: "2026-12-27T00:00:00.000Z",
+          },
+        }),
+      [NOTICES]: () => json(200, { notices: [] }),
+    });
+  const user = await setupUser();
+  const before = open();
+  expect(await screen.findByText(told)).toBeDefined();
+  expect(
+    screen.getByRole("link", { name: "팀 보기" }).getAttribute("href"),
+  ).toBe("/members/teams");
+  await user.click(screen.getByRole("button", { name: "닫기" }));
+  expect(banner() === null).toBe(true);
+  before.container.remove();
+  open();
+  await shell();
+  expect(banner() === null).toBe(true);
+});
+
 describe("the banner for the new primary owner", () => {
   const TOLD = "이 워크스페이스의 프라이머리 오너가 되었습니다.";
   const named = (since: string) => {
@@ -130,7 +159,7 @@ describe("the banner for keys an owner revoked", () => {
     });
   };
 
-  test("the owner sees which key, that an owner did it, and the way to their keys", async () => {
+  test("whose key it was sees which one, that a workspace owner did it, and the way to their keys", async () => {
     open([{ name: "laptop", revoked_at: LATEST }]);
     expect(
       await screen.findByText(/^오너가 내 API 키를 폐기했습니다: laptop/),
@@ -220,11 +249,11 @@ describe("the banners each login closes for itself", () => {
     })),
   });
 
-  type Added = NonNullable<User["admins_added"]>[number];
-  const added = (...admins: [string, Added["via"]][]): Partial<User> => ({
-    admins_added: admins.map(([admin_name, via]) => ({
+  type Added = NonNullable<User["owners_added"]>[number];
+  const added = (...owners: [string, Added["via"]][]): Partial<User> => ({
+    owners_added: owners.map(([owner_name, via]) => ({
       at: AT,
-      admin_name,
+      owner_name,
       by_name: via.endsWith("operator") ? null : "지수",
       via,
     })),
@@ -549,7 +578,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
 describe("the banner for checkpoints a test installation gave up at start", () => {
   for (const [role, signedInAs] of [
     ["owner", me()],
-    ["admin", me(undefined, "admin")],
+    ["admin", me(undefined, "owner")],
   ] as const) {
     for (const path of ["/", "/agents", "/account"]) {
       test(`an ${role} sees it at the top of ${path}, counting the sessions of every start`, async () => {
@@ -846,7 +875,7 @@ describe("the note for an installation without a disk quota", () => {
 
   for (const [role, signedInAs] of [
     ["owner", me()],
-    ["admin", me(undefined, "admin")],
+    ["admin", me(undefined, "owner")],
   ] as const) {
     for (const [profile, text] of [
       ["test", TEST_MODE],

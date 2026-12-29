@@ -52,23 +52,43 @@ describe("the card a turn's requester alone sees", () => {
     };
   };
 
-  test("asks to use the account with three buttons, each carrying the question and its choice alone", () => {
-    const { lines, buttons, choices } = said("open");
-    expect(lines[0]).toBe(
-      "이 스레드에서 <@U0ASKED> 님의 Linear 계정을 쓸까요?",
-    );
-    expect(buttons).toEqual(["허락", "검토 뒤 올리기", "하지 않기"]);
-    expect(choices).toEqual([
-      { a: askId, c: "allow" },
-      { a: askId, c: "review" },
-      { a: askId, c: "decline" },
-    ]);
-  });
+  test.each([
+    [
+      "ko",
+      "이 스레드에서 내 Linear 계정을 쓸까요?",
+      "답은 올리기 전에 먼저 보여 드립니다.",
+      ["쓰기", "하지 않기"],
+    ],
+    [
+      "en",
+      "Use your Linear account in this thread?",
+      "You see each answer before it is posted.",
+      ["Use it", "Don't use it"],
+    ],
+    [
+      "ja",
+      "このスレッドで自分のLinearアカウントを使いますか？",
+      "回答は投稿する前にお見せします。",
+      ["使う", "使わない"],
+    ],
+  ] as const)(
+    "asks to use the account with two buttons, each carrying the question and its choice alone (%s)",
+    (locale, head, how, words) => {
+      const { lines, buttons, choices } = said("open", locale);
+      expect(lines[0]).toBe(head);
+      expect(lines[1]).toStartWith(how);
+      expect(buttons).toEqual([...words]);
+      expect(choices).toEqual([
+        { a: askId, c: "review" },
+        { a: askId, c: "decline" },
+      ]);
+    },
+  );
 
   test.each([
     [
       "ko",
-      "이 채널에서 <@U0ASKED> 님의 Linear 계정을 쓸까요?",
+      "이 채널에서 내 Linear 계정을 쓸까요?",
       "웹에서 계정을 연결한 뒤, 이 채널에서 다시 부탁해 주세요.",
     ],
     [
@@ -78,7 +98,7 @@ describe("the card a turn's requester alone sees", () => {
     ],
     [
       "ja",
-      "このチャンネルで<@U0ASKED>さんのLinearアカウントを使いますか？",
+      "このチャンネルで自分のLinearアカウントを使いますか？",
       "ウェブでアカウントを連携してから、このチャンネルでもう一度依頼してください。",
     ],
   ] as const)(
@@ -95,35 +115,6 @@ describe("the card a turn's requester alone sees", () => {
         said("connect", locale).lines[0] ?? "",
         needsHow,
       ]);
-    },
-  );
-
-  test.each(["guest", "unknown", "admin"] as const)(
-    "does not offer [allow] where every answer is shown first (%s), and says why",
-    (kind) => {
-      const { lines, buttons } = said(kind);
-      expect(buttons).toEqual(["검토 뒤 올리기", "하지 않기"]);
-      expect(lines[1]).not.toBe(said("open").lines[1]);
-    },
-  );
-
-  test("each reason for showing every answer first is a sentence of its own", () => {
-    const why = (["guest", "unknown", "admin"] as const).map(
-      (kind) => said(kind).lines[1],
-    );
-    expect(new Set(why).size).toBe(3);
-  });
-
-  test.each([
-    ["ko", "Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다"],
-    ["en", "people who can use this agent in Werft on the web"],
-    ["ja", "Werftのウェブでも、このエージェントを使える人が見られます"],
-  ] as const)(
-    "says in %s who else reads an answer posted here, whichever way it is asked",
-    (locale, sentence) => {
-      for (const kind of ["open", "guest", "unknown", "admin"] as const) {
-        expect(said(kind, locale).lines[1]).toContain(sentence);
-      }
     },
   );
 
@@ -184,7 +175,8 @@ describe("a press of the card, judged against the stored question", () => {
       requesterUserId: parseUserId(userId),
       requesterSlackUserId: "U0ASKED",
       slack: { teamId: "T0TEAM", channelId: "C0ROOM", threadTs: "1700.0001" },
-      offered: mcpAskOffered("open"),
+      // As a card of an earlier release offered: the widest there is.
+      offered: ["allow", "review", "decline"],
       turnRequesterUserId: parseUserId(userId),
       standing: "open",
     };
@@ -283,7 +275,7 @@ describe("a press of the card, judged against the stored question", () => {
   });
 
   test("an [allow] the card did not offer is refused", async () => {
-    ask = { ...ask, offered: mcpAskOffered("guest") };
+    ask = { ...ask, offered: mcpAskOffered("open") };
     expect(await result()).toBe("changed");
     expect(chosen).toEqual([]);
   });

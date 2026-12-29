@@ -238,7 +238,7 @@ for (const engine of ENGINES) {
 
     async function person(
       name: string,
-      role: "admin" | "member" = "member",
+      role: "owner" | "member" = "member",
       workspace = workspaceId,
     ) {
       const userId = randomUUID();
@@ -365,7 +365,7 @@ for (const engine of ENGINES) {
     });
 
     test("a password reset closes the user's streams at once and not another user's", async () => {
-      const ada = await person("ada", "admin");
+      const ada = await person("ada", "owner");
       const adas = await signIn(ada);
       const bobs = await signIn(await person("bob"));
       const token = generateWebSessionToken();

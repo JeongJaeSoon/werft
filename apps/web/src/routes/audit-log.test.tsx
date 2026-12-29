@@ -75,7 +75,7 @@ const agents = () =>
 
 const routes = (
   events: (request?: Request) => Response,
-  role: "admin" | "member" = "admin",
+  role: "owner" | "member" = "owner",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   "GET /v1/audit/actors": actors,

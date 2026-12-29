@@ -53,7 +53,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
   ],
   "reauth.test.ts": [
     "POST /v1/auth/me/reauth/start",
-    "POST /v1/admin/hidden-conversations/{id}/deletion",
+    "POST /v1/workspace/hidden-conversations/{id}/deletion",
   ],
   "probes.test.ts": ["GET /healthz", "GET /readyz"],
   "routes/sessions/settings-console.test.ts": [
@@ -79,6 +79,9 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "PUT /v1/agents/{id}/mcp/workspace-servers",
     "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools",
     "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
+    "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account",
+    "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/folders",
+    "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/impact",
     "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
     "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
     "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh",

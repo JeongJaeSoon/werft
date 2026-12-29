@@ -47,8 +47,8 @@ export type BootstrapInput = {
   /** sha256 of the setup link's token; the link is deleted with the owner. */
   setupTokenHash: Uint8Array;
   /**
-   * The receipt's id: `recover_admin` when an owner is recovered, else
-   * `bootstrap_admin` when the first workspace is made.
+   * The receipt's id: `recover_owner` when an owner is recovered, else
+   * `bootstrap_owner` when the first workspace is made.
    */
   receiptId: string;
   /** The HTTP request that spent the link; null for the demo accounts. */
@@ -121,14 +121,16 @@ export type TransferPrimaryOwnerInput = {
 
 /**
  * `not_primary_owner`: the sender no longer is one. `not_live_admin`: the
- * recipient is not a live owner of this workspace.
+ * recipient is not a live owner of this workspace. `no_password`: passwords
+ * are closed, so only an owner who has one can take the role on.
  */
 export type TransferPrimaryOwnerResult = {
   outcome:
     | "transferred"
     | "not_primary_owner"
     | ReauthRefusal
-    | "not_live_admin";
+    | "not_live_admin"
+    | "no_password";
 };
 
 export type ConsumePasswordResetInput = {
@@ -265,7 +267,7 @@ export type NoticesEnded = { at: Date; byName: string | null };
  * told.
  */
 export type NewAdminFacts = {
-  admin_name: string;
+  owner_name: string;
   by_name: string | null;
   via:
     | "role_change"
@@ -303,6 +305,11 @@ export interface IdentityStore {
     userId: string,
     since: Date,
   ): Promise<Date | null>;
+  /**
+   * When the upgrade made everyone in the workspace's teams a team manager,
+   * if that was after `since` and some team had more than one; null otherwise.
+   */
+  teamManagersMadeAt(workspaceId: string, since: Date): Promise<Date | null>;
   /**
    * This person's personal keys that another owner revoked after `since`,
    * newest first. A key they revoked themselves is not among them.
@@ -439,7 +446,7 @@ export type MemberRowRecord = MemberRecord & {
   membershipDisabled: boolean;
   accountDisabled: boolean;
   primaryOwner: boolean;
-  administeredAgents: { id: string; name: string; via: "user" | "team" }[];
+  assignedAgents: { id: string; name: string; via: "user" | "team" }[];
   /** The live teams they are in, by name. */
   teams: { id: string; name: string }[];
   lastActiveAt: Date | null;
@@ -467,9 +474,9 @@ export type RevokeInviteResult =
 
 export type ChangeRoleResult =
   | { outcome: "changed" | "unchanged"; member: MemberRecord }
-  | { outcome: "not_found" | "last_admin" | "actor_inactive" }
-  /** The emergency admin stays an owner; name another one first. */
-  | { outcome: "emergency_admin" }
+  | { outcome: "not_found" | "last_owner" | "actor_inactive" }
+  /** Whoever alone signs in with a password while that is closed stays an owner. */
+  | { outcome: "emergency_login" }
   /** The primary owner stays a live owner; the role moves off them first. */
   | { outcome: "primary_owner" }
   // What `memberVerdict` refuses.
@@ -488,8 +495,8 @@ export const revokeRefusal = refusals<RevokeInviteResult["outcome"]>({
 export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
   actor_inactive: "role",
   self_protected: "self_protected",
-  last_admin: "last_admin",
-  emergency_admin: "emergency_admin",
+  last_owner: "last_owner",
+  emergency_login: "emergency_login",
   primary_owner: "primary_owner",
 });
 
@@ -542,9 +549,7 @@ export type AcceptInviteResult =
   /** The account changed between the peek and the write; ask again. */
   | { outcome: "account_changed" }
   /** Passwords are closed to this account: the invite is taken through a provider. */
-  | { outcome: "password_closed" }
-  /** It would move the primary owner's sign-in off their owner's membership. */
-  | { outcome: "emergency_admin" };
+  | { outcome: "password_closed" };
 
 /**
  * Each write keeps its `decision` in its own transaction, as `inviteRefusal`,

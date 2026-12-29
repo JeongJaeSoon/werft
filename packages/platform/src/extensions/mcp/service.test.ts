@@ -41,8 +41,8 @@ function user(id: string, role: WorkspaceRole): Caller {
     crypto.randomUUID(),
   );
 }
-const owner = user(OWNER, "admin");
-const admin = user(ADMIN, "admin");
+const owner = user(OWNER, "owner");
+const admin = user(ADMIN, "owner");
 const member = user(MEMBER, "member");
 const keyOf = (creatorId: string, role: WorkspaceRole) =>
   callerFor(
@@ -57,7 +57,7 @@ const keyOf = (creatorId: string, role: WorkspaceRole) =>
     crypto.randomUUID(),
     { creatorId },
   );
-const ownerKey = keyOf(OWNER, "admin");
+const ownerKey = keyOf(OWNER, "owner");
 const memberKey = keyOf(MEMBER, "member");
 
 function setup(
@@ -244,7 +244,7 @@ describe("who may change workspace MCP servers", () => {
       context.service.disconnectAgent(caller, agent, KEY),
     ];
     const ownerOverApi = callerFor(
-      userPrincipal(OWNER, WORKSPACE, "admin"),
+      userPrincipal(OWNER, WORKSPACE, "owner"),
       { kind: "api" },
       crypto.randomUUID(),
     );
@@ -412,6 +412,18 @@ describe("OAuth", () => {
     expect((await context.service.list(admin)).items[0]?.connection.state).toBe(
       "none",
     );
+  });
+
+  test("a callback whose issuer differs by the trailing slash alone connects", async () => {
+    const context = setup();
+    const created = await context.service.create(admin, oauthBody);
+    const started = await context.service.startOAuth(admin, created.id);
+    const server = await context.service.completeOAuth(admin, created.id, {
+      code: "example-code",
+      state: new URL(started.authorization_url).searchParams.get("state") ?? "",
+      iss: `${FAKE_ISSUER}/`,
+    });
+    expect(server.connection.state).toBe("active");
   });
 
   test("a grant wider than asked for is revoked and not stored", async () => {

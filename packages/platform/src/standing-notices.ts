@@ -252,7 +252,7 @@ export const standingRule = (name: SlackStandingName): Rule =>
   STANDING_RULES[name];
 
 /** Whether the notice still holds, and what became of its thing if not. */
-export function standingOf(
+export function noticeStandingOf(
   name: SlackStandingName,
   holds: (fact: StandingFact) => boolean,
 ): Standing {

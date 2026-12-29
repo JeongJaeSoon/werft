@@ -46,7 +46,7 @@ integration("decision audit over HTTP on PostgreSQL", () => {
       passwordHash: null,
       displayName: "member",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     ({ keyId, plaintext: readOnlyKey } = await issuePersonalKey(db, {
       workspaceId,
       userId,

@@ -45,14 +45,14 @@ import {
 } from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { isPlainClick } from "../components/row-link.ts";
-import { leadNames, TeamLeads } from "../components/team-leads.tsx";
+import { managerNames, TeamManagers } from "../components/team-managers.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type MyTeam = ListMyTeamsResponse["items"][number];
 
 export const TEAM_ROLE_LABEL = {
-  lead: "teams.directory.role.lead",
+  manager: "teams.directory.role.manager",
   member: "teams.directory.role.member",
 } as const satisfies Record<TeamMemberRole, string>;
 
@@ -78,7 +78,7 @@ export function teamDirectorySearch(
 
 /**
  * The work side's team page, read only and the same for every member. Changes
- * are made under 관리 › 멤버, so the managers get the one way there.
+ * are made under 관리 › 멤버, so whoever may make them gets the way there.
  */
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
@@ -133,9 +133,9 @@ export function TeamDirectoryScreen() {
       {managesTeams ? null : (
         <Text as="p" variant="meta">
           {t("teams.directory.adminNote")}
-          {mine.data?.workspace_admins?.length
+          {mine.data?.owners?.length
             ? ` ${t("teams.directory.admins", {
-                names: mine.data.workspace_admins
+                names: mine.data.owners
                   .map(
                     (admin) =>
                       admin.display_name ?? t("teams.directory.noName"),
@@ -199,10 +199,10 @@ function TeamTable({
                 summary={
                   <TableFacts
                     facts={[
-                      row.leads?.length ? (
+                      row.managers?.length ? (
                         <>
                           {t("teams.directory.column.lead")}{" "}
-                          <TeamLeads leads={row.leads} />
+                          <TeamManagers managers={row.managers} />
                         </>
                       ) : null,
                       t("teams.memberCount", { count: row.memberCount }),
@@ -230,8 +230,8 @@ function TeamTable({
                   ) : null}
                 </span>
               </TableCell>
-              <TableCell title={leadNames(t, row.leads)}>
-                <TeamLeads leads={row.leads} />
+              <TableCell title={managerNames(t, row.managers)}>
+                <TeamManagers managers={row.managers} />
               </TableCell>
               <TableCell variant="numeric">{row.memberCount}</TableCell>
               <TableCell variant="numeric">
@@ -257,6 +257,12 @@ function TeamTable({
   );
 }
 
+/** What a person who may not manage every team may still change on one. */
+const TEAM_SETTINGS: ReadonlySet<string> = new Set([
+  "team.members.manage",
+  "team.channel.manage",
+]);
+
 const LINES = "m-0 grid list-none p-0";
 const LINE =
   "flex min-h-10 items-center gap-2 border-b text-control last:border-b-0";
@@ -276,10 +282,12 @@ function TeamDetail({
   const principal = useMe()?.principal;
   const meId = principal?.kind === "user" ? principal.id : undefined;
   // The public view already leaves out whoever stopped using the workspace.
-  // Leads first, each part in the order the team came in.
+  // Managers first, each part in the order the team came in.
   const people = detail?.members
     .filter((person) => !("disabled_at" in person && person.disabled_at))
-    .sort((a, b) => Number(b.role === "lead") - Number(a.role === "lead"));
+    .sort(
+      (a, b) => Number(b.role === "manager") - Number(a.role === "manager"),
+    );
   const loading = <Skeleton label={t("status.loading.title")} />;
   return (
     <div className="grid gap-4">
@@ -297,9 +305,9 @@ function TeamDetail({
             })}
           </Text>
         ) : null}
-        {/* Its people pick the team's managing channel there; whoever manages
-            teams has the page's own button. */}
-        {row.myRole && !managesTeams ? (
+        {/* Whoever manages every team has the page's own button. */}
+        {detail?.actions?.some((action) => TEAM_SETTINGS.has(action)) &&
+        !managesTeams ? (
           <Button
             asChild
             variant="outline"
@@ -339,8 +347,8 @@ function TeamDetail({
                       </span>
                     ) : null}
                   </span>
-                  {person.role === "lead" ? (
-                    <Badge>{t("teams.directory.role.lead")}</Badge>
+                  {person.role === "manager" ? (
+                    <Badge>{t("teams.directory.role.manager")}</Badge>
                   ) : null}
                 </li>
               );
@@ -412,8 +420,8 @@ export interface DirectoryTeam {
   readonly memberCount: number;
   /** My role in the team, null when I am not in it. */
   readonly myRole: TeamMemberRole | null;
-  /** Undefined from an api older than the field: not the same as no lead. */
-  readonly leads: TeamListItem["leads"];
+  /** Undefined from an api older than the field: not the same as no manager. */
+  readonly managers: TeamListItem["managers"];
 }
 
 /** My teams first, each part in the order the list came in (by name). */
@@ -427,7 +435,7 @@ export function directoryTeams(
     name: team.name,
     memberCount: team.member_count,
     myRole: roles.get(team.id) ?? null,
-    leads: team.leads,
+    managers: team.managers,
   }));
   return [
     ...rows.filter((row) => row.myRole !== null),

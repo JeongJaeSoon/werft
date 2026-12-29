@@ -22,6 +22,7 @@ import {
 } from "../access-control/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { mayAnswerRequest } from "./fleet.ts";
+import { mcpChoiceReach, type StoredMcpConfirm } from "./mcp-confirm.ts";
 import {
   type AnswerPost,
   type PendingRequestOutcome,
@@ -71,25 +72,36 @@ export function createPendingRequestService(deps: {
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
   // As `actor` is offered it: an allow for the whole session is more to give
-  // than this one call, so whoever may not give it is not told of it.
+  // than this one call, so whoever may not give it is not told of it. A
+  // server's lasting options stay, marked as not theirs to give.
   const offeredTo = async (
     actor: Caller,
     sessionId: string,
     request: PendingRequest,
     answerable: boolean,
   ): Promise<PendingRequest> => {
-    if (request.kind !== "permission" || request.session_allow === undefined) {
-      return { ...request, answerable };
+    const mayLast = (account?: StoredMcpConfirm["account"]) =>
+      mayAnswerRequest(authorization, actor, sessionId, request.request_id, {
+        lasting: true,
+        ...(account === undefined ? {} : { lasting_account: account }),
+      });
+    if (request.kind !== "permission") return { ...request, answerable };
+    const { session_allow: offered, confirm, ...once } = request;
+    if (confirm !== undefined) {
+      const asked = answerable
+        ? await store.confirmOf(actor.ownerId, sessionId, request.request_id)
+        : undefined;
+      return {
+        ...once,
+        answerable,
+        confirm: {
+          ...confirm,
+          lasting_answerable:
+            asked !== undefined && (await mayLast(asked.account)),
+        },
+      };
     }
-    const { session_allow: offered, ...once } = request;
-    return answerable &&
-      (await mayAnswerRequest(
-        authorization,
-        actor,
-        sessionId,
-        request.request_id,
-        true,
-      ))
+    return offered !== undefined && answerable && (await mayLast())
       ? { ...once, answerable, session_allow: offered }
       : { ...once, answerable };
   };
@@ -260,6 +272,16 @@ export function createPendingRequestService(deps: {
         posts?: readonly AnswerPost[];
       },
     ): Promise<PostSessionAnswerResponse> {
+      const { body } = input;
+      const choice = body.kind === "permission" ? body.choice : undefined;
+      // Read ahead of the judgement it widens: what was asked never changes.
+      const reach =
+        choice === undefined
+          ? {}
+          : mcpChoiceReach(
+              await store.confirmOf(actor.ownerId, sessionId, body.request_id),
+              choice,
+            );
       const judge = () =>
         requireAllowed(authorization, actor, "session.approve", {
           kind: "session",
@@ -268,6 +290,7 @@ export function createPendingRequestService(deps: {
           ...("remember" in input.body && input.body.remember !== undefined
             ? { lasting: true as const }
             : {}),
+          ...reach,
         });
       const decision = await judge().catch(async (error: unknown) => {
         if (!selfApproval(error)) throw error;

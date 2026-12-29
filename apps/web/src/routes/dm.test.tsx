@@ -2791,7 +2791,7 @@ describe("웹 DM 입력창", () => {
   test("월 예산이 0인 에이전트의 주제는 보내기 전에 까닭을 보이고 입력창을 닫는다", async () => {
     const reviewer = {
       ...agent("리뷰 도우미", true),
-      awaiting_budget: { admins: ["정서윤", "박민수"], more_admins: 2 },
+      awaiting_budget: { owners: ["정서윤", "박민수"], more_owners: 2 },
     };
     const id = crypto.randomUUID();
     const { api } = renderAt(
@@ -2833,7 +2833,7 @@ describe("웹 DM 입력창", () => {
           items: [
             {
               ...reviewer,
-              awaiting_budget: zero ? { admins: [], more_admins: 0 } : null,
+              awaiting_budget: zero ? { owners: [], more_owners: 0 } : null,
             },
           ],
           next_cursor: null,

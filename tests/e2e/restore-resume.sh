@@ -317,18 +317,6 @@ session_row "$restored" "$session" >"$out/session-restored.txt"
 checkpoint_rows "$restored" "$session" >"$out/checkpoints-restored.txt"
 manifest "$restored" "$session" "$revision" >"$out/manifest-restored.json"
 
-# The backup names the source's container addresses, and the API refuses a
-# connection to one for five minutes after its report (COMPONENT_ADDRESS_TIMES).
-# Docker may have given one to a fake by now.
-held=1
-for _ in $(seq 35); do
-  held="$(psql_in "$restored" -Atc "select count(*) from installation_component_addresses
-    where reported_at > now() - interval '5 minutes'" </dev/null)"
-  [ "$held" != 0 ] || break
-  sleep 10
-done
-[ "$held" = 0 ] || fail "the source's container addresses are still held"
-
 echo restored >"$out/phase"
 store_before="$(dst ps -q localstack)"
 dst up -d --no-build >"$out/up-restored.log" 2>&1 || { tail -50 "$out/up-restored.log" >&2; exit 1; }
@@ -342,6 +330,11 @@ for _ in $(seq 60); do
   ! curl -sf -o /dev/null "${E2E_API_URL}/readyz" || break
   sleep 2
 done
+# The fake GitHub made its App a new key: the source's went with its volume.
+# GitHub's own would still take the one the database carried over.
+seed_credentials owner_cookie repositories:sample-app -- \
+  dst exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
+  >"$out/seed-restored.log" 2>&1 || { cat "$out/seed-restored.log" >&2; fail "storing the restored fake GitHub's key"; }
 moved_calls "$out/calls-restored.json"
 diff "$out/calls-moved.json" "$out/calls-restored.json" >&2 || fail "the moved model calls read otherwise once restored"
 pass "the $(jq '.items | length' "$out/calls-restored.json") model calls moved to the bucket read the same on the restored project"

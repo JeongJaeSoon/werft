@@ -2182,6 +2182,30 @@ describe("egress authorizer: remote MCP", () => {
 
     await ask(body, { headers: { "x-werft-mcp-session-account": "a1" } });
     expect(asked[2]).toMatchObject({ sessionAccount: "a1" });
+
+    await ask({ ...body, part: "docs" });
+    expect(asked[3]).toMatchObject({ server: "fake", part: "docs" });
+  });
+
+  test("passes the answer a call carries to its server's question on as it came", async () => {
+    const asked: unknown[] = [];
+    authorize = withMcp(async (request) => {
+      asked.push(request);
+      return {
+        session_id: "s",
+        attempt_id: "a",
+        upstream: { url: "u", headers: [] },
+      };
+    });
+    const confirm = {
+      key: "confirm",
+      field: "approval_choice",
+      choice: "ALLOW_ONCE",
+      state_sha256: null,
+      call_sha256: crypto.randomUUID().replaceAll("-", "").repeat(2),
+    };
+    expect((await ask({ ...body, confirm })).status).toBe(200);
+    expect(asked).toMatchObject([{ confirm }]);
   });
 
   test("says whether the proxy keeps to the registered-upstream mark", async () => {

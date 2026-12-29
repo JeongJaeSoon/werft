@@ -125,7 +125,7 @@ async function world(input: {
   for (const [userId, role] of [
     [requester, "member"],
     [admin, "member"],
-    [owner, "admin"],
+    [owner, "owner"],
     [other, "member"],
   ] as const) {
     await db.insert(users).values({
@@ -493,6 +493,7 @@ describe("an agent whose managing team has 501 members", () => {
       team.map((userId) => ({
         id: crypto.randomUUID(),
         workspaceId: w.workspaceId,
+        role: "manager",
         teamId,
         userId,
       })),
@@ -895,7 +896,7 @@ describe("who sees the owner home's parked count", () => {
         })
       ).get(w.agentId)?.parked_wait_count;
     // w.admin is a member and the agent's manager; w.owner a workspace owner
-    // who administers no agent until made its owner below.
+    // who manages no agent until made this one's manager below.
     expect(await seen(w.admin)).toBe(1);
     expect(await seen(w.owner)).toBe(0);
     await db.insert(agentAdmins).values({
@@ -1389,8 +1390,8 @@ describe("once one person has answered, the calls to the others", () => {
               kind: "user",
               id: w.owner,
               workspace_id: w.workspaceId,
-              role: "admin",
-              scopes: [...scopesForRole("admin")],
+              role: "owner",
+              scopes: [...scopesForRole("owner")],
             },
             { kind: "web" },
             crypto.randomUUID(),

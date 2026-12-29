@@ -247,7 +247,7 @@ describe("a turn asked for on the console or with a personal key", () => {
       .where(eq(schema.sessions.id, world.sessionId));
   });
   /** Someone of the workspace, by the turn columns each way of asking keeps. */
-  async function asker(told: Told, role: "member" | "admin" = "member") {
+  async function asker(told: Told, role: "member" | "owner" = "member") {
     const { workspaceId, agentId } = world;
     const userId = idOf(await member(db, workspaceId, role));
     if (told !== "unlinked") {
@@ -338,7 +338,7 @@ describe("a turn asked for on the console or with a personal key", () => {
       ["untold", null, "inside"],
       ["member", null, "inside"],
     ] as const) {
-      const { web } = await asker(told, "admin");
+      const { web } = await asker(told, "owner");
       for (const asked of [web, woken(web), pushDecided(web)]) {
         await turn(1, { status: "running", ...asked });
         expect(await read()).toMatchObject({
@@ -356,7 +356,7 @@ describe("a turn asked for on the console or with a personal key", () => {
       ["untold", false],
       ["member", false],
     ] as const) {
-      const { web } = await asker(told, "admin");
+      const { web } = await asker(told, "owner");
       const needs = (root: Root) =>
         carryingOnNeedsPerson(db, {
           sessionId: world.sessionId,
@@ -1234,7 +1234,7 @@ describe("whoever answers what a turn asked", () => {
 
   test("an answer that kept no kind counts its answerer whatever their role", async () => {
     const { workspaceId, agentId } = world;
-    const userId = idOf(await member(db, workspaceId, "admin"));
+    const userId = idOf(await member(db, workspaceId, "owner"));
     await db
       .update(sessions)
       .set({ workspaceId })
@@ -1301,7 +1301,7 @@ describe("whoever answers what a turn asked", () => {
 
   test("a web input a turn was given counts whoever wrote it, by what they are now", async () => {
     const { workspaceId, agentId } = world;
-    const userId = idOf(await member(db, workspaceId, "admin"));
+    const userId = idOf(await member(db, workspaceId, "owner"));
     await db
       .update(sessions)
       .set({ workspaceId })

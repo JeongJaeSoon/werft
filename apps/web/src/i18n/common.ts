@@ -24,7 +24,7 @@ export const commonKo = {
   "nav.home": "현황",
   "nav.inbox": "수신함",
   "nav.members": "멤버·팀",
-  "nav.linkedAccounts": "내 계정 연결",
+  "nav.linkedAccounts": "연동 계정",
   "nav.loginMethods": "로그인 수단",
   "nav.loginSessions": "로그인한 기기",
   "nav.apiKeys": "개인 API 키",
@@ -37,7 +37,7 @@ export const commonKo = {
   "operations.recent": "최근 {days}일",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
-  "role.admin": "오너",
+  "role.owner": "오너",
   "role.member": "멤버",
 
   "status.loading.title": "불러오는 중입니다",
@@ -60,33 +60,36 @@ export const commonKo = {
   "field.slugFormat":
     "영어 소문자·숫자·하이픈(-)만 쓰고, 소문자나 숫자로 시작하세요. 예: my-team",
 
-  "guard.missingScope": "{scope} 권한이 있어야 할 수 있습니다.",
   "guard.restricted":
     "워크스페이스 오너가 이 일을 할 권한을 제한했습니다. 필요하면 오너에게 문의하세요.",
   "guard.checking": "권한을 확인하는 중입니다.",
-  "guard.missingPermission": "{permission} 권한이 있어야 할 수 있습니다.",
-  "guard.missingPermissionAs":
-    "{permission} 권한이 있어야 할 수 있습니다. 지금 역할: {role}.",
+  "guard.only.primaryOwner": "프라이머리 오너만 바꿀 수 있습니다",
+  "guard.only.owner": "오너만 할 수 있습니다.",
+  "guard.only.agentManager": "에이전트 관리자와 오너만 할 수 있습니다.",
+  "guard.only.teamManager": "팀 관리자와 오너만 할 수 있습니다.",
+  "guard.only.team": "팀에 속한 사람과 오너만 할 수 있습니다.",
+  "guard.only.member": "워크스페이스의 멤버만 할 수 있습니다.",
+  "guard.yourRole": "지금 역할: {role}.",
 
   "permission.member.manage": "멤버 관리",
   "permission.team.manage": "팀 관리",
   "permission.agent.create": "에이전트 만들기",
   "permission.agent.manage": "에이전트 관리",
   "permission.agent.budget.manage": "에이전트 예산 설정",
-  "permission.agent.admin.manage": "에이전트 관리자 지정",
-  "permission.agent.ownerless.manage": "관리자 없는 에이전트의 관리자 지정",
+  "permission.agent.managers.manage": "에이전트 관리자 지정",
+  "permission.agent.without_manager.assign":
+    "관리자 없는 에이전트의 관리자 지정",
   "permission.api_key.manage": "에이전트 키 발급",
   "permission.api_key.manage_own": "개인 키 발급",
   "permission.audit_retention.manage": "감사 기록 보존 기간 변경",
   "permission.login_method.manage": "로그인 방법 변경",
   "permission.session_cleanup.manage": "세션 자동 정리 기간 변경",
   "permission.primary_owner.transfer": "프라이머리 오너 넘기기",
-  "guard.primaryOwnerOnly": "프라이머리 오너만 바꿀 수 있습니다",
   "permission.workspace.manage": "워크스페이스 설정 변경",
   "permission.installation.settings.manage": "설치 설정 관리",
   "permission.achievement_rule.manage": "성과 규칙 관리",
   "permission.session.control": "세션 제어",
-  "permission.session.admin_close_pull_requests": "얼린 세션의 PR 닫기",
+  "permission.session.close_pull_requests": "얼린 세션의 PR 닫기",
   "permission.account.link": "계정 연동",
 };
 
@@ -129,7 +132,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "operations.recent": "Last {days} days",
   "operations.usageEmpty": "No sessions started in this period.",
 
-  "role.admin": "Owner",
+  "role.owner": "Owner",
   "role.member": "Member",
 
   "status.loading.title": "Loading",
@@ -153,33 +156,36 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "field.slugFormat":
     "Use lowercase letters, digits and hyphens (-), starting with a letter or digit. Example: my-team",
 
-  "guard.missingScope": "You need the {scope} permission for this.",
   "guard.restricted":
     "A workspace owner restricted your permission to do this. Ask an owner if you need it.",
   "guard.checking": "Checking permissions.",
-  "guard.missingPermission": "You need the {permission} permission for this.",
-  "guard.missingPermissionAs":
-    "You need the {permission} permission for this. Your role: {role}.",
+  "guard.only.primaryOwner": "Only the primary owner can change this",
+  "guard.only.owner": "Only an owner can do this.",
+  "guard.only.agentManager": "Only an agent manager or an owner can do this.",
+  "guard.only.teamManager": "Only a team manager or an owner can do this.",
+  "guard.only.team": "Only someone in the team or an owner can do this.",
+  "guard.only.member": "Only a member of the workspace can do this.",
+  "guard.yourRole": "Your role: {role}.",
 
   "permission.member.manage": "member management",
   "permission.team.manage": "team management",
   "permission.agent.create": "agent creation",
   "permission.agent.manage": "agent management",
   "permission.agent.budget.manage": "setting agent budgets",
-  "permission.agent.admin.manage": "agent manager assignment",
-  "permission.agent.ownerless.manage": "naming managers of agents without one",
+  "permission.agent.managers.manage": "agent manager assignment",
+  "permission.agent.without_manager.assign":
+    "naming managers of agents without one",
   "permission.api_key.manage": "agent key",
   "permission.api_key.manage_own": "personal key",
   "permission.audit_retention.manage": "audit retention",
   "permission.login_method.manage": "sign-in methods",
   "permission.session_cleanup.manage": "session cleanup",
   "permission.primary_owner.transfer": "primary owner transfer",
-  "guard.primaryOwnerOnly": "Only the primary owner can change this",
   "permission.workspace.manage": "workspace settings",
   "permission.installation.settings.manage": "installation settings",
   "permission.achievement_rule.manage": "achievement rules",
   "permission.session.control": "session control",
-  "permission.session.admin_close_pull_requests":
+  "permission.session.close_pull_requests":
     "closing a frozen session's pull requests",
   "permission.account.link": "account linking",
 };
@@ -224,7 +230,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.recent": "直近{days}日",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.admin": "オーナー",
+  "role.owner": "オーナー",
   "role.member": "メンバー",
 
   "status.loading.title": "読み込み中です",
@@ -249,33 +255,35 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "field.slugFormat":
     "英小文字・数字・ハイフン（-）のみ使用でき、英小文字か数字で始めてください。例: my-team",
 
-  "guard.missingScope": "この操作には {scope} の権限が必要です。",
   "guard.restricted":
     "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください。",
   "guard.checking": "権限を確認しています。",
-  "guard.missingPermission": "この操作には「{permission}」の権限が必要です。",
-  "guard.missingPermissionAs":
-    "この操作には「{permission}」の権限が必要です。現在のロール: {role}。",
+  "guard.only.primaryOwner": "プライマリーオーナーのみ変更できます",
+  "guard.only.owner": "オーナーのみ操作できます。",
+  "guard.only.agentManager": "エージェント管理者とオーナーのみ操作できます。",
+  "guard.only.teamManager": "チーム管理者とオーナーのみ操作できます。",
+  "guard.only.team": "チームに入っている人とオーナーのみ操作できます。",
+  "guard.only.member": "ワークスペースのメンバーのみ操作できます。",
+  "guard.yourRole": "現在のロール: {role}。",
 
   "permission.member.manage": "メンバー管理",
   "permission.team.manage": "チーム管理",
   "permission.agent.create": "エージェント作成",
   "permission.agent.manage": "エージェント管理",
   "permission.agent.budget.manage": "エージェント予算の設定",
-  "permission.agent.admin.manage": "エージェント管理者の指定",
-  "permission.agent.ownerless.manage": "管理者のいないエージェントの管理者指定",
+  "permission.agent.managers.manage": "エージェント管理者の指定",
+  "permission.agent.without_manager.assign":
+    "管理者のいないエージェントの管理者指定",
   "permission.api_key.manage": "エージェントキーの発行",
   "permission.api_key.manage_own": "個人キーの発行",
   "permission.audit_retention.manage": "監査ログ保存期間の変更",
   "permission.login_method.manage": "ログイン方法の変更",
   "permission.session_cleanup.manage": "セッション自動整理期間の変更",
   "permission.primary_owner.transfer": "プライマリーオーナーの引き継ぎ",
-  "guard.primaryOwnerOnly": "プライマリーオーナーのみ変更できます",
   "permission.workspace.manage": "ワークスペース設定の変更",
   "permission.installation.settings.manage": "インストール設定の管理",
   "permission.achievement_rule.manage": "成果ルールの管理",
   "permission.session.control": "セッション操作",
-  "permission.session.admin_close_pull_requests":
-    "凍結セッションの PR を閉じる",
+  "permission.session.close_pull_requests": "凍結セッションの PR を閉じる",
   "permission.account.link": "アカウント連携",
 };

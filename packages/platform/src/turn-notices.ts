@@ -4,7 +4,7 @@ import {
   type TurnNotice,
   type TurnSummary,
 } from "@werft-ai/contracts";
-import { type StandingFact, standingOf } from "./standing-notices.ts";
+import { noticeStandingOf, type StandingFact } from "./standing-notices.ts";
 
 /** The notice of `STANDING_RULES` each one a turn is read with goes by. */
 const RULE_OF = {
@@ -23,7 +23,7 @@ export function turnNotices(
   holds: (fact: StandingFact) => boolean,
 ): TurnNotice[] {
   const stand = (name: TurnNotice["name"]): TurnNotice["standing"] => {
-    const standing = standingOf(RULE_OF[name], holds);
+    const standing = noticeStandingOf(RULE_OF[name], holds);
     return standing === "muted" ? "over" : standing;
   };
   const notices: TurnNotice[] = [];

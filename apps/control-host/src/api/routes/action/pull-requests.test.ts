@@ -74,7 +74,7 @@ function app(
           status: "ok",
           principal,
           ...(principal.id === "key-csp_approver" && {
-            keyCreator: { userId: ADMIN, role: "admin" },
+            keyCreator: { userId: ADMIN, role: "owner" },
           }),
         }),
       },
@@ -113,7 +113,7 @@ function app(
           kind: agent ? ("agent" as const) : ("personal" as const),
           agentId: agent ? AGENT : null,
           ...(key === "csp_approver"
-            ? { createdByUserId: ADMIN, creatorRole: "admin" as const }
+            ? { createdByUserId: ADMIN, creatorRole: "owner" as const }
             : { createdByUserId: null, creatorRole: null }),
           scopes: [...(KEYS[key] ?? [])],
         };
@@ -463,14 +463,17 @@ describe("pull request routes", () => {
 
   test("close a frozen session's pull requests for an owner, and no other session's", async () => {
     const close = (target: App, body: unknown) =>
-      target.api.request(`/v1/admin/sessions/${SESSION}/pull-requests/close`, {
-        method: "POST",
-        headers: {
-          Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
-          "Content-Type": "application/json",
+      target.api.request(
+        `/v1/workspace/sessions/${SESSION}/pull-requests/close`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      });
+      );
     const body = { justification: "left the company" };
 
     const frozen = await close(app({ opened: true, frozen: true }), body);

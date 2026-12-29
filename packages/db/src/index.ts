@@ -169,6 +169,7 @@ import {
   enqueueApprovalWaitLine,
   takeApprovalStage,
 } from "./surface/approval-wait-notices.ts";
+import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
@@ -483,6 +484,7 @@ export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/judgment-exchanges.ts";
 export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.ts";
 export * from "./sessions/lease-reconcile.ts";
+export * from "./sessions/mcp-confirms.ts";
 export * from "./sessions/mcp-egress.ts";
 export { createPostgresMessageFiles } from "./sessions/message-files.ts";
 export * from "./sessions/neutral-fields.ts";
@@ -825,6 +827,7 @@ const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...threadPostsParticipation,
+  askedLanguage: askedLanguageLine,
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
@@ -1324,6 +1327,7 @@ export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
+export * from "./surface/mcp-connection-impact.ts";
 export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
 export { createPostgresHideAskReader } from "./surface/notice-locale.ts";

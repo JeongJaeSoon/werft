@@ -169,6 +169,7 @@ export const SLACK_NOTICE_KINDS = {
   noRequestRight: own("not_done"),
   noApproveRight: own("not_done"),
   memberApprovalOnly: own("not_done"),
+  lastingChoice: own("not_done"),
   restrictedByAdmin: own("not_done"),
   callerLimitedRepository: own("not_done"),
   callerLimitedCredential: own("not_done"),

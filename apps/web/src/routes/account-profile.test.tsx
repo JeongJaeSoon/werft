@@ -73,7 +73,7 @@ function server(photo?: string) {
             items: people().map(
               (person): MemberView => ({
                 ...person,
-                role: "admin",
+                role: "owner",
                 disabled_at: null,
                 created_at: AT,
               }),

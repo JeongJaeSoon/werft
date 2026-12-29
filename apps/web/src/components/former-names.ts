@@ -14,6 +14,7 @@ export const FORMER_NAMES: Partial<Record<MessageKey, string>> = {
     "대화 런타임 / 대화 서버 / Conversation runtime / Conversation servers / 会話ランタイム / 会話サーバー",
   "networkAccess.nav": "외부 접속 주소 / External addresses / 外部接続先",
   "nav.account": "개인 설정 / Personal settings / 個人設定",
+  "nav.linkedAccounts": "내 계정 연결",
   "nav.loginSessions": "로그인 세션 / Sign-in sessions / ログインセッション",
   "sessionCleanups.nav":
     "오래된 세션 정리 / Inactive session cleanup / 古いセッションの整理",

@@ -55,9 +55,9 @@ const SCOPES: SessionScope[] = [
   "sessions:approve",
 ];
 
-// A private agent is used only by its teams, workspace owners and
-// owners, its owners and its managers; the write judges that again over
-// locked rows, in the order a usage edit and a team archive take theirs.
+// A private agent is used only by its teams, workspace owners and its
+// managers; the write judges that again over locked rows, in the order a
+// usage edit and a team archive take theirs.
 // A start also needs someone inside the agent, so a usage team alone no
 // longer starts it.
 integration("private agents on PostgreSQL", () => {
@@ -313,8 +313,8 @@ integration("private agents on PostgreSQL", () => {
   // one other person.
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const insider = await person(ws);
     const outsider = await person(ws);
     const { agentId, releaseId, managingTeamId } = await agentRelease(ws);
@@ -355,24 +355,23 @@ integration("private agents on PostgreSQL", () => {
       });
     });
 
-    test("a managing-team member's start and input keep the basis, agent_admin, and the requester", async () => {
+    test("a managing-team member's start and input keep the basis, manager, and the requester", async () => {
       const w = await world();
-      const manager = await person(w.ws);
-      await teamMember(w.owner, w.managingTeamId, manager);
-      const created = await create(manager, w.releaseId);
+      const insideTeam = await person(w.ws);
+      await teamMember(w.owner, w.managingTeamId, insideTeam);
+      const created = await create(insideTeam, w.releaseId);
       expect(created).toMatchObject({ outcome: "accepted" });
       const sessionId =
         created.outcome === "accepted" ? created.response.session_id : "";
-      // A member of the managing team is the agent's manager.
       const expected = {
-        usageBasis: "agent_admin",
+        usageBasis: "manager",
         usageTeamId: w.managingTeamId,
         requesterKind: "user",
-        requesterId: idOf(manager),
+        requesterId: idOf(insideTeam),
       };
       expect(await turnOf(sessionId)).toEqual(expected);
       expect(await sessionRow(sessionId)).toEqual(expected);
-      expect(await append(manager, sessionId)).toMatchObject({
+      expect(await append(insideTeam, sessionId)).toMatchObject({
         outcome: "accepted",
       });
       expect(await turnOf(sessionId, 2)).toEqual(expected);
@@ -389,14 +388,14 @@ integration("private agents on PostgreSQL", () => {
       const lent = await person(w.ws);
       const lendingTeam = await team(w.owner, [lent]);
       await admin(w.owner, w.agentId, { kind: "team", id: lendingTeam });
-      const manager = await person(w.ws);
-      await teamMember(w.owner, w.managingTeamId, manager);
+      const insideTeam = await person(w.ws);
+      await teamMember(w.owner, w.managingTeamId, insideTeam);
       const cases: [Caller, string, string | null][] = [
         [w.owner, "workspace", null],
         [w.wsAdmin, "workspace", null],
         [direct, "agent_admin", null],
         [lent, "agent_admin", lendingTeam],
-        [manager, "agent_admin", w.managingTeamId],
+        [insideTeam, "manager", w.managingTeamId],
       ];
       for (const [who, basis, teamId] of cases) {
         const created = await create(who, w.releaseId);

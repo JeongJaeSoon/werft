@@ -67,7 +67,7 @@ async function setup() {
     slug: `ws-${workspaceId.slice(0, 8)}`,
     name: "ws",
   });
-  const adminId = await person(workspaceId, "admin");
+  const adminId = await person(workspaceId, "owner");
   const memberId = await person(workspaceId, "member");
   const teamId = crypto.randomUUID();
   await db
@@ -76,6 +76,7 @@ async function setup() {
   await db.insert(memberTeamMembers).values({
     id: crypto.randomUUID(),
     workspaceId,
+    role: "manager",
     teamId,
     userId: adminId,
   });
@@ -96,8 +97,8 @@ async function setup() {
         kind: "user",
         id,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       crypto.randomUUID(),
@@ -154,7 +155,7 @@ async function setup() {
 
 test("[Block] by an owner saves the policy once, under the presser's name", async () => {
   const { adminId, press, policy, updates } = await setup();
-  const admin = { userId: adminId, role: "admin" as const };
+  const admin = { userId: adminId, role: "owner" as const };
   expect(await press(admin)).toEqual({ result: "blocked" });
   expect(await policy()).toBe("blocked");
   const [receipt] = await updates();
@@ -176,7 +177,7 @@ test("[Block] answers a refusal only for a refusal: any other failure is thrown"
         status: "linked",
         workspaceId: "ws",
         userId: "user",
-        role: "admin",
+        role: "owner",
       }),
     } as unknown as Pick<LinkedAccountStore, "resolveLinkedSubject">,
     agentSettings: {
@@ -207,14 +208,15 @@ test("[Block] judges the presser as they are now and changes nothing for anyone 
     result: "refused",
   });
   expect(
-    await press({ userId: adminId, role: "admin", workspaceId: elsewhere }),
+    await press({ userId: adminId, role: "owner", workspaceId: elsewhere }),
   ).toEqual({ result: "refused" });
   // Removed since the account was linked: the old role grants nothing. The
   // managing team keeps another owner.
-  const other = await person(workspaceId, "admin");
+  const other = await person(workspaceId, "owner");
   await db.insert(memberTeamMembers).values({
     id: crypto.randomUUID(),
     workspaceId,
+    role: "manager",
     teamId,
     userId: other,
   });
@@ -230,7 +232,7 @@ test("[Block] judges the presser as they are now and changes nothing for anyone 
         eq(memberships.userId, adminId),
       ),
     );
-  expect(await press({ userId: adminId, role: "admin" })).toEqual({
+  expect(await press({ userId: adminId, role: "owner" })).toEqual({
     result: "refused",
   });
   expect(await updates()).toEqual([]);

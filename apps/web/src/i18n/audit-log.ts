@@ -74,7 +74,7 @@ export const auditLogKo = {
   "auditLog.refusal.unlinked": "Slack 계정을 연결하지 않음",
   "auditLog.refusal.no_requester": "요청한 사람이 없음",
   "auditLog.refusal.role": "역할에 없는 권한",
-  "auditLog.refusal.restricted_by_admin": "오너가 막은 권한",
+  "auditLog.refusal.restricted_by_policy": "오너가 막은 권한",
   "auditLog.refusal.surface_ceiling": "이 채널에서 허용하지 않는 동작",
   "auditLog.refusal.surface_mismatch": "누른 메시지와 대상이 다름",
   "auditLog.refusal.shared_channel_off":
@@ -92,6 +92,8 @@ export const auditLogKo = {
   "auditLog.refusal.justification_required": "사유를 적지 않음",
   "auditLog.refusal.self_approval": "세션을 시작한 키로 승인하려 함",
   "auditLog.refusal.member_approval_only": "멤버만 할 수 있는 승인",
+  "auditLog.refusal.lasting_choice":
+    "연결한 계정을 관리하는 사람만 할 수 있는 늘 허용",
   "auditLog.refusal.code_channel_only":
     "코드 채널에 있는 사람만 할 수 있는 승인",
   "auditLog.refusal.private_channel_key":
@@ -99,8 +101,10 @@ export const auditLogKo = {
   "auditLog.refusal.cleaned_up": "정리된 세션",
   "auditLog.refusal.share_view_only": "보기만 할 수 있는 세션",
   "auditLog.refusal.self_protected": "자기 자신에게는 할 수 없음",
+  "auditLog.refusal.last_owner": "마지막 오너",
   "auditLog.refusal.last_admin": "마지막 오너",
   "auditLog.refusal.emergency_admin": "비상 로그인 담당(이전 설정)",
+  "auditLog.refusal.emergency_login": "비상 로그인",
   "auditLog.refusal.primary_owner": "프라이머리 오너",
   "auditLog.refusal.scope_not_grantable": "자기에게 없는 권한을 키에 주려 함",
   "auditLog.refusal.access_policy_denied": "접근 규칙이 막음",
@@ -227,7 +231,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.unlinked": "The Slack account is not linked",
   "auditLog.refusal.no_requester": "No one asked for it",
   "auditLog.refusal.role": "The role does not have this permission",
-  "auditLog.refusal.restricted_by_admin": "An owner denied this permission",
+  "auditLog.refusal.restricted_by_policy": "An owner denied this permission",
   "auditLog.refusal.surface_ceiling": "Not allowed in this channel",
   "auditLog.refusal.surface_mismatch":
     "The target is not the one on the message",
@@ -251,6 +255,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
     "Approval with the key that started the session",
   "auditLog.refusal.member_approval_only":
     "Only a member can give this approval",
+  "auditLog.refusal.lasting_choice":
+    "Only whoever manages the connected account can always allow",
   "auditLog.refusal.code_channel_only":
     "Only someone in the code channel can give this approval",
   "auditLog.refusal.private_channel_key":
@@ -258,9 +264,11 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.cleaned_up": "The session was cleaned up",
   "auditLog.refusal.share_view_only": "They may only view the session",
   "auditLog.refusal.self_protected": "Not possible on yourself",
+  "auditLog.refusal.last_owner": "The last owner",
   "auditLog.refusal.last_admin": "The last owner",
   "auditLog.refusal.emergency_admin":
     "The emergency login holder (earlier setting)",
+  "auditLog.refusal.emergency_login": "The emergency login",
   "auditLog.refusal.primary_owner": "The primary owner",
   "auditLog.refusal.scope_not_grantable":
     "The key would get a permission its maker lacks",
@@ -392,7 +400,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.unlinked": "Slack アカウントが未連携",
   "auditLog.refusal.no_requester": "依頼者がいない",
   "auditLog.refusal.role": "ロールにない権限",
-  "auditLog.refusal.restricted_by_admin": "オーナーが禁止した権限",
+  "auditLog.refusal.restricted_by_policy": "オーナーが禁止した権限",
   "auditLog.refusal.surface_ceiling": "このチャンネルでは許可されていない操作",
   "auditLog.refusal.surface_mismatch": "押したメッセージと対象が異なる",
   "auditLog.refusal.shared_channel_off":
@@ -412,6 +420,8 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.justification_required": "理由が未記入",
   "auditLog.refusal.self_approval": "セッションを開始したキーによる承認",
   "auditLog.refusal.member_approval_only": "メンバーだけができる承認",
+  "auditLog.refusal.lasting_choice":
+    "連携アカウントを管理する人だけができる「常に許可」",
   "auditLog.refusal.code_channel_only":
     "コードチャンネルの参加者だけができる承認",
   "auditLog.refusal.private_channel_key":
@@ -419,8 +429,10 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.cleaned_up": "整理済みのセッション",
   "auditLog.refusal.share_view_only": "閲覧のみできるセッション",
   "auditLog.refusal.self_protected": "自分自身には実行できない操作",
+  "auditLog.refusal.last_owner": "最後のオーナー",
   "auditLog.refusal.last_admin": "最後のオーナー",
   "auditLog.refusal.emergency_admin": "緊急ログイン担当（以前の設定）",
+  "auditLog.refusal.emergency_login": "緊急ログイン",
   "auditLog.refusal.primary_owner": "プライマリーオーナー",
   "auditLog.refusal.scope_not_grantable":
     "自分にない権限をキーに付与しようとした",

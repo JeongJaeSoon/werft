@@ -141,7 +141,7 @@ let homeAsks: AskedRequest | null;
 
 beforeEach(() => {
   calls = [];
-  role = "admin";
+  role = "owner";
   answerError = null;
   continueError = null;
   sessionNow = { admission_state: "active" };
@@ -368,8 +368,7 @@ function deps(): SlackInteractionDeps {
     agents: {
       agentOf: async () => AGENT,
       agentOfRelease: async () => null,
-      isAdmin: async () => false,
-      isInside: async () => true,
+      relationTo: async () => "team_viewer",
     },
     decisions: {
       record: async (entry) => {
@@ -823,6 +822,30 @@ describe("Slack interactions", () => {
     });
   });
 
+  test.each([
+    [SLACK_INTERACTION_ACTIONS.permissionAllow, "ALLOW_ONCE"],
+    [
+      `${SLACK_INTERACTION_ACTIONS.permissionAllowChoice}:1`,
+      "ALLOW_RESOURCE_ALWAYS",
+    ],
+  ])(
+    "%s on a call its MCP server asks about answers with the option it names",
+    async (actionId, choice) => {
+      const outcome = await send(
+        press(actionId, { s: SESSION, r: "toolu_1", o: choice }),
+      );
+      expect(outcome).toMatchObject({ kind: "ok", result: "answered" });
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        body: {
+          request_id: "toolu_1",
+          kind: "permission",
+          decision: "allow",
+          choice,
+        },
+      });
+    },
+  );
+
   test("the agent an emoji is for, pressed in a direct message, is an ask in the channel it names", async () => {
     const recorded: unknown[] = [];
     const unasked = () => Promise.reject(new Error("not asked here"));
@@ -1235,6 +1258,7 @@ describe("Slack interactions", () => {
   test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
     for (const [reason, words] of [
       ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["lasting_choice", SLACK_NOTICE_MESSAGES.en.lastingChoice],
       ["code_channel_only", SLACK_NOTICE_MESSAGES.en.codeChannelOnly],
       ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
     ] as const) {
@@ -2920,6 +2944,13 @@ describe("a card's value against the message pressed", () => {
       "answered",
     ],
     [
+      "permission.allow_choice",
+      `${SLACK_INTERACTION_ACTIONS.permissionAllowChoice}:1`,
+      "toolu_1",
+      "session.approve",
+      "answered",
+    ],
+    [
       "permission.deny",
       SLACK_INTERACTION_ACTIONS.permissionDeny,
       "toolu_1",
@@ -3499,8 +3530,9 @@ describe("a press on the MCP account question, as Slack sends it", () => {
   }
 
   test.each([
-    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "allowed"],
-    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "reviewed"],
+    // A button only an earlier release's card has.
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "taken"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "taken"],
     [SLACK_INTERACTION_ACTIONS.mcpAskDecline, "decline", "declined"],
   ] as const)(
     "the requester's press of %s leaves one line in the card's place, then does it",
@@ -3541,19 +3573,14 @@ describe("a press on the MCP account question, as Slack sends it", () => {
 
   test.each([
     [
-      SLACK_INTERACTION_ACTIONS.mcpAskAllow,
-      "allow",
-      "I'll use your Linear account. I won't ask about it again in this channel.",
-    ],
-    [
       SLACK_INTERACTION_ACTIONS.mcpAskReview,
       "review",
-      "I'll use your Linear account and show you each answer before posting it. I won't ask about the account again in this channel.",
+      "Your Linear account is used in this channel. You see each answer before it is posted.",
     ],
     [
       SLACK_INTERACTION_ACTIONS.mcpAskDecline,
       "decline",
-      "I won't use your Linear account in this channel. If you change your mind, ask in a new message in another channel.",
+      "Your Linear account is not used in this channel. To use it, ask in a new message in another channel.",
     ],
   ] as const)(
     "after %s in a code channel, the line speaks of the channel",

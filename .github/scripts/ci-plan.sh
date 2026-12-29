@@ -212,7 +212,7 @@ is_test_ops_path() {
   case "$1" in
     scripts/test-ops.sh | scripts/verify-restore.sh | scripts/backup.sh | scripts/restore.sh | \
       scripts/lib/backup-lib.sh | scripts/lib/test-ops.ts | scripts/lib/checkpoint-pins*.ts | \
-      scripts/lib/object-store-cli.ts | scripts/lib/decode-manifest.ts | \
+      scripts/lib/object-store-cli.ts | scripts/lib/verify-rows.ts | scripts/lib/read-objects.ts | \
       scripts/lib/upgrade-migrations.ts | scripts/lib/database-login.ts | \
       infra/compose*.yml | infra/localstack/init/* | infra/s3/* | infra/test-ops.* | \
       apps/control-host/src/api/checkpoints.ts | apps/control-host/src/api/catalog-config.ts | \

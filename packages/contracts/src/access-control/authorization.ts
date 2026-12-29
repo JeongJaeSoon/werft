@@ -24,11 +24,11 @@ export const SESSION_SCOPE_VALUES = [
 ] as const;
 export const sessionScopeSchema = z.enum(SESSION_SCOPE_VALUES);
 
-export const WORKSPACE_ROLE_VALUES = ["admin", "member"] as const;
+export const WORKSPACE_ROLE_VALUES = ["owner", "member"] as const;
 export const workspaceRoleSchema = z.enum(WORKSPACE_ROLE_VALUES);
 /** The roles that manage the workspace and everything in it. */
 export const WORKSPACE_MANAGER_ROLES = [
-  "admin",
+  "owner",
 ] as const satisfies readonly (typeof WORKSPACE_ROLE_VALUES)[number][];
 export function isWorkspaceManager(role: string | null | undefined): boolean {
   return WORKSPACE_MANAGER_ROLES.some((manager) => manager === role);
@@ -37,13 +37,13 @@ export function isWorkspaceManager(role: string | null | undefined): boolean {
 export type SessionScope = z.infer<typeof sessionScopeSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 
-// Owner gets everything; member everything but recovery.
+// An owner gets everything; a member everything but recovery.
 const MEMBER_SCOPES = SESSION_SCOPE_VALUES.filter(
   (scope) => scope !== "sessions:recover",
 );
 
 export function scopesForRole(role: WorkspaceRole): readonly SessionScope[] {
-  return role === "admin" ? SESSION_SCOPE_VALUES : MEMBER_SCOPES;
+  return role === "owner" ? SESSION_SCOPE_VALUES : MEMBER_SCOPES;
 }
 
 /**
@@ -160,7 +160,7 @@ export type Principal = z.infer<typeof principalSchema>;
 // Actors, resources and audiences
 // ---------------------------------------------------------------------------
 
-// The resource vocabulary the receipt target union and Grant share.
+// What a receipt may name as its target and a request as its resource.
 export const RESOURCE_KIND_VALUES = [
   "workspace",
   "session",
@@ -175,7 +175,7 @@ export const RESOURCE_KIND_VALUES = [
   "artifact",
   // A workspace MCP server; its id is the server's uuid.
   "mcp_server",
-  // Receipt targets only: no action is granted on a key or a team.
+  // Receipt targets only: no action is asked on a key.
   "api_key",
   "team",
   // Receipt targets only: a stored extension bundle.
@@ -184,7 +184,7 @@ export const RESOURCE_KIND_VALUES = [
   "skill",
   // An agent's main conversation: a channel it is in, or a person's DM.
   "conversation",
-  // A person whose audit targets were listed; no grant is made on one.
+  // A person whose audit targets were listed.
   "user",
 ] as const;
 export const resourceKindSchema = z.enum(RESOURCE_KIND_VALUES);
@@ -203,7 +203,12 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "audit_log.read",
   // Invites, roles, offboarding and taking over what a member leaves behind.
   "member.manage",
+  // Making a team, deleting one, and adding one to an agent.
   "team.manage",
+  // One team's name, who is in it and who of them manages it.
+  "team.members.manage",
+  // The Slack channel one team's agents announce themselves in.
+  "team.channel.manage",
   // Issuing and revoking agent keys: on the workspace, any agent's; on an
   // agent, that agent's.
   "api_key.manage",
@@ -220,16 +225,18 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // GitHub, Slack) read without changing them.
   "agent.settings_read",
   "agent.manage",
-  // Stopping all of an agent's work at once, and turning it on again.
+  // Stopping all of an agent's work at once.
   "agent.emergency_stop",
-  "agent.admin.manage",
+  // Turning a stopped agent on again.
+  "agent.emergency_resume",
+  "agent.managers.manage",
   // The workspace's agents no one administers, and naming a manager of one:
   // the workspace's owners.
-  "agent.ownerless.manage",
+  "agent.without_manager.assign",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
   // An agent's monthly budget limit and this month's account: read by the
-  // workspace's managers and the agent's managers, set by the managers alone.
+  // workspace's owners and the agent's team, set by the owners alone.
   "agent.budget_read",
   "agent.budget.manage",
   "api_connection.manage",
@@ -239,6 +246,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // members now; a manager's way is binding.manage.
   "binding.reenable",
   "routine.manage",
+  // Pausing a routine, and ending a watch or a follow-up someone else asked for.
+  "routine.pause",
   // Turning a paused routine on again, the one routine move Slack may make.
   "routine.resume",
   "session.read",
@@ -247,7 +256,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.control",
   "session.recover",
   // Changing who sees a session: its creator, or for a key's session the
-  // workspace's managers and the agent's managers.
+  // workspace's owners and the agent's managers.
   "session.share",
   // Renaming a session: whoever answers its requests and nobody
   // who only sees it through its share.
@@ -255,7 +264,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Reading a session outside its share, read-only and with a reason.
   "session.audit_read",
   // Every session's metadata, none of its content.
-  "session.admin_list",
+  "session.workspace_list",
   // One person's conversations and sessions an audit read can open, none of
   // their content. The primary owner's alone.
   "audit_target.list",
@@ -276,7 +285,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // and private channel aside: it stops the run and opens no content.
   "session.execution_revoke",
   // Closing a frozen session's open pull requests; it opens no content.
-  "session.admin_close_pull_requests",
+  "session.close_pull_requests",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -286,7 +295,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Figures summed over every owner: GET /v1/limits and the installation
   // usage summary (the workspace's owners).
   "usage.installation_read",
-  // One agent's summed usage: its workspace's managers and its managers,
+  // One agent's summed usage: its workspace's owners and its teams' people,
   // recorded under its own name rather than agent.manage.
   "usage.agent_read",
   // What each person's own conversation calls cost, no text: the workspace's
@@ -294,7 +303,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Apart from installation_read so its readers can move alone.
   "usage.people_read",
   // One agent's M1 judgment records in its Slack channels: its workspace's
-  // managers and its managers, private channels' included.
+  // owners and its team, private channels' included.
   "judgment.read",
   // One agent's conversation turns, no text: the same readers as judgment.read,
   // every place's turns alike.
@@ -316,7 +325,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // and the settings document that exports and imports them.
   "installation.settings.manage",
   // How people sign in: login providers, closing password sign-in and the
-  // emergency admin. The primary owner's alone.
+  // emergency login. The primary owner's alone.
   "login_method.manage",
   // Turning on the cleanup of unused sessions and its period: it deletes what
   // an audit would read, so it is the primary owner's alone.
@@ -325,14 +334,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "primary_owner.transfer",
   // Achievement categories, types, rules and the judge settings.
   "achievement_rule.manage",
-  // Confirming or rejecting an achievement: managers and its agent's managers.
+  // Confirming or rejecting an achievement: owners and its agent's team.
   "achievement.review",
-  "memory.read",
-  "memory.write",
-  "artifact.read",
-  "delivery.send",
-  // A run's call to a workspace MCP server, and which connection it uses.
-  "mcp.use",
 ] as const;
 export const authorizationActionSchema = z.enum(AUTHORIZATION_ACTION_VALUES);
 

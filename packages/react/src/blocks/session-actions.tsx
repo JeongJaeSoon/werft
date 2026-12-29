@@ -52,9 +52,14 @@ import {
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
+import { focusLost } from "./focus-lost.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { PermissionRow, QuestionRow } from "./request-row.tsx";
+import {
+  type PermissionAllow,
+  PermissionRow,
+  QuestionRow,
+} from "./request-row.tsx";
 import { requestTitle, waitedWords } from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
@@ -89,19 +94,6 @@ export interface SessionActionProps {
  * the session's message box.
  */
 export type ApprovalLayout = "card" | "row" | "summary" | "composer";
-
-/**
- * Whether focus fell back to the page, as when its element was removed, or
- * sits where nobody sees it, as in a card hidden while its answer goes.
- */
-export function focusLost(node: Element | null): boolean {
-  const page = node?.ownerDocument;
-  return (
-    page !== undefined &&
-    (page.activeElement === page.body ||
-      page.activeElement?.closest("[hidden]") != null)
-  );
-}
 
 // While another answer is on its way the buttons are off; the next card's
 // folded input still takes focus.
@@ -754,12 +746,12 @@ export function PendingAnswers({
   );
   const allow =
     (request: PendingRequest) =>
-    (forSession = false) =>
+    (how: PermissionAllow = {}) =>
       send({
         request_id: request.request_id,
         kind: "permission",
         action: "allow",
-        ...(forSession ? { remember: "session" as const } : {}),
+        ...how,
       });
   const deny = (request: PendingRequest) => () =>
     send({
@@ -906,7 +898,11 @@ export function PendingAnswers({
                   {notAnswerer}
                 </p>
               )}
-              {request.kind === "permission" ? (
+              {request.kind === "permission" &&
+              request.confirm !== undefined ? (
+                // Its server's options stand behind the row's allow.
+                stackedRow(request)
+              ) : request.kind === "permission" ? (
                 <Approval
                   request={request}
                   subject={subject}
@@ -1036,7 +1032,7 @@ function actionsFor(session: SessionDetailData): readonly ControlAction[] {
   const taken = session.available_actions;
   if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
   // An owner's stop is not resumed or restarted: only a new session goes on.
-  if (session.admin_termination) return [];
+  if (session.termination) return [];
   return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
 }
 
@@ -1326,7 +1322,7 @@ export function SessionComposer({
     );
   const reason =
     unavailable?.send ??
-    (session.admin_termination
+    (session.termination
       ? t("session.composer.adminStopped")
       : inactive
         ? t(

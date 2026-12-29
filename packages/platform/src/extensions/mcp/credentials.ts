@@ -12,6 +12,7 @@ import {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./remote.ts";
+import { serviceAccountTokens } from "./service-account.ts";
 
 /** Refresh when the access token has at most this left. */
 const REFRESH_AHEAD_MS = 60_000;
@@ -42,7 +43,28 @@ export function createWorkspaceMcpCredentials({
       ) {
         return { kind: "keep" };
       }
-      if (input.refreshToken === null || input.oauth.client === null) {
+      const { serviceAccountKey: key, refreshToken } = input;
+      const { client } = input.oauth;
+      const pin = input.oauth;
+      const renew =
+        key !== null
+          ? () =>
+              serviceAccountTokens(remoteFor(input.server), {
+                pin,
+                key,
+                now: at,
+              })
+          : refreshToken !== null && client !== null
+            ? () =>
+                refreshTokens(remoteFor(input.server), {
+                  pin,
+                  client,
+                  clientSecret: input.clientSecret,
+                  refreshToken,
+                  now: at,
+                })
+            : null;
+      if (renew === null) {
         return expiresAt.getTime() <= at.getTime()
           ? { kind: "reauth", reason: "expired", dropClient: false }
           : { kind: "keep" };
@@ -57,13 +79,7 @@ export function createWorkspaceMcpCredentials({
         return { kind: "keep" };
       }
       try {
-        const tokens = await refreshTokens(remoteFor(input.server), {
-          pin: input.oauth,
-          client: input.oauth.client,
-          clientSecret: input.clientSecret,
-          refreshToken: input.refreshToken,
-          now: at,
-        });
+        const tokens = await renew();
         if (
           tokens.scope !== null &&
           scopeWidens(tokens.scope, connection.grantedScope)
@@ -92,12 +108,15 @@ export function createWorkspaceMcpCredentials({
           return {
             kind: "reauth",
             reason: "invalid_client",
-            dropClient: input.oauth.client.registration === "dcr",
+            dropClient: key === null && client?.registration === "dcr",
           };
         }
         // A refusal that has outlasted the token is not worth waiting out:
-        // say so on the connection instead of leaving it active.
-        return failedAt !== null && expiresAt.getTime() <= at.getTime()
+        // say so on the connection instead of leaving it active. A service
+        // account's key is still good after it, and needs no person.
+        return key === null &&
+          failedAt !== null &&
+          expiresAt.getTime() <= at.getTime()
           ? { kind: "reauth", reason: "expired", dropClient: false }
           : { kind: "backoff" };
       }

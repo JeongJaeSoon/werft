@@ -116,7 +116,7 @@ describe("who reads an agent's usage", () => {
       name: "ws",
     });
     const member = () => person(db, workspaceId, "member");
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const teamOf = async (who: Caller) => {
       const team = await newTeam(db, admin);
       await joinTeam(db, admin, team, who);
@@ -204,7 +204,7 @@ describe("who reads an agent's usage", () => {
       return release?.agentId as string;
     };
     const [agentId, otherAgentId] = [await agentOf(mine), await agentOf(other)];
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const keeper = await person(db, workspaceId, "member");
     const asker = await person(db, workspaceId, "member");
     await db

@@ -30,14 +30,14 @@ const invite = (over: Partial<Invite>): Invite =>
   });
 
 const waiting = invite({});
-const adminWaiting = invite({ email: "boss@example.com", role: "admin" });
+const adminWaiting = invite({ email: "boss@example.com", role: "owner" });
 const expired = invite({ email: "old@example.com", status: "expired" });
 
 const owner = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "admin" as const,
+  role: "owner" as const,
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };
@@ -176,9 +176,7 @@ describe("초대 탭", () => {
         ),
       );
     }
-    await screen.findByText(
-      "멤버 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
-    );
+    await screen.findByText("오너만 할 수 있습니다. 지금 역할: 오너.");
     expect(await withdrawOf(waiting)).toBeDefined();
   });
 
@@ -234,7 +232,7 @@ describe("초대 탭", () => {
       ),
     );
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "멤버 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "오너만 할 수 있습니다. 지금 역할: 오너.",
     );
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });

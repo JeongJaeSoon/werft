@@ -125,10 +125,6 @@ describe("a release that named a retired catalog server", () => {
         toolsDeny: ["Read"],
       },
     ]);
-    // schema.ts no longer names the column; it is there until it is dropped.
-    await client.query(
-      `UPDATE agent_caller_limits SET credentials_deny = '{other-ref}'`,
-    );
   });
 
   afterAll(async () => {
@@ -152,8 +148,8 @@ describe("a release that named a retired catalog server", () => {
   });
 
   test.each([
-    ["only a credential", followsRelease, null],
-    ["a credential and a tool", narrowed, "tool" as const],
+    ["nothing", followsRelease, null],
+    ["a tool", narrowed, "tool" as const],
   ])(
     "a stored rule naming %s refuses for what is not retired",
     async (_, agentId, dimension) => {

@@ -38,10 +38,7 @@ import {
   createSessionService,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import {
-  createTempDatabase,
-  type TempDatabase,
-} from "@werft-ai/testkit/postgres";
+import { prepareSharedDatabase } from "@werft-ai/testkit/postgres";
 import { asc, count, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -79,11 +76,10 @@ const catalog: SessionCatalog = testCatalog({
   },
 });
 
-let databaseUrl = process.env.QUEUE_DATABASE_URL;
+const databaseUrl = process.env.QUEUE_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
 
 integration("sessions API on PostgreSQL", () => {
-  let database: TempDatabase;
   let pool: Pool;
   let probePool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -112,12 +108,9 @@ integration("sessions API on PostgreSQL", () => {
   };
 
   beforeAll(async () => {
-    // Its own: suites run beside each other, and one that finds the shared
-    // database half migrated fails.
-    database = await createTempDatabase();
-    databaseUrl = database.url;
     pool = new Pool({ connectionString: databaseUrl, max: 12 });
     db = drizzle(pool, { schema });
+    await prepareSharedDatabase(databaseUrl ?? "");
     const serviceWith = (limits: {
       storageLimitBytes: number;
       sessionCostLimitUsd: number;
@@ -194,7 +187,6 @@ integration("sessions API on PostgreSQL", () => {
     }
     await probePool.end();
     await pool.end();
-    await database.drop();
   }, 60_000);
 
   function append(

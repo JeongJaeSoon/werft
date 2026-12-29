@@ -79,7 +79,7 @@ describe("a person's own MCP connections", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const member = await person(db, ws, "member");
     // An agent open to the workspace, which has every server on.
     const { agentId } = await releaseAgent(
@@ -153,6 +153,7 @@ describe("a person's own MCP connections", () => {
       "connection",
       "name",
       "server_id",
+      "sign_in_ready",
       "tool_count",
     ]);
     expect((await context.service.listPersonal(member)).items).toEqual([saved]);

@@ -62,13 +62,15 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   INVITE_EXPIRED:
     "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 오너에게 새 초대를 요청하세요.",
   INVITE_USED: "이미 사용한 초대입니다 — 로그인 화면으로 가세요.",
-  LAST_ADMIN:
+  LAST_OWNER:
     "워크스페이스에는 오너가 한 명 이상 있어야 합니다 — 다른 사람을 먼저 오너로 바꾸세요.",
-  LAST_AGENT_ADMIN:
-    "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 멤버를 남기거나 먼저 추가하세요.",
-  ADMIN_SUBJECT_INACTIVE:
-    "비활성 사람이나 활성 멤버가 없는 팀은 관리자로 정할 수 없습니다 — 활성 멤버나 그런 사람이 있는 팀을 고르세요.",
-  AGENT_NOT_OWNERLESS:
+  LAST_AGENT_MANAGER:
+    "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 팀 관리자를 먼저 두세요.",
+  LAST_TEAM_MANAGER:
+    "팀 관리자는 한 명 이상 있어야 합니다 — 먼저 다른 사람을 팀 관리자로 정하세요.",
+  MANAGER_SUBJECT_INACTIVE:
+    "비활성 사람이나 활성 팀 관리자가 없는 팀은 관리자로 정할 수 없습니다 — 활성인 사람이나 팀 관리자가 있는 팀을 고르세요.",
+  AGENT_HAS_MANAGER:
     "이 에이전트는 이미 관리자가 있거나 보관됐습니다 — 목록을 다시 확인하세요.",
   SCOPE_NOT_GRANTABLE:
     "발급하는 사람이 지금 가진 권한보다 넓은 key는 만들 수 없고, 에이전트 key는 승인 권한을 갖지 못합니다 — scope를 줄여 다시 발급하세요.",
@@ -221,13 +223,15 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The invitation was revoked, replaced or has expired — ask an owner for a new one.",
   INVITE_USED:
     "This invitation has already been used — go to the sign-in page.",
-  LAST_ADMIN:
+  LAST_OWNER:
     "A workspace needs at least one owner — make someone else an owner first.",
-  LAST_AGENT_ADMIN:
-    "This change would leave an agent with no manager — keep an active member in its responsible team, or add one first.",
-  ADMIN_SUBJECT_INACTIVE:
-    "A disabled person or a team with no active member can't be the manager — pick an active member or a team that has one.",
-  AGENT_NOT_OWNERLESS:
+  LAST_AGENT_MANAGER:
+    "This change would leave an agent with no manager — make sure its responsible team has an active manager first.",
+  LAST_TEAM_MANAGER:
+    "A team keeps at least one manager — make someone else a team manager first.",
+  MANAGER_SUBJECT_INACTIVE:
+    "A disabled person or a team with no active manager can't be the manager — pick an active person or a team that has one.",
+  AGENT_HAS_MANAGER:
     "This agent already has a manager or is archived — check the list again.",
   SCOPE_NOT_GRANTABLE:
     "A key can't be broader than its issuer's current permissions, and agent keys can't approve — narrow the scope and issue it again.",
@@ -397,13 +401,15 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   INVITE_EXPIRED:
     "招待は取り消された、新しい招待に置き換わった、または期限切れです — オーナーに新しい招待を依頼してください。",
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
-  LAST_ADMIN:
+  LAST_OWNER:
     "ワークスペースにはオーナーが 1 人以上必要です — 先に他の人をオーナーにしてください。",
-  LAST_AGENT_ADMIN:
-    "この変更では管理者のいないエージェントが生じます — 担当チームに有効なメンバーを残すか、先に追加してください。",
-  ADMIN_SUBJECT_INACTIVE:
-    "無効な人や有効なメンバーのいないチームは管理者にできません — 有効なメンバーか、そういう人がいるチームを選んでください。",
-  AGENT_NOT_OWNERLESS:
+  LAST_AGENT_MANAGER:
+    "この変更では管理者のいないエージェントが生じます — 先に担当チームに有効なチーム管理者を置いてください。",
+  LAST_TEAM_MANAGER:
+    "チームには管理者が 1 人以上必要です — 先に別の人をチーム管理者にしてください。",
+  MANAGER_SUBJECT_INACTIVE:
+    "無効な人や有効なチーム管理者のいないチームは管理者にできません — 有効な人か、チーム管理者がいるチームを選んでください。",
+  AGENT_HAS_MANAGER:
     "このエージェントにはすでに管理者がいるか、アーカイブされています — 一覧を確認し直してください。",
   SCOPE_NOT_GRANTABLE:
     "発行する人の現在の権限より広い key は作れず、エージェントの key は承認権限を持てません — scope を狭めて発行し直してください。",

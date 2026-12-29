@@ -49,8 +49,8 @@ const closedSection = section;
 /** The server's row, and with it what is open under it. */
 const rowText = (mcp: HTMLElement, name: string) => {
   const row = within(mcp)
-    .getAllByRole("row")
-    .find((item) => item.textContent?.startsWith(name)) as HTMLElement;
+    .getByRole("switch", { name: `${name} 켜기` })
+    .closest("tr") as HTMLElement;
   const under = row.nextElementSibling;
   return `${row.textContent}${under?.id ? under.textContent : ""}`;
 };
@@ -255,7 +255,9 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await waitFor(() =>
       expect(within(mcp).queryAllByRole("switch")).toHaveLength(0),
     );
-    await waitFor(() => expect(mcp.textContent).toMatch(/권한/));
+    await waitFor(() =>
+      expect(mcp.textContent).toMatch(/에이전트 관리자와 오너만/),
+    );
   });
 });
 
@@ -526,6 +528,8 @@ describe("에이전트 계정 연결", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${SERVERS}`]: () =>
         json(200, { items: [server(1, { agent_connection: connected })] }),
+      [`GET ${SERVERS}/${id(1)}/impact`]: () =>
+        json(200, { agents: 1, channels: 4, routines: 2 }),
       [`POST ${SERVERS}/${id(1)}/disconnect`]: () =>
         json(200, {
           servers: { items: [server(1, { agent_connection: own() })] },
@@ -543,6 +547,9 @@ describe("에이전트 계정 연결", () => {
     expect(confirm.textContent).toContain(
       workspaceMcpKo["agentMcpConnection.disconnectConsequence"],
     );
+    expect(
+      await within(confirm).findByText("영향받는 곳: 채널 4개, 루틴 2개"),
+    ).toBeDefined();
     expect(writes(api)).toEqual([]);
     await user.click(
       within(confirm).getByRole("button", {
@@ -587,9 +594,9 @@ describe("에이전트 계정 연결", () => {
 
   test("someone who reads the tab but does not manage the agent sees the account and no buttons for it", async () => {
     renderAt(ACCESS, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      // In no team of the agent's, so not one of its managers.
+      // In no team of the agent's, so not one of its owners.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${SERVERS}`]: () =>
         json(200, {

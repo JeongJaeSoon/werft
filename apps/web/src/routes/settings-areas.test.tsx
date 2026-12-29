@@ -6,6 +6,7 @@ import { en } from "../i18n/en.ts";
 import { LOCALES } from "../i18n/i18n.tsx";
 import { ja } from "../i18n/ja.ts";
 import { ko } from "../i18n/ko.ts";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import {
   coAdminMe,
   EMPTY_ACCOUNT,
@@ -306,7 +307,7 @@ describe("settings in the app sidebar", () => {
     const user = await setupUser();
     for (const [item, href] of [
       ["내 계정", "/account"],
-      ["내 계정 연결", "/account#linked-accounts"],
+      ["연동 계정", "/account#linked-accounts"],
       ["개인 API 키", "/account#api-keys"],
     ] as const) {
       const region = await screen.findByRole("region", { name: "사용자 메뉴" });
@@ -334,7 +335,7 @@ describe("settings in the app sidebar", () => {
       expect(listed.map(([name]) => name)).toEqual([
         "언어·테마",
         "계정",
-        "내 계정 연결",
+        "연동 계정",
         "로그인 수단",
         "로그인한 기기",
         "개인 API 키",
@@ -362,7 +363,7 @@ describe("who each settings screen opens for", () => {
     ...self,
     permissions: [
       ...self.permissions,
-      "session.admin_list",
+      "session.workspace_list",
       "session.cleanup_restore",
       "conversation.hide",
     ],
@@ -405,7 +406,7 @@ describe("who each settings screen opens for", () => {
       for (const [path] of screens) {
         renderAt(path, {
           "GET /v1/auth/me": () => json(200, self),
-          "GET /v1/administered-agents": () => json(200, { items: agents }),
+          "GET /v1/assigned-agents": () => assignedAgents(agents),
         });
         const refusal = () =>
           document
@@ -453,7 +454,7 @@ describe("the addresses screens had before", () => {
     "GET /v1/auth/me": () =>
       json(200, {
         ...me(),
-        permissions: [...me().permissions, "session.admin_list"],
+        permissions: [...me().permissions, "session.workspace_list"],
       }),
   };
 

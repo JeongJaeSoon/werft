@@ -413,6 +413,23 @@ export function eventText(data: unknown): string | null {
   return typeof text === "string" ? text : null;
 }
 
+/** Whether the event's text goes straight on from the one before it. */
+export function continuesText(data: unknown): boolean {
+  return asRecord(data)?.continues === true && eventText(data) !== null;
+}
+
+/**
+ * Adds an event's text to `texts`, a long answer's parts as one text. A part
+ * whose start is not there stands as it is.
+ */
+export function addEventText(texts: string[], data: unknown): void {
+  const text = eventText(data);
+  if (text === null) return;
+  if (continuesText(data) && texts.length > 0) {
+    texts[texts.length - 1] += text;
+  } else texts.push(text);
+}
+
 /**
  * The text the model wrote after its last tool call, of a turn's events in
  * their order: what it said once the work was done. Read whole, unlike
@@ -424,10 +441,7 @@ export function finalReplyText(
   let parts: string[] = [];
   for (const { payload } of events) {
     if (eventToolCall(payload) !== null) parts = [];
-    else {
-      const text = eventText(payload);
-      if (text !== null) parts.push(text);
-    }
+    else addEventText(parts, payload);
   }
   return parts.join("\n\n").trim();
 }

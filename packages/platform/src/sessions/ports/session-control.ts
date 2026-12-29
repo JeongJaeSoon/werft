@@ -117,7 +117,7 @@ export type RecoveryDecisionResult =
   | EmergencyStoppedRefusal
   | AgentDeletedRefusal
   // start_fresh on a session an owner stopped, as for resume.
-  | { outcome: "admin_terminated" }
+  | { outcome: "terminated" }
   // retry_restore on a session its failed restores did not stop: restoring
   // the same checkpoint again answers nothing else.
   | { outcome: "not_restore_failed"; admissionState: AdmissionState };
@@ -224,7 +224,7 @@ export type ResumeSessionResult =
   // The session is frozen: its requester left and nobody took it over.
   | { outcome: "awaiting_takeover" }
   // An owner stopped the session; its requester goes on in a new one.
-  | { outcome: "admin_terminated" }
+  | { outcome: "terminated" }
   // The parked turn still waits on requests nobody answered and that have
   // not expired.
   | { outcome: "pending_requests_open"; waitingFor: number }

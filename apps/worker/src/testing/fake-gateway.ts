@@ -31,6 +31,7 @@ import {
   type PendingSettlement,
   type PermissionGrant,
   type PostSessionAnswerRequest,
+  REQUEST_BODY_MAX_BYTES,
   type RefusedCall,
   type RegisterPendingRequest,
   type RegisterPendingResponse,
@@ -667,6 +668,14 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     this.calls.push("appendEvents");
     this.traced("appendEvents");
     if (this.appendFailure !== undefined) throw this.appendFailure;
+    if (Buffer.byteLength(JSON.stringify(request)) > REQUEST_BODY_MAX_BYTES) {
+      throw new WorkerGatewayRequestError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        "Request body too large",
+        false,
+      );
+    }
     for (const event of request.events) {
       if (event.source_sequence !== this.acceptedThrough + 1) {
         throw new WorkerGatewayRequestError(

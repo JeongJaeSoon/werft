@@ -92,7 +92,7 @@ beforeEach(async () => {
     .update(schema.agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(schema.agents.id, agentId));
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   await apps().beginAgentApp({
     workspaceId,
     agentId,

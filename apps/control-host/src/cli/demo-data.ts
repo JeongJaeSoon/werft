@@ -135,7 +135,7 @@ const RUNNING_STEPS = 17;
 
 export const DEMO_SESSIONS: readonly DemoSession[] = [
   {
-    creator: "admin",
+    creator: "owner",
     title: "결제 모듈 릴리스 노트 초안",
     agent: "release-notes",
     repository: true,
@@ -157,7 +157,7 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
     outcome: "approve-then-idle",
   },
   {
-    creator: "admin",
+    creator: "owner",
     title: "API 응답 시간 회귀 원인 찾기",
     agent: "code-review",
     repository: true,
@@ -174,7 +174,7 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
     outcome: "running",
   },
   {
-    creator: "admin",
+    creator: "owner",
     title: "의존성 업데이트 영향 확인",
     agent: "code-review",
     repository: true,
@@ -197,7 +197,7 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
     outcome: "permission",
   },
   {
-    creator: "admin",
+    creator: "owner",
     title: "지난주 문의 분류",
     agent: "support-triage",
     repository: false,
@@ -770,10 +770,10 @@ async function seedAs(
 ): Promise<DemoDataOutcome[]> {
   const outcomes: DemoDataOutcome[] = [];
   const agentIds = new Map<string, string>();
-  const teamId = await ensureDemoTeam(clients.admin, clients.member);
+  const teamId = await ensureDemoTeam(clients.owner, clients.member);
   for (const agent of DEMO_AGENTS) {
     const { agentId, created } = await ensureAgent(
-      clients.admin,
+      clients.owner,
       agent,
       teamId,
     );
@@ -785,7 +785,7 @@ async function seedAs(
     });
   }
   const visible = {
-    admin: await visibleSessions(clients.admin),
+    owner: await visibleSessions(clients.owner),
     member: await visibleSessions(clients.member),
   };
   // One at a time: several sessions starting and polled at once held the

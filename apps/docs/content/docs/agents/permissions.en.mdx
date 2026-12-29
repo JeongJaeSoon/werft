@@ -46,6 +46,8 @@ In `default` mode, routine development work inside the session workspace runs wi
 - **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
 - **Asks a person**: Writes under `.git`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
 
+When a shell command is refused, the agent is told why and what to use instead, and goes on that way without asking where there is one. Where there is none, it says once what it could not do and what a person can do. The note holds nothing of what the command said, and it allows no command that was refused.
+
 Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, `cp cache.env.local x`, or `cp .env.example app.local`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) are readable with Read, and in `auto` being a sample is no reason to ask. In other modes a sample asks when it is written, or read or copied via shell.
 
 Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/`, `.vscode/`, and `.mcp.json` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
@@ -147,13 +149,13 @@ Only a signed-in person answers permission requests and questions: a web console
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
-| Regular session | Turn requester (session creator for PRs), agent managers, workspace owners |
+| Regular session | Turn requester (session creator for PRs), agent managers, team members of the responsible and additional teams, workspace owners |
 | "Only me" session (wherever it came up) | Only the person who started the session |
 | Private Slack channel session | Those listed for a regular session who are currently in that channel |
 | Slack DM session | Requester only |
-| Session a routine opened | That agent's managers only (not workspace owners alone) |
+| Session a routine opened | That agent's managers and the team members of its responsible and additional teams (not workspace owners alone) |
 
-The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a routine's turn, in a session the routine opened or in a thread a person opened, it follows the routine row too. The card and the notification go to that agent's managers, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's managers answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push record and the audit log. The permission stays the session's.
+The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a routine's turn, in a session the routine opened or in a thread a person opened, it follows the routine row too. The card and the notification go to that agent's managers, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's managers and team members answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push record and the audit log. The permission stays the session's.
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console says who can answer in place of the buttons.
 
@@ -169,43 +171,61 @@ Opening a PR is separate from approval eligibility: any caller allowed to send i
 
 ## Agent managers [#agent-administrators]
 
-The creator becomes an agent's manager, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
+An agent's managers are the people who change its settings. Someone is a manager when any of these is true:
 
-Even a workspace `member` who administers an agent can change, save and go back to settings, publish the agent, manage owners, and issue agent keys. Only workspace owners can add a team as owner; a `member` owner can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
+- They are named as the agent's manager. Whoever creates an agent is named automatically.
+- They are a team manager of its **responsible team**. Every agent has one responsible team, which can be changed but never cleared. Anyone who is not a workspace owner can pick only a team they belong to.
+- They are a team manager of one of its **additional teams**. A workspace owner can add more teams to an agent. Costs count for the responsible team alone.
+
+**Team members** of the responsible and additional teams use the agent, see its settings and records, answer its requests, stop it in an emergency and pause its routines. They cannot change settings or turn back on what was stopped. They edit and delete the routines they made. Team members of the **holding team**, which took the agents that had no team, can only look: they cannot answer or stop.
+
+When a person has several of these relations, what they can do adds up. Say the agent "Release keeper" has the platform team as its responsible team and the docs team as an additional team.
+
+- A team manager of the platform team who is a team member of the docs team manages "Release keeper".
+- Someone who is only a team member of the docs team uses "Release keeper", answers its requests and stops it. They cannot change its settings.
+- On another agent that only the docs team has, that same first person is a team member. Roles are set per team and per agent.
+
+An agent's manager who is a workspace member can change, save and go back to settings, publish the agent, name managers, and issue agent keys. Only workspace owners add a team; an agent's managers can remove one that was added.
+
+The managers on the **Access** tab are listed in three groups: the responsible team, additional teams, and people named on the agent. Someone who manages it through a team has that team's name beside theirs. To name a manager, search by name. Only active members of this workspace appear. Only workspace owners see emails here and can search by email.
+
+Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. [Team roles](/members#manage-teams-and-team-roles) are changed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
 
 | Role | Read agent info | Read settings and receipts | Change settings |
 | --- | --- | --- | --- |
 | Workspace owner | Yes | Yes | Yes |
-| Agent manager (incl. responsible team) | Yes | Yes | Yes |
-| Holding team `member` | Yes | Yes | No (`403`) |
-| Any other `member` (outside) | No (`404`) | No (`404`) | No (`403`) |
+| Agent manager | Yes | Yes | Yes |
+| Team member of the responsible or an additional team (the holding team too) | Yes | Yes | No (`403`) |
+| Any other workspace member (outside) | No (`404`) | No (`404`) | No (`403`) |
 
 <Callout>
-Holding team `member` users can list managed agents with `GET /v1/agents` and `GET /v1/agents/counts` and read their settings. `include=summary` and settings-change receipts are returned only to callers who can read settings.
+The answer for one agent (`GET /v1/agents/{id}`) lists in `actions` what the person who asked can do to it. `include=summary` and settings-change receipts are returned only to callers who can read settings.
 </Callout>
 
 ### Responsible team invariants
 
-A responsible team must always have at least one active member. The following changes fail with `409 LAST_AGENT_ADMIN` (with `error.details.agent_ids`):
+A responsible team must have at least one active team manager. The following changes fail with `409 LAST_AGENT_MANAGER` (with `error.details.agent_ids`):
 
 - Removing the last active member from a responsible team.
-- Moving the responsible team to a team with no active member, or creating an agent with such a team (`agent_ids` is `[]`).
-- Removing the last individual or team manager from a holding-team agent (for normal teams, individual and team managers can all be removed).
+- Changing the responsible team to a team with no active team manager, or creating an agent with such a team (`reason_code: team_without_manager`; `agent_ids` is `[]` when creating).
+- Removing the last named manager or additional team from a holding-team agent (an agent of any other team can lose them all).
 
-Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or delete its agents first (deletion cannot be undone and removes their memory). Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace owners do not answer (such as those of routines) fail with `409 NO_APPROVER`.
+Removing the last active team manager of a team that still has people, or making them a team member, is refused with `409 LAST_TEAM_MANAGER` even when the team is responsible for no agent. Name another team manager first.
+
+Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or delete its agents first (deletion cannot be undone and removes their memory). Disabling a member or account is not blocked: agents whose responsible team is left without an active team manager appear in `agents_left_without_manager` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Meanwhile the people in the team still answer requests and stop the agent, and a workspace owner changes its settings. With no team member either, approval requests that workspace owners cannot answer (such as those of routines) fail with `409 NO_APPROVER`.
 
 ### When the responsible team changes [#change-team]
 
-On the agent's **Access** tab, click **Change** next to **Responsible team** and pick a new team. A dialog shows what stops, who can get in, and what the new team starts to see. Nothing changes until you confirm. A workspace owner can pick any team; an agent manager (`member`) can pick only a team they belong to. The new team has nothing to accept.
+On the agent's **Access** tab, click **Change** next to **Responsible team** and pick a new team. A dialog shows what stops, who can get in, and what the new team starts to see. Nothing changes until you confirm. A workspace owner can pick any team; an agent manager can pick only a team they belong to. The new team needs an active team manager, and has nothing to accept.
 
-The agent's settings go over as they are. Connections, API keys and separately added managers do not go over by themselves: only the ones you pick in the dialog do.
+The agent's settings go over as they are. Connections, API keys, additional teams and separately named managers do not go over by themselves: only the ones you pick in the dialog do. In the table below, it is the new team's managers who edit, reconnect and turn things on again. Its members look.
 
 | What | On the change | Former team | New team |
 | --- | --- | --- | --- |
 | Settings, instructions, skills, change history | Go over | Cannot see them | Sees and edits them |
 | Secrets attached to this agent alone with their addresses, allowed addresses, repositories, MCP connections | Cut. Only the ones you pick go over | Cannot see them | Sees the names and addresses of what was cut and reconnects it |
 | Connections and models the workspace opened to every agent | Stay | Stay | Stay |
-| Separately added managers (people and teams, the creator too) | Removed. Only the ones you pick stay | Only the people kept administer it | Administers it |
+| Additional teams and separately named agent managers (the creator too) | Removed. Only the ones you pick stay | Only the people kept manage it | Its team managers manage it |
 | API keys | Revoked. Only the ones you pick stay | Cannot see them | Sees the keys that are left and revokes them |
 | Routines | Go over, paused | Their creator can pause and delete their own, not turn them on | Checks what each does and where it reports, then turns it on |
 | Waiting approvals, questions and address requests | Cancelled, and whoever asked is told | Is told | Cannot see them |
@@ -216,16 +236,16 @@ The agent's settings go over as they are. Connections, API keys and separately a
 | Channel conversations and Slack channel links | Stay | By the channel's rules | By the channel's rules. The name of a channel they cannot see is not shown |
 | Running sessions | Go on. Only work that needs a cut connection fails | Whoever started it keeps seeing it | By the session's share scope |
 | Who can use it | Stays | Keeps talking to it if listed, or if it is open to everyone | Always can |
-| Monthly budget and this month's spending | Carry on. Counting does not start over | Cannot see them | Sees them. Only an owner edits the budget |
+| Monthly budget and this month's spending | Carry on. Counting does not start over | Cannot see them | Sees them. Only a workspace owner edits the budget |
 | Past usage and cost | Counted for the team of that time | Sees its own time | Sees from the change on |
 | A routine's runs, proposals, starts and cost this month | Counted from when the responsible team now took the agent | Cannot see them | Sees them, with the time counting started |
 | Records of refused and reached addresses | Stay. Blocked addresses stay blocked | Cannot see them | Sees from the change on |
-| Audit records | Stay | Owners only | Owners only |
+| Audit records | Stay | Workspace owners only | Workspace owners only |
 
 - A connection or key someone adds after the dialog opened is cut too. Everything not picked is cut, and the change and the cutting happen together or not at all.
 - A turn started with a revoked API key, or by someone who can no longer use the agent, stops even while it runs.
 - A secret that goes over takes the addresses it goes to with it, and one that is cut loses them with it.
-- If someone in the new team, or the new team itself, was added separately, that entry goes away. They keep administering the agent through the responsible team.
+- If the new team was an additional team, or one of its team managers was named separately, that entry goes away. They keep managing the agent through the responsible team.
 - After the change, the top of the Access tab lists what the new team should check. It goes away once the cut connections and repositories and the paused routines have all been checked. The value of a cut secret is not kept, so enter it again to reconnect.
 - A cut secret or a revoked API key cannot be brought back: enter the value again or create a new key. The dialog says so too when the change cuts a secret or revokes a key.
 - The cost of a session that goes on across the change is split between the teams by when it was spent. The session's screen shows its whole cost, which can differ from a team's total ([Cost](/usage-and-limits#cost)).
@@ -263,7 +283,7 @@ In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (
 
 ### Members outside the responsible team [#outside-members]
 
-Only workspace owners, agent managers, and responsible team members ("inside") see an agent's screens and settings. What any other `member` can do depends on whether they are among [Who can use it](#who-can-use).
+Only workspace owners, the agent's managers, and the people of its responsible and additional teams ("inside") see an agent's screens and settings. What any other `member` can do depends on whether they are among [Who can use it](#who-can-use).
 
 | What they can do | `member` who can use it | `member` who cannot |
 | --- | --- | --- |
@@ -287,20 +307,20 @@ Adding and removing managers, setting or changing the responsible team, and dele
 
 ### Agents with no manager [#agents-with-no-administrator]
 
-An agent is `ownerless: true` when no active individual owner, admin-team member, or responsible-team member (for the holding team, `lead` only) remains. Workspace owners and deleted agents do not count. `ownerless_since` is updated periodically in bounded batches and clears to `null` once an owner returns (`ownerless` becomes `false` immediately). Query them with `GET /v1/agents?ownerless=true` and `GET /v1/agents/counts` (`ownerless`).
+An agent is `without_manager: true` when nobody active is left among the people named as its managers and the team managers of its responsible and additional teams. Workspace owners and team members are not counted as managers, and deleted agents are left out. `without_manager_since` is updated periodically in bounded batches and clears to `null` once a manager returns (`without_manager` becomes `false` immediately). Query them with `GET /v1/agents?without_manager=true` and `GET /v1/agents/counts` (`without_manager`).
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover managers in order:
 
-1. Open **Agents › Needs a manager** (earliest `ownerless_since` first, up to 100 items plus the total, web owner only).
-2. Click **Name manager** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding a manager, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
+1. Open **Agents › Needs a manager** (earliest `without_manager_since` first, up to 100 items plus the total, web owner only).
+2. Click **Name manager** and pick an active member or a team with an active team manager (writes an `assign_agent_manager` receipt). Naming a manager, changing the responsible team, or making a member of that team its manager also clears `without_manager`.
 3. Naming a manager does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
 
 | Status / code (naming a manager) | Cause |
 | --- | --- |
 | `403` | API key call (web owner session only) |
 | `404` | Deleted agent (`deleted_at` set) or user/team not in workspace |
-| `409 AGENT_NOT_OWNERLESS` | Agent already has a manager, or `status` is `archived` without `deleted_at` |
-| `409 ADMIN_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active member (`team_no_active_member` on concurrent change: retry) |
+| `409 AGENT_HAS_MANAGER` | Agent already has a manager, or `status` is `archived` without `deleted_at` |
+| `409 MANAGER_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active team manager (`team_without_manager`) |
 | `409 REVISION_CONFLICT` | Lock contention across 3 attempts on a 20+ active-member team (retry) |
 
 ## Keys for external services
@@ -309,7 +329,7 @@ An agent card holds no keys. Manage keys for external APIs under [API connection
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace owner under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent managers can disable a server on the agent's **Connections** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+Remote MCP servers registered by a workspace owner under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent managers can disable a server on the agent's **Connections** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn. [Google Drive](/integrations/google-drive) covers how to connect Drive and the confirmations Google asks for.
 
 ### Connect everyday work tools [#common-mcp-servers]
 
@@ -425,7 +445,7 @@ Per-tool allow and block goes by the tool's name, whichever account calls it. A 
 
 ### Your own account [#workspace-mcp-personal-account]
 
-In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts › MCP servers**, sign in or put in a token to connect it, and disconnect it there. The list has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Owners can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
+In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts**, click **Connect account**, pick the server, and sign in or put in a token. To disconnect it, open its row in the list. The window you pick from has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Owners can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
 
 Your account is used only for a call that meets all of these. When one of them does not hold or cannot be confirmed, the next account in the table above is used.
 
@@ -445,29 +465,26 @@ When the primary owner reads such a session through [Audit view](/run-server/sel
 
 ### Using your account in a channel thread [#slack-account-card]
 
-When something you ask for in a channel thread needs an account of yours, the agent answers in the thread first, then asks you with a card only you can see whether to use it. That happens when the work needs a server the channel has no account for, or when the server refused the channel's account with `401` or `403`. The answer in the thread carries a line saying that you were asked privately. Nobody else sees the card or can press it for you.
+When something you ask for in a channel thread needs an account of yours, a card only you can see asks whether to use it. That happens when the work needs a server the channel has no account for, or when the server refused the channel's account with `401` or `403`. Nobody else sees the card or can press it for you. The thread shows one line that says whose decision it waits for, and never which server. If you also asked for something that needs no account of yours, that answer is posted right away.
 
 | Button | What it does |
 | --- | --- |
-| **Allow** | Works with your account and posts the answer to the thread. An answer that looks sensitive is shown to you first |
-| **Review before posting** | Works with your account and shows you every answer before it is posted |
-| **Don't** | Stops without using your account. Ask in a new message in the channel to be asked again |
+| **Use it** | Works with your account and shows you every answer before it is posted |
+| **Don't use it** | Stops without using your account. Ask in a new message in the channel to be asked again |
 
 - Once you choose, you are not asked about that server again in that thread. Each server is asked about separately. A card you did not press counts as no choice.
 - When you have not connected your account to the server, the card has a button to connect it. Connecting alone starts nothing: ask again in the thread afterwards.
 - The work runs in a session only you can see. Its progress, approval requests and questions are shown to you alone. Only what you let through is posted to the thread, and only that is given to the session that was answering there.
 - In this session, which continues from a channel thread, the agent does not hand work to another agent. If you need another agent, ask for that separately in the thread.
-- An answer shown to you first is posted once, exactly as you saw it, when you press **Post to thread** (**Post to channel** in a code channel). With **Don't post** it stays in the session on the web. When the text does not fit in the card, you read it and decide on the web.
+- An answer is posted once, exactly as you saw it, and only when you press **Post to thread** (**Post to channel** in a code channel). With **Don't post** it stays in the session on the web. When the text does not fit in the card, you read it and decide on the web. When you don't post it, or it no longer waits for you, the line in the thread changes to say that the work stopped. It gives no reason.
 - A posted answer says whose account on which server it used. Everyone in the channel can see it, and so can people who can use this agent in Werft on the web.
 - An answer that contains a masked value, such as a password or token, is not posted. The agent is told to write it again without that value.
 - When the work ends with nothing posted, or an answer you chose to post does not reach the thread, only you are told, with a link to the web.
 - For work moved to a code channel, you are asked where you asked for it, and the answer is posted there too: in the code channel, or in the original thread if you asked there. When the work came from a private channel, an answer is posted in the code channel only while everyone there is also in the original channel. Otherwise only you are told, with a link to the web.
 
-In a channel that has guests, or where that could not be checked, and in a workspace with [Personal account MCP review](#personal-mcp-review) on, **Allow** is not offered and every answer is shown to you first. The same holds when this changes after you chose Allow. In a channel shared with another organization nothing is asked or posted. Nothing is asked either for work requested by a guest, someone from another organization, an API key, a routine or a bot.
+In a channel shared with another organization nothing is asked or posted. Nothing is asked either for work requested by a guest, someone from another organization, an API key, a routine or a bot.
 
-With **Allow**, the engine's auto mode judges for each answer whether it looks sensitive. It is a filter, not a guarantee, so a sensitive answer can still be posted. When you directly ask for that content to be posted to the thread, it can be posted without asking you. To see everything before it is posted, choose **Review before posting**. It does not consider whether others in the channel could already see that data either. For an account with data that must not be seen by others, choose **Review before posting**.
-
-**Review before posting** shows you only the answers that go to the thread. Writing to GitHub, such as a push, a pull request or a comment, is judged by auto mode whichever button you choose, and you are asked only when it blocks one. Anyone who can see the repository can read what was written.
+Only the answers that go to the thread are shown to you first. Writing to GitHub, such as a push, a pull request or a comment, is judged by auto mode, and you are asked only when it blocks one. Anyone who can see the repository can read what was written.
 
 ### When an MCP server refuses a call [#mcp-refusal-notice]
 
@@ -495,19 +512,13 @@ Turning a level off disconnects the connections at that level and deletes their 
 
 Putting in a token or starting a sign-in at a level that is off is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. A server with the workspace level off shows its tools only where the agent's or your own account is used.
 
-### Personal account MCP review switch [#personal-mcp-review]
-
-**Personal account MCP review** (**Review every result from a personal account before posting**), under **Settings › Connections & tools › MCP servers**, is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace owners can change it.
-
-It is a console screen only and cannot be changed with API keys or scripts. Every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
-
 ### Built-in `werft` MCP server
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
 Every tool of this server only reads, except `wait_for`, `propose_task`, `needs_own_account` and `post_to_thread`. `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/sessions/waiting-and-resume#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
 
-The other two serve [using your account in a channel thread](#slack-account-card). `needs_own_account` appears only in a session that answers in a channel thread. It names the servers that need the account of the person asking, and notes that the work needs one of them; Werft then asks that person with the card once the turn ends. `post_to_thread` appears only in a session that works with your account, and posts only to the thread the work was asked for in. Before a post goes, the engine's auto mode or the account's owner decides.
+The other two serve [using your account in a channel thread](#slack-account-card). `needs_own_account` appears only in a session that answers in a channel thread. It names the servers that need the account of the person asking, and notes that the work needs one of them; Werft then asks that person with the card once the turn ends. `post_to_thread` appears only in a session that works with your account, and posts only to the thread the work was asked for in. At every call the account's owner sees the text first and decides.
 
 ## Blocking a tool in a hurry
 

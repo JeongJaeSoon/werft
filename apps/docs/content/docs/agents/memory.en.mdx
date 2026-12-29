@@ -96,7 +96,7 @@ The effective level is the lowest of three values: the **agent setting** (defaul
 
 ### Per-turn judgment
 
-The agent still answers a turn that may not use memory. A turn with no folder to read is `off`, one that only reads is `read_only`, and one with a folder to write is `read_write`.
+The agent still answers a turn that may not use memory. Asked for something that is not in the memory that conversation can read, it says that it is not in that memory and that it cannot tell from there. It does not know whether another folder holds it, and is told the same either way. A turn with no folder to read is `off`, one that only reads is `read_only`, and one with a folder to write is `read_write`.
 
 Even where the [folder table](#folders) gives a folder to write, these turns only read.
 
@@ -175,7 +175,7 @@ Revisions held apart for line alignment (`held_apart`) and revisions quarantined
 <a id="옛-판-내용-지우기" />
 ### Erase an earlier revision's text
 
-Workspace owners and the agent's managers (managing team members) can erase the text of any non-current revision. Other members, other teams' owners, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
+Workspace owners and the agent's managers can erase the text of any non-current revision. Other members, team members included, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
 
 1. In the **Not written down** table on the agent's **Memory** tab, click **Delete** on the row (console screen only).
 2. Review what remains after erasure and confirm.

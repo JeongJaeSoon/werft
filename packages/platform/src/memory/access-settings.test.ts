@@ -30,7 +30,7 @@ const user = (id: string, role: WorkspaceRole): Caller =>
     { kind: "web" },
     crypto.randomUUID(),
   );
-const admin = user(ADMIN, "admin");
+const admin = user(ADMIN, "owner");
 const member = user(MEMBER, "member");
 // A key an owner made, holding every scope an owner has.
 const adminKey = callerFor(
@@ -39,7 +39,7 @@ const adminKey = callerFor(
     id: crypto.randomUUID(),
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   },
   { kind: "api" },
   crypto.randomUUID(),
@@ -80,7 +80,7 @@ function serviceWith(
             status: "ok",
             principal: subject.principal,
             ...(subject.principal.kind === "api_key"
-              ? { keyCreator: { userId: ADMIN, role: "admin" } }
+              ? { keyCreator: { userId: ADMIN, role: "owner" } }
               : {}),
           }),
         },

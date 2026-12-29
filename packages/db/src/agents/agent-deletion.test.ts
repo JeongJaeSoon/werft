@@ -63,7 +63,7 @@ beforeEach(async () => {
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(agents.id, agentId));
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   member = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(member));
 });

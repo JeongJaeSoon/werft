@@ -72,7 +72,7 @@ const sha256 = (text: string) =>
 /** The agent a release belongs to, its workspace, and an owner of it. */
 async function agentOf(releaseId: string) {
   const row = await releaseAgent(db, releaseId);
-  const admin = idOf(await person(db, row.workspaceId, "admin"));
+  const admin = idOf(await person(db, row.workspaceId, "owner"));
   return { ...row, admin };
 }
 

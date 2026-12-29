@@ -37,10 +37,7 @@ import {
   createConsoleChanges,
   createSessionService,
 } from "@werft-ai/platform";
-import {
-  createTempDatabase,
-  type TempDatabase,
-} from "@werft-ai/testkit/postgres";
+import { prepareSharedDatabase } from "@werft-ai/testkit/postgres";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -70,7 +67,7 @@ import {
   withTestPeople,
 } from "./test-support/bearer.ts";
 
-let databaseUrl = process.env.QUEUE_DATABASE_URL;
+const databaseUrl = process.env.QUEUE_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
 
 type Frame = { id?: string; event?: string; data?: string; comment?: string };
@@ -175,7 +172,6 @@ class WatchedLogSink extends MemoryLogSink {
 }
 
 integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
-  let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let notifier: PostgresSessionNotifier;
@@ -192,12 +188,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
   const agentOf = new Map<string, string>();
 
   beforeAll(async () => {
-    // Its own: suites run beside each other, and one that finds the shared
-    // database half migrated fails.
-    database = await createTempDatabase();
-    databaseUrl = database.url;
     pool = new Pool({ connectionString: databaseUrl, max: 8 });
     db = drizzle(pool, { schema });
+    await prepareSharedDatabase(databaseUrl ?? "");
     const catalog = testCatalog({
       repositories: {
         "sample-app": {
@@ -322,7 +315,6 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       await db.delete(apiKeys).where(eq(apiKeys.ownerId, ownerId));
     }
     await pool.end();
-    await database.drop();
   }, 60_000);
 
   async function createdSession(ownerId = owner): Promise<string> {
@@ -611,7 +603,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
 
   test("a NOTIFY on the channel reaches an open console stream as one sessions frame", async () => {
     const sessionId = await createdSession();
-    // The stream is a signed-in person's: the owner's owner, not its key.
+    // The stream is a signed-in person's: a workspace owner's, not a key's.
     const response = await consoleApp.request(
       ...asPerson("/v1/console/stream", {
         headers: { Authorization: bearerFor(owner) },
@@ -663,7 +655,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: owner, userId, role: "admin" });
+      .values({ workspaceId: owner, userId, role: "owner" });
     const { keyId, plaintext } = await issuePersonalKey(db, {
       workspaceId: owner,
       userId,

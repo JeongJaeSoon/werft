@@ -14,7 +14,6 @@ import type {
   RevokeInviteResult,
 } from "@werft-ai/platform";
 import {
-  InvalidCursorError,
   inviteRefusal,
   managesMembers,
   memberVerdict,
@@ -28,6 +27,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNull,
@@ -37,12 +37,15 @@ import {
   sql,
 } from "drizzle-orm";
 import { containsPattern } from "../control-shared.ts";
-import { decodeMemberCursor, encodeMemberCursor } from "../cursors.ts";
+import {
+  decodeMemberCursor,
+  encodeMemberCursor,
+  refuseUncastCursor,
+} from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
-  agentAdminTeams,
   agents,
   invites,
   loginMethods,
@@ -56,13 +59,13 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
-import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
 import { newAdminResult } from "./new-admins.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
+import { hasAgentRelation } from "./relations.ts";
 import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
@@ -320,7 +323,7 @@ async function acceptInviteOnce(
       .where(eq(users.email, invite.email))
       .for("update");
     // While passwords are closed an invite is taken through a provider, by
-    // everyone. The emergency admin's password is for signing in; an answer
+    // everyone. The primary owner's password is for signing in; an answer
     // that set them apart here would tell an invite's holder who they are.
     if (settings.passwordLogin !== "on") {
       return { outcome: "password_closed" };
@@ -380,20 +383,6 @@ async function acceptInviteOnce(
       membership && membership.disabledAt === null
         ? (membership.role as MembershipRole)
         : (invite.role as MembershipRole);
-    // A membership the invite turns back on is as old as it was: for the
-    // emergency admin it must not take the sign-in from the owner's one. A
-    // new membership is the newest, and takes nobody's.
-    if (
-      membership &&
-      membership.disabledAt !== null &&
-      settings.emergencyAdminUserId === userId &&
-      !(await keepsAdminSignIn(tx, userId, {
-        workspaceId: invite.workspaceId,
-        role,
-      }))
-    ) {
-      return { outcome: "emergency_admin" };
-    }
     if (!membership) {
       await tx
         .insert(memberships)
@@ -465,7 +454,7 @@ async function changeMemberRole(
     roleRefusal,
   );
   return decided(async (tx) => {
-    // Ahead of the user rows: naming another emergency admin waits for this,
+    // Ahead of the user rows: handing the workspace over waits for this,
     // and this sees who it named.
     const settings = await lockLoginSettings(tx, "share");
     // Both people's user rows first, as setAccess takes them: re-checked
@@ -492,7 +481,7 @@ async function changeMemberRole(
         and(
           eq(memberships.workspaceId, actor.workspaceId),
           or(
-            eq(memberships.role, "admin"),
+            eq(memberships.role, "owner"),
             eq(memberships.userId, userId),
             eq(memberships.userId, actor.userId),
           ),
@@ -529,15 +518,14 @@ async function changeMemberRole(
         isWorkspaceManager(row.role) && live(row) && row.userId !== userId,
     );
     if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
-      return { outcome: "last_admin" };
-    }
-    // Only an owner is the primary owner.
-    if (settings.emergencyAdminUserId === userId) {
-      return { outcome: "emergency_admin" };
+      return { outcome: "last_owner" };
     }
     // They are an owner and the role differs, so this would demote them.
     if (await isPrimaryOwner(tx, userId, actor.workspaceId)) {
       return { outcome: "primary_owner" };
+    }
+    if (emergencyLoginOf(settings) === userId) {
+      return { outcome: "emergency_login" };
     }
     await tx
       .update(memberships)
@@ -566,83 +554,59 @@ async function changeMemberRole(
   });
 }
 
-type AdministeredAgent = MemberRowRecord["administeredAgents"][number];
+type AdministeredAgent = MemberRowRecord["assignedAgents"][number];
 
-// Mirrors `administers`: a direct owner row, or a live membership of a live
-// team that is owner. Direct wins when both hold.
-async function administeredAgents(
+// The agents each person manages (`hasAgentRelation`), by name; `user` for one
+// they are named on, whatever team they are in.
+async function assignedAgents(
   db: Database,
   workspaceId: string,
   userIds: string[],
 ): Promise<Map<string, AdministeredAgent[]>> {
-  if (userIds.length === 0) return new Map();
-  const live = and(
-    eq(agents.workspaceId, workspaceId),
-    ne(agents.status, "archived"),
-  );
-  const [direct, viaTeam] = await Promise.all([
-    db
-      .select({ userId: agentAdmins.userId, id: agents.id, name: agents.name })
-      .from(agentAdmins)
-      .innerJoin(
-        agents,
-        and(
-          eq(agents.workspaceId, agentAdmins.workspaceId),
-          eq(agents.id, agentAdmins.agentId),
-        ),
-      )
-      .where(
-        and(
-          eq(agentAdmins.workspaceId, workspaceId),
-          inArray(agentAdmins.userId, userIds),
-          live,
-        ),
-      ),
-    db
-      .selectDistinct({
-        userId: memberTeamMembers.userId,
-        id: agents.id,
-        name: agents.name,
-      })
-      .from(agentAdminTeams)
-      .innerJoin(memberTeams, liveAdminTeam())
-      .innerJoin(memberTeamMembers, liveAdminTeamMember())
-      .innerJoin(
-        agents,
-        and(
-          eq(agents.workspaceId, agentAdminTeams.workspaceId),
-          eq(agents.id, agentAdminTeams.agentId),
-        ),
-      )
-      .where(
-        and(
-          eq(agentAdminTeams.workspaceId, workspaceId),
-          inArray(memberTeamMembers.userId, userIds),
-          live,
+  if (userIds.length === 0) return new Map<string, AdministeredAgent[]>();
+  const rows = await db
+    .select({
+      userId: memberships.userId,
+      id: agents.id,
+      name: agents.name,
+      named: sql<boolean>`${exists(
+        db
+          .select({ one: sql`1` })
+          .from(agentAdmins)
+          .where(
+            and(
+              eq(agentAdmins.workspaceId, workspaceId),
+              eq(agentAdmins.agentId, agents.id),
+              eq(agentAdmins.userId, memberships.userId),
+            ),
+          ),
+      )}`,
+    })
+    .from(memberships)
+    .innerJoin(agents, eq(agents.workspaceId, memberships.workspaceId))
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        inArray(memberships.userId, userIds),
+        ne(agents.status, "archived"),
+        hasAgentRelation(
+          db,
+          workspaceId,
+          memberships.userId,
+          agents.id,
+          "manager",
         ),
       ),
-  ]);
-  const byUser = new Map<string, Map<string, AdministeredAgent>>();
-  for (const [via, rows] of [
-    ["user", direct],
-    ["team", viaTeam],
-  ] as const) {
-    for (const row of rows) {
-      const held = byUser.get(row.userId) ?? new Map();
-      byUser.set(row.userId, held);
-      if (!held.has(row.id)) {
-        held.set(row.id, { id: row.id, name: row.name, via });
-      }
-    }
+    )
+    .orderBy(asc(agents.name), asc(agents.id));
+  const byUser = new Map<string, AdministeredAgent[]>();
+  for (const { userId, named, ...agent } of rows) {
+    byUser.set(userId, [
+      ...(byUser.get(userId) ?? []),
+      { ...agent, via: named ? "user" : "team" },
+    ]);
   }
-  return new Map(
-    [...byUser].map(([userId, held]) => [
-      userId,
-      [...held.values()].sort((a, b) =>
-        a.name === b.name ? (a.id < b.id ? -1 : 1) : a.name < b.name ? -1 : 1,
-      ),
-    ]),
-  );
+  return byUser;
 }
 
 async function teamsOf(
@@ -755,20 +719,12 @@ export function createPostgresInviteStore(db: Database): InviteStore {
         )
         .orderBy(asc(memberships.createdAt), asc(memberships.userId))
         .limit(query.limit + 1)
-        .catch((error: unknown) => {
-          // Same as sessions: a well-formed out-of-range timestamp only
-          // fails at the cast.
-          const code = (error as { cause?: { code?: unknown } })?.cause?.code;
-          if (code === "22007" || code === "22008") {
-            throw new InvalidCursorError();
-          }
-          throw error;
-        });
+        .catch(refuseUncastCursor);
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
       const [administered, teams, activity, [counted]] = await Promise.all([
-        administeredAgents(db, workspaceId, userIds),
+        assignedAgents(db, workspaceId, userIds),
         teamsOf(db, workspaceId, userIds),
         lastActivity(db, userIds),
         db
@@ -790,7 +746,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             primaryOwner,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
-            administeredAgents: administered.get(row.userId) ?? [],
+            assignedAgents: administered.get(row.userId) ?? [],
             teams: teams.get(row.userId) ?? [],
             lastActiveAt: activity.get(row.userId) ?? null,
           }),
@@ -807,7 +763,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
     },
     changeMemberRole: (input) =>
       changeMemberRole(db, input).catch((error: unknown) => {
-        if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
+        if (leftWithoutAdmin(error)) return { outcome: "last_owner" as const };
         throw error;
       }),
   };

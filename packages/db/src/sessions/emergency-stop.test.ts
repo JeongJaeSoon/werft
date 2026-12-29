@@ -202,8 +202,8 @@ async function stage(options: { checkpoint?: boolean } = {}) {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const owner = await person(workspaceId, "admin");
-  const admin = await person(workspaceId, "admin");
+  const owner = await person(workspaceId, "owner");
+  const admin = await person(workspaceId, "owner");
   const member = await person(workspaceId, "member");
   const agentId = randomUUID();
   await fixtureAgent(db, {

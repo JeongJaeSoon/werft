@@ -9,10 +9,10 @@ import {
   slackWerftWord,
 } from "@werft-ai/contracts";
 import {
+  noticeStandingOf,
   STANDING_RULES,
   type StandingFact,
   type SurfaceCardClaim,
-  standingOf,
 } from "@werft-ai/platform";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 
@@ -154,12 +154,12 @@ test("the first fact that holds says how it ended, whatever else does", () => {
     (...facts: StandingFact[]) =>
     (fact: StandingFact) =>
       facts.includes(fact);
-  expect(standingOf("ownershipLost", holds())).toBe("up");
-  expect(standingOf("ownershipLost", holds("gone_on"))).toBe("went_on");
-  expect(standingOf("ownershipLost", holds("gone_on", "session_over"))).toBe(
-    "over",
-  );
-  expect(standingOf("mentionLate", holds("thread_muted"))).toBe("muted");
+  expect(noticeStandingOf("ownershipLost", holds())).toBe("up");
+  expect(noticeStandingOf("ownershipLost", holds("gone_on"))).toBe("went_on");
+  expect(
+    noticeStandingOf("ownershipLost", holds("gone_on", "session_over")),
+  ).toBe("over");
+  expect(noticeStandingOf("mentionLate", holds("thread_muted"))).toBe("muted");
 });
 
 // The restart list's [Set again] changes one line of a list that stays: it is
