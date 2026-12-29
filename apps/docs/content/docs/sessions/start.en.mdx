@@ -151,7 +151,7 @@ Any signed-in person who can view a session can read its share scope ([`getSessi
 
 | `scope` value | Who can view |
 | --- | --- |
-| `workspace` | The default (`revision: 0`). For a session started on the web or through the API, the agent's responsible team and managers (`audience_limited: true`); for one started in a public Slack channel, whoever can use the agent. `audience` in the response says who that is |
+| `workspace` | The default (`revision: 0`). For a session started on the web or through the API, whoever started it and people [on the agent's side](/agents/access-by-place) (`audience_limited: true`); for one started in a public Slack channel, whoever can use the agent. `audience` in the response says who that is |
 | `private` | Session creator only |
 | `people` | Creator and users listed in `user_ids` |
 | `team` | Creator and whoever is in the teams of `team_ids` now |

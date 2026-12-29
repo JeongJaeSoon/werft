@@ -774,6 +774,7 @@ domains:
       - tests/code-channel-places.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/docs-access-by-place.
       - tests/docs-budget-held.
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.

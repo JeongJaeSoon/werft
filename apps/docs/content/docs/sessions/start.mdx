@@ -151,7 +151,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 | `scope` 값 | 볼 수 있는 대상 |
 | --- | --- |
-| `workspace` | 기본값(`revision: 0`)이다. 웹과 API에서 시작한 세션은 에이전트의 담당 팀과 관리자(`audience_limited: true`), 공개 Slack 채널에서 시작한 세션은 에이전트를 쓸 수 있는 사람. 응답의 `audience`가 누가 보는지 알린다 |
+| `workspace` | 기본값(`revision: 0`)이다. 웹과 API에서 시작한 세션은 시작한 사람과 에이전트의 [안쪽 사람](/agents/access-by-place)(`audience_limited: true`), 공개 Slack 채널에서 시작한 세션은 에이전트를 쓸 수 있는 사람. 응답의 `audience`가 누가 보는지 알린다 |
 | `private` | 세션을 만든 사람만 |
 | `people` | 만든 사람과 `user_ids`에 지정된 사람 |
 | `team` | 만든 사람과 `team_ids` 팀의 현재 사람 |
