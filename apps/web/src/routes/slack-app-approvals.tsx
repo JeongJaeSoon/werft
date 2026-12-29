@@ -49,7 +49,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { Dash } from "../components/agent-columns.tsx";
@@ -409,11 +409,10 @@ function FilteredApps({
   const narrow = (next: SlackAppApprovalsSearch) =>
     void navigate({ to: SLACK_APPROVALS_PATH, search: next, replace: true });
   const read = reads.every((one) => one.data);
-  const busy = reads.some((one) => one.isPlaceholderData);
   const failure = reads.find((one) => one.isError)?.error;
   const total = reads[0]?.data?.total ?? 0;
   const start = rowOrLastPage(from, total, perPage);
-  const past = read && !busy && start < from;
+  const past = read && start < from;
   useEffect(() => {
     if (past) goTo(start, { replace: true });
   }, [past, start, goTo]);
@@ -421,6 +420,19 @@ function FilteredApps({
   const items = reads
     .flatMap((one) => one.data?.items ?? [])
     .slice(skipped, skipped + perPage);
+  // useQueries gives a new key a new observer, which has no previous data for
+  // placeholderData to keep, so the last list read is held here. A failed read
+  // drops it: its rows would pass for the answer to the new filter.
+  const last = useRef<{ items: typeof items; total: number; start: number }>(
+    undefined,
+  );
+  const fresh = read ? { items, total, start: from } : undefined;
+  useEffect(() => {
+    if (fresh) last.current = fresh;
+    else if (failure) last.current = undefined;
+  });
+  const shown = fresh ?? (failure ? undefined : last.current);
+  const busy = !read && shown !== undefined;
   const other =
     state === "left" && all.counts.approved > 0
       ? ("approved" as const)
@@ -494,25 +506,26 @@ function FilteredApps({
           }}
         />
       ) : null}
-      {read ? (
+      {shown ? (
         <div
           aria-busy={busy}
           className="flex flex-col gap-4 transition-opacity aria-busy:opacity-60 aria-busy:delay-150"
         >
-          {items.length > 0 ? (
-            <AppTable items={items} {...rows} />
+          {shown.items.length > 0 ? (
+            <AppTable items={shown.items} {...rows} />
           ) : (
             <EmptyState size="sm" title={t("slackApprovals.noMatch")} />
           )}
           <ListPagination
             list={{
-              items,
-              start: from,
-              total,
-              hasNext: total >= from + perPage,
+              ...shown,
+              hasNext: shown.total >= shown.start + perPage,
               perPage,
               busy,
-              goTo,
+              // Held rows may offer the page already asked for.
+              goTo: (next) => {
+                if (next !== from) goTo(next);
+              },
             }}
           />
         </div>

@@ -93,6 +93,7 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
     agentId: string,
     state: ConversationCallState,
     cost = 0,
+    pricedBy: "table" | "unknown" = "table",
   ) {
     const bound = ["in_flight", "settled", "resolved"].includes(state);
     const ended = ["settled", "resolved", "released"].includes(state);
@@ -102,7 +103,8 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
         root_kind, requester_user_id, connection_id, path, model, max_tokens,
         max_request_bytes, state, exchange_id, expires_at, usage, cost_usd,
         tokens, created_at, started_at, ended_at, conversation_id,
-        call_class, call_key, attempt, conversation_turn_id)
+        call_class, call_key, attempt, conversation_turn_id,
+        reserve_priced_by, priced_by)
       VALUES (${randomUUID()}, ${owner}, ${agentId},
         convert_to(${randomUUID()}, 'UTF8'), 'none', NULL, 'conn',
         '/v1/messages', 'model', 100, 1000, ${state},
@@ -110,7 +112,8 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
         ${settled ? sql`'{}'::jsonb` : null}, ${settled ? cost : null},
         ${settled ? 10 : null}, ${day}::timestamptz,
         ${bound ? day : null}::timestamptz, ${ended ? day : null}::timestamptz,
-        ${randomUUID()}, 'm2', ${`${randomUUID()}:m2`}, 1, ${turnId})`);
+        ${randomUUID()}, 'm2', ${`${randomUUID()}:m2`}, 1, ${turnId},
+        ${pricedBy}, ${settled ? pricedBy : null})`);
   }
 
   beforeAll(async () => {
@@ -137,8 +140,9 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
     const one = await turn(agentA, [merged]);
     await call(one, agentA, "settled", 0.05);
     await call(one, agentA, "settled", 0.02);
+    await call(one, agentA, "settled", 0, "unknown");
     // It never ran: read nowhere.
-    await call(one, agentA, "released");
+    await call(one, agentA, "released", 0, "unknown");
     await db.insert(sessionOutcomes).values({
       id: randomUUID(),
       ownerId: owner,
@@ -189,6 +193,7 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
       mergedPrCount: 1,
       conversationCostUsd: "0.170000",
       conversationIncompleteCallCount: 1,
+      conversationUnknownPriceCallCount: 1,
       // (4.25 + 0.17) / 1
       costPerMergedPrUsd: "4.420000",
     });
@@ -201,12 +206,14 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
       costUsd: "4.000000",
       conversationCostUsd: "0.170000",
       conversationIncompleteCallCount: 0,
+      conversationUnknownPriceCallCount: 1,
       costPerMergedPrUsd: "4.170000",
     });
     expect(byId.get(agentB)).toMatchObject({
       costUsd: "0.250000",
       conversationCostUsd: "0",
       conversationIncompleteCallCount: 1,
+      conversationUnknownPriceCallCount: 0,
       costPerMergedPrUsd: null,
     });
     expect(record.groups).toHaveLength(2);

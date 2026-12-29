@@ -188,14 +188,18 @@ export {
 } from "./operations/usage-details.tsx";
 export {
   cacheHitRate,
+  FIGURE_GRID,
+  UsageFigure,
   UsageFigures,
   type UsageFiguresProps,
 } from "./operations/usage-figures.tsx";
 export {
+  PHONE_PERIOD,
   USAGE_PERIODS,
   USAGE_SPLITS,
   USAGE_TAB_PERIODS,
   type UsageFilterPick,
+  UsageFilterRow,
   UsageFilters,
   type UsageFiltersProps,
   type UsagePeriod,
