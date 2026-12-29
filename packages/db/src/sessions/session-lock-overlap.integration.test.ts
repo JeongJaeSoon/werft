@@ -7,7 +7,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -20,14 +20,20 @@ import * as schema from "../schema.ts";
 import {
   egressAccesses,
   providerUsage,
+  sessions,
   turns,
   workerCredentials,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { deliverTurn, testWorkerGateway } from "../testing/gateway.ts";
 import { CATALOG } from "../testing/litellm-catalog.ts";
 import { backendPid, waitsOn } from "../testing/lock-wait.ts";
 import { claimedSession, sessionRow } from "../testing/sessions.ts";
-import { addEgressAccessBatch, recordEgressAccess } from "./egress-accesses.ts";
+import {
+  addEgressAccessBatch,
+  type EgressAccessTally,
+  recordEgressAccess,
+} from "./egress-accesses.ts";
 import { holdSessionKey } from "./session-parent-commands.ts";
 
 /**
@@ -74,6 +80,13 @@ integration("writes that overlap on one session", () => {
     await database.drop();
   }, 60_000);
 
+  const addBatch = (tallies: EgressAccessTally[]) =>
+    addEgressAccessBatch(db, {
+      instanceId: randomUUID(),
+      sequence: 1,
+      tallies,
+    });
+
   /** A session whose worker runs the first turn, and each write it gets. */
   async function running() {
     const caller = testCaller(randomUUID());
@@ -99,36 +112,46 @@ integration("writes that overlap on one session", () => {
     });
     const access = (on: Database = db) =>
       recordEgressAccess(on, { ...address(), attemptId });
+    const tally = async () => {
+      const [credential] = await db
+        .select({ tokenHash: workerCredentials.tokenHash })
+        .from(workerCredentials)
+        .where(
+          and(
+            eq(workerCredentials.attemptId, attemptId),
+            eq(workerCredentials.purpose, "egress_report"),
+          ),
+        );
+      if (!credential) throw new Error("no egress credential");
+      return {
+        ...address(),
+        tokenHash: credential.tokenHash,
+        connections: 1,
+        bytesSent: 1,
+        bytesReceived: 1,
+      };
+    };
     return {
       caller,
       sessionId,
       attemptId,
       access,
-      async batch() {
-        const [credential] = await db
-          .select({ tokenHash: workerCredentials.tokenHash })
-          .from(workerCredentials)
-          .where(
-            and(
-              eq(workerCredentials.attemptId, attemptId),
-              eq(workerCredentials.purpose, "egress_report"),
-            ),
-          );
-        if (!credential) throw new Error("no egress credential");
-        return addEgressAccessBatch(db, {
-          instanceId: randomUUID(),
-          sequence: 1,
-          tallies: [
-            {
-              ...address(),
-              tokenHash: credential.tokenHash,
-              connections: 1,
-              bytesSent: 1,
-              bytesReceived: 1,
-            },
-          ],
-        });
-      },
+      tally,
+      batch: async () => addBatch([await tally()]),
+      "next input": () => deliverTurn(gateway, worker),
+      "turn ended at a boundary": () =>
+        gateway.finalize(worker.principal, {
+          ...scope,
+          finalize_key: `${attemptId}:${turnId}`,
+          final_source_sequence: 0,
+          terminal: {
+            status: "interrupted",
+            reason: "ran_long",
+            result: null,
+            usage: null,
+          },
+          checkpoint: null,
+        }),
       usage: () =>
         work.recordProviderUsageAtomic({
           exchangeId: randomUUID(),
@@ -317,6 +340,68 @@ integration("writes that overlap on one session", () => {
       ).toBe(1);
     },
   );
+
+  // The table is one the write comes to once it holds its turn: held there,
+  // it lets the access record take the session and wait for the turn.
+  test.each([
+    ["turn ended at a boundary", "queue_messages IN SHARE MODE", "2"],
+    ["next input", "session_pushes IN ACCESS EXCLUSIVE MODE", "1"],
+  ] as const)(
+    "%s does not deadlock with an access record that waits for its turn",
+    async (kind, table, next) => {
+      const session = await running();
+      let settled = false;
+      let both: Promise<unknown> = Promise.resolve();
+      await heldOpen(
+        (tx) => tx.execute(sql.raw(`LOCK TABLE ${table}`)),
+        async (gate) => {
+          const write = Promise.allSettled([session[kind]()]);
+          expect(await waitsOn(db, gate, () => false)).toBe(true);
+          const [worker] = rowsOf<{ pid: number }>(
+            await db.execute(sql`SELECT pid FROM pg_stat_activity
+              WHERE ${gate}::int = ANY(pg_blocking_pids(pid))`),
+          );
+          if (!worker) throw new Error("nothing waits at the table");
+          const access = Promise.allSettled([session.access()]).finally(() => {
+            settled = true;
+          });
+          both = Promise.all([write, access]);
+          expect(await waitsOn(db, worker.pid, () => settled)).toBe(true);
+        },
+      );
+      expect(await both).toMatchObject([
+        [{ status: "fulfilled" }],
+        [{ status: "fulfilled" }],
+      ]);
+      expect(await session["next input"]()).toBe(next);
+    },
+  );
+
+  test("a batch of several sessions takes them in id order, as an emergency stop does", async () => {
+    const all = await Promise.all(Array.from({ length: 8 }, running));
+    const ids = all.map(({ sessionId }) => sessionId).sort();
+    const tallies = await Promise.all(all.map(({ tally }) => tally()));
+    let settled = false;
+    let added: ReturnType<typeof addBatch> | undefined;
+    await heldOpen(
+      (tx) =>
+        tx.execute(sql`SELECT 1 FROM sessions WHERE id = ${ids[4]} FOR UPDATE`),
+      async (pid, tx) => {
+        added = addBatch(tallies).finally(() => {
+          settled = true;
+        });
+        expect(await waitsOn(db, pid, () => settled)).toBe(true);
+        // It waits for the fifth: the four before it are taken, none after.
+        const free = await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(inArray(sessions.id, ids))
+          .for("update", { skipLocked: true });
+        expect(free.map(({ id }) => id).sort()).toEqual(ids.slice(4));
+      },
+    );
+    expect(await added).toMatchObject({ outcome: "added", rows: 8 });
+  });
 
   test.each([
     ["an access record", (session) => session.access],
