@@ -199,6 +199,41 @@ describe("에이전트 예산 탭", () => {
     ]);
   });
 
+  test("768~900px에서는 열 없이 휴대폰과 같은 줄과 상태만 있다", async () => {
+    setSystemTime(NOW);
+    const all = window.matchMedia;
+    const asked: string[] = [];
+    window.matchMedia = ((query: string) => {
+      asked.push(query);
+      return query === "(48rem <= width <= 900px)"
+        ? { matches: true, addEventListener() {}, removeEventListener() {} }
+        : all.call(window, query);
+    }) as typeof window.matchMedia;
+    try {
+      renderAt("/operations/limits", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/agent-budgets": () =>
+          page([row("빨리 쓰는 이", 100, 85), row("문서 지기", 100, 0)]),
+      });
+      const budgets = await table();
+      expect(asked).toContain("(48rem <= width <= 900px)");
+      expect(within(budgets).queryAllByRole("columnheader")).toEqual([]);
+      // The avatar's initials come first in the cell.
+      expect(cellsOf(budgets)).toEqual([
+        [
+          "빨쓰빨리 쓰는 이$85.00 / $100.00 · 85%다 쓰는 날 12월 19일",
+          "스스로 하는 일 멈춤",
+        ],
+        ["문지문서 지기$0.00 / $100.00 · 0%", ""],
+      ]);
+      expect(
+        within(budgets).getByRole("link", { name: "빨리 쓰는 이" }),
+      ).toBeTruthy();
+    } finally {
+      window.matchMedia = all;
+    }
+  });
+
   test("진행 중인 호출이 잡아 둔 금액이 있는 에이전트에만 쓴 돈 아래에 그 금액이 있고, 상태도 그것까지 센다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/limits", {
