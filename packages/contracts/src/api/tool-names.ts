@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MCP_SERVER_ID_PATTERN, MCP_TOOL_PREFIX } from "../agents/agents.ts";
+import type { BuiltinMcpServerName } from "../agents/builtin-mcp.ts";
 
 export const MCP_TOOL_NAME_MAX = 128;
 
@@ -55,6 +56,20 @@ export function mcpToolOfServer(name: string, server: string): boolean {
     name.length > prefix.length &&
     isMcpToolName(name)
   );
+}
+
+/**
+ * The tool of the built-in `server` that `name` calls, or null when it calls
+ * another server's. A server's own name may end in `_`; no built-in tool's
+ * begins with one.
+ */
+export function builtinMcpToolOf(
+  server: BuiltinMcpServerName,
+  name: string,
+): string | null {
+  if (!mcpToolOfServer(name, server)) return null;
+  const tool = name.slice(`${MCP_TOOL_PREFIX}${server}__`.length);
+  return tool.startsWith("_") ? null : tool;
 }
 
 /**

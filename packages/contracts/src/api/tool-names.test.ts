@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  builtinMcpToolOf,
   isMcpServerWildcard,
   isMcpToolName,
   mcpServerWildcard,
@@ -74,6 +75,15 @@ describe("the mcp__ name rule", () => {
     expect(mcpToolOfServer("mcp__docs___read", "docs_")).toBe(true);
     expect(mcpToolOfServer("mcp__docs__read", "docs_")).toBe(false);
     expect(mcpToolOfServer("mcp__docs__", "docs")).toBe(false);
+  });
+
+  test("a built-in server's tool is told by the server's whole name", () => {
+    for (const server of ["github", "werft"] as const) {
+      expect(builtinMcpToolOf(server, `mcp__${server}__search`)).toBe("search");
+      for (const other of [`${server}_`, `${server}_x`, "docs"]) {
+        expect(builtinMcpToolOf(server, `mcp__${other}__search`)).toBeNull();
+      }
+    }
   });
 
   test("a name past an id ending in _ must leave a tool of its own", () => {

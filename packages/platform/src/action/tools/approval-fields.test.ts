@@ -49,6 +49,18 @@ test("a workflow's inputs named for a count are shown and can be approved, one n
   }
 });
 
+test("only the server named github has those arguments", () => {
+  const hiddenOf = (server: string) =>
+    hiddenFields(
+      `mcp__${server}__dispatch_workflow`,
+      { inputs: {} },
+      () => true,
+    );
+  expect(hiddenOf("github")).toEqual(["inputs"]);
+  expect(hiddenOf("github_")).toEqual([]);
+  expect(hiddenOf("github_x")).toEqual([]);
+});
+
 test("arguments that could not be checked for secrets make no card", () => {
   expect(() => shownInput({ body: "a ".repeat(17 * 1024 * 1024) })).toThrow(
     expect.objectContaining({ code: "INPUT_TOO_LARGE" }),

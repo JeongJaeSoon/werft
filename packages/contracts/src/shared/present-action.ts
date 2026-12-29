@@ -1,5 +1,8 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
-import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
+import {
+  BUILTIN_MCP_SERVER_NAMES,
+  WERFT_MCP_SERVER,
+} from "../agents/builtin-mcp.ts";
 import { isRecord } from "./record.ts";
 
 /*
@@ -503,7 +506,14 @@ function lineOf(
   }
   if (tool.startsWith(MCP_TOOL_PREFIX)) {
     const rest = tool.slice(MCP_TOOL_PREFIX.length);
-    const split = rest.indexOf("__");
+    let split = rest.indexOf("__");
+    // No tool of a built-in server begins with `_`: the id goes on instead.
+    if (
+      rest[split + 2] === "_" &&
+      BUILTIN_MCP_SERVER_NAMES.some((id) => rest.startsWith(`${id}__`))
+    ) {
+      split += 1;
+    }
     if (split > 0 && split < rest.length - 2) {
       return {
         verb: verb("useMcpTool", {

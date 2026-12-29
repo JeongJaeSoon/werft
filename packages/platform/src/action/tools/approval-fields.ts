@@ -1,4 +1,5 @@
 import {
+  builtinMcpToolOf,
   GITHUB_MCP_SERVER,
   type GitHubMcpTool,
   isRecord,
@@ -59,9 +60,9 @@ export function hiddenFields(
   input: unknown,
   hidden: (field: string, value: unknown) => boolean,
 ): string[] {
-  if (!name.startsWith(GITHUB_TOOL_PREFIX) || !isRecord(input)) return [];
-  const tool = name.slice(GITHUB_TOOL_PREFIX.length) as GitHubMcpTool;
-  const kinds = APPROVAL_FIELDS[tool];
+  const tool = builtinMcpToolOf(GITHUB_MCP_SERVER, name);
+  if (tool === null || !isRecord(input)) return [];
+  const kinds = APPROVAL_FIELDS[tool as GitHubMcpTool];
   if (kinds === undefined) return [];
   return Object.keys(input).filter(
     (field) => kinds[field] !== "text" && hidden(field, input[field]),
