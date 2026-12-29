@@ -157,7 +157,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `team` | 作成者と `team_ids` チームの現在メンバー |
 | `private_channel` | エージェントを使える現在の非公開 Slack チャンネルメンバー |
 
-担当チームが見る `workspace` セッションは、共有した時点の担当チームに結び付く。担当チームが変わってもそのチームが見続け、新しいチームには開かない（[担当チームを変えると](/agents/permissions#change-team)）。
+担当チームが見る `workspace` セッションは、共有した時点の担当チームに結び付く。担当チームが変わってもそのチームが見続け、新しいチームには開かない（[担当チームを変えると](/agents/managers#change-team)）。
 
 セッション作成時に `share_scope`（`private`・`workspace`）を送るとその範囲で開き、省略すると `workspace` になる。Web ログインで送った値だけがその人の次の既定値（`GET /v1/auth/me` の `session_defaults.share_scope`）として記憶される。API キーで送った値と後からの範囲変更は記憶を変えず、サーバーが記憶した値を省略したリクエストに補うこともない。
 
