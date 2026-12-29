@@ -152,6 +152,7 @@ class Worker {
   readonly #preparer = new GitWorkspace(workspace, []);
   readonly #gateway: FakeWorkerGateway;
   readonly #objects: MemoryCheckpointObjectStore;
+  readonly #pins = new Map<string, string>();
   #claim!: BootstrapClaimResponse;
 
   constructor(
@@ -160,6 +161,9 @@ class Worker {
     private readonly from?: Saved,
   ) {
     this.#objects = from?.objects ?? createMemoryCheckpointObjectStore();
+    for (const { id, commit } of descriptor.additional_repositories ?? []) {
+      if (commit !== undefined) this.#pins.set(id, commit);
+    }
     this.#gateway = new (class extends FakeWorkerGateway {
       override async requestCheckpoint(request: CheckpointRequest) {
         const response = await super.requestCheckpoint(request);
@@ -248,15 +252,17 @@ class Worker {
         [{ type: "user", uuid: "u1", message: "hi" }],
       );
     }
-    // As the worker does once the restore is done, and pins what came.
+    // As the worker does once the restore is done: it pins what came, and
+    // the session loses what did not.
     const { workspace: descriptor } = this.#claim;
-    const { commits } = await this.#preparer.attachRepositories({
+    const { commits, failed } = await this.#preparer.attachRepositories({
       descriptor,
       signal: signal(),
     });
+    for (const id of failed) this.detach(id);
     for (const repository of descriptor.additional_repositories ?? []) {
-      const pinned = commits.get(repository.id);
-      if (pinned !== undefined) repository.commit = pinned;
+      repository.commit ??= commits.get(repository.id) as string;
+      this.#pin(repository.id, repository.commit);
     }
     return plan;
   }
@@ -271,7 +277,13 @@ class Worker {
         ...(descriptor.additional_repositories ?? []),
         { ...repository, commit: pin },
       ];
+      this.#pin(id, pin);
     }
+  }
+
+  /** The server keeps the first commit it was told of. */
+  #pin(id: string, commit: string) {
+    if (!this.#pins.has(id)) this.#pins.set(id, commit);
   }
 
   /** As a repository whose pinned commit could not be fetched any more. */
@@ -302,12 +314,11 @@ class Worker {
     );
     const manifest = claude.checkpointCodec.decode(bytes as Uint8Array);
     await acceptedByServer(manifest, this.#objects);
-    return {
-      manifest,
-      ref,
-      objects: this.#objects,
-      workspace: structuredClone(claim.workspace),
-    };
+    const served = structuredClone(claim.workspace);
+    for (const repository of served.additional_repositories ?? []) {
+      repository.commit = this.#pins.get(repository.id) as string;
+    }
+    return { manifest, ref, objects: this.#objects, workspace: served };
   }
 }
 
@@ -628,8 +639,12 @@ describe("a session that attached repositories while it ran", () => {
       expect(again.manifest.workspace.remoteBase?.commits).toContain(tip);
       expect(again.manifest.workspace.bundle.bytes).toBeLessThan(10_000);
       const before = await all();
-      await next(again);
+      // The claim still names the commit the remote lost.
+      const { worker: later } = await next(again);
       expect(await all()).toEqual(before);
+      expect((await inWorkspace("rev-parse", "app/main")).trim()).toBe(tip);
+      await commit(workspace, { "more.txt": "after that\n" });
+      expect((await later.save()).manifest.workspace.remoteBase).toBeDefined();
     },
   );
 });

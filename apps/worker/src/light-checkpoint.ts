@@ -15,6 +15,7 @@ import type { SessionHistory } from "./capture-history.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import { messageOf } from "./message-of.ts";
 import {
+  goneFromRemote,
   type RemoteBase,
   RemoteBaseRefused,
   type RepositoryAccess,
@@ -105,6 +106,42 @@ export function remoteBases(
         ...bases,
       ]
     : bases;
+}
+
+/**
+ * The commits of `bases` their repositories no longer have. The claim names an
+ * attached repository by the commit the session was first given, for good. Where
+ * that one is gone and the session was moved off it before, the claim is set to
+ * one it builds on now, or the attach after the restore would drop the
+ * repository.
+ */
+export async function goneBases(
+  { workspace }: Pick<BootstrapClaimResponse, "workspace">,
+  bases: readonly RemoteBase[],
+  signal: AbortSignal,
+): Promise<string[]> {
+  const repositoryOf = ({ access }: RemoteBase) =>
+    workspace.additional_repositories?.find(
+      ({ id }) => id === access.attachedId,
+    );
+  const gone = await goneFromRemote(
+    bases.map((base) => {
+      const first = repositoryOf(base)?.commit;
+      const commits = new Set([...base.commits, ...(first ? [first] : [])]);
+      return { access: base.access, commits: [...commits] };
+    }),
+    signal,
+  );
+  for (const base of bases) {
+    const repository = repositoryOf(base);
+    const kept = base.commits.find((commit) => !gone.includes(commit));
+    if (repository?.commit && gone.includes(repository.commit) && kept) {
+      repository.commit = kept;
+    }
+  }
+  return gone.filter((commit) =>
+    bases.some(({ commits }) => commits.includes(commit)),
+  );
 }
 
 /**

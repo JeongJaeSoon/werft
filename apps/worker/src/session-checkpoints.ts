@@ -85,6 +85,7 @@ import {
   attachedKnown,
   attachMoved,
   captureOntoChain,
+  goneBases,
   type LeftToRemote,
   ownCommits,
   type RemoteBaseOptions,
@@ -110,7 +111,6 @@ import {
 import {
   fetchBesideTree,
   fetchRemoteBases,
-  goneFromRemote,
   notCloned,
   RemoteBaseRefused,
   RemoteBaseUnreachable,
@@ -604,7 +604,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const remotes = firstBase && ([firstBase, ...moreBases] as const);
     // A base commit its repository no longer has: that history cannot be
     // restored, so the session's work goes onto the branch as it is now.
-    const gone = await goneFromRemote(remotes ?? [], signal);
+    const gone = await goneBases(claim, remotes ?? [], signal);
     const still = (commits: readonly string[]) =>
       commits.filter((commit) => !gone.includes(commit));
     const replaced = gone.length > 0;
