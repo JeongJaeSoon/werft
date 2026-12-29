@@ -362,6 +362,78 @@ describe("연동 계정의 MCP 서버", () => {
     expect(await screen.findByText("연결한 계정이 없습니다")).toBeTruthy();
   });
 
+  test("a changed tool shows on the row before it is read, then by name in the window, where the person turns on what the workspace lets through", async () => {
+    let items = [
+      signedIn({
+        tools_unread: { added: 2, now_writes: 0, now_reads: 0, removed: 1 },
+      }),
+    ];
+    const read = signedIn({
+      tool_count: 8,
+      tools_off: [
+        { name: "create_issue", reason: "new", can_turn_on: false },
+        { name: "search_issues", reason: "new", can_turn_on: true },
+      ],
+    });
+    const { api } = renderAt("/account", {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items }),
+      [`POST ${LIST}/${DOCS}/tools/refresh`]: () => {
+        items = [read];
+        return json(200, {
+          ...read,
+          tool_changes: {
+            added: ["create_issue", "search_issues"],
+            now_writes: [],
+            now_reads: [],
+            removed: ["old_search"],
+          },
+        });
+      },
+      [`POST ${LIST}/${DOCS}/tools/turn-on`]: () => {
+        items = [
+          signedIn({ tool_count: 8, tools_off: read.tools_off?.slice(0, 1) }),
+        ];
+        return json(200, items[0]);
+      },
+    });
+    const user = await setupUser();
+    expect((await rowOf("docs")).textContent).toContain(
+      "새 도구 2개 · 없어진 도구 1개",
+    );
+    const details = await openRow(user, "docs");
+    expect(details.textContent).toContain("이 서버의 도구가 바뀌었습니다");
+    const [again] = within(details).getAllByRole("button", {
+      name: "도구 다시 읽기",
+    });
+    await user.click(again as HTMLElement);
+    await within(details).findByText("도구 3개가 바뀌었습니다");
+    expect(
+      within(details)
+        .getAllByRole("listitem")
+        .map((line) => line.textContent),
+    ).toEqual([
+      "새 도구 1개: search_issues. 꺼져 있습니다.켜기",
+      "새 도구 1개: create_issue. 꺼져 있습니다.",
+      "없어진 도구 1개: old_search",
+    ]);
+    expect(details.textContent).toContain(
+      "켜기가 없는 도구는 워크스페이스 오너가 허용해야 쓸 수 있습니다.",
+    );
+    expect(details.textContent).not.toContain("이 서버의 도구가 바뀌었습니다");
+    await user.click(
+      within(details).getByRole("button", { name: "search_issues 켜기" }),
+    );
+    const said = await within(details).findByText(/^도구를 켰습니다/);
+    expect(said.textContent).toBe("도구를 켰습니다: search_issues");
+    expect(document.activeElement).toBe(said);
+    expect(details.textContent).toContain("새 도구 1개: create_issue. 꺼져");
+    expect(writes(api.calls).map(({ path, body }) => [path, body])).toEqual([
+      [`${LIST}/${DOCS}/tools/refresh`, null],
+      [`${LIST}/${DOCS}/tools/turn-on`, { tools: ["search_issues"] }],
+    ]);
+  });
+
   test("reading the tools again says so and refuses in the window", async () => {
     let refuse = true;
     renderAt("/account", {
@@ -385,9 +457,11 @@ describe("연동 계정의 MCP 서버", () => {
     refuse = false;
     await user.click(again);
     expect(
-      await screen.findByText("docs의 도구를 다시 읽었습니다."),
+      await within(details).findByText("docs의 도구를 다시 읽었습니다."),
     ).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      within(details).queryByText("이 서버는 개인 계정을 받지 않습니다."),
+    ).toBeNull();
   });
 
   test("the person's sign-in finishes on their own connection and comes back here", async () => {

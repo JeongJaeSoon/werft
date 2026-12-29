@@ -13,6 +13,10 @@ import { type ReactNode, useState } from "react";
 import { useRole } from "../auth/guard.tsx";
 import { McpImpactLine } from "../components/mcp-impact.tsx";
 import { mcpServerTitle } from "../components/mcp-server-mark.tsx";
+import {
+  McpToolChangesNotice,
+  mcpToolsReadOutcome,
+} from "../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { losingText } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -43,6 +47,7 @@ export function useMcpServerActions(server: ListedMcpServer) {
   const [removing, setRemoving] = useState<"disconnect" | "delete" | null>(
     null,
   );
+  const [turnedOn, setTurnedOn] = useState<readonly string[]>([]);
   const refused = (text: string) => {
     setRemoving(null);
     setOutcome({ kind: "error", text });
@@ -67,13 +72,46 @@ export function useMcpServerActions(server: ListedMcpServer) {
       ),
     {
       onDone: (answer) =>
-        setOutcome({
-          kind: "notice",
-          text: t("workspaceMcp.refreshed", {
+        setOutcome(
+          mcpToolsReadOutcome(
+            t,
             name,
-            count: String(answer.tools.length),
-          }),
+            answer.tool_changes,
+            t("workspaceMcp.refreshed", {
+              name,
+              count: String(answer.tools.length),
+            }),
+          ),
+        ),
+      onRefused: refused,
+    },
+  );
+  const turnOn = useServerWrite(
+    (client, tools: readonly string[]) => {
+      const chosen = Object.fromEntries(
+        server.tools.flatMap(({ name: tool, choice }) =>
+          choice ? [[tool, choice]] : [],
+        ),
+      );
+      return unwrap(
+        client.PUT("/v1/workspace/mcp-servers/{id}/tools", {
+          params,
+          body: {
+            tool_default: server.tool_default,
+            tool_choices: {
+              ...chosen,
+              ...Object.fromEntries(
+                tools.map((tool) => [tool, "allow" as const]),
+              ),
+            },
+            expected_tool_default: server.tool_default,
+            expected_tool_choices: chosen,
+          },
         }),
+      );
+    },
+    {
+      onDone: (_, tools) => setTurnedOn((before) => [...before, ...tools]),
       onRefused: refused,
     },
   );
@@ -147,6 +185,7 @@ export function useMcpServerActions(server: ListedMcpServer) {
       start.isPending ||
       refresh.isPending ||
       rules.isPending ||
+      turnOn.isPending ||
       disconnect.isPending ||
       remove.isPending,
     leaving: start.isPending,
@@ -165,12 +204,23 @@ export function useMcpServerActions(server: ListedMcpServer) {
       setOutcome(null);
       refresh.mutate(undefined);
     },
+    /** What the last read here found changed. */
+    toolChanges: refresh.data?.tool_changes,
+    turnedOn,
+    turnOn: (tools: readonly string[]) => {
+      setOutcome(null);
+      setRulesOutcome(null);
+      turnOn.mutate(tools);
+    },
     /** `reset` as WorkspaceMcpTools asks for it. */
     saveRules: (body: PutWorkspaceMcpToolsRequest, reset: () => void) => {
       setOutcome(null);
       setRulesOutcome(null);
       rules.mutate(body, {
-        onSuccess: reset,
+        onSuccess: () => {
+          setTurnedOn([]);
+          reset();
+        },
         onError: (error) => {
           if (isApiError(error, "VERSION_MISMATCH")) reset();
         },
@@ -222,6 +272,31 @@ export function ServerAlert({
   );
 }
 
+/** What changed among the server's tools, and turning on the ones off since. */
+export function ServerToolChanges({
+  server,
+  actions,
+}: {
+  readonly server: ListedMcpServer;
+  readonly actions: McpServerActions;
+}) {
+  return (
+    <McpToolChangesNotice
+      unread={server.tools_unread}
+      changes={actions.toolChanges}
+      off={server.tools.flatMap(({ name, off }) =>
+        // One that now writes is a decision for the list, tool by tool.
+        off ? [{ name, reason: off, turnsOn: off !== "now_writes" }] : [],
+      )}
+      busy={actions.busy}
+      onRead={
+        server.connection.state === "active" ? actions.refresh : undefined
+      }
+      onTurnOn={actions.turnOn}
+    />
+  );
+}
+
 /** The tool table, with the read of it again while the server is connected. */
 export function ServerToolRules({
   server,
@@ -240,6 +315,11 @@ export function ServerToolRules({
       server={server}
       busy={busy}
       each={each}
+      notice={
+        // Google Drive's page has it over the list that opens there.
+        each ? null : <ServerToolChanges server={server} actions={actions} />
+      }
+      turnedOn={actions.turnedOn}
       actions={
         server.connection.state === "active" ? (
           <RowAction

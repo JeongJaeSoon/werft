@@ -19,6 +19,7 @@ const ID = "3f2b1c4d-0000-4000-8000-000000000001";
 const TOOLS = `${LIST}/${ID}/tools`;
 const AT = "2026-11-15T01:00:00.000Z";
 const OWNER = { user_id: USER_ID, display_name: "Owner" };
+type Tool = WorkspaceMcpServer["tools"][number];
 
 function server(over: Partial<WorkspaceMcpServer> = {}): WorkspaceMcpServer {
   return {
@@ -536,6 +537,177 @@ describe("워크스페이스 MCP 도구 권한", () => {
     );
     expect(row.querySelectorAll("img, script, b, a").length).toBe(0);
   });
+});
+
+describe("워크스페이스 MCP 서버의 바뀐 도구", () => {
+  const NONE = { added: [], now_writes: [], now_reads: [], removed: [] };
+  const [search, edit] = server().tools as [Tool, Tool];
+  const offTool = (name: string, off: Tool["off"]): Tool => ({
+    name,
+    description: null,
+    read_only: off === "now_reads",
+    choice: null,
+    allowed: false,
+    off,
+  });
+  const CHANGED = [
+    search,
+    { ...edit, choice: null, allowed: false, off: "now_writes" as const },
+    offTool("create_issue", "new"),
+    offTool("search_issues", "new"),
+    offTool("tidy", "now_reads"),
+  ];
+  const again = (row: HTMLElement) =>
+    within(row).getAllByRole("button", { name: /도구 다시 읽기$/ });
+
+  test("a server whose list a session saw change says how many before it is read again, on the list and its page", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        server({
+          tools_unread: { added: 2, now_writes: 1, now_reads: 0, removed: 1 },
+        }),
+      ]),
+    );
+    const list = await screen.findByRole("table", {
+      name: "워크스페이스 서버",
+    });
+    const said = "새 도구 2개 · 쓰기로 바뀐 도구 1개 · 없어진 도구 1개";
+    expect(list.textContent).toContain(said);
+    const { row } = await opened();
+    expect(row.textContent).toContain(
+      `이 서버의 도구가 바뀌었습니다${said} · 다시 읽으면 어떤 도구인지 보입니다.`,
+    );
+  });
+
+  test("the same lists say nothing", async () => {
+    renderAt(PAGE, routes([server()]));
+    const { row } = await opened();
+    expect(row.textContent).not.toContain("바뀌었습니다");
+    expect(row.textContent).not.toContain("꺼져 있는 도구");
+  });
+
+  test("reading again names each kind of change, and turning the new ones on keeps every other word and the edit under way", async () => {
+    let current = server({
+      tools_unread: { added: 2, now_writes: 1, now_reads: 1, removed: 1 },
+    });
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
+      [`POST ${TOOLS}/refresh`]: () => {
+        current = server({ tools: CHANGED });
+        return json(200, {
+          ...current,
+          tool_changes: {
+            added: ["create_issue", "search_issues"],
+            now_writes: ["edit_page"],
+            now_reads: ["tidy"],
+            removed: ["old_search"],
+          },
+        });
+      },
+      [`PUT ${TOOLS}`]: () => {
+        current = server({
+          tools: CHANGED.map((tool) =>
+            tool.off === "new"
+              ? { ...tool, off: undefined, choice: "allow", allowed: true }
+              : tool,
+          ),
+        });
+        return json(200, { server: current, receipt_id: RECEIPT_ID });
+      },
+    });
+    const { row, user } = await opened();
+    await user.click(again(row).at(-1) as HTMLElement);
+    await within(row).findByText("도구 5개가 바뀌었습니다");
+    expect(
+      await screen.findByText(
+        "wiki의 도구를 다시 읽었습니다. 도구 5개가 바뀌었습니다.",
+      ),
+    ).toBeTruthy();
+    const lines = within(row)
+      .getAllByRole("listitem")
+      .map((line) => line.textContent);
+    expect(lines).toEqual([
+      "새 도구 2개: create_issue, search_issues. 꺼져 있습니다.켜기",
+      "쓰기로 바뀐 도구 1개: edit_page. 읽기만 허용한 서버라 껐습니다.",
+      "읽기로 바뀐 도구 1개: tidy. 켤 때까지 꺼져 있습니다.켜기",
+      "없어진 도구 1개: old_search",
+    ]);
+    expect(row.textContent).not.toContain("이 서버의 도구가 바뀌었습니다");
+    const choice = (name: string) =>
+      within(row).getByLabelText(`${name} 오너 값`) as HTMLSelectElement;
+    expect(choice("create_issue").selectedOptions[0]?.textContent).toBe("꺼짐");
+
+    await user.selectOptions(choice("search"), "block");
+    await user.click(
+      within(row).getByRole("button", {
+        name: "create_issue, search_issues 켜기",
+      }),
+    );
+    const said = await within(row).findByText(/^도구를 켰습니다/);
+    expect(said.textContent).toBe(
+      "도구를 켰습니다: create_issue, search_issues",
+    );
+    expect(document.activeElement).toBe(said);
+    expect(choice("search").value).toBe("block");
+    expect(choice("create_issue").value).toBe("allow");
+    await user.click(
+      within(row).getByRole("button", { name: "wiki 도구 권한 저장" }),
+    );
+    const on = { create_issue: "allow", search_issues: "allow" };
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "PUT" && call.path === TOOLS)
+          .map((call) => call.body),
+      ).toEqual([
+        {
+          tool_default: "read_only",
+          tool_choices: on,
+          expected_tool_default: "read_only",
+          expected_tool_choices: {},
+        },
+        {
+          tool_default: "read_only",
+          tool_choices: { ...on, search: "block" },
+          expected_tool_default: "read_only",
+          expected_tool_choices: on,
+        },
+      ]),
+    );
+  });
+
+  test("tools still off are named for whoever comes later, with no reading of their own", async () => {
+    renderAt(PAGE, routes([server({ tools: CHANGED })]));
+    const { row } = await opened();
+    expect(row.textContent).toContain("꺼져 있는 도구 4개");
+    expect(row.textContent).toContain(
+      "새 도구 2개: create_issue, search_issues. 꺼져 있습니다.",
+    );
+  });
+
+  test.each([
+    [NONE, "wiki의 도구를 다시 읽었습니다. 바뀐 도구가 없습니다."],
+    [
+      { ...NONE, unfinished: true },
+      "wiki의 도구 목록을 끝까지 읽지 못해 전에 읽은 목록을 그대로 둡니다. 잠시 뒤 다시 읽어 주세요.",
+    ],
+    [undefined, "wiki의 도구를 다시 읽었습니다. 2개입니다."],
+  ])(
+    "a reading that found nothing changed says what it came to: %#",
+    async (tool_changes, said) => {
+      renderAt(PAGE, {
+        ...routes([server()]),
+        [`POST ${TOOLS}/refresh`]: () =>
+          json(200, { ...server(), ...(tool_changes ? { tool_changes } : {}) }),
+      });
+      const { row, user } = await opened();
+      await user.click(again(row)[0] as HTMLElement);
+      expect(await screen.findByText(said)).toBeTruthy();
+      expect(within(row).queryAllByRole("listitem")).toEqual([]);
+    },
+  );
 });
 
 describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
