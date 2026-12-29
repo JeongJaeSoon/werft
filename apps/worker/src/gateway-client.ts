@@ -44,10 +44,13 @@ import {
   type ParkDeclinedResponse,
   type PendingControlRequest,
   type PendingControlResponse,
+  type PrivateRepositoriesRequest,
+  type PrivateRepositoriesResponse,
   type ProtectedCommitsRequest,
   type ProtectedCommitsResponse,
   parkDeclinedResponseSchema,
   pendingControlResponseSchema,
+  privateRepositoriesResponseSchema,
   protectedCommitsResponseSchema,
   type RegisterPendingRequest,
   type RegisterPendingResponse,
@@ -348,6 +351,16 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
       "/attached-environment",
       request,
       attachedEnvironmentResponseSchema,
+    );
+  }
+
+  privateRepositories(
+    request: PrivateRepositoriesRequest,
+  ): Promise<PrivateRepositoriesResponse> {
+    return this.post(
+      "/private-repositories",
+      request,
+      privateRepositoriesResponseSchema,
     );
   }
 

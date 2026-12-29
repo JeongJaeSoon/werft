@@ -1,5 +1,5 @@
 ---
-title: "SSO provider values and reason codes"
+title: "SSO provider values"
 description: "Find the values to enter per provider and the reason codes on screen"
 pageId: "P36"
 docType: "Reference"
@@ -10,7 +10,7 @@ outcome: "Find the values to enter per provider and the reason codes on screen"
 <a id="계약" />
 ## Contract
 
-This page is where you look up the values of [Configure SSO sign-in](/run-server/self-hosting/sso) per provider. werft-side values (screen names, states, reason codes) are set by the werft code. IdP-side screens and menu names can be changed by each provider, so read the provider's own documentation alongside.
+This page is where you look up the values of [SSO sign-in](/run-server/self-hosting/sso) per provider. werft-side values (screen names, states, reason codes) are set by the werft code. IdP-side screens and menu names can be changed by each provider, so read the provider's own documentation alongside.
 
 <a id="확인-상태" />
 ### Verification status
@@ -54,7 +54,7 @@ A provider that had **Join without an invite** on with no allowed domains before
 
 ### Signing in again to confirm it is you [#reauth]
 
-A person who signs in only with SSO, without a password, signs in again to prove who they are: a primary owner when they [transfer the role](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수), and an owner or primary owner when they schedule the [deletion of a hidden conversation](/run-server/self-hosting/reference/storage#삭제하면). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred and no deletion is scheduled. Only this value decides, not the provider's name. Signing in again once counts for one transfer or one scheduling.
+A person who signs in only with SSO, without a password, signs in again to prove who they are: a primary owner when they [transfer the role](/members#primary-owner), and an owner or primary owner when they schedule the [deletion of a hidden conversation](/run-server/self-hosting/reference/storage#삭제하면). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred and no deletion is scheduled. Only this value decides, not the provider's name. Signing in again once counts for one transfer or one scheduling.
 
 An owner or primary owner who has no password and signs in only with a service that does not send `auth_time` (Google, for example) cannot schedule the deletion of a hidden conversation. It takes a password. **Create** for a password in the console asks for the same confirmation, so the operator issues a token with `reset-password` of [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) to make one. While password login is off, this works only for the primary owner.
 

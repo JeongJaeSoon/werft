@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type MemoryDocumentId,
@@ -40,6 +39,7 @@ import {
   viewerFor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 
 describe("an agent's memory refusals over the real policy and store", () => {
@@ -639,20 +639,36 @@ describe("an agent's memory refusals over the real policy and store", () => {
         body: "- mine still\n",
       })),
     ).toEqual({ document_id: mine, revision: 2 });
-    const key = generateKeyPairSync("ed25519").privateKey;
-    for (const [body, reason_code] of [
-      [key.export({ type: "pkcs8", format: "pem" }).toString(), "secret"],
-      ["", "size"],
+    const setting = fakeSecret("strong-password");
+    const inCode = fakeSecret("strong-password", 1);
+    const password = `password: ${setting}\n`;
+    for (const [body, details, message] of [
+      [`# DB\n${password}`, { reason_code: "secret", lines: [2] }, /line 2$/],
+      [
+        `${password}\n- host: db\npassword = "${inCode}"\n`,
+        { reason_code: "secret", lines: [1, 4] },
+        /line 1, 4$/,
+      ],
+      ["", { reason_code: "size" }, /too long/],
     ] as const) {
-      expect(
-        await said(
-          memory.editMemoryFile(member, agents.a, mine, async () => ({
-            revision: 2,
-            body,
-          })),
-        ),
-      ).toMatchObject({ code: "BAD_REQUEST", details: { reason_code } });
+      const error = (await said(
+        memory.editMemoryFile(member, agents.a, mine, async () => ({
+          revision: 2,
+          body,
+        })),
+      )) as SessionServiceError;
+      expect([error.code, error.details]).toEqual(["BAD_REQUEST", details]);
+      expect(error.message).toMatch(message);
+      const told = Bun.inspect(error);
+      expect([told.includes(setting), told.includes(inCode)]).toEqual([
+        false,
+        false,
+      ]);
     }
+    expect(await memory.getMemoryFile(member, agents.a, mine)).toMatchObject({
+      revision: 2,
+      body: "- mine still\n",
+    });
     // The console and the API take the same text: a name and description at
     // its top stay between their two rules.
     const head = "---\nname: mine\ndescription: what I like\n---\n";

@@ -12,7 +12,6 @@ import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
   Alert,
-  AlertActions,
   AlertDescription,
   Badge,
   Button,
@@ -87,6 +86,7 @@ import {
 } from "./github-activity.ts";
 import { RepositoryList } from "./github-repositories.tsx";
 import { inTurn, useRepositoryToggles } from "./github-repository-toggles.ts";
+import { PushBlockNotice } from "./push-block-notice.tsx";
 import { SectionNavLayout } from "./section-nav.tsx";
 
 type GitHubTabData = components["schemas"]["AgentGitHubResponse"];
@@ -760,25 +760,13 @@ function GitHubSettings({
             description={t("agentGitHub.permissionsHint")}
           >
             {push.blocked ? (
-              <Alert variant="amber">
-                <AlertDescription>
-                  {t("agentGitHub.push.blocked")}
-                  {refusalAt("push")}
-                </AlertDescription>
-                {editable ? (
-                  <AlertActions>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      aria-haspopup="dialog"
-                      onClick={() => ask("push")}
-                    >
-                      {t("agentGitHub.push.unblock")}
-                    </Button>
-                  </AlertActions>
-                ) : null}
-              </Alert>
+              <PushBlockNotice
+                agentId={agentId}
+                reason={data.push_block_reason}
+                onUnblock={editable ? () => ask("push") : null}
+              >
+                {refusalAt("push")}
+              </PushBlockNotice>
             ) : null}
             <RowList variant="joined">
               <SettingRow

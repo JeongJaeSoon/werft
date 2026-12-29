@@ -319,17 +319,6 @@ describe("the release jobs of a main run", () => {
     }
   });
 
-  test("a dind finding is told to the daily issue and stops no other job", () => {
-    for (const run of [retry, daily]) {
-      const clean = walk(run).result;
-      const found = walk({ ...run, fails: "docker-slot-scan" }).result;
-      expect(
-        Object.keys(jobs).filter((name) => clean[name] !== found[name]),
-      ).toEqual(["docker-slot-scan"]);
-      expect(found["vulnerability-report"]).toBe("success");
-    }
-  });
-
   // The workflow as parsed, with one job changed.
   test("the walk sees a job before a publish that a run does not have", () => {
     const changed = (name: string, change: Partial<Job>): Graph => ({
@@ -340,14 +329,6 @@ describe("the release jobs of a main run", () => {
       const graph = changed(name, { if: "github.event_name == 'schedule'" });
       expect(walk(releasePush, graph).held).toContain("publish-main");
     }
-    // As the workflow was when the dind scan stood before supply-chain.
-    const dind = changed("supply-chain", {
-      needs: ["plan", "build", "docker-slot-scan"],
-    });
-    expect(walk(releasePush, dind).held).toContain("publish-main");
-    expect(walk({ ...retry, fails: "docker-slot-scan" }, dind).held).toContain(
-      "publish-main",
-    );
   });
 
   test("one approval, in front of every write the release makes", () => {

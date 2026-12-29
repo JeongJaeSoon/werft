@@ -1,5 +1,5 @@
 ---
-title: "장애 복구 (세션 · 로그인)"
+title: "장애 복구"
 description: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 접근을 되찾는다"
 pageId: "P18"
 docType: "작업"
@@ -103,14 +103,14 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
 - **콘솔 세션 목록에 보이는 열린 세션**: 줄 끝의 **오너 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 다시 이어 갈 수 없다.
-- **목록에 보이지 않는 세션**(공유 범위 밖이거나 비공개 채널의 세션): 세션 id로 [실행 권한을 회수](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)한다.
+- **목록에 보이지 않는 세션**(공유 범위 밖이거나 비공개 채널의 세션): 세션 id로 [실행 권한을 회수](/run-server/self-hosting/incident-response#2-실행-권한-회수)한다.
 - **`recovery_required` 세션**: 위 복구 결정 `close`를 쓴다.
 
 오너가 로그인하지 못하면 아래 2의 로그인 복구부터 한다.
 
 ### 2. 로그인 복구 (SSO 장애)
 
-[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 비밀번호를 안다면 콘솔 `/login`의 **비상 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
+[프라이머리 오너](/members#primary-owner)가 비밀번호를 안다면 콘솔 `/login`의 **비상 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
 
 1. 현재 로그인 상태(`password_login`, `emergency_login`, `providers`)를 조회한다. `emergency_login`의 `email`은 비밀번호 로그인을 닫은 동안 비밀번호로 들어올 사람이고, `ready`는 그 사람이 지금 들어올 수 있는지다.
 
@@ -148,11 +148,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 오너를 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
+5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 오너를 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
 
 #### 프라이머리 오너가 사라졌을 때
 
-[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 또는 콘솔에서 넘기려 했지만 [로그인 서비스가 다시 로그인한 것을 확인해 주지 않으면](/run-server/self-hosting/reference/sso-providers#reauth), 운영자가 살아 있는 다른 워크스페이스 오너를 프라이머리 오너로 지정한다. 앞 사람은 워크스페이스 오너로 남는다. 대상이 아직 오너가 아니면 먼저 오너로 만든다. (`bootstrap-owner`는 살아 있는 오너가 없을 때 첫 오너를 만드는 명령이고, 이 명령과 다르다.)
+[프라이머리 오너](/members#primary-owner)가 퇴사했거나 로그인할 수 없으면, 또는 콘솔에서 넘기려 했지만 [로그인 서비스가 다시 로그인한 것을 확인해 주지 않으면](/run-server/self-hosting/reference/sso-providers#reauth), 운영자가 살아 있는 다른 워크스페이스 오너를 프라이머리 오너로 지정한다. 앞 사람은 워크스페이스 오너로 남는다. 대상이 아직 오너가 아니면 먼저 오너로 만든다. (`bootstrap-owner`는 살아 있는 오너가 없을 때 첫 오너를 만드는 명령이고, 이 명령과 다르다.)
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -286,4 +286,4 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 
 ## 다음에 읽을 곳
 
-[저장소와 상한](/run-server/self-hosting/reference/storage), [업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO 로그인 구성](/run-server/self-hosting/sso), [SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers).
+[저장소와 상한](/run-server/self-hosting/reference/storage), [업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO 로그인](/run-server/self-hosting/sso), [SSO 공급자별 값](/run-server/self-hosting/reference/sso-providers).

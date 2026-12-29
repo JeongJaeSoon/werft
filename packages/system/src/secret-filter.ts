@@ -57,8 +57,9 @@ export const INLINE_LIMIT_MS = 30;
 /** For a whole file or known values, on a thread that serves no requests. */
 export const FILE_LIMIT_MS = 5_000;
 /**
- * No text this short takes long whatever it holds. One that does was held up
- * by the machine, and is waited for.
+ * No text this short takes long whatever it holds, nor do several that are
+ * this short all together. What does take long was held up by something else,
+ * and is waited for.
  */
 const SHORT_TEXT = 4 * 1024;
 const SHORT_TEXT_LIMIT_MS = 1_000;
@@ -162,36 +163,54 @@ function filterOfWerft(): Filter {
   return held;
 }
 
-/** Where `threadWorkMs` stands when the limit of `inOneLimit` is reached. */
-let sharedEnd: number | undefined;
+/**
+ * What `inOneLimit` holds: where `threadWorkMs` stands when its limit is
+ * reached, and where once its texts, `length` so far, are no longer short.
+ */
+let shared:
+  | { end: number; readonly longEnd: number; length: number }
+  | undefined;
 
 /**
  * Runs `run` with one limit for all the searches it makes that name none of
  * their own, for a value of many texts. Past it they throw as one search does,
- * before they start. What `run` works between them counts as well.
+ * before they start. What `run` works between them counts as well. Texts that
+ * are short all together have the limit of one short text instead.
  */
 export function inOneLimit<T>(run: () => T, limitMs = INLINE_LIMIT_MS): T {
-  if (sharedEnd !== undefined) return run();
+  if (shared !== undefined) return run();
   // Loading the rules, once, is no work of the texts.
   filterOfWerft();
-  sharedEnd = threadWorkMs() + limitMs;
+  const start = threadWorkMs();
+  const longEnd = start + limitMs;
+  shared = {
+    end: Math.max(longEnd, start + SHORT_TEXT_LIMIT_MS),
+    longEnd,
+    length: 0,
+  };
   try {
     return run();
   } finally {
-    sharedEnd = undefined;
+    shared = undefined;
   }
 }
 
 /** Whether a search made now would throw before it starts: the limit is spent. */
 export const isTimeSpent = (): boolean =>
-  sharedEnd !== undefined && threadWorkMs() >= sharedEnd;
+  shared !== undefined && threadWorkMs() >= shared.end;
 
 function searchInline(text: string, options: FindOptions): Found[] {
   if (text.length > MOST_LENGTH) {
     throw new SecretFilterError("INPUT_TOO_LARGE", "the text is too long");
   }
   const by = filterOfWerft();
-  const end = sharedEnd ?? threadWorkMs() + INLINE_LIMIT_MS;
+  if (shared !== undefined) {
+    shared.length += text.length;
+    if (shared.length > SHORT_TEXT) shared.end = shared.longEnd;
+  }
+  const end = shared?.end ?? threadWorkMs() + INLINE_LIMIT_MS;
+  const ownLimit =
+    text.length <= SHORT_TEXT && !(shared && shared.length <= SHORT_TEXT);
   for (let tries = 1; ; tries++) {
     const before = threadWorkMs();
     const left = end - before;
@@ -200,8 +219,7 @@ function searchInline(text: string, options: FindOptions): Found[] {
     }
     // The package goes by the clock on the wall, so a stop of the machine runs
     // it out too. What the thread worked meanwhile tells the two apart.
-    const limit =
-      text.length <= SHORT_TEXT ? Math.max(SHORT_TEXT_LIMIT_MS, left) : left;
+    const limit = ownLimit ? Math.max(SHORT_TEXT_LIMIT_MS, left) : left;
     try {
       return search(by, text, { ...options, timeLimitMs: limit });
     } catch (error) {

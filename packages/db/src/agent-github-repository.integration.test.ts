@@ -277,6 +277,9 @@ integration("turning one repository on or off on PostgreSQL", () => {
       push_attached: "deny",
       revision: 4,
     });
+    expect(await store().pushBlockReason(f.workspaceId, f.agentId)).toBe(
+      "approval_retired",
+    );
     const off = await toggle(f, {
       enabled: false,
       target: { kind: "catalog", id: f.sample },
