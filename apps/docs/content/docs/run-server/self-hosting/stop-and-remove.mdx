@@ -3,7 +3,7 @@ title: "중지와 제거 (Compose · Kubernetes)"
 description: "보존 범위를 확인하고 Compose 또는 Kubernetes 설치를 중지·재시작·제거한다"
 pageId: "P14"
 docType: "작업"
-audience: "설치 운영자"
+audience: "서버 운영자"
 outcome: "보존 범위를 확인하고 Compose 또는 Kubernetes 설치를 중지·재시작·제거한다"
 ---
 
@@ -166,7 +166,7 @@ helm -n werft uninstall werft
 
 ## 확인
 
-- **Compose**: `stop` 뒤 해당 project 컨테이너가 내려갔는지, `start` 뒤 같은 release·어드민 계정·데이터와 `/readyz`가 유지됐는지 확인한다.
+- **Compose**: `stop` 뒤 해당 project 컨테이너가 내려갔는지, `start` 뒤 같은 release·오너 계정·데이터와 `/readyz`가 유지됐는지 확인한다.
 - **Kubernetes**: Helm release와 제어 영역 Deployment가 사라졌는지 확인하고, 남은 worker Pod·PVC·Job·Secret 목록을 기록한다.
 
 ## 자주 막히는 곳

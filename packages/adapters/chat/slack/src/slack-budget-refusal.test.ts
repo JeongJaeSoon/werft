@@ -116,13 +116,13 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(reserved("ko", "2.867200"))).toEqual([
-    "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀려요",
+    "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
   ]);
   expect(await textOf(reserved("en", "2.867200"))).toEqual([
-    "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the monthly budget",
+    "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
   ]);
   expect(await textOf(reserved("ja", "2.867200"))).toEqual([
-    "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に月間予算を上げてもらってください",
+    "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
   ]);
   // The day and the zone the refusal kept.
   const zoned = reserved("ko", "2.867200");
@@ -147,7 +147,7 @@ test("a refusal only the call's reserve made says the budget is short, with no a
     "Mention",
   );
   expect(await textOf(reserved("ko"))).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ]);
 });
 
@@ -184,13 +184,13 @@ test("a refusal names whose monthly limit it is in each language", async () => {
       .filter((row) => !row.dedupeKey.startsWith("everyone:"))
       .map((row) => row.text);
   expect(await textOf("agent", "ko")).toEqual([
-    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ]);
   expect(await textOf("agent", "en")).toEqual([
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
   ]);
   expect(await textOf("agent", "ja")).toEqual([
-    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
   ]);
   // The two that were there before keep their words to the byte.
   expect(await textOf("user", "ko")).toEqual([
@@ -203,13 +203,13 @@ test("a refusal names whose monthly limit it is in each language", async () => {
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
   ]);
   expect(await textOf("team", "ko")).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ]);
   expect(await textOf("team", "en")).toEqual([
-    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
   ]);
   expect(await textOf("team", "ja")).toEqual([
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
   ]);
 });
 
@@ -232,16 +232,16 @@ test("an account's refusal names the budget time zone the month lifts in, in eac
       .filter((row) => !row.dedupeKey.startsWith("everyone:"))
       .map((row) => row.text);
   expect(await textOf(zoned("ko", "team", "Asia/Seoul"))).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(Asia/Seoul)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(Asia/Seoul)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ]);
   expect(await textOf(zoned("en", "user", "Asia/Seoul"))).toEqual([
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul)",
   ]);
   expect(await textOf(zoned("ja", "team", "Asia/Seoul"))).toEqual([
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
   ]);
   expect(await textOf(zoned("en", "agent", "Asia/Seoul"))).toEqual([
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul), or sooner when a workspace admin raises the limit",
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul), or sooner when a workspace owner raises the limit",
   ]);
   for (const timeZone of ["UTC", null, undefined]) {
     expect(await textOf(zoned("en", "user", timeZone))).toEqual([
@@ -264,13 +264,13 @@ test("an account's refusal kept with the day it lifts on names that day, in each
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(dated("ko", "UTC"))).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 2027-02-01(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 2027-02-01(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ]);
   expect(await textOf(dated("en", "UTC"))).toEqual([
-    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace admin raises the limit",
+    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace owner raises the limit",
   ]);
   expect(await textOf(dated("ja", "Pacific/Pago_Pago"))).toEqual([
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Pacific/Pago_Pago）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Pacific/Pago_Pago）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
   ]);
 });
 
@@ -288,13 +288,13 @@ test("an agent's own account refusal kept with the day it lifts on names that da
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(dated("ko"))).toEqual([
-    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 2027-02-01(Asia/Seoul)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 2027-02-01(Asia/Seoul)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ]);
   expect(await textOf(dated("en"))).toEqual([
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Asia/Seoul), or sooner when a workspace admin raises the limit",
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Asia/Seoul), or sooner when a workspace owner raises the limit",
   ]);
   expect(await textOf(dated("ja"))).toEqual([
-    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
   ]);
 });
 
@@ -302,15 +302,15 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
   const zero = {
     budgetRefusal: { owner: "agent", first: true, zero: true },
   } as const;
-  const named = { admins: ["Ada", "<!here>"], more_admins: 2 };
+  const named = { owners: ["Ada", "<!here>"], more_owners: 2 };
   const rows = await rowsFor([
-    turn(1, { ...zero, budgetZeroReader: { ...named, role: "admin" } }),
-    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_admin" } }),
+    turn(1, { ...zero, budgetZeroReader: { ...named, role: "owner" } }),
+    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_manager" } }),
     turn(3, { ...zero, budgetZeroReader: { ...named, role: "member" } }),
     turn(4, {
       ...zero,
       locale: "ja",
-      budgetZeroReader: { admins: [], more_admins: 0, role: "member" },
+      budgetZeroReader: { owners: [], more_owners: 0, role: "member" },
     }),
     turn(5, { ...zero, budgetZeroReader: null }),
     turn(6, {
@@ -352,23 +352,23 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
     [
       "notice",
       "U0ASKER",
-      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(Ada, &lt;!here&gt; 외 2명)이 예산을 정하면 움직입니다.",
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너(Ada, &lt;!here&gt; 외 2명)가 예산을 정하면 움직입니다.",
     ],
     [
       "notice",
       "U0ASKER",
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(Ada, &lt;!here&gt; 외 2명)이 예산을 정하면 쓸 수 있습니다.",
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(Ada, &lt;!here&gt; 외 2명)가 예산을 정하면 쓸 수 있습니다.",
     ],
     [
       "notice",
       "U0ASKER",
-      "月間予算がないため、今は動きません。ワークスペースの管理者が予算を設定すると使えます。",
+      "月間予算がないため、今は動きません。ワークスペースオーナーが予算を設定すると使えます。",
     ],
     ["notice", "U0ASKER", "지금은 쓸 수 없습니다."],
     [
       "failure_notice",
       null,
-      "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Ada, &lt;!here&gt; +2) sets one.",
+      "It has no monthly budget, so it does not run now. You can use it once a workspace owner (Ada, &lt;!here&gt; +2) sets one.",
     ],
   ]);
 });
@@ -440,12 +440,12 @@ test("a failed turn no budget account refused keeps its notice", async () => {
   ]);
 });
 
-test("the budget page's link is given to a workspace admin alone, on a line no one else reads", async () => {
+test("the budget page's link is given to a workspace owner alone, on a line no one else reads", async () => {
   const page = "https://console.example/agents/agent-1?tab=settings";
-  const reader = (role: "admin" | "agent_admin" | "member") => ({
+  const reader = (role: "owner" | "agent_manager" | "member") => ({
     role,
-    admins: ["Admin"],
-    more_admins: 0,
+    owners: ["Owner"],
+    more_owners: 0,
   });
   const linkOf = async (
     over: Partial<SurfaceUnansweredTurn>,
@@ -467,11 +467,11 @@ test("the budget page's link is given to a workspace admin alone, on a line no o
   };
   const zero = {
     budgetRefusal: { owner: "agent", first: false, zero: true },
-    budgetZeroReader: reader("admin"),
+    budgetZeroReader: reader("owner"),
   } as const;
   const spent = {
     budgetRefusal: { owner: "agent", first: true },
-    budgetZeroReader: reader("admin"),
+    budgetZeroReader: reader("owner"),
   } as const;
 
   expect(await linkOf(zero)).toBe(true);
@@ -491,7 +491,7 @@ test("the budget page's link is given to a workspace admin alone, on a line no o
   }
   // An agent's own limit is told to the thread, which others read.
   expect(await linkOf(spent)).toBe(false);
-  for (const role of ["agent_admin", "member"] as const) {
+  for (const role of ["agent_manager", "member"] as const) {
     expect(await linkOf({ ...zero, budgetZeroReader: reader(role) })).toBe(
       false,
     );

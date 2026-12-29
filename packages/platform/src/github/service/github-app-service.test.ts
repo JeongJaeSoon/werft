@@ -52,7 +52,7 @@ const caller = callerFor(
     kind: "user",
     id: crypto.randomUUID(),
     workspace_id: WORKSPACE,
-    role: "admin",
+    role: "owner",
     scopes: ["sessions:read", "sessions:write"],
   },
   { kind: "web" },

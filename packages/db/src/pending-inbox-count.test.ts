@@ -81,11 +81,11 @@ type Person = "requester" | "other" | "admin" | "agentAdmin";
 const ROLES: Record<Person, WorkspaceRole> = {
   requester: "member",
   other: "member",
-  admin: "admin",
+  admin: "owner",
   agentAdmin: "member",
 };
 
-/** A workspace with an agent whose admin is `agentAdmin`, and its people. */
+/** A workspace with an agent whose owner is `agentAdmin`, and its people. */
 async function world(on: Database = db) {
   await client.exec("SET session_replication_role = replica");
   const workspaceId = randomUUID();
@@ -499,7 +499,7 @@ describe("the inbox counts every open request", () => {
       workspaceId: w.workspaceId,
       state: "deleted",
     });
-    // In the private channel: the requester and the workspace admin.
+    // In the private channel: the requester and the workspace owner.
     const { service, store, authorization } = wire(db, [
       w.people.requester,
       w.people.admin,
@@ -620,7 +620,7 @@ describe("the inbox counts every open request", () => {
     }
 
     // Where no person started the session, no one: neither who asked nor an
-    // admin stands in.
+    // owner stands in.
     await db
       .update(sessions)
       .set({ createdByUserId: null })
@@ -786,7 +786,7 @@ describe("the fleet counts every open request it shows", () => {
       agentAdmin: 3,
     });
 
-    // The admin may answer the private channel's request, but a viewer
+    // The owner may answer the private channel's request, but a viewer
     // outside the channel does not see its session, so it is not counted.
     const admin = callerOf(w, "admin");
     const outside: SessionViewer = {
@@ -933,18 +933,18 @@ describe("the counts judge each request as its own decision does", () => {
       other: callerOf(w, "other"),
       admin,
       agentAdmin: callerOf(w, "agentAdmin"),
-      "admin acting as an agent": {
+      "owner acting as an agent": {
         ...admin,
         subject: {
           ...admin.subject,
           agent: { agent_id: w.agentId, release_id: w.releaseId },
         },
       },
-      "admin asking about another workspace": {
+      "owner asking about another workspace": {
         ...admin,
         ownerId: randomUUID(),
       },
-      "admin claiming to be another person": {
+      "owner claiming to be another person": {
         ...admin,
         subject: { ...admin.subject, actor_user_id: w.people.other },
       },
@@ -973,9 +973,9 @@ describe("the counts judge each request as its own decision does", () => {
       admin: 3,
       // Their agent's console and routine run; not the second agent's.
       agentAdmin: 2,
-      "admin acting as an agent": 0,
-      "admin asking about another workspace": 0,
-      "admin claiming to be another person": 0,
+      "owner acting as an agent": 0,
+      "owner asking about another workspace": 0,
+      "owner claiming to be another person": 0,
       "personal key": 0,
       "agent key": 0,
       "operator key": 0,
@@ -1072,7 +1072,7 @@ describe("the counts judge each request as its own decision does", () => {
     });
   });
 
-  test("a routine's request in a code channel is approved by its agent's admin while in both channels", async () => {
+  test("a routine's request in a code channel is approved by its agent's manager while in both channels", async () => {
     const w = await world();
     const { requester, agentAdmin } = w.people;
     const [session] = await ask(w, requester, "scheduled");
@@ -1148,7 +1148,7 @@ describe("the counts judge each request as its own decision does", () => {
   test("two agents, a person administering one: only that agent's request", async () => {
     const w = await world();
     const second = { ...w, ...(await addAgent(db, w.workspaceId)) };
-    // A routine's run: only its agent's admins answer.
+    // A routine's run: only its agent's managers answer.
     await ask(w, w.people.requester, "scheduled");
     await ask(second, w.people.requester, "scheduled");
     const { service, store, authorization } = wire();

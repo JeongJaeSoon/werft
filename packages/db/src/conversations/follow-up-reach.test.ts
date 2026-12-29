@@ -277,7 +277,7 @@ describe("what a due follow-up may still reach", () => {
     ],
     ["hidden by the cleanup", cleanedUp],
     [
-      "hidden by an admin",
+      "hidden by an owner",
       (sessionId: string) =>
         hideSessions(db, randomUUID(), [{ sessionId, relation: "own" }]),
     ],
@@ -351,7 +351,7 @@ describe("what a due follow-up may still reach", () => {
         await cleanedUpAgo(id);
       },
     ],
-    ["hidden by an admin", (id) => hiddenByAdmin(id, LONG_AGO)],
+    ["hidden by an owner", (id) => hiddenByAdmin(id, LONG_AGO)],
   ])(
     "a thread's session already %s when it was set does not close it",
     async (_what, change) => {
@@ -373,14 +373,14 @@ describe("what a due follow-up may still reach", () => {
     },
   );
 
-  test("a session an admin hid since it was set closes it", async () => {
+  test("a session an owner hid since it was set closes it", async () => {
     const sessionId = await followUpSession(db, world, THREAD_TS, LONG_AGO);
     const followUp = await due({ threadTs: THREAD_TS });
     await hiddenByAdmin(sessionId);
     expect(await wake(followUp)).toBe("thread_left");
   });
 
-  test("a conversation an admin hid is closed, and shown again it is not brought back", async () => {
+  test("a conversation an owner hid is closed, and shown again it is not brought back", async () => {
     const followUp = await due({ threadTs: THREAD_TS });
     await insertHiddenConversation(db, {
       id: randomUUID(),

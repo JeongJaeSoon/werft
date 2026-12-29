@@ -459,7 +459,7 @@ describe("i18n", () => {
       );
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
-      expect(text.toLowerCase()).toContain(catalog["role.admin"].toLowerCase());
+      expect(text.toLowerCase()).toContain(catalog["role.owner"].toLowerCase());
     }
   });
 
@@ -472,11 +472,11 @@ describe("i18n", () => {
       ja: "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
     },
     {
-      name: "the webhook-failed hint for a member asks an admin, in every locale",
+      name: "the webhook-failed hint for a member asks an owner, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
     },
   ] as const;
 
@@ -490,9 +490,9 @@ describe("i18n", () => {
     expect(ja[hint.key]).toBe(hint.ja);
   });
 
-  test("ja names the workspace role apart from the agent administrator in one sentence", () => {
+  test("ja names the workspace role apart from the agent manager in one sentence", () => {
     expect(ja["slack.error.eventsUrl"]).not.toMatch(
-      /(?<!ワークスペースの)管理者/,
+      /(?<!ワークスペースの?)オーナー/,
     );
   });
 
@@ -512,7 +512,7 @@ describe("i18n", () => {
   test.each([
     "networkAccess",
     "settings.connections",
-    "ownerlessAgents",
+    "agentsWithoutManager",
     "integrations",
   ] as const)(
     "the %s page is titled with its sidebar row's name, in every locale",
@@ -528,7 +528,7 @@ describe("i18n", () => {
   );
 
   // Old row names that are also plain nouns: a model connection is what a
-  // provider holds, and an agent can have no admin. They are old only where
+  // provider holds, and an agent can have no owner. They are old only where
   // they name the row, so the keys below, which use them as nouns, stay.
   const OLD_MENU_WORDS = {
     ko: [/모델 연결/, /관리자 없는 에이전트/],
@@ -572,9 +572,9 @@ describe("i18n", () => {
     "decisionModel.add",
     "error.CATALOG_MISMATCH",
     "error.RELEASE_SPEC_UNAVAILABLE",
-    "permission.agent.ownerless.manage",
-    "ownerlessAgents.empty",
-    "error.LAST_AGENT_ADMIN",
+    "permission.agent.without_manager.assign",
+    "agentsWithoutManager.empty",
+    "error.LAST_AGENT_MANAGER",
   ]);
 
   test("no message names a settings menu by its old name", () => {
@@ -608,7 +608,7 @@ describe("i18n", () => {
     ["ko", "설정의 연동으로 가세요"],
     [
       "ko",
-      "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+      "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 오너가 설정의 허용 주소에서 바꿉니다.",
     ],
     ["ko", "설정 > 실행 환경 > 패키지"],
     ["ko", "설정 > 실행 환경"],
@@ -637,7 +637,7 @@ describe("i18n", () => {
     ["en", "Agents without admins"],
     [
       "en",
-      "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+      "The addresses this agent may reach without a credential. Workspace owners change them under Allowed addresses in settings.",
     ],
     ["en", "Settings > Runtime > Packages: what the worker images can run"],
     ["en", "Pick the images under Settings > Runtime."],
@@ -662,13 +662,13 @@ describe("i18n", () => {
     ["ja", "連携 > GitHub に戻る"],
     ["ja", "ワークスペース設定 > 連携"],
     ["ja", "ワークスペース設定 > モデル接続"],
-    ["ja", "管理者が設定のモデル接続で、そのモデルをオンにします。"],
+    ["ja", "オーナーが設定のモデル接続で、そのモデルをオンにします。"],
     ["ja", "設定のモデル接続でキーを入れます。"],
     ["ja", "設定の「連携」からやり直してください"],
     ["ja", "「連携」を開く"],
     [
       "ja",
-      "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+      "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースオーナーが設定の「許可するアドレス」で変更します。",
     ],
     ["ja", "設定 > 実行環境 > パッケージ"],
     ["ja", "設定 > 実行環境"],
@@ -695,9 +695,6 @@ describe("i18n", () => {
     ["ko", "작업 중"],
     ["en", "Working"],
     ["ja", "作業中"],
-    ["ko", "멤버"],
-    ["ko", "멤버로 바꾸기"],
-    ["ko", "비공개 채널을 끕니다. 워크스페이스 멤버 누구나 봅니다."],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
@@ -712,9 +709,8 @@ describe("i18n", () => {
     ).toEqual([]);
   });
 
-  // The old running name and the old member word are bare words, so each
-  // exception and each word boundary has a sentence that must pass and a name
-  // that must not.
+  // The old running name is a bare word, so each exception and each word
+  // boundary has a sentence that must pass and a name that must not.
   test.each([
     ["ko", "작업 중 답글의 판단 기다림"],
     ["en", "Working through earlier requests."],
@@ -725,9 +721,6 @@ describe("i18n", () => {
     ["ja", "作業中のターンが途切れました。"],
     ["ja", "作業中の返信の判定待ち"],
     ["ja", "作業中のスレッドへの返信"],
-    ["ko", "비공개 채널의 지금 멤버"],
-    ["ko", "비활성 멤버십"],
-    ["ko", "/users-and-keys#5-멤버-내보내기와-인수"],
   ] as const)("the old names skip the %s sentence %p", (locale, text) => {
     expect(
       OLD_MENU_NAMES[locale].filter((pattern) => pattern.test(text)),
@@ -873,7 +866,7 @@ describe("i18n", () => {
         when: "Dec 27",
       }),
     ).toBe(
-      "Park made you an admin on Dec 27. If you didn't expect this, ask Park or another admin.",
+      "Park made you an owner on Dec 27. If you didn't expect this, ask Park or another owner.",
     );
   });
 

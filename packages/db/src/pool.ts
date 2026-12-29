@@ -176,7 +176,7 @@ export class EvictOnReadTimeoutClient extends Client {
     this.keeping = (args[0] as KeepingConfig | undefined)?.keeping;
     // pg-pool takes its idle listener off at checkout, so a backend that dies
     // while a caller holds the client between statements — a DB restart, an
-    // admin kill — would be an uncaught "error" that takes the process down.
+    // owner kill — would be an uncaught "error" that takes the process down.
     // Nothing is lost by swallowing it: pg marks the client not queryable, the
     // holder's next statement fails with a connection error (503 in the API),
     // and pg-pool discards the client on release. Not logged here: the

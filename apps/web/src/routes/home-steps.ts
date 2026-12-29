@@ -60,8 +60,8 @@ export function slackStep(counts: {
 }
 
 /**
- * Whether an admin left the GitHub step out. The workspace keeps it, so no
- * other admin is asked for a step this team does not use.
+ * Whether an owner left the GitHub step out. The workspace keeps it, so no
+ * other owner is asked for a step this team does not use.
  */
 export function useGitHubSkip(): {
   readonly skipped: boolean;

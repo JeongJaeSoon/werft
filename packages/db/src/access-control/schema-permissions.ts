@@ -1,4 +1,4 @@
-import type { PermissionPolicy } from "@werft-ai/contracts";
+import type { StoredPermissionPolicy } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -19,7 +19,7 @@ export const workspacePermissionPolicies = pgTable(
       .notNull()
       .references(() => workspaces.id),
     revision: integer().notNull(),
-    policy: jsonb().$type<PermissionPolicy>().notNull(),
+    policy: jsonb().$type<StoredPermissionPolicy>().notNull(),
     changedBy: uuid("changed_by")
       .notNull()
       .references(() => users.id),

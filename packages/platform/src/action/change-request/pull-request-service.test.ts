@@ -897,9 +897,9 @@ describe("the gate", () => {
       "a person in the console",
       {
         ownerId: WORKSPACE,
-        principal: userPrincipal("user-1", WORKSPACE, "admin"),
+        principal: userPrincipal("user-1", WORKSPACE, "owner"),
         caller: callerFor(
-          userPrincipal("user-1", WORKSPACE, "admin"),
+          userPrincipal("user-1", WORKSPACE, "owner"),
           { kind: "web" },
           "request-1",
         ),
@@ -1044,7 +1044,7 @@ describe("who may write a pull request", () => {
           keyAgentId: agentId,
         }),
       },
-      agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+      agents: { agentOf: async () => AGENT, relationTo: async () => null },
       sessions: UNTRACED_SESSIONS,
     });
 
@@ -1147,7 +1147,7 @@ describe("who may write a pull request", () => {
           reread: async ({ principal }) => ({
             status: "ok",
             principal,
-            keyCreator: { userId: issuer, role: "admin" },
+            keyCreator: { userId: issuer, role: "owner" },
           }),
         },
         sessions: UNTRACED_SESSIONS,
@@ -1200,7 +1200,10 @@ describe("who may write a pull request", () => {
                   : { keyCreator: { userId: creatorId, role: "member" } }),
               }),
             },
-            agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+            agents: {
+              agentOf: async () => AGENT,
+              relationTo: async () => null,
+            },
             slackGuests: { enabled: async () => enabled },
             linkedSlack: {
               kindOf: async () => ({
@@ -1321,7 +1324,7 @@ describe("the session's pull requests", () => {
   });
 });
 
-describe("an admin's close of a frozen session", () => {
+describe("an owner's close of a frozen session", () => {
   // Who may call it is the policy tables' to say.
   const authorization = decides(() => true);
   const close = (world: PullRequestWorld) =>
@@ -1488,12 +1491,12 @@ describe("an admin's close of a frozen session", () => {
     }
   });
 
-  test("[보안] is an admin's own only from a signed-in console session", async () => {
+  test("[보안] is an owner's own only from a signed-in console session", async () => {
     const admin: Principal = {
       kind: "user",
       id: "user-1",
       workspace_id: "ws-1",
-      role: "admin",
+      role: "owner",
       scopes: [],
     };
     for (const [principal, surface, own] of [

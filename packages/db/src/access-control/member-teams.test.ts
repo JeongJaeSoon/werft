@@ -35,8 +35,8 @@ test("the lists count every match in the workspace, whatever page is read", asyn
   for (const id of [here, elsewhere]) {
     await db.insert(workspaces).values({ id, slug: id, name: "w" });
   }
-  const admin = await person(db, here, "admin");
-  const other = await person(db, elsewhere, "admin");
+  const admin = await person(db, here, "owner");
+  const other = await person(db, elsewhere, "owner");
   const some = await person(db, here, "member");
   await person(db, here, "member");
   await newTeam(db, other);
@@ -84,7 +84,7 @@ describe("a team's member_count", () => {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
     await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const active = await person(db, workspaceId, "member");
     const offHere = await person(db, workspaceId, "member");
     const suspended = await person(db, workspaceId, "member");
@@ -144,7 +144,7 @@ describe("a team's member_count", () => {
   });
 });
 
-describe("a team's leads in the list", () => {
+describe("a team's managers in the list", () => {
   async function workspace() {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
@@ -173,12 +173,12 @@ describe("a team's leads in the list", () => {
     new Map(
       (
         await createPostgresTeamStore(db).list(workspaceId, { limit: 50 })
-      ).items.map((team) => [team.id, team.leads]),
+      ).items.map((team) => [team.id, team.managers]),
     );
 
   test("names the active leads by the time they were added; no member, removed or inactive person, none for a team without a lead", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const [first, second, plain, removed, offHere, suspended] =
       await Promise.all(
         Array.from({ length: 6 }, () => person(db, workspaceId, "member")),
@@ -191,11 +191,11 @@ describe("a team's leads in the list", () => {
     await called(first, "가");
     await called(second, "나");
     // The second lead joins before the first: the order is the added time.
-    await joinTeam(db, owner, team, second, "lead");
-    await joinTeam(db, owner, team, first, "lead");
+    await joinTeam(db, owner, team, second, "manager");
+    await joinTeam(db, owner, team, first, "manager");
     await joinTeam(db, owner, team, plain);
     for (const who of [removed, offHere, suspended]) {
-      await joinTeam(db, owner, team, who, "lead");
+      await joinTeam(db, owner, team, who, "manager");
     }
     const left = await createPostgresTeamStore(db).removeMember({
       actor: acting(owner),
@@ -234,7 +234,7 @@ describe("a team's leads in the list", () => {
 
   test("orders leads added at the same time by user id", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const people = await Promise.all(
       Array.from({ length: 4 }, () => person(db, workspaceId, "member")),
     );
@@ -245,7 +245,7 @@ describe("a team's leads in the list", () => {
     // Joined from the largest id down, so the insert order is the reverse of
     // the expected one.
     for (const who of byIdDescending) {
-      await joinTeam(db, owner, team, who, "lead");
+      await joinTeam(db, owner, team, who, "manager");
       await called(who, `lead-${idOf(who).slice(0, 8)}`);
     }
     await db
@@ -282,8 +282,8 @@ describe("a team's leads in the list", () => {
   test("reads a lead's standing in the listed workspace only, and lists no other workspace's team", async () => {
     const a = await workspace();
     const b = await workspace();
-    const ownerA = await person(db, a, "admin");
-    const ownerB = await person(db, b, "admin");
+    const ownerA = await person(db, a, "owner");
+    const ownerB = await person(db, b, "owner");
     const offInA = await person(db, a, "member");
     const inBoth = await person(db, a, "member");
     await called(offInA, "다");
@@ -296,10 +296,10 @@ describe("a team's leads in the list", () => {
     const teamA = await newTeam(db, ownerA);
     const teamB = await newTeam(db, ownerB);
     for (const who of [offInA, inBoth]) {
-      await joinTeam(db, ownerA, teamA, who, "lead");
+      await joinTeam(db, ownerA, teamA, who, "manager");
     }
-    await joinTeam(db, ownerB, teamB, offInA, "lead");
-    await joinTeam(db, ownerB, teamB, inBoth, "lead");
+    await joinTeam(db, ownerB, teamB, offInA, "manager");
+    await joinTeam(db, ownerB, teamB, inBoth, "manager");
     await addedOn(teamB, offInA, 1);
     await addedOn(teamB, inBoth, 2);
     // Off in A only: still on in B, where they are leads too.
@@ -336,8 +336,8 @@ describe("a member's teams in the member list", () => {
       return id;
     };
     const [here, elsewhere] = [await workspaceOf(), await workspaceOf()];
-    const owner = await person(db, here, "admin");
-    const otherOwner = await person(db, elsewhere, "admin");
+    const owner = await person(db, here, "owner");
+    const otherOwner = await person(db, elsewhere, "owner");
     const inTwo = await person(db, here, "member");
     const inNone = await person(db, here, "member");
     await db.insert(memberships).values({
@@ -363,7 +363,7 @@ describe("a member's teams in the member list", () => {
     const left = await made(owner, "Left", inNone, inTwo);
     const deleted = await made(owner, "Deleted", inNone, inTwo);
     await made(otherOwner, "Elsewhere", inTwo);
-    for (const who of [inNone, inTwo]) {
+    for (const who of [inTwo, inNone]) {
       const result = await teams.removeMember({
         actor: acting(owner),
         receiptId: randomUUID(),

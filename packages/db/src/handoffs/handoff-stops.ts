@@ -94,7 +94,7 @@ export const stopChannelHandoffs = (
   );
 
 /**
- * An admin hides a conversation: what was handed on from it, or done for one
+ * An owner hides a conversation: what was handed on from it, or done for one
  * by a session hidden with it, goes on no more, and no word of it comes back.
  */
 export const stopHiddenHandoffs = (

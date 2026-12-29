@@ -40,12 +40,12 @@ const member = (user_id: string) => ({
   user_id,
   email: "someone@example.com",
   display_name: "Someone",
-  role: "admin" as const,
+  role: "owner" as const,
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 });
 
-/** A workspace admin whose first steps are all done, so none are listed. */
+/** A workspace owner whose first steps are all done, so none are listed. */
 export const settledAdmin = {
   "GET /v1/auth/me": () => json(200, me()),
   "GET /v1/members": () =>
@@ -65,11 +65,11 @@ export const settledAdmin = {
     json(200, {
       counts: {
         all: 1,
-        administered: 1,
+        assigned: 1,
         active: 1,
         draft: 0,
         inactive: 0,
-        ownerless: 0,
+        without_manager: 0,
         slack_installed: 1,
       },
     }),
@@ -169,7 +169,7 @@ export const monthOf = (
     unpriced_model: null,
   }) as AgentBudgetLimitResponse;
 
-/** The list a workspace admin reads every agent's month from. */
+/** The list a workspace owner reads every agent's month from. */
 export const budgetList =
   (
     ...rows: readonly (readonly [

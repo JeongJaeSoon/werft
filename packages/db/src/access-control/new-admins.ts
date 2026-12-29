@@ -5,7 +5,7 @@ import { rowsOf } from "../statement-rows.ts";
 
 /**
  * What the receipt that gave somebody `role` adds to its `result` when that
- * made them an admin: the only thing a notice of it is read from, so a receipt
+ * made them an owner: the only thing a notice of it is read from, so a receipt
  * that left their role as it was adds none. `byUserId` is null for the
  * server's operator.
  */
@@ -14,7 +14,7 @@ export const newAdminResult = (
   userId: string,
   byUserId: string | null,
 ) =>
-  role === "admin"
+  role === "owner"
     ? { new_admin: { user_id: userId, by_user_id: byUserId } }
     : {};
 
@@ -23,19 +23,21 @@ export const newAdminResult = (
 
 /** Written out for the partial index over the receipts a person is told of. */
 function makesAdmin() {
-  return sql.raw("('change_member_role', 'accept_invite', 'recover_admin')");
+  return sql.raw(
+    "('change_member_role', 'accept_invite', 'recover_admin', 'recover_owner')",
+  );
 }
 
 /**
- * Of receipt `r`: each admin told of the admin it made, and what they are
- * told. That is everyone who is an admin now, whether or not they can be
+ * Of receipt `r`: each owner told of the owner it made, and what they are
+ * told. That is everyone who is an owner now, whether or not they can be
  * reached, but whoever did it (changed the role, or joined by an invite) and
- * those made an admin after it.
+ * those made an owner after it.
  */
 export function newAdminTold() {
   return sql`
     SELECT m.user_id, jsonb_build_object(
-        'admin_name', made.display_name,
+        'owner_name', made.display_name,
         'by_name', maker.display_name,
         'via', CASE WHEN made.id = m.user_id THEN
             CASE WHEN maker.id IS NULL THEN 'you_by_operator'
@@ -49,7 +51,7 @@ export function newAdminTold() {
     LEFT JOIN users maker
       ON maker.id::text = r.result #>> '{new_admin,by_user_id}'
     WHERE r.operation IN ${makesAdmin()}
-      AND m.workspace_id::text = r.owner_id AND m.role = 'admin'
+      AND m.workspace_id::text = r.owner_id AND m.role = 'owner'
       AND m.user_id::text IS DISTINCT FROM
         CASE r.operation WHEN 'accept_invite'
           THEN r.result #>> '{new_admin,user_id}'
@@ -62,7 +64,7 @@ export function newAdminTold() {
           AND later.result #>> '{new_admin,user_id}' = m.user_id::text)`;
 }
 
-/** The admins made after `since` that this person is told of, newest first. */
+/** The owners made after `since` that this person is told of, newest first. */
 export async function newAdminsToldTo(
   db: Database,
   workspaceId: string,

@@ -167,7 +167,7 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
             id: PERSON,
             name: "박하린",
             email: "harin@hanbit.example",
-            role: "admin",
+            role: "owner",
           },
         ],
         teams: [{ id: TEAM, name: "플랫폼 팀" }],

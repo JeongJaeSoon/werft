@@ -1,5 +1,5 @@
 // Test fixtures only: a workspace whose own Slack app is installed at a fake
-// Slack, with two linked admins to tell things to.
+// Slack, with two linked owners to tell things to.
 import { randomBytes, randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
 import {
@@ -111,7 +111,7 @@ export function memberNoticeWorld() {
       });
       await db
         .insert(memberships)
-        .values({ workspaceId, userId: id, role: "admin" });
+        .values({ workspaceId, userId: id, role: "owner" });
       await db.insert(linkedAccounts).values({
         id: randomUUID(),
         workspaceId,
@@ -172,7 +172,7 @@ export function memberNoticeWorld() {
           requestId: randomUUID(),
         });
       },
-      /** `from` makes `to`, a member until then, an admin. */
+      /** `from` makes `to`, a member until then, an owner. */
       makeAdmin: async (
         allow: (by: {
           workspaceId: string;
@@ -189,8 +189,8 @@ export function memberNoticeWorld() {
               kind: "user",
               id: from.id,
               workspace_id: workspaceId,
-              role: "admin",
-              scopes: [...scopesForRole("admin")],
+              role: "owner",
+              scopes: [...scopesForRole("owner")],
             },
             { kind: "web" },
             randomUUID(),
@@ -202,11 +202,11 @@ export function memberNoticeWorld() {
           decision: allow({ workspaceId, actorUserId: from.id }),
           actor,
           userId: to.id,
-          role: "admin",
+          role: "owner",
           receiptId: randomUUID(),
         });
       },
-      /** The receipt an admin's revoke of the new owner's key leaves. */
+      /** The receipt an owner's revoke of the new owner's key leaves. */
       revokeKey: () =>
         db.insert(receipts).values({
           id: randomUUID(),

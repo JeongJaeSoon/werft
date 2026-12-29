@@ -32,11 +32,7 @@ export * from "./routines/schema-look-around-marks.ts";
 export * from "./scheduler/schema-isolation-checks.ts";
 export * from "./scheduler/schema-launch-plans.ts";
 export {
-  AUDIENCE_KIND_VALUES,
   admissionState,
-  GRANT_ACTION_RESOURCE_KINDS,
-  GRANT_ACTION_VALUES,
-  GRANT_RESOURCE_KIND_VALUES,
   MAX_SESSION_COST_USD,
   receiptStatus,
   sessionStatus,

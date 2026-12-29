@@ -179,9 +179,9 @@ const code = (json: unknown) => apiErrorResponseSchema.parse(json).error.code;
 const github = (id = AGENT) => `/v1/agents/${id}/github`;
 
 describe("the agent GitHub API", () => {
-  test("an admin reads the tab and its activity; an agent with no row starts from the first-save defaults", async () => {
+  test("an owner reads the tab and its activity; an agent with no row starts from the first-save defaults", async () => {
     const { call } = appWith();
-    const admin = cookieFor("admin");
+    const admin = cookieFor("owner");
     const read = await call("GET", github(), { cookie: admin });
     expect(read.status).toBe(200);
     expect(agentGitHubResponseSchema.parse(read.json)).toMatchObject({
@@ -206,7 +206,7 @@ describe("the agent GitHub API", () => {
 
   test("without a reviewer App, review is unavailable for no_reviewer_app; with one it is available", async () => {
     const ceiling = { ...GITHUB_CEILING_NONE, review: true };
-    const admin = cookieFor("admin");
+    const admin = cookieFor("owner");
     const none = await appWith({ ceiling }).call("GET", github(), {
       cookie: admin,
     });
@@ -225,7 +225,7 @@ describe("the agent GitHub API", () => {
 
   test("the switch turns off once and reports no receipt the second time", async () => {
     const { call, writes } = appWith();
-    const admin = cookieFor("admin");
+    const admin = cookieFor("owner");
     const off = await call("PUT", `${github()}/enabled`, {
       cookie: admin,
       body: { enabled: false },
@@ -276,7 +276,7 @@ describe("the agent GitHub API", () => {
 
   test("an unknown agent is not found; a malformed body is refused", async () => {
     const { call, writes } = appWith();
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     expect((await call("GET", github(MISSING), { cookie: owner })).status).toBe(
       404,
     );
@@ -325,10 +325,10 @@ describe("the agent GitHub API", () => {
     });
     const put = `${github()}/settings`;
 
-    test("an admin saves and gets the revision back", async () => {
+    test("an owner saves and gets the revision back", async () => {
       const { call } = appWith();
       const saved = await call("PUT", put, {
-        cookie: cookieFor("admin"),
+        cookie: cookieFor("owner"),
         body: body(),
       });
       expect(saved.status).toBe(200);
@@ -341,7 +341,7 @@ describe("the agent GitHub API", () => {
     test("a stale revision is a 409 conflict", async () => {
       const { call } = appWith();
       const stale = await call("PUT", put, {
-        cookie: cookieFor("admin"),
+        cookie: cookieFor("owner"),
         body: body(STALE_REVISION),
       });
       expect(stale.status).toBe(409);
@@ -362,7 +362,7 @@ describe("the agent GitHub API", () => {
 
     test("an unknown agent is not found; a malformed or huge body is refused", async () => {
       const { call } = appWith();
-      const owner = cookieFor("admin");
+      const owner = cookieFor("owner");
       expect(
         (
           await call("PUT", `${github(MISSING)}/settings`, {
@@ -393,7 +393,7 @@ describe("the agent GitHub API", () => {
       const { call } = appWith({
         ceiling: { ...GITHUB_CEILING_NONE, actions: true },
       });
-      const owner = cookieFor("admin");
+      const owner = cookieFor("owner");
       const withAllow = (actions_allow: unknown[]) => ({
         ...body(),
         settings: {
@@ -440,10 +440,10 @@ describe("the agent GitHub API", () => {
       const ref = repositoryRefOf("sample-app");
       const on = { repository: { ref }, enabled: true };
 
-      test("an admin toggles by ref and gets the revision and the name back", async () => {
+      test("an owner toggles by ref and gets the revision and the name back", async () => {
         const { call } = appWith();
         const saved = await call("PUT", toggle, {
-          cookie: cookieFor("admin"),
+          cookie: cookieFor("owner"),
           body: on,
         });
         expect(saved.status).toBe(200);
@@ -460,7 +460,7 @@ describe("the agent GitHub API", () => {
       test("a stale expected revision is a 409 conflict", async () => {
         const { call } = appWith();
         const stale = await call("PUT", toggle, {
-          cookie: cookieFor("admin"),
+          cookie: cookieFor("owner"),
           body: { ...on, expected_revision: STALE_REVISION },
         });
         expect(stale.status).toBe(409);
@@ -479,7 +479,7 @@ describe("the agent GitHub API", () => {
 
       test("an unknown agent is not found; a bad or huge body is refused", async () => {
         const { call } = appWith();
-        const owner = cookieFor("admin");
+        const owner = cookieFor("owner");
         expect(
           (
             await call("PUT", `${github(MISSING)}/repository-access`, {
@@ -514,7 +514,7 @@ describe("the agent GitHub API", () => {
       test("GitHub not answering for a pick is a 502 and nothing is written", async () => {
         const { call } = appWith();
         const down = await call("PUT", toggle, {
-          cookie: cookieFor("admin"),
+          cookie: cookieFor("owner"),
           body: {
             repository: { installation_id: 1, github_repository_id: 2 },
             enabled: true,
@@ -534,7 +534,7 @@ describe("the agent GitHub API", () => {
         current,
       ]) {
         const saved = await call("PUT", put, {
-          cookie: cookieFor("admin"),
+          cookie: cookieFor("owner"),
           body: sent,
         });
         expect(saved.status).toBe(200);

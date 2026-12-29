@@ -128,7 +128,7 @@ describe("workspaceMcpToolBlocker", () => {
     );
   });
 
-  test("an admin's word wins over the default either way", () => {
+  test("an owner's word wins over the default either way", () => {
     const rules = {
       toolDefault: "read_only",
       readOnly,
@@ -144,7 +144,7 @@ describe("workspaceMcpToolBlocker", () => {
     expect(workspaceMcpToolBlocker(open, "write_false", [])).toBe("admin");
   });
 
-  test("an agent's block wins over an admin's allow", () => {
+  test("an agent's block wins over an owner's allow", () => {
     const rules = {
       toolDefault: "allow_all",
       readOnly,

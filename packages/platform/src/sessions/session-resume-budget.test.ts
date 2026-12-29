@@ -51,7 +51,7 @@ function serviceAnswering(answer: "budget_exceeded") {
 }
 
 describe("resuming a session paused for heavy token use", () => {
-  test("past its limits it is 403 BUDGET_EXCEEDED, saying an admin raising the limit lets it go on; the store is handed the installation's limits", async () => {
+  test("past its limits it is 403 BUDGET_EXCEEDED, saying an owner raising the limit lets it go on; the store is handed the installation's limits", async () => {
     const { sessions, asked } = serviceAnswering("budget_exceeded");
 
     const refused = await sessions
@@ -65,7 +65,7 @@ describe("resuming a session paused for heavy token use", () => {
     expect(refused).toMatchObject({
       code: "BUDGET_EXCEEDED",
       message:
-        "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
+        "The session reached its token limit, so it cannot carry on; it can once an owner raises the limit",
     });
     expect(asked[0]?.limits?.().budget).toEqual({
       costUsd: 25,

@@ -234,7 +234,7 @@ const ACTOR_INACTIVE = error(
 );
 const AGENT_PRIVATE = error(
   "FORBIDDEN",
-  "This agent is private; it is open only to the teams its administrators chose",
+  "This agent is private; it is open only to the teams its managers chose",
   403,
   { reason_code: "agent_private" },
 );
@@ -262,7 +262,7 @@ const SESSION_SOURCE_DELETED = error(
 );
 const EMERGENCY_STOPPED = error(
   "FORBIDDEN",
-  "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
+  "An owner emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
   403,
 );
 const agentDeleted = (method: Method): Row => [
@@ -276,7 +276,7 @@ const agentDeleted = (method: Method): Row => [
   ),
 ];
 const WORKSPACE_STOPPED_WORDS =
-  "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
+  "An owner emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
 const workspaceStopped = (method: Method): Row => [
   method,
   { outcome: "emergency_stopped", workspaceStopped: true, receiptId: RECEIPT },
@@ -307,9 +307,9 @@ const REVOKED = error(
 );
 const ADMIN_TERMINATED = error(
   "FORBIDDEN",
-  "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
+  "An owner terminated this session, so it cannot be resumed; start a new session to carry on",
   403,
-  { reason_code: "admin_terminated" },
+  { reason_code: "terminated" },
 );
 const ADMISSION: [string, string, string, number][] = [
   ["pausing", "SESSION_PAUSED", "Session is pausing", 409],
@@ -664,7 +664,7 @@ const ROWS: Row[] = [
   ["recover", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("recover"),
   agentDeleted("recover"),
-  ["recover", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
+  ["recover", { outcome: "terminated" }, ADMIN_TERMINATED],
   [
     "recover",
     { outcome: "not_restore_failed", admissionState: "stopped" },
@@ -750,14 +750,14 @@ const ROWS: Row[] = [
     { outcome: "budget_exceeded" },
     error(
       "BUDGET_EXCEEDED",
-      "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
+      "The session reached its token limit, so it cannot carry on; it can once an owner raises the limit",
       403,
     ),
   ],
   ["resume", { outcome: "pin_required" }, PIN_NO_RUN],
   ["resume", { outcome: "execution_revoked" }, REVOKED],
   ["resume", { outcome: "source_deleted" }, SESSION_SOURCE_DELETED],
-  ["resume", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
+  ["resume", { outcome: "terminated" }, ADMIN_TERMINATED],
   [
     "resume",
     { outcome: "pending_requests_open", waitingFor: 2 },
@@ -804,10 +804,10 @@ describe("each store outcome keeps its code, words, status and details byte for 
   }
 });
 
-describe("only a terminate with a justification is an admin's stop", () => {
+describe("only a terminate with a justification is an owner's stop", () => {
   const ACCEPTED = { outcome: "accepted", response: RESPONSE };
 
-  test("a requester's terminate carries no admin reason", async () => {
+  test("a requester's terminate carries no owner reason", async () => {
     const seen: unknown[] = [];
     await sessionsAnswering(
       "terminateAtomic",
@@ -822,7 +822,7 @@ describe("only a terminate with a justification is an admin's stop", () => {
     expect(seen[0]).not.toHaveProperty("adminReason");
   });
 
-  test("the admin's end alone is asked of the policy with its mark", async () => {
+  test("the owner's end alone is asked of the policy with its mark", async () => {
     const asked: unknown[] = [];
     const recording: AuthorizationPolicy = {
       authorize: async (request) => {
@@ -847,7 +847,7 @@ describe("only a terminate with a justification is an admin's stop", () => {
     expect(asked).toEqual([undefined, undefined, undefined, undefined, true]);
   });
 
-  test("an admin's terminate carries the justification as the admin reason", async () => {
+  test("an owner's terminate carries the justification as the owner reason", async () => {
     const seen: unknown[] = [];
     await sessionsAnswering(
       "terminateAtomic",

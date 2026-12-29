@@ -79,7 +79,7 @@ export function unpricedModels(
 }
 
 /**
- * The models no price table names and no admin priced, the agents that run on
+ * The models no price table names and no owner priced, the agents that run on
  * them and the way to enter a price. Left out while every model has one.
  */
 export function UnpricedModels({

@@ -12,7 +12,7 @@ import { rowsOf } from "../statement-rows.ts";
 /**
  * What holds back the files of turn `turn` of link `link`'s session, whatever
  * their thread takes: an emergency stop, one that ended since they were picked
- * too, the agent being deleted, or the session being hidden, by an admin or by
+ * too, the agent being deleted, or the session being hidden, by an owner or by
  * the cleanup of unused ones. Null for none.
  */
 const heldOf = (link: SQL, turn: SQL) => sql<SentFilesHeld | null>`(

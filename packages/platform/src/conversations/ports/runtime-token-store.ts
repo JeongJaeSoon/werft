@@ -62,7 +62,7 @@ export type ConversationRuntimeTokenRecord = ConversationRuntimeBearer & {
   readonly revokeReason: ConversationRuntimeRevokeReason | null;
 };
 
-/** The admin revoking a token in the console, and the receipt it leaves. */
+/** The owner revoking a token in the console, and the receipt it leaves. */
 export type ConversationRuntimeRevokeAudit = {
   readonly userId: string;
   readonly workspaceId: string;

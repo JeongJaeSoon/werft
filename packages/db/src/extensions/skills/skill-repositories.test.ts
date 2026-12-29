@@ -111,7 +111,7 @@ async function registered(
   repositoryId = 7,
 ) {
   const { workspaceId, connectionId } = await workspace();
-  const owner = await person(workspaceId, "admin");
+  const owner = await person(workspaceId, "owner");
   const register = (
     over: Partial<Parameters<SkillRepositoryStore["register"]>[0]> = {},
   ) =>
@@ -292,11 +292,11 @@ describe("registering", () => {
     expect((await store.remove(two.managed(one.id))).outcome).toBe("not_found");
   });
 
-  test("only a live owner or admin writes", async () => {
+  test("only a live owner writes", async () => {
     const { workspaceId, owner, register, managed, id } = await registered();
     const member = await person(workspaceId, "member");
-    const admin = await person(workspaceId, "admin");
-    const outsider = await person((await workspace()).workspaceId, "admin");
+    const admin = await person(workspaceId, "owner");
+    const outsider = await person((await workspace()).workspaceId, "owner");
     for (const [principal, outcome] of [
       [member.caller, "outranked"],
       [outsider.caller, "actor_inactive"],
@@ -776,11 +776,11 @@ describe("reading through the App's installation", () => {
 });
 
 describe("a repository of another workspace", () => {
-  /** Two workspaces, each with an admin; the repository is the first's. */
+  /** Two workspaces, each with an owner; the repository is the first's. */
   async function twoWorkspaces() {
     const mine = await registered();
     const other = await workspace();
-    const stranger = await person(other.workspaceId, "admin");
+    const stranger = await person(other.workspaceId, "owner");
     const asStranger = {
       workspaceId: other.workspaceId,
       id: mine.id,

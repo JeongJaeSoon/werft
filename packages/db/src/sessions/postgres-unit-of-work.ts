@@ -295,7 +295,7 @@ export function createPostgresSessionUnitOfWork(
         });
         // Who asks is judged first, so every refusal below (a paused agent,
         // a repository the catalog lost) is said only to someone who may
-        // still use the agent: it names the agent's admins or its state.
+        // still use the agent: it names the agent's managers or its state.
         const requester = await lockRequester(
           tx,
           input.principal,
@@ -773,7 +773,7 @@ export function createPostgresSessionUnitOfWork(
                 channelId: input.callerSubject?.surface.channel_id ?? null,
               })
             : null;
-        // Taken before the reach so the admin rows come before its team
+        // Taken before the reach so the manager rows come before its team
         // member rows; said after it, and before the usage refusal, so a
         // creator who lost the agent hears why their preview stopped.
         const previewHeld =
@@ -1354,7 +1354,7 @@ export function createPostgresSessionReader(
         closed_unfinished:
           row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
-        admin_termination: row.adminStop,
+        termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.

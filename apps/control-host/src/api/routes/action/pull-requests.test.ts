@@ -68,13 +68,13 @@ function app(
   const authorization =
     options.authorization ??
     createAuthorizationPolicy({
-      // The approver's key is an admin's; the others stand for no person.
+      // The approver's key is an owner's; the others stand for no person.
       identity: {
         reread: async ({ principal }) => ({
           status: "ok",
           principal,
           ...(principal.id === "key-csp_approver" && {
-            keyCreator: { userId: ADMIN, role: "admin" },
+            keyCreator: { userId: ADMIN, role: "owner" },
           }),
         }),
       },
@@ -113,7 +113,7 @@ function app(
           kind: agent ? ("agent" as const) : ("personal" as const),
           agentId: agent ? AGENT : null,
           ...(key === "csp_approver"
-            ? { createdByUserId: ADMIN, creatorRole: "admin" as const }
+            ? { createdByUserId: ADMIN, creatorRole: "owner" as const }
             : { createdByUserId: null, creatorRole: null }),
           scopes: [...(KEYS[key] ?? [])],
         };
@@ -214,7 +214,7 @@ describe("what a session pushed, and its pull requests", () => {
 });
 
 describe("saying how a push ended", () => {
-  // Signed in, as an admin of the workspace.
+  // Signed in, as an owner of the workspace.
   const PERSON = bearerFor(WORKSPACE);
   const say = (
     target: App,
@@ -461,16 +461,19 @@ describe("pull request routes", () => {
     ).toMatchObject({ status: 404 });
   });
 
-  test("close a frozen session's pull requests for an admin, and no other session's", async () => {
+  test("close a frozen session's pull requests for an owner, and no other session's", async () => {
     const close = (target: App, body: unknown) =>
-      target.api.request(`/v1/admin/sessions/${SESSION}/pull-requests/close`, {
-        method: "POST",
-        headers: {
-          Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
-          "Content-Type": "application/json",
+      target.api.request(
+        `/v1/workspace/sessions/${SESSION}/pull-requests/close`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      });
+      );
     const body = { justification: "left the company" };
 
     const frozen = await close(app({ opened: true, frozen: true }), body);

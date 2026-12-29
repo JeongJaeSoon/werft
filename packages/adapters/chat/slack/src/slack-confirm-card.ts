@@ -35,8 +35,8 @@ const COPY: Readonly<
     },
     once: "이번만 허용",
     who: {
-      workspace: "늘 허용은 워크스페이스 어드민만 할 수 있어요.",
-      agent: "늘 허용은 에이전트 관리자와 워크스페이스 어드민만 할 수 있어요.",
+      workspace: "늘 허용은 워크스페이스 오너만 할 수 있어요.",
+      agent: "늘 허용은 에이전트 관리자와 워크스페이스 오너만 할 수 있어요.",
       user: "늘 허용은 이 계정의 본인만 할 수 있어요.",
     },
     reach: {
@@ -59,8 +59,8 @@ const COPY: Readonly<
     },
     once: "Allow this once",
     who: {
-      workspace: "Only a workspace admin can always allow.",
-      agent: "Only an agent admin or a workspace admin can always allow.",
+      workspace: "Only a workspace owner can always allow.",
+      agent: "Only an agent manager or a workspace owner can always allow.",
       user: "Only the person this account belongs to can always allow.",
     },
     reach: {
@@ -82,9 +82,9 @@ const COPY: Readonly<
     },
     once: "今回だけ許可",
     who: {
-      workspace: "常に許可できるのはワークスペースの管理者だけです。",
+      workspace: "常に許可できるのはワークスペースオーナーだけです。",
       agent:
-        "常に許可できるのはエージェント管理者とワークスペースの管理者だけです。",
+        "常に許可できるのはエージェント管理者とワークスペースオーナーだけです。",
       user: "常に許可できるのはこのアカウントの本人だけです。",
     },
     reach: {

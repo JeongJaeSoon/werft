@@ -333,7 +333,7 @@ export async function deleteSlackMessageAgain(
  * `limit` of each. Returns how many of each it removed; a dry run counts
  * them. The reconciler runs it every pass.
  *
- * An admin's delete mark stays whatever points at it: Slack still gives the
+ * An owner's delete mark stays whatever points at it: Slack still gives the
  * message, and the mark is what refuses it. Slack's own delete of it turns
  * the mark into one that goes.
  */

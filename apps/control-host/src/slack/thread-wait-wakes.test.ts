@@ -169,7 +169,7 @@ const pass = () =>
     },
   })({ limit: 10, deadline: Date.now() + 30_000 });
 
-/** Leaves whoever asks in the channel `repository` alone, as an admin's save writes it. */
+/** Leaves whoever asks in the channel `repository` alone, as an owner's save writes it. */
 async function limitTo(repository: string) {
   const { agentId, workspaceId } = w.world;
   await w.db
@@ -378,7 +378,6 @@ describe("a wait armed in a thread", () => {
         limit: { costUsd },
         principal: w.admin,
         receiptId: randomUUID(),
-        agentAdmins: false,
       });
     await setBudget(0);
     await reads();

@@ -98,7 +98,7 @@ describe("the GitHub Packages store", () => {
         workspaceId,
         token: BOT,
         facts: FACTS,
-        audit: await auditAs("admin"),
+        audit: await auditAs("owner"),
       }),
     ).toEqual({ outcome: "stored" });
     const settings = await store.get(workspaceId);
@@ -112,11 +112,11 @@ describe("the GitHub Packages store", () => {
     expect(JSON.stringify(await operations())).not.toContain(BOT);
 
     expect(
-      await store.deleteToken({ workspaceId, audit: await auditAs("admin") }),
+      await store.deleteToken({ workspaceId, audit: await auditAs("owner") }),
     ).toEqual({ outcome: "deleted" });
     expect((await store.get(workspaceId)).token).toBeNull();
     expect(
-      await store.deleteToken({ workspaceId, audit: await auditAs("admin") }),
+      await store.deleteToken({ workspaceId, audit: await auditAs("owner") }),
     ).toEqual({ outcome: "not_found" });
     expect((await operations()).map((row) => row.operation)).toEqual([
       "set_github_packages_token",
@@ -138,14 +138,14 @@ describe("the GitHub Packages store", () => {
   });
 
   test("the allowlist moves one revision at a time, before or after a token", async () => {
-    const audit = await auditAs("admin");
+    const audit = await auditAs("owner");
     await store.putToken({ workspaceId, token: BOT, facts: FACTS, audit });
     expect(
       await store.putAllowlist({
         workspaceId,
         allowlist: [ENTRY],
         revision: 0,
-        audit: await auditAs("admin"),
+        audit: await auditAs("owner"),
       }),
     ).toEqual({ outcome: "stored" });
     expect(
@@ -153,7 +153,7 @@ describe("the GitHub Packages store", () => {
         workspaceId,
         allowlist: [],
         revision: 0,
-        audit: await auditAs("admin"),
+        audit: await auditAs("owner"),
       }),
     ).toEqual({ outcome: "revision_conflict" });
     expect(await store.get(workspaceId)).toMatchObject({
@@ -202,13 +202,13 @@ describe("the GitHub Packages store", () => {
       workspaceId,
       token: BOT,
       facts: FACTS,
-      audit: await auditAs("admin"),
+      audit: await auditAs("owner"),
     });
     await store.putAllowlist({
       workspaceId,
       allowlist: [ENTRY],
       revision: 0,
-      audit: await auditAs("admin"),
+      audit: await auditAs("owner"),
     });
     const accepted = await createPostgresSessionUnitOfWork(
       db,

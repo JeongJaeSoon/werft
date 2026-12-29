@@ -34,7 +34,7 @@ afterEach(() => client.close());
 async function scene() {
   const s = await oldMemoryScene(client, db);
   const store = createPostgresMemoryFileStore(db, "disabled");
-  const admin = await person(db, s.workspaceId, "admin");
+  const admin = await person(db, s.workspaceId, "owner");
   const channel = (channelId: string) =>
     s.channel(channelId, { kind: "channel", slackTeamId: "T1", channelId });
   const as = (
@@ -228,7 +228,7 @@ describe("a channel that is told of moved memory", () => {
       },
     ],
     [
-      "a channel an admin gave up",
+      "a channel an owner gave up",
       ["1/0", "0/0"],
       async () => {
         const installationId = await installation();
@@ -259,7 +259,7 @@ test("that a file was in no folder is answered by who reads all it is from, wher
   const by = await s.session();
   const learned = await s.file("a.md", { by, from: [said(FIRST)] });
   const open = await s.file("open.md", { by });
-  const outside = await person(db, s.workspaceId, "admin");
+  const outside = await person(db, s.workspaceId, "owner");
   const plain = await person(db, s.workspaceId, "member");
   await joinTeam(db, s.admin, s.team, plain);
   const [first, second] = s.mover.viewer.privateChannels ?? [];

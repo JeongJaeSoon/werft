@@ -3,7 +3,7 @@ import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
 
-// Only a stored `true` keeps the check on: an admin turned it on.
+// Only a stored `true` keeps the check on: an owner turned it on.
 export async function webFetchPreflightSkipped(
   tx: Database,
   session: SessionRow,

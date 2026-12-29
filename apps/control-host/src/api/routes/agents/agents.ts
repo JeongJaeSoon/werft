@@ -30,7 +30,7 @@ import { requireParams, requireQuery } from "../errors.ts";
 
 /**
  * Answers 404 for a deleted agent on every `/v1/agents/{id}` route, ahead
- * of their authorization: a workspace manager's decision never reads the
+ * of their authorization: a workspace owner's decision never reads the
  * agent, so this is where the deleted one goes missing for everyone.
  * Registered before any agent route.
  */
@@ -97,13 +97,23 @@ export function registerAgentRoutes(
       AGENT_SAVE_BODY_MAX_BYTES,
     );
     const detail = await service.createAgent(context.get("caller"), body);
-    return jsonWithSchema(context, saveAgentResponseSchema, detail, 201);
+    const held = await service.actionsOn(context.get("caller"), null);
+    return jsonWithSchema(
+      context,
+      saveAgentResponseSchema,
+      { ...detail, ...held },
+      201,
+    );
   });
 
   apiRoute(router, "getAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const detail = await service.getAgent(context.get("caller"), params.id);
-    return jsonWithSchema(context, agentDetailSchema, detail);
+    const held = await service.actionsOn(
+      context.get("caller"),
+      detail.agent.id,
+    );
+    return jsonWithSchema(context, agentDetailSchema, { ...detail, ...held });
   });
 
   apiRoute(router, "updateAgent", async (context) => {
@@ -113,12 +123,18 @@ export function registerAgentRoutes(
       updateAgentRequestSchema,
       AGENT_SAVE_BODY_MAX_BYTES,
     );
+    // Read before the save: an answer that fails after it would say it did not
+    // happen.
+    const held = await service.actionsOn(context.get("caller"), params.id);
     const detail = await service.updateAgent(
       context.get("caller"),
       params.id,
       body,
     );
-    return jsonWithSchema(context, saveAgentResponseSchema, detail);
+    return jsonWithSchema(context, saveAgentResponseSchema, {
+      ...detail,
+      ...held,
+    });
   });
 
   apiRoute(router, "deleteAgent", async (context) => {

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { parseUserId } from "@werft-ai/contracts";
-import { approversOf } from "../access-control/approvers.ts";
+import {
+  type ApproverCandidate,
+  approversOf,
+} from "../access-control/approvers.ts";
 import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import {
   APPROVAL_REMINDER_EVERY_MS,
@@ -18,7 +21,6 @@ import {
 } from "./approval-reminders.ts";
 import type {
   ApprovalPlace,
-  ApproverCandidate,
   RequestPlace,
 } from "./ports/session-share-store.ts";
 
@@ -144,13 +146,17 @@ const person = (
   userId: string,
   agentAdmin: boolean,
   role: ApproverCandidate["role"] = "member",
-): ApproverCandidate => ({ userId, role, agentAdmin });
+): ApproverCandidate => ({
+  userId,
+  role,
+  agentRelation: agentAdmin ? "manager" : null,
+});
 
 describe("reminderRecipients, every place and stage", () => {
   const approvers = [
     person(REQUESTER, false),
     person(ADMIN, true),
-    person(MANAGER, false, "admin"),
+    person(MANAGER, false, "owner"),
   ];
   const told = (place: ApprovalPlace, stage: ApprovalReminderStage) =>
     reminderRecipients(stage, { place, requesterUserId: REQUESTER, approvers })
@@ -169,7 +175,7 @@ describe("reminderRecipients, every place and stage", () => {
   ];
   const stages: ApprovalReminderStage[] = ["parked", "first", "day_3", "last"];
 
-  test("the park tells the requester, the first reminder the agent's admins, later ones both; a workspace admin who is neither none", () => {
+  test("the park tells the requester, the first reminder the agent's managers, later ones both; a workspace owner who is neither none", () => {
     const table = Object.fromEntries(
       places.map((place) => [
         place,
@@ -180,17 +186,17 @@ describe("reminderRecipients, every place and stage", () => {
     expect(table).toEqual({
       public_channel: { parked: [r], first: [a], day_3: both, last: both },
       private_channel: { parked: [r], first: [a], day_3: both, last: both },
-      // One person's own: nobody else, though the list holds an admin.
+      // One person's own: nobody else, though the list holds an owner.
       dm: { parked: [r], first: [r], day_3: [r], last: [r] },
       private_session: { parked: [r], first: [r], day_3: [r], last: [r] },
       console: { parked: [r], first: [a], day_3: both, last: both },
       api: { parked: [r], first: [a], day_3: both, last: both },
-      // A scheduled run names no requester: its admins take that part.
+      // A scheduled run names no requester: its owners take that part.
       scheduled: { parked: [a], first: [a], day_3: both, last: both },
     });
   });
 
-  test("with no requester to tell, the park goes to the agent's admins, and in one person's own work to nobody", () => {
+  test("with no requester to tell, the park goes to the agent's managers, and in one person's own work to nobody", () => {
     const without = (place: ApprovalPlace) =>
       reminderRecipients("parked", {
         place,
@@ -203,7 +209,7 @@ describe("reminderRecipients, every place and stage", () => {
     expect(without("private_session")).toEqual([]);
   });
 
-  test("a requester who is also the agent's admin is told once, as the requester", () => {
+  test("a requester who is also the agent's manager is told once, as the requester", () => {
     expect(
       reminderRecipients("day_1", {
         place: "console",
@@ -233,7 +239,7 @@ describe("approversOf", () => {
   const candidates = [
     person(REQUESTER, false),
     person(ADMIN, true),
-    person(MANAGER, false, "admin"),
+    person(MANAGER, false, "owner"),
     person("019a0000-0000-7000-8000-0000000000c9", false),
   ];
   const privateAt: RequestPlace = {

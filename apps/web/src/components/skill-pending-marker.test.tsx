@@ -65,7 +65,7 @@ const badge = (link: HTMLElement) =>
     count.getAttribute("data-tone"),
   ]);
 
-const admin = { "GET /v1/auth/me": () => json(200, me(undefined, "admin")) };
+const admin = { "GET /v1/auth/me": () => json(200, me(undefined, "owner")) };
 
 describe("스킬 업데이트 표시", () => {
   test("the workspace settings row adds up what waits on the pages behind it", async () => {
@@ -153,7 +153,7 @@ describe("스킬 업데이트 표시", () => {
     expect(badge(link)).toEqual([]);
   });
 
-  test("구성원은 저장소 목록을 묻지 않고 표시도 없다", async () => {
+  test("멤버는 저장소 목록을 묻지 않고 표시도 없다", async () => {
     const { api } = renderAt("/", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...skills(2),

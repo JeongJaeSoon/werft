@@ -23,7 +23,7 @@ const STOPPED = {
   MessageKey
 >;
 
-/** The whole installation's settings, as its admins read them. */
+/** The whole installation's settings, as its owners read them. */
 export const installationConfigQuery = (client: ApiClient) =>
   queryOptions({
     queryKey: scopedKey(client, "installation-config"),

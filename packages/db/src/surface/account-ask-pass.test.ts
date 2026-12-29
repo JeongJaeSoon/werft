@@ -802,7 +802,7 @@ describe("when a need is taken up", () => {
     expect((await store().standing(due)).askable).toBe(false);
   });
 
-  test("nobody is asked in a thread an admin hid", async () => {
+  test("nobody is asked in a thread an owner hid", async () => {
     const of = await threadSession();
     await need(of);
     await answered(of);
@@ -1108,7 +1108,7 @@ describe("doing what was chosen", () => {
     expect(await store().undone(10)).toEqual([id]);
   });
 
-  test("opens no session in a thread an admin hid since", async () => {
+  test("opens no session in a thread an owner hid since", async () => {
     const { id } = await chose("allow");
     expect((await store().chosen(id))?.hidden).toBe(false);
     await hideThread();

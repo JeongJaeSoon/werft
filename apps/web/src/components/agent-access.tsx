@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Agent } from "@werft-ai/contracts";
+import type { Agent, AuthorizationAction } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { createContext, useContext } from "react";
-import { agentAdminsQuery, myTeamsQuery } from "../api/queries.ts";
-import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { agentQuery } from "../api/queries.ts";
+import { useHasPermission } from "../auth/guard.tsx";
 
 export type AgentAccess = "manage" | "read" | "pending";
 
@@ -15,53 +15,30 @@ export function useManagesAgent(): boolean {
   return useContext(ManagesAgent);
 }
 
-const AdministersAgent = createContext(false);
+const AgentActions = createContext<readonly AuthorizationAction[]>([]);
 
-export const AdministersAgentProvider = AdministersAgent.Provider;
+export const AgentActionsProvider = AgentActions.Provider;
 
-/**
- * Whether the viewer is one of the agent's own admins. A workspace admin
- * manages every agent but is one only by the same rule as anyone, and
- * only an agent's admins approve its private channels.
- */
-export function useAdministersAgent(): boolean {
-  return useContext(AdministersAgent);
+/** Whether the server says the viewer may take `action` on the agent shown. */
+export function useAgentAction(action: AuthorizationAction): boolean {
+  return useContext(AgentActions).includes(action);
 }
 
 /** `useAgentAdmin` read as the access the agent's tabs give. */
-export function useAgentAccess(agent: Agent): AgentAccess {
+export function useAgentAccess(agent: Pick<Agent, "id">): AgentAccess {
   const everywhere = useHasPermission("agent.manage");
   const own = useAgentAdmin(agent, !everywhere);
   if (everywhere) return "manage";
   return own === "admin" ? "manage" : own;
 }
 
-/**
- * The server's agent-admin rule read from what the viewer may read: an admin
- * row naming them, an admin team they are in, or the managing team. The
- * holding team's members are not admins there; the server refuses their
- * writes, which the page shows as any refusal.
- */
+/** Whether the viewer manages the agent, as the server answers with it. */
 export function useAgentAdmin(
-  agent: Pick<Agent, "id" | "managing_team_id">,
+  agent: Pick<Agent, "id">,
   enabled = true,
 ): "admin" | "read" | "pending" {
   const { client } = useWerft();
-  const me = useMe()?.user?.id;
-  const admins = useQuery({ ...agentAdminsQuery(client, agent.id), enabled });
-  const mine = useQuery({ ...myTeamsQuery(client), enabled });
-  if (me === undefined) return "pending";
-  // Each ground stands alone, so one read failing does not hide another
-  // that already shows the viewer manages.
-  const roles = mine.data
-    ? new Map(mine.data.items.map((team) => [team.id, team.role]))
-    : undefined;
-  const manages =
-    admins.data?.users.some((user) => user.user_id === me) ||
-    (roles !== undefined &&
-      admins.data?.teams.some((team) => roles.has(team.team_id))) ||
-    roles?.has(agent.managing_team_id);
-  if (manages) return "admin";
-  // One read failing settles nothing while the other may still show it.
-  return admins.isPending || mine.isPending ? "pending" : "read";
+  const detail = useQuery({ ...agentQuery(client, agent.id), enabled });
+  if (detail.isPending) return "pending";
+  return detail.data?.actions?.includes("agent.manage") ? "admin" : "read";
 }

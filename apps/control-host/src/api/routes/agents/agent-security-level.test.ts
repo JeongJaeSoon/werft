@@ -87,7 +87,7 @@ const card = agentCardRequestSchema.parse({
   capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
 });
 
-async function person(workspaceId: string, role: "admin" | "member") {
+async function person(workspaceId: string, role: "owner" | "member") {
   const id = crypto.randomUUID();
   await db.insert(users).values({
     id,
@@ -130,13 +130,13 @@ const serviceFor = (
     runtimes: TEST_RUNTIMES,
   });
 
-/** A workspace, its admin, and an agent that runs a release. */
+/** A workspace, its owner, and an agent that runs a release. */
 async function world(installed: Installed = EVERYTHING) {
   const workspaceId = crypto.randomUUID();
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "w" });
-  const admin = await person(workspaceId, "admin");
+  const admin = await person(workspaceId, "owner");
   const teamId = crypto.randomUUID();
   await db
     .insert(memberTeams)
@@ -144,6 +144,7 @@ async function world(installed: Installed = EVERYTHING) {
   await db.insert(memberTeamMembers).values({
     id: crypto.randomUUID(),
     workspaceId,
+    role: "manager",
     teamId,
     userId: userIdOf(admin),
   });
@@ -236,7 +237,7 @@ const errorOf = async (response: Response) =>
   ).error;
 
 describe("PATCH /v1/agents/{id} security_level, over the real policy and stores", () => {
-  test("an agent's admin changes it with no release, and the receipt names the level before and after; the same value writes nothing", async () => {
+  test("an agent's manager changes it with no release, and the receipt names the level before and after; the same value writes nothing", async () => {
     const { workspaceId, admin, service, agentId } = await world();
     const elsewhere = await world();
     const lead = await person(workspaceId, "member");
@@ -281,7 +282,7 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     expect(same.status).toBe(200);
     expect(await updates(workspaceId)).toHaveLength(1);
 
-    // A workspace admin may too.
+    // A workspace owner may too.
     const lowered = await patchAs(service, admin, agentId, {
       security_level: "reduced",
     });
@@ -307,7 +308,7 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     });
   });
 
-  test("a member who does not administer the agent, an agent key and another workspace's admin change nothing", async () => {
+  test("a member who does not administer the agent, an agent key and another workspace's owner change nothing", async () => {
     const { workspaceId, service, agentId } = await world();
     const member = await person(workspaceId, "member");
     const elsewhere = await world();
@@ -317,7 +318,7 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
       security_level: "reduced",
     });
     expect(byMember.status).toBe(403);
-    // Another workspace's admin does not find the agent at all.
+    // Another workspace's owner does not find the agent at all.
     const other = await world();
     const byOtherAdmin = await patchAs(other.service, other.admin, agentId, {
       security_level: "reduced",
@@ -492,7 +493,7 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
         securityLevel: "reduced",
         updatedBy: userIdOf(as),
       });
-    // Another workspace's admin naming this agent, and this admin naming
+    // Another workspace's owner naming this agent, and this owner naming
     // another workspace: neither finds it.
     expect(await write(other.admin, other.workspaceId)).toEqual({
       outcome: "not_found",
@@ -721,7 +722,7 @@ describe("an agent's character, over the real policy and stores", () => {
 });
 
 describe("PATCH /v1/agents/{id} docker_policy, over the real policy and stores", () => {
-  test("a workspace admin and the agent's admin change it with no release, and the receipt names the value before and after; the same value writes nothing", async () => {
+  test("a workspace owner and the agent's manager change it with no release, and the receipt names the value before and after; the same value writes nothing", async () => {
     const { workspaceId, admin, service, agentId } = await world();
     const lead = await person(workspaceId, "member");
     await db.insert(agentAdmins).values({
@@ -773,7 +774,7 @@ describe("PATCH /v1/agents/{id} docker_policy, over the real policy and stores",
     ]);
   });
 
-  test("another agent's admin, a plain member, an API key and another workspace's admin change nothing", async () => {
+  test("another agent's manager, a plain member, an API key and another workspace's owner change nothing", async () => {
     const { workspaceId, admin, service, agentId } = await world();
     const member = await person(workspaceId, "member");
     const otherAdmin = await person(workspaceId, "member");

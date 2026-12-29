@@ -101,7 +101,7 @@ integration("the home timeline on PostgreSQL", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "admin" ? "admin" : "member",
+        role: who === "admin" ? "owner" : "member",
       });
     }
     await fixtureAgent(db, {
@@ -228,8 +228,8 @@ integration("the home timeline on PostgreSQL", () => {
   const shown = (items: TimelineItem[]) =>
     items.map((item) => [item.kind, item.id]);
 
-  test("an admin reads the public channel's events and none of a private channel's or a DM's", async () => {
-    const page = await timeline.read(user("admin", "admin"), ids.admin, {
+  test("an owner reads the public channel's events and none of a private channel's or a DM's", async () => {
+    const page = await timeline.read(user("admin", "owner"), ids.admin, {
       since,
       limit: 50,
     });
@@ -241,7 +241,7 @@ integration("the home timeline on PostgreSQL", () => {
     expect(page.next_cursor).toBeNull();
   });
 
-  test("a reply shows to the agent's admin and not to another member", async () => {
+  test("a reply shows to the agent's manager and not to another member", async () => {
     const replies = async (who: keyof typeof ids) =>
       shown(
         (
@@ -258,7 +258,7 @@ integration("the home timeline on PostgreSQL", () => {
   });
 
   test("pages one item at a time through what one read lists, under the same as_of", async () => {
-    const caller = user("admin", "admin");
+    const caller = user("admin", "owner");
     const whole = await timeline.read(caller, ids.admin, { since, limit: 50 });
     const paged: TimelineItem[] = [];
     let cursor: string | undefined;

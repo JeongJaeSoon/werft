@@ -1,7 +1,7 @@
 export const sharedChannelsKo = {
   "sharedChannels.title": "다른 조직과 함께 쓰는 채널",
   "sharedChannels.hint":
-    "Slack에서 다른 조직과 공유한 채널입니다. 여기서 에이전트가 답하거나 올린 것은 그 조직 사람도 봅니다. 에이전트를 부르는 것은 우리 구성원만 할 수 있습니다.",
+    "Slack에서 다른 조직과 공유한 채널입니다. 여기서 에이전트가 답하거나 올린 것은 그 조직 사람도 봅니다. 에이전트를 부르는 것은 우리 멤버만 할 수 있습니다.",
   "sharedChannels.calls": "에이전트 부르기",
   "sharedChannels.callsHint":
     "끄면 이 채널들에서는 모든 에이전트가 답하지 않고 루틴 결과도 올리지 않습니다.",
@@ -26,7 +26,7 @@ export const sharedChannelsKo = {
     "켜면 회사 자료를 찾거나 바꿀 수 있고, 그 답을 다른 조직 사람도 봅니다. 워크스페이스 계정으로만 씁니다.",
   "sharedChannels.channelFilesHint": "켜면 다른 조직 사람도 파일을 받습니다.",
   "sharedChannels.workspaceOff":
-    "워크스페이스 설정에서 꺼져 있습니다. 어드민만 바꿀 수 있습니다.",
+    "워크스페이스 설정에서 꺼져 있습니다. 오너만 바꿀 수 있습니다.",
   "sharedChannels.toWorkspace": "워크스페이스 설정에서 바꾸기",
   "sharedChannels.notShared": "지금은 다른 조직과 함께 쓰는 채널이 아닙니다.",
   "settingsTransfer.name.shared_channel_calls":
@@ -46,10 +46,10 @@ export const sharedChannelsEn: Record<keyof typeof sharedChannelsKo, string> = {
     "While off, no agent answers in these channels, and routines post no results there.",
   "sharedChannels.tools": "Use connected tools",
   "sharedChannels.toolsHint":
-    "While on, agent admins can turn this on channel by channel. People in the other organization will see the company data the tools find.",
+    "While on, agent managers can turn this on channel by channel. People in the other organization will see the company data the tools find.",
   "sharedChannels.files": "Upload files",
   "sharedChannels.filesHint":
-    "While on, agent admins can turn this on channel by channel. People in the other organization will get the files an agent makes.",
+    "While on, agent managers can turn this on channel by channel. People in the other organization will get the files an agent makes.",
   "sharedChannels.needsCalls": "Turn on Call agents to use this.",
   "sharedChannels.saved":
     "Saved the settings for channels shared with another organization.",
@@ -69,7 +69,7 @@ export const sharedChannelsEn: Record<keyof typeof sharedChannelsKo, string> = {
   "sharedChannels.channelFilesHint":
     "While on, people in the other organization get the files too.",
   "sharedChannels.workspaceOff":
-    "This is off in workspace settings. Only a workspace admin can change it.",
+    "This is off in workspace settings. Only a workspace owner can change it.",
   "sharedChannels.toWorkspace": "Change it in workspace settings",
   "sharedChannels.notShared":
     "This channel is not shared with another organization now.",
@@ -113,7 +113,7 @@ export const sharedChannelsJa: Record<keyof typeof sharedChannelsKo, string> = {
   "sharedChannels.channelFilesHint":
     "オンにすると、他の組織の人もファイルを受け取れます。",
   "sharedChannels.workspaceOff":
-    "ワークスペース設定でオフになっています。変更できるのはワークスペースの管理者だけです。",
+    "ワークスペース設定でオフになっています。変更できるのはワークスペースオーナーだけです。",
   "sharedChannels.toWorkspace": "ワークスペース設定で変更",
   "sharedChannels.notShared":
     "現在は他の組織と共有しているチャンネルではありません。",

@@ -211,13 +211,13 @@ export class PublicApi {
     private readonly base: string,
     private readonly key: string,
     private readonly agentId: string,
-    // Answers and admin calls go as a signed-in person: no key makes them.
+    // Answers and owner calls go as a signed-in person: no key makes them.
     private readonly approveCookie?: string,
   ) {}
 
   async call(method: string, path: string, body?: unknown): Promise<ApiResult> {
     const signedIn =
-      path.startsWith("/v1/admin/") ||
+      path.startsWith("/v1/workspace/") ||
       (method === "POST" && path.endsWith("/answers"));
     const response = await fetch(`${this.base}${path}`, {
       method,

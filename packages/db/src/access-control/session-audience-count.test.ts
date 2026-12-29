@@ -69,9 +69,13 @@ describe("how many people read a session", () => {
     }
     team = await fixtureTeam(db, ws);
     for (const userId of [creator, teammate, teammate2] as string[]) {
-      await db
-        .insert(memberTeamMembers)
-        .values({ id: randomUUID(), workspaceId: ws, teamId: team, userId });
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        role: "manager",
+        teamId: team,
+        userId,
+      });
     }
   }, 60_000);
 
@@ -152,6 +156,7 @@ describe("how many people read a session", () => {
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId: ws,
+      role: "manager",
       teamId: managing,
       userId: member as string,
     });
@@ -241,6 +246,7 @@ describe("how many people read a session", () => {
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId: ws,
+        role: "manager",
         teamId,
         userId: userId as string,
       });

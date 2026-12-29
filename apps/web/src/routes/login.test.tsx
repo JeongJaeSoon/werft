@@ -28,7 +28,7 @@ const loginMethods = (...providers: (typeof GOOGLE)[]) => ({
 const methods = (...providers: (typeof GOOGLE)[]) => ({
   "GET /v1/auth/login-methods": () => json(200, loginMethods(...providers)),
 });
-/** Passwords closed to everyone but the emergency admin. */
+/** Passwords closed to everyone but the primary owner. */
 const closedLoginMethods = (...providers: (typeof GOOGLE)[]) => ({
   password: "emergency_only",
   providers,
@@ -43,7 +43,7 @@ const CALLBACK_PAGE = `/auth/callback/${GOOGLE.id}`;
 const signedIn = {
   user_id: me().user?.id,
   workspace_id: me().workspace?.id,
-  role: "admin",
+  role: "owner",
   scopes: me().scopes,
   expires_at: "2026-10-12T00:00:00.000Z",
 };
@@ -123,7 +123,7 @@ describe("로그인 수단 선택", () => {
     ).toBeNull();
   });
 
-  test("비밀번호 로그인을 닫은 설치는 공급자가 먼저이고, 폼은 '비상 어드민 로그인' 뒤에 있다", async () => {
+  test("비밀번호 로그인을 닫은 설치는 공급자가 먼저이고, 폼은 '비상 로그인' 뒤에 있다", async () => {
     renderAt("/login", closedMethods(GOOGLE));
     const choices = await screen.findByRole("region", { name: "SSO 로그인" });
     expect(
@@ -134,21 +134,19 @@ describe("로그인 수단 선택", () => {
     expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
 
     const user = await setupUser();
-    await user.click(
-      screen.getByRole("button", { name: "비상 어드민 로그인" }),
-    );
+    await user.click(screen.getByRole("button", { name: "비상 로그인" }));
     const email = screen.getByRole("textbox", { name: "이메일" });
     // The button that had the focus is gone; the field takes it.
     await waitFor(() => expect(document.activeElement === email).toBe(true));
     expect(
       screen.getByText(
-        "이 설치는 비밀번호 로그인을 꺼 두었습니다. 비상 어드민만 비밀번호로 로그인할 수 있습니다.",
+        "이 설치는 비밀번호 로그인을 꺼 두었습니다. 프라이머리 오너만 비밀번호로 로그인할 수 있습니다.",
       ),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "로그인" })).toBeDefined();
-    expect(
-      screen.queryByRole("button", { name: "비상 어드민 로그인" }) === null,
-    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "비상 로그인" }) === null).toBe(
+      true,
+    );
     // Still the provider first, and one set of buttons.
     expect(screen.getAllByRole("region").length).toBe(1);
   });
@@ -168,18 +166,18 @@ describe("로그인 수단 선택", () => {
     await screen.findByRole("region", { name: "SSO 로그인" });
     const email = screen.getByRole("textbox", { name: "이메일" });
     expect((email as HTMLInputElement).value).toBe("owner@example.com");
-    expect(
-      screen.queryByRole("button", { name: "비상 어드민 로그인" }) === null,
-    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "비상 로그인" }) === null).toBe(
+      true,
+    );
     // Clearing the field to retype it is not leaving the form: it stays,
     // and so does the keyboard.
     await user.clear(email);
     const cleared = screen.getByRole("textbox", { name: "이메일" });
     expect((cleared as HTMLInputElement).value).toBe("");
     expect(document.activeElement === cleared).toBe(true);
-    expect(
-      screen.queryByRole("button", { name: "비상 어드민 로그인" }) === null,
-    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "비상 로그인" }) === null).toBe(
+      true,
+    );
   });
 
   test("공급자를 고르면 그 공급자의 시작 요청 뒤 공급자 화면으로 가고, 돌아올 곳을 기억한다", async () => {
@@ -363,7 +361,7 @@ describe("공급자 콜백", () => {
           "LOGIN_LINK_REQUIRED",
           "Sign in with your existing account",
         ),
-        "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
+        "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 오너에게 요청하세요.",
       ],
     ];
     for (const [response, text] of cases) {
@@ -393,19 +391,19 @@ describe("공급자 콜백", () => {
 });
 
 describe("로그인 화면 안내", () => {
-  test("로그인에 실패하면 '첫 어드민을 만들었습니다' 알림을 거둔다", async () => {
+  test("로그인에 실패하면 '첫 오너를 만들었습니다' 알림을 거둔다", async () => {
     renderAt("/login?notice=created", {
       ...methods(),
       "POST /v1/auth/login": () =>
         apiError(401, "UNAUTHORIZED", "Invalid credentials"),
     });
-    expect(await screen.findByText(/첫 어드민을 만들었습니다/)).toBeDefined();
+    expect(await screen.findByText(/첫 오너를 만들었습니다/)).toBeDefined();
     const user = await setupUser();
     await user.type(screen.getByLabelText("이메일"), "owner@example.com");
     await user.type(screen.getByLabelText("비밀번호"), "wrong-wrong-wrong");
     await user.click(screen.getByRole("button", { name: "로그인" }));
     expect(await screen.findByRole("alert")).toBeDefined();
-    expect(screen.queryByText(/첫 어드민을 만들었습니다/)).toBeNull();
+    expect(screen.queryByText(/첫 오너를 만들었습니다/)).toBeNull();
   });
 
   test.each([

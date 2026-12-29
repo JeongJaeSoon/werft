@@ -50,7 +50,7 @@ export async function issuePersonalKey(
     headers: {
       "Content-Type": "application/json",
       // A session says at most "admin"; the store caps at the database's role.
-      Cookie: web.cookieFor("admin", { userId }),
+      Cookie: web.cookieFor("owner", { userId }),
       [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
     },
     body: JSON.stringify({ kind: "personal", scopes }),

@@ -61,7 +61,7 @@ describe("the tools a server lists to each account", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const ada = await person(db, ws, "member");
     const bo = await person(db, ws, "member");
     const agentId = await fixtureAgent(db, {

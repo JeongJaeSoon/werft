@@ -30,7 +30,7 @@ export interface MemoryAccessStore {
     principal: Principal;
   }): Promise<SetAgentMemoryAccessResult>;
   /**
-   * `actor_inactive` when `actorUserId` is no longer an active admin of the
+   * `actor_inactive` when `actorUserId` is no longer an active owner of the
    * workspace when the write commits. A change writes its
    * `set_memory_ceiling` receipt in the same transaction.
    */

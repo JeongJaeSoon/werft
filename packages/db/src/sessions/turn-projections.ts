@@ -269,7 +269,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
  * The addresses off the lists that the egress refused in the turn, in any of
  * its attempts, each once, by first refusal. Null when none was. A refusal
  * with a reason is of a request to an address that is open (a method or a
- * path), or of nothing an admin opens.
+ * path), or of nothing an owner opens.
  */
 export const egressDeniedOfTurn = sql<NonNullable<
   SurfaceUnansweredTurn["egressDenied"]

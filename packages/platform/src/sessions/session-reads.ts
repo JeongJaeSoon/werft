@@ -502,7 +502,7 @@ export function sessionReads(
         query.finished_since === undefined &&
         query.failed_since === undefined &&
         query.long_wait === undefined &&
-        (await wouldAllow(authorization, actor, "session.admin_list", {
+        (await wouldAllow(authorization, actor, "session.workspace_list", {
           kind: "workspace",
           id: actor.ownerId,
         }))

@@ -207,7 +207,7 @@ describe("createSessionStop", () => {
     expect(asked).toEqual(["session.control"]);
   });
 
-  test("a caller an admin denied this is told apart from one who never could", async () => {
+  test("a caller an owner denied this is told apart from one who never could", async () => {
     const run = stopWith(
       {
         outcome: "cancelled",
@@ -216,7 +216,7 @@ describe("createSessionStop", () => {
         runningTurnId: "3",
         closed: false,
       },
-      { authorization: policy("deny", "restricted_by_admin") },
+      { authorization: policy("deny", "restricted_by_policy") },
     );
     expect(await run.result).toEqual({ outcome: "restricted" });
     expect(run.calls).toEqual([]);

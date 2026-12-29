@@ -30,7 +30,7 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | D15 | Slack outgoing rows and incoming originals | PostgreSQL | Outgoing rows as stored; incoming originals are not redacted | Incoming until processed (failures `7` days); outgoing rows at session cleanup (off by default). Outgoing rows of conversation turns stay |
 | D16 | Stored credentials (model connection keys, App secrets) | PostgreSQL | Only ciphertext is stored | When the connection or App is deleted |
 | D17 | Process logs (control, worker, egress proxy) | Container stdout | Yes. Known secret shapes are masked and body fields are left out by default | Log rotation. Docker keeps `50` MB × `5` files for each Compose service and session container. A session container's logs are deleted with it |
-| D18 | Logs, metrics, traces | The external tool connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) | By default, no text of conversations or code is sent. With [Include conversations and code](/run-server/self-hosting/observability#claude-code-연동) on in the Claude Code card, prompts, answers, and tool input and results are sent with secret values masked. Even then, text is sent only from sessions and conversations that every admin can see and that read nothing else. DMs, private channels, and sessions shared as "Only me" or with chosen people or teams send numbers only. Ids, states, times, error codes and costs are sent. Logs also carry repository names, the hosts agents asked for, and the ids of Slack channels and people ([what the logs contain](#sent-logs)) | Settings of the receiving tool. Not connected by default |
+| D18 | Logs, metrics, traces | The external tool connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) | By default, no text of conversations or code is sent. With [Include conversations and code](/run-server/self-hosting/observability#claude-code-연동) on in the Claude Code card, prompts, answers, and tool input and results are sent with secret values masked. Even then, text is sent only from sessions and conversations that every owner can see and that read nothing else. DMs, private channels, and sessions shared as "Only me" or with chosen people or teams send numbers only. Ids, states, times, error codes and costs are sent. Logs also carry repository names, the hosts agents asked for, and the ids of Slack channels and people ([what the logs contain](#sent-logs)) | Settings of the receiving tool. Not connected by default |
 | D19 | Google profile photo (PNG, JPEG, or WebP, one per person, up to `256` KiB) | PostgreSQL `user_photos` | The photo as is | When that Google account is unlinked, or at the next sign-in after the photo is removed at Google. Disabling the member or turning the provider off does not delete it |
 | D20 | Skills and extension bundles, uploaded or taken from a GitHub repository (the files of every version) | bucket `workspaces/<id>/bundles/` | None. Files as they are. A version in which the check before storing finds what looks like a secret is not stored | Never deleted. Archiving a version keeps it |
 | D21 | Files uploaded in the web console to attach to messages | bucket `uploads/<workspace id>/`. Once in a session, a copy is under `sessions/<id>/` | None. Files as they are | Checkpoint GC deletes files not sent within `24` hours and files a session has its copy of. The copy is as D9. A bucket without object protection keeps them |
@@ -39,7 +39,7 @@ After a Slack app is deleted or a Slack account is disconnected, an account conf
 
 A [file the agent posted under its answer](/integrations/slack-use#sent-files) is kept in Slack too. Werft does not delete it there when the session is hidden or deleted, or when the Slack app is deleted.
 
-When an admin hides a conversation, all of the above stays and only who can read it narrows: the primary owner alone reads a hidden conversation, in Audit view. When the primary owner deletes a hidden conversation, D1, D2, D3, D9, D10, D11, D12, D14, D15 and D21 of that conversation and of the sessions opened from it are deleted `7` days later. D4 through D8 and D13 stay. [What a deletion leaves](/run-server/self-hosting/reference/storage#삭제해도-남는-것) names every column that stays and may hold words of the conversation, such as the title of a pull request. The records of hiding and of asking hold the person, the time, the reason chosen and the conversation's ID, with no content. See [Hiding and deleting a conversation](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제).
+When an owner hides a conversation, all of the above stays and only who can read it narrows: the primary owner alone reads a hidden conversation, in Audit view. When the primary owner deletes a hidden conversation, D1, D2, D3, D9, D10, D11, D12, D14, D15 and D21 of that conversation and of the sessions opened from it are deleted `7` days later. D4 through D8 and D13 stay. [What a deletion leaves](/run-server/self-hosting/reference/storage#삭제해도-남는-것) names every column that stays and may hold words of the conversation, such as the title of a pull request. The records of hiding and of asking hold the person, the time, the reason chosen and the conversation's ID, with no content. See [Hiding and deleting a conversation](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제).
 
 Backups of the database and the bucket contain all of the above; how long backups are kept and who reads them is decided outside Werft.
 
@@ -69,33 +69,33 @@ These are not sent:
 
 The cells mean the following. `screen` and `public API` are ways to read through Werft; `direct` needs access to the database, the bucket, `kubectl`, or log tools. `internal` means a Werft internal program reads it and no person sees it. `Audit view` is a sign-in only read that needs a reason, opened under **Audit log > Audit view** in the console. `none` means there is no way to read it, and `not verified` means the code did not settle it.
 
-The role columns show what that role grants. The requester and other members read only within the [share scope](/sessions/start#공유-범위). Agent admins and workspace admins also have no privilege to read session bodies outside that scope directly on screen. An admin cannot read the body of a departed member's [frozen session](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) either. The `public API` column is a call with an API key; an API key cannot read private channel sessions and cannot use Audit view.
+The role columns show what that role grants. The requester and other members read only within the [share scope](/sessions/start#공유-범위). Agent managers and workspace owners also have no privilege to read session bodies outside that scope directly on screen. An owner cannot read the body of a departed member's [frozen session](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) either. The `public API` column is a call with an API key; an API key cannot read private channel sessions and cannot use Audit view.
 
-The primary owner is one of the workspace admins. Only the [primary owner](/roles-and-permissions#primary-owner) can use Audit view, and each read needs a reason, a category and a reference. Another admin's request is refused.
+The primary owner is one of the workspace owners. Only the [primary owner](/roles-and-permissions#primary-owner) can use Audit view, and each read needs a reason, a category and a reference. Another owner's request is refused.
 
-| ID | Werft internal programs | Requester | Other members of a shared session | Agent admin | Workspace admin | Primary owner | Public API (API key) | Infrastructure operator |
+| ID | Werft internal programs | Requester | Other members of a shared session | Agent manager | Workspace owner | Primary owner | Public API (API key) | Server operator |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| D1 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin, Audit view outside the scope | read in scope | direct |
-| D2 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
-| D3 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
-| D4 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
-| D5 | internal | none | none | none | none | same as admin | none | direct |
-| D6 | internal | public API (receipt read) | public API (receipt read) | receipt read in scope | screen (audit log) | same as admin | receipt read in scope | direct |
-| D7 | internal | none | none | screen | screen | same as admin | none | direct |
-| D8 | internal | none | none | public API (sign-in) | public API (sign-in) | same as admin | none | direct |
-| D9 | internal | none | none | none | none | same as admin | none | direct |
-| D10 | internal | none | none | none | none | same as admin | none | direct |
-| D11 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
-| D12 | internal | none | none | none | none | same as admin | none | direct |
-| D13 | internal | none | none | screen | screen | same as admin | none | direct |
-| D14 | internal | screen for own DM | not verified | screen | screen | same as admin, Audit view for another person's DM | none | direct |
-| D15 | internal | none | none | none | none | same as admin | none | direct |
-| D16 | internal | none | none | none | last `4` characters on screen | same as admin | none | direct (ciphertext) |
+| D1 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as owner, Audit view outside the scope | read in scope | direct |
+| D2 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as owner | read in scope | direct |
+| D3 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as owner | read in scope | direct |
+| D4 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as owner | read in scope | direct |
+| D5 | internal | none | none | none | none | same as owner | none | direct |
+| D6 | internal | public API (receipt read) | public API (receipt read) | receipt read in scope | screen (audit log) | same as owner | receipt read in scope | direct |
+| D7 | internal | none | none | screen | screen | same as owner | none | direct |
+| D8 | internal | none | none | public API (sign-in) | public API (sign-in) | same as owner | none | direct |
+| D9 | internal | none | none | none | none | same as owner | none | direct |
+| D10 | internal | none | none | none | none | same as owner | none | direct |
+| D11 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as owner | read in scope | direct |
+| D12 | internal | none | none | none | none | same as owner | none | direct |
+| D13 | internal | none | none | screen | screen | same as owner | none | direct |
+| D14 | internal | screen for own DM | not verified | screen | screen | same as owner, Audit view for another person's DM | none | direct |
+| D15 | internal | none | none | none | none | same as owner | none | direct |
+| D16 | internal | none | none | none | last `4` characters on screen | same as owner | none | direct (ciphertext) |
 | D17 | none | none | none | none | none | none | none | direct |
 | D18 | none | none | none | none | none | none | none | direct |
-| D19 | internal | screen | screen | screen | screen | same as admin | none | direct |
-| D20 | internal | none | none | none | screen | same as admin | none | direct |
-| D21 | internal | once in a session: screen, public API | once in a session: screen, public API | once in a session: screen in scope | once in a session: screen in scope | same as admin | once in a session: read in scope | direct |
+| D19 | internal | screen | screen | screen | screen | same as owner | none | direct |
+| D20 | internal | none | none | none | screen | same as owner | none | direct |
+| D21 | internal | once in a session: screen, public API | once in a session: screen, public API | once in a session: screen in scope | once in a session: screen in scope | same as owner | once in a session: read in scope | direct |
 
 The `screen` for blocked addresses is the workspace and agent lists in [Allowed addresses](/agents/network-access). An operator who also holds `PLATFORM_SECRET_KEY` can decrypt the ciphertext.
 

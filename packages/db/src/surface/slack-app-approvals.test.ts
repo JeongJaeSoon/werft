@@ -27,7 +27,7 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { idOf, person } from "../testing/people.ts";
+import { idOf, joinTeam, person } from "../testing/people.ts";
 import { createPostgresSlackAppApprovalStore } from "./slack-app-approvals.ts";
 import { createPostgresSlackAppStore } from "./slack-apps.ts";
 
@@ -52,7 +52,7 @@ const newWorkspace = async () => {
 };
 beforeEach(async () => {
   workspaceId = await newWorkspace();
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
 });
 
 const approvals = () => createPostgresSlackAppApprovalStore(db);
@@ -152,7 +152,7 @@ test("only installed apps of the workspace's live agents are listed", async () =
   expect(await names(null)).toEqual(["installed"]);
 });
 
-test("someone who is not a workspace admin is listed the agents they administer, and null without any", async () => {
+test("someone who is not a workspace owner is listed the agents they administer, and null without any", async () => {
   const member = await person(db, workspaceId, "member");
   const nobody = await person(db, workspaceId, "member");
   await agentApp("theirs", { administeredBy: member });
@@ -160,16 +160,27 @@ test("someone who is not a workspace admin is listed the agents they administer,
   expect(await names(member)).toEqual(["theirs"]);
   expect(await names(nobody)).toBeNull();
 
-  // An agent without an app still makes them its admin.
+  // An agent without an app still makes them its owner.
   await agentApp("no app", { administeredBy: nobody, identity: "none" });
   expect(await names(nobody)).toEqual([]);
 
-  // A member disabled since keeps the row that made them admin, not the right.
+  // A member disabled since keeps the row that made them owner, not the right.
   await db
     .update(memberships)
     .set({ disabledAt: new Date() })
     .where(eq(memberships.userId, idOf(member)));
   expect(await names(member)).toBeNull();
+});
+
+test("of the agent's managing team, who manages it is listed its app and who is only in it is not", async () => {
+  await agentApp("theirs");
+  const team = await fixtureTeam(db, workspaceId);
+  const lead = await person(db, workspaceId, "member");
+  const mate = await person(db, workspaceId, "member");
+  await joinTeam(db, admin, team, lead, "manager");
+  await joinTeam(db, admin, team, mate);
+  expect(await names(lead)).toEqual(["theirs"]);
+  expect(await names(mate)).toBeNull();
 });
 
 test("an app that lacks the channel search alone waits for approval only while its workspace and its agent both have the search on", async () => {
@@ -222,7 +233,7 @@ test("an app comes with its team, its last turn a person called and who approved
     botScopes: ["chat:write"],
     featureSettings: ["channel_search"],
     lastUsedAt: null,
-    lastStarted: { at, by: { userId: idOf(admin), displayName: "admin" } },
+    lastStarted: { at, by: { userId: idOf(admin), displayName: "owner" } },
     lastApproved: { at, by: null },
   });
 
@@ -326,7 +337,7 @@ test("a start keeps the link's state, marks the app and writes a receipt with th
 });
 
 test("two people storing a token for the same app both count, and the later one is the approver", async () => {
-  const second = await person(db, workspaceId, "admin");
+  const second = await person(db, workspaceId, "owner");
   const app = await agentApp("notes");
   for (const by of [admin, second]) {
     expect(await apps().storeBotToken(tokenInput(app, by))).toMatchObject({
@@ -350,7 +361,7 @@ test("a start or a token from someone who lost the right, or for an app no longe
     (await apps().storeBotToken(tokenInput(app, by))).outcome,
   ];
 
-  // Their caller is as it was; only the admin row is gone.
+  // Their caller is as it was; only the manager row is gone.
   const other = await person(db, workspaceId, "member");
   await db
     .update(agentAdmins)

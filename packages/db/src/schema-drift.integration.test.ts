@@ -33,22 +33,23 @@ const integrationTest = testDatabaseUrl() ? test : test.skip;
 // Listed exactly, so a migration that loses, disables or rewrites one fails
 // as well; a migration that changes one on purpose updates its line here.
 const HAND_WRITTEN = [
-  // An agent of the holding team keeps at least one admin row; checked at commit.
+  // An agent of the holding team keeps at least one manager row; checked at commit.
   "constraint agent_admin_teams.agent_admin_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint agent_admins.agent_admins_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // Any other agent's managing team keeps an active member; checked at commit.
   "constraint agents.agents_managing_team_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // An agent is made with an admin row; checked at commit.
+  // An agent is made with a manager row; checked at commit.
   "constraint agents.agents_start_with_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0549: older rows may hold a host past 253 characters, so the CHECK is added
   // NOT VALID and never validated; retention deletes those rows.
   "constraint egress_denials.egress_denials_host_check CHECK ((char_length(host) <= 253)) NOT VALID",
   "constraint member_team_members.member_team_members_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  "constraint member_team_members.team_managers_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint member_teams.member_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // Every workspace keeps a live admin; checked at commit.
+  // Every workspace keeps a live owner; checked at commit.
   "constraint memberships.memberships_keep_admin_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_admin_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // 0671: the workspace's primary owner stays a live admin; checked at commit.
+  // 0671: the workspace's primary owner stays a live owner; checked at commit.
   "constraint memberships.memberships_keep_primary_owner_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_primary_owner_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0226: a state write marks the session's Slack thread status due at commit.
@@ -75,8 +76,8 @@ const HAND_WRITTEN = [
   "constraint users.users_keep_admin_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_primary_owner TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint workspaces.workspaces_primary_owner_is_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // An agent of the holding team keeps at least one admin row; checked at commit.
-  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 0d2806b4d4b8294bc58d89407d98b3c2",
+  // An agent of the holding team keeps at least one manager row; checked at commit.
+  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 2db74d5cca130da7620bc361e5ab222f",
   // The workspace's own Slack app is no agent's identity.
   "function agent_identities_refuse_system_app() trigger language plpgsql volatility=v parallel=u body md5 3e76c7b5c2e0737902a4253dbdaabb59",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
@@ -88,7 +89,7 @@ const HAND_WRITTEN = [
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
   "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 f434237a3126c21bab918af2558fbc88",
-  // An agent is made with an admin row; checked at commit.
+  // An agent is made with a manager row; checked at commit.
   "function agents_start_with_admin() trigger language plpgsql volatility=v parallel=u body md5 dbbc9dfae62c0f6988a6c3ff88729d5f",
   // 0255: a restore names only checkpoints it verified.
   "function assert_checkpoint_restore_verified(retained text[]) void language plpgsql volatility=v parallel=u body md5 64da19d35e4bc31cabef612fb0cf91cf",
@@ -139,14 +140,14 @@ const HAND_WRITTEN = [
   "function launch_plans_fill_once() trigger language plpgsql volatility=v parallel=u body md5 12100168869ab4876730696c2bd82732",
   // Any other agent's managing team keeps an active member; checked at commit.
   "function managing_team_keep_one() trigger language plpgsql volatility=v parallel=u body md5 4d44bc5c5492f9fcd46098fc3767f30e",
-  // An account just made an admin is held until that commits.
+  // An account just made an owner is held until that commits.
   "function memberships_hold_new_admin() trigger language plpgsql volatility=v parallel=u body md5 783b0760f3dae5024868ab54cc1461fc",
-  // Every workspace keeps a live admin; checked at commit.
-  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 98a88913d944f27eda0eae31094f2661",
+  // Every workspace keeps a live owner; checked at commit.
+  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 67bb4547dbd3459602904f768671ea66",
   // 0299, 0433, 0455: a memory revision's content never changes, but once erased.
   "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 0921fa2c9f677df04e178f83c138d771",
   // 0291: a decision model turned on with none other on starts the judging window.
-  "function primary_owner_stays_admin() trigger language plpgsql volatility=v parallel=u body md5 9fca3d1a0dd5b83ff35896027e7cf6f8",
+  "function primary_owner_stays_admin() trigger language plpgsql volatility=v parallel=u body md5 efb37f941b5fd3e93ea31edc9a7123f0",
   "function provider_connections_judging_since() trigger language plpgsql volatility=v parallel=u body md5 7e25c026fad58f740bc09a4cd195d22c",
   "function provider_usage_totals_add() trigger language plpgsql volatility=v parallel=u body md5 51a5dbe75562562eb9d0788546a19357",
   "function provider_usage_totals_clear() trigger language plpgsql volatility=v parallel=u body md5 85a0b1f735cb692332ac4baaa297ba69",
@@ -170,7 +171,7 @@ const HAND_WRITTEN = [
   // A session start an earlier control-host writes keeps only the tools the rules allow.
   "function sessions_workspace_mcp_tool_rules() trigger language plpgsql volatility=v parallel=u body md5 3440cf05be6d0b7beda94939dc03becb",
   "function settings_console_value_check() trigger language plpgsql volatility=v parallel=u body md5 e883e3d7e91c7d7d3c2696f163ccb436",
-  // 0300: a live admin lost outdates every setup link issued before.
+  // 0300: a live owner lost outdates every setup link issued before.
   "function setup_link_epoch_bump() trigger language plpgsql volatility=v parallel=u body md5 386ede13af30baad69f5769e44fcff23",
   "function slack_thread_status_of_row() trigger language plpgsql volatility=v parallel=u body md5 82b785c73c74e41ac9d4ca426506e7d3",
   "function slack_thread_status_of_session() trigger language plpgsql volatility=v parallel=u body md5 2dfe6ae6f5da387e822bf624ebaeb999",
@@ -179,6 +180,7 @@ const HAND_WRITTEN = [
   // 0107: retained input is charged to storage_usage; storage_charge_at_commit
   // moved the charge to the commit and holds it to the limit there.
   "function storage_usage_charge_turn() trigger language plpgsql volatility=v parallel=u body md5 6bd3ddd860cb51581176ce4a1d482abd",
+  "function team_managers_keep_one() trigger language plpgsql volatility=v parallel=u body md5 1da8fc1fcecea41003ef06f67720e07c",
   "function tool_call_audits_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 6c04e7ee59d15356e86f7a66ee35aa99",
   "function tool_call_audits_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 7974f1b42d74d104e14687c272e81d7b",
   "function tool_call_outcomes_add() trigger language plpgsql volatility=v parallel=u body md5 658a9e9cf14c49d749ab3d2d896981e9",
@@ -194,26 +196,28 @@ const HAND_WRITTEN = [
   "function turn_settled_totals_clear() trigger language plpgsql volatility=v parallel=u body md5 2a1625f52c943de997077f4bcca577d0",
   "function turn_settled_totals_count() trigger language plpgsql volatility=v parallel=u body md5 b63d489c8aa401aa47ea3f71f9152d71",
   "function turn_settled_upto(started_at timestamp with time zone, ended_at timestamp with time zone) integer language sql volatility=i parallel=s body md5 1f9608be8361fdd1c3852969a9b83a07",
+  // A person's name keeps no email address.
+  "function users_name_without_email() trigger language plpgsql volatility=v parallel=u body md5 1ca65522e94184e308132fdbed1e9870",
   "function version_names_catalog_mcp(version_id uuid) boolean language sql volatility=s parallel=u body md5 dbdc479590ff6c2047bb6f3c08f5298b",
   "function worker_credentials_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 c177fc2107e2ae0bb773a103bc2b5a5f",
   // 0718: an unchecked workspace MCP server takes no connection.
   "function workspace_mcp_connections_checked_server() trigger language plpgsql volatility=v parallel=u body md5 6d2f14f31773dbe86e8bebf60c4bddfe",
   "function workspaces_hold_primary_owner() trigger language plpgsql volatility=v parallel=u body md5 2e2c3f7aa2477136545cb906a7f8209c",
   "function workspaces_put_off_deletions() trigger language plpgsql volatility=v parallel=u body md5 5d5366dc1c5c3cb4e85747ae48e9b5c2",
-  // An agent of the holding team keeps at least one admin row; checked at commit.
+  // An agent of the holding team keeps at least one manager row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER agent_admins_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admins DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   // Any other agent's managing team keeps an active member; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agents_managing_team_keep_one AFTER UPDATE OF managing_team_id ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
-  // An agent is made with an admin row; checked at commit.
+  // An agent is made with a manager row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agents_start_with_admin AFTER INSERT ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agents_start_with_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER member_team_members_keep_one AFTER DELETE OR UPDATE OF removed_at, team_id, user_id ON public.member_team_members DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER member_teams_keep_one AFTER UPDATE OF archived_at ON public.member_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
-  // Every workspace keeps a live admin; checked at commit.
-  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
-  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'admin'::text) OR (new.disabled_at IS NOT NULL) OR (new.workspace_id IS DISTINCT FROM old.workspace_id) OR (new.user_id IS DISTINCT FROM old.user_id)))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
-  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_primary_owner_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
-  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_primary_owner_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
+  // Every workspace keeps a live owner; checked at commit.
+  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'owner'::text) OR (new.disabled_at IS NOT NULL) OR (new.workspace_id IS DISTINCT FROM old.workspace_id) OR (new.user_id IS DISTINCT FROM old.user_id)))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_primary_owner_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_primary_owner_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER pending_requests_slack_thread_status_insert AFTER INSERT ON public.pending_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER pending_requests_slack_thread_status_update AFTER UPDATE ON public.pending_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.resolved_at IS DISTINCT FROM new.resolved_at) OR (old.answered_at IS DISTINCT FROM new.answered_at) OR (old.parked_at IS DISTINCT FROM new.parked_at) OR (old.expires_at IS DISTINCT FROM new.expires_at))) EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER provider_connections_console_value AFTER INSERT ON public.provider_connections DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.origin = 'console'::text)) EXECUTE FUNCTION settings_console_value_check('connection') enabled=O",
@@ -225,6 +229,7 @@ const HAND_WRITTEN = [
   "trigger CREATE CONSTRAINT TRIGGER session_links_slack_thread_status_insert AFTER INSERT ON public.session_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.session_id IS NOT NULL)) EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER session_links_slack_thread_status_update AFTER UPDATE ON public.session_links DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.session_id IS NOT NULL) AND ((old.session_id IS DISTINCT FROM new.session_id) OR (old.revoked_at IS DISTINCT FROM new.revoked_at) OR (old.muted IS DISTINCT FROM new.muted)))) EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER sessions_slack_thread_status_update AFTER UPDATE ON public.sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.admission_state IS DISTINCT FROM new.admission_state) OR (old.execution_revoked_at IS DISTINCT FROM new.execution_revoked_at) OR (old.checkpoint_revision IS DISTINCT FROM new.checkpoint_revision))) EXECUTE FUNCTION slack_thread_status_of_session() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER team_managers_keep_one AFTER DELETE OR UPDATE OF role, removed_at, team_id, user_id ON public.member_team_members DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'manager'::text) AND (old.removed_at IS NULL))) EXECUTE FUNCTION team_managers_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER turns_charge_storage AFTER INSERT ON public.turns DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION storage_usage_charge_turn() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER turns_settled_count_delete AFTER DELETE ON public.turns DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.status = ANY (ARRAY['completed'::text, 'failed'::text, 'interrupted'::text, 'cancelled'::text]))) EXECUTE FUNCTION turn_settled_totals_count() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER turns_settled_count_insert AFTER INSERT ON public.turns DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.status = ANY (ARRAY['completed'::text, 'failed'::text, 'interrupted'::text, 'cancelled'::text]))) EXECUTE FUNCTION turn_settled_totals_count() enabled=O",
@@ -261,7 +266,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER inbound_events_settle_once BEFORE UPDATE ON public.inbound_events FOR EACH ROW EXECUTE FUNCTION inbound_events_settle_once() enabled=O",
   "trigger CREATE TRIGGER launch_plans_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER launch_plans_fill_once BEFORE UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION launch_plans_fill_once() enabled=O",
-  "trigger CREATE TRIGGER memberships_hold_new_admin AFTER INSERT OR UPDATE OF role, disabled_at, user_id, workspace_id ON public.memberships FOR EACH ROW WHEN (((new.role = 'admin'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION memberships_hold_new_admin() enabled=O",
+  "trigger CREATE TRIGGER memberships_hold_new_admin AFTER INSERT OR UPDATE OF role, disabled_at, user_id, workspace_id ON public.memberships FOR EACH ROW WHEN (((new.role = 'owner'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION memberships_hold_new_admin() enabled=O",
   "trigger CREATE TRIGGER memory_revisions_immutable BEFORE DELETE OR UPDATE ON public.memory_revisions FOR EACH ROW EXECUTE FUNCTION memory_revisions_immutable() enabled=O",
   "trigger CREATE TRIGGER provider_connections_judging_since BEFORE INSERT OR UPDATE OF disabled_at ON public.provider_connections FOR EACH ROW WHEN ((((new.definition ->> 'kind'::text) = 'openai_decisions'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION provider_connections_judging_since() enabled=O",
   "trigger CREATE TRIGGER provider_connections_settings_generation AFTER INSERT OR DELETE OR UPDATE ON public.provider_connections FOR EACH ROW EXECUTE FUNCTION bump_settings_generation() enabled=O",
@@ -279,8 +284,8 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER sessions_pin_required_update BEFORE UPDATE OF status, model, agent_release_id, runtime_spec, spec_source, spec_source_digest, spec_digest ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
   "trigger CREATE TRIGGER sessions_track_paused_at BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN ((old.admission_state IS DISTINCT FROM new.admission_state)) EXECUTE FUNCTION sessions_track_paused_at() enabled=O",
   "trigger CREATE TRIGGER sessions_workspace_mcp_tool_rules BEFORE INSERT OR UPDATE OF workspace_mcp_start ON public.sessions FOR EACH ROW WHEN ((new.workspace_mcp_start IS NOT NULL)) EXECUTE FUNCTION sessions_workspace_mcp_tool_rules() enabled=O",
-  "trigger CREATE TRIGGER setup_link_epoch_on_membership_change AFTER UPDATE OF role, disabled_at ON public.memberships FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'admin'::text) OR (new.disabled_at IS NOT NULL)))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
-  "trigger CREATE TRIGGER setup_link_epoch_on_membership_delete AFTER DELETE ON public.memberships FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
+  "trigger CREATE TRIGGER setup_link_epoch_on_membership_change AFTER UPDATE OF role, disabled_at ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'owner'::text) OR (new.disabled_at IS NOT NULL)))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
+  "trigger CREATE TRIGGER setup_link_epoch_on_membership_delete AFTER DELETE ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_user_disable AFTER UPDATE OF disabled_at ON public.users FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER slack_uninstall_purges_keep_rows BEFORE DELETE ON public.slack_uninstall_purges FOR EACH ROW EXECUTE FUNCTION slack_uninstall_purges_refuse_delete() enabled=O",
   "trigger CREATE TRIGGER tool_call_audits_append_only BEFORE UPDATE ON public.tool_call_audits FOR EACH ROW EXECUTE FUNCTION tool_call_audits_refuse_update() enabled=O",
@@ -290,6 +295,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER tool_calls_count_truncate AFTER TRUNCATE ON public.tool_calls FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_clear() enabled=O",
   "trigger CREATE TRIGGER tool_calls_count_update AFTER UPDATE ON public.tool_calls REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_move() enabled=O",
   "trigger CREATE TRIGGER turns_settled_count_truncate AFTER TRUNCATE ON public.turns FOR EACH STATEMENT EXECUTE FUNCTION turn_settled_totals_clear() enabled=O",
+  "trigger CREATE TRIGGER users_name_without_email BEFORE INSERT OR UPDATE OF display_name ON public.users FOR EACH ROW EXECUTE FUNCTION users_name_without_email() enabled=O",
   "trigger CREATE TRIGGER worker_credentials_carried_binding BEFORE INSERT ON public.worker_credentials FOR EACH ROW WHEN ((new.purpose = 'repository'::text)) EXECUTE FUNCTION worker_credentials_carried_binding() enabled=O",
   "trigger CREATE TRIGGER workspace_mcp_connections_checked_server BEFORE INSERT OR UPDATE OF state ON public.workspace_mcp_connections FOR EACH ROW EXECUTE FUNCTION workspace_mcp_connections_checked_server() enabled=O",
   "trigger CREATE TRIGGER workspaces_hold_primary_owner AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION workspaces_hold_primary_owner() enabled=O",

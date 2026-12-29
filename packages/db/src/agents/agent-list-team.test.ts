@@ -58,7 +58,7 @@ describe("agent list by managing team", () => {
     await db
       .insert(memberTeams)
       .values({ id: support, workspaceId: ws, name: "support" });
-    // The move alone, without the admin rows a real hand-over brings: the
+    // The move alone, without the manager rows a real hand-over brings: the
     // read is what is under test.
     await client.exec("SET session_replication_role = replica");
     await db
@@ -67,7 +67,7 @@ describe("agent list by managing team", () => {
       .where(eq(agents.id, made[1] as string));
     await client.exec("SET session_replication_role = origin");
     teamOf.set(made[1] as string, support);
-    reader = { userId: idOf(await person(db, ws, "admin")), keyAgentId: null };
+    reader = { userId: idOf(await person(db, ws, "owner")), keyAgentId: null };
     foreign = await agentWithTeam(elsewhere);
   });
   afterAll(async () => {

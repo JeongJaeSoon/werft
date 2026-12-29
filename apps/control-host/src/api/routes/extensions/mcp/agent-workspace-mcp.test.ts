@@ -191,7 +191,7 @@ describe("the agent workspace MCP servers API", () => {
   test("GET lists every workspace server with on, its connection and who connected it", async () => {
     const { call } = appWith();
     const read = await call("GET", serversPath(), {
-      cookie: cookieFor("admin"),
+      cookie: cookieFor("owner"),
     });
     expect(read.status).toBe(200);
     expect(agentWorkspaceMcpServerListSchema.parse(read.json)).toEqual({
@@ -234,9 +234,9 @@ describe("the agent workspace MCP servers API", () => {
     expect(read.text).not.toContain("url");
   });
 
-  test("an admin saves the whole set; the same set again writes no receipt", async () => {
+  test("an owner saves the whole set; the same set again writes no receipt", async () => {
     const { call, puts } = appWith();
-    const admin = cookieFor("admin");
+    const admin = cookieFor("owner");
     const saved = await call("PUT", serversPath(), {
       cookie: admin,
       body: { server_ids: [WIKI.toUpperCase()] },
@@ -264,12 +264,12 @@ describe("the agent workspace MCP servers API", () => {
     expect(puts.at(-1)).toEqual([]);
   });
 
-  test("an admin turns on a ninth server: servers are not counted, all nine are saved and listed on", async () => {
+  test("an owner turns on a ninth server: servers are not counted, all nine are saved and listed on", async () => {
     const more = Array.from({ length: 7 }, () => crypto.randomUUID());
     const { call, puts } = appWith(more);
     const nine = [TRACKER, WIKI, ...more];
     const saved = await call("PUT", serversPath(), {
-      cookie: cookieFor("admin"),
+      cookie: cookieFor("owner"),
       body: { server_ids: nine },
     });
     expect(saved.status).toBe(200);
@@ -303,7 +303,7 @@ describe("the agent workspace MCP servers API", () => {
 
   test("an id outside the workspace or named twice answers 400 with its place", async () => {
     const { call, puts } = appWith();
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     const unknown = await call("PUT", serversPath(), {
       cookie: owner,
       body: { server_ids: [TRACKER, ELSEWHERE] },
@@ -324,7 +324,7 @@ describe("the agent workspace MCP servers API", () => {
 
   test("an unknown agent is not found; a malformed, too long or huge body is refused", async () => {
     const { call } = appWith();
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     expect(
       (await call("GET", serversPath(MISSING), { cookie: owner })).status,
     ).toBe(404);
@@ -360,7 +360,7 @@ const toolsPath = (id = AGENT, server = TRACKER) =>
 describe("the agent workspace MCP tools API", () => {
   test("an agent manager blocks a tool; the same blocks again write no receipt, and over others than were read they are 412", async () => {
     const { call, toolPuts } = appWith();
-    const admin = cookieFor("admin");
+    const admin = cookieFor("owner");
     const saved = await call("PUT", toolsPath(), {
       cookie: admin,
       body: {
@@ -401,7 +401,7 @@ describe("the agent workspace MCP tools API", () => {
   test("allow would widen the workspace's rules: 400 agent_cannot_allow, nothing saved", async () => {
     const { call, toolPuts } = appWith();
     const widened = await call("PUT", toolsPath(), {
-      cookie: cookieFor("admin"),
+      cookie: cookieFor("owner"),
       body: {
         tool_choices: { close_issue: "allow" },
         expected_tool_choices: {},
@@ -417,7 +417,7 @@ describe("the agent workspace MCP tools API", () => {
 
   test("a tool not listed is 400; a server or agent not found is 404; a member or a key is 403", async () => {
     const { call, toolPuts } = appWith();
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     const unknown = await call("PUT", toolsPath(), {
       cookie: owner,
       body: {
@@ -513,7 +513,7 @@ describe("the agent's own MCP connection API", () => {
       [agentConnected],
     );
     const saved = await call("PUT", connectionPath("token"), {
-      cookie: cookieFor("admin"),
+      cookie: cookieFor("owner"),
       body: { token },
     });
     expect(saved.status).toBe(200);
@@ -554,7 +554,7 @@ describe("the agent's own MCP connection API", () => {
         return { agents: 1, channels: 2, routines: 3 };
       },
     });
-    const cookie = cookieFor("admin");
+    const cookie = cookieFor("owner");
     const saved = await call("PUT", connectionPath("service-account"), {
       cookie,
       body: { key: "{}" },
@@ -594,7 +594,7 @@ describe("the agent's own MCP connection API", () => {
         return true;
       },
     });
-    const admin = cookieFor("admin");
+    const admin = cookieFor("owner");
     const started = await call("POST", connectionPath("oauth/start"), {
       cookie: admin,
     });
@@ -657,7 +657,7 @@ describe("the agent's own MCP connection API", () => {
       });
       for (const [method, end, body] of requests) {
         const answered = await call(method, connectionPath(end), {
-          cookie: cookieFor("admin"),
+          cookie: cookieFor("owner"),
           body,
         });
         expect([end, answered.status]).toEqual([end, status]);
@@ -689,7 +689,7 @@ describe("the agent's own MCP connection API", () => {
         401,
       );
     }
-    const owner = cookieFor("admin");
+    const owner = cookieFor("owner");
     for (const [end, bad] of [
       ["token", {}],
       ["token", { token: crypto.randomUUID(), extra: 1 }],

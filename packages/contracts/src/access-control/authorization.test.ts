@@ -14,16 +14,12 @@ import {
   AUTHORIZATION_REASON_VALUES,
   type AuthorizationDecision,
   type AuthorizationRequest,
-  accessAxisOf,
   actionAppliesTo,
   authorizationContextSchema,
   authorizationDecisionSchema,
   authorizationRequestSchema,
   authorizationResourceSchema,
   authorizationSubjectSchema,
-  type Grant,
-  grantSchema,
-  TARGET_SCOPE_VALUES,
 } from "./authorization-requests.ts";
 
 const USER_ID = "019a0000-0000-7000-8000-0000000000b1";
@@ -31,20 +27,6 @@ const WORKSPACE_ID = "019a0000-0000-7000-8000-0000000000b2";
 const GRANT_ID = "019a0000-0000-7000-8000-0000000000b3";
 const SESSION_ID = "019a0000-0000-7000-8000-0000000000b4";
 const INSTALLATION_ID = "019a0000-0000-7000-8000-0000000000b5";
-
-const grant: Grant = grantSchema.parse({
-  grant_id: GRANT_ID,
-  workspace_id: WORKSPACE_ID,
-  actor: { kind: "user", id: USER_ID },
-  service_principal: { kind: "service", id: "install_1" },
-  actions: ["session.read"],
-  resource: { kind: "session", id: SESSION_ID },
-  audience: { kind: "session", id: SESSION_ID },
-  scopes: ["sessions:read"],
-  revision: 0,
-  revoked_at: null,
-  expires_at: null,
-});
 
 describe("principal and scopes", () => {
   test("an api key principal may be unmapped to a workspace, a user never is", () => {
@@ -62,21 +44,21 @@ describe("principal and scopes", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: null,
-        role: "admin",
+        role: "owner",
         scopes: [],
       }).success,
     ).toBe(false);
   });
 
-  test("an admin gets every scope; a member everything but recovery", () => {
-    expect(scopesForRole("admin")).toEqual(SESSION_SCOPE_VALUES);
+  test("an owner gets every scope; a member everything but recovery", () => {
+    expect(scopesForRole("owner")).toEqual(SESSION_SCOPE_VALUES);
     expect(scopesForRole("member")).not.toContain("sessions:recover");
     expect(scopesForRole("member")).toContain("sessions:approve");
   });
 
-  test("only an admin can hold recovery", () => {
+  test("only an owner can hold recovery", () => {
     for (const [role, holds] of [
-      ["admin", true],
+      ["owner", true],
       ["member", false],
     ] as const) {
       expect(
@@ -157,7 +139,7 @@ describe("principal and scopes", () => {
     expect(
       principalSchema.safeParse({
         ...member,
-        role: "admin",
+        role: "owner",
         scopes: ["sessions:recover"],
       }).success,
     ).toBe(true);
@@ -165,13 +147,13 @@ describe("principal and scopes", () => {
 });
 
 describe("isWorkspaceManager", () => {
-  test("an admin manages the workspace; a member, no role and an unknown role do not", () => {
-    expect(isWorkspaceManager("admin")).toBe(true);
+  test("an owner manages the workspace; a member, no role and an unknown role do not", () => {
+    expect(isWorkspaceManager("owner")).toBe(true);
     expect(isWorkspaceManager("member")).toBe(false);
     expect(isWorkspaceManager(null)).toBe(false);
     expect(isWorkspaceManager(undefined)).toBe(false);
-    expect(isWorkspaceManager("owner")).toBe(false);
-    expect(isWorkspaceManager("Admin")).toBe(false);
+    expect(isWorkspaceManager("admin")).toBe(false);
+    expect(isWorkspaceManager("Owner")).toBe(false);
   });
 });
 
@@ -229,62 +211,6 @@ describe("AuthorizationContext", () => {
         scopes: [],
         is_admin: true,
       }).success,
-    ).toBe(false);
-  });
-});
-
-describe("Grant", () => {
-  test("an action cannot be granted on a resource kind it does not fit", () => {
-    expect(
-      grantSchema.safeParse({
-        ...grant,
-        actions: ["session.read"],
-        resource: { kind: "workspace", id: WORKSPACE_ID },
-      }).success,
-    ).toBe(false);
-    expect(
-      grantSchema.safeParse({
-        ...grant,
-        actions: ["workspace.read"],
-        resource: { kind: "workspace", id: WORKSPACE_ID },
-        audience: { kind: "workspace", id: WORKSPACE_ID },
-      }).success,
-    ).toBe(true);
-    expect(grantSchema.safeParse({ ...grant, actions: [] }).success).toBe(
-      false,
-    );
-    // Every other contract calls this field a service actor; a user here plus
-    // a hand-built request naming the same ref would make the grant active.
-    expect(
-      grantSchema.safeParse({
-        ...grant,
-        service_principal: { kind: "user", id: USER_ID },
-      }).success,
-    ).toBe(false);
-  });
-
-  test("a grant never reaches outside the workspace it was stored under", () => {
-    // The row cannot name another workspace as what it covers: that plus a
-    // request carrying the same foreign references would match across the
-    // boundary while every field agreed with every other.
-    for (const field of ["resource", "audience"] as const) {
-      expect(
-        grantSchema.safeParse({
-          ...grant,
-          actions: ["workspace.read"],
-          resource: { kind: "workspace", id: WORKSPACE_ID },
-          audience: { kind: "workspace", id: WORKSPACE_ID },
-          [field]: { kind: "workspace", id: SESSION_ID },
-        }).success,
-      ).toBe(false);
-    }
-  });
-
-  test("a grant never widens the key scope it was issued under", () => {
-    expect(grant.scopes).toEqual(["sessions:read"]);
-    expect(
-      grantSchema.safeParse({ ...grant, scopes: ["sessions:everything"] })
-        .success,
     ).toBe(false);
   });
 });
@@ -481,252 +407,5 @@ describe("authorize contract", () => {
         scopes: [],
       }),
     ).toBe(WORKSPACE_ID);
-  });
-});
-
-describe("access decisions", () => {
-  const SERVER_ID = "019a0000-0000-7000-8000-0000000000b6";
-  const RULE_ID = "019a0000-0000-7000-8000-0000000000b7";
-  const key: Principal = {
-    kind: "api_key",
-    id: "owner-a",
-    owner_id: "owner-a",
-    workspace_id: null,
-    scopes: ["sessions:read"],
-  };
-  const turn = { session_id: SESSION_ID, turn_id: 3 };
-  const base = {
-    subject: { principal: key, surface: { kind: "api" as const } },
-    request_id: "req-1",
-  };
-  const memory: AuthorizationRequest = {
-    ...base,
-    action: "memory.read",
-    resource: { kind: "memory", id: null, owner_scope: "owner-a" },
-    access: { axis: "memory", scopes: ["session", "workspace"], ...turn },
-  };
-  const mcp: AuthorizationRequest = {
-    ...base,
-    action: "mcp.use",
-    resource: { kind: "mcp_server", id: SERVER_ID, owner_scope: "owner-a" },
-    access: {
-      axis: "mcp",
-      server_id: SERVER_ID,
-      tool: "search",
-      attempt_id: "att-1",
-      ...turn,
-    },
-  };
-  const delivery: AuthorizationRequest = {
-    ...base,
-    action: "delivery.send",
-    resource: { kind: "session", id: SESSION_ID, owner_scope: "owner-a" },
-    access: { axis: "delivery", ...turn },
-  };
-  const decided = {
-    effective_scopes: [],
-    policy_version: "m1",
-    decision_id: GRANT_ID,
-  };
-  const allowed = { ...decided, outcome: "allow", reason_code: "ok" } as const;
-  const denied = {
-    ...decided,
-    outcome: "deny",
-    reason_code: "access_policy_denied",
-  } as const;
-
-  test("each axis's ask and result survive a round trip", () => {
-    const pairs: [AuthorizationRequest, AuthorizationDecision][] = [
-      [
-        memory,
-        {
-          ...allowed,
-          access: {
-            rule: { mode: "fixed" },
-            granted: { axis: "memory", memory_scopes: ["session"] },
-          },
-        },
-      ],
-      [
-        mcp,
-        {
-          ...allowed,
-          access: {
-            rule: {
-              mode: "policy",
-              revision: 4,
-              rule_id: RULE_ID,
-              position: 0,
-            },
-            granted: {
-              axis: "mcp",
-              credential: { kind: "personal", user_id: USER_ID, generation: 2 },
-              fallback: false,
-            },
-          },
-        },
-      ],
-      [
-        mcp,
-        {
-          ...allowed,
-          access: {
-            rule: { mode: "transition" },
-            granted: {
-              axis: "mcp",
-              credential: { kind: "agent" },
-              fallback: true,
-            },
-          },
-        },
-      ],
-      [
-        delivery,
-        {
-          ...decided,
-          outcome: "redact",
-          reason_code: "delivery_audience_outside",
-          redact: { view: "summary" },
-          access: { rule: { mode: "fixed" }, granted: { axis: "delivery" } },
-        },
-      ],
-      [
-        delivery,
-        { ...denied, access: { rule: { mode: "fixed" }, granted: null } },
-      ],
-    ];
-    for (const [request, decision] of pairs) {
-      expect(authorizationRequestSchema.parse(request)).toEqual(request);
-      expect(authorizationDecisionSchema.parse(decision)).toEqual(decision);
-    }
-  });
-
-  test("an ask is for the axis its action decides", () => {
-    expect(accessAxisOf("memory.write")).toBe("memory");
-    expect(accessAxisOf("mcp.use")).toBe("mcp");
-    expect(accessAxisOf("delivery.send")).toBe("delivery");
-    expect(accessAxisOf("session.read")).toBeNull();
-    expect(
-      authorizationRequestSchema.safeParse({ ...memory, access: mcp.access })
-        .success,
-    ).toBe(false);
-    expect(
-      authorizationRequestSchema.safeParse({
-        ...base,
-        action: "session.read",
-        resource: { kind: "session", id: SESSION_ID, owner_scope: "owner-a" },
-        access: delivery.access,
-      }).success,
-    ).toBe(false);
-  });
-
-  test("the resource and the ask name the same thing", () => {
-    const otherServer = "019a0000-0000-7000-8000-0000000000b8";
-    expect(
-      authorizationRequestSchema.safeParse({
-        ...mcp,
-        resource: { ...mcp.resource, id: otherServer },
-      }).success,
-    ).toBe(false);
-    expect(
-      authorizationRequestSchema.safeParse({
-        ...delivery,
-        resource: { ...delivery.resource, id: GRANT_ID },
-      }).success,
-    ).toBe(false);
-    expect(actionAppliesTo("mcp.use", "mcp_server")).toBe(true);
-    expect(actionAppliesTo("mcp.use", "workspace")).toBe(false);
-  });
-
-  test("a caller cannot name the audience of a delivery", () => {
-    expect(
-      authorizationRequestSchema.safeParse({
-        ...delivery,
-        access: { axis: "delivery", ...turn, audience: "workspace" },
-      }).success,
-    ).toBe(false);
-  });
-
-  test("a memory ask names each scope once, and at least one", () => {
-    for (const scopes of [[], ["agent", "agent"], ["team"]]) {
-      expect(
-        authorizationRequestSchema.safeParse({
-          ...memory,
-          access: { axis: "memory", scopes, ...turn },
-        }).success,
-      ).toBe(false);
-    }
-    expect(TARGET_SCOPE_VALUES).toEqual([
-      "session",
-      "personal",
-      "agent",
-      "workspace",
-    ]);
-  });
-
-  test("only an allow, or a delivery's summary, hands something out", () => {
-    const memoryGranted = {
-      rule: { mode: "fixed" },
-      granted: { axis: "memory", memory_scopes: ["session"] },
-    };
-    for (const decision of [
-      { ...allowed, access: { rule: { mode: "fixed" }, granted: null } },
-      { ...denied, access: memoryGranted },
-      {
-        ...decided,
-        outcome: "redact",
-        reason_code: "delivery_audience_outside",
-        redact: { view: "summary" },
-        access: memoryGranted,
-      },
-      {
-        ...allowed,
-        access: {
-          rule: { mode: "fixed" },
-          granted: { axis: "memory", memory_scopes: [] },
-        },
-      },
-    ]) {
-      expect(authorizationDecisionSchema.safeParse(decision).success).toBe(
-        false,
-      );
-    }
-  });
-
-  test("a personal connection names its generation and a policy rule its place", () => {
-    expect(
-      authorizationDecisionSchema.safeParse({
-        ...allowed,
-        access: {
-          rule: { mode: "transition" },
-          granted: {
-            axis: "mcp",
-            credential: { kind: "personal", user_id: USER_ID },
-            fallback: false,
-          },
-        },
-      }).success,
-    ).toBe(false);
-    expect(
-      authorizationDecisionSchema.safeParse({
-        ...denied,
-        access: { rule: { mode: "policy", revision: 1 }, granted: null },
-      }).success,
-    ).toBe(false);
-  });
-
-  test("names the refusals the access axes need", () => {
-    for (const reason of [
-      "access_policy_denied",
-      "access_policy_unavailable",
-      "requester_unresolved",
-      "requester_revoked",
-      "membership_stale",
-      "personal_scope_unavailable",
-      "personal_connection_unavailable",
-      "delivery_audience_outside",
-    ] as const) {
-      expect(AUTHORIZATION_REASON_VALUES).toContain(reason);
-    }
   });
 });

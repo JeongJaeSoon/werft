@@ -49,7 +49,7 @@ import {
 } from "./skill-repository-check.ts";
 import { skillRepositoryView, skillView } from "./skill-repository-views.ts";
 
-// Skill repositories: an admin registers a GitHub repository by its address,
+// Skill repositories: an owner registers a GitHub repository by its address,
 // a private one once the workspace's App is installed on it. Its SKILL.md
 // directories are listed, each switched off.
 // Registering, "지금 확인", a ref change and the daily pass all read the
@@ -388,7 +388,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     },
 
     /**
-     * Asked right before a manager approves a version of the skill `name`:
+     * Asked right before an owner approves a version of the skill `name`:
      * whether GitHub still answers for its repository as its checks read it:
      * through the installation it is read with, or public and covered by no
      * installation of its App, and under the owner it was registered with.

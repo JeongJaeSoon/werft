@@ -67,7 +67,7 @@ const fromAsks = sql`
     AND i.team_id = a.slack_team_id
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
 
-/** Whether an admin hid the thread of question `a`. */
+/** Whether an owner hid the thread of question `a`. */
 const askHidden = threadHidden({
   workspaceId: sql`i.workspace_id`,
   teamId: sql`i.team_id`,
@@ -244,7 +244,7 @@ export function createPostgresAccountAskPassStore(
  * Attaches the new session to the thread of the question `askId` allowed,
  * for the person it was asked of, in the transaction that makes the session:
  * no session of theirs is there without its thread. Throws when the question
- * is not theirs to carry out any more, an admin hid the thread, it has
+ * is not theirs to carry out any more, an owner hid the thread, it has
  * another session of theirs already, or an emergency stop holds its work,
  * which makes no session.
  */

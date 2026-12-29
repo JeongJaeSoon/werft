@@ -406,10 +406,10 @@ describe("a session that is not carried on, whoever asks", () => {
   const now = new Date();
   test.each([
     [
-      "admin_terminated",
+      "terminated",
       { adminStop: { at: now.toISOString(), reason: "stopped" } as never },
       403,
-      "admin_terminated",
+      "terminated",
     ],
     [
       "execution_revoked",
@@ -536,7 +536,7 @@ describe("someone who may not", () => {
   });
 });
 
-test("an admin hides it with every session that carries it on, and nobody carries it on until it is restored", async () => {
+test("an owner hides it with every session that carries it on, and nobody carries it on until it is restored", async () => {
   const alone = await carriedOn(await carry(outsider));
   const again = await carriedOn(await carry(outsider, { from: alone }));
   await shares().setShare(world.asker, source, { scope: "private" });
@@ -546,9 +546,9 @@ test("an admin hides it with every session that carries it on, and nobody carrie
   const hiding = hidingBy(
     db,
     world.workspaceId,
-    await person(db, world.workspaceId, "admin"),
+    await person(db, world.workspaceId, "owner"),
   );
-  // The admin may choose among those they see: the private ones they do not.
+  // The owner may choose among those they see: the private ones they do not.
   expect(await hiding.shown(source)).toContain(team);
   const hiddenId = await hiding.hide(source);
 
@@ -564,7 +564,7 @@ test("an admin hides it with every session that carries it on, and nobody carrie
 
 describe("whoever started it shares it with another team, which they are not in", () => {
   test("after asking what that team and its people could do there", async () => {
-    const lead = await person(db, world.workspaceId, "admin");
+    const lead = await person(db, world.workspaceId, "owner");
     const team = await newTeam(db, lead);
     const theirs = await person(db, world.workspaceId, "member");
     await joinTeam(db, lead, team, theirs);
@@ -668,7 +668,7 @@ describe("with the team that manages the agent", () => {
       workspaceId: world.workspaceId,
       teamId: team,
       userId: idOf(await person(db, world.workspaceId, "member")),
-      role: "lead",
+      role: "manager",
     });
     await db
       .delete(memberTeamMembers)

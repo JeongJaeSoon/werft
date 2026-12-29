@@ -51,7 +51,11 @@ import {
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
-import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import {
+  emergencyLoginOf,
+  keepsAdminSignIn,
+  lockLoginSettings,
+} from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
@@ -160,7 +164,7 @@ async function setAccess(
     accessRefusal,
   );
   return decided(async (tx) => {
-    // Ahead of the user rows: naming another emergency admin waits for this,
+    // Ahead of the user rows: handing the workspace over waits for this,
     // and this sees who it named.
     const settings = await lockLoginSettings(tx, "share");
     // Lock order: user, then membership, then web session. The user rows
@@ -174,8 +178,8 @@ async function setAccess(
       .orderBy(asc(users.id))
       .for(scope === "account" ? "update" : "share");
     // In user_id order, as a role change and an invite take them, so two
-    // admins turning each other off queue and the second sees the first.
-    // The membership scope takes every admin row of the workspace to count
+    // owners turning each other off queue and the second sees the first.
+    // The membership scope takes every owner row of the workspace to count
     // them; the account scope takes both people's rows in every workspace.
     const locked = await tx
       .select({
@@ -191,7 +195,7 @@ async function setAccess(
           ? and(
               eq(memberships.workspaceId, workspaceId),
               or(
-                eq(memberships.role, "admin"),
+                eq(memberships.role, "owner"),
                 inArray(memberships.userId, [userId, actor.userId]),
               ),
             )
@@ -240,7 +244,7 @@ async function setAccess(
             return { outcome: "unchanged", member: memberRecord(target) };
           case "self_protected":
           case "account_disabled":
-          case "last_admin":
+          case "last_owner":
             return { outcome: verdict.reason };
           default:
             throw new Error(`no ${verdict.reason} for a membership's access`);
@@ -260,18 +264,18 @@ async function setAccess(
         isWorkspaceManager(target.role) &&
         otherLiveAdmins.length === 0
       ) {
-        return { outcome: "last_admin" };
+        return { outcome: "last_owner" };
       }
     } else {
       // As memberVerdict says for a membership: it would end this session.
       if (disabled && userId === actor.userId) {
         return { outcome: "self_protected" };
       }
-      // Only a live admin of a workspace changes an admin's access there,
+      // Only a live owner of a workspace changes an owner's access there,
       // whichever workspace the change starts from. Disabled memberships
-      // count too: an admin whose membership is off is still an admin.
+      // count too: an owner whose membership is off is still an owner.
       // Otherwise the actor manages every workspace the account is live in
-      // and stays a live admin there, so none loses its last admin this way.
+      // and stays a live owner there, so none loses its last owner this way.
       const touched = locked.filter((row) => row.userId === userId);
       const reached = touched.filter(
         (row) => row.membershipDisabledAt === null || managesMembers(row.role),
@@ -283,20 +287,15 @@ async function setAccess(
     if ((current !== null) === disabled) {
       return { outcome: "unchanged", member: memberRecord(target) };
     }
-    // Whichever scope: either would leave nobody to sign in with a password
-    // once passwords are closed.
-    if (disabled && settings.emergencyAdminUserId === userId) {
-      return { outcome: "emergency_admin" };
-    }
-    // Nor does a membership come back on that their sign-in would land on
-    // in place of the admin's one.
+    // No membership comes back on that the sign-in of whoever alone has a
+    // password's would land on in place of the owner's one.
     if (
       !disabled &&
       scope === "membership" &&
-      settings.emergencyAdminUserId === userId &&
+      emergencyLoginOf(settings) === userId &&
       !(await keepsAdminSignIn(tx, userId, { workspaceId, role: target.role }))
     ) {
-      return { outcome: "emergency_admin" };
+      return { outcome: "emergency_login" };
     }
     // Read after the row locks: naming someone holds those rows to its commit.
     // Suspending the account reaches every workspace that names it.
@@ -309,6 +308,10 @@ async function setAccess(
       ))
     ) {
       return { outcome: "primary_owner" };
+    }
+    // Whichever scope: either would leave nobody who signs in with a password.
+    if (disabled && emergencyLoginOf(settings) === userId) {
+      return { outcome: "emergency_login" };
     }
 
     if (scope === "membership") {
@@ -327,7 +330,7 @@ async function setAccess(
         .set({ disabledAt: disabled ? DB_NOW : null })
         .where(eq(users.id, userId));
     }
-    // A disable is never refused for the agents it leaves with no admin; it
+    // A disable is never refused for the agents it leaves with no manager; it
     // names them instead, those of this workspace.
     const effects = disabled
       ? {
@@ -372,7 +375,7 @@ async function setAccess(
             revoked_linked_accounts: effects.revokedLinkedAccounts,
             sessions_frozen: effects.sessionsFrozen,
             turns_stopped: effects.turnsStopped,
-            agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
+            agents_left_without_manager: effects.agentsLeftWithoutAdmin.map(
               (agent) => agent.id,
             ),
           }
@@ -396,11 +399,11 @@ export function createPostgresMemberStore(
   onAccessCut: AccessCut,
 ): MemberStore {
   return {
-    // The locked count above refuses the last admin first; the trigger at
+    // The locked count above refuses the last owner first; the trigger at
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
       setAccess(db, input, surface, onAccessCut).catch((error: unknown) => {
-        if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
+        if (leftWithoutAdmin(error)) return { outcome: "last_owner" as const };
         throw error;
       }),
 

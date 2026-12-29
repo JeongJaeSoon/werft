@@ -29,10 +29,10 @@ type RevocationInput = {
   sessionId: string;
   reason: string;
   now: Date;
-  // The operator's command acts on any session; a workspace's admin only on
+  // The operator's command acts on any session; a workspace's owner only on
   // the workspace's, and anything else is not found.
   ownerId?: string;
-  // A session's events are read by whoever sees it, so an admin is named by
+  // A session's events are read by whoever sees it, so an owner is named by
   // kind only; who it was is on the authorization decision.
   by?: "operator" | "admin";
 };
@@ -60,7 +60,7 @@ export type RevokeExecutionResult =
   | { outcome: "unsupported" };
 
 /**
- * The operator's or an admin's execution Grant revocation for one session, who
+ * The operator's or an owner's execution Grant revocation for one session, who
  * made it kept on the session for the restore. In one transaction
  * it moves the auth revision and the lease epoch on (every fenced write of the
  * current binding fails from here, whatever it authenticated with), revokes the
@@ -211,7 +211,7 @@ export type RestoreExecutionResult =
   | { outcome: "restored"; ownerId: string }
   | { outcome: "not_revoked" }
   | { outcome: "not_found" }
-  // An admin asked to lift the operator's revocation, which only the
+  // An owner asked to lift the operator's revocation, which only the
   // operator lifts.
   | { outcome: "operator_revoked" }
   // The revoked execution has not been observed gone yet.
@@ -279,7 +279,7 @@ export async function restoreExecutionAtomic(
   });
 }
 
-/** The revocation as a workspace's admin asks for it through the API. */
+/** The revocation as a workspace's owner asks for it through the API. */
 export function createPostgresExecutionRevocationAdmin(
   db: Database,
 ): ExecutionRevocationAdminStore {

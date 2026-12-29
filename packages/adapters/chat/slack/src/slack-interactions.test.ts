@@ -135,7 +135,7 @@ let homeAsks: AskedRequest | null;
 
 beforeEach(() => {
   calls = [];
-  role = "admin";
+  role = "owner";
   answerError = null;
   continueError = null;
   sessionNow = { admission_state: "active" };
@@ -300,8 +300,7 @@ function deps(): SlackInteractionDeps {
     agents: {
       agentOf: async () => AGENT,
       agentOfRelease: async () => null,
-      isAdmin: async () => false,
-      isInside: async () => true,
+      relationTo: async () => "team_viewer",
     },
     decisions: {
       record: async (entry) => {
@@ -1220,7 +1219,7 @@ describe("Slack interactions", () => {
       expect(JSON.stringify(sent[0]?.args)).toContain(words);
     }
     expect(SLACK_NOTICE_MESSAGES.ko.memberApprovalOnly).toBe(
-      "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+      "이 승인은 멤버만 할 수 있어요. 멤버에게 부탁해 주세요.",
     );
   });
 

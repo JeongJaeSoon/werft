@@ -682,7 +682,7 @@ describe("task proposals", () => {
     });
   });
 
-  test("an admin's delete of the conversation's records takes its turns, their proposals and their source refs", async () => {
+  test("an owner's delete of the conversation's records takes its turns, their proposals and their source refs", async () => {
     const turnId = await turn({
       sources: { direct: [slackKey("1700000000.000210")], inherited: [] },
     });

@@ -1,5 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { administers } from "../access-control/index.ts";
+import { hasAgentRelation } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -10,9 +10,9 @@ import {
 } from "../schema.ts";
 
 /**
- * Where each admin of the agent is written to directly: a live member of its
+ * Where each manager of the agent is written to directly: a live member of its
  * workspace whose Slack account is linked in a Slack team the agent's app is
- * installed in, once per person. An agent with no Slack app, and an admin with
+ * installed in, once per person. An agent with no Slack app, and a manager with
  * no linked account, are left out.
  */
 export const agentAdminsInSlack = (
@@ -62,7 +62,13 @@ export const agentAdminsInSlack = (
         eq(slackApps.agentId, agent.id),
         eq(slackApps.kind, "agent"),
         eq(slackApps.state, "created"),
-        administers(tx, agent.workspaceId, memberships.userId, agent.id),
+        hasAgentRelation(
+          tx,
+          agent.workspaceId,
+          memberships.userId,
+          agent.id,
+          "manager",
+        ),
       ),
     )
     .orderBy(memberships.userId, slackInstallations.id);

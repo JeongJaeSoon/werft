@@ -20,22 +20,22 @@ describe("관리자 없는 에이전트: 목록", () => {
     id: "00000000-0000-4000-8000-000000000002",
     slug: "orphan",
     name: "주인 없는 봇",
-    ownerless: true,
-    ownerless_since: SINCE,
+    without_manager: true,
+    without_manager_since: SINCE,
   };
   const routes = {
     "GET /v1/agents": (request: Request) => {
       const ownerless =
-        new URL(request.url).searchParams.get("ownerless") === "true";
+        new URL(request.url).searchParams.get("without_manager") === "true";
       return json(200, {
-        items: [owned, orphan].filter((a) => !ownerless || a.ownerless),
+        items: [owned, orphan].filter((a) => !ownerless || a.without_manager),
         next_cursor: null,
       });
     },
-    "GET /v1/administered-agents": () => json(200, { items: [] }),
+    "GET /v1/assigned-agents": () => json(200, { items: [] }),
   };
 
-  test("워크스페이스 관리자는 알림을 보고, 모아 보기로 관리자 없는 에이전트만 읽는다", async () => {
+  test("워크스페이스 오너는 알림을 보고, 모아 보기로 관리자 없는 에이전트만 읽는다", async () => {
     const user = await setupUser();
     const { api } = renderAt("/agents", { ...meAs(me()), ...routes });
     // The sidebar's badge has the same words.
@@ -65,7 +65,7 @@ describe("관리자 없는 에이전트: 목록", () => {
           (c) =>
             c.method === "GET" &&
             c.path === "/v1/agents" &&
-            new URLSearchParams(c.search).get("ownerless") === "true",
+            new URLSearchParams(c.search).get("without_manager") === "true",
         ),
       ).toBe(true),
     );
@@ -76,7 +76,7 @@ describe("관리자 없는 에이전트: 목록", () => {
     expect(main.queryByText("관리자가 없는 에이전트 1개")).toBeNull();
   });
 
-  test("관리자가 아닌 구성원에게는 알림이 없다", async () => {
+  test("관리자가 아닌 멤버에게는 알림이 없다", async () => {
     renderAt("/agents", { ...meAs(memberMe()), ...routes });
     await screen.findByRole("link", { name: "주인 없는 봇" });
     expect(screen.queryByText("관리자가 없는 에이전트 1개")).toBeNull();
@@ -135,7 +135,7 @@ describe("관리자 없는 에이전트: 상세", () => {
   });
 
   test("에이전트를 관리하지 않으면 묻지도 않는다", async () => {
-    const server = agentServer({ ownerlessSince: SINCE });
+    const server = agentServer({ ownerlessSince: SINCE, actions: [] });
     const { api } = renderAt(DETAIL, {
       ...meAs(memberMe()),
       ...server.routes,

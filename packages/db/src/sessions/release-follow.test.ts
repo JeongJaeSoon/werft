@@ -522,7 +522,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     // A release's row is never rewritten: another one holds what differs.
     const relA =
       Object.keys(held).length === 0 ? made : await activated(made, {}, held);
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     // A server of the workspace, which every session of its agents takes at
     // its start, and again at each turn boundary.
     if (servers.wiki) {
@@ -789,7 +789,7 @@ describe("a turn boundary that leaves the pin as it is", () => {
     const { worker } = await claim(sessionId);
     await runTurn(worker);
     await send(sessionId, "second input");
-    // Marked on the row: only an agent's admin starts or writes to one.
+    // Marked on the row: only an agent's manager starts or writes to one.
     await db
       .update(schema.sessions)
       .set({ preview: true })
@@ -972,7 +972,7 @@ describe("a session that cannot run its agent's active release", () => {
     expect((await poll(worker)).input?.message).toBe("second input");
     await finish(worker, "2");
     await send(sessionId, "third input");
-    // An admin lists the model again.
+    // An owner lists the model again.
     const listed = testWorkerGateway(
       db,
       catalogOf([TEST_MODEL, OPUS, HAIKU, UNLISTED]),
@@ -1142,7 +1142,7 @@ describe("a session that cannot run its agent's active release", () => {
   const CHANNEL = "C0LIMITED";
 
   /**
-   * A workspace admin's session of the workspace's agent (caller limits are a
+   * A workspace owner's session of the workspace's agent (caller limits are a
    * workspace's), on a release with no Bash, its first turn run by `worker`.
    */
   async function sessionWithoutBash() {
@@ -1151,7 +1151,7 @@ describe("a session that cannot run its agent's active release", () => {
       workspaceId,
       spec: { tools: ["Read", "Edit"] },
     });
-    const by = await person(db, workspaceId, "admin");
+    const by = await person(db, workspaceId, "owner");
     const sessionId = await queued(db, {
       principal: by,
       agentReleaseId: relA,
@@ -1192,7 +1192,7 @@ describe("a session that cannot run its agent's active release", () => {
       },
       /** Another member, on the fixture team a caller limit can name. */
       teamMember: async () => {
-        const other = await person(db, workspaceId, "admin");
+        const other = await person(db, workspaceId, "owner");
         await joinFixtureTeam(db, workspaceId, other.actor?.userId ?? "");
         return { other, teamId: await fixtureTeam(db, workspaceId) };
       },

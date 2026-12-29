@@ -79,7 +79,7 @@ export const slackApprovalsKo = {
     "Slack 앱을 만드는 토큰이 없어 승인할 수 없습니다.",
   "slackApprovals.token.fix": "앱 연동에서 토큰 넣기",
   "slackApprovals.token.askAdmin":
-    "워크스페이스 어드민에게 앱 연동에서 토큰을 넣어 달라고 부탁하세요.",
+    "워크스페이스 오너에게 앱 연동에서 토큰을 넣어 달라고 부탁하세요.",
 
   "slackApprovals.search": "앱이나 팀 찾기",
   "slackApprovals.filterState": "상태",
@@ -190,7 +190,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
     "Apps can't be approved because there is no token that makes Slack apps.",
   "slackApprovals.token.fix": "Enter the token in App integrations",
   "slackApprovals.token.askAdmin":
-    "Ask a workspace admin to enter the token in App integrations.",
+    "Ask a workspace owner to enter the token in App integrations.",
 
   "slackApprovals.search": "Find an app or team",
   "slackApprovals.filterState": "Status",
@@ -201,7 +201,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.showLeft": "Show apps left ({count})",
   "slackApprovals.adminOnly": "If your Slack requires admin approval for apps",
   "slackApprovals.adminOnlyHint":
-    'If a Slack admin presses the button, it finishes right away. If someone else does, Slack asks an admin and the app stays "Not finished in Slack". Once allowed, press the button here again.',
+    'If a Slack admin presses the button, it finishes right away. If someone else does, Slack asks a manager and the app stays "Not finished in Slack". Once allowed, press the button here again.',
 
   "slackApprovals.todo": "Apps to approve in Slack: {count}",
   "slackApprovals.todoNote": "Off for those agents until approved: {features}.",
@@ -292,7 +292,7 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
     "Slack アプリを作るトークンがなく、承認できません。",
   "slackApprovals.token.fix": "アプリ連携でトークンを入力",
   "slackApprovals.token.askAdmin":
-    "ワークスペースの管理者に、アプリ連携でトークンを入力するよう依頼してください。",
+    "ワークスペースオーナーに、アプリ連携でトークンを入力するよう依頼してください。",
 
   "slackApprovals.search": "アプリやチームを検索",
   "slackApprovals.filterState": "状態",

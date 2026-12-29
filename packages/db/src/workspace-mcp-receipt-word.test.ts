@@ -139,12 +139,12 @@ beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client) as unknown as Database;
   await client.query(
-    "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'admin')",
+    "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'owner')",
     [admin, `${admin}@example.invalid`],
   );
   await makeFixtureRelease(db, { workspaceId });
   await client.query(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [workspaceId, admin],
   );
   await server(s1, "s1");

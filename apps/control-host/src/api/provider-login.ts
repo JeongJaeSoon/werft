@@ -124,7 +124,7 @@ function showsSignInDuring(
 
 export type ProviderLoginDeps = {
   providers: LoginProviderStore;
-  /** The admins' side of the providers; without it no test sign-in runs. */
+  /** The owners' side of the providers; without it no test sign-in runs. */
   admin?: Pick<
     LoginProviderAdminStore,
     "findForTest" | "recordTest" | "previewEntry"
@@ -441,6 +441,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
       userId: string;
       sessionId: string;
       action: ReauthAction;
+      passwordHash?: string;
     }): Promise<Started> {
       return begin(await enabledProvider(input.providerId), {
         purpose: "reauth",
@@ -448,6 +449,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           userId: input.userId,
           sessionId: input.sessionId,
           action: input.action,
+          ...(input.passwordHash && { passwordHash: input.passwordHash }),
           confirmationId: randomUUID(),
         },
       });
@@ -475,7 +477,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
         throw new ProviderLoginError("rejected", "reauth_session");
       }
       const answer = await answerOf(input, flow);
-      const { action, confirmationId } = flow.reauth;
+      const { action, passwordHash, confirmationId } = flow.reauth;
       const timed = showsSignInDuring(flow, answer.identity.claims, now());
       if (!timed && action.kind !== "link_login_method") {
         throw new ProviderLoginError(
@@ -483,7 +485,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           REAUTH_REASONS.loginTimeMissing,
         );
       }
-      return { ...answer, action, confirmationId, timed };
+      return { ...answer, action, passwordHash, confirmationId, timed };
     },
 
     /**
@@ -495,13 +497,13 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
     },
 
     /**
-     * An admin's test sign-in: the same flow as a sign-in, on a provider
+     * An owner's test sign-in: the same flow as a sign-in, on a provider
      * that may be off, ending in no account and no session. Throws
      * ProviderLoginError.
      */
     async startTest(input: {
       providerId: string;
-      /** The admin and the session the test is started from. */
+      /** The owner and the session the test is started from. */
       userId: string;
       sessionId: string;
     }): Promise<Started> {
@@ -528,8 +530,8 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
      * The callback of a `test` flow. Runs every check a sign-in runs and
      * says what the provider answered; a pass is written down only if the
      * settings and the secret are still the ones the test started with.
-     * Throws ProviderLoginError for a flow that is not this admin's test, or
-     * one whose admin lost the power before the pass was written down.
+     * Throws ProviderLoginError for a flow that is not this owner's test, or
+     * one whose owner lost the power before the pass was written down.
      */
     async finishTest(
       input: CallbackInput & {
@@ -590,7 +592,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           ...(deps.request ? { request: deps.request } : {}),
         });
       } catch (error) {
-        // The admin setting the provider up is told why; a sign-in is not.
+        // The owner setting the provider up is told why; a sign-in is not.
         if (error instanceof OidcRejectedError) return failed(error.reason);
         if (error instanceof OidcUnavailableError) {
           return failed(`provider_${error.kind}`);
@@ -617,7 +619,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           requestId: input.requestId,
         },
       });
-      // The admin was demoted, offboarded or signed out while the provider
+      // The owner was demoted, offboarded or signed out while the provider
       // answered.
       if (recorded.outcome === "refused") {
         throw new ProviderLoginError("rejected", "test_session");

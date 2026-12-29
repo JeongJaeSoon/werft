@@ -43,7 +43,7 @@ function activeLabel(box: HTMLInputElement) {
 describe("Combobox", () => {
   test("닫혀 있을 때 aria-expanded=false이고 activedescendant·controls가 없다", () => {
     const { getByRole, queryByRole } = render(
-      <Combobox aria-label="구성원" options={MEMBERS} emptyMessage="없음" />,
+      <Combobox aria-label="멤버" options={MEMBERS} emptyMessage="없음" />,
     );
     const box = input(getByRole);
     expect(box.tagName).toBe("INPUT");
@@ -57,7 +57,7 @@ describe("Combobox", () => {
   test("입력으로 이름과 보조 텍스트를 대소문자·전각 무시하고 거른다", async () => {
     const user = await setupUser();
     const { getByRole, getAllByRole } = render(
-      <Combobox aria-label="구성원" options={MEMBERS} emptyMessage="없음" />,
+      <Combobox aria-label="멤버" options={MEMBERS} emptyMessage="없음" />,
     );
     const box = input(getByRole);
     await user.type(box, "ＳＯＲＡ");
@@ -74,7 +74,7 @@ describe("Combobox", () => {
   test("↑↓ Home End가 비활성 옵션을 건너뛰며 활성을 옮긴다", async () => {
     const user = await setupUser();
     const { getByRole } = render(
-      <Combobox aria-label="구성원" options={MEMBERS} emptyMessage="없음" />,
+      <Combobox aria-label="멤버" options={MEMBERS} emptyMessage="없음" />,
     );
     const box = input(getByRole);
     box.focus();
@@ -100,7 +100,7 @@ describe("Combobox", () => {
     const onValueChange = mock();
     const { getByRole, getAllByRole } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         onValueChange={onValueChange}
@@ -127,7 +127,7 @@ describe("Combobox", () => {
     const onValueChange = mock();
     const { getByRole, getByText } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         onValueChange={onValueChange}
@@ -146,7 +146,7 @@ describe("Combobox", () => {
   test("Esc가 목록을 닫고 한 번 더 누르면 입력을 비운다", async () => {
     const user = await setupUser();
     const { getByRole, queryByRole } = render(
-      <Combobox aria-label="구성원" options={MEMBERS} emptyMessage="없음" />,
+      <Combobox aria-label="멤버" options={MEMBERS} emptyMessage="없음" />,
     );
     const box = input(getByRole);
     await user.type(box, "k");
@@ -165,7 +165,7 @@ describe("Combobox", () => {
     const user = await setupUser();
     const { getByRole, getAllByRole } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         filter="none"
@@ -195,7 +195,7 @@ describe("Combobox", () => {
       const { getByRole, fireEvent } = {
         ...render(
           <Combobox
-            aria-label="구성원"
+            aria-label="멤버"
             options={[]}
             emptyMessage="없음"
             filter="none"
@@ -226,7 +226,7 @@ describe("Combobox", () => {
     const { fireEvent } = await import("@testing-library/react");
     const { getByRole, unmount } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={[]}
         emptyMessage="없음"
         filter="none"
@@ -244,7 +244,7 @@ describe("Combobox", () => {
     const user = await setupUser();
     const { getByRole, getAllByText } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={[]}
         emptyMessage="없음"
         filter="none"
@@ -262,14 +262,14 @@ describe("Combobox", () => {
     const user = await setupUser();
     const { getByRole, queryAllByRole, getAllByText } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="맞는 사람이 없습니다"
       />,
     );
     const box = input(getByRole);
     await user.type(box, "zzz");
-    const listbox = getByRole("listbox", { name: "구성원" });
+    const listbox = getByRole("listbox", { name: "멤버" });
     expect(box.getAttribute("aria-controls")).toBe(listbox.id);
     expect(queryAllByRole("option")).toHaveLength(0);
     expect(getAllByText("맞는 사람이 없습니다")).toHaveLength(2);
@@ -279,7 +279,7 @@ describe("Combobox", () => {
     const user = await setupUser();
     const { getByRole } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         resultCountMessage={(count) => `${count}개 결과`}
@@ -294,7 +294,7 @@ describe("Combobox", () => {
     const onLoadMore = mock();
     const { getByRole } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         filter="none"
@@ -323,7 +323,7 @@ describe("Combobox", () => {
     const onValueChange = mock();
     const { getByRole, getByText } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         clearOnSelect
@@ -343,7 +343,7 @@ describe("Combobox", () => {
     const onInputValueChange = mock();
     const { getByRole } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         inputValue="fixed"
@@ -359,7 +359,7 @@ describe("Combobox", () => {
   test("controlled value가 바깥에서 바뀌면 입력이 그 label을 따른다", async () => {
     const view = (value: string | null, options = MEMBERS) => (
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={options}
         emptyMessage="없음"
         value={value}
@@ -380,7 +380,7 @@ describe("Combobox", () => {
   test("defaultInputValue와 바깥에서 바꾼 inputValue로 거른다", async () => {
     const { getByRole, getAllByRole, unmount } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         defaultInputValue="sora"
@@ -392,7 +392,7 @@ describe("Combobox", () => {
     unmount();
     const view = (inputValue: string) => (
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         inputValue={inputValue}
@@ -410,7 +410,7 @@ describe("Combobox", () => {
     const onValueChange = mock();
     const { getByRole } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         onValueChange={onValueChange}
@@ -431,7 +431,7 @@ describe("Combobox", () => {
     const onQueryChange = mock();
     const { getByRole, getByText } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         filter="none"
@@ -456,7 +456,7 @@ describe("Combobox", () => {
     const onQueryChange = mock();
     const { getByRole, getByText } = render(
       <Combobox
-        aria-label="구성원"
+        aria-label="멤버"
         options={MEMBERS}
         emptyMessage="없음"
         filter="none"
@@ -474,14 +474,14 @@ describe("Combobox", () => {
     const user = await setupUser();
     const { getByRole } = render(
       <Field>
-        <FieldLabel>추가할 구성원</FieldLabel>
+        <FieldLabel>추가할 멤버</FieldLabel>
         <Combobox options={MEMBERS} emptyMessage="없음" />
       </Field>,
     );
-    const box = getByRole("combobox", { name: "추가할 구성원" });
+    const box = getByRole("combobox", { name: "추가할 멤버" });
     await user.click(box);
     expect(
-      getByRole("listbox", { name: "추가할 구성원" }).getAttribute("role"),
+      getByRole("listbox", { name: "추가할 멤버" }).getAttribute("role"),
     ).toBe("listbox");
   });
 

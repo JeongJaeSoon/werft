@@ -32,7 +32,7 @@ import type {
 } from "./ports/egress-destinations.ts";
 
 // Allowed addresses: what a workspace's agents may reach without a
-// credential. Owners and admins list, add and remove them from a signed-in
+// credential. Owners list, add and remove them from a signed-in
 // console session. Nothing here opens a connection: the egress proxy asks.
 
 export type EgressDestinationServiceDeps = {
@@ -433,8 +433,8 @@ export function createEgressDestinationService(
     },
 
     /**
-     * What one agent may reach, read only: the workspace's admins and the
-     * agent's admins, from a console session.
+     * What one agent may reach, read only: the workspace's owners and the
+     * agent's managers, from a console session.
      */
     async listOfAgent(
       caller: Caller,

@@ -82,7 +82,7 @@ export type SettledWebTask =
 
 export interface WebTaskStore {
   pending(turnId: ConversationTurnId): Promise<PendingWebTask | null>;
-  /** A message the turn read is marked deleted, or an admin hid its topic. */
+  /** A message the turn read is marked deleted, or an owner hid its topic. */
   sourceDeleted(task: PendingWebTask): Promise<boolean>;
   /** The session this turn's effect made; null when it made none. */
   madeSession(task: PendingWebTask): Promise<string | null>;

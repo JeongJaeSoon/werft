@@ -426,7 +426,7 @@ describe("what is left to do in Slack", () => {
     expect(await rows("SELECT 1 FROM slack_app_cleanups")).toEqual([]);
   });
 
-  test("an app is left in Slack only once its cleanup waits for an admin, whose check has a receipt of its own", async () => {
+  test("an app is left in Slack only once its cleanup waits for an owner, whose check has a receipt of its own", async () => {
     expect(await left()).toEqual([]);
     const first = await remove();
     expect(await left()).toEqual([]);
@@ -442,7 +442,7 @@ describe("what is left to do in Slack", () => {
 
     const begun = await recheck();
     if (begun.outcome !== "begun") throw new Error(begun.outcome);
-    // The admin's check asks for the delete again.
+    // The owner's check asks for the delete again.
     expect(begun.tried).toMatchObject({
       appId: seeded.appId,
       attempt: 2,

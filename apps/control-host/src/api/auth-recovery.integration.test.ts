@@ -84,15 +84,15 @@ integration("account recovery on PostgreSQL", () => {
     const pool = new Pool({ connectionString: database.url, max: 8 });
     opened.push({ pool, database });
     const db: NodePgDatabase<typeof schema> = drizzle(pool, { schema });
-    // Recovery is for a workspace with no live admin. The keep-admin triggers
-    // refuse any write that leaves a workspace so, but one whose admins were
+    // Recovery is for a workspace with no live owner. The keep-admin triggers
+    // refuse any write that leaves a workspace so, but one whose owners were
     // all lost before the triggers existed can still be in that state; this
     // copy runs without them to reach it.
     await db.execute(
       sql`ALTER TABLE memberships DISABLE TRIGGER memberships_keep_admin_update, DISABLE TRIGGER memberships_keep_admin_delete`,
     );
     await db.execute(sql`ALTER TABLE users DISABLE TRIGGER users_keep_admin`);
-    // The primary owner is kept a live admin the same way.
+    // The primary owner is kept a live owner the same way.
     await db.execute(
       sql`ALTER TABLE memberships DISABLE TRIGGER memberships_keep_primary_owner_update, DISABLE TRIGGER memberships_keep_primary_owner_delete`,
     );
@@ -287,13 +287,13 @@ integration("account recovery on PostgreSQL", () => {
   });
 
   for (const how of ["account", "membership"] as const) {
-    test(`admin ${how} disabled: a new setup link restores the admin, ends every session, then works no more`, async () => {
+    test(`owner ${how} disabled: a new setup link restores the owner, ends every session, then works no more`, async () => {
       const { db, start, first, installToken, ownerId, memberId, workspace } =
         await install();
       await first.login("owner@example.com");
       await first.login("member@example.com");
 
-      // A live admin exists: no link is issued.
+      // A live owner exists: no link is issued.
       const identity = new DatabaseIdentityStore(db);
       expect(await issueSetupToken(identity)).toBeNull();
       expect(await db.$count(setupLinks)).toBe(0);
@@ -310,7 +310,7 @@ integration("account recovery on PostgreSQL", () => {
           .where(eq(memberships.userId, ownerId));
       }
 
-      // The link that made the first admin is spent for good.
+      // The link that made the first owner is spent for good.
       const refused = await start().bootstrap(undefined, installToken);
       expect(refused.status).toBe(401);
 
@@ -331,7 +331,7 @@ integration("account recovery on PostgreSQL", () => {
         .select()
         .from(memberships)
         .where(eq(memberships.userId, ownerId));
-      expect(membership).toMatchObject({ role: "admin", disabledAt: null });
+      expect(membership).toMatchObject({ role: "owner", disabledAt: null });
       expect(await db.$count(webSessions, isNull(webSessions.revokedAt))).toBe(
         0,
       );
@@ -339,7 +339,7 @@ integration("account recovery on PostgreSQL", () => {
       const [receipt] = await db
         .select()
         .from(receipts)
-        .where(eq(receipts.operation, "recover_admin"));
+        .where(eq(receipts.operation, "recover_owner"));
       expect(receipt).toMatchObject({
         ownerId: workspace.id,
         targetRef: {
@@ -353,7 +353,7 @@ integration("account recovery on PostgreSQL", () => {
         receiptSchema.shape.target_ref.safeParse(receipt?.targetRef).success,
       ).toBe(true);
 
-      // The member was not promoted, and with a live admin again it is done.
+      // The member was not promoted, and with a live owner again it is done.
       const [member] = await db
         .select()
         .from(memberships)
@@ -402,7 +402,7 @@ integration("account recovery on PostgreSQL", () => {
     expect(ownerId).not.toBe(memberId);
   });
 
-  test("with no live admin, a newer link replaces the older one, and an expired link is refused", async () => {
+  test("with no live owner, a newer link replaces the older one, and an expired link is refused", async () => {
     const { db, start, ownerId } = await install();
     await db
       .update(users)
@@ -427,7 +427,7 @@ integration("account recovery on PostgreSQL", () => {
     expect((await start().bootstrap()).status).toBe(201);
   });
 
-  test("racing redemptions of one link make one admin; a racing issue never outlives the admin", async () => {
+  test("racing redemptions of one link make one owner; a racing issue never outlives the owner", async () => {
     const { db, start, ownerId } = await install();
     const disableOwner = () =>
       db
@@ -443,7 +443,7 @@ integration("account recovery on PostgreSQL", () => {
       start().bootstrap(undefined, link),
       start().bootstrap(undefined, link),
     ]);
-    // The loser sees either the live admin (409) or the spent link (401).
+    // The loser sees either the live owner (409) or the spent link (401).
     const [won, lost] = raced.map((r) => r.status).sort();
     expect(won).toBe(201);
     expect([401, 409]).toContain(lost ?? 0);
@@ -457,7 +457,7 @@ integration("account recovery on PostgreSQL", () => {
       issueSetupToken(identity),
     ]);
     if (redeemed.status === 201) {
-      // Bootstrap went first: the issue waited for it and saw the live admin.
+      // Bootstrap went first: the issue waited for it and saw the live owner.
       expect(await db.$count(setupLinks)).toBe(0);
     } else {
       // The issue went first and replaced the link the bootstrap carried.
@@ -468,7 +468,7 @@ integration("account recovery on PostgreSQL", () => {
   });
 
   for (const comeback of ["account", "membership", "promotion"] as const) {
-    test(`an admin made live by ${comeback} shuts the open setup link, and losing every admin again keeps it shut`, async () => {
+    test(`an owner made live by ${comeback} shuts the open setup link, and losing every owner again keeps it shut`, async () => {
       const { db, start, ownerId, memberId } = await install();
       await db
         .update(users)
@@ -503,7 +503,7 @@ integration("account recovery on PostgreSQL", () => {
       } else {
         await db
           .update(memberships)
-          .set({ role: "admin" })
+          .set({ role: "owner" })
           .where(eq(memberships.userId, memberId));
       }
       expect((await check()).status).toBe(401);
@@ -518,13 +518,13 @@ integration("account recovery on PostgreSQL", () => {
     });
   }
 
-  test("an admin restored while an issue is in flight never lets that link reopen recovery", async () => {
+  test("an owner restored while an issue is in flight never lets that link reopen recovery", async () => {
     const { db, pool, start, ownerId } = await install();
     const setOwnerDisabled = (disabledAt: Date | null) =>
       db.update(users).set({ disabledAt }).where(eq(users.id, ownerId));
     await setOwnerDisabled(new Date());
     const link = randomBytes(32).toString("base64url");
-    // An issue between its admin count and its commit.
+    // An issue between its owner count and its commit.
     const issue = await pool.connect();
     try {
       await issue.query("BEGIN");
@@ -535,7 +535,7 @@ integration("account recovery on PostgreSQL", () => {
         "INSERT INTO setup_links (token_hash, expires_at, epoch) VALUES ($1, now() + interval '1 day', (SELECT last_value FROM setup_link_epoch))",
         [Buffer.from(hashWebSessionToken(link))],
       );
-      // The admin comes back meanwhile; the issue never sees it.
+      // The owner comes back meanwhile; the issue never sees it.
       await setOwnerDisabled(null);
       await issue.query("COMMIT");
     } finally {
@@ -563,7 +563,7 @@ integration("account recovery on PostgreSQL", () => {
     const link = await issueSetupToken(new DatabaseIdentityStore(db));
     if (link === null) throw new Error("no link issued");
 
-    // The membership restore makes a live admin row, so it holds the account
+    // The membership restore makes a live owner row, so it holds the account
     // row and waits for the account restore to commit.
     const account = await pool.connect();
     const membership = await pool.connect();
@@ -599,10 +599,10 @@ integration("account recovery on PostgreSQL", () => {
   });
 
   for (const loss of ["disable", "demotion", "deletion"] as const) {
-    test(`a link left beside a live admin stays shut once the admin is lost by ${loss}`, async () => {
+    test(`a link left beside a live owner stays shut once the owner is lost by ${loss}`, async () => {
       const { db, start, ownerId } = await install();
       // Left over from an overlap: issued at the epoch the migration set, while
-      // the admin is live, so this loss is the sequence's first advance.
+      // the owner is live, so this loss is the sequence's first advance.
       const link = randomBytes(32).toString("base64url");
       await db.execute(
         sql`INSERT INTO setup_links (token_hash, expires_at, epoch) VALUES (${Buffer.from(hashWebSessionToken(link))}, now() + interval '1 day', (SELECT last_value FROM setup_link_epoch))`,
@@ -669,7 +669,7 @@ integration("account recovery on PostgreSQL", () => {
       .update(users)
       .set({ disabledAt: new Date() })
       .where(eq(users.id, ownerId));
-    // issuePasswordReset by the old admin, between its issuer and target
+    // issuePasswordReset by the old owner, between its issuer and target
     // locks and the insert of the link.
     const issue = await pool.connect();
     try {
@@ -780,7 +780,7 @@ integration("account recovery on PostgreSQL", () => {
     }
   });
 
-  test("recovery with a new email adds a second admin to the existing workspace", async () => {
+  test("recovery with a new email adds a second owner to the existing workspace", async () => {
     const { db, start, ownerId, workspace } = await install();
     await db
       .update(users)
@@ -798,9 +798,9 @@ integration("account recovery on PostgreSQL", () => {
       .where(eq(memberships.userId, body.user_id));
     expect(membership).toMatchObject({
       workspaceId: workspace.id,
-      role: "admin",
+      role: "owner",
     });
-    // The disabled admin stays disabled; recovery does not resurrect it.
+    // The disabled owner stays disabled; recovery does not resurrect it.
     const [old] = await db.select().from(users).where(eq(users.id, ownerId));
     expect(old?.disabledAt).not.toBeNull();
   });
@@ -822,7 +822,7 @@ integration("account recovery on PostgreSQL", () => {
 
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(eq(memberships.userId, memberId));
     expect(
       (await first.issue(ownerCookie, workspace.id, memberId)).status,
@@ -835,7 +835,7 @@ integration("account recovery on PostgreSQL", () => {
       ownerId: workspace.id,
       targetRef: { user_id: memberId, workspace_id: workspace.id },
       status: "succeeded",
-      result: { target_role: "admin" },
+      result: { target_role: "owner" },
       actor: {
         principal: { kind: "user", id: ownerId },
         actor_user_id: ownerId,
@@ -853,7 +853,7 @@ integration("account recovery on PostgreSQL", () => {
       .values({ id: elsewhere, slug: "elsewhere", name: "Elsewhere" });
     await db
       .insert(memberships)
-      .values({ workspaceId: elsewhere, userId: memberId, role: "admin" });
+      .values({ workspaceId: elsewhere, userId: memberId, role: "owner" });
     expect(
       (await first.issue(ownerCookie, workspace.id, memberId)).status,
     ).toBe(403);
@@ -897,7 +897,7 @@ integration("account recovery on PostgreSQL", () => {
     "has the membership disabled",
     "has the account disabled",
   ] as const) {
-    test(`a link whose issuer ${loss} after issuing is withdrawn, and stays so once the issuer is an admin again`, async () => {
+    test(`a link whose issuer ${loss} after issuing is withdrawn, and stays so once the issuer is an owner again`, async () => {
       const { db, first, ownerId, memberId, workspace } = await install();
       const ownerCookie = cookieOf(await first.login("owner@example.com"));
       const { token } = issuePasswordResetResponseSchema.parse(
@@ -911,7 +911,7 @@ integration("account recovery on PostgreSQL", () => {
         if (loss === "is demoted") {
           await db
             .update(memberships)
-            .set({ role: live ? "admin" : "member" })
+            .set({ role: live ? "owner" : "member" })
             .where(eq(memberships.userId, ownerId));
         } else if (loss === "has the membership disabled") {
           await db
@@ -971,7 +971,7 @@ integration("account recovery on PostgreSQL", () => {
       .values({ id: elsewhere, slug: "elsewhere", name: "Elsewhere" });
     await db
       .insert(memberships)
-      .values({ workspaceId: elsewhere, userId: memberId, role: "admin" });
+      .values({ workspaceId: elsewhere, userId: memberId, role: "owner" });
     const refused = await first.json("/v1/auth/password-reset", {
       token,
       password: NEW_PASSWORD,
@@ -992,7 +992,7 @@ integration("account recovery on PostgreSQL", () => {
     );
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(eq(memberships.userId, memberId));
     const reset = await first.json("/v1/auth/password-reset", {
       token,

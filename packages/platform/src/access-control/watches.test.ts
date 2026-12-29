@@ -56,7 +56,7 @@ const person = (id: string): Caller =>
 
 const RULES = [
   ...[ADMIN, MEMBER].map((id) => `agent.read ${AGENT} ${id}`),
-  `routine.manage ${AGENT} ${ADMIN}`,
+  `routine.pause ${AGENT} ${ADMIN}`,
   ...[ADMIN, READER].map((id) => `conversation_turn.read ${AGENT} ${id}`),
   ...[ADMIN, READER, ASKER, MEMBER].map(
     (id) => `session.read ${OPEN_SESSION} ${id}`,

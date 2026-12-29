@@ -743,7 +743,7 @@ services:
   #
   # The checkpoint object store, as the api reads it: a pass copies the
   # checkpoint of a session being forked to the new session's place and holds
-  # the copies. While an admin has the audit export on, a pass also writes and
+  # the copies. While an owner has the audit export on, a pass also writes and
   # holds its objects under audit-log/. It never deletes a version
   # or lifts a hold, which is the maintenance job's checkpoint GC alone. Its
   # endpoint and credentials are the layer's, as for api.

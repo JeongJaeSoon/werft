@@ -39,18 +39,17 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
  */
 const NOT_A_PERSON_WITH_A_PHOTO = {
   "people named without saying who they are, so no id is told either": [
-    "admins_added.admin_name",
-    "admins_added.by_name",
+    "owners_added.owner_name",
+    "owners_added.by_name",
     "api_keys.created_by_name",
-    "awaiting_budget.admins",
+    "awaiting_budget.owners",
     "listen_changed.by_name",
-    "managing_team.member_names",
+    "additional_teams.manager_names",
+    "managing_team.manager_names",
     "primary_owner_given.to_name",
     "progress.waits_on_name",
     "slack_notices_ended.by_name",
-    "summary.admins",
-    "teams.member_names",
-    "workspace_admins.display_name",
+    "owners.display_name",
   ],
   "the person whose keys the path asks for": ["member.display_name"],
   "someone who is no longer an active member": ["inactive_targets.name"],
@@ -70,15 +69,15 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "an agent or its settings": [
     "active_settings.label",
-    "administered_agents.name",
+    "assigned_agents.name",
     "agent.name",
     "agent_name",
     "agents.label",
     "agents.name",
-    "agents_left_without_admin.name",
+    "agents_left_without_manager.name",
     "by_agent.name",
     "giver.name",
-    "listAdministeredAgents.name",
+    "listAssignedAgents.name",
     "listAgentBudgets.name",
     "listAgents.name",
     "listShadowDayResults.name",
@@ -93,15 +92,13 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "used_by.name",
   ],
   "a team, a workspace or a permission group": [
+    "additional_teams.name",
     "getTeam.name",
-    "getWorkspacePermissions.name",
     "listMyTeams.name",
     "listTeams.name",
     "managing_team.name",
     "managing_team_name",
-    "previewWorkspacePermissions.name",
     "renameWorkspace.name",
-    "replaceWorkspacePermissions.name",
     "roles.name",
     "team.name",
     "team_name",
@@ -347,7 +344,7 @@ describe("each answer that names a person", () => {
       path.replaceAll(/\{[^}]+\}/g, () => randomUUID()),
       {
         method: method.toUpperCase(),
-        headers: asking(web.cookieFor("admin")),
+        headers: asking(web.cookieFor("owner")),
       },
     );
     expect(response.status).toBe(status);
@@ -445,13 +442,13 @@ describe("whose photo each reader is given, over the real policy and stores", ()
   let teamId: string;
   let otherTeamId: string;
   const cast = {} as Record<
-    "admin" | "member" | "otherMember" | "left" | "stranger",
+    "owner" | "member" | "otherMember" | "left" | "stranger",
     Caller
   >;
 
   const read = async (who: keyof typeof cast, path: string) => {
     const caller = cast[who];
-    const role = caller === cast.admin ? "admin" : "member";
+    const role = caller === cast.owner ? "owner" : "member";
     const response = await app.request(path, {
       headers: asking(
         web.cookieFor(role, {
@@ -477,16 +474,16 @@ describe("whose photo each reader is given, over the real policy and stores", ()
     for (const id of [workspaceId, elsewhere]) {
       await db.insert(schema.workspaces).values({ id, slug: id, name: "w" });
     }
-    cast.admin = await person(db, workspaceId, "admin");
+    cast.owner = await person(db, workspaceId, "owner");
     cast.member = await person(db, workspaceId, "member");
     cast.otherMember = await person(db, workspaceId, "member");
     cast.left = await person(db, workspaceId, "member");
-    cast.stranger = await person(db, elsewhere, "admin");
-    teamId = await newTeam(db, cast.admin);
-    otherTeamId = await newTeam(db, cast.admin);
-    await joinTeam(db, cast.admin, teamId, cast.member);
-    await joinTeam(db, cast.admin, teamId, cast.left);
-    await joinTeam(db, cast.admin, otherTeamId, cast.otherMember);
+    cast.stranger = await person(db, elsewhere, "owner");
+    teamId = await newTeam(db, cast.owner);
+    otherTeamId = await newTeam(db, cast.owner);
+    await joinTeam(db, cast.owner, teamId, cast.member);
+    await joinTeam(db, cast.owner, teamId, cast.left);
+    await joinTeam(db, cast.owner, otherTeamId, cast.otherMember);
     await db
       .update(schema.memberships)
       .set({ disabledAt: new Date() })
@@ -543,10 +540,10 @@ describe("whose photo each reader is given, over the real policy and stores", ()
     await client.close();
   });
 
-  test("an admin: everyone of the workspace, in the member list and in a team", async () => {
-    const members = await read("admin", "/v1/members");
+  test("an owner: everyone of the workspace, in the member list and in a team", async () => {
+    const members = await read("owner", "/v1/members");
     expect(members.photosOf).toEqual([
-      "admin",
+      "owner",
       "member",
       "otherMember",
       "left",
@@ -554,7 +551,7 @@ describe("whose photo each reader is given, over the real policy and stores", ()
     const { items, total } = members.body as ListMembersResponse;
     expect(total).toBe(4);
     expect(items.every((item) => item.photo_url !== undefined)).toBe(true);
-    expect((await read("admin", `/v1/teams/${teamId}`)).photosOf).toEqual([
+    expect((await read("owner", `/v1/teams/${teamId}`)).photosOf).toEqual([
       "member",
       "left",
     ]);

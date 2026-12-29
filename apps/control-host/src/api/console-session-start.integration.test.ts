@@ -185,12 +185,20 @@ integration("starting an agent's session from the console", () => {
     await db
       .insert(schema.memberTeams)
       .values({ id: teamId, workspaceId, name: "reviewers" });
-    await db.insert(schema.memberTeamMembers).values({
-      id: crypto.randomUUID(),
-      workspaceId,
-      teamId,
-      userId: teammateId,
-    });
+    await db.insert(schema.memberTeamMembers).values(
+      [
+        { userId: teammateId, role: "member" as const },
+        {
+          userId: await addMember("team-manager@example.com"),
+          role: "manager" as const,
+        },
+      ].map((who) => ({
+        id: crypto.randomUUID(),
+        workspaceId,
+        teamId,
+        ...who,
+      })),
+    );
     const created = await send("POST", "/v1/agents", asCookie(cookies.owner), {
       slug: "reviewer",
       name: "reviewer",
@@ -319,7 +327,7 @@ integration("starting an agent's session from the console", () => {
     ).toBe(200);
   });
 
-  test("an agent saved with activate: false is its admins' to preview until it is published", async () => {
+  test("an agent saved with activate: false is its owners' to preview until it is published", async () => {
     const [managed] = await db
       .select({ teamId: schema.agents.managingTeamId })
       .from(schema.agents)

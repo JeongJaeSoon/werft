@@ -131,7 +131,7 @@ async function registered(
      VALUES ($1, $2, 'author', 54, 's', 'n', 'https://github.com/apps/s', 'https://api.github.com')`,
     [connectionId, workspaceId],
   );
-  const owner = await person(workspaceId, "admin");
+  const owner = await person(workspaceId, "owner");
   const repositories = createPostgresSkillRepositoryStore(db);
   const managed = () => ({
     workspaceId,
@@ -856,7 +856,7 @@ describe("a version a check writes", () => {
     });
   });
 
-  test("upstream going back to a version a manager approved makes it current again with no one asked", async () => {
+  test("upstream going back to a version an owner approved makes it current again with no one asked", async () => {
     const ws = await switchedOn();
     const one = await approve(ws, (await written(ws, "First.")).id);
     await approve(ws, (await written(ws, "Second.", { commit: COMMIT_B })).id);
@@ -912,7 +912,7 @@ describe("a version a check writes", () => {
     ]);
   });
 
-  test("a version a manager rejected stays out, whatever upstream holds", async () => {
+  test("a version an owner rejected stays out, whatever upstream holds", async () => {
     const ws = await switchedOn();
     const one = await written(ws, "First.");
     expect((await decide(ws, one.id, "rejected")).outcome).toBe("reviewed");
@@ -2089,7 +2089,7 @@ describe("an agent's repository skill once its directory leaves the listing or a
       },
     );
 
-  test("switched on and left out by the marketplace file, the version a manager approved still goes to a new session", async () => {
+  test("switched on and left out by the marketplace file, the version an owner approved still goes to a new session", async () => {
     const ws = await switchedOn();
     const one = await approve(ws, (await written(ws, "First.")).id);
     const agent = await agentOf(ws);
@@ -2142,7 +2142,7 @@ describe("an agent's repository skill once its directory leaves the listing or a
     });
   });
 
-  test("pinned to a version a manager approved, an agent keeps it once a newer one is approved", async () => {
+  test("pinned to a version an owner approved, an agent keeps it once a newer one is approved", async () => {
     const ws = await switchedOn();
     const one = await approve(ws, (await written(ws, "First.")).id);
     const agent = await agentOf(ws);

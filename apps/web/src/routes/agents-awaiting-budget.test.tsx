@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { TEAM } from "../test-support/fake-agents.ts";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent } from "../test-support/fake-work.ts";
@@ -10,10 +11,10 @@ const { render, renderAt, screen, waitFor, within } = await appHarness();
 const { I18nProvider } = await import("../i18n/i18n.tsx");
 const { AgentStateText } = await import("../components/agent-state.tsx");
 
-/** With a monthly budget of 0: two workspace admins to ask by name. */
+/** With a monthly budget of 0: two workspace owners to ask by name. */
 const unbudgeted = (agent: AgentListItem): AgentListItem => ({
   ...agent,
-  awaiting_budget: { admins: ["정서윤", "박하린"], more_admins: 1 },
+  awaiting_budget: { owners: ["정서윤", "박하린"], more_owners: 1 },
 });
 
 function server(
@@ -38,19 +39,19 @@ function server(
       json(200, {
         counts: {
           all: agents.length,
-          administered: 1,
+          assigned: 1,
           active: agents.length,
           draft: 0,
           inactive: 0,
-          ownerless: 0,
+          without_manager: 0,
           slack_installed: 0,
           ...(counted ? { awaiting_budget: waiting.length } : {}),
         },
       }),
-    "GET /v1/administered-agents": () =>
-      json(200, {
-        items: agents.map(({ summary: _s, activation: _a, ...agent }) => agent),
-      }),
+    "GET /v1/assigned-agents": () =>
+      assignedAgents(
+        agents.map(({ summary: _s, activation: _a, ...agent }) => agent),
+      ),
     "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
   };
 }
@@ -90,9 +91,7 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
     // A screen reader hears the narrowed count, as it does for a search.
     expect(document.querySelector("output")?.textContent).toBe("1개 표시");
 
-    await user.click(
-      screen.getByRole("button", { name: "관리하는 에이전트 1" }),
-    );
+    await user.click(screen.getByRole("button", { name: "맡은 에이전트 1" }));
     await waitFor(() => expect(names()).toEqual(["정산 도우미"]));
   });
 
@@ -123,11 +122,11 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
         json(200, {
           counts: {
             all: 90,
-            administered: 0,
+            assigned: 0,
             active: 90,
             draft: 0,
             inactive: 0,
-            ownerless: 0,
+            without_manager: 0,
             slack_installed: 0,
             awaiting_budget: 40,
           },
@@ -194,19 +193,19 @@ describe("월 예산이 0인 에이전트: 명단", () => {
     await waitFor(() => expect(names()).toEqual(["정산 도우미"]));
     const panel = document.querySelector("[data-slot=roster-panel]");
     const banner = panel?.querySelector("[data-status=budget-zero]");
-    // An admin sets it, so the banner leads there and names no one.
+    // An owner sets it, so the banner leads there and names no one.
     expect(banner?.textContent).toContain("예산을 정하면 바로 움직입니다.");
     expect(banner?.querySelector("a")?.getAttribute("href")).toBe(
       `/agents/${waiting.id}?tab=settings#set-budget`,
     );
   });
 
-  test("구성원에게는 물어볼 어드민의 이름을 적고 예산 화면으로 잇지 않는다", async () => {
+  test("멤버에게는 물어볼 오너의 이름을 적고 예산 화면으로 잇지 않는다", async () => {
     const waiting = unbudgeted(workAgent("정산 도우미"));
     const routes = server([waiting], { member: true });
     renderAt("/dm", {
       ...routes,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     const banner = await waitFor(() => {
       const found = document.querySelector("[data-status=budget-zero]");
@@ -214,7 +213,7 @@ describe("월 예산이 0인 에이전트: 명단", () => {
       return found as HTMLElement;
     });
     expect(banner.textContent).toBe(
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박하린 외 1명)이 예산을 정하면 쓸 수 있습니다.",
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤, 박하린 외 1명)가 예산을 정하면 쓸 수 있습니다.",
     );
     expect(banner.querySelector("a") === null).toBe(true);
   });

@@ -30,7 +30,7 @@ export type ApiConnectionSubjectKind =
   (typeof API_CONNECTION_SUBJECT_KINDS)[number];
 
 /**
- * Where the egress proxy puts a key: a header the admin names, after
+ * Where the egress proxy puts a key: a header the owner names, after
  * `Bearer `, as the password of Basic credentials, or a named query
  * parameter. Never the body, where an agent's own text could carry it.
  */
@@ -58,7 +58,7 @@ export const apiConnections = pgTable(
     agentId: uuid("agent_id"),
     /**
      * Whether its hosts are opened by the connection itself: a workspace
-     * admin set them. Otherwise a key goes only to an address allowed apart.
+     * owner set them. Otherwise a key goes only to an address allowed apart.
      */
     opensHosts: boolean("opens_hosts").notNull().default(true),
     /** Unused: a connection's level is its `agentId`. */

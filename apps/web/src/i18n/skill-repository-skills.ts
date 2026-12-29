@@ -34,7 +34,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.wait.expired":
     "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
   "skills.repos.reason.noVersion":
-    "현재 버전이 없습니다. 통과한 버전이 있었다면 어드민이 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+    "현재 버전이 없습니다. 통과한 버전이 있었다면 오너가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
   "skills.repos.reason.currentUnchecked":
     "마지막 자동 검사는 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.",
   "skills.repos.issue.name_changed":
@@ -70,7 +70,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.result.gate_unavailable":
     "자동 검사가 답하지 못했습니다(시간 초과, 실패). 통과로 치지 않으며 다음 확인 때 다시 검사합니다.",
   "skills.repos.result.withheld":
-    "어드민이 거절했거나 보관한 버전과 같은 내용이라 들이지 않습니다.",
+    "오너가 거절했거나 보관한 버전과 같은 내용이라 들이지 않습니다.",
   "skills.repos.result.baseline_changed":
     "검사하는 동안 이 스킬의 다른 버전이 승인되거나 거절됐습니다. 다음 확인 때 다시 판정합니다.",
   "skills.repos.result.name_conflict":
@@ -148,13 +148,13 @@ export const skillRepositorySkillsKo = {
   "skills.repos.offDialog.confirm": "끄기",
   "skills.repos.onDialog.title": "스킬 켜기",
   "skills.repos.onDialog.consequence":
-    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 어드민이 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 오너가 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
   "skills.repos.onDialog.unknown":
-    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 어드민이 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 오너가 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
   "skills.repos.onDialog.confirm": "켜기",
   "skills.repos.approvals.title": "승인 대기",
   "skills.repos.approvals.description":
-    "자동 검사를 통과한 새 버전은 어드민이 승인해야 현재 버전이 됩니다. 승인하기 전까지 에이전트는 지금의 버전을 그대로 씁니다. 거절하려면 버전 기록에서 그 버전을 엽니다.",
+    "자동 검사를 통과한 새 버전은 오너가 승인해야 현재 버전이 됩니다. 승인하기 전까지 에이전트는 지금의 버전을 그대로 씁니다. 거절하려면 버전 기록에서 그 버전을 엽니다.",
   "skills.repos.approval.title": "{name} v{version} 승인 대기",
   "skills.repos.approval.first":
     "첫 버전입니다. 승인하면 이 스킬의 현재 버전이 됩니다.",
@@ -225,7 +225,7 @@ export const skillRepositorySkillsEn = {
   "skills.repos.wait.expired":
     "The page stopped reading again. A check may not have ended yet. What shows is the state last read; opening the page again reads it anew.",
   "skills.repos.reason.noVersion":
-    "There is no current version. If one passed before, a manager rejected or archived it. A new one comes once the source changes and a check passes.",
+    "There is no current version. If one passed before, an owner rejected or archived it. A new one comes once the source changes and a check passes.",
   "skills.repos.reason.currentUnchecked":
     "The last check was of another version, not the current one, so its result is not shown. The next check reads the current version.",
   "skills.repos.issue.name_changed":
@@ -263,7 +263,7 @@ export const skillRepositorySkillsEn = {
   "skills.repos.result.gate_unavailable":
     "The automatic check gave no answer (out of time or failed). That is not a pass; the next check runs it again.",
   "skills.repos.result.withheld":
-    "The content is a version a manager rejected or archived, so it stays out.",
+    "The content is a version an owner rejected or archived, so it stays out.",
   "skills.repos.result.baseline_changed":
     "Another version of this skill was approved or rejected while the check ran. The next check judges again.",
   "skills.repos.result.name_conflict":
@@ -344,13 +344,13 @@ export const skillRepositorySkillsEn = {
   "skills.repos.offDialog.confirm": "Switch off",
   "skills.repos.onDialog.title": "Switch skill on",
   "skills.repos.onDialog.consequence":
-    "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the current version a manager approved; sessions already started take it from their next turn.",
+    "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the current version an owner approved; sessions already started take it from their next turn.",
   "skills.repos.onDialog.unknown":
-    "Switched on, this skill applies again to any agents it is attached to. Their new sessions take the current version a manager approved; sessions already started take it from their next turn.",
+    "Switched on, this skill applies again to any agents it is attached to. Their new sessions take the current version an owner approved; sessions already started take it from their next turn.",
   "skills.repos.onDialog.confirm": "Switch on",
   "skills.repos.approvals.title": "Awaiting approval",
   "skills.repos.approvals.description":
-    "A new version that passed the automatic check becomes the current version only once a manager approves it. Until then, agents keep using the version they have. To reject one, open it in the version history.",
+    "A new version that passed the automatic check becomes the current version only once an owner approves it. Until then, agents keep using the version they have. To reject one, open it in the version history.",
   "skills.repos.approval.title": "{name} v{version} awaiting approval",
   "skills.repos.approval.first":
     "The first version. Approved, it becomes this skill's current version.",
@@ -421,7 +421,7 @@ export const skillRepositorySkillsJa = {
   "skills.repos.wait.expired":
     "画面は読み直しを止めました。確認や検査がまだ終わっていない可能性があります。表示されているのは最後に読んだ状態で、画面を開き直すと新しく読みます。",
   "skills.repos.reason.noVersion":
-    "現在のバージョンがありません。以前に通ったバージョンがあったなら、管理者が却下またはアーカイブしたものです。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
+    "現在のバージョンがありません。以前に通ったバージョンがあったなら、オーナーが却下またはアーカイブしたものです。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
   "skills.repos.reason.currentUnchecked":
     "最後の自動検査は現在のバージョンではなく別のバージョンのものなので、結果を表示しません。次の確認で現在のバージョンを検査します。",
   "skills.repos.issue.name_changed":
@@ -459,7 +459,7 @@ export const skillRepositorySkillsJa = {
   "skills.repos.result.gate_unavailable":
     "自動検査が結果を返せませんでした（時間切れ、失敗）。通過とは扱わず、次の確認でもう一度検査します。",
   "skills.repos.result.withheld":
-    "管理者が却下またはアーカイブしたバージョンと同じ内容のため、取り込みません。",
+    "オーナーが却下またはアーカイブしたバージョンと同じ内容のため、取り込みません。",
   "skills.repos.result.baseline_changed":
     "検査の間に、このスキルの別のバージョンが承認または却下されました。次の確認でもう一度判定します。",
   "skills.repos.result.name_conflict":
@@ -540,13 +540,13 @@ export const skillRepositorySkillsJa = {
   "skills.repos.offDialog.confirm": "オフにする",
   "skills.repos.onDialog.title": "スキルをオンにする",
   "skills.repos.onDialog.consequence":
-    "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションも次のターンから受け取ります。",
+    "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションはオーナーが承認した現在のバージョンを受け取り、すでに始まったセッションも次のターンから受け取ります。",
   "skills.repos.onDialog.unknown":
-    "オンにすると、このスキルを指定しているエージェントがあれば、そのエージェントに再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションも次のターンから受け取ります。",
+    "オンにすると、このスキルを指定しているエージェントがあれば、そのエージェントに再び適用されます。そのエージェントの新しいセッションはオーナーが承認した現在のバージョンを受け取り、すでに始まったセッションも次のターンから受け取ります。",
   "skills.repos.onDialog.confirm": "オンにする",
   "skills.repos.approvals.title": "承認待ち",
   "skills.repos.approvals.description":
-    "自動検査を通過した新しいバージョンは、管理者が承認して初めて現在のバージョンになります。承認するまで、エージェントは今のバージョンをそのまま使います。却下するには、バージョン履歴からそのバージョンを開きます。",
+    "自動検査を通過した新しいバージョンは、オーナーが承認して初めて現在のバージョンになります。承認するまで、エージェントは今のバージョンをそのまま使います。却下するには、バージョン履歴からそのバージョンを開きます。",
   "skills.repos.approval.title": "{name} v{version} 承認待ち",
   "skills.repos.approval.first":
     "最初のバージョンです。承認すると、このスキルの現在のバージョンになります。",

@@ -26,7 +26,7 @@ export type TerminateSessionInput = {
   // When given, a session in another admission is a revision conflict.
   expectedAdmissionState?: AdmissionState;
   reason: string | null;
-  // An admin's stop, with their reason: the session is not resumed or
+  // An owner's stop, with their reason: the session is not resumed or
   // started fresh again.
   adminReason?: string;
   now: Date;
@@ -54,7 +54,7 @@ export type TerminateSessionResult =
       admissionState: AdmissionState;
       currentRevision: number;
     }
-  // A closed session has nothing left to terminate, nor does the admin's end
+  // A closed session has nothing left to terminate, nor does the owner's end
   // on a frozen one that has ended.
   | { outcome: "rejected"; admissionState: EndedAdmissionState }
   // Bound through the legacy pod lifecycle, which has no kill path; the
@@ -116,8 +116,8 @@ export type RecoveryDecisionResult =
   // workspace is emergency-stopped, or its agent deleted, as for resume.
   | EmergencyStoppedRefusal
   | AgentDeletedRefusal
-  // start_fresh on a session an admin stopped, as for resume.
-  | { outcome: "admin_terminated" }
+  // start_fresh on a session an owner stopped, as for resume.
+  | { outcome: "terminated" }
   // retry_restore on a session its failed restores did not stop: restoring
   // the same checkpoint again answers nothing else.
   | { outcome: "not_restore_failed"; admissionState: AdmissionState };
@@ -210,9 +210,9 @@ export type ResumeSessionResult =
   | EmergencyStoppedRefusal
   | AgentDeletedRefusal
   // Paused for heavy token use with its spend past the session's limits:
-  // it stays paused until an admin raises them.
+  // it stays paused until an owner raises them.
   | { outcome: "budget_exceeded" }
-  // No admin has given the session's agent a budget.
+  // No owner has given the session's agent a budget.
   | { outcome: "agent_budget_zero" }
   // The spec pin is authoritative and the session has no release or no pin
   // on its own model, so it cannot go live again; retrying changes nothing.
@@ -223,8 +223,8 @@ export type ResumeSessionResult =
   | { outcome: "source_deleted" }
   // The session is frozen: its requester left and nobody took it over.
   | { outcome: "awaiting_takeover" }
-  // An admin stopped the session; its requester goes on in a new one.
-  | { outcome: "admin_terminated" }
+  // An owner stopped the session; its requester goes on in a new one.
+  | { outcome: "terminated" }
   // The parked turn still waits on requests nobody answered and that have
   // not expired.
   | { outcome: "pending_requests_open"; waitingFor: number }

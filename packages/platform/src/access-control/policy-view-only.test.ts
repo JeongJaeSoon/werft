@@ -53,7 +53,7 @@ const CHANNEL: PrivateChannelPlace = {
 
 const agents: AgentAuthority = {
   agentOf: async () => AGENT,
-  isAdmin: async () => true,
+  relationTo: async () => "manager" as const,
 };
 const inChannel = {
   isMember: async () => true,
@@ -143,7 +143,7 @@ function policy(
 }
 
 describe("a session shared to view only", () => {
-  test("refuses its reader input, control, recovery and a rename, an admin's rights over the agent included", async () => {
+  test("refuses its reader input, control, recovery and a rename, an owner's rights over the agent included", async () => {
     const { reason, asked } = policy();
     for (const action of REFUSED) {
       expect(await reason(onWeb(READER), action)).toBe("share_view_only");
@@ -170,7 +170,7 @@ describe("a session shared to view only", () => {
         push_request_id: "p",
         github_write: true,
       }).then((decision) => decision?.reason_code);
-    expect(await write(policy(), onWeb(READER, "admin"))).toBe(
+    expect(await write(policy(), onWeb(READER, "owner"))).toBe(
       "share_view_only",
     );
     expect(await write(policy(), onWeb(HOLDER))).toBe("share_view_only");
@@ -210,7 +210,7 @@ describe("a session shared to view only", () => {
     }
     for (const act of ["interrupt", "stop"] as const) {
       expect(await stops(shared, onWeb(HOLDER), act)).toBe("ok");
-      expect(await stops(shared, onWeb(READER, "admin"), act)).toBe(
+      expect(await stops(shared, onWeb(READER, "owner"), act)).toBe(
         "share_view_only",
       );
     }
@@ -230,9 +230,9 @@ describe("a session shared to view only", () => {
     expect(await stops(persons, byKey(KEY), "stop")).toBe("share_view_only");
   });
 
-  test("still takes what an admin does with a reason", async () => {
+  test("still takes what an owner does with a reason", async () => {
     const { reason } = policy();
-    const admin = onWeb(READER, "admin");
+    const admin = onWeb(READER, "owner");
     for (const action of ["session.control", "session.recover"] as const) {
       expect(await reason(admin, action, "incident 42")).toBe("ok");
       expect(await reason(admin, action, "  ")).toBe("share_view_only");
@@ -249,7 +249,7 @@ describe("a session shared to view only", () => {
   test("opens to no reason behind a private channel's door", async () => {
     const { reason } = policy({ places: [CHANNEL] });
     expect(
-      await reason(onWeb(READER, "admin"), "session.control", "incident 42"),
+      await reason(onWeb(READER, "owner"), "session.control", "incident 42"),
     ).toBe("share_view_only");
   });
 
@@ -289,7 +289,7 @@ test("a share to go on with, and a store that keeps no access, refuse nothing", 
   for (const access of ["continue", null] as const) {
     const { reason } = policy({ access });
     for (const action of REFUSED) {
-      expect(await reason(onWeb(READER, "admin"), action)).toBe("ok");
+      expect(await reason(onWeb(READER, "owner"), action)).toBe("ok");
     }
   }
 });

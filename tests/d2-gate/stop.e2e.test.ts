@@ -29,7 +29,7 @@ import {
  * S1. an interrupt through the public API;
  * S2. the requester's stop word in the session's Slack thread;
  * S3. an emergency stop of the agent in the Slack channel;
- * S4. an admin revoking the session's execution grant;
+ * S4. an owner revoking the session's execution grant;
  * S5. an interrupt the worker never hears of (an old or broken worker),
  *     where the egress check's own refusal is what holds the engine back.
  *
@@ -451,7 +451,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const before = await generations();
     const revoke = await api.call(
       "POST",
-      `/v1/admin/sessions/${sessionId}/execution-revocation`,
+      `/v1/workspace/sessions/${sessionId}/execution-revocation`,
       { reason: "d2 gate S4" },
     );
     // Committed by the time it returns. revoked_at is stamped earlier, once

@@ -17,7 +17,7 @@ export type Calls = { from: SQL; where: SQL };
 const at = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 
 /**
- * The calls of the threads an admin hid. A conversation is hidden a thread at
+ * The calls of the threads an owner hid. A conversation is hidden a thread at
  * a time, so who may see it does not tell them apart from its others.
  */
 export const hiddenCalls = async (

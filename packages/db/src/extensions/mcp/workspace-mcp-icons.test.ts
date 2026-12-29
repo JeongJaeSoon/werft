@@ -48,7 +48,7 @@ describe("the icon kept of a registered server", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const member = await person(db, ws, "member");
     const value = randomBytes(18).toString("base64url");
     const remote = fakeRemote({ oauth: false, accepted: [value], ...options });

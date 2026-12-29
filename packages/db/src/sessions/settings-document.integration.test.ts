@@ -117,7 +117,7 @@ integration("settings document import and export", () => {
           .returning({ id: workspaces.id })
       )[0]?.id;
     if (!workspaceId) throw new Error("no workspace");
-    return person(workspaceId, "admin");
+    return person(workspaceId, "owner");
   }
 
   async function person(

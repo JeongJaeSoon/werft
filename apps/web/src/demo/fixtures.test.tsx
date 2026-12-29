@@ -63,7 +63,7 @@ async function untilQuiet(calls: readonly unknown[]) {
 describe("데모 픽스처", () => {
   test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
     const me = answer<{ permissions: string[] }>("/v1/auth/me");
-    expect(me.permissions).toContain("session.admin_list");
+    expect(me.permissions).toContain("session.workspace_list");
   });
 
   test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {
@@ -297,17 +297,17 @@ describe("데모 픽스처", () => {
       expect((await screen.findAllByText(wait)).length).toBeGreaterThan(0);
   });
 
-  // The demo signs in as an admin; the sidebar shows 구성원 only for
+  // The demo signs in as an owner; the sidebar shows 멤버 only for
   // member.manage, and its 팀 tab lists teams only for team.manage.
-  test("로그인 응답만으로 구성원 메뉴와 구성원·팀 탭이 보인다", async () => {
+  test("로그인 응답만으로 멤버 메뉴와 멤버·팀 탭이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
     renderAt("/members", { "GET /v1/auth/me": () => json(200, me) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
-      await within(nav).findByRole("link", { name: "구성원·팀" }),
+      await within(nav).findByRole("link", { name: "멤버·팀" }),
     ).toBeDefined();
-    const tabs = await screen.findByRole("navigation", { name: "구성원 보기" });
-    expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();
+    const tabs = await screen.findByRole("navigation", { name: "멤버 보기" });
+    expect(within(tabs).getByRole("link", { name: "멤버" })).toBeDefined();
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
   });
 

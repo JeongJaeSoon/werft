@@ -97,7 +97,7 @@ export type RepositoryReadOutcome =
 /** The most characters of a path a read takes. */
 export const REPOSITORY_PATH_CHARS = 1_024;
 
-// A path is shown back to the model and to admins.
+// A path is shown back to the model and to owners.
 const hasControl = (text: string) =>
   [...text].some((char) => {
     const code = char.charCodeAt(0);

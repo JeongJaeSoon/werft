@@ -14,8 +14,8 @@ import {
 import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
 
 // Who may use an agent. `workspace` is every member of the
-// workspace; `private` is the members of the listed teams. Owners, admins and
-// the agent's admins edit it (`agent.usage.manage`); this contract carries the
+// workspace; `private` is the members of the listed teams. Owners and
+// the agent's managers edit it (`agent.usage.manage`); this contract carries the
 // data and the edit, and decides nothing about a session.
 
 export const AGENT_USAGE_SCOPE_VALUES = ["workspace", "private"] as const;
@@ -78,7 +78,7 @@ export const putAgentUsageResponseSchema = z
 /**
  * One agent the caller could start a session with right now. Only
  * what a new-session screen picks from; the managing team's name is public to
- * whoever may use the agent, and no admin or creator is named.
+ * whoever may use the agent, and no manager or creator is named.
  */
 export const usableAgentSchema = z
   .object({

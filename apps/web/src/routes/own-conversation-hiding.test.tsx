@@ -73,7 +73,7 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     });
   const menu = { name: "세션 메뉴" };
 
-  test("대화를 시작한 구성원은 이유 없이도 부탁하고, 숨겨지기 전까지 취소한다", async () => {
+  test("대화를 시작한 멤버는 이유 없이도 부탁하고, 숨겨지기 전까지 취소한다", async () => {
     const { api } = at(requestServer());
     const user = await setupUser();
     await user.click(await screen.findByRole("button", menu));
@@ -98,7 +98,7 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     ]);
   });
 
-  test("어드민은 부탁하지 않고 숨기기 전 안내로 간다", async () => {
+  test("오너는 부탁하지 않고 숨기기 전 안내로 간다", async () => {
     const who = me();
     const { history } = at(requestServer(), {
       ...who,
@@ -117,7 +117,7 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     );
   });
 
-  test("시작하지 않은 구성원에게는 메뉴가 없다", async () => {
+  test("시작하지 않은 멤버에게는 메뉴가 없다", async () => {
     const { api } = at({ [HIDING]: () => json(200, told()) });
     await screen.findByRole("heading", { name: /웹훅 고치기/ });
     await waitFor(() =>
@@ -158,7 +158,7 @@ describe("숨긴 세션의 옛 링크", () => {
       "link",
       { name: "내 세션" },
     );
-    screen.getByText(/에 부탁하셨고, .*에 어드민이 숨겼습니다/);
+    screen.getByText(/에 부탁하셨고, .*에 오너가 숨겼습니다/);
     screen.getByText(/Slack에 쓴 글은 남아 있으니.*프라이머리 오너에게/);
     screen.getByText(id.slice(0, 8));
   });
@@ -167,12 +167,12 @@ describe("숨긴 세션의 옛 링크", () => {
     open({
       hidden_at: LATER,
       requested_at: null,
-      restored_by: "admin",
+      restored_by: "owner",
       deletion: null,
       in_slack: true,
     });
-    await screen.findByRole("heading", { name: "어드민이 숨긴 대화입니다" });
-    screen.getByText("다시 보아야 하면 어드민에게 이 세션 ID를 알려 주세요.");
+    await screen.findByRole("heading", { name: "오너가 숨긴 대화입니다" });
+    screen.getByText("다시 보아야 하면 오너에게 이 세션 ID를 알려 주세요.");
     expect(screen.queryByText(/부탁/) === null).toBe(true);
   });
 
@@ -186,7 +186,7 @@ describe("숨긴 세션의 옛 링크", () => {
       open({
         hidden_at: LATER,
         requested_at: AT,
-        restored_by: "admin",
+        restored_by: "owner",
         deletion,
         in_slack,
       });
@@ -292,7 +292,7 @@ describe("1:1 대화의 주제", () => {
     const list = await screen.findByRole("list", { name: "글" });
     const lines = [...list.children].map((line) => line.textContent ?? "");
     expect(lines[0]).toBe(
-      "어드민이 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+      "오너가 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
     );
     expect(lines[1]).toBe(
       "이 주제의 대화는 삭제되어 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
@@ -301,7 +301,7 @@ describe("1:1 대화의 주제", () => {
       true,
     );
     expect(lines.at(-1)).toMatch(
-      /^부탁하신 대로 어드민이 .*숨겼습니다\(.*Slack에 쓴 글은 남아 있으니/,
+      /^부탁하신 대로 오너가 .*숨겼습니다\(.*Slack에 쓴 글은 남아 있으니/,
     );
 
     await user.type(await screen.findByRole("textbox"), "새 이야기{Enter}");

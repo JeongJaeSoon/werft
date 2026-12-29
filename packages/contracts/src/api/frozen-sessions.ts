@@ -16,7 +16,7 @@ export const frozenPullRequestSchema = z
 
 /**
  * A session frozen because its requester was disabled. It takes no further
- * input. A workspace admin may end it and close its pull requests without
+ * input. A workspace owner may end it and close its pull requests without
  * reading it.
  */
 export const frozenSessionSchema = z
@@ -35,7 +35,7 @@ export const frozenSessionSchema = z
     }),
     revision: revisionSchema.meta({
       description:
-        "Send as `expected_revision` to `POST /v1/admin/sessions/{id}/terminate`.",
+        "Send as `expected_revision` to `POST /v1/workspace/sessions/{id}/terminate`.",
     }),
     created_at: timestampSchema,
     frozen_at: timestampSchema,

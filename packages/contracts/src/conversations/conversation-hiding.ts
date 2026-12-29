@@ -150,7 +150,7 @@ export const conversationHidingResponseSchema = z
         hidden_at: timestampSchema,
         /** When the caller asked for it, if they did. */
         requested_at: timestampSchema.nullable(),
-        restored_by: z.enum(["admin", "primary_owner"]),
+        restored_by: z.enum(["owner", "primary_owner"]),
         /** Its content is being deleted, or is; nothing brings it back. */
         deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
         /** Its messages in Slack are still there. */

@@ -1031,8 +1031,8 @@ const ACTIONS_BY_ADMISSION: Partial<
 function actionsFor(session: SessionDetailData): readonly ControlAction[] {
   const taken = session.available_actions;
   if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
-  // An admin's stop is not resumed or restarted: only a new session goes on.
-  if (session.admin_termination) return [];
+  // An owner's stop is not resumed or restarted: only a new session goes on.
+  if (session.termination) return [];
   return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
 }
 
@@ -1322,7 +1322,7 @@ export function SessionComposer({
     );
   const reason =
     unavailable?.send ??
-    (session.admin_termination
+    (session.termination
       ? t("session.composer.adminStopped")
       : inactive
         ? t(

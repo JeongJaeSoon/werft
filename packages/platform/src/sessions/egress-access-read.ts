@@ -80,7 +80,7 @@ export interface EgressAccessReadStore {
 /**
  * The addresses a session's engine reached outside, for its record. Only
  * whoever may read the session at all, and of them only the readers of the
- * agent's records: the workspace's admins and the agent's admins.
+ * agent's records: the workspace's owners and the agent's managers.
  */
 export function createEgressAccessReadService(deps: {
   authorization: AuthorizationPolicy;
@@ -136,7 +136,7 @@ export function createEgressAccessReadService(deps: {
     };
   };
   return {
-    /** Every agent's requests: the workspace's admins only. */
+    /** Every agent's requests: the workspace's owners only. */
     async listWorkspaceEgressRequests(
       caller: Caller,
       query: ListEgressRequestsQuery,
@@ -144,7 +144,7 @@ export function createEgressAccessReadService(deps: {
       return requestPage(caller, query);
     },
 
-    /** One agent's requests: the workspace's admins and the agent's admins. */
+    /** One agent's requests: the workspace's owners and the agent's managers. */
     async listAgentEgressRequests(
       caller: Caller,
       rawAgentId: string,
@@ -201,7 +201,7 @@ export function createEgressAccessReadService(deps: {
       return { items: page.items, next_cursor: page.nextCursor };
     },
 
-    /** Every agent's lines: the workspace's admins only. */
+    /** Every agent's lines: the workspace's owners only. */
     async listWorkspaceEgressAccesses(
       caller: Caller,
       query: ListEgressAccessesQuery,
@@ -218,7 +218,7 @@ export function createEgressAccessReadService(deps: {
       );
     },
 
-    /** One agent's lines: the workspace's admins and the agent's admins. */
+    /** One agent's lines: the workspace's owners and the agent's managers. */
     async listAgentEgressAccesses(
       caller: Caller,
       rawAgentId: string,

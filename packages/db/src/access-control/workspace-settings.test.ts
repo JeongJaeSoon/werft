@@ -67,13 +67,13 @@ test("the Slack guest setting reads as off whatever is stored, and turning it of
   expect(
     await setting.setSlackGuestEnabled({
       ...off,
-      actorUserId: await joined(never, "admin"),
+      actorUserId: await joined(never, "owner"),
     }),
   ).toBe(true);
   expect(await stored(never)).toEqual({ audit_retention_days: 45 });
 });
 
-test("only an active admin sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
+test("only an active owner sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string, days: number, posts: number) =>
     createPostgresChannelReadingSetting(db).setChannelReading({
@@ -105,7 +105,7 @@ test("only an active admin sets how Slack channels are read, beside the other se
 
   expect(await set(await joined(workspaceId, "member"), 14, 20)).toBeNull();
   expect(await stored()).toEqual({ slack_guest_enabled: true });
-  const admin = await joined(workspaceId, "admin");
+  const admin = await joined(workspaceId, "owner");
   const receiptId = await set(admin, 14, 20);
   expect(await stored()).toEqual({
     slack_guest_enabled: true,
@@ -133,7 +133,7 @@ test("only an active admin sets how Slack channels are read, beside the other se
   ]);
 });
 
-test("only an active admin sets what channels shared with another organization may do, with the values before and after", async () => {
+test("only an active owner sets what channels shared with another organization may do, with the values before and after", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string) =>
     createPostgresSharedChannelsSetting(db).setSharedChannels({
@@ -164,9 +164,9 @@ test("only an active admin sets what channels shared with another organization m
     )[0]?.settings;
 
   expect(await set(await joined(workspaceId, "member"))).toBeNull();
-  expect(await set(await joined(workspaceId, "admin", true))).toBeNull();
+  expect(await set(await joined(workspaceId, "owner", true))).toBeNull();
   expect(await stored()).toEqual({ slack_guest_enabled: true });
-  const receiptId = await set(await joined(workspaceId, "admin"));
+  const receiptId = await set(await joined(workspaceId, "owner"));
   expect(await stored()).toEqual({
     slack_guest_enabled: true,
     shared_channel_calls: true,
@@ -193,9 +193,9 @@ test("only an active admin sets what channels shared with another organization m
   ]);
 });
 
-test("only an active admin renames the workspace, from the name they read, and only the name changes", async () => {
+test("only an active owner renames the workspace, from the name they read, and only the name changes", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
-  const admin = await joined(workspaceId, "admin");
+  const admin = await joined(workspaceId, "owner");
   const rename = (
     actorUserId: string,
     name: string,
@@ -227,7 +227,7 @@ test("only an active admin renames the workspace, from the name they read, and o
     await rename(await joined(workspaceId, "member"), "New", "Acme"),
   ).toEqual(refused);
   expect(
-    await rename(await joined(workspaceId, "admin", true), "New", "Acme"),
+    await rename(await joined(workspaceId, "owner", true), "New", "Acme"),
   ).toEqual(refused);
   expect(await rename(admin, "New", "Acme", other)).toEqual(refused);
   expect(await rename(admin, "New", "Old")).toEqual({ outcome: "stale" });

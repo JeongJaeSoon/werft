@@ -42,7 +42,7 @@ export const SETTINGS_CARD = "flex flex-col gap-4";
 
 export type OnOutcome = (outcome: Outcome | null) => void;
 
-/** Workspace-wide settings an admin opens from the menu. */
+/** Workspace-wide settings an owner opens from the menu. */
 export function WorkspaceSettingsScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -142,7 +142,7 @@ function Basics() {
 
 /**
  * Whether the engine checks a WebFetch host with Anthropic first, a row of
- * the website access page. Admins flip it, and the switch sends the opposite of
+ * the website access page. Owners flip it, and the switch sends the opposite of
  * what the server last said, so a stale screen cannot undo a change it never
  * saw.
  */

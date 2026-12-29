@@ -65,9 +65,9 @@ export const apiKeysKo = {
     "복구가 필요한 세션을 어떻게 이을지 정합니다: 턴 버리기·완료 확정·닫기·새로 시작·복원 재시도.",
   "apiKeys.expires": "만료일(필수 아님)",
   "apiKeys.expiresHint":
-    "비워 두면 90일 뒤에 만료됩니다. 가장 길게는 어드민이 정한 최대 수명(기본 365일)까지입니다.",
+    "비워 두면 90일 뒤에 만료됩니다. 가장 길게는 오너가 정한 최대 수명(기본 365일)까지입니다.",
   "apiKeys.agentExpiresHint":
-    "기본은 90일 뒤이고, 비워 두어도 90일 뒤에 만료됩니다. 가장 길게는 어드민이 정한 최대 수명(기본 365일)까지입니다.",
+    "기본은 90일 뒤이고, 비워 두어도 90일 뒤에 만료됩니다. 가장 길게는 오너가 정한 최대 수명(기본 365일)까지입니다.",
   "apiKeys.secretTitle": "새 키",
   "apiKeys.createdTitle": "키를 만들었습니다",
   "apiKeys.secretOnce":
@@ -90,10 +90,10 @@ export const apiKeysKo = {
   "apiKeys.expiresSoon": "곧 만료 · {at}",
   "apiKeys.expiredAt": "만료됨 · {at}",
   "apiKeys.noExpiry": "만료 없음",
-  "apiKeys.lifetimeApplied": "어드민이 정함 · {at}",
+  "apiKeys.lifetimeApplied": "오너가 정함 · {at}",
   "apiKeys.beyondLifetime": "유효 기간 초과",
   "apiKeys.revokedAt": "폐기됨 · {at}",
-  "apiKeys.revokedByAdmin": "어드민이 폐기함 · {reason}",
+  "apiKeys.revokedByAdmin": "오너가 폐기함 · {reason}",
   "apiKeys.revoke": "폐기",
   "apiKeys.revokeFor": "{key} 폐기",
   "apiKeys.revokeTitle": "ID {id} 키를 폐기할까요?",
@@ -172,9 +172,9 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
     "Decide how a session that needs recovery goes on: abandon a turn, confirm it completed, close, start fresh or retry the restore.",
   "apiKeys.expires": "Expires on (not required)",
   "apiKeys.expiresHint":
-    "Leave empty and the key expires in 90 days. The longest it can live is the maximum your admin set (365 days by default).",
+    "Leave empty and the key expires in 90 days. The longest it can live is the maximum your owner set (365 days by default).",
   "apiKeys.agentExpiresHint":
-    "Defaults to 90 days from today, and an empty date means the same. The longest it can live is the maximum your admin set (365 days by default).",
+    "Defaults to 90 days from today, and an empty date means the same. The longest it can live is the maximum your owner set (365 days by default).",
   "apiKeys.secretTitle": "New key",
   "apiKeys.createdTitle": "Key created",
   "apiKeys.secretOnce":
@@ -197,10 +197,10 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.expiresSoon": "Expires soon · {at}",
   "apiKeys.expiredAt": "Expired · {at}",
   "apiKeys.noExpiry": "No expiry",
-  "apiKeys.lifetimeApplied": "Set by admin · {at}",
+  "apiKeys.lifetimeApplied": "Set by owner · {at}",
   "apiKeys.beyondLifetime": "Past the limit",
   "apiKeys.revokedAt": "Revoked · {at}",
-  "apiKeys.revokedByAdmin": "Revoked by an admin · {reason}",
+  "apiKeys.revokedByAdmin": "Revoked by an owner · {reason}",
   "apiKeys.revoke": "Revoke",
   "apiKeys.revokeFor": "Revoke {key}",
   "apiKeys.revokeTitle": "Revoke key ID {id}?",
@@ -278,9 +278,9 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
     "復旧が必要なセッションの続け方を決めます。ターンの破棄、完了の確認、クローズ、新規開始、復元の再試行ができます。",
   "apiKeys.expires": "有効期限（任意）",
   "apiKeys.expiresHint":
-    "空欄にすると 90 日後に期限切れになります。最長でも管理者が決めた最大有効期間（既定は 365 日）までです。",
+    "空欄にすると 90 日後に期限切れになります。最長でもオーナーが決めた最大有効期間（既定は 365 日）までです。",
   "apiKeys.agentExpiresHint":
-    "既定は今日から 90 日後で、空欄にしても同じです。最長でも管理者が決めた最大有効期間（既定は 365 日）までです。",
+    "既定は今日から 90 日後で、空欄にしても同じです。最長でもオーナーが決めた最大有効期間（既定は 365 日）までです。",
   "apiKeys.secretTitle": "新しいキー",
   "apiKeys.createdTitle": "キーを作成しました",
   "apiKeys.secretOnce":
@@ -303,10 +303,10 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.expiresSoon": "まもなく期限 · {at}",
   "apiKeys.expiredAt": "期限切れ · {at}",
   "apiKeys.noExpiry": "期限なし",
-  "apiKeys.lifetimeApplied": "管理者が設定 · {at}",
+  "apiKeys.lifetimeApplied": "オーナーが設定 · {at}",
   "apiKeys.beyondLifetime": "期間超過",
   "apiKeys.revokedAt": "失効 · {at}",
-  "apiKeys.revokedByAdmin": "管理者が失効させました · {reason}",
+  "apiKeys.revokedByAdmin": "オーナーが失効させました · {reason}",
   "apiKeys.revoke": "失効",
   "apiKeys.revokeFor": "{key}を失効",
   "apiKeys.revokeTitle": "キー ID {id} を失効させますか？",

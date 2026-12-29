@@ -64,7 +64,7 @@ export type CreateAgentResult =
         | "team_holding"
         /** A budget was given by someone who may set none. */
         | "outranked"
-        /** The team has no active member: the agent would have no admin through it. */
+        /** The team has no active member: the agent would have no manager through it. */
         | "team_empty";
     }
   | Inactive;
@@ -231,7 +231,7 @@ export interface AgentStore {
     /** Left out, the store gives one the workspace's agents use least. */
     character?: AgentCharacter;
     /**
-     * Who manages agent admins names any live team; anyone else only a team
+     * Who manages agent managers names any live team; anyone else only a team
      * they are in, re-read under share locks.
      */
     managingTeam: { id: string };
