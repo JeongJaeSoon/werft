@@ -23,6 +23,7 @@ import {
   type TurnProgress,
 } from "../conversations/conversation-read-tools.ts";
 import type { ConversationTopicTurn } from "../conversations/ports/conversation-read-tool-store.ts";
+import type { AnswerHeld } from "../conversations/ports/talk-fold-store.ts";
 import type { TopicSessionLedger } from "../conversations/ports/topic-session-ledger.ts";
 import {
   SOURCE_SET_LIMIT,
@@ -103,7 +104,7 @@ function contexts() {
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
     recordsDeletedAt: null as number | null | "throw",
-    dm: null as { notes: boolean } | null,
+    dm: null as { notes: boolean; said: AnswerHeld[] } | null,
   };
   const value: Pick<
     TopicTurnContexts,
@@ -931,7 +932,7 @@ export function topicSessionChecksContract(
       test("a DM's session holds the agent's notes of it from the turn told them until it starts anew", async () => {
         const s = setup();
         const held = async (notes: boolean) => {
-          s.state.dm = { notes };
+          s.state.dm = { notes, said: [] };
           const { topic_session } = await s.serve();
           return [topic_session, s.rows.at(-1)?.toldNotes];
         };
@@ -942,9 +943,26 @@ export function topicSessionChecksContract(
         expect(await held(false)).toEqual(["drop", false]);
       });
 
+      test("a DM's turn told an answer that held the notes, or a source not told now, holds what may say them", async () => {
+        const known = place("1.1");
+        for (const [said, notes] of [
+          [[], false],
+          [[{ sources: [known], notes: false }], false],
+          [[{ sources: [], notes: true }], true],
+          [[{ sources: [known, place("9.9")], notes: false }], true],
+        ] as [AnswerHeld[], boolean][]) {
+          const s = setup();
+          scope = await subject.topic();
+          s.state.sources = [known];
+          s.state.dm = { notes: false, said };
+          await s.serve();
+          expect(s.rows.at(-1)?.toldNotes).toBe(notes);
+        }
+      });
+
       test("a DM's session starts anew before work opened from it could not be told of all it holds, a channel's goes on", async () => {
         const s = setup();
-        for (const dm of [{ notes: false }, null]) {
+        for (const dm of [{ notes: false, said: [] }, null]) {
           s.state.dm = dm;
           const scope = await subject.topic();
           await s.serve(turnOf(scope.topic_id));

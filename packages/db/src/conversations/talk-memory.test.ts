@@ -2,9 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import { createTalkRecordTool, type ThreadPostTexts } from "@werft-ai/platform";
+import {
+  createTalkRecordTool,
+  storedSourceSet,
+  type ThreadPostTexts,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresTalkToldStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
@@ -95,8 +100,20 @@ const refOf = (
   topicId,
 });
 
+/** A post of another channel, for a turn to have read. */
+const readElsewhere = () => ({
+  inputId: null,
+  place: {
+    teamId: world.teamId,
+    channelId: "C0ELSEWHERE",
+    ts: world.nextTs(),
+  },
+});
+
 /** What a run that starts anew for the turn is told. */
-async function told(
+const told = async (...of: Parameters<typeof contextOf>) =>
+  (await contextOf(...of)).text;
+async function contextOf(
   dm: Dm,
   topicId: Awaited<ReturnType<typeof onWeb>>["topicId"],
   turnId: ConversationTurnId,
@@ -112,7 +129,7 @@ async function told(
     },
   });
   if (context.outcome !== "assembled") throw new Error(context.outcome);
-  return context.text;
+  return context;
 }
 
 async function summedUp(
@@ -255,6 +272,52 @@ describe("what a run of a DM's talk that starts anew is told", () => {
     expect(text).not.toContain("what it came to");
   });
 
+  test("[보안] an answer goes with the post it was made from, the question stays", async () => {
+    const dm = await world.person();
+    const { receipt, turnId } = await dm.writeOnWeb("what is new?");
+    const post = readElsewhere();
+    await createPostgresConversationReadToolStore(db).addDirectSources(
+      turnId,
+      [post],
+      [],
+    );
+    await dm.decided(turnId, "the merger is signed");
+    const now = await dm.writeOnWeb("go on");
+    const text = () => told(dm, receipt.topicId, now.turnId);
+    expect(await text()).toContain("the merger is signed");
+    await marks().markDeleted({
+      ...post.place,
+      workspaceId: world.workspaceId,
+      at: new Date(),
+    });
+    expect(await text()).toContain("what is new?");
+    expect(await text()).not.toContain("the merger is signed");
+  });
+
+  test("[보안] a thread's result is told with every post it was made from, and not told where they are more than are kept", async () => {
+    const dm = await world.person();
+    const { sessionId } = await dmWork(db, world).askedFor(dm, "look into it");
+    await dmWork(db, world).ended(sessionId, 1, "what it came to");
+    const post = readElsewhere();
+    const madeFrom = async (overflow: boolean) => {
+      await client.query(
+        "UPDATE turns SET sources = $2 WHERE session_id = $1",
+        [
+          sessionId,
+          storedSourceSet({ direct: [post], inherited: [], overflow }),
+        ],
+      );
+      const now = await dm.writeOnWeb("how is it going?");
+      const context = await contextOf(dm, now.receipt.topicId, now.turnId);
+      return [
+        context.text.includes("what it came to"),
+        context.sources.keys.some(({ place }) => place?.ts === post.place.ts),
+      ];
+    };
+    expect(await madeFrom(false)).toEqual([true, true]);
+    expect(await madeFrom(true)).toEqual([false, false]);
+  });
+
   test("the notes in place of the messages they are of", async () => {
     const dm = await world.person();
     const { topicId } = await onWeb(dm, "the long story", "I see.");
@@ -361,6 +424,32 @@ describe("the DM's record, as a turn of it reads it", () => {
     expect(rows[0]?.sources).toContain(old.ts);
   });
 
+  test("[보안] a turn that reads back an answer made with the notes is taken to know them", async () => {
+    const dm = await world.person();
+    const { topicId } = await onWeb(dm, "the long story", "I see.");
+    const plain = await dm.writeOnWeb("read back");
+    const held = async (turnId: ConversationTurnId) =>
+      (await createPostgresTalkToldStore(db).told(turnId))?.notes;
+    const keep = (turnId: ConversationTurnId) =>
+      createPostgresTalkToldStore(db).keepTold(turnId, {
+        sources: { direct: [], inherited: [], overflow: false },
+        notes: false,
+      });
+    await keep(plain.turnId);
+    await read(plain.turnId);
+    expect(await held(plain.turnId)).toBe(false);
+
+    await summedUp(topicId, "the person told a story");
+    await onWeb(dm, "what was it?", "A long story.");
+    const now = await dm.writeOnWeb("read back again");
+    await keep(now.turnId);
+    await read(now.turnId);
+    expect(await held(now.turnId)).toBe(true);
+    // Handed out once more, it still knows them.
+    await keep(now.turnId);
+    expect(await held(now.turnId)).toBe(true);
+  });
+
   test("goes on from where the last read ended", async () => {
     const dm = await world.person();
     for (let n = 0; n < 23; n += 1) await onWeb(dm, `message ${n}`, null);
@@ -426,6 +515,69 @@ describe("writing a talk's notes", () => {
     await deletedInSlack(dm, ts);
     expect(await folds().add(topicId, { text: "x", ...read })).toBe(false);
     expect(await notes(topicId)).toEqual([]);
+  });
+
+  test("[보안] of a message edited, or gone to a thread an admin hid, since it was read is refused", async () => {
+    const dm = await world.person();
+    const edited = await onSlack(dm, "at three", "Three.");
+    const read = await folds().read(edited.topicId, 50);
+    await marks().markEdited({
+      workspaceId: world.workspaceId,
+      teamId: world.teamId,
+      channelId: dm.channelId,
+      ts: edited.ts,
+      at: new Date(),
+    });
+    expect(await folds().add(edited.topicId, { text: "x", ...read })).toBe(
+      false,
+    );
+
+    const other = await world.person({ linked: false });
+    const asked = await dmWork(db, world).askedFor(other, "look into the leak");
+    const { topicId } = await onWeb(other, "thanks", null);
+    const before = await folds().read(topicId, 1);
+    expect(before.messages.map(({ id }) => id)).toEqual([asked.messageId]);
+    await hide(asked.topicId);
+    expect(await folds().add(topicId, { text: "x", ...before })).toBe(false);
+  });
+
+  test.each([
+    [
+      "the agent is stopped",
+      "UPDATE agents SET status = 'paused' WHERE id = $1",
+      "UPDATE agents SET status = 'active' WHERE id = $1",
+    ],
+    [
+      "its one-to-one conversations are off",
+      "UPDATE agents SET dm_enabled = false WHERE id = $1",
+      "UPDATE agents SET dm_enabled = true WHERE id = $1",
+    ],
+    [
+      "the workspace is stopped",
+      `UPDATE workspaces SET settings = jsonb_set(settings, '{kill_switch}', 'true')
+       WHERE id = (SELECT workspace_id FROM agents WHERE id = $1)`,
+      `UPDATE workspaces SET settings = settings - 'kill_switch'
+       WHERE id = (SELECT workspace_id FROM agents WHERE id = $1)`,
+    ],
+  ])(
+    "[보안] is for no talk to be read for while %s",
+    async (_name, stop, on) => {
+      const dm = await world.person();
+      const { topicId } = await onWeb(dm, "hello", null);
+      const seen = [await folds().mayRead(topicId)];
+      await client.query(stop, [world.agentId]);
+      seen.push(await folds().mayRead(topicId));
+      await client.query(on, [world.agentId]);
+      seen.push(await folds().mayRead(topicId));
+      expect(seen).toEqual([true, false, true]);
+    },
+  );
+
+  test("[보안] is for no hidden talk to be read for", async () => {
+    const dm = await world.person();
+    const { topicId } = await onWeb(dm, "hello", null);
+    await hide(topicId);
+    expect(await folds().mayRead(topicId)).toBe(false);
   });
 
   test("of an answer whose own post was deleted leaves the answer out", async () => {

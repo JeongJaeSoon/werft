@@ -329,12 +329,8 @@ export function createDmMoves(deps: {
           sources,
         });
         const told = reads.open
-          ? await toldTalkBefore(
-              deps,
-              { ...ask, sources: known.sources },
-              words,
-            )
-          : { message: words, sources };
+          ? await toldTalkBefore(deps, { ...ask, ...known }, words)
+          : { message: words, ...known };
         const created = await sessions.createSession(caller, {
           idempotencyKey: newKey,
           body: { agent_release_id: dm.releaseId, message: told.message },
@@ -347,7 +343,7 @@ export function createDmMoves(deps: {
           shareScope: "private",
           parentConversationId: conversationId,
           ...(await filesOf(dm, standing.message)),
-          ...(known.staysPrivate && { staysPrivate: true }),
+          ...(told.staysPrivate && { staysPrivate: true }),
           ...(reads.elsewhere && {
             closedToGuests: { channels: reads.open ? reads.channels : [] },
           }),

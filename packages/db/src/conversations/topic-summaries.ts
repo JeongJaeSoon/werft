@@ -8,6 +8,7 @@ import {
   type TalkStretch,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -85,6 +86,19 @@ export function createPostgresTalkFoldStore(db: Database): TalkFoldStore {
       await db.execute(sql`
         UPDATE conversation_topics SET summary_held_until = NULL
         WHERE id = ${topicId}::uuid`);
+    },
+
+    async mayRead(topicId) {
+      return (
+        rowsOf(
+          await db.execute(sql`
+            SELECT 1 FROM conversation_topics tp
+            JOIN agents a ON a.id = tp.agent_id
+            WHERE tp.id = ${topicId}::uuid AND NOT ${topicHidden("tp")}
+              AND a.status = 'active' AND a.deleted_at IS NULL AND a.dm_enabled
+              AND NOT ${workspaceStoppedOf(sql`tp.workspace_id`)}`),
+        ).length > 0
+      );
     },
 
     read(topicId, limit) {

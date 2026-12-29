@@ -16,6 +16,7 @@ import type { TalkRecordStore } from "./ports/talk-record-store.ts";
 import type { ThreadPostTexts } from "./ports/thread-post-texts.ts";
 import { TURN_READ_TOO_MUCH } from "./source-sets.ts";
 import { talkMessageSources, withTalkPosts } from "./talk-memory.ts";
+import { tellsMoreThan } from "./talk-told.ts";
 
 /** How many messages one call shows, and goes through to find its words. */
 const SHOWN = 20;
@@ -63,7 +64,11 @@ const cut = (text: string) => Array.from(text).slice(0, TEXT_CHARS).join("");
 export function createTalkRecordTool(deps: {
   turns: Pick<
     ConversationReadToolStore,
-    "admit" | "addDirectSources" | "markInternalRead" | "readTooMuch"
+    | "admit"
+    | "addDirectSources"
+    | "markInternalRead"
+    | "markNotesRead"
+    | "readTooMuch"
   >;
   record: TalkRecordStore;
   postTexts: ThreadPostTexts | undefined;
@@ -166,6 +171,12 @@ export function createTalkRecordTool(deps: {
       const next =
         kept.length < found.length ? (kept.at(-1)?.id ?? null) : olderThan;
       const keys = kept.flatMap(talkMessageSources);
+      const said = kept.flatMap(({ answer }) =>
+        answer === null ? [] : [answer.held],
+      );
+      if (tellsMoreThan(keys, said)) {
+        await deps.turns.markNotesRead(turn.turnId);
+      }
       if (
         !(await deps.turns.markInternalRead(turn.turnId)) ||
         (keys.length > 0 &&

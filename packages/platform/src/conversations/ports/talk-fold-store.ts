@@ -6,6 +6,16 @@ import type {
 } from "@werft-ai/contracts";
 import type { SourceKey, SourcePlace } from "../source-sets.ts";
 
+/**
+ * What the turn that gave an answer held beside its message, which the answer
+ * may say again though its own sources do not name it.
+ */
+export type AnswerHeld = {
+  sources: SourceKey[];
+  /** The agent's notes were among it, or what it held is not known. */
+  notes: boolean;
+};
+
 /** One message of a talk and what the agent answered it. */
 export type TalkMessage = {
   id: ConversationInputId;
@@ -26,6 +36,7 @@ export type TalkMessage = {
     posts: SourcePlace[];
     /** Made, in part or whole, from what another channel says. */
     elsewhere: boolean;
+    held: AnswerHeld;
   } | null;
 };
 
@@ -41,6 +52,8 @@ export type TalkThread = {
   sources: SourceKey[];
   /** What the title alone tells of, once the result is left out. */
   titleSources: SourceKey[];
+  /** What its work says stays its person's. */
+  staysPrivate: boolean;
 };
 
 /** A stretch of a talk in the agent's own words. */
@@ -60,6 +73,12 @@ export interface TalkFoldStore {
     leaseMs: number,
   ): Promise<HeldTalk | null>;
   release(topicId: ConversationTopicId): Promise<void>;
+  /**
+   * Whether a model may be given the talk now: false once its agent, or the
+   * workspace, is stopped, its one-to-one conversations are off, or an admin
+   * hid it.
+   */
+  mayRead(topicId: ConversationTopicId): Promise<boolean>;
   /** The oldest messages in no stretch, and whether there are more; when it read them. */
   read(
     topicId: ConversationTopicId,

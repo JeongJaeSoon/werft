@@ -21,6 +21,8 @@ import { sql } from "drizzle-orm";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { findLiveRole } from "../access-control/identity-reader.ts";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
+import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
 import {
   createPostgresSessionUnitOfWork,
   createPostgresTalkToldStore,
@@ -31,6 +33,7 @@ import {
   createPostgresMessageFiles,
 } from "../sessions/message-files.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { createPostgresWebTasks } from "../surface/web-tasks.ts";
 import type { dmTalkWorld } from "./dm-talk.ts";
 import { TEST_MODEL } from "./spec-pins.ts";
@@ -241,6 +244,42 @@ export function dmWork(db: Database, world: World) {
       }
       await db.execute(sql`
         UPDATE sessions SET status = 'idle' WHERE id = ${sessionId}::uuid`);
+    },
+
+    /**
+     * The talk's last answer, `words`, was given from the agent's notes of it,
+     * and the notes are gone since: the post they rested on was deleted.
+     */
+    async answeredFromNotes(dm: Dm, words: string, { notesKept = false } = {}) {
+      const post = {
+        teamId: world.teamId,
+        channelId: "C0ELSEWHERE",
+        ts: world.nextTs(),
+      };
+      const first = await dm.writeOnWeb("what is new?");
+      await createPostgresConversationReadToolStore(db).addDirectSources(
+        first.turnId,
+        [{ inputId: null, place: post }],
+        [],
+      );
+      await dm.decided(first.turnId, "read of it elsewhere");
+      const { topicId } = first.receipt;
+      const folds = createPostgresTalkFoldStore(db);
+      const { messages, readAt } = await folds.read(topicId, 50);
+      if (!(await folds.add(topicId, { text: "notes", messages, readAt }))) {
+        throw new Error("no notes");
+      }
+      const again = await dm.writeOnWeb("say it again?");
+      await dm.decided(again.turnId, words);
+      if (notesKept) return;
+      await createPostgresSlackSourceMarkStore(db).markDeleted({
+        ...post,
+        workspaceId: world.workspaceId,
+        at: new Date(),
+      });
+      if ((await folds.read(topicId, 50)).stretches.length > 0) {
+        throw new Error("the notes are still there");
+      }
     },
 
     /** A message written inside the thread's work itself. */

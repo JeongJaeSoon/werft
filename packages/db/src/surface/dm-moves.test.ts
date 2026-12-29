@@ -255,6 +255,21 @@ describe("moving a message of the talk", () => {
     expect(rows).toEqual([{ stays_private: true }]);
   });
 
+  test("[보안] to a new thread, which stays its person's own where an answer told to it was given from notes gone since", async () => {
+    const dm = await world.person({ linked: false });
+    await work.answeredFromNotes(dm, "as I said, in May");
+    const report = await work.askedFor(dm, "check the invoice");
+    const { topic_id } = await move(dm, report.messageId, report.topicId, {
+      kind: "new_thread",
+    });
+    const { rows } = await client.query(
+      `SELECT s.stays_private FROM sessions s
+       JOIN conversation_topics th ON th.session_id = s.id WHERE th.id = $1`,
+      [topic_id],
+    );
+    expect(rows).toEqual([{ stays_private: true }]);
+  });
+
   test.each(["another thread", "a new thread"])(
     "to %s with its files, which the first thread keeps",
     async (where) => {

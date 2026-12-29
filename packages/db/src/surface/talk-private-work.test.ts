@@ -1,0 +1,201 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import { sourceSetOf, storedSourceSet } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresWebTaskDrafts } from "../conversations/web-task-drafts.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { dmTalkWorld } from "../testing/dm-talk.ts";
+import { dmWork } from "../testing/dm-work.ts";
+
+let client: PGlite;
+let db: Database;
+let world: Awaited<ReturnType<typeof dmTalkWorld>>;
+let work: ReturnType<typeof dmWork>;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await dmTalkWorld(db);
+  work = dmWork(db, world);
+}, 60_000);
+
+afterAll(() => client.close());
+
+type Dm = Awaited<ReturnType<typeof world.person>>;
+
+/** The work a turn opened: whose it stays, and what it was told, from where. */
+async function opened(turnId: ConversationTurnId) {
+  const { rows } = await client.query<{
+    message: string;
+    stays_private: boolean;
+    sources: unknown;
+  }>(
+    `SELECT t.message, s.stays_private, t.sources
+     FROM conversation_turn_sessions l
+     JOIN sessions s ON s.id = l.session_id
+     JOIN turns t ON t.session_id = s.id AND t.sequence = 1
+     WHERE l.turn_id = $1`,
+    [turnId],
+  );
+  const [row] = rows;
+  if (row === undefined) throw new Error("nothing opened");
+  const { direct, inherited } = sourceSetOf(row.sources);
+  return {
+    message: row.message,
+    staysPrivate: row.stays_private,
+    from: [...direct, ...inherited].map(({ place }) => place?.ts),
+  };
+}
+
+/** Work asked for on the web and started from the draft its person accepts. */
+async function fromDraft(dm: Dm, goal: string) {
+  const { turnId } = await dm.writeOnWeb("go ahead with it");
+  await dm.askedForWork(turnId);
+  await client.query(
+    "UPDATE conversation_turns SET task_draft = $2 WHERE id = $1",
+    [
+      turnId,
+      { goal, doneWhen: "planned", repository: null, unclear: true } as never,
+    ],
+  );
+  expect(await work.effects(dm).spawn(turnId)).toBe("offered");
+  const { rows } = await client.query<{ body: string }>(
+    "SELECT body FROM web_task_drafts WHERE turn_id = $1",
+    [turnId],
+  );
+  const draft = rows[0]?.body as string;
+  expect(
+    await createPostgresWebTaskDrafts(db).start({
+      turnId,
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      conversationId: dm.conversationId,
+      requesterUserId: dm.userId,
+      draft,
+      text: draft,
+    }),
+  ).toBe("started");
+  expect(await work.effects(dm).spawn(turnId)).toBe("opened");
+  return opened(turnId);
+}
+
+describe("[보안] work the talk opens stays its person's own", () => {
+  test("where an answer it was told was given from the notes, whether or not they are there still", async () => {
+    const dm = await world.person({ linked: false });
+    await work.answeredFromNotes(dm, "as I said, in May");
+    const { turnId } = await work.askedFor(dm, "go ahead with it");
+    const made = await opened(turnId);
+    expect(made.message).toContain("as I said, in May");
+    expect(made.staysPrivate).toBe(true);
+  });
+
+  test("where an answer it was told was made of a post that answer's own turn alone names", async () => {
+    const dm = await world.person({ linked: false });
+    const { turnId } = await dm.writeOnWeb("say it again?");
+    await client.query(
+      "UPDATE conversation_turns SET told = $2 WHERE id = $1",
+      [
+        turnId,
+        {
+          sources: storedSourceSet({
+            direct: [],
+            inherited: [
+              {
+                inputId: null,
+                place: {
+                  teamId: world.teamId,
+                  channelId: "C0ELSEWHERE",
+                  ts: world.nextTs(),
+                },
+              },
+            ],
+            overflow: false,
+          }),
+          notes: false,
+        } as never,
+      ],
+    );
+    await dm.decided(turnId, "as I said, in May");
+    const next = await work.askedFor(dm, "go ahead with it");
+    expect((await opened(next.turnId)).staysPrivate).toBe(true);
+  });
+
+  test.each([
+    ["stays its person's", "stays_private = true", true],
+    ["is as any other", "title = 'the report'", false],
+  ])(
+    "where it was told the result of work that %s",
+    async (_name, set, staysPrivate) => {
+      const dm = await world.person({ linked: false });
+      const first = await work.askedFor(dm, "look into it");
+      await client.query(`UPDATE sessions SET ${set} WHERE id = $1`, [
+        first.sessionId,
+      ]);
+      await work.ended(first.sessionId, 1, "in May");
+      const next = await work.askedFor(dm, "make a plan of that");
+      expect((await opened(next.turnId)).staysPrivate).toBe(staysPrivate);
+    },
+  );
+
+  test("where the turn was woken by what an earlier one left", async () => {
+    const dm = await world.person({ linked: false });
+    const armed = await dm.writeOnWeb("look again tomorrow");
+    await dm.decided(armed.turnId, "I will.");
+    const woken = await dm.writeOnWeb("it is time");
+    await client.query(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+         conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+         source_ts, due_at, state, woken_turn_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'user', $7, '1.1',
+         now() + interval '1 hour', 'woken', $8, now())`,
+      [
+        randomUUID(),
+        world.workspaceId,
+        world.agentId,
+        dm.conversationId,
+        armed.receipt.topicId,
+        armed.turnId,
+        dm.userId,
+        woken.turnId,
+      ],
+    );
+    await dm.askedForWork(woken.turnId);
+    expect(await work.effects(dm).spawn(woken.turnId)).toBe("opened");
+    expect((await opened(woken.turnId)).staysPrivate).toBe(true);
+  });
+
+  test("started from a draft its person accepts too", async () => {
+    const dm = await world.person({ linked: false });
+    await work.answeredFromNotes(dm, "as I said, in May", { notesKept: true });
+    expect(await fromDraft(dm, "plan for May")).toMatchObject({
+      staysPrivate: true,
+    });
+  });
+});
+
+test("[보안] a draft is started with every post the turn that wrote it was told of", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await work.askedFor(dm, "look into it");
+  await work.ended(first.sessionId, 1, "in May");
+  const ts = world.nextTs();
+  await client.query("UPDATE turns SET sources = $2 WHERE session_id = $1", [
+    first.sessionId,
+    storedSourceSet({
+      direct: [
+        {
+          inputId: null,
+          place: { teamId: world.teamId, channelId: "C0ELSEWHERE", ts },
+        },
+      ],
+      inherited: [],
+      overflow: false,
+    }),
+  ]);
+  const made = await fromDraft(dm, "plan for May");
+  expect(made.staysPrivate).toBe(false);
+  expect(made.from).toContain(ts);
+});

@@ -295,6 +295,11 @@ export interface ConversationReadToolStore {
    */
   markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
   /**
+   * Keeps that a DM's turn read what may say the agent's notes of it again,
+   * before it is handed on (`TalkTold.notes`).
+   */
+  markNotesRead(turnId: ConversationTurnId): Promise<void>;
+  /**
    * The places among `places` no agent reads any more: Slack or an admin
    * deleted the post, or an admin hid the thread it is in.
    */

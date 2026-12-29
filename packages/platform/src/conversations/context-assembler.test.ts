@@ -628,6 +628,7 @@ describe("fitContext", () => {
       answer: posted ? "said there" : "kept back",
       endedAt: at(n),
       posted,
+      held: { sources: [], notes: false },
     });
     const proposal: ContextFragment = {
       kind: "open_proposal",

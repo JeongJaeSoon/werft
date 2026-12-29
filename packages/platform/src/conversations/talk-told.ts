@@ -7,6 +7,7 @@ import type {
   ChannelReadGate,
   ChannelReadStanding,
 } from "./channel-read-gate.ts";
+import type { AnswerHeld } from "./ports/talk-fold-store.ts";
 import {
   EMPTY_SOURCE_SET,
   mergeSources,
@@ -18,13 +19,16 @@ import {
   storedSourceSet,
 } from "./source-sets.ts";
 import type { AuthorStanding, CarriedAuthors } from "./text-authors.ts";
-import { webTaskCarried } from "./web-task-drafts.ts";
+import { type WebTaskDrafted, webTaskCarried } from "./web-task-drafts.ts";
 
-/** What a DM's turn held when it was handed out, beside its own message. */
+/** What a DM's turn held, beside its own message. */
 export type TalkTold = {
-  /** Where all of it came from but the agent's notes of the older part. */
+  /** Where all of it came from but what `notes` tells of. */
   sources: SourceSet;
-  /** Those notes were among it. */
+  /**
+   * The agent's notes of the older part were among it, or something that may
+   * say them, or a source `sources` does not name, again.
+   */
   notes: boolean;
   /** The conversation's turns whose reads of other channels were among it. */
   readIn: ConversationTurnId[];
@@ -62,6 +66,20 @@ export interface TalkToldStore {
 export const TALK_STARTS_WITH_SOURCES = 128;
 export const TALK_GOES_ON_WITH_SOURCES = 160;
 export const THREAD_SOURCES = 224;
+
+/**
+ * Whether what was `said` before may tell more than `known` names: the
+ * agent's notes, or a source that is gone from what is told now.
+ */
+export const tellsMoreThan = (
+  known: readonly SourceKey[],
+  said: readonly AnswerHeld[],
+): boolean =>
+  said.some(
+    ({ sources, notes }) =>
+      notes ||
+      sources.some((source) => !known.some((key) => sameSource(key, source))),
+  );
 
 /** `own` with `more` as inherited ones; null for more than a thread starts with. */
 export function restingOn(
@@ -140,6 +158,36 @@ export async function talkReading(
     },
     sources,
     // The notes keep no list of what they were made of.
+    staysPrivate: told.notes,
+  };
+}
+
+/**
+ * The same of a draft the turn made: all it may be made of, with what the turn
+ * held. Where that is not known or too much to go along, or the notes were
+ * among it, what is started from the draft stays its person's: accepting it
+ * lets no one else read it.
+ */
+export async function draftReading(
+  deps: { talk: Pick<TalkToldStore, "told"> },
+  turnId: ConversationTurnId,
+  drafted: WebTaskDrafted,
+): Promise<{ drafted: WebTaskDrafted; staysPrivate: boolean }> {
+  const told = await deps.talk.told(turnId);
+  const sources =
+    told === null || told.sources.overflow
+      ? null
+      : restingOn(drafted.sources, [
+          ...told.sources.inherited,
+          ...told.sources.direct,
+        ]);
+  if (told === null || sources === null) return { drafted, staysPrivate: true };
+  return {
+    drafted: {
+      ...drafted,
+      sources,
+      readIn: [...new Set([...drafted.readIn, ...told.readIn])],
+    },
     staysPrivate: told.notes,
   };
 }

@@ -115,6 +115,7 @@ function wired(resumed?: (routineId: string) => Promise<void>) {
         store: {
           admit: async () => ({ outcome: "admitted", turn }),
           markInternalRead: async () => true,
+          markNotesRead: async () => {},
         },
         door: {} as never,
         sharingOf: async () => "internal",
