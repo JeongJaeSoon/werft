@@ -47,8 +47,8 @@ import { spendCallApproval } from "./approval-spends.ts";
 import { createPostgresSessionStops } from "./stop-control.ts";
 
 // How long an allow kept for the session lasts, asked of every place that
-// checks one: the worker's /allow-check, an older worker's /session-allow and
-// the built-in GitHub server's own check. Each state is left by the product's
+// checks one: the worker's /allow-check and the built-in GitHub server's own
+// check. Each state is left by the product's
 // own calls, never written by hand.
 
 const DISPATCH = "mcp__github__dispatch_workflow";
@@ -282,30 +282,19 @@ const serverRuns = (
 
 /** What each place that checks says of `made`, a call `allow` would cover. */
 async function checks(run: Run, allow: Call, made = call(), tool = DISPATCH) {
-  const asking = {
+  const worker = await gateway.allowCheck(run.worker.principal, {
     ...run.worker.scope,
     turn_id: run.turnId,
     tool_call_id: "toolu_later",
     input_hash: made.hash,
-  };
-  const worker = await gateway.allowCheck(run.worker.principal, {
-    ...asking,
     allow: "session",
     request_id: allow.id,
   });
-  const older = await gateway.sessionAllow(run.worker.principal, {
-    ...asking,
-    grant_request_id: allow.id,
-  });
   const server = await serverRuns(run, made, tool);
-  return {
-    worker: worker.allowed,
-    older: older.allowed,
-    server: server.kind === "kept",
-  };
+  return { worker: worker.allowed, server: server.kind === "kept" };
 }
-const COVERED = { worker: true, older: true, server: true };
-const ASKED_AGAIN = { worker: false, older: false, server: false };
+const COVERED = { worker: true, server: true };
+const ASKED_AGAIN = { worker: false, server: false };
 
 test("on the worker it was given to it covers later calls, in later turns too", async () => {
   const run = await started();
@@ -418,8 +407,8 @@ describe("an allow given after the turn parked", () => {
     const { run, calls } = await carried(["session"]);
     const [allow] = calls as [Call];
     expect((await serverRuns(run, allow)).kind).toBe("spent");
-    // An older worker asks before the report of its own call lands.
-    expect(await checks(run, allow)).toEqual({ ...ASKED_AGAIN, older: true });
+    // Until the report that its own call ran lands.
+    expect(await checks(run, allow)).toEqual(ASKED_AGAIN);
     await spent(run, allow);
     expect(await checks(run, allow)).toEqual(COVERED);
     expect(await checks(await nextWorker(run, 1), allow)).toEqual(ASKED_AGAIN);

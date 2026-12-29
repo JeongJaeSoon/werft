@@ -28,10 +28,7 @@ export const UNCARRIED_CLAIMS: Record<Uncarried["outcome"], string> = {
     "The session's checkpoint leaves out history its remote has and this worker does not fetch a remote base yet",
 };
 
-/**
- * The claim's announced capabilities that decide which sessions it may bind.
- * `user_env` decides nothing: no claim carries variables.
- */
+/** The claim's announced capabilities that decide which sessions it may bind. */
 export function claimCapabilitiesOf(
   capabilities: WorkerCapabilities | undefined,
 ): Pick<

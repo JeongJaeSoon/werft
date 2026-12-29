@@ -1065,18 +1065,6 @@ export const parkDeclinedRequestSchema = workerScopeSchema
 // then follows whatever control the next poll delivers.
 export const parkDeclinedResponseSchema = z.object({ reverted: z.boolean() });
 
-// The worker parks its own turn, which is about to run past its deadline
-// with nothing left but unanswered requests: the server opens the same
-// system pause a timed park would and names it, and only then may the
-// worker interrupt, finalize and release under that id. A refusal is a 409;
-// a server without the route answers 404, and the worker drains as before.
-export const requestParkRequestSchema = workerScopeSchema
-  .extend({ turn_id: turnIdSchema })
-  .strict();
-export const requestParkResponseSchema = z.object({
-  pause_control_id: z.string().min(1),
-});
-
 // Sent before the engine admits a tool after an approval-wait checkpoint was
 // committed: past this, that checkpoint no longer holds what the workspace
 // will. `invalidated` is false only when no such checkpoint of this attempt
@@ -1239,21 +1227,6 @@ export const memoryHarvestResponseSchema = z.union([
     ),
   }),
 ]);
-
-// Whether a session allow still stands for one more call: the person who
-// gave it is judged again as they stand now. `grant_request_id` is the
-// request the allow answered; the rest names the call, for the record.
-export const sessionAllowRequestSchema = workerScopeSchema
-  .extend({
-    turn_id: turnIdSchema,
-    grant_request_id: requestIdSchema,
-    tool_call_id: z.string().min(1).max(512),
-    input_hash: sha256HexSchema,
-  })
-  .strict();
-export const sessionAllowResponseSchema = z
-  .object({ allowed: z.boolean() })
-  .strict();
 
 // Whether an allow a person gave still stands for one more call, from a
 // worker that holds the allows itself: `session` for a session allow it
@@ -1577,8 +1550,6 @@ export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
 export type MemoryDropped = z.infer<typeof memoryDroppedSchema>;
 export type MemoryHarvestRequest = z.infer<typeof memoryHarvestRequestSchema>;
 export type MemoryHarvestResponse = z.infer<typeof memoryHarvestResponseSchema>;
-export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;
-export type SessionAllowResponse = z.infer<typeof sessionAllowResponseSchema>;
 export type AllowCheckRequest = z.infer<typeof allowCheckRequestSchema>;
 export type AllowCheckResponse = z.infer<typeof allowCheckResponseSchema>;
 export type RestorePlanRequest = z.infer<typeof restorePlanRequestSchema>;
@@ -1616,8 +1587,6 @@ export type RepositoryAttachResult = z.infer<
 >;
 export type ParkDeclinedRequest = z.infer<typeof parkDeclinedRequestSchema>;
 export type ParkDeclinedResponse = z.infer<typeof parkDeclinedResponseSchema>;
-export type RequestParkRequest = z.infer<typeof requestParkRequestSchema>;
-export type RequestParkResponse = z.infer<typeof requestParkResponseSchema>;
 export type InvalidateApprovalCheckpointRequest = z.infer<
   typeof invalidateApprovalCheckpointRequestSchema
 >;
@@ -1729,10 +1698,6 @@ export const WORKER_PROTOCOL_ROUTES = {
     request: workerReadyRequestSchema,
     response: workerReadyResponseSchema,
   },
-  "/session-allow": {
-    request: sessionAllowRequestSchema,
-    response: sessionAllowResponseSchema,
-  },
   "/allow-check": {
     request: allowCheckRequestSchema,
     response: allowCheckResponseSchema,
@@ -1748,10 +1713,6 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/park-declined": {
     request: parkDeclinedRequestSchema,
     response: parkDeclinedResponseSchema,
-  },
-  "/request-park": {
-    request: requestParkRequestSchema,
-    response: requestParkResponseSchema,
   },
   "/invalidate-approval-checkpoint": {
     request: invalidateApprovalCheckpointRequestSchema,
