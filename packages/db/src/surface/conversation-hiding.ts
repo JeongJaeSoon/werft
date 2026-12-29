@@ -8,6 +8,7 @@ import {
   type HiddenSessionRelation,
   parseRequestId,
   parseWorkspaceId,
+  relationHolds,
   TURN_CONVERSATION_HIDDEN_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -130,16 +131,19 @@ export type HiddenRow = {
 };
 
 type ListedRow = HiddenRow & {
-  /** Who booked its deletion is an owner of the workspace still. */
-  booker_owns: boolean;
+  /** What who booked its deletion is to the workspace; null: no live member. */
+  booker_role: string | null;
 };
 
 const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
-    EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+    (SELECT m.role FROM memberships m JOIN users u ON u.id = m.user_id
       WHERE m.workspace_id = hc.workspace_id
-        AND m.user_id = hc.delete_by_user_id AND m.role = 'owner'
-        AND m.disabled_at IS NULL AND u.disabled_at IS NULL) AS booker_owns
+        AND m.user_id = hc.delete_by_user_id
+        AND m.disabled_at IS NULL AND u.disabled_at IS NULL) AS booker_role
   FROM hidden_conversations hc`;
+
+const bookerOwns = (row: ListedRow) =>
+  relationHolds("workspace", row.booker_role, "owner");
 
 /**
  * Whether an owner who has the hidden conversation in their list may call its
@@ -149,7 +153,7 @@ const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
 const mayCallOff = (
   { userId, all }: Pick<HidingReader, "userId" | "all">,
   row: ListedRow,
-) => all || row.delete_by_user_id === userId || !row.booker_owns;
+) => all || row.delete_by_user_id === userId || !bookerOwns(row);
 
 export const placeOfHidden = (
   workspaceId: string,
@@ -264,7 +268,8 @@ async function heldOwner(
   { workspaceId, userId }: Pick<HidingReader, "workspaceId" | "userId">,
 ): Promise<{ all: boolean } | null> {
   const [person] = await lockPeople(tx, workspaceId, [userId]);
-  if (!person?.live || person.role !== "owner") return null;
+  if (!person?.live || !relationHolds("workspace", person.role, "owner"))
+    return null;
   return { all: await lockPrimaryOwner(tx, workspaceId, userId) };
 }
 
@@ -794,7 +799,7 @@ export function createPostgresConversationHiding(
           }
           await clearHiddenDeletion(tx, hiddenId);
           // One who is an owner no more has no list to find it in.
-          if (booker !== act.userId && booker !== null && row.booker_owns) {
+          if (booker !== act.userId && booker !== null && bookerOwns(row)) {
             await tellOfCancelling(tx, {
               workspaceId: act.workspaceId,
               hiddenId,

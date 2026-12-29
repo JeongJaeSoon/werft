@@ -144,6 +144,7 @@ describe("checkpoint history", () => {
               },
             ],
             more_files: 3,
+            withheld: null,
           },
         },
       ],
