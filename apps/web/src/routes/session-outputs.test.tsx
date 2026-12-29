@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import type {
   ListSessionOutputsResponse,
@@ -9,6 +9,7 @@ import type {
   SessionPush,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
+import { ERROR_GUIDANCE_BY_LOCALE } from "@werft-ai/react/components";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -163,6 +164,124 @@ describe("session outputs", () => {
     // A link, so the keyboard reaches it.
     report.focus();
     expect(document.activeElement === report).toBe(true);
+  });
+
+  const FILE = `GET /v1/sessions/${SESSION_ID}/outputs/${encodeURIComponent("out/report.md")}`;
+  const files = async () =>
+    within(await screen.findByRole("region", { name: /^결과 파일/ }));
+  const heldBack = (details: object) => () =>
+    apiError(403, "FORBIDDEN", "server words", false, details);
+
+  test.each([
+    [
+      "what a rule found in it, by the rule's name",
+      heldBack({ reason_code: "file_secret", rules: ["사번", "계약 번호"] }),
+      "가림 규칙에 걸린 내용이 있어 내려받을 수 없습니다: 사번, 계약 번호",
+    ],
+    [
+      "its size, and what to ask for",
+      heldBack({ reason_code: "file_too_large" }),
+      "64MB보다 커서 가림 규칙에 걸리는 내용이 있는지 확인하지 못했습니다. 파일을 나누거나 CSV 같은 글 형식으로 다시 만들어 달라고 요청하세요.",
+    ],
+    [
+      "its form, and what to ask for",
+      heldBack({ reason_code: "file_unchecked" }),
+      "가림 규칙에 걸리는 내용이 있는지 확인할 수 없는 형식입니다. 파일을 나누거나 CSV 같은 글 형식으로 다시 만들어 달라고 요청하세요.",
+    ],
+    [
+      "that it is no longer there",
+      () => apiError(404, "NOT_FOUND", "server words", false),
+      ERROR_GUIDANCE_BY_LOCALE.ko.NOT_FOUND,
+    ],
+  ] as const)(
+    "a download that is refused says why: %s",
+    async (_, answer, words) => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...routes(() => json(200, outputs)),
+        [FILE]: answer,
+      });
+      await openOutputs();
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("link", { name: "report.md 내려받기" }),
+      );
+      const alert = await (await files()).findByRole("alert");
+      expect(alert.textContent).toBe(words);
+      expect(alert.closest("li")?.textContent).toContain("report.md");
+    },
+  );
+
+  test("a download is saved under the file's own name, and an earlier refusal is gone", async () => {
+    const saved: Promise<string>[] = [];
+    const names: string[] = [];
+    const create = spyOn(URL, "createObjectURL").mockImplementation((file) => {
+      saved.push((file as Blob).text());
+      return "blob:test";
+    });
+    const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    // The link that saves is never attached, so its click is caught here.
+    const click = spyOn(
+      HTMLAnchorElement.prototype,
+      "click",
+    ).mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
+    try {
+      let answer = heldBack({ reason_code: "file_unchecked" });
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...routes(() => json(200, outputs)),
+        [FILE]: () => answer(),
+      });
+      await openOutputs();
+      const user = await setupUser();
+      const link = await screen.findByRole("link", {
+        name: "report.md 내려받기",
+      });
+      await user.click(link);
+      const section = await files();
+      await section.findByRole("alert");
+      answer = () =>
+        new Response("# 보고서", {
+          headers: { "content-type": "application/octet-stream" },
+        });
+      await user.click(link);
+      await waitFor(() => expect(names).toEqual(["report.md"]));
+      expect(await Promise.all(saved)).toEqual(["# 보고서"]);
+      expect(section.queryByRole("alert")).toBeNull();
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+      click.mockRestore();
+    }
+  });
+
+  test("files listed by one other name each say why, with no download", async () => {
+    const file = { bytes: 12, sha256: SHA, omitted: null };
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() =>
+        json(200, {
+          ...outputs,
+          items: [
+            { ...file, path: "out/[가린 값: 사번].csv", held: "secret" },
+            { ...file, path: "out/[가린 값: 사번].csv", held: "secret" },
+            { ...file, path: "이름", held: "unchecked" },
+          ],
+        }),
+      ),
+    );
+    await openOutputs();
+    const section = await screen.findByRole("region", { name: /^결과 파일/ });
+    expect(
+      within(section)
+        .getAllByRole("listitem")
+        .map((row) => row.textContent),
+    ).toEqual([
+      "[가린 값: 사번].csv12byte이름이 가림 규칙에 걸려 내려받을 수 없습니다",
+      "[가린 값: 사번].csv12byte이름이 가림 규칙에 걸려 내려받을 수 없습니다",
+      "이름12byte이름이 가림 규칙에 걸리는지 확인하지 못해 내려받을 수 없습니다",
+    ]);
+    expect(within(section).queryByRole("link")).toBeNull();
   });
 
   test.each([

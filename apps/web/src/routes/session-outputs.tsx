@@ -14,7 +14,9 @@ import { useKeptFailure, useWerft } from "@werft-ai/react";
 import type { SessionOutputsSummary } from "@werft-ai/react/blocks";
 import {
   githubRefusalBy,
+  HeldFileName,
   sessionRepositoriesOf,
+  useFileDownload,
 } from "@werft-ai/react/components";
 import {
   CompactList,
@@ -648,7 +650,7 @@ function SessionAttribution({ session }: { readonly session: SessionDetail }) {
  * each with its size and a download; nothing without any.
  */
 function SessionOutputs({ session }: { readonly session: SessionDetail }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const outputs = useSessionOutputs(session);
   const error = useKeptFailure(outputs, session.id);
   const items = outputs.data?.items ?? [];
@@ -681,51 +683,73 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
         />
       ) : null}
       <OutputRows>
-        {items.map((item) => {
-          const name = item.path.replace(/^out\//, "");
-          return (
-            <OutputRow
-              key={item.path}
-              icon={FileText}
-              title={<span title={item.path}>{name}</span>}
-              meta={
-                item.omitted !== null
-                  ? t("session.outputs.tooLarge")
-                  : // A text file names its lines; an uncounted one its size.
-                    item.lines == null
-                    ? formatBytes(item.bytes, locale)
-                    : item.lines === 1
-                      ? t("session.outputs.lines.one")
-                      : t("session.outputs.lines", {
-                          count: item.lines.toLocaleString(locale),
-                        })
-              }
-              aside={
-                item.omitted === null ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <RowAction asChild size="icon-sm">
-                        <Link
-                          href={`/v1/sessions/${encodeURIComponent(session.id)}/outputs/${encodeURIComponent(item.path)}`}
-                          download={name.slice(name.lastIndexOf("/") + 1)}
-                          aria-label={t("session.outputs.download", {
-                            name,
-                          })}
-                        >
-                          <Download className="size-3.5" aria-hidden="true" />
-                        </Link>
-                      </RowAction>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {t("session.outputs.download", { name })}
-                    </TooltipContent>
-                  </Tooltip>
-                ) : null
-              }
-            />
-          );
-        })}
+        {items.map((item, at) => (
+          <OutputFileRow
+            // Files listed by another name than their own may share it.
+            key={item.held === undefined ? item.path : at}
+            sessionId={session.id}
+            item={item}
+          />
+        ))}
       </OutputRows>
     </section>
+  );
+}
+
+function OutputFileRow({
+  sessionId,
+  item,
+}: {
+  readonly sessionId: string;
+  readonly item: ListSessionOutputsResponse["items"][number];
+}) {
+  const { t, locale } = useI18n();
+  const name = item.path.replace(/^out\//, "");
+  const { link, refusal } = useFileDownload(
+    sessionId,
+    { output: item.path },
+    name.slice(name.lastIndexOf("/") + 1),
+  );
+  const download = t("session.outputs.download", { name });
+  const why =
+    item.held === undefined ? refusal : <HeldFileName held={item.held} />;
+  return (
+    <OutputRow
+      icon={FileText}
+      title={<span title={item.path}>{name}</span>}
+      meta={
+        item.omitted !== null
+          ? t("session.outputs.tooLarge")
+          : // A text file names its lines; an uncounted one its size.
+            item.lines == null
+            ? formatBytes(item.bytes, locale)
+            : item.lines === 1
+              ? t("session.outputs.lines.one")
+              : t("session.outputs.lines", {
+                  count: item.lines.toLocaleString(locale),
+                })
+      }
+      note={
+        why === null ? null : (
+          <Text as="span" variant="meta" className="text-destructive">
+            {why}
+          </Text>
+        )
+      }
+      aside={
+        item.omitted === null && item.held === undefined ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <RowAction asChild size="icon-sm">
+                <Link {...link} aria-label={download}>
+                  <Download className="size-3.5" aria-hidden="true" />
+                </Link>
+              </RowAction>
+            </TooltipTrigger>
+            <TooltipContent>{download}</TooltipContent>
+          </Tooltip>
+        ) : null
+      }
+    />
   );
 }

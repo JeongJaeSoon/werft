@@ -38,6 +38,7 @@ import {
   useAttached,
 } from "../../attachments.ts";
 import { useBlockText } from "../../blocks/text.ts";
+import { HeldFileName, useFileDownload } from "./file-download.tsx";
 
 export { withoutFileNames } from "@werft-ai/contracts";
 
@@ -396,36 +397,45 @@ function AttachedCard({
   );
 }
 
-const fileHref = (sessionId: string, fileId: string) =>
-  `/v1/sessions/${encodeURIComponent(sessionId)}/files/${encodeURIComponent(fileId)}`;
-
-function DownloadFile({
+/** A file the session keeps, with its download, or why that was refused. */
+function KeptFileCard({
   sessionId,
   id,
   name,
-}: {
-  readonly sessionId: string;
+  detail,
+  ...card
+}: Omit<ComponentProps<typeof FileCard>, "id" | "failed" | "actions"> & {
+  readonly sessionId: string | undefined;
   readonly id: string;
-  readonly name: string;
 }) {
   const { t } = useBlockText();
+  const { link, refusal } = useFileDownload(sessionId, { id }, name);
   const label = t("attach.download", { name });
   return (
-    <Button
-      asChild
-      variant="ghost"
-      size="icon"
-      className={cn(TOUCH_CLASS, "flex-none")}
-    >
-      <Link
-        href={fileHref(sessionId, id)}
-        download={name}
-        aria-label={label}
-        title={label}
-      >
-        <Download className="size-4.5" strokeWidth={1.5} aria-hidden="true" />
-      </Link>
-    </Button>
+    <FileCard
+      {...card}
+      name={name}
+      failed={refusal !== null}
+      detail={refusal ?? detail}
+      actions={
+        sessionId === undefined ? null : (
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            className={cn(TOUCH_CLASS, "flex-none")}
+          >
+            <Link {...link} aria-label={label} title={label}>
+              <Download
+                className="size-4.5"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </Link>
+          </Button>
+        )
+      }
+    />
   );
 }
 
@@ -457,15 +467,12 @@ export function MessageFileCards({
       className={own ? "justify-end" : undefined}
     >
       {files.map(({ id, name, bytes }) => (
-        <FileCard
+        <KeptFileCard
           key={id}
+          sessionId={sessionId}
+          id={id}
           name={name}
           detail={formatBytes(bytes, LOCALE_TAG[locale])}
-          actions={
-            sessionId === undefined ? null : (
-              <DownloadFile sessionId={sessionId} id={id} name={name} />
-            )
-          }
         />
       ))}
     </FileCards>
@@ -486,6 +493,7 @@ export function HandedFileCards({
   readonly files: readonly {
     readonly id: string;
     readonly path: string;
+    readonly held?: "secret" | "unchecked" | undefined;
     readonly bytes: number | null;
     readonly state: HandedFileState;
   }[];
@@ -494,31 +502,38 @@ export function HandedFileCards({
   const { t, locale } = useBlockText();
   return (
     <FileCards aria-label={t("attach.made")}>
-      {files.map(({ id, path, bytes, state: sent }) => {
+      {files.map(({ id, path, held, bytes, state: sent }) => {
         const name = path.slice(path.lastIndexOf("/") + 1);
         // A newer server may send a state this build does not know.
         const state = HANDED_FILE_STATE_VALUES.includes(sent)
           ? sent
           : "preparing";
-        return (
+        const card = { name, title: path, className: "w-80 max-md:w-full" };
+        if (held !== undefined)
+          return (
+            <FileCard
+              key={id}
+              {...card}
+              failed
+              detail={<HeldFileName held={held} />}
+            />
+          );
+        return state === "ready" ? (
+          <KeptFileCard
+            key={id}
+            {...card}
+            sessionId={sessionId}
+            id={id}
+            detail={
+              bytes === null ? null : formatBytes(bytes, LOCALE_TAG[locale])
+            }
+          />
+        ) : (
           <FileCard
             key={id}
-            name={name}
-            title={path}
-            className="w-80 max-md:w-full"
-            failed={state === "too_large" || state === "missing"}
-            detail={
-              state !== "ready"
-                ? t(HANDED_WORDS[state])
-                : bytes === null
-                  ? null
-                  : formatBytes(bytes, LOCALE_TAG[locale])
-            }
-            actions={
-              state === "ready" && sessionId !== undefined ? (
-                <DownloadFile sessionId={sessionId} id={id} name={name} />
-              ) : null
-            }
+            {...card}
+            failed={state !== "preparing"}
+            detail={t(HANDED_WORDS[state])}
           />
         );
       })}

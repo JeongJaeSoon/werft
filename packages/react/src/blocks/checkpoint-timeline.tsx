@@ -537,8 +537,12 @@ function CheckpointCard({
       </div>
       {shown.length === 0 ? null : (
         <ul className="m-0 mt-2 grid list-none gap-1 border-t p-0 pt-2 text-caption leading-4">
-          {shown.map((file) => (
-            <li key={file.path} className="flex min-w-0 justify-between gap-3">
+          {shown.map((file, at) => (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: two files may be shown by one name, and the list is only read.
+              key={at}
+              className="flex min-w-0 justify-between gap-3"
+            >
               <span className="min-w-0 break-words font-mono">
                 {file.previous_path === null
                   ? file.path

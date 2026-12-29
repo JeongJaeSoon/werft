@@ -62,6 +62,17 @@ export const sessionFilesKo = {
   "session.unsentFile.refused": "이번에는 올리지 못했습니다",
   "session.unsentFile.unsure": "Slack에 올라갔는지 확인하지 못했습니다",
   "session.unsentFile.stopped": "긴급 정지되어 올리지 않았습니다",
+  "session.file.held.secret":
+    "가림 규칙에 걸린 내용이 있어 내려받을 수 없습니다: {rules}",
+  "session.file.held.too_large":
+    "64MB보다 커서 가림 규칙에 걸리는 내용이 있는지 확인하지 못했습니다. 파일을 나누거나 CSV 같은 글 형식으로 다시 만들어 달라고 요청하세요.",
+  "session.file.held.unchecked":
+    "가림 규칙에 걸리는 내용이 있는지 확인할 수 없는 형식입니다. 파일을 나누거나 CSV 같은 글 형식으로 다시 만들어 달라고 요청하세요.",
+  "session.file.heldName.secret":
+    "이름이 가림 규칙에 걸려 내려받을 수 없습니다",
+  "session.file.heldName.unchecked":
+    "이름이 가림 규칙에 걸리는지 확인하지 못해 내려받을 수 없습니다",
+  "session.file.failed": "파일을 내려받지 못했습니다. 잠시 뒤 다시 시도하세요.",
 } as const;
 
 export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
@@ -125,6 +136,17 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "session.unsentFile.refused": "could not be posted this time",
   "session.unsentFile.unsure": "could not be confirmed to be in Slack",
   "session.unsentFile.stopped": "not posted because of an emergency stop",
+  "session.file.held.secret":
+    "Can't be downloaded: a masking rule found something in it ({rules})",
+  "session.file.held.too_large":
+    "Larger than 64 MB, so the masking rules could not check it. Ask for it in smaller files, or as text such as CSV.",
+  "session.file.held.unchecked":
+    "The masking rules can't check this kind of file. Ask for it in smaller files, or as text such as CSV.",
+  "session.file.heldName.secret":
+    "Can't be downloaded: a masking rule found something in its name",
+  "session.file.heldName.unchecked":
+    "Can't be downloaded: the masking rules could not check its name",
+  "session.file.failed": "The file could not be downloaded. Try again shortly.",
 };
 
 export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
@@ -189,4 +211,16 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "session.unsentFile.refused": "今回は投稿できませんでした",
   "session.unsentFile.unsure": "Slack に投稿されたか確認できませんでした",
   "session.unsentFile.stopped": "緊急停止されたため投稿しませんでした",
+  "session.file.held.secret":
+    "マスキングルールに該当する内容があるため、ダウンロードできません: {rules}",
+  "session.file.held.too_large":
+    "64MB を超えているため、マスキングルールに該当する内容がないか確認できませんでした。ファイルを分けるか、CSV などのテキスト形式で作り直すよう依頼してください。",
+  "session.file.held.unchecked":
+    "マスキングルールに該当する内容がないか確認できない形式です。ファイルを分けるか、CSV などのテキスト形式で作り直すよう依頼してください。",
+  "session.file.heldName.secret":
+    "名前がマスキングルールに該当するため、ダウンロードできません",
+  "session.file.heldName.unchecked":
+    "名前がマスキングルールに該当しないか確認できなかったため、ダウンロードできません",
+  "session.file.failed":
+    "ファイルをダウンロードできませんでした。しばらくしてからもう一度お試しください。",
 };

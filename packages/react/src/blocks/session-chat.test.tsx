@@ -1966,6 +1966,13 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         { id: "h1", path: "out/요약.pdf", bytes: 1024, state: "ready" },
         { id: "h2", path: "out/표.xlsx", bytes: null, state: "preparing" },
         { id: "h3", path: "out/원본.zip", bytes: null, state: "too_large" },
+        {
+          id: "h4",
+          path: "out/[가린 값: 사번].csv",
+          held: "secret",
+          bytes: 12,
+          state: "ready",
+        },
       ],
     });
     expect(shown.text).not.toContain("📎");
@@ -1981,6 +1988,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
           expect.stringContaining("요약.pdf"),
           expect.stringContaining("준비하는 중"),
           expect.stringContaining("보관할 수 있는 크기보다 큽니다"),
+          expect.stringContaining("이름이 가림 규칙에 걸려"),
         ],
         // Only what is there can be downloaded.
         links: [[`${file}h1`, "요약.pdf", "요약.pdf 다운로드"]],

@@ -257,6 +257,7 @@ export {
   type ComposerProps,
   type ComposerQueuedMessage,
 } from "./session/composer.tsx";
+export { HeldFileName, useFileDownload } from "./session/file-download.tsx";
 export {
   CHAT_FRAME,
   CHAT_LAYOUT,
