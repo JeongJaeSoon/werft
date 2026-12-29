@@ -252,6 +252,17 @@ describe("what an agent was told of its other work", () => {
       ceilingDisclosure: "summary",
       externalSharedAt: new Date(),
     });
+    await client.query(
+      `WITH there AS (INSERT INTO slack_channel_member_cache
+          (installation_id, channel_id, member_ids, fetched_at)
+          VALUES ($1, $2, ARRAY['U0ONE'], now())),
+        kinds AS (INSERT INTO slack_people_kinds
+          (installation_id, slack_user_id, kind, seen_at)
+          VALUES ($1, 'U0ONE', 'member', now()))
+      INSERT INTO slack_people_reads (installation_id, read_at)
+        VALUES ($1, now())`,
+      [installationId, OWN],
+    );
     const at = { parentConversationId: conversationId } as never;
     const shown = await running(at, {}, "workspace");
     const narrowed = await running(at, {}, "private");
@@ -283,6 +294,13 @@ describe("what an agent was told of its other work", () => {
         await store().openTo(place, narrowed.sessionId),
       ]).toEqual([...open]);
     }
+    // Its channel reads the narrowed one's answers too, past its own reader.
+    const read = await store().callingTurn(narrowed);
+    expect(read?.elsewhere).toEqual([expect.objectContaining(here)]);
+    expect(read?.audiences).toEqual([
+      expect.objectContaining(alone(asker)),
+      ...(read?.elsewhere ?? []),
+    ]);
     expect(
       await store().openTo(
         { workspaceId: ws, agentId, audiences: [channel], viewers: [] },

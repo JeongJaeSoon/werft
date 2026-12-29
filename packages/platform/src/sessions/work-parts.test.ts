@@ -178,6 +178,10 @@ describe("get_status in a session", () => {
 
   test("[보안] the session is held up to whoever reads it elsewhere, and to nobody where it is read in itself alone", async () => {
     expect(await askedWith({}, false)).toEqual({ opens: true, places: [] });
+    const outside: MemoryAudience[] = [{ kind: "unknown" }];
+    expect(
+      await askedWith({ audiences: outside, elsewhere: outside }, true),
+    ).toEqual({ opens: undefined, places: [] });
     const elsewhere: MemoryAudience[] = [{ kind: "workspace" }, person(other)];
     for (const open of [true, false]) {
       expect(await askedWith({ elsewhere }, open)).toEqual({
