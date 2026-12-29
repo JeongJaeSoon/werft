@@ -12,12 +12,24 @@
 
 **バックアップがある場合は、先に戻します。** どのコマンドを使うかはエラーに表示されます。
 
-- **LocalStack が空の場合は**、再起動の前に `backup --stop` で取ったバックアップを使います。いま動いているリリースの `source_commit` の checkout で `scripts/test-ops.sh reseed <backup-dir>` を実行します。
-- **ほかのファイルが残っている場合は**、アップグレード先のリリースの checkout で `scripts/test-ops.sh repin-moved-calls <backup-dir>` を実行します。ないファイルだけをバックアップから入れ、内容が DB の sha256 と同じかを確認します。ファイルを移した後に取ったバックアップなら、いつのものでも使えます。サーバーは停止しません。
+**ほかのファイルが残っている場合は**、アップグレード先のリリースの checkout で `scripts/test-ops.sh repin-moved-calls <backup-dir>` を実行します。ないファイルだけをバックアップから入れ、内容が DB の sha256 と同じかを確認します。ファイルを移した後に取ったバックアップなら、いつのものでも使えます。サーバーは停止しません。
+
+**LocalStack が空か、動いていない場合は**、バックアップによって異なります。
+
+- **再起動の直前に `backup --stop` で取ったバックアップ**なら、すべて戻せます。いま動いているリリースの `source_commit` の checkout で `scripts/test-ops.sh reseed <backup-dir>` を実行します。
+- **ファイルを移した後に取ったほかのバックアップ**なら、移したセッション記録とモデル呼び出しを戻せます。保存した状態は放棄するため、そのセッションは `recovery_required` で待ちます。このようなバックアップで `reseed` を実行すると拒否され、環境が停止したままになるため、代わりに次を順に実行します。
+
+```bash
+# いま動いているリリースの source_commit の checkout で
+scripts/test-ops.sh stop
+scripts/test-ops.sh start
+# アップグレード先のリリースの checkout で
+scripts/test-ops.sh repin-moved-calls <backup-dir>
+```
 
 その後、同じ `upgrade` をもう一度実行します。
 
-**バックアップがない場合、失ったファイルは元に戻せません。** エラーに書かれた一覧ファイルを開いて確認し、そのファイルを渡してもう一度実行します。1 行は、ファイル名、日付、件数、種類（`events` はセッション記録、`calls` はモデル呼び出し）です。`checkpoints-of` で始まる行は、保存した状態を失ったセッションです。
+**失ったファイルが入ったバックアップが 1 つもない場合だけ、元に戻せません。** LocalStack が動いていない場合は、上の `stop` と `start` だけを実行してから `upgrade` をもう一度実行し、一覧を受け取ります。エラーに書かれた一覧ファイルを開いて確認し、そのファイルを渡してもう一度実行します。1 行は、ファイル名、日付、件数、種類（`events` はセッション記録、`calls` はモデル呼び出し）です。`checkpoints-of` で始まる行は、保存した状態を失ったセッションです。
 
 ```bash
 scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/test-ops/upgrade-<timestamp>.lost
@@ -27,7 +39,7 @@ scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/t
 
 アップグレードの後は、次のように表示されます。
 
-- **モデル呼び出し**: 失った日を開くと、その日のファイルを失ったと表示されます。API は `503` と `details.reason_code: "archived_calls_lost"` を返します。ほかの日はそのまま開けます。
-- **セッション**: 失った記録があった場所に、何件を失ったかが 1 行で表示されます。前後の記録はそのまま表示されます。
+- **モデル呼び出し**: 失った日を開くと、その日のファイルを失ったと表示されます。API は `503` と `details.reason_code: "archived_calls_lost"` を返します。ほかの日の一覧、CSV、詳細はそのまま開けます。失ったファイルのために数えられない数は、わからないと表示されます。
+- **セッション**: 失った記録があった場所に、何件を失ったかが 1 行で表示されます。前後の記録はそのまま表示されます。そのセッションを新しいセッションで続けると、回答を失った可能性のあるターンにそう表示されます。
 - **保存した状態を失ったセッション**は `recovery_required` で待ちます。
 - その後の `backup` と `upgrade` は、失ったファイルをもう探しません。

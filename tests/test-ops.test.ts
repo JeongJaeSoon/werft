@@ -1632,13 +1632,21 @@ exec "${process.execPath}" "$@"
       "session-archive/s1/events-1-900.jsonl.gz 2026-01-04 900 events";
     const CALLS =
       "model-call-archive/w/2026-01-02/1.jsonl.gz 2026-01-02 40 calls";
+    // On an emptied bucket, in the order they are told.
+    const WAYS_BACK = [
+      "scripts/test-ops.sh reseed <backup-dir>\n",
+      "From any other backup taken after the files were moved",
+      "scripts/test-ops.sh stop\n",
+      "scripts/test-ops.sh start\n",
+      "scripts/test-ops.sh repin-moved-calls <backup-dir>\n",
+    ];
 
     test.each([
       [
         "every file and checkpoint",
         { versions: "0 0", "lost-files": `${EVENTS}\n${CALLS}` },
         "2 moved file(s) with 900 event(s) of session records and 40 model call(s), of these days (UTC): 2026-01-02 2026-01-04; and checkpoints of 1 session(s). No writer was started.",
-        "scripts/test-ops.sh reseed <backup-dir> of a backup --stop",
+        WAYS_BACK,
         [EVENTS, CALLS, "checkpoints-of s1"],
         ["restart api", "up --no-recreate --no-deps api", APPS],
       ],
@@ -1646,7 +1654,7 @@ exec "${process.execPath}" "$@"
         "every file, with no checkpoint to lose",
         { sessions: "", versions: "0 0", "lost-files": CALLS },
         "1 moved file(s) with 0 event(s) of session records and 40 model call(s), of these days (UTC): 2026-01-02. No writer was started.",
-        "scripts/test-ops.sh reseed <backup-dir> of a backup --stop",
+        WAYS_BACK,
         [CALLS],
         [APPS],
       ],
@@ -1654,7 +1662,7 @@ exec "${process.execPath}" "$@"
         "one file of several",
         { "lost-files": CALLS },
         "1 moved file(s) with 0 event(s) of session records and 40 model call(s), of these days (UTC): 2026-01-02. No writer was started.",
-        "scripts/test-ops.sh repin-moved-calls <backup-dir>;",
+        ["scripts/test-ops.sh repin-moved-calls <backup-dir>\n"],
         [CALLS],
         ["up postgres localstack", APPS],
       ],
@@ -1677,10 +1685,16 @@ exec "${process.execPath}" "$@"
           `upgrade: LocalStack's bucket ${BUCKET} lost what the database names: ${said}`,
         );
         // The backup comes before the way on without the files.
-        const way = refused.stderr.indexOf(back);
-        expect(way).toBeGreaterThan(0);
-        expect(way).toBeLessThan(
-          refused.stderr.indexOf("--approve-lost-files"),
+        const ways = [
+          ...back,
+          "Only when no backup holds them can they not be brought back",
+          "--approve-lost-files",
+        ].map((words) => refused.stderr.indexOf(words));
+        expect(ways).toEqual(ways.toSorted((a, b) => a - b));
+        expect(ways[0]).toBeGreaterThan(0);
+        expect(refused.stderr.includes("reseed")).toBe(back === WAYS_BACK);
+        expect(refused.stderr).toContain(
+          "upgrade: reading the 3 moved file(s) in LocalStack, before anything stops",
         );
         expect(refused.exitCode).toBe(1);
         expect(await notable()).toEqual([]);
@@ -1696,6 +1710,29 @@ exec "${process.execPath}" "$@"
         const again = await upgrade("--approve-lost-files", short);
         expect(again.stderr).toContain("does not name all that is lost now");
         expect(again.exitCode).toBe(1);
+        expect(await notable()).toEqual([]);
+
+        // Nor is what cannot be compared with it, whatever grep makes of it.
+        const blank = join(dir, "blank");
+        await writeFile(blank, "\n");
+        const crlf = join(dir, "crlf");
+        await writeFile(crlf, lost.map((line) => `${line}\r\n`).join(""));
+        const empty = join(dir, "empty");
+        await writeFile(empty, "");
+        for (const file of [
+          join(dir, "state"),
+          "/dev/null",
+          empty,
+          blank,
+          crlf,
+        ]) {
+          const kept = await upgrade("--approve-lost-files", file);
+          expect([file, kept.exitCode, await notable()]).toEqual([file, 1, []]);
+          expect(
+            kept.stderr.includes(`${file} is not a file that can be read`),
+          ).toBe(![empty, blank, crlf].includes(file));
+        }
+        expect((await upgrade("--approve-lost-files", "")).exitCode).toBe(2);
         expect(await notable()).toEqual([]);
 
         const approved = await upgrade("--approve-lost-files", list);
@@ -1907,15 +1944,22 @@ exec "${process.execPath}" "$@"
     );
 
     test(
-      "a LocalStack not running while the database names checkpoints starts no writer and names reseed",
+      "a LocalStack not running while the database names checkpoints starts no writer and tells the ways back",
       async () => {
         const { upgrade, steps, pending } = await installation({
           localstack: "",
         });
         const result = await upgrade();
         expect(result.stderr).toContain(
-          `upgrade: LocalStack does not run, so its bucket ${BUCKET} is gone while the database names checkpoints or moved files in it; no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir>`,
+          `upgrade: LocalStack does not run, so its bucket ${BUCKET} is gone while the database names checkpoints or moved files in it; no writer was started.\n`,
         );
+        const ways = [
+          ...WAYS_BACK,
+          "With no backup, run stop and start of these alone",
+        ].map((words) => result.stderr.indexOf(words));
+        expect(ways).toEqual(ways.toSorted((a, b) => a - b));
+        expect(ways[0]).toBeGreaterThan(0);
+        expect(result.stderr).not.toContain("--approve-lost-files");
         expect(result.exitCode).toBe(1);
         expect(await steps()).toEqual([]);
         expect(await pending()).toBe(false);

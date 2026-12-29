@@ -202,7 +202,7 @@ case "$VERB" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --approve-sessions) [ $# -ge 2 ] || usage; APPROVED="$2"; shift 2 ;;
-        --approve-lost-files) [ $# -ge 2 ] || usage; APPROVED_LOST="$2"; shift 2 ;;
+        --approve-lost-files) [ -n "${2:-}" ] || usage; APPROVED_LOST="$2"; shift 2 ;;
         --conversation-runtime) CONVERSATION_RUNTIME=1; shift ;;
         --no-conversation-runtime) CONVERSATION_RUNTIME=0; shift ;;
         *) usage ;;
@@ -304,9 +304,9 @@ if [ "$MODE" = bundle ]; then
       die "$VERB is not in the release bundle: its gate and restore tools need the checkout. git clone the repository, git checkout the release's source_commit, bun install --frozen-lockfile, and run scripts/test-ops.sh from there with the same env file and state directory (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/)" ;;
   esac
 fi
-for file in "$APPROVED" "$APPROVED_LOST"; do
-  [ -z "$file" ] || [ -r "$file" ] || die "approval file $file not found"
-done
+[ -z "$APPROVED" ] || [ -r "$APPROVED" ] || die "approval file $APPROVED not found"
+[ -z "$APPROVED_LOST" ] || { [ -f "$APPROVED_LOST" ] && [ -r "$APPROVED_LOST" ]; } \
+  || die "--approve-lost-files takes the list the upgrade wrote; $APPROVED_LOST is not a file that can be read"
 case "$PROJECT" in
   ""|[!a-z0-9]*|*[!a-z0-9_-]*) die "TEST_OPS_PROJECT must match [a-z0-9][a-z0-9_-]*: '$PROJECT'" ;;
   werft) die "TEST_OPS_PROJECT werft is the local stack's project" ;;
@@ -1146,6 +1146,21 @@ list_lost() {
   ! bucket_lost "$bucket" || uncollected_sessions | sed 's/^/checkpoints-of /' >> "$list"
 }
 
+# The ways back from a backup once the whole bucket is gone. The checkpoints
+# have to be given up before the moved files are put back: the API does so at
+# its start only while the bucket is empty.
+ways_back() {
+  cat <<'WAYS'
+From the backup --stop taken right before LocalStack restarted, everything comes back. In the checkout at the deployed release's source_commit:
+  scripts/test-ops.sh reseed <backup-dir>
+From any other backup taken after the files were moved, the moved session records and model calls come back, and the checkpoints are given up (their sessions wait in recovery_required). reseed refuses such a backup and leaves the installation stopped, so do not use it here. In the checkout at the deployed release's source_commit:
+  scripts/test-ops.sh stop
+  scripts/test-ops.sh start
+and then in the checkout of the release to upgrade to:
+  scripts/test-ops.sh repin-moved-calls <backup-dir>
+WAYS
+}
+
 # Says what was lost and how to go on, a backup first.
 lost_refusal() {
   local bucket="$1" list="$2" what back
@@ -1159,37 +1174,52 @@ lost_refusal() {
       }
       if (sessions) printf "%scheckpoints of %d session(s)", (files ? "; and " : ""), sessions
     }' <(sort -k2,2 "$list"))"
-  back="scripts/test-ops.sh repin-moved-calls <backup-dir>"
-  ! bucket_lost "$bucket" \
-    || back="scripts/test-ops.sh reseed <backup-dir> of a backup --stop, from the checkout at the deployed release's source_commit"
+  if bucket_lost "$bucket"; then
+    back="$(ways_back)"
+  else
+    back="From any backup taken after the files were moved, in the checkout of the release to upgrade to:
+  scripts/test-ops.sh repin-moved-calls <backup-dir>"
+  fi
   die "upgrade: LocalStack's bucket $bucket lost what the database names: $what. No writer was started. The list is in $list.
-With a backup that holds them, put them back first: $back; then run this upgrade again.
-Without one they cannot be brought back. To go on without them for good, run this upgrade again with --approve-lost-files $list: the screens then say that these files were lost, sessions whose checkpoints were lost wait in recovery_required, and the rest opens as before ($LOST_FILES_GUIDE)"
+Put the files back from a backup first, then run this upgrade again.
+$back
+Only when no backup holds them can they not be brought back. To go on without them for good, run this upgrade again with --approve-lost-files $list: the screens then say that these files were lost, sessions whose checkpoints were lost wait in recovery_required, and the rest opens as before ($LOST_FILES_GUIDE)"
 }
 
 # Before anything stops: what LocalStack lost is put to the operator, and with
 # their approval given up, so that nothing after this looks for it. Fewer lost
 # than approved is a run after one that stopped short.
 settle_lost_files() {
-  local bucket="$1" list
+  local bucket="$1" list moved status=0
   names_objects || return 0
   [ -n "$(ops_compose ps -q localstack)" ] \
-    || die "upgrade: LocalStack does not run, so its bucket $bucket is gone while the database names checkpoints or moved files in it; no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup, scripts/test-ops.sh start from that checkout gives the checkpoints up (their sessions wait in recovery_required); this upgrade, run again, then lists the moved files that were lost ($LOST_FILES_GUIDE)"
+    || die "upgrade: LocalStack does not run, so its bucket $bucket is gone while the database names checkpoints or moved files in it; no writer was started.
+Put the files back from a backup first, then run this upgrade again.
+$(ways_back)
+With no backup, run stop and start of these alone, then this upgrade again: it lists the moved files that were lost and how to go on without them ($LOST_FILES_GUIDE)"
   list="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).lost"
+  moved="$(moved_files)" || die "could not count the files of moved session records and model calls"
+  [ "$moved" = 0 ] || log "upgrade: reading the $moved moved file(s) in LocalStack, before anything stops"
   list_lost "$bucket" "$list"
   if [ ! -s "$list" ]; then
     rm -f "$list"
     return 0
   fi
-  if [ -z "$APPROVED_LOST" ] || grep -qvxFf "$APPROVED_LOST" "$list"; then
-    [ -z "$APPROVED_LOST" ] || log "upgrade: $APPROVED_LOST does not name all that is lost now"
-    lost_refusal "$bucket" "$list"
-  fi
+  [ -n "$APPROVED_LOST" ] || lost_refusal "$bucket" "$list"
+  # Only 1 says that every line is named: 0 found one that is not, and more
+  # than 1 compared nothing.
+  grep -vxFf "$APPROVED_LOST" "$list" >/dev/null || status=$?
+  case "$status" in
+    1) ;;
+    0) log "upgrade: $APPROVED_LOST does not name all that is lost now"
+       lost_refusal "$bucket" "$list" ;;
+    *) die "upgrade: $APPROVED_LOST could not be compared with what is lost now ($list); nothing was given up" ;;
+  esac
   jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg operator "$(id -un)" \
     --arg file "$APPROVED_LOST" --rawfile lost "$list" \
     '{at: $at, operator: $operator, approval_file: $file, lost: ($lost | rtrimstr("\n") | split("\n"))}' \
     > "${STATE_DIR}/approvals/$(date -u +%Y%m%dT%H%M%SZ)-lost-files.json"
-  checkpoint_pins "$PROJECT" "$bucket" give-up-lost-files "$list" \
+  checkpoint_pins "$PROJECT" "$bucket" give-up-lost-files "$APPROVED_LOST" \
     || die "upgrade: the lost files could not be given up (above); nothing was stopped, run the same upgrade again"
   if grep -q '^checkpoints-of ' "$list"; then
     # The deployed API gives them up at a start on an emptied bucket, by the

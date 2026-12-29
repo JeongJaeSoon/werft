@@ -3089,6 +3089,87 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       });
     });
 
+    const answered = (name: string, httpStatusCode?: number) =>
+      Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
+    test.each([
+      [
+        "a refused connection",
+        Object.assign(new Error("connect ECONNREFUSED"), {
+          code: "ECONNREFUSED",
+        }),
+      ],
+      ["a timeout", answered("TimeoutError")],
+      ["a 500", answered("InternalError", 500)],
+      ["a 503", answered("SlowDown", 503)],
+      ["a 403", answered("AccessDenied", 403)],
+    ])("%s is no lost file: none is listed or marked", async (_, error) => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [first, ...others] = w.files;
+          if (first === undefined) throw new Error("no file");
+          await w.put(first.objectKey, first.content);
+          const list = join(dir, "list");
+          await writeFile(
+            list,
+            w.files.map((f) => `${f.objectKey} 2026-01-02 1 calls\n`).join(""),
+          );
+          const { head, get, stream } = w.objects;
+          const real = { head, get, stream };
+          for (const asked of ["head", "get", "stream"] as const) {
+            Object.assign(w.objects, real, {
+              [asked]: async () => {
+                throw error;
+              },
+            });
+            // The others are gone: a run that went on would list them.
+            expect(others.length).toBeGreaterThan(0);
+            for (const args of [["lost-files"], ["give-up-lost-files", list]])
+              expect(await runCli(args, w)).toMatchObject({
+                exitCode: 1,
+                stdout: [],
+                stderr: [expect.stringContaining(error.message)],
+              });
+          }
+          Object.assign(w.objects, real);
+          expect(await w.named()).toEqual(w.files.map((f) => f.versionId));
+          // Answered again, the same files are found and lost.
+          expect((await runCli(["lost-files"], w)).stdout).toHaveLength(
+            others.length,
+          );
+        });
+      });
+    });
+
+    test("a file whose row was put right while the files were read is not marked lost, nor is any other", async () => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [first] = w.files;
+          if (first === undefined) throw new Error("no file");
+          const list = join(dir, "list");
+          await writeFile(
+            list,
+            `${(await runCli(["lost-files"], w)).stdout.join("\n")}\n`,
+          );
+          const { head } = w.objects;
+          w.objects.head = async (...asked) => {
+            await w.pg.query(
+              "UPDATE model_call_archives SET version_id = 'put right' WHERE object_key = $1",
+              [first.objectKey],
+            );
+            return head.apply(w.objects, asked);
+          };
+          const run = await runCli(["give-up-lost-files", list], w);
+          expect(run.exitCode).toBe(1);
+          expect(run.stderr.join("\n")).toContain(
+            "changed while it was re-pinned",
+          );
+          expect(await w.named()).toEqual(
+            w.files.map((f) => (f === first ? "put right" : f.versionId)),
+          );
+        });
+      });
+    });
+
     test("a run that stopped between the holds and the rows is finished by the next", async () => {
       await withRolledBack(async (w) => {
         const versions: string[] = [];

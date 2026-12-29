@@ -12,12 +12,24 @@ Read this only if your object store is LocalStack and you have ever set "What th
 
 **If you have a backup, put the files back first.** The error names the command to use.
 
-- **If LocalStack is empty**, use a backup taken with `backup --stop` before the restart. Run `scripts/test-ops.sh reseed <backup-dir>` from the checkout at the `source_commit` of the release that is running.
-- **If other files are still there**, run `scripts/test-ops.sh repin-moved-calls <backup-dir>` from the checkout of the release you are upgrading to. It puts back only the missing files and checks that their content has the sha256 in the database. Any backup taken after the files were moved will do. No server goes down.
+**If other files are still there**, run `scripts/test-ops.sh repin-moved-calls <backup-dir>` from the checkout of the release you are upgrading to. It puts back only the missing files and checks that their content has the sha256 in the database. Any backup taken after the files were moved will do. No server goes down.
+
+**If LocalStack is empty or not running**, it depends on the backup.
+
+- **A backup taken with `backup --stop` right before the restart** brings everything back. Run `scripts/test-ops.sh reseed <backup-dir>` from the checkout at the `source_commit` of the release that is running.
+- **Any other backup taken after the files were moved** brings back the moved session records and model calls. The saved state is given up, so its sessions wait in `recovery_required`. `reseed` refuses such a backup and leaves the installation stopped, so run these in order instead.
+
+```bash
+# In the checkout at the source_commit of the running release
+scripts/test-ops.sh stop
+scripts/test-ops.sh start
+# In the checkout of the release you are upgrading to
+scripts/test-ops.sh repin-moved-calls <backup-dir>
+```
 
 Then run the same `upgrade` again.
 
-**Without a backup the lost files cannot be brought back.** Open the list file named in the error, check it, and run again with that file. Each line has the file name, the day, the count and the kind (`events` for session records, `calls` for model calls). A line that starts with `checkpoints-of` is a session that lost its saved state.
+**Only when no backup holds the lost files can they not be brought back.** If LocalStack is not running, run just the `stop` and `start` above, then `upgrade` again to get the list. Open the list file named in the error, check it, and run again with that file. Each line has the file name, the day, the count and the kind (`events` for session records, `calls` for model calls). A line that starts with `checkpoints-of` is a session that lost its saved state.
 
 ```bash
 scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/test-ops/upgrade-<timestamp>.lost
@@ -27,7 +39,7 @@ You cannot take this back. The list is kept in `approvals` in the state director
 
 After the upgrade you see the following.
 
-- **Model calls**: a lost day says that its file was lost. The API answers `503` with `details.reason_code: "archived_calls_lost"`. Other days open as before.
-- **Sessions**: one line in the place of the lost records says how many were lost. The records around it are still shown.
+- **Model calls**: a lost day says that its file was lost. The API answers `503` with `details.reason_code: "archived_calls_lost"`. The list, CSV and details of other days open as before. A number that cannot be counted because of the lost file is shown as unknown.
+- **Sessions**: one line in the place of the lost records says how many were lost. The records around it are still shown. If you continue such a session in a new one, a turn whose answer may have been lost says so.
 - **Sessions that lost their saved state** wait in `recovery_required`.
 - Later `backup` and `upgrade` runs do not look for the lost files again.
