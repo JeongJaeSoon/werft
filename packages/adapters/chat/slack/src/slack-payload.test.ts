@@ -101,7 +101,6 @@ const SESSION = "019a0000-0000-7000-8000-0000000000a5";
 const LINK = "https://console.example/sessions/019a0000";
 const EXPIRES = "2026-11-03T00:00:00Z";
 const LOCALES: UserLocale[] = ["ko", "ja", "en"];
-const COMMIT = "abcdef1234567890".padEnd(40, "0");
 const MIRROR_CORRELATION = slackMirrorCorrelationIdSchema.parse(
   "019a0000-0000-7000-8000-0000000000c1",
 );
@@ -376,25 +375,6 @@ describe("Slack payload fixtures: cards", () => {
         ...over,
       },
     }) as SurfacePromptCard;
-  const pushCard = (
-    state: string,
-    locale: UserLocale = "en",
-    endedUnsent = false,
-  ): SurfacePromptCard =>
-    ({
-      ...base,
-      locale,
-      display: {
-        kind: "push",
-        repositoryId: "repo-1",
-        repositoryName: "acme/web",
-        targetBranch: "agent/fix-login",
-        gitCommit: COMMIT,
-        state,
-        endedUnsent,
-        decidedByUserId: "user-1",
-      },
-    }) as SurfacePromptCard;
 
   test("settled cards: each way a request ends", () => {
     expectFixture("settled-card", {
@@ -446,12 +426,7 @@ describe("Slack payload fixtures: cards", () => {
           [{ question_id: "q-2", selected_option_ids: [], typed: true }],
         ),
       ),
-      "push-approved": slackSettledCard(pushCard("approved", "ko")),
-      "push-rejected": slackSettledCard(pushCard("rejected")),
-      "push-ended-by-update": slackSettledCard(
-        pushCard("rejected", "ko", true),
-      ),
-      "open-is-null": slackSettledCard(pushCard("requested")),
+      "open-is-null": slackSettledCard(permissionCard({ state: "open" })),
     });
   });
 

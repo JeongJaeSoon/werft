@@ -28,8 +28,6 @@ export const SLACK_INTERACTION_ACTIONS = {
   permissionDeny: "permission.deny",
   questionOption: "question.option",
   questionOpen: "question.open",
-  pushApprove: "push.approve",
-  pushReject: "push.reject",
   /** Goes on from a turn its worker's lost lease ended; `r` is the turn id. */
   turnContinue: "turn.continue",
   /**

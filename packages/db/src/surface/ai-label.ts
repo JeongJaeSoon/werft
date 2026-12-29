@@ -1,15 +1,12 @@
 import { sql } from "drizzle-orm";
-import { pushIntentActorOf, pushRequesterOf } from "../action/index.ts";
 import { actorOfTurn } from "../sessions/index.ts";
 
 /**
  * The AI line of an outbox row: null unless its agent's conversation rollout
  * is `on`. Its name is that of whoever sent the turn the row's key names: a
- * turn's answer, failure or follow-up, a card, a push's result. A push a
- * turn's intent made is that turn's sender's: its `requested_by` is the
- * session's creator. A row of any other key, or a sender who is no user, has
- * the line alone. An answer of a session started with what a search found
- * says so, whatever the rollout is by now.
+ * turn's answer, failure or follow-up, a card. A row of any other key, or a
+ * sender who is no user, has the line alone. An answer of a session started
+ * with what a search found says so, whatever the rollout is by now.
  */
 export const aiLabelOf = (alias: "o" | "st") => {
   const row = alias === "o" ? sql.raw("o") : sql.raw("st");
@@ -38,15 +35,6 @@ export const aiLabelOf = (alias: "o" | "st") => {
         OR ${row}.dedupe_key LIKE 'prompt:%'
         OR ${row}.dedupe_key LIKE 'after_turn:%' THEN (
         ${actorOfTurn(alias)})
-      WHEN ${row}.dedupe_key LIKE 'push:%' OR ${row}.dedupe_key LIKE 'action:%' THEN ${pushRequesterOf(
-        sql`${row}.session_id`,
-        sql`split_part(${row}.dedupe_key, ':',
-            CASE WHEN ${row}.dedupe_key LIKE 'push:%' THEN 3 ELSE 2 END)`,
-      )}
-      WHEN ${row}.dedupe_key LIKE 'intent:%' THEN ${pushIntentActorOf(
-        sql`${row}.session_id`,
-        sql`split_part(${row}.dedupe_key, ':', 2)`,
-      )}
       -- The message tells of all the work: whoever asked last.
       WHEN ${row}.kind = 'progress' THEN (
         SELECT pt.actor_id FROM turns pt

@@ -81,19 +81,16 @@ async function pendingRequest(
   return requestId;
 }
 
-async function pushRequest(sessionId: string): Promise<string> {
-  const id = randomUUID();
-  await withoutForeignKeys(() =>
+const pushRequest = (sessionId: string) =>
+  withoutForeignKeys(() =>
     db.execute(sql`
       INSERT INTO push_requests (id, owner_id, session_id, repository_id,
         checkpoint_revision, git_commit, target_branch, requested_by,
         request_receipt_id)
-      VALUES (${id}::uuid, ${randomUUID()}, ${sessionId}::uuid, 'sample-app',
-        1, ${randomBytes(20).toString("hex")}, ${`agent/${sessionId}`},
-        '{}'::jsonb, ${randomUUID()}::uuid)`),
+      VALUES (${randomUUID()}::uuid, ${randomUUID()}, ${sessionId}::uuid,
+        'sample-app', 1, ${randomBytes(20).toString("hex")},
+        ${`agent/${sessionId}`}, '{}'::jsonb, ${randomUUID()}::uuid)`),
   );
-  return id;
-}
 
 const unansweredInput = (sessionId: string, keptUntil: Date) =>
   fixtureUnansweredInput(db, sessionId, keptUntil);
@@ -124,16 +121,9 @@ describe("what keeps a session from the cleanup", () => {
     expect(await keepOf(sessionId)).toBe("none");
   });
 
-  test("a push request waiting on a decision keeps its session, a decided one does not", async () => {
+  test("a push request an earlier version left undecided does not keep its session", async () => {
     const { sessionId } = await idleSession();
-    const id = await pushRequest(sessionId);
-    expect(await keepOf(sessionId)).toBe("person");
-    await withoutForeignKeys(() =>
-      db.execute(sql`
-        UPDATE push_requests SET state = 'rejected', decided_at = now(),
-          decided_by = '{}'::jsonb, decision_receipt_id = gen_random_uuid()
-        WHERE id = ${id}::uuid`),
-    );
+    await pushRequest(sessionId);
     expect(await keepOf(sessionId)).toBe("none");
   });
 

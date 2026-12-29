@@ -433,16 +433,16 @@ describe("checkpoint collection and a fork", () => {
     if (made.outcome !== "requested") throw new Error(made.outcome);
     const collection = createPostgresCheckpointStore(db);
 
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([0]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([0]);
     await forks.recordCopy(made.fork.id, { status: "pending" });
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([0]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([0]);
 
     await forks.recordCopy(made.fork.id, {
       status: "copied",
       checkpoint: copiedCheckpoint(made.fork.id),
     });
 
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([]);
   });
 
   test("a failed fork is listed for cleaning until it is marked cleaned", async () => {

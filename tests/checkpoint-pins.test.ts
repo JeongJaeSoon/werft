@@ -1792,31 +1792,9 @@ async function verifyRestoreQuery(): Promise<string> {
 }
 
 /** What is left open on a session, as the cleanup reads it at its restore days' end. */
-type LeftOpen = "push request" | "recovery" | "task recovery" | "nothing";
+type LeftOpen = "recovery" | "task recovery" | "nothing";
 
 async function leftOpen(client: Pg, sessionId: string, open: LeftOpen) {
-  if (open === "push request") {
-    // A push request's receipts and repository are not the point here.
-    await client.exec("SET session_replication_role = replica");
-    try {
-      await client.query(
-        `INSERT INTO push_requests (id, owner_id, session_id, repository_id,
-           checkpoint_revision, git_commit, target_branch, requested_by,
-           request_receipt_id)
-         VALUES ($1, $2, $3, 'sample-app', 1, $4, $5, '{}'::jsonb, $6)`,
-        [
-          randomUUID(),
-          randomUUID(),
-          sessionId,
-          randomBytes(20).toString("hex"),
-          `agent/${sessionId}`,
-          randomUUID(),
-        ],
-      );
-    } finally {
-      await client.exec("SET session_replication_role = origin");
-    }
-  }
   if (open === "recovery" || open === "task recovery") {
     await client.query(
       `UPDATE sessions SET admission_state = 'recovery_required' WHERE id = $1`,
@@ -1948,7 +1926,6 @@ describe("the session pointers a restore check reads", () => {
     const client = await migratedPGlite();
     try {
       const opens: Record<LeftOpen, string> = {
-        "push request": randomUUID(),
         recovery: randomUUID(),
         "task recovery": randomUUID(),
         nothing: randomUUID(),
@@ -2241,49 +2218,43 @@ describe("a backup that overlaps the session purge, restored", () => {
     });
   });
 
-  test.each([
-    ["a push request undecided", "push request"],
-    ["a recovery decision, not a task", "recovery"],
-  ] as const)(
-    "S3 a session deleted past its restore days with %s, which the cleanup puts back, is re-pinned and checked like any other",
-    async (_, open) => {
-      await withDir(async (dir) => {
-        const w = await world();
-        const client = await dumped(w, "due");
-        try {
-          await leftOpen(client, w.due.row.sessionId, open);
-          await backUp(w, dir, false);
-          const { restored, repinned, result } = await restoreFrom(
-            w,
-            dir,
-            client,
-          );
-          expect(result).toEqual({
-            checkpoints: sessionsOf(w).sort(),
-            archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
-            skipped: { sessions: 0, checkpoints: 0, archives: 0 },
-            objectCountMatches: true,
-          });
-          const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
-          if (row === undefined) throw new Error("not re-pinned");
-          const plan = await restorePlan(
-            restored,
-            pointerOf({ ...w.due.row, ...row }),
-            w.due,
-          );
-          expect(plan.status).toBe("ready");
-          const checked = await client.query<[string]>(
-            await verifyRestoreQuery(),
-            [],
-            { rowMode: "array" },
-          );
-          expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
-        } finally {
-          await client.close();
-        }
-      });
-    },
-  );
+  test("S3 a session deleted past its restore days with a recovery decision, not a task, which the cleanup puts back, is re-pinned and checked like any other", async () => {
+    await withDir(async (dir) => {
+      const w = await world();
+      const client = await dumped(w, "due");
+      try {
+        await leftOpen(client, w.due.row.sessionId, "recovery");
+        await backUp(w, dir, false);
+        const { restored, repinned, result } = await restoreFrom(
+          w,
+          dir,
+          client,
+        );
+        expect(result).toEqual({
+          checkpoints: sessionsOf(w).sort(),
+          archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
+          skipped: { sessions: 0, checkpoints: 0, archives: 0 },
+          objectCountMatches: true,
+        });
+        const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
+        if (row === undefined) throw new Error("not re-pinned");
+        const plan = await restorePlan(
+          restored,
+          pointerOf({ ...w.due.row, ...row }),
+          w.due,
+        );
+        expect(plan.status).toBe("ready");
+        const checked = await client.query<[string]>(
+          await verifyRestoreQuery(),
+          [],
+          { rowMode: "array" },
+        );
+        expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
+      } finally {
+        await client.close();
+      }
+    });
+  });
 
   test("S2 objects gone, rows still there when backup.sh captures: the backup refuses", async () => {
     await withDir(async (dir) => {

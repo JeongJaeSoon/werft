@@ -113,10 +113,13 @@ export const sessionPushes = pgTable(
   ],
 );
 
+// contract: the three tables below are of push approval, which an earlier
+// version had. What they recorded is in `session_pushes`; no code reads them,
+// and only a session's purge writes them, to delete its rows. v0.7.0 is their
+// last user, so a later release drops them.
+
 // A Slack push approval's follow-up turn, held while the session had a turn
-// running: that turn may open the pull request itself, so the next turn end
-// queues the follow-up only if no pull request is recorded by then, and
-// deletes the row either way.
+// running.
 export const pushFollowUps = pgTable("push_follow_ups", {
   pushRequestId: uuid("push_request_id")
     .primaryKey()

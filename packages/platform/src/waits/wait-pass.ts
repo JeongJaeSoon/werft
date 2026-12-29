@@ -41,8 +41,8 @@ export type DueWait = {
   /** Null for one armed in a conversation, which the agent itself reads for. */
   sessionId: SessionId | null;
   /**
-   * What to read of GitHub, or, while it hangs on its session's own push,
-   * what that says already.
+   * What to read of GitHub, or, where an earlier version armed it on a push
+   * of its session that never opened a pull request, what is known already.
    */
   look:
     | {
@@ -53,7 +53,7 @@ export type DueWait = {
         /** Reviews the server goes on with though no person asked for it. */
         unasked: boolean;
       }
-    | { at: "push"; reading: WaitReading };
+    | { at: "push"; reading: Extract<WaitReading, { kind: "push_failed" }> };
   leasedUntil: Date;
   /** The person who asked and the private channels the session sits behind. */
   asker: { userId: string; channelIds: readonly string[] } | null;

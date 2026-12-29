@@ -457,7 +457,7 @@ function createPostgresSlackCardSettleStore(
 
     async markChoiceCardsDueIn({ installationId, channelId, windowMs }) {
       const inChannel = sql`${SENT_CARD} AND ${SHOWS_CHOICE}
-        AND (o.dedupe_key LIKE 'push:%' OR o.dedupe_key LIKE 'prompt:%')
+        AND o.dedupe_key LIKE 'prompt:%'
         AND o.installation_id = ${installationId}
         AND o.channel_id = ${channelId}`;
       // One statement, so a redraw's finish lands wholly before or after it.
@@ -1798,9 +1798,7 @@ export function createPostgresSlackOutboxStore(
       const [kind, prefix, suffix] =
         card.kind === "turn"
           ? (["failure_notice", "failure:", `:${card.turnId}`] as const)
-          : card.kind === "push"
-            ? (["input_notice", "push:", `:${card.pushRequestId}`] as const)
-            : (["input_notice", "prompt:", `:${card.requestId}`] as const);
+          : (["input_notice", "prompt:", `:${card.requestId}`] as const);
       const [row] = await db
         .select({
           id: l.id,
@@ -2454,9 +2452,6 @@ export function createPostgresSlackOutboxStore(
               errorCode: null,
               // Its buttons show; one parked first is still due: old words.
               settleRendered: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.settleState} IS DISTINCT FROM 'due' THEN 'open' ELSE ${t.settleRendered} END`,
-              // A push card is drawn once more at once: its requester may
-              // have left the channel before it was posted.
-              settleState: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.dedupeKey} LIKE 'push:%' THEN 'due' ELSE ${t.settleState} END`,
               // The next update of a progress message waits this long.
               nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + ${ms(progressIntervalMs)} ELSE ${t.nextAttemptAt} END`,
             }

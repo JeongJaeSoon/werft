@@ -228,7 +228,7 @@ export function createCheckpointCollector(
     const pointer = await store.readPointer(sessionId);
     // Pins after the pointer: a request made after this read pins the
     // pointer it sees, which is this one or newer and so kept anyway.
-    const pinned = await store.readPushPinnedRevisions(sessionId);
+    const pinned = await store.readForkPinnedRevisions(sessionId);
     // Retired after the pointer too, not with the fences: a context given up
     // and the first commit of the new one may both land between those two
     // reads, and the pointer read then no longer reaches the retired
