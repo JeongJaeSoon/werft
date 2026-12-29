@@ -55,7 +55,6 @@ import {
   attachedKnown,
   basesToFetch,
   captureLeavingAttached,
-  claimedCommits,
   leftToAttached,
   placeAttached,
 } from "./attached-commits.ts";
@@ -442,7 +441,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       ...(claim.workspace_restore && {
         attached: await attachedKnown(
           this.#options.workspaceRoot,
-          { given, claimed: claimedCommits(claim) },
+          { given },
           signal,
         ),
       }),
@@ -605,8 +604,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // What a light checkpoint takes from the remote comes before the tree goes:
     // one that refuses or does not answer leaves the workspace as it is.
     const light = manifest.workspace.remoteBase;
-    // Asked before the restore, or the attach that follows it, sets any.
-    const claimed = claimedCommits(claim);
     const remote = this.#options.remoteBase;
     const asked = await basesToFetch(remote, claim, light, signal);
     const { gone, own, remotes } = asked;
@@ -814,7 +811,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         remote: known,
         attached: await attachedKnown(
           workspaceRoot,
-          { given, claimed, light, gone, onto },
+          { given, light, gone, onto },
           signal,
         ),
         history: {

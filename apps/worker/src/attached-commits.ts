@@ -1,4 +1,7 @@
-import type { BootstrapClaimResponse } from "@werft-ai/contracts";
+import {
+  type BootstrapClaimResponse,
+  UNRESTORED_PATH_PATTERN,
+} from "@werft-ai/contracts";
 import type {
   CheckpointAttachedBase,
   CheckpointRemoteBase,
@@ -10,6 +13,7 @@ import {
   overLimit,
   ownCommits,
   type RemoteBaseOptions,
+  type RemoteCommits,
   remoteBases,
 } from "./light-checkpoint.ts";
 import type { RemoteBase } from "./remote-base.ts";
@@ -30,11 +34,9 @@ export type AttachedKnown = {
   named: readonly CheckpointAttachedBase[];
   /**
    * The commit each was at before the session worked on it, as recorded beside
-   * the checkpoint. Undefined where no worker that records them wrote it.
+   * the checkpoint. Without the record any commit may hold the session's work.
    */
   given: CommitsById | undefined;
-  /** What the claim named when the restore began. */
-  claimed: CommitsById;
   /** Every branch, stash entry and HEAD, as restored. */
   work: readonly string[];
 };
@@ -42,16 +44,8 @@ export type AttachedKnown = {
 const NOTHING_RESTORED: AttachedKnown = {
   named: [],
   given: undefined,
-  claimed: {},
   work: [],
 };
-
-export const claimedCommits = ({ workspace }: Claimed): CommitsById =>
-  Object.fromEntries(
-    (workspace.additional_repositories ?? []).flatMap(({ id, commit }) =>
-      commit === undefined ? [] : [[id, commit]],
-    ),
-  );
 
 async function workOf(root: string, signal: AbortSignal): Promise<string[]> {
   const git = localGit(root, signal, {});
@@ -72,14 +66,14 @@ async function workOf(root: string, signal: AbortSignal): Promise<string[]> {
  */
 export async function attachedKnown(
   root: string,
-  input: Pick<AttachedKnown, "given" | "claimed"> & {
+  input: Pick<AttachedKnown, "given"> & {
     light?: CheckpointRemoteBase | undefined;
     gone?: readonly string[];
     onto?: ReadonlyMap<string, string>;
   },
   signal: AbortSignal,
 ): Promise<AttachedKnown> {
-  const { light, gone = [], onto, given, claimed } = input;
+  const { light, gone = [], onto, given } = input;
   return {
     named: (light?.attached ?? []).map(({ repositoryId, commits }) => ({
       repositoryId,
@@ -92,7 +86,6 @@ export async function attachedKnown(
       ],
     })),
     given,
-    claimed,
     work: await workOf(root, signal),
   };
 }
@@ -102,6 +95,16 @@ export type DoubtedTip = {
   repositoryId: string;
   commit: string;
   branch: string;
+  /** Whether no commit is known to be the repository's, so storing what the
+   * tip holds is storing its whole history. */
+  whole: boolean;
+};
+
+/** As `git branch -r` lists it, or the repository alone where that is longer
+ * than a name that is shown may be. */
+const nameOf = ({ repositoryId, branch }: DoubtedTip) => {
+  const name = `${repositoryId}/${branch}`;
+  return UNRESTORED_PATH_PATTERN.test(name) ? name : repositoryId;
 };
 
 /**
@@ -145,10 +148,7 @@ async function attachedCommits(input: {
     if (commit !== undefined) {
       const before =
         first === undefined
-          ? (known.given === undefined &&
-              Object.hasOwn(known.claimed, repositoryId) &&
-              known.claimed[repositoryId] === commit) ||
-            (await meets(commit, known.work)) === 1
+          ? (await meets(commit, known.work)) === 1
           : first === commit;
       if (before) {
         given.set(repositoryId, commit);
@@ -161,7 +161,8 @@ async function attachedCommits(input: {
             0;
         if (held) commits.push(first);
         if (!named.includes(commit) && (await meets(commit, work)) === 0) {
-          doubted.push({ repositoryId, commit, branch });
+          const whole = commits.length === 0;
+          doubted.push({ repositoryId, commit, branch, whole });
         }
       }
     }
@@ -174,12 +175,16 @@ async function attachedCommits(input: {
   return { attached, doubted, given: Object.fromEntries(given) };
 }
 
-/** `attachedCommits` for `bound`, which keeps its `given` for the next one. */
+/**
+ * `attachedCommits` for `bound`, which keeps its `given` for the next one.
+ * `stored` where a light bundle would hold the whole history of a repository,
+ * the session's own or an attached one, as no commit is known to be its.
+ */
 export async function leftToAttached(
   root: string,
-  bound: { claim: Claimed; attached?: AttachedKnown },
+  bound: { claim: Claimed; attached?: AttachedKnown; remote?: RemoteCommits },
 ) {
-  const { claim, attached: known } = bound;
+  const { claim, attached: known, remote } = bound;
   const signal = new AbortController().signal;
   const { given, ...left } = await attachedCommits({
     root,
@@ -188,24 +193,52 @@ export async function leftToAttached(
     signal,
   });
   bound.attached = { ...(known ?? NOTHING_RESTORED), given };
-  return left;
+  const ownIsKnown =
+    claim.workspace.repository === null ||
+    (remote !== undefined &&
+      remote.commits.length > 0 &&
+      remote.unsure === undefined);
+  return {
+    ...left,
+    stored: !ownIsKnown || left.doubted.some(({ whole }) => whole),
+  };
 }
 
 /**
  * `captureOntoChain`, which stores what the `doubted` tips hold for as long as
  * that fits. Past that they are left out too, and named as `merged`, so a
  * restore that finds them gone says so; and stay left out from then on.
+ *
+ * Where a whole history is `stored` and the chain already holds it, the whole
+ * chain goes on for as long as it fits. A light one would store that history
+ * again with each worker, since none goes on from another's.
  */
 export async function captureLeavingAttached(
   capture: Parameters<typeof captureOntoChain>[0],
   {
     doubted,
+    stored = false,
     ...input
   }: Parameters<typeof captureOntoChain>[1] & {
     doubted: readonly DoubtedTip[];
+    stored?: boolean;
   },
 ): ReturnType<typeof captureOntoChain> {
   const { attached = [], history, previous, fits } = input;
+  if (
+    stored &&
+    attached.length > 0 &&
+    previous !== undefined &&
+    previous.links.length > 0 &&
+    previous.carried === undefined
+  ) {
+    const kept = await captureOntoChain(capture, {
+      ...input,
+      attached: [],
+      remote: undefined,
+    });
+    if (!overLimit(kept, fits)) return kept;
+  }
   if (!doubted.some(({ commit }) => previous?.needs?.includes(commit))) {
     const kept = await captureOntoChain(capture, input);
     if (doubted.length === 0 || !overLimit(kept, fits)) return kept;
@@ -229,7 +262,7 @@ export async function captureLeavingAttached(
       ...history,
       merged: [
         ...merged,
-        ...doubted.map(({ commit, branch }) => ({ commit, branch })),
+        ...doubted.map((tip) => ({ commit: tip.commit, branch: nameOf(tip) })),
       ],
     },
   });

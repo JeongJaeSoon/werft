@@ -231,6 +231,38 @@ describe("a checkpoint with a remote base", () => {
     expect(await pins.list(sessionId)).toEqual(kept);
   });
 
+  test("what the older checkpoint a restore may fall back to needs of a repository is needed too", async () => {
+    verdictBase = randomBytes(20).toString("hex");
+    verdictAttached = true;
+    const sessionId = await checkpointed();
+    const [older] = await db
+      .select()
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, sessionId));
+    if (!older) throw new Error("checkpoint vanished");
+    await db.insert(checkpoints).values({
+      ...older,
+      revision: 1,
+      parentRevision: 0,
+      manifestRef: `${older.manifestRef}-1`,
+      remoteBaseAttached: null,
+    });
+    const pointAt = (checkpointFallbackRevision: number | null) =>
+      db
+        .update(sessions)
+        .set({ checkpointRevision: 1, checkpointFallbackRevision })
+        .where(eq(sessions.id, sessionId));
+    const pins = createPostgresRepositoryPins(db);
+    // Another session's, which needs the repository all along.
+    const other = await checkpointed();
+    expect(await pins.neededByCheckpoint(other)).toEqual(new Set(["docs"]));
+
+    await pointAt(null);
+    expect(await pins.neededByCheckpoint(sessionId)).toEqual(new Set());
+    await pointAt(0);
+    expect(await pins.neededByCheckpoint(sessionId)).toEqual(new Set(["docs"]));
+  });
+
   test("a worker that cannot fetch a remote base is not handed the workspace a restarted context keeps", async () => {
     verdictBase = randomBytes(20).toString("hex");
     const sessionId = await checkpointed();

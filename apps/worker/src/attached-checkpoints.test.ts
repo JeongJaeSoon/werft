@@ -434,6 +434,41 @@ describe("a session that attached repositories while it ran", () => {
     }
     return fork;
   };
+  /** As an earlier release leaves it: nothing says what the session was given. */
+  const asEarlier = async (saved: Saved) => {
+    await saved.objects.overwrite(
+      ignoredPathsKey(saved.ref.manifest_ref),
+      new TextEncoder().encode("{}"),
+    );
+    return saved;
+  };
+  const more = async (worker: Worker, at: string) => {
+    await commit(workspace, { [`${at}.txt`]: `${at}\n` });
+    return worker.save();
+  };
+  /** `run` with the store failing at `method` for all but the checkpoint. */
+  const failingAt = async <T>(
+    objects: MemoryCheckpointObjectStore,
+    method: "head" | "putImmutable",
+    run: () => Promise<T>,
+  ) => {
+    const real = objects[method] as (...args: unknown[]) => Promise<unknown>;
+    let failed = 0;
+    const failing = async (...args: unknown[]) => {
+      if (!String(args[0]).endsWith("/ignored.json")) {
+        return real.apply(objects, args);
+      }
+      failed += 1;
+      throw new Error("a passing 503");
+    };
+    Object.assign(objects, { [method]: failing });
+    try {
+      return await run();
+    } finally {
+      Object.assign(objects, { [method]: real });
+      expect(failed).toBeGreaterThan(0);
+    }
+  };
 
   test("saves its own changes alone, and all of them come back", async () => {
     const work = async (worker: Worker) => {
@@ -517,12 +552,7 @@ describe("a session that attached repositories while it ran", () => {
   });
 
   test("keeps the history whole where the branch's tip may hold what it pushed, and names the tip once that is too large", async () => {
-    const whole = await session(pushed, { light: false });
-    // As an earlier release saved it: nothing says what the session was given.
-    await whole.objects.overwrite(
-      ignoredPathsKey(whole.ref.manifest_ref),
-      new TextEncoder().encode("{}"),
-    );
+    const whole = await asEarlier(await session(pushed, { light: false }));
     const fork = forkOf(whole);
 
     const { worker } = await next(fork);
@@ -545,12 +575,61 @@ describe("a session that attached repositories while it ran", () => {
     expect(left.manifest.workspace.remoteBase?.needs).toContain(tip);
     expect(left.manifest.workspace.remoteBase?.merged).toContainEqual({
       commit: tip,
-      branch: "main",
+      branch: "app/main",
     });
     expect(left.manifest.workspace.baseBundles).toHaveLength(1);
     await rewriteRepository("app");
     const { plan } = await next(left, settings);
-    expect(plan.replacedBase?.lost?.branches).toEqual(["main"]);
+    expect(plan.replacedBase?.lost?.branches).toEqual(["app/main"]);
+  });
+
+  test.each<[string, (worker: Worker) => Promise<void>, string | null]>([
+    ["a repository it attached", pushed, null],
+    [
+      "its own repository",
+      async () => {
+        await commit(workspace, { "own/small.txt": "committed\n" });
+      },
+      "own",
+    ],
+  ])(
+    "goes on from the history of %s an earlier release saved, and stores it once",
+    async (_, work, own) => {
+      const saved = await asEarlier(
+        await session(
+          work,
+          { light: false },
+          { repository: own === null ? null : repositoryOf(own) },
+        ),
+      );
+      const { worker } = await next(saved);
+      await worker.attach("docs");
+      await workOn("docs");
+      let last = await worker.save();
+      for (const at of ["second", "third"]) {
+        last = await more((await next(last)).worker, at);
+        expect(last.manifest.workspace.remoteBase).toBeUndefined();
+        expect(last.manifest.workspace.bundle.bytes).toBeLessThan(5_000);
+      }
+      const before = await all();
+      await next(last);
+      expect(await all()).toEqual(before);
+    },
+  );
+
+  test("opens where the remote has neither the branch it attached nor its commits", async () => {
+    const saved = await session(async (worker) => {
+      await worker.attach("app", "docs");
+      await workOn("docs");
+      await workOn("app");
+    });
+    await rewriteRepository("app");
+    await git(originOf("app"), "branch", "-m", "main", "trunk");
+
+    const { plan } = await next(saved);
+
+    expect(plan.placedRepositories).toEqual(["docs"]);
+    expect((await subjects("docs-work"))[0]).toBe("write docs/small.txt");
   });
 
   test("stores what it was given once the remote no longer has it", async () => {
@@ -634,6 +713,48 @@ describe("a session that attached repositories while it ran", () => {
         return later.save();
       },
     ],
+    [
+      "in a fork an earlier release worked on",
+      async () => {
+        const whole = await asEarlier(await session(pushed, { light: false }));
+        const { worker } = await next(forkOf(whole), { light: false });
+        const saved = await asEarlier(await more(worker, "earlier"));
+        return more((await next(saved)).worker, "now");
+      },
+    ],
+    [
+      "once an earlier release attached it again",
+      async () => {
+        const whole = await asEarlier(await session(pushed, { light: false }));
+        const { worker } = await next(whole, { light: false });
+        worker.detach("app");
+        await worker.attach("app");
+        const saved = await asEarlier(await more(worker, "earlier"));
+        return more((await next(saved)).worker, "now");
+      },
+    ],
+    [
+      "in a fork, past a write that failed",
+      async () => {
+        const { worker } = await next(forkOf(await session(pushed)));
+        const { objects } = await worker.save();
+        const saved = await failingAt(objects, "putImmutable", () =>
+          more(worker, "first"),
+        );
+        return more((await next(saved)).worker, "second");
+      },
+    ],
+    [
+      "in a fork, past a read that failed",
+      async () => {
+        const { worker } = await next(forkOf(await session(pushed)));
+        const saved = await more(worker, "first");
+        const { worker: second } = await failingAt(saved.objects, "head", () =>
+          next(saved),
+        );
+        return more(second, "second");
+      },
+    ],
   ])(
     "stores the commits the session pushed to it, %s",
     async (_, savedLater) => {
@@ -643,8 +764,10 @@ describe("a session that attached repositories while it ran", () => {
 
       const { plan } = await next(saved);
 
-      expect(plan.replacedBase).toMatchObject({ commits: [], branches: [] });
-      expect((await subjects("app-work"))[0]).toBe("write app/small.txt");
+      // Nothing is replaced where the history is stored whole.
+      const { commits, branches } = plan.replacedBase ?? {};
+      expect([commits ?? [], branches ?? []]).toEqual([[], []]);
+      expect(await subjects("app-work")).toContain("write app/small.txt");
     },
   );
 
