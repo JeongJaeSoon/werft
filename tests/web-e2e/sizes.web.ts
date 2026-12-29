@@ -170,9 +170,9 @@ describe("under a finger", () => {
       "#dev 메뉴",
       "#dev에서 사용",
     ],
-  ])("%s take 44px each and none of the other's", async (_, path, ...names) => {
+  ])("%s take 44px each and none of the other's", async (_, path, a, b) => {
     const page = await open(path, 820);
-    for (const name of names) {
+    for (const name of [a, b]) {
       const part = page.getByLabel(name).first();
       await part.scrollIntoViewIfNeeded();
       const missed = await part.evaluate((element) => {
