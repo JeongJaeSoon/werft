@@ -85,6 +85,15 @@ export async function titlesFor(
   };
 }
 
+/** With no `titleIn` of the caller's, under Werft's own rules alone. */
+export async function derivedTitle(
+  titleIn: TitleOf | undefined,
+  owner: TextOwner,
+  text: string,
+): Promise<string | null> {
+  return (titleIn ?? (await titlesFor(undefined, owner)))(text);
+}
+
 /**
  * Whether a title is one cut from the text, with or without its values hidden:
  * by which rules they were is no longer known.

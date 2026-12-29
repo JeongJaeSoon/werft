@@ -43,6 +43,7 @@ import {
   NO_REPOSITORY,
   refused,
   unreadable,
+  withLastLine,
 } from "./capture-refusal.ts";
 import {
   AS_STORED,
@@ -58,12 +59,7 @@ import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
-import {
-  loggedMessageOf,
-  type Quoting,
-  quoting,
-  quotingOf,
-} from "./message-of.ts";
+import { type Quoting, quoting, quotingOf } from "./message-of.ts";
 import {
   check,
   filterOverrides,
@@ -1410,7 +1406,7 @@ export async function workspaceRefusal(
       error instanceof GitResourceLimitError ||
       error instanceof GitOutputLimitError
     ) {
-      return loggedMessageOf(error);
+      return quotingOf(error).logged;
     }
     throw error;
   } finally {
@@ -1498,13 +1494,4 @@ async function workspaceMarker(
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
-}
-
-/** `what`, with the last line git said: a log line has git's exit code. */
-function withLastLine(
-  what: string,
-  { code, stderr }: { code: number; stderr: string },
-): Quoting {
-  const said = stderr.trim().split("\n").at(-1) ?? `exit ${code}`;
-  return { text: `${what}: ${said}`, logged: `${what} (exit ${code})` };
 }

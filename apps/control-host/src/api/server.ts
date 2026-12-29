@@ -69,7 +69,6 @@ import {
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
-  eventsBefore,
   fillSessionParents,
   listGitHubWebhookApps,
   newSessionGitHubReaders,
@@ -101,7 +100,6 @@ import {
   createAgentUsageService,
   createApiKeyService,
   createCatalogRegistry,
-  createCompanyFileCheck,
   createConversationRuntimeTurns,
   createExtensionBundleService,
   createGitHubAppService,
@@ -168,6 +166,7 @@ import {
   wireGitHubRegistry,
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
+import { githubPushed } from "../wiring/github-pushed.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
@@ -180,7 +179,6 @@ import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
-import { pdfText } from "../wiring/pdf-text.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
@@ -560,8 +558,7 @@ await startupWait(
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const companyMasking = wireCompanyMasking(db);
-const { rulesOf } = companyMasking;
-const checkFile = createCompanyFileCheck({ rulesOf, pdfText });
+const { rulesOf, checkFile } = companyMasking;
 const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
   "key service",
   () => openSecretBox(db, configuredKey),
@@ -1593,14 +1590,7 @@ const werftVersion = werftVersionOf(process.env);
 // Kept in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
 const slackFiles = wireSlackTurns(
-  {
-    ...slackReads,
-    slack: slackBotApi,
-    access,
-    consoleOrigin,
-    secretKey,
-    checkFile,
-  },
+  { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
   checkpoints.outputs,
   skillObjects,
 );
@@ -1733,10 +1723,7 @@ const workers = createWorkerGateway({
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
   neutralize,
-  companyRules: {
-    rulesOf: companyMasking.rulesOf,
-    eventsBefore: (fence, sequence) => eventsBefore(db, fence, sequence),
-  },
+  companyRules: companyMasking.ofWorkers,
   ...(extensionBundles === undefined ? {} : { extensions: extensionBundles }),
   // The storage-backed verifier: a checkpoint is promoted only after its
   // manifest, objects and workspace bundle were read back from S3 (checked by
@@ -2062,18 +2049,7 @@ const app = createApiApp({
         webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
         gate: githubWebhookGateOf(),
         installationChanged: registeredGitHub.installationChanged,
-        pushed: async ({ deliveryId, ...push }) => {
-          maskingRules.pushed(push);
-          if (skillRepositories === undefined) return;
-          const woken = await skillRepositories.pushed(push);
-          logger.info("A GitHub push woke skill repository checks", {
-            delivery_id: deliveryId,
-            installation_id: push.installationId,
-            repository_id: push.repositoryId,
-            ref: push.ref,
-            woken,
-          });
-        },
+        pushed: githubPushed(maskingRules, skillRepositories, logger),
         log: githubWebhookDeliveries,
         logFailed: (error) =>
           logger.warn("A GitHub webhook delivery was not logged", {
@@ -2105,11 +2081,7 @@ const app = createApiApp({
     registerAgentGitHubRoutes(router, agentGitHub);
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerSessionRoutes(router, sessions);
-    registerFileRoutes(router, sessionOutputs, db, {
-      sessions,
-      objects: skillObjects,
-      checkFile,
-    });
+    registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
     registerTurnToolCallRoutes(router, {
       authorization,
       reader: sessionReader,

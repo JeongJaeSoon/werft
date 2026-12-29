@@ -26,6 +26,12 @@ export function sameEvent(
   );
 }
 
+/** Of two events in one batch, whether their worker sent the same. */
+export const sentAlike = (one: KeptEvent, other: KeptEvent): boolean =>
+  one.event === other.event &&
+  one.occurred_at === other.occurred_at &&
+  sentHashOf(one) === sentHashOf(other);
+
 /** Of the event as its worker sent it, whatever is stored of it. */
 export const sentHashOf = (event: KeptEvent): string =>
   payloadHash(event.sent_as ?? event.data);

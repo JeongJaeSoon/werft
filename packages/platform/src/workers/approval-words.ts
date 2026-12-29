@@ -10,7 +10,9 @@ import {
 } from "@werft-ai/system";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { CompanyMasking } from "../secrets/index.ts";
+import { keptRequestOf } from "./kept-request.ts";
 import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
+import type { judgedRequest } from "./request-judges.ts";
 
 // What a request shows a person, masked by its workspace's own rules. Those
 // that block a push hide a value from the start, as Werft's do. Any other
@@ -114,6 +116,22 @@ export async function askedByRules(
 ): Promise<RegisterPendingRequest> {
   const request = await checked(company, fence, asked.request, true);
   return request === asked.request ? asked : { ...asked, request };
+}
+
+/** What is kept of it: as it was asked, and as it is shown once decided. */
+export async function keptByRules(
+  company: Company,
+  fence: Pick<WorkerFence, "sessionId">,
+  asked: RegisterPendingRequest,
+  { confirm }: Awaited<ReturnType<typeof judgedRequest>>["judged"],
+) {
+  const kept = keptRequestOf(asked);
+  const decided = await decidedByRules(
+    company,
+    fence,
+    confirm === undefined ? kept.request : { ...kept.request, confirm },
+  );
+  return { ...kept, ...(decided === undefined ? {} : { decided }) };
 }
 
 /** As it is shown once decided; undefined where that is no different. */

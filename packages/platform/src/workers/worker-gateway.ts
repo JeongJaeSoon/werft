@@ -168,7 +168,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { askedByRules, decidedByRules } from "./approval-words.ts";
+import { askedByRules, keptByRules } from "./approval-words.ts";
 import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -205,7 +205,6 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
-import { keptRequestOf } from "./kept-request.ts";
 import { launchContents } from "./launch-contents.ts";
 import {
   appendNew,
@@ -571,7 +570,6 @@ export function createWorkerGateway(
     authorization?: AuthorizationPolicy;
     // Absent, events are stored without the engine-neutral fields beside them.
     neutralize?: NeutralizeEvent;
-    // Absent, what a worker sends is kept under Werft's own rules alone.
     companyRules?: CompanyRulesOfWorkers;
     // Absent, a claim carries no `git` and the worker adds no commit trailer.
     attribution?: {
@@ -2699,18 +2697,10 @@ export function createWorkerGateway(
       // private channel. A replay keeps its row whatever this says now.
       const asked = await askedByRules(deps.companyRules, fence, request);
       const { judged, refusedAsOff } = await judgedRequest(deps, fence, asked);
-      const kept = keptRequestOf(asked);
-      const decided = await decidedByRules(
-        deps.companyRules,
-        fence,
-        judged.confirm === undefined
-          ? kept.request
-          : { ...kept.request, confirm: judged.confirm },
-      );
+      const kept = await keptByRules(deps.companyRules, fence, asked, judged);
       const result = await requirePending().registerAtomic({
         fence,
         ...kept,
-        ...(decided === undefined ? {} : { decided }),
         ttlMs: () => {
           if ("error" in ttl) throw ttl.error;
           return ttl.ms;

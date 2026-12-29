@@ -837,11 +837,9 @@ export const events = pgTable(
       .references(() => sessions.id),
     type: text().notNull(),
     payload: jsonb().notNull(),
-    // The engine-neutral fields the control plane derived from payload. Null
-    // until derived; read merged under payload's own keys.
+    // Engine-neutral, null until derived; read merged under payload's own keys.
     neutral: jsonb(),
-    // Of what was sent, to know a resend by, where payload hides part of it.
-    sentHash: text("sent_hash"),
+    sentHash: text("sent_hash"), // where payload hides part of what was sent
     turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
     attemptId: text("attempt_id"),
     sourceSequence: integer("source_sequence"),
@@ -1307,8 +1305,7 @@ export const pendingRequests = pgTable(
     attemptId: text("attempt_id").notNull(),
     kind: text().notNull(),
     payload: jsonb().notNull(),
-    // `payload` once nobody can answer any more, where more is hidden then.
-    decidedPayload: jsonb("decided_payload"),
+    decidedPayload: jsonb("decided_payload"), // where more is hidden once closed
     inputHash: text("input_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // Closed to clients: answered, given up on by the worker, or invalidated

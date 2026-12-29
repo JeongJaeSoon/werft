@@ -240,7 +240,7 @@ import {
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
-import { sameEvent, sentHashOf } from "./same-event.ts";
+import { sameEvent, sentAlike, sentHashOf } from "./same-event.ts";
 import { recordPendingReason } from "./save-block-row.ts";
 import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
@@ -2283,12 +2283,7 @@ export function createPostgresWorkerUnitOfWork(
         const batch = new Map<number, KeptEvent>();
         for (const event of input.events) {
           const twin = batch.get(event.source_sequence);
-          if (
-            twin &&
-            (twin.event !== event.event ||
-              twin.occurred_at !== event.occurred_at ||
-              sentHashOf(twin) !== sentHashOf(event))
-          ) {
+          if (twin && !sentAlike(twin, event)) {
             return { outcome: "event_conflict" };
           }
           batch.set(event.source_sequence, event);

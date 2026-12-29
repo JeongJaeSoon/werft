@@ -9,6 +9,7 @@ import {
   restoreRefusedReason,
   type TranscriptRevision,
   type WorkerGatewayClient,
+  WorkerGatewayRequestError,
   type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "./console-logger.ts";
@@ -19,6 +20,8 @@ import {
   type Quoting,
   textOf,
 } from "./message-of.ts";
+import { isObjectStoreOutage } from "./object-store.ts";
+import { RemoteBaseUnreachable } from "./remote-base.ts";
 
 /**
  * A checkpoint this worker will not resume from. The claim fails on it, as on
@@ -48,6 +51,32 @@ export const unwritten = (reason: string): Quoting => ({
   text: reason,
   logged: "a file could not be put back in the workspace",
 });
+
+export const unwrittenAs = (refusal: RestoreRefusal): RestoreRefused =>
+  unavailableAs({ ...refusal, reason: unwritten(refusal.reason) });
+
+export const damaged = (reason: string | Quoting): RestoreRefused =>
+  new RestoreRefused("CHECKPOINT_DAMAGED", reason);
+
+/** Of the manifest's own files, one of which no restore writes. */
+export const damagedFiles = (problem: string): RestoreRefused =>
+  damaged({
+    text: `untracked files: ${problem}`,
+    logged: "untracked files: the manifest names one no restore writes",
+  });
+
+/**
+ * The object store failing to answer, or the gateway failing to plan for the
+ * same reason (it reads the checkpoint's objects too, and answers a
+ * retryable error then). Everything else fails the claim as before.
+ */
+export function isRestoreOutage(error: unknown): boolean {
+  return (
+    (error instanceof WorkerGatewayRequestError && error.retryable) ||
+    isObjectStoreOutage(error) ||
+    error instanceof RemoteBaseUnreachable
+  );
+}
 
 /**
  * The gateway's plan for the claim's checkpoint, or a refusal, with the

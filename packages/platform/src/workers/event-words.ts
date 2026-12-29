@@ -217,7 +217,10 @@ export async function keptByRules(
   return result;
 }
 
-/** What a gateway keeps its workers' events by. */
+/**
+ * What a gateway keeps its workers' events by; without it, under Werft's own
+ * rules alone.
+ */
 export type CompanyRulesOfWorkers = Pick<CompanyMasking, "rulesOf"> & {
   /** The attempt's events stored right before one, oldest first. */
   eventsBefore(

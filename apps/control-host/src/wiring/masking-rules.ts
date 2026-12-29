@@ -3,15 +3,19 @@ import {
   createPostgresMaskingRepositoryStore,
   createPostgresMaskingRuleStore,
   type Database,
+  eventsBefore,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type CompanyFileCheck,
   type CompanyMasking,
+  createCompanyFileCheck,
   createCompanyMasking,
   createMaskingRepositoryCheck,
   createMaskingRulePreview,
   createMaskingRuleService,
+  type createWorkerGateway,
   type GitHubAppDirectory,
   type GitHubAppStore,
   MASKING_DAILY_PASS_MS,
@@ -20,6 +24,7 @@ import {
   type MaskingRuleReader,
   viewerFor,
 } from "@werft-ai/platform";
+import { pdfText } from "./pdf-text.ts";
 
 /**
  * The filter this server has cannot read a rule file. It says so, so that no
@@ -32,19 +37,36 @@ export const maskingRuleReader: MaskingRuleReader & MaskingRuleFinder = {
   find: noReader,
 };
 
-const maskingOf = new WeakMap<Database, CompanyMasking>();
+type WiredMasking = CompanyMasking & {
+  /** Of a file an agent made, before anybody downloads it. */
+  checkFile: CompanyFileCheck;
+  /** For what workers send. */
+  ofWorkers: NonNullable<
+    Parameters<typeof createWorkerGateway>[0]["companyRules"]
+  >;
+};
+const maskingOf = new WeakMap<Database, WiredMasking>();
 
 /**
  * The rules in use, for the places that check a text by them: one for all that
  * ask over the same database, as it keeps the rule files it read.
  */
-export function wireCompanyMasking(db: Database): CompanyMasking {
+export function wireCompanyMasking(db: Database): WiredMasking {
   let masking = maskingOf.get(db);
   if (masking === undefined) {
-    masking = createCompanyMasking({
+    const company = createCompanyMasking({
       store: createPostgresMaskingRuleStore(db),
       finder: maskingRuleReader,
     });
+    const { rulesOf } = company;
+    masking = {
+      ...company,
+      checkFile: createCompanyFileCheck({ rulesOf, pdfText }),
+      ofWorkers: {
+        rulesOf,
+        eventsBefore: (fence, sequence) => eventsBefore(db, fence, sequence),
+      },
+    };
     maskingOf.set(db, masking);
   }
   return masking;

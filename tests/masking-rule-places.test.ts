@@ -71,12 +71,22 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
     [
       "what a worker says, and approval cards",
       "api/server.ts",
-      /companyRules: \{\s*rulesOf: companyMasking\.rulesOf,/,
+      /companyRules: companyMasking\.ofWorkers,/,
+    ],
+    [
+      "a worker's words and a session's files, under one set of rules",
+      "wiring/masking-rules.ts",
+      /const \{ rulesOf \} = company;[^;]*checkFile: createCompanyFileCheck\(\{ rulesOf, pdfText \}\),\s*ofWorkers: \{\s*rulesOf,/,
     ],
     [
       "a session's files",
       "api/server.ts",
-      /const \{ rulesOf \} = companyMasking;\s*const checkFile = createCompanyFileCheck\(\{ rulesOf, pdfText \}\)/,
+      /const \{ rulesOf, checkFile \} = companyMasking;/,
+    ],
+    [
+      "a file on its way to Slack",
+      "wiring/worker-turns.ts",
+      /const \{ checkFile \} = wireCompanyMasking\(deps\.db\);\s*const files = wireSlackFiles\(\{ \.\.\.deps, checkFile \}/,
     ],
     [
       "the names of a session's files, and their download",
@@ -85,8 +95,8 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
     ],
     [
       "the download of a file an agent handed over",
-      "api/server.ts",
-      /registerFileRoutes\([^{]*\{[^}]*checkFile,/,
+      "wiring/message-files.ts",
+      /checkFile: wireCompanyMasking\(db\)\.checkFile,/,
     ],
     [
       "the title a session starts with, and its turns' file names",

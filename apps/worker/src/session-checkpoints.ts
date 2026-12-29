@@ -45,7 +45,6 @@ import {
   transcriptWarnBytes,
   untrackedFiles,
   type WorkerGatewayClient,
-  WorkerGatewayRequestError,
   type WorkspaceArtifact,
   workingTreeSnapshotMismatch,
   workspacePathsProblem,
@@ -94,7 +93,6 @@ import {
   failedWith,
   loggedAs,
   loggedMessageOf,
-  type Quoting,
   quotingOf,
 } from "./message-of.ts";
 import {
@@ -115,7 +113,6 @@ import {
   fetchRemoteBase,
   notCloned,
   RemoteBaseRefused,
-  RemoteBaseUnreachable,
   remoteHolds,
 } from "./remote-base.ts";
 import {
@@ -129,15 +126,17 @@ import {
 } from "./restore-artifacts.ts";
 import {
   answeredBusy,
+  damaged,
+  damagedFiles,
   distinctRefs,
+  isRestoreOutage,
   planFor,
   RESTORE_SPOOL_PREFIX,
   RestoreRefused,
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
-  unavailableAs,
-  unwritten,
+  unwrittenAs,
   versionsOf,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
@@ -763,10 +762,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             path: file.path,
             workspaceRoot,
           });
-          if (refusal !== undefined) {
-            const reason = unwritten(refusal.reason);
-            throw unavailableAs({ ...refusal, reason });
-          }
+          if (refusal !== undefined) throw unwrittenAs(refusal);
           for (const part of file.parts) {
             const left = (uses.get(part.key) ?? 1) - 1;
             uses.set(part.key, left);
@@ -963,14 +959,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const cwd = restoreCwdRefusal(manifest.cwd, this.#options.workspaceRoot);
     if (cwd !== undefined) throw refuse(cwd.reason);
     const files = untrackedFiles(manifest.workspace.untracked);
-    const refusedFiles = (problem: string) =>
-      damaged({
-        text: `untracked files: ${problem}`,
-        logged: "untracked files: the manifest names one no restore writes",
-      });
-    if ("problem" in files) throw refusedFiles(files.problem);
+    if ("problem" in files) throw damagedFiles(files.problem);
     const paths = workspacePathsProblem(files.files.map(({ path }) => path));
-    if (paths !== undefined) throw refusedFiles(paths);
+    if (paths !== undefined) throw damagedFiles(paths);
     // Before a single part is fetched: an engine resuming a transcript this
     // size is what would take the worker down.
     const oversized = workspaceOnly
@@ -1979,22 +1970,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     };
   }
 }
-
-/**
- * The object store failing to answer, or the gateway failing to plan for the
- * same reason (it reads the checkpoint's objects too, and answers a
- * retryable error then). Everything else fails the claim as before.
- */
-function isRestoreOutage(error: unknown): boolean {
-  return (
-    (error instanceof WorkerGatewayRequestError && error.retryable) ||
-    isObjectStoreOutage(error) ||
-    error instanceof RemoteBaseUnreachable
-  );
-}
-
-const damaged = (reason: string | Quoting) =>
-  new RestoreRefused("CHECKPOINT_DAMAGED", reason);
 
 function refOf(key: string, bytes: Uint8Array): ObjectRef {
   return { bytes: bytes.byteLength, key, sha256: sha256Hex(bytes) };

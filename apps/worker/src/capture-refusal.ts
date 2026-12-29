@@ -64,6 +64,15 @@ export const NO_REPOSITORY = because(
 );
 export const NO_COMMIT = because("git_setup", "HEAD has no commit yet");
 
+/** `what`, with the last line git said: a log line has git's exit code. */
+export function withLastLine(
+  what: string,
+  { code, stderr }: { code: number; stderr: string },
+): Quoting {
+  const said = stderr.trim().split("\n").at(-1) ?? `exit ${code}`;
+  return { text: `${what}: ${said}`, logged: `${what} (exit ${code})` };
+}
+
 const FOUND = { gone: "changing", no_regular_file: "file_type" } as const;
 
 /** Why an untracked file `openWorkspaceFile` would not open is not stored. */

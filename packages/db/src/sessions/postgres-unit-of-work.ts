@@ -42,12 +42,12 @@ import type {
 import {
   type CallerLimit,
   callerLimitDigest,
+  derivedTitle,
   InvalidCursorError,
   projectDurability,
   receiptActorOf,
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
-  titlesFor,
   transcriptLimitAttention,
 } from "@werft-ai/platform";
 import {
@@ -498,9 +498,7 @@ export function createPostgresSessionUnitOfWork(
             input.title ??
             (sent.message === input.message
               ? null
-              : await (
-                  input.titleIn ?? (await titlesFor(undefined, { sessionId }))
-                )(sent.message)),
+              : await derivedTitle(input.titleIn, { sessionId }, sent.message)),
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
           parentConversationId: input.parentConversationId ?? null,

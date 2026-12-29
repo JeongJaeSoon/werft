@@ -132,7 +132,9 @@ export function useFileDownload(
     },
     refusal:
       error === null ? null : (
-        <span role="alert">{whyRefused(t, locale, error)}</span>
+        <span role="alert" className="text-destructive">
+          {whyRefused(t, locale, error)}
+        </span>
       ),
   };
 }
@@ -144,5 +146,9 @@ export function HeldFileName({
   readonly held: "secret" | "unchecked";
 }) {
   const { t } = useBlockText();
-  return t(`session.file.heldName.${held}`);
+  return (
+    <span className="text-destructive">
+      {t(`session.file.heldName.${held}`)}
+    </span>
+  );
 }

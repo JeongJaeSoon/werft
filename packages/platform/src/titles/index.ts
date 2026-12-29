@@ -8,6 +8,7 @@ export {
   withoutChannelLabels,
 } from "./chat-notation.ts";
 export {
+  derivedTitle,
   deriveSessionTitle,
   isTitleOf,
   type TitleOf,

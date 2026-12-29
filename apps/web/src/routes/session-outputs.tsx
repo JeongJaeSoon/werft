@@ -731,7 +731,7 @@ function OutputFileRow({
       }
       note={
         why === null ? null : (
-          <Text as="span" variant="meta" className="text-destructive">
+          <Text as="span" variant="meta">
             {why}
           </Text>
         )
