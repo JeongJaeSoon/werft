@@ -517,6 +517,7 @@ domains:
     reads_tree:
       - apps/worker/src/conversation/wording.test.ts
       - apps/worker/src/main.test.ts
+      - apps/worker/src/worker-log-lines.test.ts
       - packages/platform/src/catalog/small-call.test.ts
       - packages/platform/src/checkpoints/hold-release-paths.test.ts
       - packages/platform/src/extensions/builtin/parts/docs.test.ts
@@ -795,6 +796,7 @@ domains:
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
       - tests/log-shape.
+      - tests/masking-rule-places.
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.

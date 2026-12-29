@@ -1488,6 +1488,8 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "runtime-core sha256.ts",
     "system aside-thread.ts",
     "system breathe.ts",
+    "system company-rules.ts",
+    "system file-scan.ts",
     "system fresh-lookup.ts",
     "system git-runner.ts",
     "system index.ts",
@@ -1509,6 +1511,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system unseen-text.ts",
     "system values-after-names.ts",
     "system wire-values.ts",
+    "system workspace-check.ts",
   ]);
 });
 
