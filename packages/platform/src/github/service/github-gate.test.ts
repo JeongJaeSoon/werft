@@ -1996,6 +1996,41 @@ describe("another repository than the session's", () => {
     expect(await off.gate.additionalRepositories?.(SESSION)).toEqual([]);
   });
 
+  test("a session's private repositories are its own and the ones it may attach; one it can no longer be sure of keeps it from every", async () => {
+    const both = {
+      catalog: MULTI,
+      github: settings({ repositories: ["app", "docs"] }),
+    };
+    const known = (options: Parameters<typeof harness>[0], id = SESSION) =>
+      harness(options).gate.privateRepositories?.(id);
+    const docs = "github.com/acme/docs";
+    expect(await known(both)).toEqual({
+      names: ["github.com/acme/app", docs],
+      every: true,
+    });
+    expect(
+      await known({
+        ...both,
+        repositoryId: null,
+        github: settings({ repositories: ["docs"] }),
+      }),
+    ).toEqual({ names: [docs], every: true });
+    // The catalog's entry was moved to another address since it was pinned.
+    expect(
+      await known({
+        ...both,
+        repository: {
+          url: "https://github.com/acme/before.git",
+          branch: "main",
+        },
+      }),
+    ).toEqual({ names: [docs], every: false });
+    expect(await known(both, OTHER_SESSION)).toEqual({
+      names: [],
+      every: false,
+    });
+  });
+
   describe("with the repositories the session was started with", () => {
     const ATTACHED = {
       ...MULTI,

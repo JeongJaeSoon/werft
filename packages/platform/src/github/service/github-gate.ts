@@ -56,12 +56,14 @@ import {
   type GitHubWork,
   githubRefusalMessage,
   LOCKFILE_READ_PERMISSIONS,
+  type PrivateRepositories,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
 } from "../ports/github-gate.ts";
 import {
   createGitHubConnectionResolver,
   type GitHubConnectionResolver,
 } from "./github-connection-resolver.ts";
+import { privateRepositoriesOf } from "./private-repositories.ts";
 
 /**
  * How long a run may wait to be sent: its branch is held for a minute, and
@@ -237,8 +239,22 @@ export function createGitHubGate(deps: {
       : !githubEffectiveFeatures(settings.features, agent.ceiling).workflows
         ? "over_workspace_ceiling"
         : null;
+  // Its own first, unless the catalog no longer has it as it was pinned.
+  const sessionRepositoryIds = (context: GitHubSessionContext): string[] => {
+    const own = context.repositoryId;
+    const others = additionalRepositoriesOf(
+      catalog,
+      additionalContextOf(context),
+    ).map(({ id }) => id);
+    return own !== null &&
+      !ownRepositoryRevoked(catalog, context) &&
+      Object.hasOwn(catalog.repositories, own) &&
+      catalog.repositories[own]?.url === context.repository?.url
+      ? [own, ...others]
+      : others;
+  };
 
-  return {
+  const gate: ReturnType<typeof createGitHubGate> = {
     async grant(work: GitHubWork): Promise<GitHubGrant | null> {
       const context = await store.context(work.sessionId);
       if (context === null) {
@@ -904,6 +920,22 @@ export function createGitHubGate(deps: {
         .map(({ id }) => id);
     },
 
+    async privateRepositories(sessionId: string): Promise<PrivateRepositories> {
+      const context = await store.context(sessionId);
+      if (context === null) return { names: [], every: false };
+      const ids = sessionRepositoryIds(context);
+      const own = context.repositoryId;
+      const { names, every } = await privateRepositoriesOf(
+        gate.grant,
+        sessionId,
+        ids.flatMap((id) => {
+          const url = catalog.repositories[id]?.url;
+          return url === undefined ? [] : [{ id, url }];
+        }),
+      );
+      return { names, every: every && (own === null || ids.includes(own)) };
+    },
+
     async sessionGrant(
       sessionId: string,
       wanted: RepoRef | null,
@@ -958,19 +990,7 @@ export function createGitHubGate(deps: {
                   message: `GitHub work refused: ${failure}`,
                 },
         });
-      const own = context.repositoryId;
-      const ids = additionalRepositoriesOf(
-        catalog,
-        additionalContextOf(context),
-      ).map(({ id }) => id);
-      if (
-        own !== null &&
-        !ownRepositoryRevoked(catalog, context) &&
-        Object.hasOwn(catalog.repositories, own) &&
-        catalog.repositories[own]?.url === context.repository?.url
-      ) {
-        ids.unshift(own);
-      }
+      const ids = sessionRepositoryIds(context);
       const atGitHubCom = at.host === GITHUB_COM_API.host;
       // One server's token is never for another's API.
       const answersThere = (id: string) => {
@@ -1134,6 +1154,7 @@ export function createGitHubGate(deps: {
       };
     },
   };
+  return gate;
 }
 
 /**
