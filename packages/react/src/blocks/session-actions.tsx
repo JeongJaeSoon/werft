@@ -631,7 +631,6 @@ export function PendingAnswers({
     returned.current = null;
     sentRequest.current =
       items.find((request) => request.request_id === body.request_id) ?? null;
-    view.see(body.request_id);
     const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {

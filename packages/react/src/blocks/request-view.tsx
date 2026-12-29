@@ -1,5 +1,5 @@
 import { RequestPages, RequestStack } from "@werft-ai/ui";
-import { type JSX, type ReactNode, useEffect, useState } from "react";
+import { type JSX, type ReactNode, useState } from "react";
 
 import { useBlockText } from "./text.ts";
 
@@ -22,9 +22,14 @@ export function useRequestView(ids: readonly string[]): RequestView {
   const at =
     found >= 0 ? found : Math.max(0, Math.min(viewed?.at ?? 0, ids.length - 1));
   const id = ids[at];
-  useEffect(() => {
-    if (id !== undefined) setViewed({ id, at });
-  }, [id, at]);
+  // One asked for that is not listed yet stays asked for: only what comes into
+  // view anew takes its place. While drawing, not in an effect, so that a list
+  // just shown is not drawn again.
+  const [shown, setShown] = useState<typeof viewed>(null);
+  if (id !== undefined && (shown?.id !== id || shown.at !== at)) {
+    setShown({ id, at });
+    setViewed({ id, at });
+  }
   return {
     id,
     at,
