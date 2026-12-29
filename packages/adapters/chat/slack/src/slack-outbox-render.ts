@@ -27,6 +27,7 @@ import { withDockerActions } from "./slack-docker-block.ts";
 import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
+import { slackNotStarted } from "./slack-not-started.ts";
 import {
   escapeSlackControls,
   isSafeLink,
@@ -36,7 +37,6 @@ import {
   slackProgressActions,
   slackProgressNoteBlocks,
 } from "./slack-progress-message.ts";
-import { slackDate } from "./slack-prompt-expiry.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackTextSections } from "./slack-sections.ts";
@@ -54,13 +54,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     UserLocale,
     Readonly<
       Record<
-        | "emptyReply"
-        | "uncertain"
-        | "link"
-        | "message"
-        | "web"
-        | "api"
-        | "afterTurn",
+        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
         string
       >
     >
@@ -70,7 +64,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     emptyReply: "답변을 마쳤어요. 내용은 웹에서 확인해 주세요",
     uncertain: "답을 보냈는지 확인하지 못했어요. 웹에서 확인해 주세요",
     link: "웹에서 열기",
-    message: "메시지 보기",
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
@@ -79,7 +72,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     emptyReply: "回答が完了しました。内容はWebで確認してください",
     uncertain: "回答を送信できたか確認できませんでした。Webで確認してください",
     link: "Webで開く",
-    message: "メッセージを見る",
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
@@ -88,7 +80,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     emptyReply: "The answer is done. See it on the web",
     uncertain: "We couldn't confirm the answer was sent. Check it on the web",
     link: "Open on the web",
-    message: "View message",
     web: "Web console",
     api: "API",
     afterTurn: "The background work finished; here is what followed.",
@@ -113,16 +104,10 @@ export function slackInstructionSender(
 
 /** The links a body ends with, whole: the asks it names, then its own. */
 function outboxLink(body: SurfaceOutboxBody): string {
-  const { link, message } =
-    SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
-  const linked = (url: string | undefined, label: string) =>
-    url === undefined || !isSafeLink(url) ? "" : `<${url}|${label}>`;
-  const asks = (body.not_started ?? []).map(({ at, url }) =>
-    `• ${slackDate(at)} ${linked(url, message)}`.trimEnd(),
-  );
-  return [asks.join("\n"), linked(body.link_url, link)]
-    .filter((part) => part !== "")
-    .join("\n\n");
+  const asks = slackNotStarted(body);
+  if (body.link_url === undefined || !isSafeLink(body.link_url)) return asks;
+  const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
+  return `${asks && `${asks}\n\n`}<${body.link_url}|${link}>`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */

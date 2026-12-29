@@ -43,6 +43,7 @@ The agent does work that changes files, runs commands or takes minutes in a thre
 - **Unfinished work**: when work fails, stops partway, is cancelled, or its end cannot be confirmed, the line of that answer says so. Files made until then show with it.
 - **Messages in a thread**: answers to what you ask in a thread stay in that thread.
 - **Unclear work**: when it is not clear what to do, the agent asks in that thread.
+- **Delayed work**: when more than 24 hours have passed since the agent decided to start some work, for example because the server was off, it is not started, and the message that asked for it says so. In Slack the conversation is told once, with everything that was held up in one message that gives each request's time and link. When you are shown what will be done before it starts, the time counts from when you click **Start**. Ask again if you still need it.
 
 **Session details** in a thread shows the tools used and the cost. The short turns of a one-to-one conversation carry no MCP servers and no skills. When work needs them, ask the agent to open a thread, for example "Start this as a new task" ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 

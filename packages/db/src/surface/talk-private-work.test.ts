@@ -53,10 +53,30 @@ async function opened(turnId: ConversationTurnId) {
   };
 }
 
-/** Work asked for on the web and started from the draft its person accepts. */
-async function fromDraft(dm: Dm, goal: string) {
+/** What is kept of what a turn held, set to `told`. */
+const heldAs = (turnId: ConversationTurnId, told: unknown) =>
+  client.query("UPDATE conversation_turns SET told = $2 WHERE id = $1", [
+    turnId,
+    told as never,
+  ]);
+
+/** A turn that kept no telling of all it held. */
+const UNTOLD: readonly [string, unknown][] = [
+  ["nothing is kept of", null],
+  [
+    "more posts than are kept made up",
+    { sources: { direct: [], inherited: [], overflow: true }, notes: false },
+  ],
+];
+
+/**
+ * Work asked for on the web and started from the draft its person accepts;
+ * `told` is what is kept of what the draft's turn held.
+ */
+async function fromDraft(dm: Dm, goal: string, told?: unknown) {
   const { turnId } = await dm.writeOnWeb("go ahead with it");
   await dm.askedForWork(turnId);
+  if (told !== undefined) await heldAs(turnId, told);
   await client.query(
     "UPDATE conversation_turns SET task_draft = $2 WHERE id = $1",
     [
@@ -220,6 +240,30 @@ describe("[보안] work the talk opens stays its person's own", () => {
       staysPrivate: true,
     });
   });
+
+  test.each(UNTOLD)(
+    "where %s what an answer it was told was given from",
+    async (_name, told) => {
+      const dm = await world.person({ linked: false });
+      const { turnId } = await dm.writeOnWeb("when?");
+      await dm.decided(turnId, "in May");
+      await heldAs(turnId, told);
+      const next = await work.askedFor(dm, "go ahead with it");
+      const made = await opened(next.turnId);
+      expect(made.message).toContain("in May");
+      expect(made.staysPrivate).toBe(true);
+    },
+  );
+
+  test.each(UNTOLD)(
+    "where %s what the draft it was started from was made of",
+    async (_name, told) => {
+      const dm = await world.person({ linked: false });
+      const made = await fromDraft(dm, "plan for May", told);
+      expect(made.message).toContain("plan for May");
+      expect(made.staysPrivate).toBe(true);
+    },
+  );
 });
 
 test("[보안] a draft is started with every post the turn that wrote it was told of", async () => {

@@ -297,6 +297,7 @@ export async function a2Statements(
       dm: { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
       stopped: false,
+      late: false,
     };
   };
 

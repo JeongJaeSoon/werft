@@ -143,6 +143,7 @@ async function bound() {
     dm: { personUserId: person, surfaceBindingId: dmBinding },
     traceContext: null,
     stopped: false,
+    late: false,
   };
   // The route_to_task turn the hand-off is for, its effect not yet written.
   await db.insert(conversationTurns).values({
