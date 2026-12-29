@@ -26,7 +26,7 @@ const counter = async () =>
   );
 
 describe("checkStorageCounter", () => {
-  test("reads the counter and the turns' bytes, and changes neither", async () => {
+  test("leaves a counter that matches the turns alone, and corrects one that differs", async () => {
     const session = crypto.randomUUID();
     await client.query(
       `INSERT INTO sessions (id, owner_id, repo_url, branch, status)
@@ -44,15 +44,28 @@ describe("checkStorageCounter", () => {
       counterBytes: 9,
       actualBytes: 9,
     });
-    await client.query(
-      "UPDATE storage_usage SET bytes = bytes + 5 WHERE scope = 'installation'",
-    );
-    expect(await checkStorageCounter(db, { timeoutMs: 60_000 })).toEqual({
-      outcome: "checked",
-      counterBytes: 14,
-      actualBytes: 9,
+    for (const drifted of [14, 2, 0]) {
+      await client.query(
+        "UPDATE storage_usage SET bytes = $1 WHERE scope = 'installation'",
+        [drifted],
+      );
+      expect(await checkStorageCounter(db, { timeoutMs: 60_000 })).toEqual({
+        outcome: "checked",
+        counterBytes: drifted,
+        actualBytes: 9,
+        correctedBytes: 9,
+      });
+      expect(await counter()).toBe(9);
+    }
+  });
+
+  test("makes the counter's row again when it is gone", async () => {
+    await client.query("DELETE FROM storage_usage");
+    expect(await checkStorageCounter(db, { timeoutMs: 60_000 })).toMatchObject({
+      counterBytes: 0,
+      correctedBytes: 9,
     });
-    expect(await counter()).toBe(14);
+    expect(await counter()).toBe(9);
   });
 
   test("the scan's timeout is the transaction's own", async () => {

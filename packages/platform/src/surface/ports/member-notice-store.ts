@@ -1,4 +1,5 @@
 import type {
+  ConversationDeleteReason,
   ConversationHideReason,
   ConversationHideRequestState,
   HiddenConversationReason,
@@ -56,6 +57,25 @@ export type MemberNotice =
       kind: "conversation_hide_asked";
       facts: { requester_name: string; reason: ConversationHideReason | null };
     }
+  /** To the primary owner: another owner booked a conversation's deletion. */
+  | {
+      kind: "conversation_deletion_scheduled";
+      facts: NoticedConversation & {
+        hidden_id: string;
+        booker_name: string;
+        requester_name: string | null;
+        reason: ConversationDeleteReason;
+        delete_after: string;
+      };
+    }
+  /**
+   * To the owner who booked it: the primary owner called it off. They may not
+   * see the conversation, so its id alone names it.
+   */
+  | {
+      kind: "conversation_deletion_cancelled";
+      facts: { hidden_id: string; short_id: string };
+    }
   /** To the primary owner: booked deletions were let go, all told at once. */
   | { kind: "conversation_deletions_released"; facts: { count: number } }
   /**
@@ -98,6 +118,8 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   conversation_hide_done: true,
   conversation_hide_refused: true,
   conversation_hide_asked: true,
+  conversation_deletion_scheduled: true,
+  conversation_deletion_cancelled: true,
   conversation_deletions_released: true,
   slack_apps_to_approve: true,
   malicious_package_found: true,
@@ -146,7 +168,7 @@ export type MemberNoticeSkip =
   | "account_changed"
   /** No app is left that this person may approve. */
   | "nothing_to_approve"
-  /** What it asked for was settled before it was sent. */
+  /** What it is about was settled before it was sent. */
   | "already_settled";
 
 /** A notice taken for sending, its person checked in the same transaction. */
@@ -170,15 +192,27 @@ export type MemberNoticeSettle =
   | { status: "failed"; errorCode: string; disconnected?: boolean }
   | { status: "uncertain"; errorCode: string };
 
-/** A sent request to hide a conversation, which was settled since. */
+/** A sent notice of what its person could settle, which was settled since. */
 export type MemberNoticeOver = Pick<
   MemberNoticeClaim,
   "id" | "workspaceId" | "workspaceName" | "slackAppId" | "locale" | "attempts"
 > & {
   channelId: string;
   slackTs: string;
-  /** Null for a person who may not settle one any more. */
-  settled: HideAskSettled | null;
+} & MemberNoticeSettled;
+
+/** `settled` is null for a person who may not settle one any more. */
+export type MemberNoticeSettled =
+  | { kind: "conversation_hide_asked"; settled: HideAskSettled | null }
+  | {
+      kind: "conversation_deletion_scheduled";
+      settled: DeletionSettled | null;
+    };
+
+/** `begun`: its time came, after which nobody calls it off. */
+export type DeletionSettled = {
+  short_id: string;
+  state: "cancelled" | "begun";
 };
 
 export type HideAskSettled = {
@@ -206,8 +240,8 @@ export type MemberNoticeStore = {
     result: MemberNoticeSettle,
   ): Promise<void>;
   /**
-   * Takes the next message sent to an owner that asks for what is settled by
-   * now, or null. One whose pass dies is taken again: an edit may be repeated.
+   * Takes the next message sent to an owner about what is settled by now, or
+   * null. One whose pass dies is taken again: an edit may be repeated.
    */
   claimOver(): Promise<MemberNoticeOver | null>;
   /** `retryInMs` null: the message says what became of it, or takes no edit. */

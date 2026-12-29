@@ -99,17 +99,16 @@ jobs:
           retention-days: 14
 
   # A job of its own, not a last step: a job timeout cancels every step left
-  # in that job, so only another job still sees a check that hung. One open
-  # issue per signal: repeats append to it. Only a run of main opens one: a
-  # pull request's red check already says it, and a run of a branch is a person
-  # who is watching it. A cancelled run says nothing about main, except a
-  # cancelled nightly, which nobody cancels but a hung check.
-  report-failure:
+  # in that job, so only another job still sees a check that hung. A green
+  # run closes the issue. Only a run of main counts: a pull request's red check
+  # already says it, and a run of a branch is a person who is watching it. A
+  # cancelled run says nothing about main, except a cancelled nightly, which
+  # nobody cancels but a hung check.
+  report:
     needs: keycloak-login
     if: >-
       always() && github.ref == 'refs/heads/main' &&
-      (needs.keycloak-login.result == 'failure' ||
-      (needs.keycloak-login.result == 'cancelled' && github.event_name == 'schedule'))
+      (needs.keycloak-login.result != 'cancelled' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -118,7 +117,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Open or update the Keycloak login failure issue
+      - name: Bring the issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -129,7 +128,7 @@ jobs:
             echo "<!-- ci-keycloak-login-failure -->"
             echo "The Keycloak login check ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
             echo
-            echo "The \`keycloak-login.sh\` step names the sub-feature that failed (\`FAIL <name>: …\`); the \`keycloak-login-record\` artifact has its screenshot, the compose logs and Chrome's log. Reproduce with \`scripts/verify/keycloak-up.sh\`, then \`keycloak-login.sh <run id>\`. Close this issue once the failure is understood; the next failure opens a new one."
+            echo "The \`keycloak-login.sh\` step names the sub-feature that failed (\`FAIL <name>: …\`); the \`keycloak-login-record\` artifact has its screenshot, the compose logs and Chrome's log. Reproduce with \`scripts/verify/keycloak-up.sh\`, then \`keycloak-login.sh <run id>\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-keycloak-login-failure \
+          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-keycloak-login-failure \
             "CI: Keycloak login check failed (nightly)" body.md

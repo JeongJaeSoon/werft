@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
-import { pickBrowserPath } from "../../scripts/verify/browser-path.mjs";
+import {
+  egoServerName,
+  pickBrowserPath,
+} from "../../scripts/verify/browser-path.mjs";
 
 /**
  * The first account of a new single-server installation, in a real browser:
@@ -30,6 +33,7 @@ beforeAll(async () => {
     process.env.WEB_E2E_BROWSER || pickBrowserPath(undefined);
   browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
+    args: [egoServerName()],
     headless: true,
   });
 });

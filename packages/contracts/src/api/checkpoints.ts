@@ -8,6 +8,7 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
+import { FILES_WITHHELD_VALUES } from "./output.ts";
 
 /** Most changed files one checkpoint keeps by name; totals count them all. */
 export const CHECKPOINT_CHANGE_FILES_MAX = 200;
@@ -37,6 +38,17 @@ export const checkpointChangesSchema = z.object({
   files: z.array(checkpointFileChangeSchema).max(CHECKPOINT_CHANGE_FILES_MAX),
   // Changed files past `files`, counted in `files_changed`.
   more_files: z.number().int().nonnegative(),
+  withheld: z
+    .object({
+      reason: z.enum(FILES_WITHHELD_VALUES),
+      files: z.number().int().positive(),
+    })
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "How many of `more_files` are left out because they are given to nobody, and why, as `withheld` of `GET /v1/sessions/{id}/outputs` says. Null when none is. Absent from a server older than the field.",
+    }),
 });
 
 export const sessionCheckpointSchema = z.object({

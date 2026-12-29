@@ -3,6 +3,7 @@ import type {
   RuntimeFingerprint,
 } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
+import type { ChangedOutput } from "./checkpoint-verifier.ts";
 
 /**
  * A request to open a new session from another session's checkpoint.
@@ -54,6 +55,8 @@ export type ForkedCheckpoint = {
   model: string | null;
   outputs: { bytes: number; key: string }[];
   outputsDigest: string | null;
+  /** Every out/ file it takes; absent in a copy settled before it was read. */
+  takenOutputs?: ChangedOutput[];
   runtime: RuntimeFingerprint;
   runtimeProfileScheme: number | null;
   transcriptBytes: number;

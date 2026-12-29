@@ -258,6 +258,11 @@ jobs:
           # for a release or changelog commit, which keeps every domain.
           SELECTED_DOMAINS: ${{ !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && steps.plan.outputs.selected || '' }}
         run: bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"
+      # In a step name, for main-run-checks.sh: what that run passed clears the
+      # failure of an earlier push run.
+      - if: steps.reuse.outputs.reused != ''
+        name: Reused ${{ steps.reuse.outputs.reused }}
+        run: "true"
       # A release reads this step's conclusion (release-auto.sh k8s-smoke):
       # this push skips k8s-smoke only because the PR run of its tree passed it,
       # k8s-smoke-levels too. A push that needed no levels gives no such proof.
@@ -1866,11 +1871,9 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
       # Use step outcomes because continue-on-error keeps the run green.
       # Report setup failures too; the main-push monitor covers timeouts and cancellations.
-      # Manual probes must report failures too, so this step is not gated to push/main.
-      - if: >-
-          !cancelled()
-          && steps.harness.outcome != 'success'
-        name: Open or update the agent-sdk-compat failure issue
+      # A manual run of main counts like a push; a run of a branch does not.
+      - if: '!cancelled()'
+        name: Bring the agent-sdk-compat issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -1885,7 +1888,7 @@ jobs:
             echo "| --- | --- |"
             echo "| scripts/agent-sdk-compat | ${HARNESS} |"
             echo
-            echo "The run itself is green (\`continue-on-error\`). Close this issue once the failure is understood; the next failure reopens a new one."
+            echo "The run itself is green (\`continue-on-error\`)."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-agent-sdk-compat-failure \
+          .github/scripts/upsert-ci-issue.sh "$HARNESS" ci-agent-sdk-compat-failure \
             "CI: agent-sdk-compat failed (non-blocking job)" body.md
