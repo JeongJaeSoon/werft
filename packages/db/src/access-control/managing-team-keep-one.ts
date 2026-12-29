@@ -7,9 +7,9 @@ import { rowsOf } from "../statement-rows.ts";
 
 // The rule of migration managing_team_keep_one: an agent's managing team keeps
 // an active member, a live row of a person enabled in the agent's workspace.
-// Agents of the holding team (migration 0243), archived agents and deleted
-// ones are not held to it. The store answers first, under the team-row lock
-// the trigger takes too, so the trigger only meets a change the store missed.
+// Archived agents and deleted ones are not held to it. The store answers
+// first, under the team-row lock the trigger takes too, so the trigger only
+// meets a change the store missed.
 
 const TEAM_MANAGER: TeamMemberRole = "manager";
 
@@ -47,21 +47,16 @@ const activeMember = (
 export const leftWithoutManager = (error: unknown): boolean =>
   findPgError(error, "23514")?.constraint === "team_managers_keep_one";
 
-/**
- * Whether the locked team has an active manager besides `except`. The holding
- * team is held to none: null.
- */
+/** Whether the locked team has an active manager besides `except`. */
 export async function hasOtherManager(
   tx: Database,
   teamId: string,
   except: string | null = null,
-): Promise<boolean | null> {
+): Promise<boolean> {
   const result = await tx.execute(
-    sql`select case when t.holds_unassigned then null
-        else ${activeMember(sql`t.id`, except, "manager")} end as ok
-      from member_teams t where t.id = ${teamId}::uuid`,
+    sql`select ${activeMember(sql`${teamId}::uuid`, except, "manager")} as ok`,
   );
-  return rowsOf<{ ok: boolean | null }>(result)[0]?.ok ?? null;
+  return rowsOf<{ ok: boolean }>(result)[0]?.ok === true;
 }
 
 /** Whether the locked team has an active person besides `except`. */
@@ -114,7 +109,6 @@ export async function agentsLeftEmpty(
           ids.map((id) => sql`${id}::uuid`),
           sql`, `,
         )})
-          and not t.holds_unassigned
           and (t.archived_at is not null or not ${activeMember(sql`t.id`, leaving, who)})`,
     ),
   ).map((row) => row.id);
@@ -123,10 +117,9 @@ export async function agentsLeftEmpty(
 }
 
 /**
- * Whether `teamId` may manage an agent under the rule: the holding team (not
- * held to it) or a team with an active manager. Locks the team row as
- * `agentsLeftEmpty` does, so a removal that would take the last one waits or
- * is seen.
+ * Whether `teamId` may manage an agent under the rule: it has an active
+ * manager. Locks the team row as `agentsLeftEmpty` does, so a removal that
+ * would take the last one waits or is seen.
  */
 export async function teamHasManager(
   tx: Database,
@@ -135,11 +128,7 @@ export async function teamHasManager(
   // Two statements: one waiting on the lock reads its snapshot from before
   // the wait, so the members are read only once the lock is held.
   await lockTeamsForRule(tx, [teamId]);
-  const result = await tx.execute(
-    sql`select t.holds_unassigned or ${activeMember(sql`t.id`, null, "manager")} as ok
-      from member_teams t where t.id = ${teamId}::uuid`,
-  );
-  return rowsOf<{ ok: boolean }>(result)[0]?.ok === true;
+  return hasOtherManager(tx, teamId);
 }
 
 /**

@@ -108,6 +108,7 @@ function world(options: { offline?: boolean } = {}) {
     apps: apps.store,
     secrets: secrets.store,
     members: { isMember: async () => false },
+    connected: async () => new Set<string>(),
     api: createSlackBotApi({
       apiUrl: "http://slack.test/api",
       fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {

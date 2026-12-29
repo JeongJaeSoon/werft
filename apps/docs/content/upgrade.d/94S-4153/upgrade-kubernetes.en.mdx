@@ -2,4 +2,6 @@
 
 If a program of yours calls the Werft API, fix it before you upgrade. The changed names, the removed fields and addresses, and what differs after a rollback are in [the same release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스).
 
+Reload any console left open after the upgrade. Until it is reloaded, saving GitHub settings fails, and the Slack tab of some agents may show an error screen.
+
 The chart no longer has messages of its own for Codex images, `codexSandbox`, `slack.inputHoldSec` and `config.aws.secretsManagerEndpointUrl`. Delete them if your values still have them. A worker image that is not Claude's is still refused.

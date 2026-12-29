@@ -13,18 +13,26 @@ import {
   type FormerAction,
   judgeFormerPolicy,
 } from "@werft-ai/testkit/former-permission-policy";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresPermissionStore,
   readPermissionSources,
 } from "./access-control/permission-store.ts";
 import { teamManagersMadeAt } from "./access-control/primary-owner.ts";
+import { sessionVisibleTo } from "./access-control/session-shares.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
+import * as schema from "./schema.ts";
 import { readCatalog } from "./schema-drift.ts";
 import { migrationsWhere } from "./testing/migrations-through.ts";
 import { acting } from "./testing/people.ts";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+  sessionPinColumns,
+} from "./testing/spec-pins.ts";
 import {
   ROLE_MIGRATIONS,
   UPGRADE_GUIDES,
@@ -249,23 +257,6 @@ describe("the roles take their new names", () => {
     );
   }, 60_000);
 
-  test("a holding team nobody led gets no manager, and who managed its agents still does", async () => {
-    const w = await before();
-    await w.client.query(
-      "UPDATE member_team_members SET role = 'member' WHERE user_id = $1",
-      [w.people.heldLead],
-    );
-    const manage = MANAGE.filter((one) => one !== "kept: heldLead");
-    expect(await w.managers(FORMER_RULE)).toEqual(manage);
-    await w.up();
-    expect(await w.managers(THIS_RULE)).toEqual(manage);
-    expect(await w.roles()).toMatchObject({
-      "held: heldLead": "member",
-      "held: heldMate": "member",
-      "held: heldGone": "member",
-    });
-  }, 60_000);
-
   test("no setup link made for a former role is left to use", async () => {
     const w = await before();
     await w.client.query(
@@ -342,6 +333,215 @@ describe("the roles take their new names", () => {
       "1 people would no longer manage an agent",
     );
     expect(await w.roles()).toEqual(roles);
+  }, 60_000);
+});
+
+describe("a team without an enabled manager", () => {
+  type World = Awaited<ReturnType<typeof before>>;
+  const setRole = (w: World, who: Who, role: string) =>
+    w.client.query(
+      "UPDATE member_team_members SET role = $1 WHERE user_id = $2",
+      [role, w.people[who]],
+    );
+  const receipts = async (w: World) =>
+    (
+      await w.client.query(
+        "SELECT operation, status, target_ref, result FROM receipts",
+      )
+    ).rows;
+  /** What the upgrade may not lose: teams, agents and who is on which team. */
+  const kept = async (w: World) =>
+    Promise.all(
+      [
+        "SELECT id, name, archived_at FROM member_teams ORDER BY id",
+        "SELECT id, slug, managing_team_id, status FROM agents ORDER BY id",
+        "SELECT team_id, user_id, removed_at FROM member_team_members ORDER BY team_id, user_id",
+      ].map(async (sql) => (await w.client.query(sql)).rows),
+    );
+  const raised = (w: World, change: object) => ({
+    status: "succeeded",
+    target_ref: { user_id: w.people.primary, workspace_id: w.ws },
+    result: {
+      team_id: w.teams.held,
+      team_name: "held",
+      reason_code: "team_without_manager",
+      ...change,
+    },
+  });
+
+  test("is managed by the primary owner after the upgrade, and the audit log says so", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    const [teams, agents, members] = await kept(w);
+    await w.up();
+    expect(await w.managers(THIS_RULE)).toEqual(
+      [
+        ...MANAGE.filter((one) => one !== "kept: heldLead"),
+        "kept: primary",
+        "own: primary",
+      ].sort(),
+    );
+    expect(await w.roles()).toMatchObject({
+      "held: primary": "manager",
+      "held: heldLead": "member",
+      "held: heldMate": "member",
+      "held: heldGone": "member",
+    });
+    expect(await receipts(w)).toEqual([
+      { operation: "add_team_member", ...raised(w, { role: "manager" }) },
+    ]);
+    const after = await kept(w);
+    expect(after[0]).toEqual(teams);
+    expect(after[1]).toEqual(agents);
+    expect(after[2]).toEqual(expect.arrayContaining(members ?? []));
+    expect(after[2]).toHaveLength((members?.length ?? 0) + 1);
+  }, 60_000);
+
+  test("raises a primary owner who is already a member of it", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    await w.client.query(
+      "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES (gen_random_uuid(), $1, $2, $3, 'member')",
+      [w.ws, w.teams.held, w.people.primary],
+    );
+    const rows = await kept(w);
+    await w.up();
+    expect((await w.roles())["held: primary"]).toBe("manager");
+    expect(await receipts(w)).toEqual([
+      {
+        operation: "set_team_member_role",
+        ...raised(w, { from: "member", to: "manager" }),
+      },
+    ]);
+    expect(await kept(w)).toEqual(rows);
+  }, 60_000);
+
+  test.each([
+    ["disabled in the workspace", "UPDATE memberships SET disabled_at = now()"],
+    ["whose account is disabled", "UPDATE users SET disabled_at = now()"],
+    ["who left it", "UPDATE member_team_members SET removed_at = now()"],
+  ])(
+    "counts a manager %s as none",
+    async (_, change) => {
+      const w = await before();
+      const id = change.includes(" users ") ? "id" : "user_id";
+      await w.client.query(`${change} WHERE ${id} = $1`, [w.people.heldLead]);
+      await w.up();
+      expect((await w.roles())["held: primary"]).toBe("manager");
+      expect(await receipts(w)).toHaveLength(1);
+    },
+    60_000,
+  );
+
+  /** The primary owner's rows of the team, the one that ended first. */
+  const primarys = async (w: World) =>
+    (
+      await w.client.query(
+        "SELECT role, removed_at IS NOT NULL AS ended FROM member_team_members WHERE team_id = $1 AND user_id = $2 ORDER BY 2 DESC",
+        [w.teams.held, w.people.primary],
+      )
+    ).rows;
+  const joined = (w: World, removedAt: string) =>
+    w.client.query(
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role, removed_at) VALUES (gen_random_uuid(), $1, $2, $3, 'member', ${removedAt})`,
+      [w.ws, w.teams.held, w.people.primary],
+    );
+
+  test("takes in a primary owner who once left it, and leaves the row of that time as it was", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    await joined(w, "now()");
+    await w.up();
+    expect(await primarys(w)).toEqual([
+      { role: "member", ended: true },
+      { role: "manager", ended: false },
+    ]);
+    expect(await receipts(w)).toEqual([
+      { operation: "add_team_member", ...raised(w, { role: "manager" }) },
+    ]);
+  }, 60_000);
+
+  test("raises one who left it and is back a member, once", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    await joined(w, "now()");
+    await joined(w, "NULL");
+    await w.up();
+    expect(await primarys(w)).toEqual([
+      { role: "member", ended: true },
+      { role: "manager", ended: false },
+    ]);
+    expect(await receipts(w)).toEqual([
+      {
+        operation: "set_team_member_role",
+        ...raised(w, { from: "member", to: "manager" }),
+      },
+    ]);
+  }, 60_000);
+
+  test("stays as it is once deleted, and so does an empty team that managed no unassigned agent", async () => {
+    const w = await before();
+    await w.client.query(
+      "INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $1, 'empty')",
+      [w.ws],
+    );
+    await setRole(w, "heldLead", "member");
+    await w.client.exec(`
+      SET session_replication_role = replica;
+      UPDATE member_teams SET archived_at = now() WHERE id = '${w.teams.held}';
+      SET session_replication_role = origin;`);
+    const rows = await kept(w);
+    await w.up();
+    expect(await receipts(w)).toEqual([]);
+    expect(await kept(w)).toEqual(rows);
+  }, 60_000);
+
+  test("stays as it is with a manager, also one named just before the upgrade", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    await setRole(w, "heldMate", "lead");
+    const rows = await kept(w);
+    await w.up();
+    expect(await w.roles()).toMatchObject({
+      "held: heldLead": "member",
+      "held: heldMate": "manager",
+    });
+    expect((await w.roles())["held: primary"]).toBeUndefined();
+    expect(await receipts(w)).toEqual([]);
+    expect(await kept(w)).toEqual(rows);
+  }, 60_000);
+
+  test("gets nobody in a workspace without a primary owner", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    // Set and never cleared since: only a workspace as old as that has none.
+    await w.client.exec(`
+      SET session_replication_role = replica;
+      UPDATE workspaces SET primary_owner_user_id = NULL;
+      SET session_replication_role = origin;`);
+    const rows = await kept(w);
+    await w.up();
+    expect(await receipts(w)).toEqual([]);
+    expect(await kept(w)).toEqual(rows);
+  }, 60_000);
+
+  test("keeps its people and agents through going back and upgrading again", async () => {
+    const w = await before();
+    await setRole(w, "heldLead", "member");
+    const schema = await w.catalog();
+    await w.up();
+    const rows = await kept(w);
+    await w.client.exec(wayBackFromRoles());
+    expect(await w.catalog()).toEqual(schema);
+    expect(await kept(w)).toEqual(rows);
+    expect((await w.roles())["held: primary"]).toBe("lead");
+    const { rows: known } = await w.client.query(
+      "SELECT id FROM member_teams WHERE holds_unassigned",
+    );
+    expect(known).toEqual([{ id: w.teams.held }]);
+    await w.up();
+    expect(await kept(w)).toEqual(rows);
+    expect(await receipts(w)).toHaveLength(1);
   }, 60_000);
 });
 
@@ -584,5 +784,181 @@ describe("going back by the guide's SQL", () => {
       [...MANAGE, "own: plain"].sort(),
     );
     expect((await w.roles())["workspace: primary"]).toBe("owner");
+  }, 60_000);
+
+  // The previous release's answer to which sessions every member may see.
+  const FORMER_OPEN = `
+    SELECT s.id FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    LEFT JOIN session_shares sh ON sh.session_id = s.id
+    JOIN agent_team_periods p ON p.agent_id = r.agent_id
+    JOIN member_teams t ON t.id = p.team_id AND t.holds_unassigned
+    WHERE coalesce(s.handed_share_scope, sh.scope, 'workspace') = 'workspace'
+      AND greatest(s.created_at, CASE WHEN sh.scope = 'workspace' AND sh.revision > 0 THEN sh.updated_at END) >= p.started_at
+      AND greatest(s.created_at, CASE WHEN sh.scope = 'workspace' AND sh.revision > 0 THEN sh.updated_at END) < p.ended_at`;
+
+  test("opens no session shared with a team to those outside it, and those in the team keep it", async () => {
+    const w = await before();
+    await w.up();
+    const db = drizzle(w.client, { schema }) as unknown as Database;
+    const agentOf = async (managing: string) => {
+      const releaseId = await makeFixtureRelease(db, { workspaceId: w.ws });
+      const { agentId } = await releaseAgent(db, releaseId);
+      await db
+        .update(schema.agents)
+        .set({ managingTeamId: managing })
+        .where(eq(schema.agents.id, agentId));
+      return { releaseId, agentId };
+    };
+    const session = async (
+      agentReleaseId: string,
+      set: Partial<typeof schema.sessions.$inferInsert> = {},
+      scope?: "private" | "workspace",
+    ) => {
+      const id = randomUUID();
+      await db.insert(schema.sessions).values({
+        id,
+        ownerId: w.ws,
+        workspaceId: w.ws,
+        repoUrl: "https://example.invalid/r.git",
+        branch: "main",
+        createdByUserId: w.people.heldLead,
+        agentReleaseId,
+        ...sessionPinColumns(),
+        ...set,
+      });
+      if (scope !== undefined) {
+        await db
+          .insert(schema.sessionShares)
+          .values({ sessionId: id, ownerId: w.ws, workspaceId: w.ws, scope });
+      }
+      return id;
+    };
+    const kept = await agentOf(w.teams.held);
+    const moved = await agentOf(w.teams.held);
+    const other = await agentOf(w.teams.extra);
+    const came = await agentOf(w.teams.extra);
+    await db.insert(schema.agentAdminTeams).values({
+      workspaceId: w.ws,
+      agentId: kept.agentId,
+      teamId: w.teams.extra,
+    });
+    const at = { teamId: "T0BACK", channelId: "C0BACK" };
+    const installationId = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId: w.ws,
+      appId: "A0BACK",
+      teamId: at.teamId,
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: w.ws,
+      agentId: kept.agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: at.channelId,
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: ["session.read", "session.submit"],
+      ceilingDisclosure: "full",
+    });
+    await db
+      .insert(schema.channelContexts)
+      .values({ id: randomUUID(), workspaceId: w.ws, ...at });
+    const parentConversationId = randomUUID();
+    await db.insert(schema.conversations).values({
+      id: parentConversationId,
+      workspaceId: w.ws,
+      agentId: kept.agentId,
+      kind: "channel",
+      ...at,
+    });
+    const ids = {
+      never: await session(kept.releaseId),
+      shared: await session(kept.releaseId, {}, "workspace"),
+      handed: await session(
+        kept.releaseId,
+        { handedShareScope: "workspace" },
+        "private",
+      ),
+      private: await session(kept.releaseId, {}, "private"),
+      public: await session(kept.releaseId, { parentConversationId }),
+      moved: await session(moved.releaseId),
+      other: await session(other.releaseId),
+      came: await session(came.releaseId),
+      sharedAgain: await session(came.releaseId, {}, "workspace"),
+      movedLater: "",
+    };
+    for (const [{ agentId }, managingTeamId] of [
+      [moved, w.teams.extra],
+      [came, w.teams.held],
+    ] as const) {
+      await db
+        .update(schema.agents)
+        .set({ managingTeamId })
+        .where(eq(schema.agents.id, agentId));
+    }
+    // Begun once the agent had moved, by a team added to it since.
+    ids.movedLater = await session(moved.releaseId);
+    await db.insert(schema.agentAdminTeams).values({
+      workspaceId: w.ws,
+      agentId: moved.agentId,
+      teamId: w.teams.managing,
+    });
+    await db
+      .update(schema.sessionShares)
+      .set({ revision: 1, updatedAt: sql`clock_timestamp()` })
+      .where(eq(schema.sessionShares.sessionId, ids.sharedAgain));
+    const seenBy = async (who: Who) => {
+      const rows = await db
+        .select({ id: schema.sessions.id })
+        .from(schema.sessions)
+        .where(
+          sessionVisibleTo(db, {
+            userId: w.people[who],
+            apiKeyId: null,
+            agentIds: [kept, moved, other, came].map(({ agentId }) => agentId),
+          } as never),
+        );
+      return Object.entries(ids).flatMap(([name, id]) =>
+        rows.some((row) => row.id === id) ? [name] : [],
+      );
+    };
+    const READERS = ["plain", "mate", "heldMate", "extra", "heldLead"] as const;
+    const seen = async () =>
+      Object.fromEntries(
+        await Promise.all(READERS.map(async (who) => [who, await seenBy(who)])),
+      );
+    const now = await seen();
+    expect(now).toEqual({
+      plain: ["public"],
+      mate: ["public", "movedLater"],
+      heldMate: ["never", "shared", "handed", "public", "moved", "sharedAgain"],
+      extra: [
+        "never",
+        "shared",
+        "handed",
+        "public",
+        "other",
+        "came",
+        "movedLater",
+      ],
+      heldLead: Object.keys(ids),
+    });
+
+    await w.client.exec(wayBackFromRoles());
+    const open = await w.client.query<{ id: string }>(FORMER_OPEN);
+    expect(open.rows.map(({ id }) => id)).toEqual([ids.public]);
+    // Another team's is shut there already: its share is left as it was.
+    expect(
+      await db
+        .select()
+        .from(schema.sessionShares)
+        .where(eq(schema.sessionShares.sessionId, ids.other)),
+    ).toEqual([]);
+    // Up again, the shares are still the team's, and nobody's who had none.
+    await w.up();
+    expect(await seen()).toEqual(now);
   }, 60_000);
 });

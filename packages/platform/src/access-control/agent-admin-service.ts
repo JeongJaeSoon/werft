@@ -24,11 +24,9 @@ import {
 } from "./require-permitted.ts";
 import {
   AGENT_HAS_MANAGER,
-  LAST_AGENT_MANAGER,
   MANAGER_SUBJECT_INACTIVE,
   NOT_FOUND,
   SessionServiceError,
-  TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
   TEAM_WITHOUT_MANAGER,
@@ -50,10 +48,8 @@ const REFUSALS = {
     ),
   team_not_found: TEAM_NOT_FOUND,
   team_not_allowed: TEAM_NOT_ALLOWED,
-  team_holding: TEAM_HOLDING,
   team_empty: (result: { agentIds: readonly string[] }) =>
     TEAM_WITHOUT_MANAGER(result.agentIds),
-  last_manager: LAST_AGENT_MANAGER,
   subject_inactive: (result: { reason: AdminSubjectInactiveReason }) =>
     MANAGER_SUBJECT_INACTIVE(result.reason),
   not_ownerless: AGENT_HAS_MANAGER,

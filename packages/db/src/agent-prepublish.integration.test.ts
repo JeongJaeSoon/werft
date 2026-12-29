@@ -42,11 +42,7 @@ import {
 } from "./schema.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import {
-  fixtureTeam,
-  holdFixtureTeam,
-  joinFixtureTeam,
-} from "./testing/fixture-team.ts";
+import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -223,11 +219,10 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   type World = Awaited<ReturnType<typeof world>>;
 
   // Someone inside an agent who does not administer it: a plain member of the
-  // holding team, on an agent that team manages.
-  async function heldAgent(ws: string) {
+  // team that manages it.
+  async function agentWithInsider(ws: string) {
     const insider = await person(ws);
-    await joinFixtureTeam(db, ws, idOf(insider));
-    await holdFixtureTeam(db, ws);
+    await joinFixtureTeam(db, ws, idOf(insider), "member");
     return { insider, ...(await agent(ws)) };
   }
 
@@ -359,7 +354,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       allowed: true,
       basis: "agent_key",
       teamId: null,
-      relation: "team_viewer",
+      relation: "team_member",
     });
     const unbound = await usageOf(db, {
       workspaceId: w.ws,
@@ -483,9 +478,9 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   test("only a person who manages the agent starts and feeds its preview, judged again at every input", async () => {
     const w = await world();
     await publish(w.agentId, w.releaseId);
-    const held = await heldAgent(w.ws);
-    await publish(held.agentId, held.releaseId);
-    expect((await startPreview(held.insider, held.releaseId)).outcome).toBe(
+    const other = await agentWithInsider(w.ws);
+    await publish(other.agentId, other.releaseId);
+    expect((await startPreview(other.insider, other.releaseId)).outcome).toBe(
       "preview_refused",
     );
 

@@ -27,7 +27,6 @@ import * as schema from "../schema.ts";
 import { memoryDocuments, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
-import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import {
   answeringFiles,
   type OldRevision,
@@ -903,7 +902,7 @@ describe("the memory files that no folder could be chosen for", () => {
     expect(await s.folders()).toEqual({ "a.md": `team:${s.team.team_id}` });
   });
 
-  test("the preview names who hears each folder and counts the running sessions that have a file; the team's folder is there only while a team manages the agent", async () => {
+  test("the preview names who hears each folder and counts the running sessions that have a file; no team but the one that manages the agent has a folder to take it", async () => {
     const s = await scene();
     const places = await anywhere(s);
     const a = await s.file("a.md", ...places);
@@ -932,15 +931,6 @@ describe("the memory files that no folder could be chosen for", () => {
     expect((await s.preview(mover, [a])).running_sessions).toBe(1);
     expect(
       await s.store.move(mover, { kind: "team", team_id: randomUUID() }, [
-        { document_id: a as never, revision: 2 },
-      ]),
-    ).toBeNull();
-    await holdFixtureTeam(db, s.workspaceId);
-    expect(
-      (await s.preview(mover, [a])).destinations.map(({ kind }) => kind),
-    ).toEqual(["everyone"]);
-    expect(
-      await s.store.move(mover, s.team, [
         { document_id: a as never, revision: 2 },
       ]),
     ).toBeNull();

@@ -2425,7 +2425,7 @@ test("a heavy job that passed ran every step it carries", () => {
 });
 
 test.each(["k8s-replicas", "k8s-upgrade"])(
-  "%s runs every night and opens an issue when it fails outside a pull request",
+  "%s runs every night and opens an issue when it fails on main",
   (name) => {
     const nightly = Bun.YAML.parse(
       readFileSync(
@@ -2458,12 +2458,12 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
       // release plans none, and that skip is no failure.
       expect(report?.needs).toEqual(["plan", "upgrade"]);
       expect(report?.if).toBe(
-        "always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
+        "always() && github.ref == 'refs/heads/main' && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
       );
     } else {
       expect(report?.needs).toEqual(checked);
       expect(report?.if).toBe(
-        `always() && (${checked.map((job) => `needs.${job}.result != 'success'`).join(" || ")})`,
+        `always() && github.ref == 'refs/heads/main' && (${checked.map((job) => `needs.${job}.result != 'success'`).join(" || ")})`,
       );
     }
     expect(nightly.permissions).toEqual({ contents: "read" });

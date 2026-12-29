@@ -1,6 +1,5 @@
 export {
   agentOf,
-  audienceLimited,
   audienceTeams,
   emergencyStopperName,
   insideTeamNames,
