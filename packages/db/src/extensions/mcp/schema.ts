@@ -5,6 +5,8 @@ import {
   type PhotoContentType,
 } from "@werft-ai/contracts";
 import type {
+  McpSeenTools,
+  McpToolsOff,
   WorkspaceMcpHeldAccount,
   WorkspaceMcpHeldToolList,
   WorkspaceMcpOAuthPin,
@@ -99,6 +101,13 @@ export const workspaceMcpServers = pgTable(
       .$type<Record<string, string>>()
       .notNull()
       .default({}),
+    /**
+     * The tools, of the workspace's list and the agents', that a later read
+     * found new or changed and no owner has given a word for since: off, with
+     * why. A release from before the column lets them through as the default
+     * says.
+     */
+    toolsOff: jsonb("tools_off").$type<McpToolsOff>().notNull().default({}),
     /** The tools the server marked `readOnlyHint: true`. */
     toolsReadOnly: text("tools_read_only").array().notNull().default([]),
     /**
@@ -315,10 +324,15 @@ export const workspaceMcpConnections = pgTable(
     /**
      * The tools the server listed to this connection's own credential, for an
      * agent's or a person's: the workspace's list is on the server's row. It
-     * says nothing once the connection's generation is another. A person's
-     * list is for that person alone.
+     * says nothing once the connection's generation is another, but for what
+     * the next read finds changed. A person's list is for that person alone.
      */
     toolList: jsonb("tool_list").$type<WorkspaceMcpHeldToolList>(),
+    /**
+     * What a session was last given of the server's tools with this
+     * connection, kept only while that differs from the list read here.
+     */
+    seenTools: jsonb("seen_tools").$type<McpSeenTools>(),
     /**
      * The account the server knows this connection by, and whether it is a
      * service account, whose key then renews the access token. Like the list,
