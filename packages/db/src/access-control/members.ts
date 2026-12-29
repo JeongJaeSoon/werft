@@ -21,6 +21,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNull,
   notInArray,
@@ -33,6 +34,7 @@ import {
   agentReleases,
   agents,
   apiKeys,
+  invites,
   memberships,
   sessionOutcomes,
   sessions,
@@ -75,6 +77,15 @@ const OPERATIONS = {
   account: { true: "disable_user", false: "enable_user" },
 } as const;
 
+const pendingInvitesFrom = (userId: string, workspaceId: string | null) =>
+  and(
+    eq(invites.invitedBy, userId),
+    workspaceId === null ? undefined : eq(invites.workspaceId, workspaceId),
+    isNull(invites.acceptedAt),
+    isNull(invites.revokedAt),
+    gt(invites.expiresAt, DB_NOW),
+  );
+
 // Every web session of the user ends, whichever scope: a cookie resolves to
 // the oldest live membership, so one kept alive could carry on elsewhere.
 // `workspaceId` null means every workspace the account is in.
@@ -111,6 +122,11 @@ async function cutOff(
     workspaceId,
     userId,
   );
+  const invitesRevoked = await tx
+    .update(invites)
+    .set({ revokedAt: DB_NOW })
+    .where(pendingInvitesFrom(userId, workspaceId))
+    .returning({ id: invites.id });
   const turnsStopped = await stopRequesterTurns(
     tx,
     { userId, workspaceId, principal: by, actor: receiptActorOf(by) },
@@ -123,6 +139,7 @@ async function cutOff(
     revokedWebSessions: sessionsRevoked.length,
     revokedPersonalKeys: keysRevoked.length,
     revokedLinkedAccounts: linkedAccountsRevoked,
+    revokedInviteIds: invitesRevoked.map((invite) => invite.id),
     sessionsFrozen: frozen.length,
     turnsStopped,
   };
@@ -134,7 +151,7 @@ async function cutOff(
 // disable could commit after the liveness read below. The tables are written
 // as the quoted names drizzle renders: the sessions function only takes SQL
 // written here.
-async function release(
+export async function releaseSessionsOf(
   tx: Database,
   userId: string,
   workspaceId: string | null,
@@ -167,7 +184,21 @@ async function setAccess(
     // Ahead of the user rows: handing the workspace over waits for this,
     // and this sees who it named.
     const settings = await lockLoginSettings(tx, "share");
-    // Lock order: user, then membership, then web session. The user rows
+    // An accept holds its invite while it waits for the sender's rows below.
+    if (disabled) {
+      await tx
+        .select({ id: invites.id })
+        .from(invites)
+        .where(
+          pendingInvitesFrom(
+            userId,
+            scope === "membership" ? workspaceId : null,
+          ),
+        )
+        .orderBy(asc(invites.id))
+        .for("update");
+    }
+    // Lock order: invite, user, membership, web session. The user rows
     // come first even when only a membership changes: re-checked after a
     // membership lock wait, a joined row is still the old snapshot's, so an
     // account disabled meanwhile would read as live.
@@ -348,7 +379,11 @@ async function setAccess(
             userId,
           ),
         }
-      : await release(tx, userId, scope === "membership" ? workspaceId : null);
+      : await releaseSessionsOf(
+          tx,
+          userId,
+          scope === "membership" ? workspaceId : null,
+        );
     const [member] = await tx
       .select(memberColumns)
       .from(memberships)
@@ -373,6 +408,7 @@ async function setAccess(
             revoked_web_sessions: effects.revokedWebSessions,
             revoked_personal_keys: effects.revokedPersonalKeys,
             revoked_linked_accounts: effects.revokedLinkedAccounts,
+            revoked_invite_ids: effects.revokedInviteIds,
             sessions_frozen: effects.sessionsFrozen,
             turns_stopped: effects.turnsStopped,
             agents_left_without_manager: effects.agentsLeftWithoutAdmin.map(

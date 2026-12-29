@@ -1147,9 +1147,9 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       ...meAs(me()),
       ...server.routes,
       "POST /v1/sessions": () =>
-        apiError(409, "RELEASE_SPEC_UNAVAILABLE", "unreadable", false, {
-          reason_code: "release_unreadable",
-          release_id: OLDER,
+        apiError(409, "AGENT_SETTINGS_UNAVAILABLE", "unreadable", false, {
+          reason_code: "settings_unreadable",
+          settings_id: OLDER,
           unreadable: "policy_pins_unreadable",
         }),
     });
@@ -1167,9 +1167,9 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       ...meAs(me()),
       ...server.routes,
       "POST /v1/sessions": () =>
-        apiError(409, "RELEASE_SPEC_UNAVAILABLE", "unreadable", false, {
-          reason_code: "release_unreadable",
-          release_id: OLDER,
+        apiError(409, "AGENT_SETTINGS_UNAVAILABLE", "unreadable", false, {
+          reason_code: "settings_unreadable",
+          settings_id: OLDER,
           unreadable: "policy_pins_unreadable",
         }),
     });

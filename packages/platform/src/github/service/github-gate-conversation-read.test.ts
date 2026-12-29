@@ -83,7 +83,6 @@ function row(
     repositories: ["app", "orphan", "ghes"],
     features: { ...GITHUB_FEATURES_NONE, workflows: true },
     actionsAllow: [],
-    startRepositoryId: null,
     pushAttached: null,
     revision: 5,
     updatedBy: crypto.randomUUID(),

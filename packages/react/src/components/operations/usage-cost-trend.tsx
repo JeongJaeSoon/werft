@@ -9,25 +9,15 @@ import {
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { ChartColumn } from "lucide-react";
 import { type JSX, type ReactNode, useState } from "react";
 
 import { useWerft } from "../../provider.tsx";
-import {
-  type ChartOrTable,
-  ChartTableSwitch,
-  type CostColumn,
-  CostTable,
-} from "./cost-table.tsx";
+import { costWithUnknownPrice } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import {
   averageOf,
   costMeasure,
-  groupRows,
   hatchNote,
-  pickIn,
-  pickOf,
-  pieceSize,
   USAGE_SERIES,
   UsageBars,
   type UsageRow,
@@ -61,8 +51,15 @@ function nameOf(top: Top, messages: UsageCostTrendMessages): string {
   return top.label ?? top.key ?? messages.noName;
 }
 
-export interface CostName extends CostColumn {
+/** A part of every bar: a top name, in its hue, or the rest. */
+export interface CostName {
+  /** The top key, `none` for the null key, `rest` for the rest. */
+  readonly id: string;
+  readonly name: string;
+  readonly series: BarChartSeries;
   readonly amount: number;
+  /** Its calls of unknown price, which the amount leaves out. */
+  readonly unknownCalls: number;
 }
 
 /** The split's names in a chart's order, then the rest, with their amounts. */
@@ -74,26 +71,41 @@ export function costNames(
   restCount?: number,
 ): CostName[] {
   const tops = series.top ?? [];
-  const rest = rows.reduce((sum, row) => sum + row.rest, 0);
+  const sum = (of: (row: UsageRow) => number) =>
+    rows.reduce((all, row) => all + of(row), 0);
+  const rest = sum((row) => row.rest);
+  const unknownRest = sum((row) => row.unknown.rest);
   return [
     ...tops.map((top, index) => ({
       id: top.key ?? top.kind,
       name: top.kind === "hidden" ? hiddenAgent : nameOf(top, messages),
       series: USAGE_SERIES[index] ?? ("rest" as const),
-      amount: rows.reduce((sum, row) => sum + (row.parts[index] ?? 0), 0),
+      amount: sum((row) => row.parts[index] ?? 0),
+      unknownCalls: sum((row) => row.unknown.parts[index] ?? 0),
     })),
-    ...(rest > 0 || tops.length === 0
+    ...(rest > 0 || unknownRest > 0 || tops.length === 0
       ? [
           {
             id: "rest",
             name: messages.rest(restCount),
             series: "rest" as const,
             amount: rest,
+            unknownCalls: unknownRest,
           },
         ]
       : []),
   ];
 }
+
+/** An amount's part of the total; "—" where none of it is known. */
+export const costShare = (
+  amount: number,
+  total: number,
+  unknownCalls: number,
+): string =>
+  amount === 0 && unknownCalls > 0
+    ? "—"
+    : `${total > 0 ? Math.round((amount / total) * 100) : 0}%`;
 
 /** A name's hue beside it. */
 export function Swatch({
@@ -121,8 +133,6 @@ export interface UsageCostTrendProps {
   readonly onDetails?: (() => void) | undefined;
   /** Opens the details at the pressed bar, as `UsageDetails` takes it. */
   readonly onPick?: ((pick: string) => void) | undefined;
-  /** Over the buckets' table: every name with its sessions and tokens. */
-  readonly names?: ReactNode;
   /** In place of the figure and chart when the series failed. */
   readonly error?: ReactNode;
   readonly messages?: Partial<UsageCostTrendMessages> | undefined;
@@ -131,8 +141,7 @@ export interface UsageCostTrendProps {
 /**
  * The period's cost in the buckets the API picked for it, each bar stacked
  * by the split's five largest names and a grey rest on top, so a bar is the
- * bucket's whole cost; or the same buckets in a table, newest first. A press
- * on a name brings its part out.
+ * bucket's whole cost. A press on a name brings its part out.
  */
 export function UsageCostTrend({
   series,
@@ -141,7 +150,6 @@ export function UsageCostTrend({
   days,
   onDetails,
   onPick,
-  names,
   error,
   messages: override,
 }: UsageCostTrendProps): JSX.Element {
@@ -161,27 +169,27 @@ export function UsageCostTrend({
     undefined,
   );
   const phone = useMediaQuery(PHONE_QUERY, false);
-  const [view, setView] = useState<ChartOrTable>("chart");
   const [pick, setPick] = useState<string>();
   const rows = series ? usageRows(series) : [];
-  const columns = series
+  const names = series
     ? costNames(series, rows, messages, table.hiddenAgent, restCount)
     : [];
   // A pick the period or the split no longer has is no pick.
-  const picked = columns.find((column) => column.id === pick);
-  const withRest = columns.at(-1)?.id === "rest";
-  const chart = view === "chart";
+  const picked = names.find((name) => name.id === pick);
   const unit = series?.bucket ?? "day";
-  // A phone's table puts together what its chart does; a week stays a week.
-  const pieces = phone && unit !== "week" ? pieceSize(unit, rows.length) : 1;
   const costs = usageCosts(series);
+  const words = { format, unknownPrice: unpriced };
   // Nothing priced: a $0.00 would read as free.
-  const usd = (amount: number) =>
-    amount === 0 && (series?.unknown_price.call_count ?? 0) > 0
-      ? unpriced.noAmount
-      : format.usd(amount);
+  const usd = (
+    amount: number,
+    unknownCalls = costs.unknown.total.call_count,
+  ) =>
+    amount === 0 && unknownCalls > 0 ? unpriced.noAmount : format.usd(amount);
+  const ofSessions = costs.unknown.sessions.call_count;
+  const ofTalk = costs.unknown.conversations.call_count;
+  const talked = costs.conversations > 0 || ofTalk > 0;
   const average = averageOf(rows, unit, costs.total);
-  const averageText = `${messages.average[unit]} ${format.usd(average)}`;
+  const averageText = `${messages.average[unit]} ${usd(average)}`;
   const label = messages.chart(
     filters.splits[split],
     days === 1 ? messages.hours24 : filters.days(days),
@@ -191,29 +199,22 @@ export function UsageCostTrend({
     "aria-pressed": picked?.id === id,
     onClick: () => setPick(picked?.id === id ? undefined : id),
   });
-  const hatch = chart ? hatchNote(rows, messages) : undefined;
+  const hatch = hatchNote(rows, messages);
   return (
     <UsageCard
       card="cost"
       title={`${messages.title} · ${filters.splits[split]}`}
       views={
-        <span className="flex items-center gap-2">
-          <ChartTableSwitch
-            view={view}
-            onViewChange={setView}
-            icon={ChartColumn}
-          />
-          {onDetails ? (
-            <Button
-              variant="outline"
-              size="sm"
-              aria-haspopup="dialog"
-              onClick={onDetails}
-            >
-              {messages.details}
-            </Button>
-          ) : null}
-        </span>
+        onDetails ? (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-haspopup="dialog"
+            onClick={onDetails}
+          >
+            {messages.details}
+          </Button>
+        ) : undefined
       }
     >
       {error ? (
@@ -236,33 +237,34 @@ export function UsageCostTrend({
                 <span>
                   {[
                     kpis.estimated,
-                    ...(costs.conversations > 0
+                    ...(talked
                       ? [
                           kpis.costSplit(
-                            format.usd(costs.sessions),
-                            format.usd(costs.conversations),
+                            usd(costs.sessions, ofSessions),
+                            usd(costs.conversations, ofTalk),
                           ),
                         ]
                       : []),
-                    ...(phone && chart ? [averageText] : []),
+                    ...(phone ? [averageText] : []),
                   ].join(" · ")}
                 </span>
                 {costs.count > 0 ? (
                   <span>
-                    {messages.perSession(usd(costs.sessions / costs.count))}
-                    {costs.conversations > 0
-                      ? ` (${messages.withoutTalk})`
-                      : null}
+                    {messages.perSession(
+                      usd(costs.sessions / costs.count, ofSessions),
+                    )}
+                    {talked ? ` (${messages.withoutTalk})` : null}
                   </span>
                 ) : null}
                 {unknownPriceNote({
                   messages: { ...kpis, tokensNote: "" },
                   format,
                   unpriced,
-                  unknownPrice: series.unknown_price,
+                  unknownPrice: costs.unknown.total,
+                  known: costs.total > 0,
                 })}
               </Text>
-              {phone || !chart ? null : (
+              {phone ? null : (
                 <Text
                   as="span"
                   variant="meta"
@@ -279,9 +281,9 @@ export function UsageCostTrend({
           )}
         </div>
       )}
-      {error ? null : chart ? (
+      {error ? null : (
         <div className="flex min-w-0 flex-col gap-3 px-4 pt-1">
-          {phone || columns.length < 2 ? null : (
+          {phone || names.length < 2 ? null : (
             <fieldset
               aria-label={filters.splits[split]}
               className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
@@ -289,17 +291,17 @@ export function UsageCostTrend({
               <button {...press(undefined)} className={cn(PRESSED, CHIP)}>
                 {messages.all}
               </button>
-              {columns.map((column) => (
+              {names.map((name) => (
                 <button
-                  key={column.id}
-                  {...press(column.id)}
-                  title={column.name}
+                  key={name.id}
+                  {...press(name.id)}
+                  title={`${name.name} · ${costWithUnknownPrice(words, name.amount, name.unknownCalls)}`}
                   className={cn(PRESSED, CHIP)}
                 >
-                  <Swatch series={column.series} />
-                  <span className="truncate">{column.name}</span>
-                  <span className="font-semibold tabular-nums">
-                    {format.usd(column.amount)}
+                  <Swatch series={name.series} />
+                  <span className="truncate">{name.name}</span>
+                  <span className="flex-none font-semibold tabular-nums">
+                    {usd(name.amount, name.unknownCalls)}
                   </span>
                 </button>
               ))}
@@ -313,60 +315,39 @@ export function UsageCostTrend({
               rows={rows}
               unit={unit}
               label={label}
-              measure={costMeasure(format.usd)}
-              names={columns.map((column) => column.name)}
+              measure={costMeasure(words)}
+              names={names.map((name) => name.name)}
               picked={picked?.series}
               average={average}
               onPick={onPick}
             />
           )}
-          {phone && columns.length > 1 ? (
+          {phone && names.length > 1 ? (
             <fieldset
               aria-label={filters.splits[split]}
               className="-mx-4 my-0 flex min-w-0 flex-col border-0 p-0"
             >
-              {columns.map((column) => (
+              {names.map((name) => (
                 <button
-                  key={column.id}
-                  {...press(column.id)}
+                  key={name.id}
+                  {...press(name.id)}
                   className={cn(PRESSED, LINE)}
                 >
-                  <Swatch series={column.series} />
+                  <Swatch series={name.series} />
                   <span className="min-w-0 flex-1 truncate text-left">
-                    {column.name}
+                    {name.name}
                   </span>
                   <span className="font-semibold tabular-nums">
-                    {format.usd(column.amount)}
+                    {usd(name.amount, name.unknownCalls)}
                   </span>
                   <span className="w-10 text-right text-description text-muted-foreground tabular-nums">
-                    {`${costs.total > 0 ? Math.round((column.amount / costs.total) * 100) : 0}%`}
+                    {costShare(name.amount, costs.total, name.unknownCalls)}
                   </span>
                 </button>
               ))}
             </fieldset>
           ) : null}
         </div>
-      ) : (
-        <>
-          {names}
-          <CostTable
-            label={label}
-            rows={groupRows(rows, pieces).map((row) => ({
-              ...row,
-              partial: row.unreported,
-              inside:
-                pieces > 1
-                  ? pickIn(rows, pieces, pickOf(row, pieces))?.inside
-                  : undefined,
-            }))}
-            columns={columns}
-            valuesOf={(row) => [...row.parts, ...(withRest ? [row.rest] : [])]}
-            week={unit === "week" || (unit === "day" && pieces > 1)}
-            loading={series === undefined}
-            messages={messages}
-            usd={format.usd}
-          />
-        </>
       )}
       {error ? null : (
         <p className="m-0 px-4 text-description text-muted-foreground leading-5">
@@ -374,7 +355,7 @@ export function UsageCostTrend({
             ...(hatch ? [hatch] : []),
             ...(unit === "week" ? [messages.weekNote] : []),
             messages.note,
-          ].join(" ")}
+          ].join(locale === "ja" ? "" : " ")}
         </p>
       )}
     </UsageCard>

@@ -231,9 +231,7 @@ export function RepositoryList({
     setFrom(1);
   }, [gone, setFrom]);
 
-  const own =
-    list.data?.unavailable === "ceiling_listed" ||
-    list.data?.unavailable === "no_active_release";
+  const own = list.data?.unavailable === "ceiling_listed";
   const shown = own || list.data === undefined ? [] : list.data.repositories;
   const rows = repositoryRows(
     data,

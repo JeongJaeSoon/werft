@@ -76,6 +76,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "enable_user",
   "create_agent",
   "update_agent",
+  "save_agent_settings",
+  // No longer written: the name `save_agent_settings` had, on receipts from
+  // before.
   "create_agent_release",
   "activate_agent",
   // The agent's delete: the row is kept, its keys and Slack links revoked.

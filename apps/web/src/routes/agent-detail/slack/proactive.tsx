@@ -74,7 +74,7 @@ export function SlackProactive({
         ),
       );
       // Turning it on may have changed how the agent answers too.
-      void cache.invalidateQueries({ queryKey: [...key, "notice"] });
+      void cache.invalidateQueries({ queryKey: [...key, "conversation"] });
       void cache.invalidateQueries({ queryKey: responseServersKey(client) });
     },
     // A read started during the save may hold the old value; drop it and

@@ -58,7 +58,7 @@ export type SessionServiceDeps = {
     notRunnableReason(
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
-    ): Promise<"agent_inactive" | "release_unapproved" | null>;
+    ): Promise<"agent_inactive" | "settings_unapproved" | null>;
     agentGitHubSettings(
       agentId: string,
     ): Promise<AgentGitHubSettingsRow | null>;

@@ -274,9 +274,13 @@ async function connected(w: World) {
       { repository_id: repositories[0], workflow: "ci.yml" },
       { repository_id: repositories[1], workflow: "ci.yml" },
     ],
-    startRepositoryId: repositories[1],
     pushAttached: "deny",
   });
+  // Left by a version that still kept a start repository.
+  await db
+    .update(agentGitHubSettings)
+    .set({ startRepositoryId: repositories[1] })
+    .where(eq(agentGitHubSettings.agentId, agentId));
   return {
     secrets: [await secret(w, agentId, "one"), await secret(w, agentId, "two")],
     addresses: [

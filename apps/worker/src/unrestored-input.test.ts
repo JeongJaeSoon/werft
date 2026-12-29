@@ -80,7 +80,7 @@ test("names the merged branches the remote has and this branch does not", () => 
 
 test("with no name to show, says only how many files", () => {
   expect(unrestoredInputLine({ count: 3, paths: [] })).toBe(
-    "This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): 3 files with a name that cannot be shown.",
+    "This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out or symbolic links git does not track. These are not on disk now and may need to be made again (for example by installing dependencies or building again): 3 files with a name that cannot be shown.",
   );
   expect(unrestoredInputLine({ count: 1, paths: [] })).toEndWith(
     ": 1 file with a name that cannot be shown.",

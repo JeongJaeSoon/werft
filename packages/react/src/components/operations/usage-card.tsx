@@ -2,14 +2,15 @@ import { cn, Text } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useId } from "react";
 
 /**
- * The first big time chart of a usage tab (cost, tool calls, budget) is the
- * one card that switches between its chart and its table, and the seats card
- * switches between its spans; every other card has one view and no switch.
+ * The cost card opens its details and the seats card switches between its
+ * spans; every other card has one view and no control.
  */
-export type UsageViewCardId = "cost" | "toolCalls" | "budget" | "seats";
+export type UsageViewCardId = "cost" | "seats";
 
 export type UsageCardId =
   | UsageViewCardId
+  | "toolCalls"
+  | "budget"
   | "initiator"
   | "outcomes"
   | "review"

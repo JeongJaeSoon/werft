@@ -404,8 +404,6 @@ const lifetimeColumns = {
   web_session_max_days: loginSettings.webSessionMaxDays,
   personal_key_max_days: loginSettings.personalKeyMaxDays,
   agent_key_max_days: loginSettings.agentKeyMaxDays,
-  operator_key_max_days: loginSettings.operatorKeyMaxDays,
-  workspace_key_max_days: loginSettings.orgAdminKeyMaxDays,
 };
 
 type AppliedKind = "personal" | "agent";
@@ -502,8 +500,6 @@ export function createPostgresLoginSettingsStore(
             webSessionMaxDays: change.web_session_max_days,
             personalKeyMaxDays: change.personal_key_max_days,
             agentKeyMaxDays: change.agent_key_max_days,
-            operatorKeyMaxDays: change.operator_key_max_days,
-            orgAdminKeyMaxDays: change.workspace_key_max_days,
             updatedAt: DB_NOW,
           })
           .returning(lifetimeColumns);
@@ -550,14 +546,6 @@ export function createPostgresLoginSettingsStore(
       return {
         personal: of("personal"),
         agent: of("agent"),
-        operator_without_expiry: await db.$count(
-          apiKeys,
-          and(
-            eq(apiKeys.kind, "operator"),
-            isNull(apiKeys.expiresAt),
-            isNull(apiKeys.revokedAt),
-          ),
-        ),
       };
     },
 

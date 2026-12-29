@@ -556,7 +556,6 @@ describe("a session pinned to an agent release", () => {
       agent: {
         id: AGENT,
         name: "Reviewer",
-        settings_version_no: 1,
         settings_label: null,
         settings_is_active: true,
         settings_unapplied_reason: null,
@@ -1422,7 +1421,7 @@ describe("a session pinned to an agent release", () => {
     expect(accepted).toEqual([]);
   });
 
-  test("refuses a release that was never approved with release_unapproved", async () => {
+  test("refuses a release that was never approved with settings_unapproved", async () => {
     const { service, caller, accepted } = setup({
       approvedAt: null,
       activeRelease: null,
@@ -1435,9 +1434,9 @@ describe("a session pinned to an agent release", () => {
       .catch((e: unknown) => e);
     expect(error).toMatchObject({
       code: "AGENT_NOT_RUNNABLE",
-      details: { reason_code: "release_unapproved", release_id: "rel-1" },
+      details: { reason_code: "settings_unapproved", settings_id: "rel-1" },
     });
-    expect(accepted[0]?.notRunnableReason).toBe("release_unapproved");
+    expect(accepted[0]?.notRunnableReason).toBe("settings_unapproved");
   });
 
   test("an older release id starts the session on the agent's active release", async () => {
@@ -1557,7 +1556,6 @@ describe("which policy a new session runs on", () => {
     repositories: ["app"],
     features: { ...GITHUB_FEATURES_NONE },
     actionsAllow: [],
-    startRepositoryId: "app",
     pushAttached: null,
     revision: 2,
     updatedBy: null,
@@ -1604,8 +1602,7 @@ describe("which policy a new session runs on", () => {
     expect(accepted).not.toHaveProperty("captureGitHubPolicyStart");
   });
 
-  test("a row: the agent's, starting without a repository though the row names one, with the settings snapshotted at start", async () => {
-    expect(ROW.startRepositoryId).toBe("app");
+  test("a row: the agent's, starting without a repository, with the settings snapshotted at start", async () => {
     const { refusal, accepted } = await start({
       agentSettings: ROW,
       repositoryCeiling: CEILING,
@@ -1618,7 +1615,7 @@ describe("which policy a new session runs on", () => {
     expect(accepted?.repository).toBe("none");
   });
 
-  test("a row's start repository, list and ceiling do not stop a session that names none", async () => {
+  test("a row's list and ceiling do not stop a session that names none", async () => {
     for (const options of [
       { agentSettings: { ...ROW, repositories: ["docs"] } },
       { agentSettings: ROW },
@@ -1642,17 +1639,6 @@ describe("which policy a new session runs on", () => {
     );
     expect(refusal).toBeNull();
     expect(accepted).toMatchObject({ repository: { id: "app" } });
-  });
-
-  test("a row without a start repository starts on none", async () => {
-    const { refusal, accepted } = await start({
-      agentSettings: { ...ROW, startRepositoryId: null },
-    });
-    expect(refusal).toBeNull();
-    expect(accepted).toMatchObject({
-      githubPolicySource: "agent",
-    });
-    expect(accepted?.repository).toBe("none");
   });
 
   test.each([

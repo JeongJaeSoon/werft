@@ -753,7 +753,7 @@ describe("a connection's models", () => {
     ]);
   });
 
-  test("are listed with the connection, their series always null", async () => {
+  test("are listed with the connection", async () => {
     const { settings } = service({
       rows: {
         connection: [
@@ -763,11 +763,9 @@ describe("a connection's models", () => {
       },
     });
     const listed = await settings.listConnections(caller("owner"));
-    expect(
-      listed.items.map((item) => [item.id, item.models, item.model_families]),
-    ).toEqual([
-      ["bare", [], null],
-      ["console", ["claude-sonnet-5"], null],
+    expect(listed.items.map((item) => [item.id, item.models])).toEqual([
+      ["bare", []],
+      ["console", ["claude-sonnet-5"]],
     ]);
   });
 });

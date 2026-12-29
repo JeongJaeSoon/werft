@@ -207,7 +207,6 @@ integration("the readers of an agent's GitHub settings", () => {
     expect((await gate.context(sessionId))?.policy).toEqual({
       source: "agent",
       settings: GITHUB_POLICY_CLOSED,
-      startRepositoryId: null,
       agentSettingsRevision: null,
       currentRepositories: null,
       startActionsAllow: null,
@@ -238,7 +237,6 @@ integration("the readers of an agent's GitHub settings", () => {
     expect((await gate.context(release.sessionId))?.policy).toEqual({
       source: "release",
       settings: PIN_READ,
-      startRepositoryId: null,
       agentSettingsRevision: null,
       currentRepositories: null,
       startActionsAllow: null,
@@ -1003,7 +1001,6 @@ integration("the readers of an agent's GitHub settings", () => {
       ).toEqual({
         source: "release",
         settings: null,
-        startRepositoryId: null,
         agentSettingsRevision: 1,
         currentRepositories: ["sample-app", "docs"],
         startActionsAllow: null,

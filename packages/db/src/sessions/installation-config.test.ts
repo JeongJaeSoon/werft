@@ -54,29 +54,12 @@ test("a manager who lost the role cannot commit even part of a mixed save", asyn
   const store = createPostgresInstallationConfigStore(db);
   await expect(
     store.setValues({
-      values: { session_cleanup_after_days: 30, conversation_cells: 9 },
+      values: { session_cleanup_after_days: 30, warm_seats: 9 },
       audit: audit(),
     }),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await store.readAll()).toEqual({});
   expect(await previousOf()).toEqual([]);
-});
-
-test("the first save of conversation_cells names the conversation_slots value it replaces in the receipt's previous", async () => {
-  await db
-    .insert(installationConfig)
-    .values({ key: "conversation_slots", value: 6 });
-  const store = createPostgresInstallationConfigStore(db);
-
-  await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
-  expect(await previousOf()).toEqual([{ conversation_cells: 6 }]);
-
-  // Now the new key has its own row, which previous names, not the old one.
-  await store.setValues({ values: { conversation_cells: 12 }, audit: audit() });
-  expect(await previousOf()).toEqual([
-    { conversation_cells: 6 },
-    { conversation_cells: 9 },
-  ]);
 });
 
 const namePrimaryOwner = () =>
@@ -86,13 +69,13 @@ test("an owner who is not the primary owner saves other settings but not the cle
   const store = createPostgresInstallationConfigStore(db);
   await expect(
     store.setValues({
-      values: { session_cleanup_after_days: 30, conversation_cells: 9 },
+      values: { session_cleanup_after_days: 30, warm_seats: 9 },
       audit: audit(),
     }),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await store.readAll()).toEqual({});
-  await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
-  expect(await store.readAll()).toEqual({ conversation_cells: 9 });
+  await store.setValues({ values: { warm_seats: 9 }, audit: audit() });
+  expect(await store.readAll()).toEqual({ warm_seats: 9 });
 });
 
 test("turning the cleanup of unused sessions on, changing its period and turning it off each leave a receipt with the value and the one before", async () => {
@@ -128,13 +111,13 @@ test("turning the cleanup of unused sessions on, changing its period and turning
   ]);
 });
 
-test("turning trace content off and on again leaves a receipt naming the owner, the value and the one before, as any installation setting", async () => {
+test("changing a setting twice leaves receipts naming the owner, the value and the one before", async () => {
   const store = createPostgresInstallationConfigStore(db);
   const written: unknown[] = [];
-  for (const mode of ["metadata", "full"]) {
+  for (const mode of ["off", "fail"]) {
     const save = audit();
     await store.setValues({
-      values: { trace_content_mode: mode },
+      values: { workspace_enforce: mode },
       audit: save,
     });
     const [row] = await db
@@ -157,26 +140,19 @@ test("turning trace content off and on again leaves a receipt naming the owner, 
       operation: "update_installation_config",
       actor,
       result: {
-        values: { trace_content_mode: "metadata" },
-        previous: { trace_content_mode: null },
+        values: { workspace_enforce: "off" },
+        previous: { workspace_enforce: null },
       },
     },
     {
       operation: "update_installation_config",
       actor,
       result: {
-        values: { trace_content_mode: "full" },
-        previous: { trace_content_mode: "metadata" },
+        values: { workspace_enforce: "fail" },
+        previous: { workspace_enforce: "off" },
       },
     },
   ]);
-});
-
-test("a save of conversation_cells with no row under either key has a previous of null", async () => {
-  const store = createPostgresInstallationConfigStore(db);
-
-  await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
-  expect(await previousOf()).toEqual([{ conversation_cells: null }]);
 });
 
 describe("package download hosts saved over allowed addresses that already overlap them (PM 12-15)", () => {

@@ -10,8 +10,11 @@ import {
 // type each database handle is compared by, and these four made that
 // comparison too deep for TypeScript.
 
-const { autoMode: _autoMode, ...connection } =
-  getTableColumns(providerConnections);
+const {
+  autoMode: _autoMode,
+  modelFamilies: _modelFamilies,
+  ...connection
+} = getTableColumns(providerConnections);
 export const providerConnectionColumns = connection;
 
 const { firstHeaderMs: _firstHeaderMs, ...usage } =
