@@ -889,6 +889,46 @@ describe("a turn given an earlier turn's input before its own", () => {
     });
   }
 
+  for (const again of ["continuation", "retry"] as const) {
+    test(`counts whoever first asked for what reached it by way of a turn that took it up again, and nobody of what did not: ${again}`, async () => {
+      const cut = { attemptId: earlier, status: "failed" };
+      const member = person("member");
+      const takesUp = (prependedTurn: number) => ({
+        ...cut,
+        ...member,
+        prependedTurn,
+        prependSkipReason: again,
+      });
+      for (const [kind, expected] of [
+        ["guest", "outside"],
+        ["member", "inside"],
+      ] as const) {
+        await turn(1, { ...cut, ...person(kind) });
+        await turn(2, takesUp(1));
+        for (const prependSkipReason of [null, "left_trace"] as const) {
+          const told = { ...member, prependedTurn: 2, prependSkipReason };
+          await turn(3, { status: "running", ...told });
+          expect((await read()).attemptRequesters).toBe(expected);
+          // However often it was taken up, or handed over, on the way.
+          await turn(3, takesUp(2));
+          await turn(4, { status: "running", ...told, prependedTurn: 3 });
+          expect((await read()).attemptRequesters).toBe(expected);
+          await turn(3, { ...cut, ...told });
+          expect((await read()).attemptRequesters).toBe(expected);
+          await db.delete(turns).where(eq(turns.sequence, 4));
+        }
+        const prependSkipReason = "deleted_source" as const;
+        await turn(3, {
+          status: "running",
+          ...member,
+          prependedTurn: 2,
+          prependSkipReason,
+        });
+        expect((await read()).attemptRequesters).toBe("inside");
+      }
+    });
+  }
+
   test("is given what that turn was given first too", async () => {
     await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
     await turn(2, {
@@ -962,6 +1002,49 @@ describe("a turn told what was asked for in work that was not saved", () => {
       expect((await read()).attemptRequesters).toBe("inside");
     },
   );
+
+  for (const again of ["continuation", "retry"] as const) {
+    test(`counts who first asked for one that was taken up again, though that is none of them: ${again}`, async () => {
+      const last = { quotedAfter: 2, quotedThrough: 3 };
+      for (const [kind, expected] of [
+        ["guest", "outside"],
+        ["member", "inside"],
+      ] as const) {
+        await turn(1, { ...past, ...person(kind) });
+        await turn(2, {
+          ...past,
+          ...person("member"),
+          prependedTurn: 1,
+          prependSkipReason: again,
+        });
+        await turn(3, {
+          ...past,
+          ...person("member"),
+          prependedTurn: 2,
+          prependSkipReason: again,
+        });
+        await turn(4, { status: "running", ...person("member"), ...last });
+        expect((await read()).attemptRequesters).toBe(expected);
+        await turn(4, { quotedAfter: null, quotedThrough: null });
+        expect((await read()).attemptRequesters).toBe("inside");
+      }
+    });
+  }
+
+  test("counts nobody of what one taken up again was itself given", async () => {
+    const member = person("member");
+    await turn(1, { ...past, ...person("guest") });
+    await turn(2, { ...past, ...member, prependedTurn: 1 });
+    await turn(3, {
+      ...past,
+      ...member,
+      prependedTurn: 2,
+      prependSkipReason: "retry",
+    });
+    const last = { quotedAfter: 2, quotedThrough: 3 };
+    await turn(4, { status: "running", ...member, ...last });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
 
   test("counts them before that is written on it too", async () => {
     await turn(2, { ...past, ...person("guest"), sentByPerson: true });

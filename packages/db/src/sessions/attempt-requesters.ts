@@ -619,8 +619,8 @@ const quotedOf = (after: SQL, through: SQL) => sql`asked.sequence > ${after}
  * is only told of too. So does one that took along what a rest had set aside
  * (`taken_along_by`), and one told what was asked for in work that was not
  * saved (`quoted_after`, `quoted_through`; `quoted` before it is written). With
- * `again`, one that takes a cut-off turn up again, by a person's word or by
- * itself, counts that turn too with all it was delivered with.
+ * `again`, one of them that takes a cut-off turn up again, by a person's word or
+ * by itself, counts that turn too with all it was delivered with.
  */
 function countedSequences(
   sessionId: string,
@@ -630,10 +630,11 @@ function countedSequences(
 ): SQL {
   // `delivered`: the turn counts with what it was delivered with, not for its
   // own input alone. `first`: it was cut off and handed over with the turn
-  // that counts, so what it had been handed first was too; one only passed on
-  // the way to those does not count itself. Each step goes to a lower
-  // sequence, or to a turn that was set aside and took nothing along itself,
-  // so it ends.
+  // that counts, so what it had been handed first was too; one whose input was
+  // left out is only passed on the way to those. The input of one that took
+  // another up again is that other's, which counts wherever it does. Each step
+  // goes to a lower sequence, or to a turn that was set aside and took nothing
+  // along itself, so it ends.
   return sql`${turns.sequence} IN (
     WITH RECURSIVE counted (sequence, delivered, first, counts) AS (
       SELECT own.sequence, true, false, true FROM turns own
@@ -656,11 +657,13 @@ function countedSequences(
           counted.delivered AND ${again}
             AND coalesce(t.prepend_skip_reason, '') IN ('continuation', 'retry')
             AS delivered,
-          true AS first,
-          t.prepend_skip_reason IS NULL OR t.prepend_skip_reason = 'left_trace'
-            OR (counted.delivered AND ${again}
-            AND t.prepend_skip_reason IN ('continuation', 'retry')) AS counts
-        WHERE (counted.delivered OR counted.first)
+          counted.delivered OR counted.first AS first,
+          CASE WHEN t.prepend_skip_reason IN ('continuation', 'retry')
+            THEN counted.counts AND (NOT counted.delivered OR ${again})
+            ELSE coalesce(t.prepend_skip_reason, 'left_trace') = 'left_trace'
+            END AS counts
+        WHERE (counted.delivered OR counted.first
+            OR t.prepend_skip_reason IN ('continuation', 'retry'))
           AND t.prepended_turn < t.sequence
           AND t.prepend_skip_reason
             IS DISTINCT FROM ${TURN_EMERGENCY_STOPPED_REASON}

@@ -66,9 +66,92 @@ describe("what a notice becomes once its session is emptied", () => {
     "restarted",
     "codeChannelOpened",
     "cleanupDeferredSession",
-  ] as const)("%s, which says work goes on, goes", (name) => {
+    "replyUndelivered",
+    "botTalkWaitsForPerson",
+    "outsidePauseBlocked",
+    "channelSharedAdmin",
+  ] as const)("%s, which says work goes on or is left to do, goes", (name) => {
     expect(slackNoticeEmptied(notice(name))).toBe("gone");
   });
+
+  test.each([
+    ["routineRunTokenMax", "routineRunStopped"],
+    ["routineRunInterrupted", "routineRunStopped"],
+    ["routineSkipsContinue", "routineRunSkipped"],
+    ["routineSkippedMakerUnseen", "routineRunSkipped"],
+    ["routineServerDown", "routineRunSkipped"],
+    ["outsideEndedBy", "outsideEnded"],
+    ["schedule.look_back", "followUpCancelled"],
+    ["noCapacity", "everyone.taskNotStarted"],
+    ["tool.off", "everyone.serverUnnamed"],
+    ["everyone.serverRefused", "everyone.serverUnnamed"],
+    ["workspaceStopped", "everyone.requestUnanswered"],
+  ] as const)("%s says what %s does, and no more", (name, as) => {
+    for (const locale of LOCALES) {
+      expect(slackNoticeEmptied(notice(name, { locale }))).toEqual({
+        tells: name,
+        text: written(as, locale),
+      });
+    }
+  });
+
+  test.each([
+    ["routinePausedMissed", "routineStopped"],
+    ["routinePausedIgnored", "lookAroundStopped"],
+    ["schedule.routine_stopped", "routineStopped"],
+    ["workStopped", "stopped"],
+    ["turnStopped", "turnStopped"],
+    ["toolCallLimit", "turnStopped"],
+    ["outsideInterruptedBy", "turnStopped"],
+    ["session.seat_stopped", "backgroundStopped"],
+    ["followUpHeldQuiet", "reminderStopped"],
+    ["followUpServerDown", "reminderSkipped"],
+    ["wait.expired", "waitOver"],
+    ["failed", "notDone"],
+    ["mentionFailed", "unanswered"],
+    ["answer.files_left_out", "filesNotPosted"],
+    ["returnsUnconfirmed", "notPosted"],
+    ["routineCodeChannelHeld", "notHandedOn"],
+    ["session.settings_kept", "settingsKept"],
+    ["look_around.unread", "placesUnread"],
+    ["save.unsaved_by_shutdown", "notSaved"],
+    ["save.not_restored", "notRestored"],
+    ["repository.setup_stopped", "setupStopped"],
+    ["everyone.confirmationSkipped", "partNotDone"],
+    ["threadEndedHere", "conversationEnded"],
+    ["requestsCancelledTeamChanged", "requestCancelled"],
+    // The record of a setting, without a name or a button.
+    ["listenChanged", "listenChanged"],
+    ["listenUndone", "listenUndone"],
+    ["listenUndoneAgentOff", "listenUndone"],
+    ["mentionMuted", "muted"],
+    ["codeChannelHidden", "answersNoMore"],
+    ["everyone.agentAccountUsed", "agentAccountUsed"],
+    ["everyone.workspaceAccountUsed", "workspaceAccountUsed"],
+  ] as const)("%s leaves the one line of what it told: %s", (name, line) => {
+    for (const locale of LOCALES) {
+      expect(slackNoticeEmptied(notice(name, { locale }))).toEqual({
+        tells: name,
+        text: SLACK_EMPTIED_LINES[locale][line],
+      });
+    }
+  });
+
+  test.each(["muteOn", "muteOff", "agentAccountGuestPaused"] as const)(
+    "%s, the record of a setting, stays in its own words",
+    (name) => {
+      for (const locale of LOCALES) {
+        const text = written(name, locale);
+        expect(
+          slackNoticeEmptied(notice(name, { locale, text, bare: true })),
+        ).toBe("as_is");
+        expect(slackNoticeEmptied(notice(name, { locale, text }))).toEqual({
+          tells: name,
+          text,
+        });
+      }
+    },
+  );
 
   test.each(LOCALES)(
     "what stays holds no word of the session's and invites to nothing (%s)",

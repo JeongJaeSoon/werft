@@ -339,10 +339,17 @@ const OVER: [string, SlackNoticeName, Post, string][] = [
   ["a wait past its days", "approvalWaitExpired", {}, `🛑 ${EN.expired}`],
   [
     "a routine that stopped",
-    "routinePausedIgnored",
+    "routinePausedMissed",
     {},
     `🛑 ${EN.routineStopped}`,
   ],
+  [
+    "a run of a routine that stopped",
+    "routineRunInterrupted",
+    {},
+    `🛑 ${OWN.routineRunStopped}`,
+  ],
+  ["a changed setting", "listenChanged", {}, `ℹ️ ${EN.listenChanged}`],
 ];
 
 test.each(OVER)(
@@ -376,6 +383,38 @@ test("a notice whose own words say only that its thing is over stays as it is", 
   await unused();
   expect(await pass()).toEqual([]);
   expect(said).toEqual([]);
+  expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
+});
+
+test("a notice with something to press beside its own words keeps the words alone", async () => {
+  const text = OWN.workerGone;
+  const at = await up("workerGone", {
+    body: { text, blocks: [{ type: "actions", elements: [] }] },
+  });
+  await unused();
+  expect(await pass()).toEqual([]);
+  expect(said).toMatchObject([{ ts: at, text }]);
+  expect(JSON.stringify(said)).not.toContain("actions");
+});
+
+test("a notice Slack cannot change just now is not taken down, and is tried again", async () => {
+  const at = await up("failed");
+  await unused();
+  for (const error of [
+    new SlackApiError("chat.update", "timeout", false),
+    new SlackApiError("chat.update", "internal_error", true),
+    new SlackRateLimitedError("chat.update", 120),
+  ]) {
+    slackSays = () => {
+      throw error;
+    };
+    expect(await pass()).toEqual([]);
+    await soon();
+  }
+  expect(said).toEqual([]);
+  slackSays = () => {};
+  expect(await pass()).toEqual([]);
+  expect(said).toMatchObject([{ ts: at, text: EN.notDone }]);
   expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
 });
 
