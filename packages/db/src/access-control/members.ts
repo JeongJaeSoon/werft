@@ -101,6 +101,9 @@ const pendingInvitesFrom = (userId: string, workspaceId: string | null) =>
     gt(invites.expiresAt, DB_NOW),
   );
 
+const ownerOf = (workspaceId: string) =>
+  and(eq(memberships.workspaceId, workspaceId), eq(memberships.role, "owner"));
+
 /**
  * The rows a change of `userId`'s access rests on, locked in the one order
  * every such change takes them. `actorUserId` null: nobody is acting.
@@ -163,10 +166,10 @@ export async function holdForAccess(
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       scope === "membership"
-        ? and(
-            eq(memberships.workspaceId, workspaceId),
-            or(
-              eq(memberships.role, "owner"),
+        ? or(
+            ownerOf(workspaceId),
+            and(
+              eq(memberships.workspaceId, workspaceId),
               inArray(memberships.userId, people),
             ),
           )
@@ -222,8 +225,7 @@ async function openOwner(tx: Database, workspaceId: string, userId: string) {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       and(
-        eq(memberships.workspaceId, workspaceId),
-        eq(memberships.role, "owner"),
+        ownerOf(workspaceId),
         ne(memberships.userId, userId),
         isNull(memberships.disabledAt),
         isNull(memberships.blockedAt),
