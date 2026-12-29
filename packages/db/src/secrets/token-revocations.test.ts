@@ -31,7 +31,14 @@ import {
   REVOKE_URL,
 } from "../testing/departing-member.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
-import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import {
+  acting,
+  idOf,
+  joinTeam,
+  newTeam,
+  newWorkspaceAdmin,
+  person,
+} from "../testing/people.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresMcpTokenRevocationStore } from "./token-revocations.ts";
 
@@ -103,8 +110,8 @@ describe("telling a service to revoke the token of a connection that ended", () 
         by: Caller,
         subject: Parameters<typeof mcpSignIn>[4] = personOf(by),
       ) => mcpSignIn(db, key, serverId, by, subject),
-      disable: () =>
-        createPostgresMemberStore(db).setAccess({
+      disable: (on: Database = db) =>
+        createPostgresMemberStore(on).setAccess({
           decision: allowFor(acting(admin)),
           actor: acting(admin),
           userId: idOf(member),
@@ -135,11 +142,11 @@ describe("telling a service to revoke the token of a connection that ended", () 
               ),
             )
         ).map(({ result }) => (result as { outcome: string }).outcome),
-      account: (subject: string, email: string) =>
+      account: (subject: string, email: string, of: string = serverId) =>
         db.execute(sql`
           UPDATE workspace_mcp_connections SET account = jsonb_build_object(
             'generation', generation, 'email', ${email}::text, 'service', false)
-          WHERE server_id = ${serverId}::uuid AND subject LIKE ${subject}`),
+          WHERE server_id = ${of}::uuid AND subject LIKE ${subject}`),
     };
   }
   type World = Awaited<ReturnType<typeof world>>;
@@ -287,6 +294,10 @@ describe("telling a service to revoke the token of a connection that ended", () 
           revocationId: left.id,
           receiptId: randomUUID(),
         });
+      const elsewhere = await newWorkspaceAdmin(db);
+      expect(await confirm(elsewhere)).toEqual({ outcome: "not_found" });
+      const colleague = await person(db, w.workspaceId, "member");
+      expect(await confirm(colleague)).toEqual({ outcome: "actor_inactive" });
       expect(await confirm(w.admin)).toEqual({ outcome: "confirmed" });
       expect(await confirm(w.admin)).toEqual({ outcome: "not_found" });
       const [said] = await db
@@ -326,6 +337,7 @@ describe("telling a service to revoke the token of a connection that ended", () 
     };
     const KEPT = { told: 0, outcomes: ["same_account"] };
     const REVOKED = { told: 1, outcomes: ["revoked"] };
+    const NO_WAY = { told: 0, outcomes: ["no_way"] };
 
     test("of the same account keeps the service from being told, whoever connected it", async () => {
       const w = await world();
@@ -372,5 +384,120 @@ describe("telling a service to revoke the token of a connection that ended", () 
         expect(await after(w)).toEqual(expected);
       },
     );
+
+    test.each([
+      ["of the same account leaves nothing to cut off by hand", "one", KEPT, 0],
+      [
+        "of another account leaves theirs to be cut off by hand",
+        "two",
+        NO_WAY,
+        1,
+      ],
+    ] as const)(
+      "where the service has no way to be asked, one %s",
+      async (_case, shared, expected, left) => {
+        const w = await world({ revocationEndpoint: null });
+        await w.signIn(w.member);
+        await w.signIn(w.admin, WORKSPACE_MCP_WORKSPACE);
+        await w.account("user:%", "one@example.com");
+        await w.account("workspace", `${shared}@example.com`);
+        await w.disable();
+        await w.service.revokeDue();
+        expect(await w.left()).toHaveLength(left);
+        expect({ told: w.told.length, outcomes: await w.outcomes() }).toEqual(
+          expected,
+        );
+      },
+    );
+
+    test.each([
+      ["https://auth.example.com/", "https://auth.example.com"],
+      ["https://auth.example.com", "https://auth.example.com/"],
+    ])(
+      "of another server that signs in at the same place, written %s and %s, is of the same account",
+      async (theirs, shared) => {
+        const w = await world({ issuer: theirs });
+        const other = await mcpServer(
+          db,
+          key,
+          w.admin,
+          mcpPin({ issuer: shared }),
+        );
+        await w.signIn(w.member);
+        await mcpSignIn(db, key, other, w.admin, WORKSPACE_MCP_WORKSPACE);
+        await w.account("%", "ops@example.com");
+        await w.account("%", "ops@example.com", other);
+        expect(await after(w)).toEqual(KEPT);
+      },
+    );
+
+    test("whose account is known only from the sign-in before is of an account not told", async () => {
+      const w = await world();
+      await w.signIn(w.member);
+      await w.signIn(w.admin, WORKSPACE_MCP_WORKSPACE);
+      await w.account("user:%", "now@example.com");
+      await w.account("workspace", "before@example.com");
+      await db.execute(sql`
+        UPDATE workspace_mcp_connections SET generation = generation + 1,
+          connected_by_user_id = ${idOf(w.member)}::uuid
+        WHERE server_id = ${w.serverId}::uuid AND subject = 'workspace'`);
+      expect(await after(w)).toEqual(KEPT);
+    });
+
+    test("is none of those that end with it", async () => {
+      const w = await world({ revocationEndpoint: null });
+      const other = await mcpServer(
+        db,
+        key,
+        w.admin,
+        mcpPin({ revocationEndpoint: null }),
+      );
+      await w.signIn(w.member);
+      await mcpSignIn(db, key, other, w.member);
+      await w.account("%", "one@example.com");
+      await w.account("%", "one@example.com", other);
+      await w.disable();
+      expect(await w.outcomes()).toEqual(["no_way", "no_way"]);
+      expect(await w.left()).toHaveLength(2);
+
+      const alone = await world({ revocationEndpoint: null });
+      await alone.signIn(alone.admin, WORKSPACE_MCP_WORKSPACE);
+      await alone.service.disconnect(alone.admin, alone.serverId);
+      expect(await alone.outcomes()).toEqual(["no_way"]);
+    });
+  });
+
+  test("the servers are held before any connection of theirs as a member's end", async () => {
+    const w = await world();
+    const begunOnly = await mcpServer(db, key, w.admin);
+    await w.signIn(w.member);
+    await createPostgresWorkspaceMcpStore(db, key).beginFlow({
+      principal: w.member,
+      actorUserId: idOf(w.member),
+      subject: WORKSPACE_MCP_WORKSPACE,
+      workspaceId: w.workspaceId,
+      serverId: begunOnly,
+      flowId: randomUUID(),
+      stateSha256: randomBytes(32),
+      expiresAt: new Date(Date.now() + 60_000),
+      verifier: randomUUID(),
+      expectedClientId: "client-1",
+      registered: null,
+    });
+    const held: string[] = [];
+    const logged = drizzle(client, {
+      schema,
+      logger: {
+        logQuery(query) {
+          const [, table] =
+            /from "workspace_mcp_(\w+)".* for update/.exec(query) ?? [];
+          if (table) held.push(table);
+        },
+      },
+    }) as unknown as Database;
+    await w.disable(logged);
+    expect(held).toContain("connections");
+    expect(held[0]).toBe("servers");
+    expect(await w.left()).toHaveLength(1);
   });
 });

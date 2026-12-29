@@ -12,7 +12,7 @@ import {
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { lockManager } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
@@ -116,6 +116,36 @@ async function deleteSecrets(
 }
 
 /**
+ * Holds the servers of the connections `which` names, in id order, before any
+ * connection of them: as `heldServer` comes before `lockedConnection`.
+ */
+async function holdServersOf(
+  tx: Database,
+  workspaceId: string | null,
+  which: SQL | undefined,
+): Promise<void> {
+  await tx
+    .select({ id: workspaceMcpServers.id })
+    .from(workspaceMcpServers)
+    .where(
+      and(
+        inArray(
+          workspaceMcpServers.id,
+          tx
+            .select({ id: workspaceMcpConnections.serverId })
+            .from(workspaceMcpConnections)
+            .where(which),
+        ),
+        workspaceId === null
+          ? undefined
+          : eq(workspaceMcpServers.workspaceId, workspaceId.toLowerCase()),
+      ),
+    )
+    .orderBy(asc(workspaceMcpServers.id))
+    .for("update");
+}
+
+/**
  * Drops `subject`'s connections, row and secrets, in one workspace or (null)
  * all of them: the agent is deleted or changes its managing team, or the
  * person's access ends. Those to the servers in `except` stay. Their tokens
@@ -128,6 +158,11 @@ export async function dropWorkspaceMcpConnectionsOf(
   except: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   const ref = workspaceMcpSubjectRef(subject);
+  await holdServersOf(
+    tx,
+    workspaceId,
+    eq(workspaceMcpConnections.subject, ref),
+  );
   const connected = await tx
     .select({
       connection: workspaceMcpConnections,
@@ -149,6 +184,12 @@ export async function dropWorkspaceMcpConnectionsOf(
     .orderBy(asc(workspaceMcpConnections.serverId))
     .for("update", { of: workspaceMcpConnections });
   const held = connected.filter(({ server }) => !except.has(server.id));
+  // All of them first: none is a use of its account that goes on.
+  for (const { server } of held) {
+    await tx
+      .delete(workspaceMcpConnections)
+      .where(connectionOf(server.id, ref));
+  }
   for (const { server, connection } of held) {
     await setTokenAside(tx, {
       server,
@@ -158,9 +199,6 @@ export async function dropWorkspaceMcpConnectionsOf(
       memberUserId: subject.kind === "user" ? subject.userId : null,
     });
     await deleteSecrets(tx, server.workspaceId, server.id, ALL_PURPOSES, ref);
-    await tx
-      .delete(workspaceMcpConnections)
-      .where(connectionOf(server.id, ref));
   }
   return held.length;
 }
@@ -176,6 +214,15 @@ export async function disconnectWorkspaceMcpOf(
   userId: string,
   workspaceId: string | null,
 ): Promise<void> {
+  const own = { kind: "user", userId: userId as UserId } as const;
+  await holdServersOf(
+    tx,
+    workspaceId,
+    or(
+      eq(workspaceMcpConnections.pendingStartedByUserId, userId),
+      eq(workspaceMcpConnections.subject, workspaceMcpSubjectRef(own)),
+    ),
+  );
   const started = await tx
     .select({
       serverId: workspaceMcpConnections.serverId,
@@ -215,10 +262,7 @@ export async function disconnectWorkspaceMcpOf(
       })
       .where(connectionOf(row.serverId, row.subject));
   }
-  await dropWorkspaceMcpConnectionsOf(tx, workspaceId, {
-    kind: "user",
-    userId: userId as UserId,
-  });
+  await dropWorkspaceMcpConnectionsOf(tx, workspaceId, own);
 }
 
 export function createPostgresWorkspaceMcpStore(
@@ -848,6 +892,11 @@ export function createPostgresWorkspaceMcpStore(
             revocationId: null,
           };
         }
+        const generation = connection.generation + 1;
+        await tx
+          .update(workspaceMcpConnections)
+          .set({ ...DISCONNECTED, generation })
+          .where(connectionOf(server.id, ref));
         const revocationId = await setTokenAside(tx, {
           server,
           connection,
@@ -864,11 +913,6 @@ export function createPostgresWorkspaceMcpStore(
           [...PERSON_PURPOSES, "mcp_bearer_token"],
           ref,
         );
-        const generation = connection.generation + 1;
-        await tx
-          .update(workspaceMcpConnections)
-          .set({ ...DISCONNECTED, generation })
-          .where(connectionOf(server.id, ref));
         await writeReceipt(
           tx,
           input.principal,

@@ -13,7 +13,6 @@ import { decidedTransaction, lockManager } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { mcpTokenRevocations, workspaceMcpServers } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   type MasterKeyRewrapSource,
@@ -26,6 +25,7 @@ import {
   secretTransaction,
   wrappedColumns,
 } from "./secret-values.ts";
+import { accountStillUsed } from "./token-accounts.ts";
 
 /** Longer than one call to a service, which has its own timeout. */
 const TRY_LEASE_MS = 5 * 60_000;
@@ -65,28 +65,6 @@ async function end(
   await noteTokenEnding(tx, row, serverName, outcome);
 }
 
-/**
- * Whether revoking could end another live connection of the workspace. By the
- * account where both name one. Else one to the same server is taken for the
- * same account when the same person connected it, or nobody knows who did.
- */
-async function accountStillUsed(tx: Database, row: Row): Promise<boolean> {
-  const email = sql`CASE WHEN (c.account ->> 'generation')::int = c.generation
-    THEN lower(c.account ->> 'email') END`;
-  const found = await tx.execute(sql`
-    SELECT 1 FROM workspace_mcp_connections c
-    JOIN workspace_mcp_servers s ON s.id = c.server_id
-    WHERE s.workspace_id = ${row.workspaceId}::uuid AND s.deleted_at IS NULL
-      AND c.state = 'active' AND coalesce(c.auth_kind, s.auth_kind) = 'oauth'
-      AND CASE WHEN lower(${row.accountEmail}::text) IS NULL OR ${email} IS NULL
-        THEN s.id = ${row.serverId}::uuid
-          AND (c.connected_by_user_id = ${row.connectedByUserId}::uuid) IS NOT FALSE
-        ELSE s.oauth ->> 'issuer' = ${row.oauth?.issuer ?? null}::text
-          AND ${email} = lower(${row.accountEmail}::text) END
-    LIMIT 1`);
-  return rowsOf(found).length > 0;
-}
-
 const aadOf = (
   row: Pick<Row, "workspaceId">,
   token: NonNullable<Row["token"]>,
@@ -110,7 +88,7 @@ export function createPostgresMcpTokenRevocationStore(
     if (!server || !row.token || !row.oauth || !row.nonce || !row.ciphertext) {
       throw new Error(`MCP token revocation ${row.id} holds no token to try`);
     }
-    if (await accountStillUsed(tx, row)) {
+    if (await accountStillUsed(tx, row, row.oauth.issuer)) {
       await end(tx, row, server.name, "same_account");
       return null;
     }

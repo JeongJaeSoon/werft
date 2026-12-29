@@ -40,6 +40,7 @@ import {
   principalReceipt,
   writeSystemReceipt,
 } from "../sessions/index.ts";
+import { accountStillUsed } from "./token-accounts.ts";
 
 type Row = typeof secretValues.$inferSelect;
 
@@ -638,10 +639,11 @@ export function createPostgresSecretStore(
 type Revocation = typeof mcpTokenRevocations.$inferSelect;
 
 /**
- * Takes the credential of an MCP connection the caller is ending, to be
+ * Takes the credential of an MCP connection the caller has ended, to be
  * revoked after the commit; the caller then drops the connection's secrets.
  * What the service has no way to revoke is over here. Null when nothing is
- * left to do.
+ * left to do. The connection's row, and those of all that end with it, are no
+ * longer live by now, or they would be taken for another use of the account.
  */
 export async function setTokenAside(
   tx: Database,
@@ -691,8 +693,19 @@ export async function setTokenAside(
     accountEmail: account?.email ?? null,
   };
   if (!token || !server.oauth?.revocationEndpoint || !server.oauth.client) {
-    if (memberUserId !== null) await tx.insert(mcpTokenRevocations).values(row);
-    await noteTokenEnding(tx, row, server.name, "no_way");
+    // Cut off by hand, an account still in use would lose that use too.
+    const used =
+      token !== undefined &&
+      (await accountStillUsed(tx, row, server.oauth?.issuer ?? null));
+    if (memberUserId !== null && !used) {
+      await tx.insert(mcpTokenRevocations).values(row);
+    }
+    await noteTokenEnding(
+      tx,
+      row,
+      server.name,
+      used ? "same_account" : "no_way",
+    );
     return null;
   }
   await tx.insert(mcpTokenRevocations).values({
