@@ -8,7 +8,7 @@
  *   bun run scripts/lib/test-ops.ts probe-store < rendered.json
  *   bun run scripts/lib/test-ops.ts upgrade-impact <verify-exit> <verify-output> <uncollected>
  *   bun run scripts/lib/test-ops.ts upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output>
- *   bun run scripts/lib/test-ops.ts upgrade-gate <from-worker> <to-worker> <affected> [<approved>]
+ *   bun run scripts/lib/test-ops.ts upgrade-gate <from-worker> <to-worker> <verify-output> <affected> [<approved>]
  *   bun run scripts/lib/test-ops.ts release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>
  *
  * rendered.json is `docker compose config --format json` of the test-ops
@@ -492,9 +492,22 @@ export type UpgradeImpact = {
   readonly digestMismatched?: readonly string[];
 };
 
+const MOVED_CALLS_WAY_OUT =
+  "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-unreadable";
+
+/**
+ * verify-restore's failures about files of moved model calls. They say
+ * nothing about a session, so no approval of sessions covers them.
+ */
+const movedCallFailures = (output: string): string[] =>
+  output
+    .split("\n")
+    .filter((line) => line.startsWith("FAIL archive model-call-archive/"));
+
 /**
  * Reads verify-restore's complete run, accepting exit 5 only when every
- * failure is a target-image incompatibility. Any incomplete or mixed result
+ * failure is a target-image incompatibility or a file of moved model calls,
+ * which decideUpgrade refuses on its own. Any incomplete or mixed result
  * falls back to all uncollected sessions.
  */
 export function upgradeImpact(input: {
@@ -529,7 +542,9 @@ export function upgradeImpact(input: {
 
   const incompatible: string[] = [];
   const digestMismatched: string[] = [];
+  const movedCalls = new Set(movedCallFailures(input.output));
   for (const failure of failures) {
+    if (movedCalls.has(failure)) continue;
     const match =
       /^FAIL (.+)@[0-9]+ plan: incompatible with the target image \(checkpoint → image\): (.*)$/.exec(
         failure,
@@ -588,19 +603,27 @@ export function notResumableOnPrevious(input: {
  * The upgrade goes ahead only when no session is incompatible with the target
  * worker image, or when the operator approved exactly the sessions that are:
  * one more or one fewer means the list they read is not the one that would
- * break.
+ * break. A file of moved model calls that does not read back in
+ * verify-restore's output stops it whatever was approved.
  */
 export function decideUpgrade(input: {
   readonly affected: readonly string[];
   readonly approved?: readonly string[];
   readonly fromWorker: string;
   readonly toWorker: string;
+  readonly verifyOutput: string;
 }): UpgradeVerdict {
   const sorted = (ids: readonly string[]) => [...new Set(ids)].sort();
   const affected = sorted(input.affected);
+  const header = `the worker image changes (${input.fromWorker} -> ${input.toWorker}) and ${affected.length} session(s) have checkpoints it cannot restore:\n${affected.join("\n")}`;
+  const movedCalls = movedCallFailures(input.verifyOutput);
+  if (movedCalls.length > 0)
+    return {
+      proceed: false,
+      reason: `the object store does not hold ${movedCalls.length} file(s) of moved model calls as the database names them, the first being:\n${movedCalls[0]}\nApproving sessions does not get past this. After a rollback, scripts/test-ops.sh repin-moved-calls from this checkout puts them right; then run this upgrade again: ${MOVED_CALLS_WAY_OUT}${affected.length === 0 ? "" : `\nApart from that, ${header}`}`,
+    };
   if (input.fromWorker === input.toWorker || affected.length === 0)
     return { approved: [], proceed: true };
-  const header = `the worker image changes (${input.fromWorker} -> ${input.toWorker}) and ${affected.length} session(s) have checkpoints it cannot restore:\n${affected.join("\n")}`;
   if (input.approved === undefined)
     return {
       proceed: false,
@@ -886,17 +909,29 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     case "upgrade-gate": {
-      const [fromWorker, toWorker, affected, approved] = args;
-      if (!fromWorker || !toWorker || !affected || args.length > 4)
+      const [fromWorker, toWorker, verifyOutputFile, affected, approved] = args;
+      if (
+        !fromWorker ||
+        !toWorker ||
+        !verifyOutputFile ||
+        !affected ||
+        args.length > 5
+      )
         return usage();
+      const verifyOutput = await readFile(verifyOutputFile, "utf8");
       const verdict = decideUpgrade({
         affected: await lines(affected),
         ...(approved === undefined ? {} : { approved: await lines(approved) }),
         fromWorker,
         toWorker,
+        verifyOutput,
       });
       if (!verdict.proceed) {
         console.error(`upgrade refused: ${verdict.reason}`);
+        if (movedCallFailures(verifyOutput).length === 0)
+          console.error(
+            `upgrade: affected sessions are in ${affected}; after review, rerun with --approve-sessions <a file of exactly those ids>`,
+          );
         return EXIT_REFUSED;
       }
       console.log(verdict.approved.join("\n"));
@@ -909,7 +944,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 function usage(): number {
   console.error(
-    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <affected> [<approved>] | release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>",
+    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <verify-output> <affected> [<approved>] | release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>",
   );
   return 2;
 }
