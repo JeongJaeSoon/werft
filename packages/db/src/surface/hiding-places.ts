@@ -624,6 +624,8 @@ export type SeenPlace = {
   seen: boolean;
   /** The session, else the topic, that names it to this reader. */
   nameId: string;
+  /** The session it is kept by, whoever reads. */
+  sessionId: string | null;
   conversation: HidingConversation;
 };
 
@@ -679,7 +681,12 @@ export async function readPlace(
     spoken.find((s) => s.id === place.sessionId) ??
     spoken[0];
   const topic = topics[0];
-  const nameId = named?.id ?? topic?.id;
+  // One who sees a part is told by nothing that there is a session they do not.
+  const told =
+    reader.all || !seen || named?.visible
+      ? named
+      : own.find((session) => session.visible);
+  const nameId = told?.id ?? topic?.id;
   if (nameId === undefined) return null;
   const shown = held.filter(
     (session) =>
@@ -690,26 +697,27 @@ export async function readPlace(
   const details = await detailsOf(db, reader.viewer, [
     ...new Set([
       ...shown.map((session) => session.id),
-      ...(named === undefined ? [] : [named.id]),
+      ...(told === undefined ? [] : [told.id]),
     ]),
   ]);
-  const at = named === undefined ? undefined : details.get(named.id);
+  const at = told === undefined ? undefined : details.get(told.id);
   const last = [topic?.last_at, at?.last_at].flatMap((time) =>
     time === undefined ? [] : [new Date(time).getTime()],
   );
   return {
     seen,
     nameId,
+    sessionId: named?.id ?? null,
     conversation: {
       nameId,
-      sessionId: named?.id ?? null,
+      sessionId: told?.id ?? null,
       topicId: topic?.id ?? null,
       place: {
         kind: topic?.kind ?? (await threadKind(db, place)) ?? at?.kind ?? "web",
         channelId: place.thread?.channelId ?? null,
         threadTs: place.thread?.threadTs ?? null,
       },
-      title: named?.visible ? (at?.title ?? null) : null,
+      title: told?.visible ? (at?.title ?? null) : null,
       agentId: at?.agent_id ?? topic?.agent_id ?? null,
       requestedByUserId: topic?.asker ?? at?.requested_by ?? null,
       lastAt: new Date(Math.max(...last)),

@@ -392,9 +392,17 @@ export function answerableRequest(
         sql`${pendingRequests.requestId} = ${requestId}`,
         sql`${pendingRequests.sessionId} = ${sessionId}`,
         answerable(STATEMENT_NOW),
+        takesAnswers(),
       ),
     );
 }
+
+/**
+ * The session's requests still take answers: once the message that started
+ * it is deleted each is refused, even while its worker stops. The statement
+ * joins the request's session.
+ */
+export const takesAnswers = () => isNull(sessions.sourceDeletedAt);
 
 /**
  * The same, for any request of the parked turn the outer statement names. A

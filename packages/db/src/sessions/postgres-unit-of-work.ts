@@ -70,6 +70,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
+  lockSender,
   lockSessionReach,
   lockSessionWriting,
   lockStartPermission,
@@ -98,7 +99,10 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { dbNow } from "../db-clock.ts";
-import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import {
+  captureWorkspaceMcpStart,
+  skillsStillOn,
+} from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
 import { readWorkspaceLimitMode } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -481,6 +485,7 @@ export function createPostgresSessionUnitOfWork(
             ? await captureGitHubPolicyStart(tx, input.agentReleaseId)
             : null;
         const model = input.model ?? null;
+        const on = await skillsStillOn(tx, workspaceId, input);
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
@@ -489,7 +494,7 @@ export function createPostgresSessionUnitOfWork(
           createdAt: sql`clock_timestamp()`,
           ...repositoryColumns(input.repository),
           attachedRepositoryIds: input.attachedRepositoryIds ?? null,
-          extensions: input.extensions ?? null,
+          extensions: on.extensions ?? null,
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
@@ -604,19 +609,16 @@ export function createPostgresSessionUnitOfWork(
           receipt_id: receiptId,
           receipt_status: "accepted",
           status: "queued",
-          ...(input.extensions && input.extensions.length > 0
-            ? { extensions: input.extensions }
-            : {}),
+          ...(on.extensions?.length ? { extensions: on.extensions } : {}),
         };
         await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
           // A replay answers through the response schema, which drops
           // `extension_plugins`: only the receipt keeps it.
-          result:
-            input.extensionPlugins && input.extensionPlugins.length > 0
-              ? { ...response, extension_plugins: input.extensionPlugins }
-              : response,
+          result: on.extensionPlugins?.length
+            ? { ...response, extension_plugins: on.extensionPlugins }
+            : response,
         });
         return { outcome: "accepted", response };
       });
@@ -687,11 +689,7 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.handedOnEnded(tx, from)) {
           return { outcome: "conflict" };
         }
-        const requester = await lockRequester(
-          tx,
-          input.principal,
-          "sessions:write",
-        );
+        const requester = await lockSender(tx, input.principal);
         if (!requester) return { outcome: "actor_inactive" };
         // The locks the input's surface takes before the session's row, so
         // that it and whoever takes them in that order never wait on each

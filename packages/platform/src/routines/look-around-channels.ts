@@ -2,6 +2,7 @@ import type { LookAroundSource } from "@werft-ai/contracts";
 import {
   mergeSources,
   placeSource,
+  readSources,
   SOURCE_SET_LIMIT,
   type SourceKey,
   type StoredSourceSet,
@@ -69,7 +70,11 @@ export function handedFindings(
   }));
   return {
     channels: handed,
-    restsOn: storedSourceSet({ direct: posts, inherited: [], overflow: false }),
+    restsOn: storedSourceSet({
+      direct: readSources(posts),
+      inherited: [],
+      overflow: false,
+    }),
     leftOut,
   };
 }

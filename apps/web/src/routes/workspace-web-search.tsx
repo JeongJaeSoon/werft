@@ -1,6 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
-import type { WebSearchDomains, WebSearchRequest } from "@werft-ai/contracts";
+import type {
+  WebSearchDomains,
+  WebSearchSetting as WebSearchValues,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -78,7 +81,7 @@ function WebSearchNotes({
 /**
  * WebSearch for the whole workspace, and the one domain list its searches
  * are held to. Owners only; the switch sends the opposite of what the server
- * last said, as the other switches do, with the list as it is stored.
+ * last said, as the other switches do. Each is saved without the other.
  */
 export function WebSearchSetting({
   onOutcome,
@@ -100,7 +103,7 @@ export function WebSearchSetting({
     ? undefined
     : permissionReason(t, "workspace.manage", role);
 
-  const save = useMutation<unknown, ApiError, WebSearchRequest>({
+  const save = useMutation<unknown, ApiError, Partial<WebSearchValues>>({
     mutationFn: (body) =>
       unwrap(
         client.POST("/v1/workspaces/{id}/web-search", {
@@ -113,7 +116,7 @@ export function WebSearchSetting({
       onOutcome({
         kind: "notice",
         text: t(
-          body.web_search_domains !== stored
+          body.web_search_domains !== undefined
             ? "workspace.webSearchDomainsSaved"
             : body.web_search
               ? "workspace.webSearchSavedOn"
@@ -162,12 +165,7 @@ export function WebSearchSetting({
               aria-describedby={`${notesId}${reason === undefined ? "" : ` ${reasonId}`}`}
               aria-disabled={save.isPending || undefined}
               disabled={reason !== undefined || me?.workspace === undefined}
-              onCheckedChange={(next) =>
-                save.mutate({
-                  web_search: next,
-                  web_search_domains: stored,
-                })
-              }
+              onCheckedChange={(next) => save.mutate({ web_search: next })}
             />
           }
         />
@@ -178,9 +176,10 @@ export function WebSearchSetting({
           stored={stored}
           disabled={reason !== undefined || me?.workspace === undefined}
           pending={save.isPending}
-          onSave={(domains) =>
-            save.mutate({ web_search: enabled, web_search_domains: domains })
-          }
+          onSave={(domains) => {
+            if (JSON.stringify(domains) === JSON.stringify(stored)) return;
+            save.mutate({ web_search_domains: domains });
+          }}
         />
       }
     />

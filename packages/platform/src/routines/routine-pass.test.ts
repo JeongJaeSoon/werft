@@ -2857,7 +2857,14 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
             ts: "1766000000.000100",
           },
         ],
-        inherited: [],
+        // Read there, and not what asked for the run.
+        inherited: [
+          {
+            team_id: PLACE.teamId,
+            channel_id: "C0SUPPORT",
+            ts: "1766000000.000100",
+          },
+        ],
       },
     });
     expect(world.created[0]?.[1].body.message).not.toContain(

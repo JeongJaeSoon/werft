@@ -589,7 +589,7 @@ ${jobCases}
   "label create"*) ;;
   "issue list"*)
     n=$(cat "${count}" 2>/dev/null || echo 0); echo $((n + 1)) >"${count}"
-    if [ "$n" = 0 ]; then echo '[]'; else echo '[{"number":7,"title":"t"}]'; fi ;;
+    if [ "$n" = 0 ]; then echo '[]'; else echo '[{"number":7,"title":"t","state":"OPEN"}]'; fi ;;
   "issue create"*) echo "https://github.com/o/r/issues/7" ;;
   *) echo "unexpected gh call: $*" >&2; exit 9 ;;
 esac
@@ -601,6 +601,9 @@ esac
         ...process.env,
         PATH: `${directory}:${process.env.PATH}`,
         GH_REPO: "o/r",
+        GITHUB_REF: "refs/heads/main",
+        GITHUB_RUN_ID: "99",
+        GITHUB_RUN_ATTEMPT: "1",
         RUNNER_TEMP: directory,
         RUN_URL: "https://github.com/o/r/actions/runs/99",
         ...env,
@@ -640,11 +643,14 @@ esac
         expect(calls).not.toContain("issue");
         await rm(join(directory, "calls.log"), { force: true });
       }
-      const { calls } = await streak(directory, "0", [
+      // A run over nothing is told as a pass, which only closes an issue.
+      const { run, calls } = await streak(directory, "0", [
         ["Over budget 2"],
         ["Over budget 2"],
       ]);
-      expect(calls).not.toContain("issue");
+      expect(run.exitCode).toBe(0);
+      expect(calls).toContain("issue list --repo o/r --label ci-budget");
+      expect(calls).not.toContain("issue create");
     }));
 
   test("streak reads the newest run of a day that reported, past runs without a report", () =>

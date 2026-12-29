@@ -70,10 +70,10 @@ jobs:
 
   # A dispatch job that did not succeed (main's head not read, a dispatch
   # refused, or the job cut short) may have left no CI run for main-failure.yml
-  # to see, so it lands in the same issue from here.
-  report-failure:
+  # to see, so it is a check of the same issue, kept from here.
+  report:
     needs: dispatch
-    if: always() && needs.dispatch.result != 'success'
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Open or update the daily suite failure issue
+      - name: Bring the issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -94,5 +94,5 @@ jobs:
             echo "<!-- ci-conformance-daily-failure -->"
             echo "The daily suites dispatch job ended \`${RESULT}\` ([run ${GITHUB_RUN_ID}](${RUN_URL})), so conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e, web-snapshots or test-ops may not have run on main today. Check that run, or start one by hand with \`gh workflow run ci.yml --ref main -f only=<suite>\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-conformance-daily-failure \
-            "CI: a daily suite failed on main" body.md
+          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-conformance-daily-failure \
+            "CI: a daily suite failed on main" body.md "daily suites: dispatch"

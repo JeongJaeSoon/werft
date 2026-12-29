@@ -49,7 +49,7 @@ const posts = "한 번에 읽는 글(개)";
 const typedIn = (element: HTMLElement) => (element as HTMLInputElement).value;
 
 describe("how agents read Slack channels", () => {
-  test("an owner saves both numbers, and sees what the server then says", async () => {
+  test("an owner saves the number they changed, and sees what the server then says", async () => {
     const saving = Promise.withResolvers<void>();
     let stored = {
       channel_history_days: 7,
@@ -69,7 +69,7 @@ describe("how agents read Slack channels", () => {
         });
       },
       [`POST ${READING}`]: async (request: Request) => {
-        stored = (await request.json()) as typeof stored;
+        stored = { ...stored, ...((await request.json()) as object) };
         await saving.promise;
         return json(200, { ...stored, receipt_id: crypto.randomUUID() });
       },
@@ -79,6 +79,8 @@ describe("how agents read Slack channels", () => {
     const input = within_.getByLabelText(days);
     expect(typedIn(input)).toBe("7");
     expect(typedIn(within_.getByLabelText(posts))).toBe("50");
+    // Another owner's save, after this screen was read.
+    stored.channel_history_posts = 80;
     await user.clear(input);
     await user.type(input, "14");
     const save = within_.getByRole("button", { name: "저장" });
@@ -88,17 +90,15 @@ describe("how agents read Slack channels", () => {
     );
     saving.resolve();
     await screen.findByText("Slack 채널 읽기를 저장했습니다.");
+    await waitFor(() =>
+      expect(typedIn(within_.getByLabelText(posts))).toBe("80"),
+    );
+    expect(typedIn(input)).toBe("14");
+    // Nothing changed since, so nothing more to send.
+    await user.click(save);
     expect(
       api.calls.filter((call) => call.path === READING).map((c) => c.body),
-    ).toEqual([
-      // The search switch beside it goes as it is stored.
-      {
-        channel_history_days: 14,
-        channel_history_posts: 50,
-        channel_search: false,
-      },
-    ]);
-    await waitFor(() => expect(typedIn(input)).toBe("14"));
+    ).toEqual([{ channel_history_days: 14 }]);
   });
 
   test("a number out of bounds is said at its field and not sent", async () => {
@@ -131,7 +131,7 @@ describe("how agents read Slack channels", () => {
     expect((input as HTMLInputElement).disabled).toBe(true);
   });
 
-  test("[보안] an owner turns the search of public channels off, the numbers going as they are stored, and reads that installed apps need approval", async () => {
+  test("[보안] an owner turns the search of public channels off, sending that switch alone, and reads that installed apps need approval", async () => {
     const saving = Promise.withResolvers<void>();
     let on = true;
     const { api } = renderAt(SLACK, {
@@ -156,7 +156,12 @@ describe("how agents read Slack channels", () => {
         const sent = (await request.json()) as { channel_search: boolean };
         on = sent.channel_search;
         await saving.promise;
-        return json(200, { ...sent, receipt_id: crypto.randomUUID() });
+        return json(200, {
+          channel_history_days: 7,
+          channel_history_posts: 50,
+          ...sent,
+          receipt_id: crypto.randomUUID(),
+        });
       },
     });
     const user = await setupUser();
@@ -184,13 +189,7 @@ describe("how agents read Slack channels", () => {
     await screen.findByText("공개 채널 검색을 저장했습니다.");
     expect(
       api.calls.filter((call) => call.path === READING).map((c) => c.body),
-    ).toEqual([
-      {
-        channel_history_days: 7,
-        channel_history_posts: 50,
-        channel_search: false,
-      },
-    ]);
+    ).toEqual([{ channel_search: false }]);
     await waitFor(() =>
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );

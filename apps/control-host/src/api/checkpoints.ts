@@ -7,6 +7,7 @@ import {
   createCheckpointHistorySource,
   createPostgresCheckpointStore,
   createPostgresExtensionBundleStore,
+  createWithheldFilesReader,
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
 } from "@werft-ai/db";
@@ -57,6 +58,7 @@ export type ApiCheckpointServiceDependencies = Pick<
   | "objects"
   | "store"
 > & {
+  readonly withheld: NonNullable<CheckpointServiceDependencies["withheld"]>;
   /** Tests observe the git the verifier starts; the product path never passes this. */
   readonly gitRunner?: GitCommandRunner;
   /** Address space per verifying git process; unset keeps the verifier's default. */
@@ -98,6 +100,7 @@ export function createApiCheckpointService(
         },
       ),
     store: deps.store,
+    withheld: deps.withheld,
     workspaceBundles:
       deps.workspaceBundles ??
       createGitWorkspaceBundleVerifier({
@@ -357,6 +360,7 @@ export function createApiCheckpoints(
       client: checkpointS3Client(config),
     }),
     store: createPostgresCheckpointStore(db),
+    withheld: createWithheldFilesReader(db),
     ...(maxGitMemoryBytes === undefined ? {} : { maxGitMemoryBytes }),
     ...(maxCheckpointWorkspaceBytes === undefined
       ? {}

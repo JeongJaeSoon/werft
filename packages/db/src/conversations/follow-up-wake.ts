@@ -19,9 +19,9 @@ import {
   type FollowUpWake,
   type FollowUpWakeInput,
   followUpHold,
+  mergeSources,
   placeSource,
   type StoredSourceSet,
-  sameSource,
   sourceSetOf,
   storedSourceSet,
   turnSources,
@@ -330,9 +330,10 @@ export function followUpSources(
   return storedSourceSet({
     ...read,
     direct:
-      answered === null || read.direct.some((key) => sameSource(key, answered))
+      answered === null
         ? read.direct
-        : [...read.direct, answered],
+        : mergeSources([read.direct, [answered]], Number.POSITIVE_INFINITY)
+            .keys,
   });
 }
 

@@ -31,12 +31,14 @@ export type SourcePlace = { teamId: string; channelId: string; ts: string };
 export type SourceKey = {
   inputId: ConversationInputId | null;
   place: SourcePlace | null;
+  /** Of a direct key: a tool read it, so the turn was not asked by it. */
+  read?: true;
 };
 
 /**
  * What a turn or an outbox row came from. `direct`: the turn's own input
- * (and, later, what its tools read); `inherited`: everything earlier turns
- * of its session came from, which the engine's context still holds.
+ * and what its tools read; `inherited`: everything earlier turns of its
+ * session came from, which the engine's context still holds.
  */
 export type SourceSet = {
   direct: SourceKey[];
@@ -73,7 +75,11 @@ const storedSetSchema = z
   })
   .strict();
 
-/** The stored shape: a jsonb `sources` column, snake_case like slack_message. */
+/**
+ * The stored shape: a jsonb `sources` column, snake_case like slack_message.
+ * A direct key that was only read is listed as inherited too, which no other
+ * is: a release that does not tell the two apart reads the set as before.
+ */
 export type StoredSourceSet = z.infer<typeof storedSetSchema>;
 
 export function isStoredSourceSet(value: unknown): value is StoredSourceSet {
@@ -103,13 +109,21 @@ export function storedSourceSet(set: SourceSet): StoredSourceSet | null {
   }
   return {
     direct: set.direct.map(storedKey),
-    inherited: set.inherited.map(storedKey),
+    inherited: [...set.inherited, ...set.direct.filter(({ read }) => read)].map(
+      storedKey,
+    ),
     ...(set.overflow ? { overflow: true as const } : {}),
   };
 }
 
+/** What two keys of one input share (`sameSource`). */
+const namesOf = ({ inputId, place }: SourceKey): string[] => [
+  ...(inputId === null ? [] : [inputId]),
+  ...(place === null ? [] : [`${place.teamId}/${place.channelId}/${place.ts}`]),
+];
+
 /**
- * Reads a stored column back. Null, and a value of no shape this reads, is
+ * Reads a stored column back.Null, and a value of no shape this reads, is
  * the empty set: a row from before 0324, or from a turn with no source.
  */
 export function sourceSetOf(stored: unknown): SourceSet {
@@ -126,9 +140,18 @@ export function sourceSetOf(stored: unknown): SourceSet {
             ts: key.ts,
           },
   });
+  const direct = parsed.data.direct.map(keyOf);
+  const inherited = parsed.data.inherited.map(keyOf);
+  const again = new Set(inherited.flatMap(namesOf));
+  const read = readSources(
+    direct.filter((key) => namesOf(key).some((name) => again.has(name))),
+  );
+  const names = new Set(read.flatMap(namesOf));
+  const isRead = (key: SourceKey) =>
+    namesOf(key).some((name) => names.has(name));
   return {
-    direct: parsed.data.direct.map(keyOf),
-    inherited: parsed.data.inherited.map(keyOf),
+    direct: direct.map((key) => (isRead(key) ? { ...key, read: true } : key)),
+    inherited: inherited.filter((key) => !isRead(key)),
     overflow: parsed.data.overflow === true,
   };
 }
@@ -176,6 +199,8 @@ export function mergeSources(
           joined = {
             inputId: kept.inputId ?? joined.inputId,
             place: kept.place ?? joined.place,
+            // One the turn was asked by stays so, read again or not.
+            ...(kept.read && joined.read && { read: true as const }),
           };
         }
         keys[first] = joined;
@@ -255,6 +280,10 @@ export function withDirectSources(
     overflow: set.overflow || direct.overflow || kept.length > room,
   };
 }
+
+/** The keys as a turn's tools read them. */
+export const readSources = (keys: readonly SourceKey[]): SourceKey[] =>
+  keys.map((key) => ({ ...key, read: true }));
 
 /** A Slack message's key before its input row is known. */
 export function placeSource(place: SourcePlace): SourceKey {

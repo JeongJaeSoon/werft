@@ -71,3 +71,4 @@ export {
   touchSlackPostAuthors,
 } from "./slack-post-authors.ts";
 export { openSlackRequestMark } from "./slack-request-marks.ts";
+export { withoutWithheldNames } from "./withheld-files.ts";

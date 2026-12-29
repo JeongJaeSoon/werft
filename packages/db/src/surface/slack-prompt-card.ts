@@ -30,6 +30,7 @@ import {
 } from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { nameableIn } from "./post-foot.ts";
+import { judgedTurnsOf } from "./withheld-files.ts";
 
 /**
  * A posted card's request as stored, for its redraw: in the card's own
@@ -70,6 +71,7 @@ export async function promptCardOf(
       ...conversationSessionSourceParticipation,
       notices: slackSessionThreadNotices,
       ...stopsHandedOn,
+      withheldTurns: judgedTurnsOf,
     }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
     const surface = await answerSurfaceOf(db, requestId, row.sessionId);

@@ -102,7 +102,8 @@ async function adminsKey(): Promise<Caller> {
 
 /**
  * What the person may do to a conversation: ask to hide it, hide it, find it
- * in the list once hidden, and bring it back.
+ * in the list once hidden, have to do with its deletion, and bring it back.
+ * Nothing is booked, so who may is told so.
  */
 async function may(who: Caller, sessionId: string) {
   const asks = await answer(
@@ -127,7 +128,9 @@ async function may(who: Caller, sessionId: string) {
           : "whole",
     () => "refused",
   );
-  return [asks, hides, listed, await answer(service.restore(who, hiddenId))];
+  const deletes = await answer(service.cancelDeletion(who, hiddenId));
+  const restores = await answer(service.restore(who, hiddenId));
+  return [asks, hides, listed, deletes, restores];
 }
 
 describe("the permission table", () => {
@@ -145,23 +148,26 @@ describe("the permission table", () => {
   };
 
   test.each([
-    ["the primary owner", ["NOT_FOUND", "ok", "whole", "ok"]],
-    ["an owner", ["NOT_FOUND", "ok", "whole", "ok"]],
-    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role"]],
-    ["who started it", ["ok", "role", "refused", "role"]],
-    ["another member", ["NOT_FOUND", "role", "refused", "role"]],
-    ["an owner's API key", ["role", "role", "refused", "role"]],
+    ["the primary owner", ["NOT_FOUND", "ok", "whole", "wrong_state", "ok"]],
+    ["an owner", ["NOT_FOUND", "ok", "whole", "wrong_state", "ok"]],
+    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role", "role"]],
+    ["who started it", ["ok", "role", "refused", "role", "role"]],
+    ["another member", ["NOT_FOUND", "role", "refused", "role", "role"]],
+    ["an owner's API key", ["role", "role", "refused", "role", "role"]],
   ] as const)("a thread everyone sees, %s", async (who, expected) => {
     const { sessionId } = await newThread();
     expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
   });
 
   test.each([
-    ["the primary owner", ["NOT_FOUND", "ok", "whole", "ok"]],
-    ["an owner", ["NOT_FOUND", "ok", "id alone", "primary_owner_only"]],
-    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role"]],
-    ["who started it", ["ok", "role", "refused", "role"]],
-    ["another member", ["NOT_FOUND", "role", "refused", "role"]],
+    ["the primary owner", ["NOT_FOUND", "ok", "whole", "wrong_state", "ok"]],
+    [
+      "an owner",
+      ["NOT_FOUND", "ok", "id alone", "wrong_state", "primary_owner_only"],
+    ],
+    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role", "role"]],
+    ["who started it", ["ok", "role", "refused", "role", "role"]],
+    ["another member", ["NOT_FOUND", "role", "refused", "role", "role"]],
   ] as const)("another's DM, %s", async (who, expected) => {
     const { sessionId } = await hidingDm(db, world);
     expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
