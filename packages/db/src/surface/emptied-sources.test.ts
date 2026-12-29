@@ -610,6 +610,19 @@ describe("[보안] of a file attached to a deleted message whose content is not 
     expect((await all())[0]).toBe(L);
   });
 
+  test("all of a save that names nothing goes, and nothing saved before", async () => {
+    const id = await asked();
+    await attached(id, SECOND_TS, "F2", null);
+    await checkpoint(id, 0, 1, ["out/a.md=before"]);
+    await checkpoint(id, 1, 2, []);
+    await checkpoint(id, 2, 3, null);
+    const of = (revision: number) =>
+      why(id, "a.md", { key: `s/checkpoints/${revision}/out/a.md` });
+    expect([await of(0), await of(2)]).toEqual([null, null]);
+    await deleted(SECOND_TS);
+    expect([await of(0), await of(2)]).toEqual([null, L]);
+  });
+
   test("a copy of the session keeps that, once it is emptied too", async () => {
     const { id } = await wrote();
     const copy = await sessionLike(id, { id, revision: 1 });

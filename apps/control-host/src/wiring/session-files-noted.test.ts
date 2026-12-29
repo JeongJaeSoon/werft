@@ -190,6 +190,9 @@ test.each(["down", "unlisted"] as const)(
     }
     expect(answers).toEqual([...Array(4).fill("asked again"), "turn 3"]);
     await scene.ends("3", [COPY, OWN]);
+    // Nor any turn after it, at the first try.
+    await scene.asked("1792800000.000400");
+    expect(await scene.next()).toBe("4");
     expect(await scene.withheld()).toEqual([]);
     await scene.deleted();
     expect(await scene.withheld()).toEqual([COPY.path, OWN.path]);
