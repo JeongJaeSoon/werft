@@ -19,6 +19,7 @@ import { slackInstallations, surfaceBindings } from "../schema.ts";
 import {
   condition,
   fillEmptyParents,
+  isChosen,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
@@ -228,6 +229,7 @@ export async function lockChannelKind(
  * narrowed to the channel, as a conversion would have: from any scope but a
  * private one. The caller holds the channel's kind lock and the link. The
  * link picks the session; `sessionId` only names it to the streams woken.
+ * People or a team chosen for it stay, behind the channel's door.
  */
 export async function narrowLinkedSession(
   tx: Database,
@@ -240,8 +242,46 @@ export async function narrowLinkedSession(
       JOIN surface_bindings b ON b.id = l.surface_binding_id
       WHERE l.id = ${linkId}::uuid AND b.surface_kind = 'private_channel')`),
     sessionId,
+    async () => {
+      const [place] = rowsOf<{
+        workspace_id: string;
+        agent_id: string;
+        installation_id: string;
+        team_id: string;
+        channel_id: string;
+      }>(
+        await tx.execute(sql`
+          SELECT l.workspace_id, l.agent_id, l.installation_id, i.team_id,
+            l.channel_id
+          FROM session_links l
+          JOIN slack_installations i ON i.id = l.installation_id
+          WHERE l.id = ${linkId}::uuid`),
+      );
+      return place === undefined
+        ? null
+        : await channelConversationOf(tx, {
+            workspaceId: place.workspace_id,
+            agentId: place.agent_id,
+            installationId: place.installation_id,
+            teamId: place.team_id,
+            channelId: place.channel_id,
+          });
+    },
   );
 }
+
+/** The channel's conversation, found or made; null where it can have none. */
+const channelConversationOf = async (
+  tx: Database,
+  place: ChannelSessionPlace,
+): Promise<string | null> =>
+  usableChannel(place)
+    ? (
+        await createPostgresConversationStore(tx).findOrCreateConversation(
+          channelKey(place),
+        )
+      ).id
+    : null;
 
 /**
  * Locks the sessions linked from the place's channel threads, in id order,
@@ -286,9 +326,6 @@ const conversationKey = (place: ChannelSessionPlace) => ({
   channelId: place.channelId,
 });
 
-const chosen = (row: ChannelSessionRow) =>
-  row.scope === "people" || row.scope === "team";
-
 /**
  * What moving the place's sessions to match the channel's kind would do,
  * read alone: a private channel's sessions go to `private_channel` (a
@@ -314,7 +351,7 @@ export function planChannelScope(
   for (const row of rows) {
     if (kind === "public_channel") {
       if (
-        chosen(row) &&
+        isChosen(row) &&
         channel.conversationId !== null &&
         row.parentConversationId === channel.conversationId
       ) {
@@ -353,7 +390,7 @@ export function planChannelScope(
         sessionId: row.sessionId,
         reason: "no_channel_conversation",
       });
-    } else if (chosen(row)) {
+    } else if (isChosen(row)) {
       plan.keptChosen.push(row.sessionId);
     } else {
       plan.moves.push({
@@ -436,11 +473,7 @@ export async function moveChannelSessionScope(
     usable &&
     plan.moves.length + plan.keptChosen.length > 0
   ) {
-    conversationId ??= (
-      await createPostgresConversationStore(tx).findOrCreateConversation(
-        channelKey(place),
-      )
-    ).id;
+    conversationId ??= await channelConversationOf(tx, place);
   }
   if (plan.keptChosen.length > 0) {
     await fillEmptyParents(tx, plan.keptChosen, conversationId);

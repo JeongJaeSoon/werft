@@ -1074,9 +1074,10 @@ export const sessionShares = pgTable(
     workspaceId: uuid("workspace_id").notNull(),
     scope: text().notNull(),
     // The people or team share of a session behind a private channel's door,
-    // read instead of `scope` (`scopeOfShare`). `scope` is `private` there: a
-    // release from before the column widens any other scope to the channel.
+    // read instead of `scope`, which is `private` there, while the row is at
+    // the revision it was kept at (`scopeOfShare`).
     chosenScope: text("chosen_scope").$type<"people" | "team">(),
+    chosenRevision: integer("chosen_revision"),
     updatedBy: uuid("updated_by").references(() => users.id),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()

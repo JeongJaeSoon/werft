@@ -146,7 +146,7 @@ integration(
 
       const scopes = async () => {
         const { rows } = await pool.query<{ id: string; scope: string }>(
-          `SELECT s.id, coalesce(sh.chosen_scope, sh.scope, 'workspace') AS scope FROM sessions s
+          `SELECT s.id, coalesce(CASE WHEN sh.chosen_revision = sh.revision THEN sh.chosen_scope ELSE sh.scope END, 'workspace') AS scope FROM sessions s
          LEFT JOIN session_shares sh ON sh.session_id = s.id WHERE s.workspace_id = $1`,
           [workspaceId],
         );

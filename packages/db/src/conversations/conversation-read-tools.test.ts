@@ -1637,6 +1637,7 @@ describe("the read tools' store on PostgreSQL", () => {
         workspaceId: ws,
         scope: "private",
         chosenScope,
+        chosenRevision: chosenScope && 1,
       });
     }
     const listed = async (

@@ -26,9 +26,9 @@ flowchart TD
 ```
 
 1. **자리의 문.** 대화가 있는 자리에 들어갈 수 있는 사람인지 본다. 세션은 자기를 시작한 대화(`sessions.parent_conversation_id`)의 문을 지난다. 시작한 사람, 에이전트 관리자, 워크스페이스 오너도 같은 문을 지난다.
-2. **공유 범위.** 세션이면 `session_shares`의 범위에도 들어야 한다. 채널의 범위인 세션은 문을 지난 사람이 모두 본다. 비공개 채널에서는 `private_channel`, 공개 채널에서는 `workspace`가 채널의 범위다. 고른 사람이나 팀은 채널의 종류가 바뀌어도 그대로 남아 자리의 문과 함께 본다. 비공개인 동안에는 `session_shares.scope`에 `private`를, 고른 범위는 `chosen_scope`에 적는다. 이 열을 모르는 앞 판에서는 시작한 사람만 보게 하려는 것이다. 범위마다 누가 보는지는 [세션을 볼 수 있는 사람](../../apps/docs/content/docs/roles-and-permissions.mdx)에 있다.
+2. **공유 범위.** 세션이면 `session_shares`의 범위에도 들어야 한다. 채널의 범위인 세션은 문을 지난 사람이 모두 본다. 비공개 채널에서는 `private_channel`, 공개 채널에서는 `workspace`가 채널의 범위다. 고른 사람이나 팀은 채널의 종류가 바뀌어도 그대로 남아 자리의 문과 함께 본다. 비공개인 동안에는 `session_shares.scope`에 `private`를, 고른 범위는 `chosen_scope`에 적는다. 고른 범위는 적을 때의 revision(`chosen_revision`)이 그대로일 때만 읽으므로, 그 뒤에 누가 줄을 고쳤으면 고친 것이 맞다. 같은 범위를 `sessions.handed_share_scope`에도 되풀이해 적는다(`repeatKeptShares`). 이 열들을 모르는 앞 판에서도 시작한 사람만 보고, "나만 보기"가 아니라 나누어 보는 세션으로 다루게 하려는 것이다. 범위마다 누가 보는지는 [세션을 볼 수 있는 사람](../../apps/docs/content/docs/roles-and-permissions.mdx)에 있다.
 
-다른 에이전트가 맡긴 세션은 문이 하나 더 있다. 맡은 에이전트를 쓸 수 있어야 하고, 맡긴 세션(`sessions.handed_from_session_id`)도 볼 수 있어야 한다. 대화에서 맡겼으면 그 대화가 자리의 문이다. 세션에서 맡겼으면 그 세션을 시작한 대화를 물려받고, 웹이나 API에서 만든 세션이면 물려받을 대화가 없어 "웹과 API에서 만든 세션"으로 판정한다. 맡긴 쪽을 읽을 때마다 함께 판정하므로(`session-shares.ts`의 `andOfGiver`) 맡긴 쪽이 좁아지면 저절로 따라 좁아진다. 공유 범위를 따로 바꾸는 요청은 거절한다. 맡은 세션의 `session_shares`는 어디에서 맡겼든 `private`이고, 이 판에서 읽을 범위는 `sessions.handed_share_scope`에 있다. 그래서 세션의 공유 범위는 `session-shares.ts`의 `readScope`로만 읽는다.
+다른 에이전트가 맡긴 세션은 문이 하나 더 있다. 맡은 에이전트를 쓸 수 있어야 하고, 맡긴 세션(`sessions.handed_from_session_id`)도 볼 수 있어야 한다. 대화에서 맡겼으면 그 대화가 자리의 문이다. 세션에서 맡겼으면 그 세션을 시작한 대화를 물려받고, 웹이나 API에서 만든 세션이면 물려받을 대화가 없어 "웹과 API에서 만든 세션"으로 판정한다. 맡긴 쪽을 읽을 때마다 함께 판정하므로(`session-shares.ts`의 `andOfGiver`) 맡긴 쪽이 좁아지면 저절로 따라 좁아진다. 공유 범위를 따로 바꾸는 요청은 거절한다. 맡은 세션의 `session_shares`는 어디에서 맡겼든 `private`이고, 이 판에서 읽을 범위는 `sessions.handed_share_scope`에 있다(맡은 세션에서만 이 열을 읽는다). 그래서 세션의 공유 범위는 `session-shares.ts`의 `readScope`로만 읽는다.
 
 문을 지나지 못했거나 범위에 들지 않으면 `not_found`로 답한다. 목록과 개수에도 나오지 않는다. 워크스페이스 오너에게는 볼 수 없는 세션의 수만 따로 알린다(`out_of_view`). 어느 세션인지는 알리지 않는다.
 

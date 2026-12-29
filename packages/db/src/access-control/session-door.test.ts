@@ -204,7 +204,7 @@ beforeAll(async () => {
         // As a private channel's share is kept: every read below has to say
         // the same of it.
         ...(origin === "private" && (scope === "people" || scope === "team")
-          ? { scope: "private", chosenScope: scope }
+          ? { scope: "private", chosenScope: scope, chosenRevision: 1 }
           : { scope }),
         revision: 1,
       });

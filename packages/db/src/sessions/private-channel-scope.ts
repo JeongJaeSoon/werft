@@ -7,7 +7,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
-import { type Condition, held } from "./session-fragments.ts";
+import { type Condition, condition, held } from "./session-fragments.ts";
 
 /** A session as its scope is read now (no share row: workspace). */
 export type SessionScopeRow = {
@@ -21,14 +21,28 @@ export type SessionScopeRow = {
 /**
  * The session, aliased `s`, `guard` picks narrowed to `private_channel`:
  * from any scope but a private one, save that the people or team chosen are
- * kept. A missing guard narrows none. Once narrowed, open streams are woken
- * with `sessionId`, spelled as the caller names the session.
+ * kept, behind the door of the channel's conversation (`conversationOf`, asked
+ * only for one with no parent). A missing guard narrows none. Once narrowed,
+ * open streams are woken with `sessionId`, spelled as the caller names it.
  */
 export async function narrowSessionToChannel(
   tx: Database,
   guard: Condition,
   sessionId: string,
+  conversationOf: () => Promise<string | null>,
 ): Promise<void> {
+  const kept = (await sessionScopes(tx, guard)).filter(isChosen);
+  if (kept.length > 0) {
+    const ids = kept.map((row) => row.sessionId);
+    await lockSessionsOf(
+      tx,
+      condition(sql`id = ANY(${sql.param(ids)}::uuid[])`),
+    );
+    if (kept.some((row) => row.parentConversationId === null)) {
+      await fillEmptyParents(tx, ids, await conversationOf());
+    }
+    await keepChosenShares(tx, ids, "private_channel");
+  }
   const narrowed = rowsOf<{ session_id: string }>(
     await tx.execute(sql`
     INSERT INTO session_shares (session_id, owner_id, workspace_id, scope,
@@ -48,13 +62,11 @@ export async function narrowSessionToChannel(
   if (narrowed.length > 0) {
     await notifyAfterCommit(tx, "session_events", sessionId);
   }
-  const rows = await sessionScopes(tx, guard);
-  await keepChosenShares(
-    tx,
-    rows.map((row) => row.sessionId),
-    "private_channel",
-  );
 }
+
+/** Shared with people or a team someone chose. */
+export const isChosen = (row: SessionScopeRow) =>
+  row.scope === "people" || row.scope === "team";
 
 /** Behind the door of `conversationId`, those of the sessions with no parent. */
 export async function fillEmptyParents(

@@ -692,7 +692,7 @@ test("an approval wait's direct message goes only to those who still see the ses
   // As the share of a private channel's session is kept.
   const kept = () =>
     client.query(
-      "UPDATE session_shares SET chosen_scope = scope, scope = 'private'",
+      "UPDATE session_shares SET chosen_scope = scope, chosen_revision = revision, scope = 'private'",
     );
   await share("people");
   expect(await goesTo("people")).toEqual([CREATOR, NAMED]);

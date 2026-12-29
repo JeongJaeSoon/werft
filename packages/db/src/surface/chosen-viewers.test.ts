@@ -2,8 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionLinkStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -74,41 +75,120 @@ test("[보안] while the channel is private, who may see it changes only for a s
   expect((await scene.seen()).people).toEqual([...EVERYONE]);
 });
 
-test("[보안] the release before shows a kept share to its starter alone, whatever the channel becomes, and this one shows it to those chosen again", async () => {
+// The scope the release before reads of a session, spelled as it has it.
+const scopeBefore = async (sessionId: string) => {
+  const { rows } = await client.query<{ scope: string }>(
+    `SELECT coalesce(s.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = s.id), 'workspace') AS scope
+      FROM sessions s WHERE s.id = $1`,
+    [sessionId],
+  );
+  return rows[0]?.scope;
+};
+// Whom it finds the session shared with, by the share row's own scope.
+const namedBefore = async (sessionId: string) => {
+  const { rows } = await client.query(
+    `SELECT 1 FROM session_shares sh JOIN session_share_targets st ON st.session_id = sh.session_id
+      WHERE sh.session_id = $1 AND sh.scope IN ('people', 'team')`,
+    [sessionId],
+  );
+  return rows.length;
+};
+/** "Only me", as the release before writes it: without the kept choice. */
+const onlyMeBefore = async (sessionId: string, by: string) => {
+  await client.query(
+    `UPDATE session_shares SET scope = 'private', revision = revision + 1,
+      updated_by = $2, updated_at = clock_timestamp() WHERE session_id = $1`,
+    [sessionId, by],
+  );
+  await client.query(
+    "DELETE FROM session_share_targets WHERE session_id = $1",
+    [sessionId],
+  );
+};
+
+test("[보안] a kept choice is a shared session to the release before too, shown there to its starter alone, and to those chosen here", async () => {
   const scene = await chosenViewers(db);
+  const { people, team, mine } = scene.sessions;
   await scene.turn("private_channel");
   // Chosen while the channel is private, and so kept the same way.
-  await scene.share(scene.sessions.people, "people", "other");
-  await scene.share(scene.sessions.people, "people", "picked");
-  const ids = [scene.sessions.people, scene.sessions.team];
-  const rows = await db
-    .select()
-    .from(schema.sessionShares)
-    .where(inArray(schema.sessionShares.sessionId, ids));
-  // That release reads and writes the row without the column.
-  await db
-    .update(schema.sessionShares)
-    .set({ chosenScope: null })
-    .where(inArray(schema.sessionShares.sessionId, ids));
-  for (const kind of [
-    "private_channel",
-    "public_channel",
-    "private_channel",
+  await scene.share(people, "people", "other");
+  await scene.share(people, "people", "picked");
+  for (const [id, scope] of [
+    [people, "people"],
+    [team, "team"],
   ] as const) {
-    await scene.turn(kind);
-    const seen = await scene.seen();
-    expect([seen.people, seen.team]).toEqual([["starter"], ["starter"]]);
+    // A turn there runs as a shared session's, never as its starter's own.
+    expect(await scopeBefore(id)).toBe(scope);
+    expect(await namedBefore(id)).toBe(0);
   }
-  for (const { sessionId, chosenScope } of rows) {
-    await db
-      .update(schema.sessionShares)
-      .set({ chosenScope })
-      .where(eq(schema.sessionShares.sessionId, sessionId));
-  }
+  expect(await scopeBefore(mine)).toBe("private");
   const chosen = CHOSEN_VIEWERS_EXPECTED["public at first"];
   expect(await scene.seen()).toEqual(chosen as never);
+
+  // Narrowed here, it is its starter's own to that release as well.
+  await scene.share(team, "private");
+  expect(await scopeBefore(team)).toBe("private");
+
   await scene.turn("public_channel");
-  expect(await scene.seen()).toEqual(chosen as never);
+  expect(await scopeBefore(people)).toBe("people");
+  expect(await namedBefore(people)).toBe(1);
+  const [row] = await db
+    .select({ handed: schema.sessions.handedShareScope })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, people));
+  expect(row?.handed).toBeNull();
+});
+
+test("[보안] a session the release before made its starter's alone stays so, whoever was chosen, and is opened to no one again", async () => {
+  const scene = await chosenViewers(db);
+  const { people, team } = scene.sessions;
+  await scene.turn("private_channel");
+  for (const id of [people, team]) {
+    await onlyMeBefore(id, idOf(scene.callers.starter));
+  }
+  const alone = async () => {
+    const seen = await scene.seen();
+    expect([seen.people, seen.team]).toEqual([["starter"], ["starter"]]);
+    for (const id of [people, team]) {
+      expect((await scene.shares.get(scene.ws, id))?.scope).toBe("private");
+      for (const scope of ["people", "team", "workspace"] as const) {
+        expect((await scene.share(id, scope)).outcome).toBe("private_fixed");
+      }
+    }
+  };
+  await alone();
+  for (const kind of ["public_channel", "private_channel"] as const) {
+    await scene.turn(kind);
+    await alone();
+  }
+});
+
+test("[보안] a session linked late to a private channel's thread keeps the people chosen, behind the channel's door", async () => {
+  const scene = await chosenViewers(db);
+  const late = await scene.session(null);
+  await scene.share(late, "people");
+  const [link] = await db
+    .update(schema.sessionLinks)
+    .set({ sessionId: null })
+    .where(eq(schema.sessionLinks.sessionId, late))
+    .returning({ id: schema.sessionLinks.id });
+  await scene.turn("private_channel");
+  await createPostgresSessionLinkStore(db).attachSession(
+    link?.id as string,
+    late,
+  );
+  const who = async () => {
+    const seen: string[] = [];
+    for (const one of EVERYONE) {
+      if (await scene.decides(one, "session.read", late)) seen.push(one);
+    }
+    return seen;
+  };
+  expect(await who()).toEqual(["starter", "picked"]);
+  expect(await scopeBefore(late)).toBe("people");
+  expect(await namedBefore(late)).toBe(0);
+  scene.leavesChannel("picked");
+  expect(await who()).toEqual(["starter"]);
 });
 
 test("[보안] a session of the channel from before conversations is held to the channel with its choice, and its open streams are asked again", async () => {
@@ -175,8 +255,16 @@ test("[보안] work the session handed on opens to no one the session itself doe
       handedShareScope: "workspace",
     })
     .where(eq(schema.sessions.id, following));
+  // Its own row says its share, whatever its share row is left at.
+  await db.insert(schema.sessionShares).values({
+    sessionId: following,
+    ownerId: scene.ws,
+    workspaceId: scene.ws,
+    scope: "team",
+  });
   // Who sees every session of the agent, and is not among those chosen.
   await scene.turn("private_channel");
+  expect(await scopeBefore(following)).toBe("workspace");
   expect(await scene.decides("manager", "session.read", following)).toBe(false);
   await scene.share(people, "people", "manager");
   expect(await scene.decides("manager", "session.read", following)).toBe(true);

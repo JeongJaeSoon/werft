@@ -195,6 +195,7 @@ export {
 } from "./postgres-unit-of-work.ts";
 export {
   fillEmptyParents,
+  isChosen,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
@@ -261,6 +262,7 @@ export {
 } from "./repository-inputs.ts";
 export {
   approvalPlaceOf,
+  repeatKeptShares,
   requesterOfPlace,
   requesterRootOf,
   rootOf,

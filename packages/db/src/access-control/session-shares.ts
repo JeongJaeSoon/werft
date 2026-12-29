@@ -61,6 +61,7 @@ import {
 import {
   approvalPlaceOf,
   insertPrincipalReceipt,
+  repeatKeptShares,
   requestAskedOnlyBy,
   requesterOfPlace,
   sessionCleanedUp,
@@ -97,9 +98,12 @@ import {
   sessionMadeAt,
 } from "./session-team.ts";
 
-/** The scope the share row `share` names: the people or team chosen, if kept. */
+/**
+ * The scope the share row `share` names: the people or team chosen, if kept.
+ * Only as of the revision it was kept at: any later write of the row stands.
+ */
 export function scopeOfShare(share: SQL): SQL {
-  return sql`coalesce(${share}.chosen_scope, ${share}.scope)`;
+  return sql`CASE WHEN ${share}.chosen_revision = ${share}.revision THEN ${share}.chosen_scope ELSE ${share}.scope END`;
 }
 
 /**
@@ -107,10 +111,11 @@ export function scopeOfShare(share: SQL): SQL {
  * `among` those that count; no row is the workspace default. The one way to
  * read it: work handed on has a share row that says `private` wherever it
  * came from, as a release from before handed work shows that to its starter
- * alone, and says on its own row what it is here (`handedScope`).
+ * alone, and says on its own row what it is here (`handedScope`). On any
+ * other session that column only repeats a kept choice (`repeatKeptShares`).
  */
 export function readScope(session: SQL, among: SQL = sql``): SQL {
-  return sql`coalesce(${session}.handed_share_scope, (SELECT ${scopeOfShare(sql`osh`)} FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
+  return sql`coalesce(CASE WHEN ${session}.handed_by_agent_id IS NOT NULL THEN ${session}.handed_share_scope END, (SELECT ${scopeOfShare(sql`osh`)} FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
 /**
@@ -123,29 +128,34 @@ export const scopeOnceRead = (session: SQL): SQL =>
 /**
  * The people or team chosen for the sessions stay chosen as their channel
  * becomes `kind`: a share moves to `chosen_scope` while the channel is private
- * and back once it is public, so `readScope` says the same throughout. The
- * open streams of each one written are woken: who passes the door changed.
+ * and back once it is public, so `readScope` says the same throughout
+ * (`repeatKeptShares` too). The caller holds the sessions. The open streams of
+ * each one written are woken: who passes the door changed.
  */
 export async function keepChosenShares(
   tx: Database,
   sessionIds: readonly string[],
   kind: "public_channel" | "private_channel",
 ): Promise<void> {
-  const among = sql`session_id = ANY(${sql.param(sessionIds)}::uuid[])`;
+  const among = sql`sh.session_id = ANY(${sql.param(sessionIds)}::uuid[])`;
   const written = rowsOf<{ session_id: string }>(
     await tx.execute(
       kind === "private_channel"
         ? sql`
-          UPDATE session_shares SET chosen_scope = scope, scope = 'private'
+          UPDATE session_shares sh SET chosen_scope = scope,
+            chosen_revision = revision, scope = 'private'
           WHERE ${among} AND scope IN ('people', 'team')
           RETURNING session_id`
         : sql`
-          UPDATE session_shares SET scope = chosen_scope, chosen_scope = NULL
-          WHERE ${among} AND chosen_scope IS NOT NULL
+          UPDATE session_shares sh SET scope = chosen_scope,
+            chosen_scope = NULL, chosen_revision = NULL
+          WHERE ${among} AND chosen_revision = revision
           RETURNING session_id`,
     ),
   );
-  for (const { session_id } of written) {
+  const ids = written.map((row) => row.session_id);
+  if (ids.length > 0) await repeatKeptShares(tx, ids);
+  for (const session_id of ids) {
     await notifyAfterCommit(tx, "session_events", session_id);
   }
 }
@@ -807,11 +817,13 @@ async function setShare(
       .set({
         scope: kept === null ? input.scope : "private",
         chosenScope: kept,
+        chosenRevision: kept && current.revision + 1,
         revision: current.revision + 1,
         updatedBy: input.updatedBy,
         updatedAt: sql`clock_timestamp()`,
       })
       .where(eq(sessionShares.sessionId, sessionId));
+    await repeatKeptShares(tx, [sessionId]);
     await tx
       .delete(sessionShareTargets)
       .where(eq(sessionShareTargets.sessionId, sessionId));
