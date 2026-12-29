@@ -18,6 +18,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { encodeMemberCursor } from "../cursors.ts";
 import { dbNow } from "../db-clock.ts";
+import { createPostgresMemberStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
@@ -534,6 +535,72 @@ integration("invite store on PostgreSQL", () => {
       );
     expect(joined).toHaveLength(0);
   });
+
+  for (const first of ["the accept", "the disable"] as const) {
+    test(`an accept and a disable of the sender at once end as one alone: ${first} first`, async () => {
+      const ws = await workspace();
+      const owner = await member(ws, "owner");
+      const sender = await member(ws, "owner");
+      const email = `${randomUUID()}@example.invalid`;
+      const { result, token } = await issue(acting(ws, sender), email);
+      if (result.outcome !== "created") throw new Error(result.outcome);
+      const other = await pool.connect();
+      const waiting = async (count: number) => {
+        for (let i = 0; i < 500; i += 1) {
+          const { rows } = await other.query<{ n: number }>(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+          );
+          if ((rows[0]?.n ?? 0) >= count) return;
+          await Bun.sleep(10);
+        }
+        throw new Error(`fewer than ${count} transactions waited on a lock`);
+      };
+      const accept = () => store.acceptInvite(newAccount(token));
+      const disable = () =>
+        createPostgresMemberStore(db).setAccess({
+          decision: allowFor(acting(ws, owner)),
+          actor: acting(ws, owner),
+          userId: sender,
+          scope: "membership",
+          disabled: true,
+          reason: null,
+          receiptId: randomUUID(),
+        });
+      const inOrder =
+        first === "the accept" ? [accept, disable] : [disable, accept];
+      const running: Promise<{ outcome: string }>[] = [];
+      try {
+        // Whoever comes first takes the invite and waits on the sender; the
+        // other waits behind it.
+        await other.query("BEGIN");
+        await other.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [
+          sender,
+        ]);
+        for (const start of inOrder) {
+          running.push(start());
+          await waiting(running.length);
+        }
+        await other.query("COMMIT");
+      } finally {
+        other.release();
+      }
+      const outcomes = (await Promise.all(running)).map((r) => r.outcome);
+      const [invite] = await db
+        .select()
+        .from(invites)
+        .where(eq(invites.id, result.invite.id));
+      const joined = await db.$count(users, eq(users.email, email));
+      if (first === "the accept") {
+        expect(outcomes).toEqual(["accepted", "changed"]);
+        expect(invite?.revokedAt).toBeNull();
+        expect(joined).toBe(1);
+      } else {
+        expect(outcomes).toEqual(["changed", "expired"]);
+        expect(invite?.acceptedAt).toBeNull();
+        expect(joined).toBe(0);
+      }
+    });
+  }
 
   test("issuing and accepting lock the actor's user row before its membership", async () => {
     const ws = await workspace();
@@ -1110,7 +1177,7 @@ integration("invites across admin recovery on PostgreSQL", () => {
       invitedBy: lost,
       expiresAt: new Date(Date.now() + 7 * DAY_MS),
     });
-    expect((await store.peekInvite(hashOf(token))).outcome).toBe("pending");
+    expect((await store.listInvites(ws, 10))[0]?.status).toBe("pending");
 
     const recovery = randomUUID();
     const recovering = randomUUID();
