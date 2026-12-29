@@ -140,7 +140,7 @@ No delete API can be called with an API key. Content is deleted in two ways: wit
 
 ## Unused session cleanup [#안-쓰는-세션-정리]
 
-With `session_cleanup_after_days` on (default `0` off, `30`–`3650` days), the reconciler warns in the thread and console `7` days before expiry and hides the session on expiry. After a `7`-day window to restore it, open sessions are closed and the purge job deletes them for good. Sessions whose thread had activity after the notice, or that are waiting or running, are skipped. While a wait the agent set is unfinished, or the thread has a [reminder](/sessions/lifecycle#follow-ups) still to come, the session is neither warned about nor hidden.
+With `session_cleanup_after_days` on (default `0` off, `30`–`3650` days), the reconciler warns in the thread and console `7` days before expiry and hides the session on expiry. After a `7`-day window to restore it, open sessions are closed and the purge job deletes them for good. Sessions whose thread had activity after the notice, or that are waiting or running, are skipped. While a wait the agent set is unfinished, or the thread has a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come, the session is neither warned about nor hidden.
 
 - **What is purged**: session events, checkpoint rows and objects (`sessions/<id>/`), archived events (`session-archive/`), push records, and `slack_outbox`. Session and turn rows keep a skeleton. Receipts, tool calls, usage, PRs, conversation records, and memory remain, and a `purge_inactive_session` receipt is recorded.
 - **Schedule**: Helm runs `sessionPurge.schedule` (default `0 6 * * *`); Compose `maintenance` runs it once a day (midnight UTC). Keep it clear of [backups](/run-server/self-hosting/backup-and-restore#kubernetes-설치). To run it by hand:
@@ -155,7 +155,7 @@ Upgrade all components to a release with this setting before turning it on.
 
 ## Hiding and deleting a conversation [#대화-숨기기와-삭제]
 
-An owner hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread or one DM topic, with the sessions opened from it, the sessions forked from those or that [carry them on](/sessions/start#carry-on), and the sessions of [work they handed to another agent](/sessions/waiting-and-resume#handoffs). This holds however many times a session was forked or carried on, even when [cleanup](#안-쓰는-세션-정리) has deleted one in between. The owner can leave out a forked or carried-on session they can see. One left out stays, with the words it took along, even after the conversation is deleted. [Roles and permissions](/roles-and-permissions) says who may do what.
+An owner hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread or one DM topic, with the sessions opened from it, the sessions forked from those or that [carry them on](/sessions/start#carry-on), and the sessions of [work they handed to another agent](/autonomy/waiting-and-handoffs#handoffs). This holds however many times a session was forked or carried on, even when [cleanup](#안-쓰는-세션-정리) has deleted one in between. The owner can leave out a forked or carried-on session they can see. One left out stays, with the words it took along, even after the conversation is deleted. [Roles and permissions](/roles-and-permissions) says who may do what.
 
 ### Once hidden [#숨기면]
 

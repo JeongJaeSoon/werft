@@ -213,41 +213,6 @@ A message that mentions only other agents or bots gets no answer, in a channel o
 
 When the judgment model's answer cannot be read, Werft asks once more. If that answer cannot be read either, the reason is recorded as **Unreadable answer**. The agent then answers a reply in a thread where someone called it, and stays quiet on a message that mentions only other people and on channel messages that did not call it. When several such replies are waiting, it answers the last one alone and reads the earlier ones as its context; they are recorded as **Answered with a later message**. A thread where the agent was called partway through counts from that message on.
 
-### Task proposals [#task-proposals]
-
-An agent that answers when called and whose [**Propose first**](/integrations/slack-use#turn-it-on-and-off) is on reads posts on its own, in channels that do not answer only when called, and proposes work it could take on. It does no work until a person starts it.
-
-- The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
-- If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), those grounds and its plan go only to the task that is started, not into the post. The post says what is suggested and why in one or two sentences, and a line under it says so when the task would change files or GitHub. Its button and lines are in the language fixed on the agent card, or else in the language of the post.
-- A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
-- The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. The presser is also told why when pressing again would not help, such as the channel being turned off or another task already open in the thread; a link to that task is added only for someone who may read its session. A presser who chose no Werft language is told in the agent card's. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
-
-You can also start it from the console. Open a turn on the agent's **Conversation log** page to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
-
-- Workspace owners and agent managers can see turn details.
-- A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](#link-a-slack-account) and permission to ask for tasks in that channel.
-
-### Routine drafts [#routine-drafts]
-
-When you mention the agent in a channel and ask for something to repeat at set times, such as "every weekday at 9 sum up yesterday's failed builds", the agent reads the name, task, schedule and time zone and posts a **draft card** in that thread.
-
-- The card turns nothing on. The run never happens until a person presses **Start** on the card.
-- The card shows the name, the schedule and time zone, the next run, where the results will go and the task, and the per-run token maximum if you named one.
-- If you do not say the time zone, the draft uses the one in your Slack profile, and the card shows it. If the profile does not give one, a one-time schedule is already past, or the schedule never runs again, the agent posts no card and asks in the same thread.
-- It works in channels only. In a DM, from a web input or on the console's test turn, no draft card is posted.
-- Like a task proposal, a draft stays open for the installation setting `task_proposal_open_sec`.
-- The person who presses **Start** becomes the owner of that routine, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
-- If someone without permission to turn on routines in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a routine (workspace owners, the agent's managers and people in its managing team) can turn it on. Someone who may only use the agent cannot.
-- After the draft's open time passes, it expires and the card's **Start** button disappears.
-
-Ask it to look and propose, such as "every weekday morning look around this repository's issues and CI and propose what is worth doing", and the draft is a **look-around draft**.
-
-- The card also shows the places it looks at: a repository's code, its issues and pull requests, its CI results or a workspace MCP server, each one the agent can use now. If you did not say where to look, or named a place the agent cannot use, it asks again instead of posting a card. The record of past tasks cannot be looked at yet: named with other places, the draft is made with those alone.
-- When a place cannot be read now, because the GitHub App lacks a permission or reading CI results is off in the agent's GitHub settings, the card says which place, why, and the name of the missing permission or setting. When none of the places can be read, it says so. This holds where everyone in the channel is a member of the workspace; with a guest or someone from outside the company there, or when that cannot be checked, the card says only, under the list of places, that some cannot be read, and not which. You can still start it. A public repository may be readable without the permission, so a missing one is not mentioned for it. If GitHub does not answer in time, the card says nothing of it.
-- Once turned on, its runs only read. Work it finds is posted in the channel as a proposal, and starts only when a person presses **Start** on that proposal. Even if you asked in a thread, proposals go to the channel.
-- No draft is made in a channel another organization shares or is invited to. If that happened after the draft was made, pressing **Start** turns nothing on.
-- Its runs and places follow the same rules as a [look-around routine](/integrations/slack-use) made in the console or through the API.
-
 ### Mentions from other bots
 
 All bot messages are ignored by default. Agent managers can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer**. Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
@@ -270,3 +235,4 @@ In the console too, a private channel's name is shown only to people in that cha
 - [Use agents in Slack](/integrations/slack-use): Team guide for mentions, DMs, approvals, and stopping tasks
 - [Slack data handling and storage](/integrations/slack-data): What is collected, kept, and deleted
 - [Connect GitHub](/integrations/github): Repository, push, and PR integration
+- [Routines](/autonomy/routines) and [Proposals from the agent](/autonomy/proposals): work at set times, routine drafts made from Slack, task proposals
