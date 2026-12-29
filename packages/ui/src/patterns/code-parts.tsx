@@ -476,7 +476,7 @@ export function CodeBox({
       aria-label={typeof name === "string" ? name : labels.code}
       className={cn(BOX, "group/code", className)}
     >
-      <div className="flex min-h-8 items-center justify-between border-code-line border-b pr-1 pl-3 text-caption text-muted-foreground max-md:min-h-11">
+      <div className="flex min-h-8 items-center justify-between border-code-line border-b pr-1 pl-3 text-caption text-muted-foreground max-lg:min-h-11">
         <span className="min-w-0 truncate">{name}</span>
         <CopyText text={text} label={labels.copyCode} />
       </div>

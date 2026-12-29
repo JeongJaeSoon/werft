@@ -168,7 +168,7 @@ function Facet({
   const find = m.findName(title);
   return (
     <details open>
-      <summary className="flex h-7 list-none max-md:h-11 items-center justify-between font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden [details:not([open])>&>svg]:-rotate-90">
+      <summary className="flex h-7 list-none max-lg:h-11 items-center justify-between font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden [details:not([open])>&>svg]:-rotate-90">
         <span>
           {title}
           {picked.length > 0 ? (

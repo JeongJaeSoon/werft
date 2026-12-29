@@ -33,6 +33,7 @@
   --text-caption: var(--werft-text-xs);
   --text-description: var(--werft-text-note);
   --text-description--line-height: var(--werft-leading-body);
+  --text-button: var(--werft-text-button);
   --text-control: var(--werft-text-sm);
   --text-body: var(--werft-text-sm);
   --text-part: var(--werft-text-part);

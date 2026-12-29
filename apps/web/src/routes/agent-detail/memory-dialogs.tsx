@@ -263,7 +263,7 @@ function MoveForm({
       <div data-window-foot="" className="flex flex-wrap gap-2">
         <Button
           type="submit"
-          className="h-auto! min-h-(--werft-control-height) min-w-0 shrink whitespace-normal wrap-anywhere max-md:min-h-11"
+          className="h-auto! min-h-(--werft-control-height) min-w-0 shrink whitespace-normal wrap-anywhere"
           disabled={goal === undefined || move.isPending}
         >
           {goal === undefined
@@ -525,7 +525,7 @@ function FoldedFile({
       className="group w-full min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 px-(--werft-row-padding-x) py-2 text-control hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 px-(--werft-row-padding-x) py-2 text-control hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 wrap-anywhere">{nameOf(file)}</span>
         <ChevronRight
           aria-hidden="true"

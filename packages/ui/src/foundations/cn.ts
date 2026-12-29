@@ -10,6 +10,7 @@ const twMerge = extendTailwindMerge({
             "3xs",
             "caption",
             "description",
+            "button",
             "control",
             "body",
             "part",

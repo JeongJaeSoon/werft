@@ -280,7 +280,7 @@ export function ChatToolItem({
       {...props}
     >
       <details className="group/tool min-w-0">
-        <summary className="flex min-h-9 min-w-0 cursor-pointer list-none items-center gap-2 rounded-control text-muted-foreground hover:text-foreground max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-9 min-w-0 cursor-pointer list-none items-center gap-2 rounded-control text-muted-foreground hover:text-foreground max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
           <ChevronRight
             className={cn(TURN_CLASS, "size-3 group-open/tool:rotate-90")}
             strokeWidth={1.5}

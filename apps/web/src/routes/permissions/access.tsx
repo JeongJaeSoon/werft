@@ -258,7 +258,7 @@ function ActionTable({
                         type="button"
                         aria-expanded={open}
                         disabled={narrowed}
-                        className="inline-flex cursor-pointer items-center gap-1.5 font-medium disabled:cursor-default max-md:min-h-11 max-md:w-full"
+                        className="inline-flex cursor-pointer items-center gap-1.5 font-medium disabled:cursor-default max-lg:min-h-11 max-lg:w-full"
                         onClick={() =>
                           setFolds({ ...folds, [group.id]: !open })
                         }

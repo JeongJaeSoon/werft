@@ -194,9 +194,9 @@ export function RowMenuItem({
       aria-describedby={disabled ? reasonId : undefined}
       className={
         disabled
-          ? `h-auto cursor-not-allowed flex-col items-start gap-0.5 py-2 max-md:h-auto${wraps ? " max-w-90 wrap-anywhere" : ""}`
+          ? `h-auto cursor-not-allowed flex-col items-start gap-0.5 py-2 max-lg:h-auto${wraps ? " max-w-90 wrap-anywhere" : ""}`
           : wraps
-            ? "h-auto min-h-[var(--werft-control-height)] max-w-90 py-1.5 wrap-anywhere max-md:h-auto max-md:min-h-11"
+            ? "h-auto min-h-[var(--werft-control-height)] max-w-90 py-1.5 wrap-anywhere max-lg:h-auto max-lg:min-h-11"
             : undefined
       }
       onClick={disabled ? undefined : onSelect}

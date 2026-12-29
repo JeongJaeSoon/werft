@@ -187,7 +187,7 @@ export function CarriedConversation({
           if (opened) onOpened?.();
         }}
       >
-        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
           <MessageSquare
             className="size-4 shrink-0"
             strokeWidth={1.5}

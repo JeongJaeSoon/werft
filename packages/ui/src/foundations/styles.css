@@ -951,6 +951,50 @@
 
   /* Controls --------------------------------------------------------------- */
 
+  /*
+   * An input or a select where a finger presses it: 44px tall itself, as it can
+   * hold no layer (touch.ts), while its ground and line are drawn at the
+   * control height, the same as a button beside it. What is over is a clear
+   * border the margin gives back, so nothing around it moves.
+   */
+  @media (width < 64rem) {
+    .werft-line-field:not(.border-0) {
+      --werft-line-height: var(--werft-control-height);
+      --werft-line-color: var(--werft-color-control-line);
+      /* 1px less: a button's line lies outside its box. */
+      --werft-line-over: calc(
+        (var(--werft-touch-size) - var(--werft-line-height)) /
+        2 -
+        1px
+      );
+      height: var(--werft-touch-size);
+      margin-block: calc(-1px - var(--werft-line-over));
+      border-color: transparent;
+      border-width: var(--werft-line-over) 0;
+      border-radius:
+        var(--werft-radius-control) /
+        calc(var(--werft-radius-control) + var(--werft-line-over));
+      background-clip: padding-box;
+      box-shadow: inset 0 0 0 1px var(--werft-line-color);
+
+      &[data-size="sm"] {
+        --werft-line-height: var(--werft-control-height-sm);
+      }
+      &:enabled:hover {
+        --werft-line-color: var(--werft-color-subtle-foreground);
+      }
+      &[aria-invalid="true"] {
+        --werft-line-color: var(--werft-tone-danger-fg);
+      }
+      /* Around what is drawn, not around what is pressed. Clear rather than
+         gone: forced colours still draw it. */
+      &:focus-visible {
+        outline-color: transparent;
+        box-shadow: inset 0 0 0 2px var(--werft-color-focus-ring);
+      }
+    }
+  }
+
   .werft-button {
     display: inline-flex;
     align-items: center;

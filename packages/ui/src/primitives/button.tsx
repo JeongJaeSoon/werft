@@ -16,14 +16,14 @@ import { TOUCH_CLASS } from "../foundations/touch.ts";
  * shadcn/ui new-york Button. Changed from upstream: no `dark:` variants (the
  * tokens already switch theme, including the manual `data-theme` toggle that
  * Tailwind's `dark:` cannot see), `destructive` uses its own foreground token
- * instead of white, transitions stop under reduced motion, its own sizing (32px
- * or 28px tall and no `lg`), and its own focus outline, hovers, `danger` and
- * 28px `icon-sm`. No `outline-none`: Tailwind 4 carries
+ * instead of white, transitions stop under reduced motion, its own sizing (the
+ * control heights of tokens.css and no `lg`), and its own focus outline, hovers,
+ * `danger` and `icon-sm`. No `outline-none`: Tailwind 4 carries
  * its `none` into `outline-2`. `aria-disabled` fades like `disabled` but keeps
  * pointer events, so a busy button keeps its focus.
  */
 export const buttonVariants = cva(
-  `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${TOUCH_CLASS}`,
+  `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-button transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${TOUCH_CLASS}`,
   {
     variants: {
       variant: {

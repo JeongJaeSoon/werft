@@ -699,7 +699,7 @@ function CutLines({
             <label
               // biome-ignore lint/suspicious/noArrayIndexKey: a read text's pieces are never reordered
               key={at}
-              className="flex min-h-10 min-w-0 cursor-pointer items-start gap-3 px-3 py-2.5 text-control leading-5 hover:bg-hover has-data-[state=checked]:bg-(--werft-tone-danger-bg) max-md:min-h-11"
+              className="flex min-h-10 min-w-0 cursor-pointer items-start gap-3 px-3 py-2.5 text-control leading-5 hover:bg-hover has-data-[state=checked]:bg-(--werft-tone-danger-bg) max-lg:min-h-11"
             >
               <Checkbox
                 className="mt-0.5"

@@ -58,7 +58,7 @@ export function MoreScreen() {
           type="button"
           variant="outline"
           aria-haspopup="dialog"
-          className="h-10 w-full justify-start gap-2 px-3 font-normal text-subtle-foreground md:hidden"
+          className="w-full justify-start font-normal text-subtle-foreground md:hidden"
           onClick={openMenuSearch}
         >
           <Search aria-hidden="true" />

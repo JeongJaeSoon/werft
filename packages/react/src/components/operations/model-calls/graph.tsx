@@ -423,7 +423,7 @@ function Graph({
                     aria-pressed={spell === active}
                     className={cn(
                       LINE_BUTTON,
-                      "flex min-h-9 w-full flex-wrap items-center justify-between gap-x-3 py-1.5 hover:bg-hover aria-pressed:bg-active max-md:min-h-11",
+                      "flex min-h-9 w-full flex-wrap items-center justify-between gap-x-3 py-1.5 hover:bg-hover aria-pressed:bg-active max-lg:min-h-11",
                     )}
                     onClick={() =>
                       onRangeChange(spell === active ? undefined : spell)

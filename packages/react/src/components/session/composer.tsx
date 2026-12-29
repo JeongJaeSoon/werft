@@ -190,7 +190,7 @@ export function Composer({
       disabled={disabled}
       onChange={(event) => setText(event.target.value)}
       onKeyDown={sendFromKeyboard}
-      className="max-h-50 min-h-8 w-0 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:max-h-52 max-md:min-h-10 max-md:py-2"
+      className="max-h-50 min-h-8 w-0 flex-1 resize-none overscroll-contain border-0 bg-transparent px-0 py-1 leading-6 wrap-anywhere shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100 max-md:max-h-52 max-md:min-h-9 max-md:py-1.5"
     />
   );
   const button = (
@@ -200,7 +200,7 @@ export function Composer({
         type={stopping ? "button" : "submit"}
         size="icon"
         className={cn(
-          "flex-none rounded-row max-md:size-10 max-md:rounded-xl disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100",
+          "flex-none rounded-row disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100",
           wait !== undefined &&
             "border-transparent bg-foreground/9 text-muted-foreground hover:bg-foreground/9",
         )}

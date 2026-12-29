@@ -161,7 +161,8 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 개수·상태는 제목 옆 배지로, 대상 이름·기한은 카드 첫 줄 한 줄로 둔다.
 - 짧은 항목이 여러 개면 가로로 놓는다(한 줄 메타, 2~3열 그리드, 오른쪽 정렬 버튼). 세로로 나열하는 것은 순서에 의미가 있을 때뿐이다.
 - 같은 정보를 한 화면에 두 번 보이지 않는다.
-- 버튼은 내용 폭이고 높이는 `--werft-control-height`(32px)다. 폭을 채우는 버튼은 390px 폭 화면의 주 동작에만 쓴다.
+- 버튼·드롭다운·입력칸·분할 단추는 높이가 같다: `--werft-control-height`(PC와 태블릿 32px, 폰 36px). 줄 안의 것은 `--werft-control-height-sm`(28px, 폰 32px)다. 화면에서 높이를 따로 적지 않는다. 태블릿과 폰에서는 그림보다 넓게 44px까지 눌리고(`TOUCH_CLASS`, 입력칸은 `werft-line-field`), 아이콘 단추 둘이 나란하면 `TOUCH_GAP`으로 띄워 누를 자리가 겹치지 않게 한다. 폰의 글자는 버튼과 드롭다운이 15px, 입력칸이 16px이다(더 작으면 iPhone이 화면을 확대한다).
+- 버튼은 내용 폭이다. 폭을 채우는 버튼은 390px 폭 화면의 주 동작에만 쓴다.
 - 섹션 사이는 `--werft-space-section`(32px), 같은 섹션 안 블록 사이는 `--werft-space-block`(16px)이다. 한 섹션 안에 블록이 셋을 넘으면 묶을 수 있는지 먼저 본다.
 - PR마다 1440px 스크린샷에서 위에서 아래로 나열만 된 곳이 있는지 보고, PR의 검증 sticky comment에 적는다.
 
@@ -179,8 +180,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 화면 전체로 열리는 창의 제목은 화살표 옆에 두 줄까지 선다. `DialogTitle`이 스스로 그리로 간다.
 - 닫는 자리는 창마다 꼭 하나다. 취소 단추가 있으면 ×를 두지 않고, 없으면 폰에서 `closeLabel`로 ×를 둔다. 글을 적기 시작한 창은 바깥을 눌러도 닫히지 않는다. 되돌릴 수 없는 창은 빨간 단추를 고른 채로 열지 않고, 열린 뒤 0.3초 동안 누름을 받지 않는다.
 
-새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다. 32px·40px로 그린 단추는 `TOUCH_CLASS`가 44px까지 눌리게 한다.
-
+새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다.
 ### 버튼을 눌렀을 때
 
 누르는 동안에도, 거절된 뒤에도 버튼은 제자리에 있다. `tests/web-e2e/steady.web.ts`가 1440과 390에서 잰다.

@@ -32,6 +32,7 @@ import {
   TableRow,
   TableSum,
   TableTime,
+  TOUCH_GAP,
 } from "@werft-ai/ui";
 import { EyeOff } from "lucide-react";
 import { Fragment } from "react";
@@ -417,7 +418,7 @@ function Row({
         {cost}
       </TableCell>
       <TableCell variant="actions" keepOnPhone={true}>
-        <span className="flex justify-end max-md:gap-4">
+        <span className={cn("flex justify-end", TOUCH_GAP)}>
           <AdminStopButton session={session} />
           {hides ? (
             <Button

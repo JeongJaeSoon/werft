@@ -756,7 +756,7 @@ function DayField({
       value={typed}
       min={first}
       max={last}
-      className="h-8 w-auto px-2 text-description max-md:h-11 max-md:grow"
+      className="w-auto px-2 max-md:grow"
       onChange={({ currentTarget: { value } }) => {
         setTyped(value);
         // A year is typed a figure at a time: 0002 comes before 2026.

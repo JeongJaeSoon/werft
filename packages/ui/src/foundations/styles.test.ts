@@ -561,13 +561,20 @@ describe("tokens.css", () => {
       xs: 12,
       note: 13,
       sm: 14,
+      button: 14,
       part: 16,
       title: 24,
       number: 24,
       total: 32,
     });
     // The page's title and the figures are large enough in a hand already.
-    expect(px(true)).toEqual({ xs: 13, note: 14, sm: 16, part: 18 });
+    expect(px(true)).toEqual({
+      xs: 13,
+      note: 14,
+      sm: 16,
+      button: 15,
+      part: 18,
+    });
   });
 
   test("폰에서 줄 높이는 글자 크기의 1.5배 이상이다", () => {

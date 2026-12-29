@@ -200,7 +200,7 @@ export function AppNavSwitch({
         "mb-2 flex h-[var(--werft-control-height)] w-full flex-none flex-nowrap transition-[height]",
         MOVE,
         // Two items and the track's three 2px gaps.
-        "group-data-[collapsed=true]/app-nav:h-[calc(2*var(--werft-control-height-sm)+3*var(--werft-space-0-5))] group-data-[collapsed=true]/app-nav:flex-col group-data-[collapsed=true]/app-nav:items-stretch",
+        "group-data-[collapsed=true]/app-nav:h-[calc(2*var(--werft-control-height-sm)+3*var(--werft-space-0-5))] max-lg:group-data-[collapsed=true]/app-nav:h-auto group-data-[collapsed=true]/app-nav:flex-col group-data-[collapsed=true]/app-nav:items-stretch",
         className,
       )}
       {...props}
@@ -264,7 +264,7 @@ const ONLY = {
 export type AppNavOnly = keyof typeof ONLY;
 
 const ITEM = cn(
-  "relative flex h-8 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline",
+  "relative flex h-8 max-lg:h-11 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline",
   "hover:bg-sidebar-hover",
   // The current page: a tinted row in the medium weight, its icon in the
   // row's own colour. No bar, no glow.
