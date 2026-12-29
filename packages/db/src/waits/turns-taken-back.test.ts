@@ -6,6 +6,7 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { dbNow } from "../db-clock.ts";
 import {
   createPostgresMemberStore,
   createPostgresTurnInterrupts,
@@ -19,7 +20,9 @@ import {
   type CancelledTurnReason,
   TAKEN_BACK_TURN_STOPS,
 } from "../sessions/turn-stops.ts";
+import { moveToChannel } from "../testing/channel-session.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
+import { workerLeaves } from "../testing/launches.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import {
@@ -45,7 +48,8 @@ import { getWait } from "./wait-store.ts";
  * the session: the other's wait still wakes it. A person's stop is.
  */
 
-const { memberships, queueMessages, turns } = schema;
+const { conversationInputs, memberships, queueMessages, sessionStops, turns } =
+  schema;
 
 let client: PGlite;
 let db: Database;
@@ -187,6 +191,29 @@ const otherIsHeld = async () => {
   expect(await standsAt(stays)).toEqual(["held", "work_stopped"]);
 };
 
+/** A person's stop: what came is kept, once, and goes with the next words. */
+const otherIsKept = async () => {
+  await passed(stays);
+  expect((await wake()).woken).toBe(1);
+  const kept = await lastTurn();
+  expect(kept).toMatchObject({
+    status: "cancelled",
+    terminalReason: "taken_along",
+    takenAlongBy: null,
+  });
+  expect((await wake()).woken).toBe(0);
+  expect((await lastTurn()).sequence).toBe(kept.sequence);
+  await workerLeaves(db, world.sessionId);
+  await sendInput(db, world.asker, world.sessionId, "do the docs instead");
+  const { input: words } = await handOut();
+  expect(words?.message).toContain("| fix what the checks say");
+  expect(words?.message).toEndWith("do the docs instead");
+  await endTurn(db, world.sessionId, Number(words?.turn_id), "completed");
+  await wake();
+  expect(await standsAt(stays)).toEqual(["ended", "done"]);
+  expect((await lastTurn()).status).toBe("completed");
+};
+
 describe("a person's right that goes stops their work, not the session", () => {
   test("with the turn their wait woke still in line", async () => {
     await passed(theirs);
@@ -228,7 +255,7 @@ describe("a person's right that goes stops their work, not the session", () => {
       expect(await interruptRevokedTurns(db)).toBe(1);
       await stoppedBy(world.asker);
       await turn.interrupted();
-      await otherIsHeld();
+      await otherIsKept();
     });
   }
 
@@ -241,7 +268,7 @@ describe("a person's right that goes stops their work, not the session", () => {
       const turn = await runs["the turn of their message"]();
       for (const act of acts) await act();
       await turn.interrupted();
-      await otherIsHeld();
+      await otherIsKept();
     },
   );
 
@@ -386,13 +413,162 @@ describe("a woken turn that a rest set aside", () => {
 describe("a person's stop of the leaver's turn, their right there still", () => {
   for (const [whose, run] of Object.entries(runs)) {
     test.each(["error_during_execution", "interrupted_before_input"])(
-      `${whose}, ended as %s, holds the other's wait`,
+      `${whose}, ended as %s, keeps what the other waited for`,
       async (reason) => {
         const turn = await run();
         await stoppedBy(world.asker);
         await turn.interrupted(reason);
-        await otherIsHeld();
+        await otherIsKept();
       },
     );
   }
+});
+
+describe("a turn stopped by someone who may stop no more than it", () => {
+  // Members who may not control the session. One asked for the turn that armed
+  // `theirs`, one stopped it, and one did neither.
+  let asked: Caller;
+  let stopper: Caller;
+  let other: Caller;
+
+  beforeEach(async () => {
+    // Where whoever may use the agent goes on with another's session.
+    await moveToChannel(db, world.sessionId, "public_channel");
+    asked = await person(db, world.workspaceId, "member");
+    stopper = await person(db, world.workspaceId, "member");
+    other = await person(db, world.workspaceId, "member");
+    await db
+      .update(turns)
+      .set({ requesterId: idOf(asked) })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
+    await db.insert(sessionStops).values({
+      sessionId: world.sessionId,
+      idempotencyKey: randomUUID(),
+      kind: "interrupt",
+      cancelled: 0,
+      runningTurnId: "2",
+      askedBy: idOf(stopper),
+      ownInputOf: idOf(stopper),
+    });
+  });
+
+  /** A turn of their words, done. */
+  const says = async (who: Caller, sequence: number) => {
+    // PGlite's clock counts milliseconds: said in the one of the stop, it
+    // would not be since.
+    await Bun.sleep(2);
+    await db.insert(turns).values({
+      sessionId: world.sessionId,
+      sequence,
+      message: "go on",
+      status: "completed",
+      requesterKind: "user",
+      requesterId: idOf(who),
+      requesterAuth: { method: "web_session" },
+      sentByPerson: true,
+      deliveryStartedAt: await dbNow(db),
+    });
+  };
+  /** A pass that lifts what is held no more, and one with the checks read. */
+  const wokenOnceRead = async () => {
+    expect((await wake()).woken).toBe(0);
+    await passed(theirs);
+    return (await wake()).woken;
+  };
+  const theirsIsHeld = async () => {
+    expect(await wokenOnceRead()).toBe(0);
+    expect(await standsAt(theirs)).toEqual(["held", "work_stopped"]);
+  };
+  const theirsWakes = async () => {
+    expect(await wokenOnceRead()).toBe(1);
+    expect((await standsAt(theirs))[0]).toBe("waking");
+  };
+
+  test("its own wait is held through what others say, and another turn's is not", async () => {
+    await theirsIsHeld();
+    await says(other, 3);
+    await theirsIsHeld();
+    await otherWakes();
+  });
+
+  test("its wait is held through what another agent passes on, whoever is behind it", async () => {
+    await theirsIsHeld();
+    await says(asked, 3);
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          method: "web_session",
+          via: [{ agent_id: randomUUID() }],
+        } as never,
+      })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 3)));
+    await theirsIsHeld();
+  });
+
+  test.each([
+    ["whoever stopped it", () => stopper],
+    ["whoever asked for the turn", () => asked],
+    ["whoever began the session", () => world.asker],
+    ["an owner", () => leaver],
+  ])("its wait goes on after the next words of %s", async (_, who) => {
+    await theirsIsHeld();
+    await says(who(), 3);
+    await theirsWakes();
+  });
+
+  test.each([
+    ["whoever stopped it", () => stopper],
+    ["whoever asked for the turn", () => asked],
+    ["an owner", () => leaver],
+  ])(
+    "a post of %s that another's turn took in is their word",
+    async (_, who) => {
+      await says(other, 3);
+      await theirsIsHeld();
+      const third = (await turnsOf(db, world.sessionId)).find(
+        ({ sequence }) => sequence === 3,
+      );
+      await client.exec("SET session_replication_role = replica");
+      await db.insert(conversationInputs).values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        topicId: randomUUID(),
+        seq: 1,
+        requesterKind: "user",
+        requesterId: idOf(who()),
+        turnId: third?.id ?? null,
+      });
+      await client.exec("RESET session_replication_role");
+      await theirsWakes();
+    },
+  );
+
+  test("one who may control the session no more is as any other", async () => {
+    await db
+      .update(memberships)
+      .set({ role: "member" })
+      .where(eq(memberships.userId, idOf(leaver)));
+    await says(leaver, 3);
+    await theirsIsHeld();
+  });
+
+  test("a run of the same work once more, stopped, holds the wait too", async () => {
+    await says(asked, 3);
+    await db
+      .update(turns)
+      .set({ prependedTurn: 2, prependSkipReason: "retry" })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 3)));
+    await db.delete(sessionStops);
+    await db.insert(sessionStops).values({
+      sessionId: world.sessionId,
+      idempotencyKey: randomUUID(),
+      kind: "stop",
+      cancelled: 0,
+      runningTurnId: "3",
+      ownInputOf: idOf(stopper),
+    });
+    await theirsIsHeld();
+  });
 });

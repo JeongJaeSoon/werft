@@ -27,6 +27,7 @@ export { slackCutOffWords } from "./slack-cut-off-words.ts";
 export * from "./slack-cut-turn-outside.ts";
 export * from "./slack-dated-notices.ts";
 export * from "./slack-emoji.ts";
+export * from "./slack-emptied-notice.ts";
 export * from "./slack-filled-notices.ts";
 export * from "./slack-handoff-line.ts";
 export { slackMcpRefusalSaid } from "./slack-mcp-refusal.ts";

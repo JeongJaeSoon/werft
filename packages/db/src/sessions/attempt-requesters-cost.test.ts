@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
+import {
+  ROOTED_REQUESTER_METHODS,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { sql } from "drizzle-orm";
@@ -94,6 +97,58 @@ describe("whoever counted before counts still", () => {
         WHERE t.session_id = ${world.sessionId} ORDER BY t.sequence`),
     ).map(({ sequence }) => sequence);
 
+  type Made = {
+    kind: string | null;
+    method: unknown;
+    from: { turn: string; at: string } | null;
+    prepended: number | null;
+    skipped: string | null;
+  };
+
+  /** Whose input the turns `named` carry, told one turn at a time. */
+  const carriedBy = (made: readonly Made[], named: readonly number[]) => {
+    const counted = new Set<number>();
+    const seen = new Set<string>();
+    const visit = (sequence: number, delivered: boolean) => {
+      const turn = made[sequence - 1];
+      if (!turn || seen.has(`${sequence}:${delivered}`)) return;
+      seen.add(`${sequence}:${delivered}`);
+      counted.add(sequence);
+      const { from, kind, method } = turn;
+      if (
+        from !== null &&
+        from.at !== "elsewhere" &&
+        /^[1-9]\d*$/.test(from.turn) &&
+        Number(from.turn) < sequence
+      ) {
+        visit(Number(from.turn), true);
+      }
+      if (kind === "agent" && !ROOTED_REQUESTER_METHODS.has(method as never)) {
+        const cause = made
+          .slice(0, sequence - 1)
+          .map((before) => before.kind !== "agent")
+          .lastIndexOf(true);
+        visit(cause + 1, true);
+      }
+      if (!delivered) return;
+      for (let at = sequence; ; ) {
+        const { prepended = null, skipped = null } = made[at - 1] ?? {};
+        if (prepended === null || prepended >= at) return;
+        if (skipped === TURN_EMERGENCY_STOPPED_REASON) return;
+        if (skipped === null || skipped === "left_trace")
+          visit(prepended, false);
+        if (
+          at === sequence &&
+          ["continuation", "retry"].includes(skipped ?? "")
+        )
+          visit(prepended, true);
+        at = prepended;
+      }
+    };
+    for (const sequence of named) visit(sequence, true);
+    return [...counted].sort((a, b) => a - b);
+  };
+
   // A turn is named by its number as it is written, and by nothing else.
   const named = fc.oneof(
     { weight: 6, arbitrary: fc.integer({ min: 1, max: LAST }).map(String) },
@@ -158,8 +213,11 @@ describe("whoever counted before counts still", () => {
             sequence,
             prepended,
           });
-          const before = await countedBefore([sequence, prepended ?? sequence]);
-          expect(counted.map((turn) => turn.sequence)).toEqual(before);
+          const named = [sequence, prepended ?? sequence];
+          const before = await countedBefore(named);
+          const now = counted.map((turn) => turn.sequence);
+          expect(now).toEqual(carriedBy(made, named));
+          expect(now).toEqual(expect.arrayContaining(before));
           if (before.length > 2) carried += 1;
         },
       ),
