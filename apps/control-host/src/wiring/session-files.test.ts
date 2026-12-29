@@ -78,9 +78,9 @@ function stage(
           ? { ...OWNER, held: options.held ?? null }
           : null,
       kept: async () => new Set(["F1"]),
-      unnoted: async () => new Set(given.length === 0 ? ["F1"] : []),
+      unnoted: async () => new Map(given.length === 0 ? [["F1", false]] : []),
       noteGiven: async (_session, { sha256 }) => {
-        given.push(sha256);
+        given.push(sha256 ?? "unread");
       },
       noteUnread: async (_session, _file, reason) => {
         if (options.noteFails) throw new Error("storage");

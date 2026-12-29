@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { brandedSessionIdSchema } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresSessionFiles,
@@ -123,7 +124,7 @@ async function laid() {
     },
     next: () => deliverTurn(gateway, worker),
     /** What the worker is told of the file when it asks for it. */
-    given: () => sessionFiles.store(id, "F2"),
+    given: () => sessionFiles.store(brandedSessionIdSchema.parse(id), "F2"),
     /** Hands the turn out with nothing noted of the stored files. */
     nextUnnoted: () =>
       deliverTurn(
