@@ -191,17 +191,24 @@ export function blockedReason(
       return { text: t("session.blocked.catalogMismatch"), agent: true };
     case "NO_WORKER_IMAGE":
       return { text: t("session.blocked.noWorkerImage"), agent: false };
-    case "RESTORE_FAILED":
-      return attention.retry_at === null
-        ? {
-            text: `${t(
-              attention.reason === "remote_base_refused"
-                ? "session.blocked.remoteBaseRefused"
-                : "session.blocked.restoreFailed",
-            )} ${decision(null)}`,
-            agent: false,
-          }
-        : { text: t("session.blocked.reopening"), agent: false, pending: true };
+    case "RESTORE_FAILED": {
+      if (attention.retry_at !== null) {
+        return {
+          text: t("session.blocked.reopening"),
+          agent: false,
+          pending: true,
+        };
+      }
+      const why =
+        attention.reason !== "remote_base_refused"
+          ? t("session.blocked.restoreFailed")
+          : attention.repository_id === undefined
+            ? t("session.blocked.remoteBaseRefused")
+            : t("session.blocked.attachedBaseRefused", {
+                repository: attention.repository_id,
+              });
+      return { text: `${why} ${decision(null)}`, agent: false };
+    }
     case "STARTUP_FAILED":
       return {
         text: `${t("session.blocked.startupFailed")} ${decision(attention.retry_at)}`,

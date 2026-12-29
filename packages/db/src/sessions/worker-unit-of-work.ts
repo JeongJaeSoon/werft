@@ -574,7 +574,7 @@ export async function advanceCheckpointPointer(
     now: Date;
     versionsHeld: boolean;
     transcriptBytes?: number | undefined;
-    runtime?: RuntimeFingerprint;
+    runtime?: RuntimeFingerprint | undefined;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
     outputs?: readonly { key: string; bytes: number }[];
@@ -582,6 +582,7 @@ export async function advanceCheckpointPointer(
     outputsDigest?: string | null | undefined;
     changedOutputs?: readonly ChangedOutput[] | undefined;
     remoteBaseCommit?: string | undefined;
+    remoteBaseAttached?: string[] | null | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -622,6 +623,7 @@ export async function advanceCheckpointPointer(
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
     changedOutputs: input.changedOutputs ? [...input.changedOutputs] : null,
     remoteBaseCommit: input.remoteBaseCommit ?? null,
+    remoteBaseAttached: input.remoteBaseAttached ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
@@ -847,9 +849,8 @@ async function parkOnApprovalCheckpoint(
       ? {}
       : { transcriptBytes: checkpoint.transcriptBytes }),
     ...(promotedRuntime === null ? {} : { runtime: promotedRuntime }),
-    ...(checkpoint.remoteBaseCommit === null
-      ? {}
-      : { remoteBaseCommit: checkpoint.remoteBaseCommit }),
+    remoteBaseCommit: checkpoint.remoteBaseCommit ?? undefined,
+    remoteBaseAttached: checkpoint.remoteBaseAttached,
   });
   if (advanced.outcome !== "committed") return false;
   // No out/ list is kept for an approval checkpoint, so whether it changed is
@@ -1310,6 +1311,7 @@ async function workerCannotCarry(
     | "workspaceRestore"
     | "workspaceStale"
     | "remoteBaseRestore"
+    | "attachedBaseRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
@@ -2569,9 +2571,8 @@ export function createPostgresWorkerUnitOfWork(
             outputsDigest: input.checkpointOutputsDigest,
             changedOutputs: input.checkpointChangedOutputs,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
-            ...(input.checkpointRuntime === undefined
-              ? {}
-              : { runtime: input.checkpointRuntime }),
+            remoteBaseAttached: input.checkpointRemoteBaseAttached,
+            runtime: input.checkpointRuntime,
             changes: input.checkpointChanges,
           });
           if (advanced.outcome === "not_next") {
@@ -2872,9 +2873,8 @@ export function createPostgresWorkerUnitOfWork(
           outputsDigest: input.checkpointOutputsDigest,
           changedOutputs: input.checkpointChangedOutputs,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
-          ...(input.checkpointRuntime === undefined
-            ? {}
-            : { runtime: input.checkpointRuntime }),
+          remoteBaseAttached: input.checkpointRemoteBaseAttached,
+          runtime: input.checkpointRuntime,
           changes: input.checkpointChanges,
         });
         if (advanced.outcome === "not_next") {

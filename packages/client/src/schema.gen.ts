@@ -13484,6 +13484,7 @@ export interface components {
                 reason: string;
                 failures: number;
                 retry_at: string | null;
+                repository_id?: string;
             } | {
                 /** @constant */
                 code: "STARTUP_FAILED";

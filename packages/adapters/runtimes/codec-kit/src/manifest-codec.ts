@@ -223,6 +223,17 @@ function manifestSchemaOf(engine: string) {
             .object({
               commits: commitListSchema,
               needs: commitListSchema,
+              attached: z
+                .array(
+                  z
+                    .object({
+                      repositoryId: z.string().min(1),
+                      commits: commitListSchema,
+                    })
+                    .strict(),
+                )
+                .min(1)
+                .optional(),
               merged: z
                 .array(
                   z
