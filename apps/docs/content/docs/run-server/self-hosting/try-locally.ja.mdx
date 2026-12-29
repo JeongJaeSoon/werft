@@ -1,5 +1,5 @@
 ---
-title: "ローカル試用設置（kind・LocalStack）"
+title: "自分のコンピューターで試用設置"
 description: "本番クラスターなしでローカルに kind・chart 依存関係・LocalStack を用いて試用設置し、片付ける"
 pageId: "P04"
 docType: "設置"
@@ -204,7 +204,7 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack の確認 [#compose--localstack-확인]
 
-`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初のオーナーと key](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も、本番 S3 の権限やデータ入りの復元までは確認できません。
+`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初のオーナーの作成](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も、本番 S3 の権限やデータ入りの復元までは確認できません。
 
 ## よくある問題 [#자주-막히는-곳]
 

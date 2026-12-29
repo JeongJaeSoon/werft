@@ -8,7 +8,7 @@ import type {
   ChannelSessionPlace,
 } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { channelKindOf } from "../access-control/index.ts";
+import { channelKindOf, keepChosenShares } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   channelConversationIdOf,
@@ -18,6 +18,8 @@ import type { Database } from "../queries.ts";
 import { slackInstallations, surfaceBindings } from "../schema.ts";
 import {
   condition,
+  fillEmptyParents,
+  isChosen,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
@@ -227,6 +229,7 @@ export async function lockChannelKind(
  * narrowed to the channel, as a conversion would have: from any scope but a
  * private one. The caller holds the channel's kind lock and the link. The
  * link picks the session; `sessionId` only names it to the streams woken.
+ * People or a team chosen for it stay, behind the channel's door.
  */
 export async function narrowLinkedSession(
   tx: Database,
@@ -239,8 +242,46 @@ export async function narrowLinkedSession(
       JOIN surface_bindings b ON b.id = l.surface_binding_id
       WHERE l.id = ${linkId}::uuid AND b.surface_kind = 'private_channel')`),
     sessionId,
+    async () => {
+      const [place] = rowsOf<{
+        workspace_id: string;
+        agent_id: string;
+        installation_id: string;
+        team_id: string;
+        channel_id: string;
+      }>(
+        await tx.execute(sql`
+          SELECT l.workspace_id, l.agent_id, l.installation_id, i.team_id,
+            l.channel_id
+          FROM session_links l
+          JOIN slack_installations i ON i.id = l.installation_id
+          WHERE l.id = ${linkId}::uuid`),
+      );
+      return place === undefined
+        ? null
+        : await channelConversationOf(tx, {
+            workspaceId: place.workspace_id,
+            agentId: place.agent_id,
+            installationId: place.installation_id,
+            teamId: place.team_id,
+            channelId: place.channel_id,
+          });
+    },
   );
 }
+
+/** The channel's conversation, found or made; null where it can have none. */
+const channelConversationOf = async (
+  tx: Database,
+  place: ChannelSessionPlace,
+): Promise<string | null> =>
+  usableChannel(place)
+    ? (
+        await createPostgresConversationStore(tx).findOrCreateConversation(
+          channelKey(place),
+        )
+      ).id
+    : null;
 
 /**
  * Locks the sessions linked from the place's channel threads, in id order,
@@ -289,8 +330,9 @@ const conversationKey = (place: ChannelSessionPlace) => ({
  * What moving the place's sessions to match the channel's kind would do,
  * read alone: a private channel's sessions go to `private_channel` (a
  * `private` one stays), a public channel's `private_channel` ones to
- * `workspace`. A session whose parent is empty is moved to
- * `private_channel` once it is filled with the channel's conversation; one
+ * `workspace`. One shared with chosen people or a team keeps them either
+ * way. A session whose parent is empty goes behind a private channel's door
+ * once it is filled with the channel's conversation; one
  * whose parent is another conversation is skipped either way, since it
  * belongs to that channel.
  */
@@ -302,12 +344,19 @@ export function planChannelScope(
   const plan: ChannelScopePlan = {
     moves: [],
     keptPrivate: [],
+    keptChosen: [],
     unchanged: [],
     skipped: [],
   };
   for (const row of rows) {
     if (kind === "public_channel") {
-      if (row.scope !== "private_channel") {
+      if (
+        isChosen(row) &&
+        channel.conversationId !== null &&
+        row.parentConversationId === channel.conversationId
+      ) {
+        plan.keptChosen.push(row.sessionId);
+      } else if (row.scope !== "private_channel") {
         plan.unchanged.push(row.sessionId);
       } else if (
         channel.conversationId === null ||
@@ -341,6 +390,8 @@ export function planChannelScope(
         sessionId: row.sessionId,
         reason: "no_channel_conversation",
       });
+    } else if (isChosen(row)) {
+      plan.keptChosen.push(row.sessionId);
     } else {
       plan.moves.push({
         sessionId: row.sessionId,
@@ -388,8 +439,8 @@ export async function moveRevokedBindings(
 /**
  * Moves the place's sessions to match the channel's kind, in the caller's
  * transaction: an empty parent is filled with the channel's conversation
- * first (found or made), so the channel's members find the session. Named
- * share rows stay; under `private_channel` they take no effect. Running it
+ * first (found or made), so the channel's members find the session. The
+ * people or team chosen for a session stay (`keepChosenShares`). Running it
  * again moves nothing more. Only what was written is reported as moved.
  * `locked` is the session set the caller already holds; a session linked
  * after it is left for the next run (`share_changed`), so no session is
@@ -417,12 +468,16 @@ export async function moveChannelSessionScope(
       plan.skipped.push({ sessionId: row.sessionId, reason: "share_changed" });
     }
   }
-  if (kind === "private_channel" && usable && plan.moves.length > 0) {
-    conversationId ??= (
-      await createPostgresConversationStore(tx).findOrCreateConversation(
-        channelKey(place),
-      )
-    ).id;
+  if (
+    kind === "private_channel" &&
+    usable &&
+    plan.moves.length + plan.keptChosen.length > 0
+  ) {
+    conversationId ??= await channelConversationOf(tx, place);
+  }
+  if (plan.keptChosen.length > 0) {
+    await fillEmptyParents(tx, plan.keptChosen, conversationId);
+    await keepChosenShares(tx, plan.keptChosen, kind);
   }
   const moved: ChannelScopePlan["moves"] = [];
   for (const move of plan.moves) {

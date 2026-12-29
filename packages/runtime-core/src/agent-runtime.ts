@@ -356,6 +356,12 @@ export type RuntimeStart = {
    * beside that call's result, each given once. Absent, never anything.
    */
   takeNotes?: () => readonly string[];
+  /**
+   * Asked as each input starts and after the agent attached a repository: the
+   * repositories (`<host>/<owner>/<name>`) GitHub now says are private. What
+   * judges a call takes any other for public. Absent, all are.
+   */
+  privateRepositories?: () => Promise<readonly string[]>;
 };
 
 export type RepositoryEnvironment = {

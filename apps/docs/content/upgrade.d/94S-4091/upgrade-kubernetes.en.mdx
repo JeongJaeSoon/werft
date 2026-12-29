@@ -1,6 +1,0 @@
-### Release that moves old model calls [#오래된-모델-호출을-옮기는-릴리스]
-
-**Read this before upgrading only if "What the move job does" is set to "Move".** From this release, the `session-archive` CronJob also moves old model calls to the checkpoint bucket and deletes them from the database. How to count first or stop it, when it does not move, the new names of database connections, and what shows after a rollback to `v0.7.0` or `v0.6.21` are the same as in [this section of the Compose page](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스).
-
-- If the CronJob runs during the rollout, it moves no model calls while any Pod of an earlier release is connected to the database.
-- `model-call-archive/` in the bucket is the only copy of the moved calls. If you back up the database and the bucket separately, include it.

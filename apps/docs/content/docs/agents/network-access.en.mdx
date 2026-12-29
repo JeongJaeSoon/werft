@@ -176,7 +176,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `place` | No key is used where guests or other organizations may take part |
 | `no_key` | No key is stored for the connection |
 | `key_unusable` | The stored key cannot be used |
-| `github_read_only` | A request that writes carried the session's GitHub token, which only reads |
+| `github_read_only` | A request would have written through the GitHub API. The session's GitHub token only reads, and so does the GitHub API while it is not an allowed address |
 | `github_api_only` | A request to a GitHub Enterprise Server was not an API request with the session's GitHub token. Allowing the address does not help |
 | `github_unavailable` | No GitHub App token could be issued for the session's repositories |
 | `access_lost` | Whoever asked for the work can no longer use the session |

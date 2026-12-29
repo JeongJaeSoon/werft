@@ -53,7 +53,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 
 ワークスペースオーナーが[公開 Web の読み取り](/agents/network-access#public-web-read)をオンにすると、表にない公開アドレスも、名前で接続する場合は読み取り専用（`GET`、`HEAD`、`OPTIONS`）で開きます。この場合もリクエストの URL とヘッダーに値を載せて外へ送ることができ、その経路はすべての公開アドレスに開きます。既定はオフです。
 
-許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、GitHub をオフにしたエージェントのセッションは、自分の token で GitHub API を直接呼び出せます。この呼び出しは Werft の push ポリシー、検査、記録を通りません。GitHub をオンにしたエージェントのセッションは、許可しなくても [GitHub App の読み取り専用 token](/integrations/github#session-github) で呼び出し、自分の token は外して送ります。
+許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、GitHub をオフにしたエージェントのセッションは、自分の token で GitHub API を直接呼び出せます。この呼び出しは Werft の push ポリシー、検査、記録を通りません。GitHub をオンにしたエージェントのセッションは、許可しなくても [GitHub App の読み取り専用 token](/integrations/github#session-github) で呼び出し、自分の token は外して送ります。許可するアドレスに追加していない GitHub API は読み取りだけができます。
 
 ## システムがエージェントの代わりに中継する通信 [#brokered]
 
@@ -83,7 +83,7 @@ GitHub ツールは、App に与えた権限と、エージェントでオンに
 | キーは誰が付けるか | egress proxy が接続のキーを付けます。 | egress proxy が接続のキーを付けます。 | 付けません。 | egress proxy が接続のキーを付けます。 |
 | 何が記録されるか（どこで見るか） | セッション使用量（`GET /v1/sessions/{id}/usage`）と egress proxy ログです。 | モデル接続の呼び出しに含まれます。 | 接続記録と `Egress allowed`・`Egress denied` の行です。 | 成果の `judgment_count` と `judge_cost_usd` です。 |
 | 既定のオン・オフ | オフです。接続の登録が必要です。 | Claude モデルではオンです。 | オフです。設定をオンにし、接続先を許可したときに実際に通信します。 | オフです。判定用の接続を作って選びます。 |
-| オーナーが止める方法 | 接続を無効にするか削除します（[モデル接続の設定](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**設定 > システム設定 > 外部サイトへのアクセス**の **Web 検索・Web 閲覧** タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
+| オーナーが止める方法 | 接続を無効にするか削除します（[モデル接続](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**設定 > システム設定 > 外部サイトへのアクセス**の **Web 検索・Web 閲覧** タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
 
 エンジンは付随する通信（telemetry など）を切った状態で起動します。モデルリクエストと auto モードの判定リクエストには、会話と作業の内容が含まれます。成果判定の設定 `transcript` が `recent` の場合、判定リクエストにも直近の会話が含まれることがあります。
 
@@ -146,6 +146,103 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 内向き | ユーザーのブラウザーと API client | api（`3000`） | 入口のポート | 常に |
 
 egress proxy のセキュリティグループは、エージェント（セッション）の外向き通信が通る場所です。イメージの取得は通りません。NetworkPolicy がオフ、または CNI が適用しない場合、worker を proxy 経由にする強制手段はありません。ここを絞ると、上の区分で登録した接続先もその規則の内側になければ到達できません。Helm chart の NetworkPolicy は、egress proxy に対して DB と metrics のポートを除くすべての TCP と DNS を開き（`networkPolicy.egressProxy` でさらに絞れます）、slack Pod には DNS、`443`、DB のポートだけを開き、api・scheduler・reconciler の外向き経路は絞りません。
+
+### サーバーの外向きの接続先を絞る NetworkPolicy の例 [#server-network-policy]
+
+次は、chart でインストールした Werft（release と namespace の名前が `werft`）のサーバー Pod が、書いた接続先にだけ出られるようにする例です。内部ネットワークの帯域と cloud metadata のアドレス（`169.254.0.0/16`）は、書いたアドレス以外は閉じます。`10.0.x.x/32` の3か所を自分のアドレスに変えます。
+
+```yaml
+# werft-egress.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: werft-server-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: werft
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: NotIn
+        values: [egress-proxy, slack, worker, conversation-runtime, worker-prepull]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: werft}
+    # PostgreSQL
+    - to: [{ipBlock: {cidr: 10.0.10.10/32}}]
+      ports: [{protocol: TCP, port: 5432}]
+    # Object store on an internal network
+    - to: [{ipBlock: {cidr: 10.0.20.10/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    # Kubernetes API server endpoint (kubectl get endpoints kubernetes -n default)
+    - to: [{ipBlock: {cidr: 10.0.0.1/32}}]
+      ports: [{protocol: TCP, port: 6443}]
+    # HTTPS to public addresses
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: werft-egress-proxy-internal
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: werft
+      app.kubernetes.io/component: egress-proxy
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: werft
+              app.kubernetes.io/component: api
+    # Object store on an internal network
+    - to: [{ipBlock: {cidr: 10.0.20.10/32}}]
+      ports: [{protocol: TCP, port: 443}]
+```
+
+egress proxy には chart の NetworkPolicy がすでにあり、NetworkPolicy は許可を足し合わせるだけなので、egress proxy が内部ネットワークへ出る経路は chart の値で閉じます。上の `werft-egress-proxy-internal` は、その後も必要な接続先を開き直します。
+
+下の値は、インストールにすでに渡している `values-<installation>.yaml` に足しておくと、次の[アップグレード](/run-server/self-hosting/upgrade-kubernetes)でも残ります。`VERSION` は今インストールされている chart のバージョンにし、このファイルと一緒に渡している別の values ファイル（`worker.json` など）があれば、同じ順序で `-f` に入れます。
+
+```yaml
+# add to values-<installation>.yaml
+networkPolicy:
+  egressProxy:
+    exceptCidrs: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+```
+
+```sh
+kubectl -n werft apply -f werft-egress.yaml
+helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
+  --namespace werft -f values-<installation>.yaml --timeout 10m
+```
+
+- 内部ネットワークのモデル接続、MCP サーバー、GitHub Enterprise Server、モニタリングの送信先は、アドレスとポートを両方のポリシーに足します。公開アドレスでも `443` 以外のポートを使う場合は `werft-server-egress` に足します。
+- object store が AWS S3 のような公開アドレスなら、`werft-server-egress` は最後のルールで、egress proxy は chart のポリシーで届くので、object store の行を外します。
+- ノードの metadata や `169.254.x.x` のアドレスからクラウドの認証情報を受け取るインストール（IAM ロールなど）では、この例がそのアドレスを閉じます。クラウド上の動作は確認していません。
+- slack Pod の外向きの経路は chart のポリシー（DNS、`443`、DB のポート）が決め、この例は変えません。worker と会話 runtime も chart のポリシーのままです。
+- kind のデフォルト CNI（kindnet）で確認しました。Cilium のように `ipBlock` で Pod やノードを選ばない CNI では、その CNI のポリシーで書きます（[values](/run-server/self-hosting/reference/configuration) の `networkPolicy.egressProxy.exceptCidrs`）。
+
+単一サーバー（Compose）のインストールには、サービスごとに外向きの接続先を決める設定がありません。サーバー外のファイアウォールやセキュリティグループで上の表のアドレスだけを開くことはできますが、そのルールはサーバー全体にかかるため、api と egress proxy を分けて絞るのは難しく、イメージの取得などホストの通信も開く必要があります。サーバー外のファイアウォールは cloud metadata アドレスへのリクエストを見られないことがあるので、クラウドの metadata 設定は別に確認します。ホスト内でコンテナごとに絞る方法は確認していません。
 
 ## 次に読むページ [#next]
 

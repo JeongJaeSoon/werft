@@ -176,7 +176,7 @@ Slack で依頼したターンで、許可アドレス外への接続が拒否�
 | `place` | ゲストや外部の組織がいる可能性がある場所ではキーを使わない |
 | `no_key` | その接続に保存されたキーがない |
 | `key_unusable` | 保存されたキーを使えない |
-| `github_read_only` | セッションの GitHub トークンで書き込みのリクエストを送った。このトークンは読み取りしかできない |
+| `github_read_only` | GitHub API に書き込みのリクエストを送った。セッションの GitHub トークンは読み取りしかできず、許可するアドレスに追加していない GitHub API も読み取りしかできない |
 | `github_api_only` | GitHub Enterprise Server に、セッションの GitHub トークンを使った API リクエストではないものを送った。アドレスを許可しても解決しない |
 | `github_unavailable` | セッションのリポジトリに使う GitHub App のトークンを取得できない |
 | `access_lost` | 作業を依頼した人がそのセッションをもう使えない |

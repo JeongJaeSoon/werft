@@ -9,6 +9,8 @@ export type InterruptTurnInput = {
   targetTurnId: string;
   /** Asked for in the session's thread, which answers there itself. */
   fromThread?: true;
+  /** The second half of a restart, which holds nothing. */
+  ofRestart?: true;
 };
 
 export type InterruptTurnResult =

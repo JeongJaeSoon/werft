@@ -257,7 +257,7 @@ worker는 claim 시 `HOME` tmpfs에 `0600` 권한의 user 수준 설정만 쓰�
 - **Gradle의 `plugins.gradle.org`와 Gradle wrapper의 `services.gradle.org`**: 공개 패키지 레지스트리에 들지 않는다.
 허용 목록에 GitHub owner가 있으면 claim의 `packages.github`에 owner 이름만 전달되고(token 제외), worker가 `.npmrc`에 `replace-registry-host=always`, `@<owner>:registry=<relay>/packages/github-npm/`를, `.bundle/config`에 `https://rubygems.pkg.github.com/<owner>/` mirror를 추가한다(Bundler는 소문자 키를 쓰므로 `Gemfile`의 `source`도 소문자 owner 사용; 저장소 `.npmrc`의 `@<owner>:registry=https://npm.pkg.github.com`은 제거 필요). Go는 `GOPROXY`에 `direct`가 없고 `GONOSUMDB`·`GOPRIVATE`·`GONOSUMCHECK`를 두지 않아 모든 모듈이 checksum DB 검증을 거친다.
 
-proxy는 lockfile을 검사하지 않으므로 세션에서는 frozen 설치(`npm ci`, `bundle install --deployment` 또는 `BUNDLE_FROZEN=true`, `go mod download`와 `-mod=readonly`)를 사용한다. 저장소 `.npmrc` 우선순위는 [사용자 registry 이미지 빌드](/run-server/self-hosting/build-images)를 본다.
+proxy는 lockfile을 검사하지 않으므로 세션에서는 frozen 설치(`npm ci`, `bundle install --deployment` 또는 `BUNDLE_FROZEN=true`, `go mod download`와 `-mod=readonly`)를 사용한다. 저장소 `.npmrc` 우선순위는 [이미지 직접 빌드하기](/run-server/self-hosting/build-images)를 본다.
 
 ### 격리 계약 지문과 stale 교체
 
@@ -370,7 +370,7 @@ worker 이미지에는 GitHub CLI(`gh`, `/usr/local/bin/gh`, 이미지 크기 �
 GitHub를 켠 에이전트의 세션은 공유 세션이든 개인 세션(DM, 나만 보기)이든 `GH_TOKEN`과 `GITHUB_TOKEN`에 세션마다 다른 자리표시 값을 받고, `api.github.com:443`은 허용 주소에 없어도 열린다. egress proxy가 HTTPS를 풀어 요청마다 API에 묻는다.
 
 - `Authorization`이 자리표시 값이면 GitHub App의 읽기 전용 token으로 바꾼다. token은 그 세션이 쓸 수 있는 저장소로 자른다. `GET`·`HEAD`와 `POST /graphql` 밖의 요청은 `403`(`github_read_only`)과 쓸 수 있는 길의 안내로 거절한다.
-- 자리표시 값이 아닌 인증 값은 떼고, 인증 없는 요청으로 보낸다. 대화에 붙여 넣은 token은 `api.github.com`으로 나가지 않는다.
+- 자리표시 값이 아닌 인증 값은 떼고, 인증 없는 요청으로 보낸다. 대화에 붙여 넣은 token은 `api.github.com`으로 나가지 않는다. 허용 주소에 더하지 않은 GitHub API는 이런 요청도 읽기만 되고, 쓰는 요청은 같은 `403`으로 거절한다.
 - 요청마다 세션, 턴, 에이전트, 메서드, 경로, 명의를 적은 줄을 token을 붙이기 전에 쓴다. 쓰지 못하면 token을 붙이지 않는다.
 - 허용 주소에 `api.github.com:443` 줄이 있으면 그 줄의 메서드와 경로 안에서만 열리고, 차단 줄이 있으면 닫힌다.
 

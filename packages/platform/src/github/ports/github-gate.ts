@@ -232,6 +232,11 @@ export type GitHubSessionGrant = {
   readonly credential: GitCredential;
 };
 
+export type PrivateRepositories = {
+  readonly names: readonly string[];
+  readonly every: boolean;
+};
+
 export interface GitHubGate {
   /**
    * Null when the session's repository is not on GitHub (another host, a
@@ -245,6 +250,17 @@ export interface GitHubGate {
    * work on now, in its release's order; absent, none.
    */
   additionalRepositories?(sessionId: string): Promise<string[]>;
+  /**
+   * Those of the repositories the session may work on, its own among them,
+   * that GitHub just said are private, as `<host>/<owner>/<name>`, and
+   * whether that is `every` one, which it is not of none. One GitHub does not
+   * say so of in time is left out: whoever asks takes that one for public.
+   * With `toAttach`, those it may still attach are among them too.
+   */
+  privateRepositories?(
+    sessionId: string,
+    options?: { toAttach: boolean },
+  ): Promise<PrivateRepositories>;
   /**
    * The read-only token the session's own requests to a GitHub API carry,
    * api.github.com unless `at` names an Enterprise Server's: for the
@@ -332,7 +348,8 @@ export type GitHubTokenUse =
   | "conversation_read"
   | "config_read"
   | "lockfile_read"
-  | "pull_request_checks_read";
+  | "pull_request_checks_read"
+  | "visibility_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {

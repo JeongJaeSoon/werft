@@ -254,7 +254,7 @@ export async function heartbeatBatch(
         AND ${workerCredentials.attemptId} = ${attempts.id}
       WHERE beat_auth.auth = 'ok'
       ORDER BY ${sessions.id}
-      FOR UPDATE OF ${sessions}, ${attempts} SKIP LOCKED
+      FOR NO KEY UPDATE OF ${sessions}, ${attempts} SKIP LOCKED
       FOR SHARE OF ${workerCredentials} SKIP LOCKED
     ),
     beat_clock AS (

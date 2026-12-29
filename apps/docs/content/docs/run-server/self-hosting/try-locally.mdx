@@ -1,5 +1,5 @@
 ---
-title: "로컬 시험 설치 (kind · LocalStack)"
+title: "내 컴퓨터에 시험 설치"
 description: "운영 클러스터 없이 로컬에서 kind·chart 의존성·LocalStack으로 시험 설치하고 정리한다"
 pageId: "P04"
 docType: "설치"
@@ -67,7 +67,7 @@ kubectl -n werft create secret generic werft-test-postgres \
   --from-file=POSTGRES_PASSWORD="$SECRETS/POSTGRES_PASSWORD"
 ```
 
-2. [배포 패키지 계약](/run-server/self-hosting/reference/packages)에서 고른 게시 chart 버전으로 `test-deps.yaml`과 `values-test.yaml`을 꺼내 의존성을 배포한다. chart 패키지에 `examples/`가 없으면 [examples가 없는 chart](#examples가-없는-chart)의 두 블록을 저장한다.
+2. [배포 패키지](/run-server/self-hosting/reference/packages)에서 고른 게시 chart 버전으로 `test-deps.yaml`과 `values-test.yaml`을 꺼내 의존성을 배포한다. chart 패키지에 `examples/`가 없으면 [examples가 없는 chart](#examples가-없는-chart)의 두 블록을 저장한다.
 
 ```bash
 VERSION='<published-chart-version>'
@@ -204,7 +204,7 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack 확인
 
-`scripts/test-ops.sh status`, `/readyz` 200, `/docs` 200을 확인하고 [첫 오너와 key](/run-server/self-hosting/users-and-keys)로 인증을 점검한다. 두 시험 경로 모두 운영 S3의 권한이나 데이터가 있는 복원까지 확인해 주지는 않는다.
+`scripts/test-ops.sh status`, `/readyz` 200, `/docs` 200을 확인하고 [첫 오너 만들기](/run-server/self-hosting/users-and-keys)로 인증을 점검한다. 두 시험 경로 모두 운영 S3의 권한이나 데이터가 있는 복원까지 확인해 주지는 않는다.
 
 ## 자주 막히는 곳
 

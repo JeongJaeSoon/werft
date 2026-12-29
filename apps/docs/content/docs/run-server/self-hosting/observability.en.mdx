@@ -1,5 +1,5 @@
 ---
-title: "Observability, logs, traces, and Datadog"
+title: "Logs and monitoring"
 description: "Configure and verify session data flow, structured logs, OTel traces, and Datadog monitoring"
 pageId: "P40"
 docType: "Task"
@@ -72,7 +72,7 @@ Engine (Claude Code CLI) telemetry is on only while [Claude Code monitoring](#cl
 
 #### Access control and retention [#접근-권한과-보존-기간]
 
-Session events require the `sessions:read` scope and visibility within the same scope boundary (workspace for users, key owner for API keys). Sessions shared with `workspace` are visible to workspace members, while `people` and `team` restrict access to the creator and named targets; inaccessible sessions return `404`. Agent keys are limited to their own agent's sessions. See [Share scope](/sessions/start#공유-범위), [Audit records and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간), and [Out-of-scope sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
+Session events require the `sessions:read` scope and visibility within the same scope boundary (workspace for users, key owner for API keys). Sessions shared with `workspace` are visible to workspace members, while `people` and `team` restrict access to the creator and named targets; inaccessible sessions return `404`. Agent keys are limited to their own agent's sessions. See [Share scope](/sessions/start#공유-범위), [Audit records and retention](/audit#audit-log), and [Out-of-scope sessions](/audit#outside-share-scope).
 
 Idle sessions have their `events` rows archived to object storage and served transparently through the same API (`410 CURSOR_EXPIRED` in [API guide](/reference/api-guide)). Retention is governed by `session_cleanup_after_days` (default `0`, off): when enabled, inactive sessions are notified `7` days before expiry, hidden on expiry, and purged `7` days later (removing events, snapshots, and archived objects while keeping session IDs, cost, and audit records). See [Per-data retention](/run-server/self-hosting/reference/storage#데이터별-보존).
 
@@ -369,7 +369,7 @@ To remove Datadog Agent, drop `-f infra/compose.datadog.yml` and `--env-file /et
 ## Next steps [#다음에-읽을-곳]
 
 - [Collect metrics](/run-server/self-hosting/collect-metrics): Kubernetes `/metrics` scraping and alerting
-- [Platform metrics contract](/run-server/self-hosting/reference/metrics): metric names and labels
+- [Metrics](/run-server/self-hosting/reference/metrics): metric names and labels
 - [Trace export configuration](/run-server/self-hosting/reference/configuration#트레이스-내보내기): sampling, service name, and ingest address
 - [Storage and limits](/run-server/self-hosting/reference/storage#데이터별-보존): per-data retention and deletion rules
 - [Event streaming](/messages/streaming)

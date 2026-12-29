@@ -14439,6 +14439,25 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     ]);
   });
 
+  test("a member who may stop the running turn and no more is told that the work may go on", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    await member(fixture, "U0MEMBER", "member");
+    // Nothing else is in line.
+    await db
+      .update(turns)
+      .set({ status: "cancelled", endedAt: new Date() })
+      .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")));
+    await deliver(
+      fixture,
+      post(at(1), { user: "U0MEMBER", text: `<@${BOT_USER}> 그만` }),
+    );
+    await drain(view.handle);
+    expect(await interruptsOf(session.id)).toHaveLength(1);
+    expect(view.threadNotices).toMatchObject([
+      { notice: { message: "turnStopped" }, readerSlackUserId: "U0MEMBER" },
+    ]);
+  });
+
   test("someone the session lets write to it but not stop it is told so alone, and the word is no input of the work", async () => {
     const { fixture, view, session, post } = await workingThread();
     await member(fixture, "U0MEMBER");

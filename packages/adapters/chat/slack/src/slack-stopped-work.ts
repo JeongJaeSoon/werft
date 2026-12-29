@@ -302,11 +302,14 @@ export async function noticeToReader(
     : notice;
 }
 
-/** A stop that left the session open; `othersWait`: it goes on by itself. */
+/**
+ * A stop that left the session open; `othersWait`: it goes on by itself.
+ * `turnAlone`: it may, as only the running turn was theirs to stop.
+ */
 export function stoppedNotice(
   stopped: { othersWait?: true } & (
     | { outcome: "nothing_running" }
-    | { outcome: "stopped"; cancelled: number }
+    | { outcome: "stopped"; cancelled: number; turnAlone?: true }
   ),
 ): SlackNotice {
   const { othersWait } = stopped;
@@ -316,6 +319,11 @@ export function stoppedNotice(
     };
   }
   const count = stopped.cancelled;
+  if (stopped.turnAlone && !othersWait) {
+    return count === 0
+      ? { message: "turnStopped" }
+      : { message: "turnStoppedQueued", count };
+  }
   if (count === 0) {
     return {
       message: othersWait ? "sessionStoppedOthersWait" : "sessionStopped",

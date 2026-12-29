@@ -17,7 +17,7 @@ const row = (
 const channel = { usable: true, conversationId: CONVERSATION };
 
 describe("planChannelScope", () => {
-  test("a private channel's workspace, people and team sessions move to private_channel; private stays", () => {
+  test("a private channel's workspace sessions move to private_channel; private, people and team ones stay", () => {
     const plan = planChannelScope(
       [
         row("s-workspace", "workspace"),
@@ -31,9 +31,8 @@ describe("planChannelScope", () => {
     );
     expect(plan.moves).toEqual([
       { sessionId: "s-workspace", from: "workspace", to: "private_channel" },
-      { sessionId: "s-people", from: "people", to: "private_channel" },
-      { sessionId: "s-team", from: "team", to: "private_channel" },
     ]);
+    expect(plan.keptChosen).toEqual(["s-people", "s-team"]);
     expect(plan.keptPrivate).toEqual(["s-private"]);
     expect(plan.unchanged).toEqual(["s-moved"]);
     expect(plan.skipped).toEqual([]);
@@ -57,6 +56,7 @@ describe("planChannelScope", () => {
         { sessionId: "s-empty", from: "workspace", to: "private_channel" },
       ],
       keptPrivate: [],
+      keptChosen: [],
       unchanged: [],
       skipped: [
         { sessionId: "s-other", reason: "no_channel_conversation" },
@@ -85,7 +85,8 @@ describe("planChannelScope", () => {
     expect(plan.moves).toEqual([
       { sessionId: "s-moved", from: "private_channel", to: "workspace" },
     ]);
-    expect(plan.unchanged).toEqual(["s-private", "s-people"]);
+    expect(plan.keptChosen).toEqual(["s-people"]);
+    expect(plan.unchanged).toEqual(["s-private"]);
   });
 
   test("going public widens only the channel's own sessions: another channel's parent or no conversation is skipped", () => {
@@ -94,9 +95,13 @@ describe("planChannelScope", () => {
         parentConversationId: "019a0000-0000-7000-8000-00000000dddd",
       }),
       row("s-orphan", "private_channel", { parentConversationId: null }),
+      row("s-chosen", "people", {
+        parentConversationId: "019a0000-0000-7000-8000-00000000dddd",
+      }),
     ];
     const plan = planChannelScope(rows, "public_channel", channel);
     expect(plan.moves).toEqual([]);
+    expect(plan.keptChosen).toEqual([]);
     expect(plan.skipped).toEqual([
       { sessionId: "s-other", reason: "no_channel_conversation" },
       { sessionId: "s-orphan", reason: "no_channel_conversation" },

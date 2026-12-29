@@ -879,7 +879,7 @@ describe("going back by the guide's SQL", () => {
       shared: await session(kept.releaseId, {}, "workspace"),
       handed: await session(
         kept.releaseId,
-        { handedShareScope: "workspace" },
+        { handedByAgentId: kept.agentId, handedShareScope: "workspace" },
         "private",
       ),
       private: await session(kept.releaseId, {}, "private"),

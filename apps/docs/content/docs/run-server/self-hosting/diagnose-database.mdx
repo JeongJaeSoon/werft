@@ -1,5 +1,5 @@
 ---
-title: "DB 지연 진단"
+title: "느린 DB 찾기"
 description: "연결 포화와 느린 문장과 잠금 대기를 구분한다"
 pageId: "P16"
 docType: "작업"
@@ -14,7 +14,7 @@ Werft의 역할별 연결 예산과 실제 열린 연결을 비교하고, 느린
 ## 준비물
 
 - PostgreSQL 운영자 연결 권한과 DB 로그 조회 권한
-- [DB 연결 계약](/run-server/self-hosting/reference/database)에서 확인한 역할별 연결 예산과 timeout
+- [DB 연결](/run-server/self-hosting/reference/database)에서 확인한 역할별 연결 예산과 timeout
 - 관리형 DB의 인스턴스를 재시작하거나 확장(`EXTENSION`)을 만들 때 필요한 운영 승인
 
 ## 단계
@@ -111,5 +111,5 @@ Helm chart는 DB를 생성하지 않으므로 서버 파라미터도 바꾸지 �
 
 ## 다음에 읽을 곳
 
-- [DB 연결 계약](/run-server/self-hosting/reference/database)
+- [DB 연결](/run-server/self-hosting/reference/database)
 - [업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)
