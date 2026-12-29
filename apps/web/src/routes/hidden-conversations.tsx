@@ -65,6 +65,8 @@ import {
   SlackThreadButton,
   UndoDeletionButton,
   useConversationNames,
+  useIsPrimaryOwner,
+  useMayUndo,
   useRereadHidden,
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -145,7 +147,7 @@ function JustHidden({
   readonly rows: readonly HiddenConversationView[];
 }) {
   const { t } = useI18n();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const banner = useRef<HTMLDivElement>(null);
   const hid = useLocation({
     select: ({ state }) => state.hiddenConversations?.hid,
@@ -397,7 +399,7 @@ function HideRequested({
   const navigate = useNavigate();
   const notify = useNotify();
   const reread = useRereadHidden();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const hide = useMutation<HiddenConversationView, ApiError, string>({
     mutationFn: async (id) =>
       (await unwrap(
@@ -479,7 +481,7 @@ function FindDialog({
   const { t } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const input = useRef<HTMLInputElement>(null);
   const [empty, setEmpty] = useState(true);
   const [refused, setRefused] = useState<MessageKey | null>(null);
@@ -581,7 +583,7 @@ function FindDialog({
 function Hidden({ names }: { readonly names: ConversationNames }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const [query, setQuery] = useState("");
   const [restoring, setRestoring] = useState<HiddenConversationView | null>(
     null,
@@ -728,7 +730,7 @@ function HiddenRow({
   readonly onRestore: () => void;
 }) {
   const { t, locale } = useI18n();
-  const primary = useHasPermission("conversation.delete");
+  const mayUndo = useMayUndo();
   const { conversation } = row;
   const place = conversation
     ? placeText(t, conversation.place)
@@ -770,15 +772,11 @@ function HiddenRow({
         }
       >
         <span className="flex flex-col items-start">
-          {primary ? (
-            <TextLink asChild variant="table">
-              <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
-                {place}
-              </Link>
-            </TextLink>
-          ) : (
-            place
-          )}
+          <TextLink asChild variant="table">
+            <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
+              {place}
+            </Link>
+          </TextLink>
           {row.state === "delete_scheduled" && row.delete_after ? (
             <Badge variant="red">
               {t("hiddenConversations.deleteTag", {
@@ -826,7 +824,7 @@ function HiddenRow({
           >
             {t("hiddenConversations.restore")}
           </Button>
-        ) : row.state !== "deleting" && primary ? (
+        ) : mayUndo(row) ? (
           <UndoDeletionButton
             row={row}
             label={t("hiddenConversations.undoOf", { id })}

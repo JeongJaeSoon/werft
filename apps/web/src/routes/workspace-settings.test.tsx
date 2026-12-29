@@ -344,7 +344,7 @@ describe("워크스페이스 설정", () => {
     const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withSearch()),
       [`POST ${SEARCH}`]: async (request: Request) => {
-        saved = (await request.json()) as typeof saved;
+        saved = { ...saved, ...((await request.json()) as object) };
         return json(200, {
           ...saved,
           receipt_id: "019a0000-0000-7000-8000-00000000f003",
@@ -370,13 +370,17 @@ describe("워크스페이스 설정", () => {
       "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
     );
     const user = await setupUser();
+    // Another owner's save, after this screen was read.
+    const list = { kind: "allow", domains: ["docs.example.com"] };
+    saved.web_search_domains = list;
     await user.click(toggle);
     await screen.findByText(
       "이제부터 세션이 웹 검색을 쓸 수 있습니다. 외부 사이트 접속에서 끈 에이전트는 쓰지 않습니다.",
     );
+    expect(saved).toEqual({ web_search: true, web_search_domains: list });
     expect(
       api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
-    ).toEqual([{ web_search: true, web_search_domains: null }]);
+    ).toEqual([{ web_search: true }]);
     await waitFor(() =>
       expect(toggle.getAttribute("aria-checked")).toBe("true"),
     );
@@ -427,6 +431,7 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, withSearch()),
       [`POST ${SEARCH}`]: async (request: Request) =>
         json(200, {
+          web_search: true,
           ...((await request.json()) as object),
           receipt_id: "019a0000-0000-7000-8000-00000000f003",
         }),
@@ -438,6 +443,8 @@ describe("워크스페이스 설정", () => {
       "검색 결과를 좁히는 값입니다. 검색어가 밖으로 나가는 것은 막지 않습니다. 허용 주소와 공개 웹 읽기와는 따로입니다.",
     );
     const user = await setupUser();
+    // Nothing changed, so nothing to send.
+    await user.click(within(region).getByRole("button", { name: "목록 저장" }));
     await user.click(
       within(region).getByRole("radio", {
         name: "허용 목록: 이 도메인의 결과만",
@@ -461,7 +468,6 @@ describe("워크스페이스 설정", () => {
       api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
     ).toEqual([
       {
-        web_search: true,
         web_search_domains: {
           kind: "allow",
           domains: ["docs.example.com", "example.org/Blog"],

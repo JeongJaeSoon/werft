@@ -36,6 +36,7 @@ import {
   memberSummariesQuery,
   scopedKey,
 } from "../api/queries.ts";
+import { useMe } from "../auth/guard.tsx";
 import {
   errorKey,
   type MessageKey,
@@ -67,6 +68,9 @@ declare module "@tanstack/react-router" {
     readonly hiddenConversations?: HiddenConversationNews;
   }
 }
+
+/** The one who is shown, and may call off, more than another owner. */
+export const useIsPrimaryOwner = () => useMe()?.user?.primary_owner === true;
 
 /** Every hidden conversation the caller may list: the screen searches them. */
 export const hiddenConversationsQuery = (client: ApiClient) =>
@@ -430,11 +434,17 @@ export const hasMoved = ({ code }: ApiError) =>
 
 /** What a change of a hidden conversation was refused for. */
 export function hiddenRefusalKey(error: ApiError): MessageKey {
+  switch (reasonCode(error)) {
+    case "already_hidden":
+      return "hiddenConversations.already";
+    case "sessions_changed":
+      return "hiddenConversations.sessionsChanged";
+    case "scheduled_by_another":
+      return "hiddenConversations.bookedOnly";
+    case "role":
+      return "guard.only.owner";
+  }
   if (error.code === "FORBIDDEN") return "guard.only.primaryOwner";
-  if (reasonCode(error) === "already_hidden")
-    return "hiddenConversations.already";
-  if (reasonCode(error) === "sessions_changed")
-    return "hiddenConversations.sessionsChanged";
   return hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code);
 }
 
@@ -519,6 +529,15 @@ export const hiddenByText = (
   row.hidden_by_user_id === null
     ? t("hiddenConversations.byBackup")
     : names.person(row.hidden_by_user_id);
+
+/** Whether the viewer may call its deletion off: who booked it, and the primary owner. */
+export function useMayUndo() {
+  const me = useMe()?.user;
+  return (row: HiddenConversationView) =>
+    row.state === "delete_scheduled" &&
+    (row.deletion_cancellable ??
+      (me?.primary_owner === true || row.delete_by_user_id === me?.id));
+}
 
 /** Calls a booked deletion off; the conversation stays hidden. */
 export function UndoDeletionButton({

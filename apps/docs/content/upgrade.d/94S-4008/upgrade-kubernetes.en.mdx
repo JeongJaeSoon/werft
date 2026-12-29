@@ -4,4 +4,4 @@ From this release you can attach files where you write in the console, and downl
 
 - **Let the ingress in front of the console take a 64 MB body.** ingress-nginx takes 1 MB by default, so add `nginx.ingress.kubernetes.io/proxy-body-size: 65m` to `ingress.annotations`. Check the body limit of any other controller too.
 - During the upgrade two versions of the API run together for a moment. If a file could not be attached in that time, attach it again once the upgrade is done.
-- You can go back to `vPREVIOUS`.
+- You can go back to `vPREVIOUS` ([in this order](#v080에서-되돌리는-순서)).

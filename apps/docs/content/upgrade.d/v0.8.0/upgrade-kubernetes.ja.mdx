@@ -1,0 +1,53 @@
+### `v0.8.0` へ上げる前にすること [#v080으로-올리기-전에-할-일]
+
+**このリリースから戻すときは、`helm rollback` だけを実行せず、[先に SQL を実行します](#v080에서-되돌리는-순서)。** 下の節の「`vPREVIOUS` に戻せます」も、この順序を守ることを含みます。
+
+当てはまるものだけを行います。バックアップはすべての環境で取ります。
+
+1. **`vPREVIOUS` を飛ばして上げる環境**: `vPREVIOUS` の節の、[上げる前](#v070으로-올리기-전에-할-일)と[上げた後](#v070으로-올린-뒤에-할-일)にすることも行います。上げる順序はこの節に従います。
+2. **`Unassigned agents` チームがある環境**: [メンバーを確認し、担当する人を決めます](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)。そのチームのエージェントを担当するチームが別にあれば、担当チームを変更します。
+3. **API キーで動く自動処理**: [誰が作ったキーを使っているかを確認します](/run-server/self-hosting/upgrade-compose#agent-account-sessions)。
+4. **API を直接呼ぶプログラム、サーバーコマンドや `login-recovery.ts` の出力を読むスクリプト**: [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)の `v0.8.0` の互換性のない変更と、[削除する名前の表](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)を見て直します。
+5. **複製したセッション**: [必要なファイルをダウンロードします](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스)。
+6. **「移動処理の動作」を「実際に移す」にした環境**: [古いモデル呼び出しを先に数えるかを決めます](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스)。`vPREVIOUS` より前の版から上げ、その版に戻す可能性があれば、「数えるだけ」のままにします。
+7. **DB 接続の `application_name` 全体を照合するアラートや画面**: 末尾に `+moved-calls` が付くため、先頭部分だけを照合するように直します。
+8. **コンソールの前に ingress や proxy を置いた環境**: [64MB の本文を受け付けるようにします](#웹-콘솔에서-파일을-주고받는-릴리스)。
+9. **外向きの通信先を絞っていて Google Drive を使う環境**: [Google のアドレスを開けます](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스)。
+10. **[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を取ります。**
+
+### `v0.8.0` へ上げる順序 [#v080으로-올리는-순서]
+
+**`api`、`slack`、`scheduler` をすべて停止してから migrate します。**
+
+1. [手順 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체) の egress proxy の入れ替えまで行います。
+2. コントロールプレーンの `helm upgrade` の直前に[三つを 0 にし](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)、すぐに上げます。`api.autoscaling` を有効にしている場合は、`helm upgrade` の後に api を手動で起動します。
+3. [手順 2](#2-최종-worker-교체) で worker を入れ替えます。
+
+- 停止している間、Web と Slack は応答せず、ログインできません。api が 1 分を超えて動いていないと実行中のターンが途切れ、会話の回答はそれより前に途切れることがあります。実行中のターンがないか少ないときに上げます。
+- migrate が失敗した場合は、原因を直し、同じ `helm upgrade` をもう一度実行します。途中で止まったまま前の版に戻してはいけません（[migrate が失敗する場合](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)）。
+- **コンソール（web）を別に配信している環境**: `api` と egress proxy を先に上げ、コンソールは後で上げます。新しいコンソールは、前の版の `api` では共有チャンネル、ウェブ検索、チャンネル読み取りの設定を保存できません。
+
+### `v0.8.0` へ上げた後にすること [#v080으로-올린-뒤에-할-일]
+
+1. 開いているコンソールを再読み込みします。
+2. `werft-cut-turn-retry-since` Job のログを確認し、再試行時刻を書けていなければ[手動で書きます](#확인)。
+3. チームごとに、管理者にする人だけを残し、ほかの人は[チームメンバーに変更します](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)。
+4. プライマリーオーナーがいないワークスペースでは、`Unassigned agents` チームの[チーム管理者を決めます](/run-server/self-hosting/upgrade-compose#올리기-전에-팀-관리자를-정한다)。
+
+### `v0.8.0` から戻す順序 [#v080에서-되돌리는-순서]
+
+まず、新しい版が動いている間に、当てはまるものを行います。
+
+1. コンソールで[予約された削除を確認します](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스)。
+2. [拒否で止まっている会話](#거절하면-작업이-멈추는-릴리스)にメッセージを送ります。
+3. [ファイルが付いた待機中の作業](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스)を終わらせます。
+4. [サービスアカウントで接続した Google Drive](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스) の接続を解除します。
+5. セッションに残したい変更を [commit して push します](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)。
+6. [戻り先の revision を選び](#되돌리기)、その値で [`upgrade-check.ts`](#3-검사-결과와-예외) を実行します。api の Pod が必要です。
+
+その後、次の順序で行います。**SQL を実行せずに `helm rollback` すると、誰もワークスペースを管理できません。**
+
+1. [サーバーをすべて停止します](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)。
+2. [バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を取ります。
+3. [戻すための SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) を DB 所有者 role で実行します。
+4. `helm rollback` します。`api.autoscaling` を有効にしている場合は、api を手動で起動します。

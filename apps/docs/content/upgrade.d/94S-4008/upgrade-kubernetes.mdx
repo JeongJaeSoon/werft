@@ -4,4 +4,4 @@
 
 - **콘솔 앞의 ingress가 64MB 본문을 받게 한다.** ingress-nginx의 기본값은 1MB이므로 `ingress.annotations`에 `nginx.ingress.kubernetes.io/proxy-body-size: 65m`을 더한다. 다른 controller도 본문 크기의 상한을 본다.
 - 올리는 동안에는 두 판의 API가 잠시 섞인다. 그때 파일을 붙이지 못했으면 다 올린 뒤에 다시 붙인다.
-- `vPREVIOUS`로 되돌릴 수 있다.
+- `vPREVIOUS`로 되돌릴 수 있다([되돌리는 순서](#v080에서-되돌리는-순서)를 따른다).

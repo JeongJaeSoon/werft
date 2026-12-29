@@ -12,7 +12,7 @@ import {
 /**
  * The two pause branches alpha-path.e2e.ts does not reach, on the
  * stack tests/e2e/run.sh started. What leaves a turn without its checkpoint
- * is the workspace itself: capture refuses an untracked symlink, the
+ * is the workspace itself: capture refuses sparse checkout, the
  * publish is reported as the advisory `publish_failed` and the turn is
  * finalized without a revision, so the pointer stops short of it.
  */
@@ -43,12 +43,12 @@ async function coveredSession(spec: string): Promise<string> {
   return sessionId;
 }
 
-/** Plants an untracked symlink, which the turn's capture refuses. */
+/** Turns sparse checkout on, which the turn's capture refuses. */
 async function uncoveredTurn(sessionId: string, spec: string): Promise<string> {
   const before = await api.session(sessionId);
   const sent = await api.send(
     sessionId,
-    scripted(spec, [bash("ln -s missing-target link")], "linked"),
+    scripted(spec, [bash("git config core.sparseCheckout true")], "sparse"),
   );
   expect((await completed(sessionId, sent.turn_id)).checkpoint_revision).toBe(
     null,
@@ -81,11 +81,15 @@ describe("pause coverage branches", () => {
       const sessionId = await coveredSession("pc1");
       await uncoveredTurn(sessionId, "pc2");
 
-      // Removing the link lets the next capture through; its commit moves
-      // the pointer past the skipped turn and clears the advisory reason.
+      // Turning it off lets the next capture through; its commit moves the
+      // pointer past the skipped turn and clears the advisory reason.
       const fixed = await api.send(
         sessionId,
-        scripted("pc3", [bash("rm link")], "unlinked"),
+        scripted(
+          "pc3",
+          [bash("git config --unset core.sparseCheckout")],
+          "full",
+        ),
       );
       const covering = await completed(sessionId, fixed.turn_id);
       expect(covering.checkpoint_revision).not.toBeNull();

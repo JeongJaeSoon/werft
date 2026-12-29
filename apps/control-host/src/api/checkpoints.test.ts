@@ -24,6 +24,7 @@ import {
   manifestRefFor,
   type WorkspaceBundleVerifier,
 } from "@werft-ai/platform";
+import { nothingWithheld } from "@werft-ai/platform/testing/checkpoints";
 import {
   DEFAULT_MAX_GIT_MEMORY_BYTES,
   isObjectStoreUnreachable,
@@ -157,6 +158,7 @@ describe("API checkpoint composition", () => {
       bundle.commit,
     );
     const service = createApiCheckpointService({
+      withheld: nothingWithheld,
       codecs,
       objectProtection: "unversioned",
       objects,
@@ -176,6 +178,7 @@ describe("API checkpoint composition", () => {
       bundle.commit,
     );
     const service = createApiCheckpointService({
+      withheld: nothingWithheld,
       codecs,
       objectProtection: "unversioned",
       objects,
@@ -196,6 +199,7 @@ describe("API checkpoint composition", () => {
     );
     const { objects, checkpoint } = await checkpointWith(bytes, commit);
     const service = createApiCheckpointService({
+      withheld: nothingWithheld,
       codecs,
       objectProtection: "unversioned",
       objects,
@@ -222,6 +226,7 @@ describe("API checkpoint composition", () => {
       CHECKPOINT_GIT_MEMORY_MB: "768",
     });
     const service = createApiCheckpointService({
+      withheld: nothingWithheld,
       codecs,
       objectProtection: "unversioned",
       gitRunner,
@@ -254,6 +259,7 @@ describe("API checkpoint composition", () => {
     };
     const verdicts = new Map<number, string>();
     const service = createApiCheckpointService({
+      withheld: nothingWithheld,
       codecs,
       objectProtection: "unversioned",
       gitRunner,

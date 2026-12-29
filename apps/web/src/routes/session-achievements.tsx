@@ -182,6 +182,8 @@ function EvidenceLink({
 }: {
   readonly achievement: SessionAchievement;
 }) {
+  const { t } = useI18n();
+  if (achievement.title === null) return t("session.outputs.withheld.name");
   if (achievement.evidence_kind === "out_file") {
     // The file is listed further down this tab.
     return (
