@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { BEFORE_INPUT_TURN_REASONS } from "@werft-ai/contracts";
 import {
   type ChangedOutput,
   readSources,
@@ -69,7 +70,11 @@ import {
   createPostgresSlackSourceMarkStore,
   purgeUnknownSlackSourceMarks,
 } from "./slack-source-marks.ts";
-import { saveBlockTold, withoutWithheldFiles } from "./withheld-files.ts";
+import {
+  judgedTurnsOf,
+  saveBlockTold,
+  withoutWithheldFiles,
+} from "./withheld-files.ts";
 
 let client: PGlite;
 let db: Database;
@@ -427,6 +432,86 @@ describe("[보안] a deleted request takes its files from everyone", () => {
     const before = await rows();
     await deleted(FIRST_TS);
     expect(await rows()).toEqual(before);
+  });
+});
+
+describe("[보안] a deleted second request takes the later turns told of it:", () => {
+  const FOURTH_TS = "1792800000.000400";
+  const cut = (turn: number, skipped: string | null) =>
+    lay(sql`UPDATE turns SET prepended_turn = ${turn - 1},
+      prepend_skip_reason = ${skipped}
+      WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
+  /** What a release that kept no quote on the turn left on the session. */
+  const wentWithout = (turn: number, reset: number | null = null) =>
+    lay(sql`UPDATE sessions SET unsaved_turn_sequence = ${turn},
+      context_reset_turn_sequence = ${reset}
+      WHERE id = ${sessionId}::uuid`);
+  const wentOnFromSave = () =>
+    lay(sql`INSERT INTO session_endings (receipt_id, session_id, turn_id,
+        open_push_ids, work, gone_at, saved_at, continued_at, created_at)
+      SELECT gen_random_uuid(), session_id, id, '{}', '[]', now(), now(),
+        now(), now() FROM turns
+      WHERE session_id = ${sessionId}::uuid AND sequence = 2`);
+
+  test.each<[string, () => Promise<unknown>, number[]]>([
+    ["none", async () => {}, [2]],
+    [
+      "each handed what the one before it was, its own words left out or not",
+      () => cut(3, "left_trace").then(() => cut(4, "edited_source")),
+      [2, 3, 4],
+    ],
+    ["not one it was left out of", () => cut(3, "edited_source"), [2]],
+    [
+      "nor one after an emergency stop",
+      () => cut(3, "left_trace").then(() => cut(4, "emergency_stopped")),
+      [2, 3],
+    ],
+    [
+      "quoted it",
+      () =>
+        lay(sql`UPDATE turns SET quoted_after = 1, quoted_through = 2
+          WHERE session_id = ${sessionId}::uuid AND sequence = 4`),
+      [2, 4],
+    ],
+    [
+      "the first one after work its session went on without",
+      () => wentWithout(2).then(wentOnFromSave),
+      [2, 3],
+    ],
+    [
+      "and the next too when that one ended before it had its input",
+      () =>
+        wentWithout(2)
+          .then(wentOnFromSave)
+          .then(() =>
+            lay(sql`UPDATE turns SET status = 'failed',
+              terminal_reason = ${BEFORE_INPUT_TURN_REASONS[0] ?? ""}
+              WHERE session_id = ${sessionId}::uuid AND sequence = 3`),
+          ),
+      [2, 3, 4],
+    ],
+    ["not after work that was saved", () => wentWithout(2), [2]],
+    [
+      "nor after a start afresh",
+      () => wentWithout(2, 2).then(wentOnFromSave),
+      [2],
+    ],
+  ])("%s", async (_name, told, expected) => {
+    await createPostgresSessionUnitOfWork(db).appendInputAtomic(
+      slackReply(stage, sessionId, {
+        idempotencyKey: `${SLACK_TEAM}:${SLACK_CHANNEL}:${FOURTH_TS}`,
+        origin: slackOriginAt(FOURTH_TS, {
+          topic: { topicId: stage.topicId, engagement: "bound" },
+        }),
+      }),
+    );
+    await lay(sql`UPDATE turns SET status = 'completed',
+      delivery_started_at = now() WHERE session_id = ${sessionId}::uuid`);
+    await told();
+    await deleted(SECOND_TS);
+    const { turns, messages } = await judgedTurnsOf(db, sessionId);
+    expect([...turns].sort()).toEqual(expected);
+    expect([...messages]).toEqual([2]);
   });
 });
 
