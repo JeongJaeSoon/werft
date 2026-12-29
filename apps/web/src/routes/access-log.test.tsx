@@ -284,7 +284,7 @@ describe("에이전트의 접속 기록", () => {
     ).toBe("알 수 없음");
     expect(
       within(none as HTMLElement).getAllByRole("cell")[2]?.textContent,
-    ).toBe("0byte");
+    ).toBe("0B");
     expect(facts(await opened("registry.npmjs.org"))).toMatchObject({
       요청: "알 수 없음 (턴 2개)",
       "보낸 양": "알 수 없음",
