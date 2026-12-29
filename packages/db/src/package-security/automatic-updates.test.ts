@@ -67,16 +67,7 @@ afterAll(() => client.close());
 beforeEach(async () => {
   world = await packagesWorld(db);
   repositoryId = await packagesRepository(db, `app-${randomUUID()}`);
-  installationId = randomUUID();
-  await db.insert(slackInstallations).values({
-    id: installationId,
-    workspaceId: world.workspaceId,
-    appId: `A${installationId.slice(0, 8).toUpperCase()}`,
-    teamId: TEAM,
-    botUserId: "U0BOT",
-    status: "verified",
-    verifiedAt: new Date(),
-  });
+  installationId = await installation(TEAM);
   places = {};
   for (const [channelId, kind] of [
     [PUBLIC, "public_channel"],
@@ -90,26 +81,36 @@ beforeEach(async () => {
   }
 });
 
+async function installation(teamId: string): Promise<string> {
+  const id = randomUUID();
+  await db.insert(slackInstallations).values({
+    id,
+    workspaceId: world.workspaceId,
+    appId: `A${id.slice(0, 8).toUpperCase()}`,
+    teamId,
+    botUserId: "U0BOT",
+    status: "verified",
+    verifiedAt: new Date(),
+  });
+  return id;
+}
+
 async function channel(
   channelId: string,
   surfaceKind: "public_channel" | "private_channel" | null,
-  agentId = world.agentId,
+  at = { teamId: TEAM, installationId },
 ): Promise<string> {
+  const { workspaceId, agentId } = world;
   await db
     .insert(channelContexts)
-    .values({
-      id: randomUUID(),
-      workspaceId: world.workspaceId,
-      teamId: TEAM,
-      channelId,
-    })
+    .values({ id: randomUUID(), workspaceId, teamId: at.teamId, channelId })
     .onConflictDoNothing();
   if (surfaceKind !== null) {
     await db.insert(surfaceBindings).values({
       id: randomUUID(),
-      workspaceId: world.workspaceId,
+      workspaceId,
       agentId,
-      installationId,
+      installationId: at.installationId,
       externalSurfaceId: channelId,
       surfaceKind,
       membership: "joined",
@@ -121,10 +122,10 @@ async function channel(
   const id = randomUUID();
   await db.insert(conversations).values({
     id,
-    workspaceId: world.workspaceId,
+    workspaceId,
     agentId,
     kind: "channel",
-    teamId: TEAM,
+    teamId: at.teamId,
     channelId,
   });
   return id;
@@ -246,6 +247,32 @@ describe("a routine that updates a repository is told", () => {
       "own-share",
       "public",
     ]);
+  });
+
+  test("nothing of a channel of another Slack team that has the same id", async () => {
+    await routineIn(PRIVATE);
+    const teamId = "T0ANOTHER";
+    places.another = await channel(PRIVATE, "private_channel", {
+      teamId,
+      installationId: await installation(teamId),
+    });
+    await took("own", PRIVATE);
+    await took("another-team", "another", "private_channel");
+    expect(await told("own", "another-team")).toEqual(["own"]);
+  });
+
+  test("nothing of another repository's sessions, or another workspace's", async () => {
+    await routineIn(PUBLIC);
+    await took("own", PUBLIC);
+    await setSession(await took("elsewhere", PUBLIC), {
+      repositoryId: await packagesRepository(db, `app-${randomUUID()}`),
+    });
+    const mine = world;
+    world = await packagesWorld(db);
+    // Open to all of its own workspace.
+    await setSession(await took("theirs", null), { agentReleaseId: null });
+    world = mine;
+    expect(await told("own", "elsewhere", "theirs")).toEqual(["own"]);
   });
 
   test("nothing of its own channel while its kind is not known", async () => {

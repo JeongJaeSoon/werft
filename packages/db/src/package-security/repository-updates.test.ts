@@ -225,6 +225,11 @@ describe("the repositories with updates", () => {
     await take(one, "lib", "zlib");
     await take(two, "zlib");
     await take(other, "harmless");
+    const theirs = await packagesSession(db, await packagesWorld(db), {
+      seen: true,
+      repositoryId,
+    });
+    await take(theirs, "lib");
     await lockfiles(["lib", "zlib"]);
     expect(await count()).toBe(2);
     await seedSessionCleanup(db, {
@@ -321,14 +326,18 @@ describe("the repositories with updates", () => {
   });
 
   test("are held by one start at a time, until it lets go or two minutes are over", async () => {
+    const another = await packagesRepository(db, `app-${randomUUID()}`);
     await take(await session(true), "lib");
+    await take(await session(true, another), "lib");
     await findings.trackRepositories();
     const claim = (workspaceId = world.workspaceId) =>
       store.claimUpdate(workspaceId, repositoryId);
     expect(await claim(randomUUID())).toBe(false);
     const at = await Promise.all([claim(), claim(), claim()]);
     expect(at.filter(Boolean)).toHaveLength(1);
+    expect(await store.claimUpdate(world.workspaceId, another)).toBe(true);
     await store.releaseUpdate(randomUUID(), repositoryId);
+    await store.releaseUpdate(world.workspaceId, another);
     expect(await claim()).toBe(false);
     await store.releaseUpdate(world.workspaceId, repositoryId);
     expect(await claim()).toBe(true);

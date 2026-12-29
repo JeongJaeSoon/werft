@@ -21437,7 +21437,6 @@ export interface components {
                 } | null;
                 pull_request: {
                     number: number;
-                    /** Format: uri */
                     url: string;
                 } | null;
                 automatic: {
@@ -21510,7 +21509,6 @@ export interface components {
             } | null;
             pull_request: {
                 number: number;
-                /** Format: uri */
                 url: string;
             } | null;
             automatic: {
@@ -21564,7 +21562,6 @@ export interface components {
             session_id: string | null;
             pull_request: {
                 number: number;
-                /** Format: uri */
                 url: string;
             } | null;
         };

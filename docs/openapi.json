@@ -52642,8 +52642,7 @@
                           "maximum": 9007199254740991
                         },
                         "url": {
-                          "type": "string",
-                          "format": "uri"
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -53017,8 +53016,7 @@
                     "maximum": 9007199254740991
                   },
                   "url": {
-                    "type": "string",
-                    "format": "uri"
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -53285,8 +53283,7 @@
                     "maximum": 9007199254740991
                   },
                   "url": {
-                    "type": "string",
-                    "format": "uri"
+                    "type": "string"
                   }
                 },
                 "required": [
