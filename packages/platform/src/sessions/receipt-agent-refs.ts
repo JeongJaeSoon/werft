@@ -127,6 +127,9 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
       agents: ["agent_ids", "usage_agent_ids", "limits_agent_ids"],
     },
 
+    // The agent that remembered the person.
+    delete_departed_memory: { agents: ["agent_id"] },
+
     // The agent's own settings: the target is the agent.
     create_agent: ON_AGENT,
     update_agent: ON_AGENT,

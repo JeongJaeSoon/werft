@@ -260,6 +260,7 @@ describe("master-key-rewrap as an operator runs it", () => {
         tables: {
           egress_cas: { rewrapped: 0, already_new: 0, skipped: 0 },
           secret_values: { rewrapped: 1, already_new: 0, skipped: 0 },
+          mcp_token_revocations: { rewrapped: 0, already_new: 0, skipped: 0 },
           conversation_turn_queue: { rewrapped: 0, already_new: 0, skipped: 0 },
         },
         skipped_turn_ids: [],

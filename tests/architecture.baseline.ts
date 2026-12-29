@@ -636,6 +636,7 @@ export const dbRootFiles: readonly string[] = [
  */
 export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
+  "packages/contracts/src/access-control/departed-memory.ts",
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/agents/docker-not-yet.ts",
   "packages/contracts/src/api/admission-sets.ts",

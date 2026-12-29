@@ -18,6 +18,7 @@ export {
   endThreadWaitsOfAgent,
   endWaitsOfAgent,
   endWaitsOfHandedWork,
+  endWaitsOfPerson,
   endWaitsOfRestart,
   endWaitsOfSource,
 } from "./wait-ends.ts";

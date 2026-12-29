@@ -1,5 +1,6 @@
 import type {
   ListMembersQuery,
+  MemberTokenRevocation,
   NewSessionShareScope,
   UserLocale,
   ViewMark,
@@ -446,6 +447,10 @@ export type MemberRowRecord = MemberRecord & {
   membershipDisabled: boolean;
   accountDisabled: boolean;
   primaryOwner: boolean;
+  /** Since when their sign-ins are blocked, their role kept. */
+  blockedAt: Date | null;
+  /** What `token_revocations` of the list says, for a disabled member. */
+  tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];
   /** The live teams they are in, by name. */
   teams: { id: string; name: string }[];
