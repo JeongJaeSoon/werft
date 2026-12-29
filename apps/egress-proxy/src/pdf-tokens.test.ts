@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 import { spend } from "./pdf-file.ts";
-import { pdfTokenBound } from "./pdf-tokens.ts";
+import { heldAt, pdfTokenBound } from "./pdf-tokens.ts";
 import {
   JPEG,
   pdfFile,
@@ -151,10 +151,20 @@ describe("an image in a PDF", () => {
     expect(bound(file)).toBe(held(file, 1));
   });
 
+  const beside = (dict: string, ...defined: string[]) =>
+    pageOf(
+      "",
+      [6, `${dict}\nstream\nabc\nendstream`],
+      [7, pdfStream(photo, DCT, true)],
+      ...defined.map((value): [number, string] => [9, value]),
+    );
+  const start = beside("<< /Length -100 >>").indexOf("abc");
   const lengths: [string, string, ...string[]][] = [
     ["longer than it is", "<< /Length 40 >>"],
     ["shorter", "<< /Length 2 >>"],
     ["none", "<< >>"],
+    ["below zero", `<< /Length ${-(start + 1)} >>`],
+    ["not whole", "<< /Length 3.5 >>"],
     ["no number", "<< /Length (3) >>"],
     ["not in the file", "<< /Length 9 0 R >>"],
     ["given twice", "<< /Length 9 0 R >>", "3", "4"],
@@ -162,17 +172,15 @@ describe("an image in a PDF", () => {
   test.each(lengths)(
     "a photo beside a stream whose length is %s has no bound",
     (_, dict, ...defined) => {
-      const beside = (dict: string) =>
-        pageOf(
-          "",
-          [6, `${dict}\nstream\nabc\nendstream`],
-          [7, pdfStream(photo, DCT, true)],
-          ...defined.map((value): [number, string] => [9, value]),
-        );
-      expect(bound(beside("<< /Length 3 >>"))).not.toBeNull();
-      expect(bound(beside(dict))).toBeNull();
+      expect(bound(beside("<< /Length 3 >>", ...defined))).not.toBeNull();
+      expect(bound(beside(dict, ...defined))).toBeNull();
     },
   );
+});
+
+test("a file is held at no less than its pages", () => {
+  expect(heldAt(2, 3)).toBe(200 + 2 * 1_600 + 4);
+  expect(heldAt(2, -3_000)).toBe(200 + 2 * 1_600);
 });
 
 describe("a PDF that cannot be read has no bound", () => {

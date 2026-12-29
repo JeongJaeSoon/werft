@@ -32,7 +32,7 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 function photoBytes(file: PdfFile): number {
   let bytes = 0;
   for (const stream of file.streams) {
-    // Each is asked for, as one of another length may reach into a photo.
+    // Every stream is asked for: one that cannot be read leaves the file so.
     const data = file.dataOf(stream);
     const filter = nameOf(file.one(stream.dict.get("Filter")));
     if (filter === "DCTDecode" && data.subarray(0, 3).equals(JPEG)) {
@@ -41,6 +41,10 @@ function photoBytes(file: PdfFile): number {
   }
   return bytes;
 }
+
+/** What so many pages are held at, and the bytes that are not photos. */
+export const heldAt = (pages: number, rest: number): number =>
+  FILE_TOKENS + pages * PAGE_TOKENS + Math.max(0, Math.ceil(rest / 3) * 4);
 
 /**
  * What a PDF is held at: its pages' images, and a token for each byte of its
@@ -61,8 +65,7 @@ export function pdfTokenBound(
       pages = Math.max(pages, pagesUnder(file, dict.get("Pages")));
     }
     if (pages === 0) return null;
-    const rest = bytes.length - photoBytes(file);
-    return FILE_TOKENS + pages * PAGE_TOKENS + Math.ceil(rest / 3) * 4;
+    return heldAt(pages, bytes.length - photoBytes(file));
   } catch {
     return null;
   }

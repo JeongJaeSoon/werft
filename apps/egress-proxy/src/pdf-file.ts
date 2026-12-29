@@ -183,7 +183,7 @@ export class PdfFile {
   dataOf({ dict, start, end }: Stream): Buffer {
     const length = this.one(dict.get("Length"));
     if (
-      typeof length !== "number" ||
+      !isLength(length) ||
       start + length > end ||
       !/^[\r\n]{0,2}$/.test(this.text.slice(start + length, end))
     ) {
@@ -374,6 +374,9 @@ export class PdfFile {
     else this.objects.set(number, [value]);
   }
 }
+
+const isLength = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) >= 0;
 
 export function nameOf(value: Value | undefined): string | undefined {
   return typeof value === "object" && value !== null && "name" in value
