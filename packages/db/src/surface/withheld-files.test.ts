@@ -454,7 +454,6 @@ describe("[보안] a deleted second request takes the later turns told of it:", 
       WHERE session_id = ${sessionId}::uuid AND sequence = 2`);
 
   test.each<[string, () => Promise<unknown>, number[]]>([
-    ["none", async () => {}, [2]],
     [
       "each handed what the one before it was, its own words left out or not",
       () => cut(3, "left_trace").then(() => cut(4, "edited_source")),

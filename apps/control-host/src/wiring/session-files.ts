@@ -162,6 +162,8 @@ export function wireSessionFiles(deps: {
     if (bytes === 0) return;
     await files.noteGiven(sessionId, { id, sha256: digest.digest("hex") });
   };
+  const noteObject = async (sessionId: string, id: string, key: string) =>
+    noteGiven(sessionId, id, (await deps.objects.stream(key)) ?? []);
   const read: WorkerSessionFiles["store"] = async (sessionId, fileId) => {
     const owner = await files.reader(sessionId, fileId);
     if (owner === null) return { outcome: "unread", reason: "deleted" };
@@ -176,12 +178,8 @@ export function wireSessionFiles(deps: {
     const prefix = `${sessionFilesPrefix(sessionId)}${fileId}.`;
     const [stored] = await deps.objects.list(prefix);
     if (stored !== undefined) {
-      if (await files.givenUnnoted(sessionId, fileId)) {
-        await noteGiven(
-          sessionId,
-          fileId,
-          (await deps.objects.stream(stored)) ?? [],
-        );
+      if ((await files.unnoted(sessionId)).has(fileId)) {
+        await noteObject(sessionId, fileId, stored);
       }
       return storedAt(stored);
     }
@@ -250,6 +248,15 @@ export function wireSessionFiles(deps: {
   };
   return {
     upToTurn: (sessionId, turn) => files.upToTurn(sessionId, turn),
+    async noteStored(sessionId) {
+      const unnoted = await files.unnoted(sessionId);
+      if (unnoted.size === 0) return;
+      const prefix = sessionFilesPrefix(sessionId);
+      for (const key of await deps.objects.list(prefix)) {
+        const id = key.slice(prefix.length, key.lastIndexOf("."));
+        if (unnoted.has(id)) await noteObject(sessionId, id, key);
+      }
+    },
     store,
     async open(call, fileId) {
       const file = await openThreadFile(deps.thread, call, fileId).catch(

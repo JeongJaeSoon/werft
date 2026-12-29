@@ -13,7 +13,7 @@ import {
   messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { givenUnnoted, noteGiven } from "./file-origins.ts";
+import { noteGiven, unnotedFiles } from "./file-origins.ts";
 import { standingTurns } from "./withheld-files.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
@@ -138,9 +138,9 @@ export function createPostgresSessionFiles(db: Database) {
             held: row.held,
           };
     },
-    /** Whether what is in the file is still to be noted (`noteGiven`). */
-    givenUnnoted: (sessionId: string, fileId: string) =>
-      givenUnnoted(db, sessionId, fileId),
+    /** The files whose content is still to be noted (`noteGiven`), by id. */
+    unnoted: async (sessionId: string): Promise<ReadonlySet<string>> =>
+      new Set((await unnotedFiles(db, sessionId)).keys()),
     /**
      * Keeps the digest of what is in the file, by which a copy of it goes
      * once each request that had it attached is deleted.

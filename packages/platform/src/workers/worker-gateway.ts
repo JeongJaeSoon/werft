@@ -2509,8 +2509,13 @@ export function createWorkerGateway(
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
             // A quiet poll hands nothing out: Slack is asked for a turn only.
-            if (deps.memory !== undefined && (await ask(budget))) {
-              await deps.memory.settleReaders(fence.sessionId as SessionId);
+            if (
+              (deps.memory ?? deps.sessionFiles) !== undefined &&
+              (await ask(budget))
+            ) {
+              const sessionId = fence.sessionId as SessionId;
+              await deps.memory?.settleReaders(sessionId);
+              await deps.sessionFiles?.noteStored(sessionId);
             }
             if (gone?.aborted === true) throw gone.reason;
             const result = await work.nextInputAtomic({

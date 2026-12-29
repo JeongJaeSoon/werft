@@ -483,9 +483,9 @@ async function attached(session: string, ts: string, id: string, text: string) {
     },
   ]);
   const files = createPostgresSessionFiles(db);
-  expect(await files.givenUnnoted(session, id)).toBe(true);
+  expect([...(await files.unnoted(session))]).toEqual([id]);
   await files.noteGiven(session, { id, sha256: text });
-  expect(await files.givenUnnoted(session, id)).toBe(false);
+  expect((await files.unnoted(session)).size).toBe(0);
 }
 const uploaded = (session: string, turn: number, text: string, bytes = 3) =>
   lay(sql`
@@ -580,7 +580,7 @@ test("a file only read in the thread is noted for no message", async () => {
     },
   ]);
   const files = createPostgresSessionFiles(db);
-  expect(await files.givenUnnoted(id, "F9")).toBe(false);
+  expect((await files.unnoted(id)).size).toBe(0);
   await files.noteGiven(id, { id: "F9", sha256: "read" });
   expect(
     rowsOf(

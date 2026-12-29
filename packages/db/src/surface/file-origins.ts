@@ -939,43 +939,40 @@ const attachedTo = (
 ];
 
 /**
- * The messages the session was asked by that the file is attached to, and
- * that no `given` row is kept for yet.
+ * The files attached to messages the session was asked by, each with those
+ * messages that no `given` row is kept for yet.
  */
-async function unnotedGivers(
+export async function unnotedFiles(
   db: Database,
   sessionId: string,
-  fileId: string,
-): Promise<Place[]> {
+): Promise<ReadonlyMap<string, readonly Place[]>> {
   const asked = new Set(
-    (await turnsOf(db, sessionId)).flatMap(({ places }) => places),
+    (await turnRowsOf(db, sessionId)).flatMap(({ places }) => places),
   );
-  return rowsOf<{ place: Place }>(
+  if (asked.size === 0) return new Map();
+  const keys = [...asked].map((place) => place.split("/"));
+  const files = new Map<string, Place[]>();
+  for (const { id, place } of rowsOf<{ id: string; place: Place }>(
     await db.execute(sql`
-      SELECT DISTINCT ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)}
-        AS place
+      SELECT DISTINCT file.value->>'id' AS id,
+        ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)} AS place
       ${fromSessions("s")}
+      CROSS JOIN jsonb_array_elements(${JSON.stringify(keys)}::jsonb) k
       JOIN slack_post_authors p ON p.workspace_id = s.workspace_id
-        AND ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)}
-          IN (SELECT jsonb_array_elements_text(
-            ${JSON.stringify([...asked])}::jsonb))
+        AND p.team_id = k.value->>0 AND p.channel_id = k.value->>1
+        AND p.ts = k.value->>2
+      CROSS JOIN LATERAL jsonb_array_elements(p.files) file
       WHERE s.id = ${sessionId}::uuid
-        AND p.files @> jsonb_build_array(
-          jsonb_build_object('id', ${fileId}::text))
         AND NOT EXISTS (SELECT 1 FROM session_file_origins o
           WHERE o.session_id = s.id AND o.scope = 'given'
-            AND o.file_id = ${fileId}
+            AND o.file_id = file.value->>'id'
             AND (o.team_id, o.channel_id, o.ts)
               = (p.team_id, p.channel_id, p.ts))`),
-  ).map(({ place }) => place);
+  )) {
+    files.set(id, [...(files.get(id) ?? []), place]);
+  }
+  return files;
 }
-
-/** Whether what is in the file is still to be noted (`noteGiven`). */
-export const givenUnnoted = async (
-  db: Database,
-  sessionId: string,
-  fileId: string,
-): Promise<boolean> => (await unnotedGivers(db, sessionId, fileId)).length > 0;
 
 /** Keeps what was in a file attached to messages the session was asked by. */
 export async function noteGiven(
@@ -983,8 +980,8 @@ export async function noteGiven(
   sessionId: string,
   file: { id: string; sha256: string },
 ): Promise<void> {
-  const places = await unnotedGivers(db, sessionId, file.id);
-  if (places.length === 0) return;
+  const places = (await unnotedFiles(db, sessionId)).get(file.id);
+  if (places === undefined) return;
   const [session] = rowsOf<{ workspace_id: string }>(
     await db.execute(sql`
       SELECT s.workspace_id ${fromSessions("s")}
