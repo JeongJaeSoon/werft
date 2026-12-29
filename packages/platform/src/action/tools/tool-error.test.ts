@@ -159,6 +159,7 @@ describe("what Werft refused", () => {
         answered(405, "1 review is required."),
       );
     const held = by(["approvals", "conflicts"], { unknown: ["Some rule."] });
+    expect(held?.message).not.toContain("1 review is required");
     expect(held).toMatchObject({
       code: "pull_request_merge_blocked",
       message: expect.stringContaining(
@@ -167,7 +168,6 @@ describe("what Werft refused", () => {
       next: "ask_person",
       outside_text: "1 review is required.",
     });
-    expect(held?.message).not.toContain("1 review is required");
     expect(by(["conflicts", "behind"])).toMatchObject({ next: "fix_call" });
     expect(by(["checks_running"])).toMatchObject({ next: "retry_later" });
     // With nothing named, the cause is not known and is said to be so.
