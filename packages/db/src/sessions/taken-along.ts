@@ -4,6 +4,7 @@ import { and, asc, eq, gt, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 import { failInputReceipts, settleCancelledTurns } from "./cancelled-turns.ts";
 import { type InputSources, readCutOff } from "./cut-off-input.ts";
@@ -103,6 +104,31 @@ export const notTakenYet = (h: SQL) => sql`(${h}.taken_along_by IS NULL
     WHERE took.session_id = ${h}.session_id
       AND took.sequence = ${h}.taken_along_by
       AND ${handedInVain(sql.raw("took"))}))`;
+
+/**
+ * Each input of a session that was set aside, with every turn that was handed
+ * it: the one it names, and those before that ended the rest too, which worked
+ * with it until they were lost (`handedInVain`).
+ */
+export async function handedAlong(
+  db: Database,
+  sessionId: string,
+): Promise<{ input: number; turn: number }[]> {
+  const t = sql.raw("t");
+  return rowsOf(
+    await db.execute(sql`
+      SELECT h.sequence AS input, t.sequence AS turn
+      FROM turns h
+      JOIN turns took ON took.session_id = h.session_id
+        AND took.sequence = h.taken_along_by
+      JOIN turns t ON t.session_id = h.session_id AND (t.id = took.id
+        OR (t.delivery_started_at >= h.ended_at
+          AND t.delivery_started_at
+            < COALESCE(took.delivery_started_at, 'infinity')
+          AND ${leavesNoRest(t, sql.raw("t.delivery_started_at"))}))
+      WHERE h.session_id = ${sessionId}::uuid AND h.taken_along_by IS NOT NULL`),
+  );
+}
 
 /**
  * Has a turn handed out name what it takes along among what it inherited:

@@ -36,6 +36,9 @@ export const sessionFilesPrefix = (sessionId: string) =>
 /** Files read at once by this process: each is whole in its memory. */
 const READS_AT_ONCE = 3;
 
+/** How often a turn is asked for before it goes out with a file unread. */
+const NOTE_TRIES = 5;
+
 /** A stored file, by a key that ends in what the reader found it to be. */
 const storedAt = (key: string): SessionFileAnswer => ({
   outcome: "stored",
@@ -146,6 +149,8 @@ export function wireSessionFiles(deps: {
   const gate = createGate(READS_AT_ONCE);
   // A worker whose call ran out asks again for a read still under way.
   const reading = new Map<string, Promise<SessionFileAnswer>>();
+  // By session: the tries in a row that left a stored file unread.
+  const misses = new Map<string, number>();
   // Before the worker has it: a copy it makes goes by this. An empty file is
   // like any other empty one, and says nothing of either.
   const noteGiven = async (
@@ -249,12 +254,46 @@ export function wireSessionFiles(deps: {
   return {
     upToTurn: (sessionId, turn) => files.upToTurn(sessionId, turn),
     async noteStored(sessionId) {
-      const unnoted = await files.unnoted(sessionId);
+      const unnoted = new Set(
+        [...(await files.unnoted(sessionId))].flatMap(([id, unread]) =>
+          unread ? [] : [id],
+        ),
+      );
       if (unnoted.size === 0) return;
       const prefix = sessionFilesPrefix(sessionId);
-      for (const key of await deps.objects.list(prefix)) {
+      const unread = new Set<string>();
+      let cause: unknown;
+      const missed = (ids: Iterable<string>, error: unknown) => {
+        for (const id of ids) unread.add(id);
+        cause = error;
+      };
+      const keys = await deps.objects.list(prefix).catch((error) => {
+        missed(unnoted, error);
+        return [];
+      });
+      for (const key of keys) {
         const id = key.slice(prefix.length, key.lastIndexOf("."));
-        if (unnoted.has(id)) await noteObject(sessionId, id, key);
+        if (!unnoted.has(id)) continue;
+        await noteObject(sessionId, id, key).catch((error) =>
+          missed([id], error),
+        );
+      }
+      const tries = (misses.get(sessionId) ?? 0) + 1;
+      if (unread.size > 0 && tries < NOTE_TRIES) {
+        misses.set(sessionId, tries);
+        throw cause;
+      }
+      // The turn waits no longer: what is not known of a file is kept instead.
+      for (const id of unread) {
+        await files.noteGiven(sessionId, { id, sha256: null });
+      }
+      misses.delete(sessionId);
+      if (unread.size > 0) {
+        failed(
+          sessionId,
+          "Files a session keeps could not be read: a turn went out without a note of what is in them",
+          cause,
+        );
       }
     },
     store,

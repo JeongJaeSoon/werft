@@ -54,7 +54,7 @@ async function laid() {
   const stage = await slackAcceptanceStage(db);
   const work = createPostgresSessionUnitOfWork(db);
   const stored = new Map<string, Uint8Array>();
-  const store = { down: false, reads: 0 };
+  const store = { down: false, unlisted: false, reads: 0 };
   const unused = {} as never;
   let made: ChangedOutput[] = [];
   const checkpoints = {
@@ -63,29 +63,32 @@ async function laid() {
       changedOutputs: made,
     }),
   };
+  const sessionFiles = wireSessionFiles({
+    files: createPostgresSessionFiles(db),
+    objects: {
+      list: async (prefix) => {
+        if (store.unlisted) throw new Error("the store lists nothing");
+        return [...stored.keys()].filter((key) => key.startsWith(prefix));
+      },
+      putImmutable: unused,
+      stream: async (key) => {
+        if (store.down) throw new Error("the store is down");
+        store.reads += 1;
+        return (async function* () {
+          yield stored.get(key) ?? new Uint8Array();
+        })();
+      },
+    },
+    sent: { ofSession: async () => null, markStored: unused },
+    thread: unused,
+    apps: unused,
+    secrets: unused,
+    slack: { apiUrl: "https://slack.com/api" },
+    logger: { warn: () => {} },
+  });
   const gateway = testWorkerGateway(db, testCatalog(), {
     checkpoints,
-    sessionFiles: wireSessionFiles({
-      files: createPostgresSessionFiles(db),
-      objects: {
-        list: async (prefix) =>
-          [...stored.keys()].filter((key) => key.startsWith(prefix)),
-        putImmutable: unused,
-        stream: async (key) => {
-          if (store.down) throw new Error("the store is down");
-          store.reads += 1;
-          return (async function* () {
-            yield stored.get(key) ?? new Uint8Array();
-          })();
-        },
-      },
-      sent: unused,
-      thread: unused,
-      apps: unused,
-      secrets: unused,
-      slack: { apiUrl: "https://slack.com/api" },
-      logger: unused,
-    }),
+    sessionFiles,
   });
   const started = await work.acceptInputAtomic(slackStart(stage));
   if (started.outcome !== "accepted") throw new Error(started.outcome);
@@ -119,7 +122,9 @@ async function laid() {
       expect(sent.outcome).toBe("accepted");
     },
     next: () => deliverTurn(gateway, worker),
-    /** As a release that noted nothing before a turn hands it out. */
+    /** What the worker is told of the file when it asks for it. */
+    given: () => sessionFiles.store(id, "F2"),
+    /** Hands the turn out with nothing noted of the stored files. */
     nextUnnoted: () =>
       deliverTurn(
         testWorkerGateway(db, testCatalog(), { checkpoints }),
@@ -147,7 +152,7 @@ async function laid() {
   };
 }
 
-test("[보안] a file held since before an upgrade is noted by the next turn, whose copy of it goes with its message", async () => {
+test("[보안] a stored file with no note is noted by the next turn, whose copy of it goes with its message", async () => {
   const scene = await laid();
   await scene.ends("1");
   await scene.holdsFile();
@@ -159,6 +164,54 @@ test("[보안] a file held since before an upgrade is noted by the next turn, wh
   expect(await scene.next()).toBe("3");
   await scene.ends("3", [COPY, OWN]);
   expect(await scene.withheld()).toEqual([]);
+  await scene.deleted();
+  expect(await scene.withheld()).toEqual([COPY.path]);
+});
+
+test.each(["down", "unlisted"] as const)(
+  "[보안] a stored file that stays unread holds no turn back, and what may be a copy of it goes with its message: %s",
+  async (how) => {
+    const scene = await laid();
+    await scene.ends("1");
+    await scene.holdsFile();
+    await scene.asked(SECOND_TS);
+    await scene.nextUnnoted();
+    await scene.ends("2");
+    await scene.asked(THIRD_TS);
+    scene.store[how] = true;
+    const answers: string[] = [];
+    while (answers.length < 20 && answers.at(-1) !== "turn 3") {
+      answers.push(
+        await scene.next().then(
+          (turn) => `turn ${turn}`,
+          () => "asked again",
+        ),
+      );
+    }
+    expect(answers).toEqual([...Array(4).fill("asked again"), "turn 3"]);
+    await scene.ends("3", [COPY, OWN]);
+    expect(await scene.withheld()).toEqual([]);
+    await scene.deleted();
+    expect(await scene.withheld()).toEqual([COPY.path, OWN.path]);
+  },
+);
+
+test("[보안] a file unread at first is known once a worker is given it", async () => {
+  const scene = await laid();
+  await scene.ends("1");
+  await scene.holdsFile();
+  await scene.asked(SECOND_TS);
+  scene.store.down = true;
+  for (let asked = 0; asked < 4; asked += 1) {
+    await expect(scene.next()).rejects.toThrow("the store is down");
+  }
+  expect(await scene.next()).toBe("2");
+  scene.store.down = false;
+  expect(await scene.given()).toMatchObject({ outcome: "stored" });
+  await scene.ends("2");
+  await scene.asked(THIRD_TS);
+  expect(await scene.next()).toBe("3");
+  await scene.ends("3", [COPY, OWN]);
   await scene.deleted();
   expect(await scene.withheld()).toEqual([COPY.path]);
 });

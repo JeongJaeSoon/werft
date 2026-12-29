@@ -11,7 +11,8 @@ export interface WorkerSessionFiles {
   /**
    * Keeps the digest of each stored file that has none kept yet, once a
    * message it is attached to asks for a turn: a worker that has the file may
-   * copy it without asking for it again.
+   * copy it without asking for it again. Fails while one cannot be read; after
+   * a few tries it keeps that instead, and the turn goes out.
    */
   noteStored(sessionId: SessionId): Promise<void>;
   /**

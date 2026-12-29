@@ -1,7 +1,14 @@
 // What a session keeps of files whose origin nothing says any more, and of
 // files that were attached to a message: through an upgrade, an emptied
 // source and a second try at emptying it.
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -474,7 +481,12 @@ test("[보안] a copy of a copy is told that nobody knows, once the one between 
 });
 
 /** The Slack file `id` attached to a message, and what was in it. */
-async function attached(session: string, ts: string, id: string, text: string) {
+async function attached(
+  session: string,
+  ts: string,
+  id: string,
+  text: string | null,
+) {
   await recordSlackPostAuthors(db, stage.workspaceId, [
     {
       place: { teamId: SLACK_TEAM, channelId: SLACK_CHANNEL, ts },
@@ -483,9 +495,11 @@ async function attached(session: string, ts: string, id: string, text: string) {
     },
   ]);
   const files = createPostgresSessionFiles(db);
-  expect([...(await files.unnoted(session))]).toEqual([id]);
+  expect([...(await files.unnoted(session)).keys()]).toEqual([id]);
   await files.noteGiven(session, { id, sha256: text });
-  expect((await files.unnoted(session)).size).toBe(0);
+  expect([...(await files.unnoted(session))]).toEqual(
+    text === null ? [[id, true]] : [],
+  );
 }
 const uploaded = (session: string, turn: number, text: string, bytes = 3) =>
   lay(sql`
@@ -564,6 +578,66 @@ test("[보안] and in a copy of the session, once that is emptied", async () => 
   expect(await all()).toEqual([L, L, null, null]);
   await deleted(THIRD_TS);
   expect(await all()).toEqual([L, L, L, null]);
+});
+
+describe("[보안] of a file attached to a deleted message whose content is not known", () => {
+  const L = "later_request";
+  /** The third turn writes a copy of who knows what, and more. */
+  async function wrote() {
+    const id = await asked();
+    await attached(id, THIRD_TS, "F3", "third");
+    await attached(id, SECOND_TS, "F2", null);
+    await checkpoint(id, 0, 1, ["out/before.md=before"]);
+    await checkpoint(id, 1, 2, []);
+    await checkpoint(id, 2, 3, [
+      "out/some.md=some",
+      "out/unsaid.md",
+      "out/third.md=third",
+      "out/again.md=before",
+    ]);
+    const names = ["before", "some", "unsaid", "third", "again"];
+    const all = () => Promise.all(names.map((name) => why(id, `${name}.md`)));
+    expect(await all()).toEqual(Array(5).fill(null));
+    return { id, all };
+  }
+
+  test("all written since goes that is not known to be another's", async () => {
+    const { id, all } = await wrote();
+    await deleted(SECOND_TS);
+    expect(await all()).toEqual([null, L, L, null, null]);
+    // Nothing says what this one wrote over.
+    await checkpoint(id, 3, 3, null);
+    expect((await all())[0]).toBe(L);
+  });
+
+  test("a copy of the session keeps that, once it is emptied too", async () => {
+    const { id } = await wrote();
+    const copy = await sessionLike(id, { id, revision: 1 });
+    await checkpoint(copy, 1, null, []);
+    await turnOf(copy, 1, "web");
+    await checkpoint(copy, 2, 1, ["out/some.md=some"]);
+    expect(await why(copy, "some.md")).toBeNull();
+    await deleted(SECOND_TS);
+    expect(await why(copy, "some.md")).toBe(L);
+    await gone(id);
+    expect(await why(copy, "some.md")).toBe(L);
+  });
+
+  test("only its copy goes once it is read after all", async () => {
+    const { id, all } = await wrote();
+    const files = createPostgresSessionFiles(db);
+    await files.noteGiven(id, { id: "F2", sha256: "some" });
+    expect((await files.unnoted(id)).size).toBe(0);
+    await deleted(SECOND_TS);
+    expect(await all()).toEqual([null, L, null, null, null]);
+  });
+
+  test("nothing goes while another message has the file", async () => {
+    const { id, all } = await wrote();
+    await attached(id, THIRD_TS, "F2", null);
+    await deleted(SECOND_TS);
+    expect(await all()).toEqual(Array(5).fill(null));
+  });
 });
 
 test("a file only read in the thread is noted for no message", async () => {

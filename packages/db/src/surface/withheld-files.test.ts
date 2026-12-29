@@ -441,7 +441,46 @@ describe("[보안] a deleted second request takes the later turns told of it:", 
     lay(sql`UPDATE turns SET prepended_turn = ${turn - 1},
       prepend_skip_reason = ${skipped}
       WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
-  /** What a release that kept no quote on the turn left on the session. */
+  const quotes = (turn: number) =>
+    lay(sql`UPDATE turns SET quoted_after = 1, quoted_through = 2
+      WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
+  /** It is a part of the first request, and of the turn before it. */
+  const goesOn = (turn: number, from: { session_id?: string } | null) =>
+    lay(sql`UPDATE turns SET asked_sequence = 1,
+      requester_auth = ${JSON.stringify({
+        method: "unauthenticated",
+        ...(from && {
+          carried_from: {
+            turn: String(turn - 1),
+            reason: "continuation",
+            ...from,
+          },
+        }),
+      })}::jsonb
+      WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
+  /** The last turn is told of work the turn handed on. */
+  const cameBack = async (turn: number, state: "ended" | "asking") => {
+    const id = randomUUID();
+    await lay(sql`
+      INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+        receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+        asked_by_user_id, person_wrote_at, state, receiver_session_id,
+        opened_at, ended_at, end_reason, end_told_at)
+      VALUES (${id}::uuid, ${stage.workspaceId}::uuid, ${randomUUID()}::uuid,
+        ${randomUUID()}::uuid, ${sessionId}::uuid, ${turn}, 'k',
+        ${stage.userId}::uuid, now(), ${state}, ${randomUUID()}::uuid, now(),
+        ${
+          state === "ended"
+            ? sql`now(), 'done', clock_timestamp()`
+            : sql`NULL, NULL, NULL`
+        })`);
+    await lay(sql`
+      INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key,
+        delivered_at)
+      VALUES (${id}::uuid, 1, ${state === "ended" ? "request" : "question"},
+        'k', clock_timestamp())`);
+  };
+  /** The last work the session went on without, by its own record. */
   const wentWithout = (turn: number, reset: number | null = null) =>
     lay(sql`UPDATE sessions SET unsaved_turn_sequence = ${turn},
       context_reset_turn_sequence = ${reset}
@@ -489,7 +528,58 @@ describe("[보안] a deleted second request takes the later turns told of it:", 
           ),
       [2, 3, 4],
     ],
+    [
+      "the first one after work that has no save",
+      () =>
+        wentWithout(2).then(() =>
+          lay(sql`DELETE FROM checkpoints
+            WHERE session_id = ${sessionId}::uuid AND revision = 1`),
+        ),
+      [2, 3],
+    ],
     ["not after work that was saved", () => wentWithout(2), [2]],
+    [
+      "handed it with its own words, and one that was handed that alone",
+      () => cut(3, null).then(() => cut(4, "edited_source")),
+      [2, 3, 4],
+    ],
+    [
+      "goes on from one that was told",
+      () => quotes(3).then(() => goesOn(4, {})),
+      [2, 3, 4],
+    ],
+    [
+      "but not from a turn of another session",
+      () => quotes(3).then(() => goesOn(4, { session_id: randomUUID() })),
+      [2, 3],
+    ],
+    [
+      "goes on from one that was told, once it was answered",
+      () =>
+        quotes(3).then(() =>
+          lay(sql`INSERT INTO turn_continuations (turn_id, parked_turn_id)
+            SELECT t.id, p.id FROM turns t JOIN turns p USING (session_id)
+            WHERE session_id = ${sessionId}::uuid AND t.sequence = 4
+              AND p.sequence = 3`),
+        ),
+      [2, 3, 4],
+    ],
+    ...(["ended", "asking"] as const).map(
+      (state): [string, () => Promise<unknown>, number[]] => [
+        `was told what came of work that one handed on: ${state}`,
+        () =>
+          quotes(3)
+            .then(() => goesOn(3, null))
+            .then(() => goesOn(4, null))
+            .then(() => cameBack(3, state)),
+        [2, 3, 4],
+      ],
+    ),
+    [
+      "not one asked for itself as such work ended",
+      () => quotes(3).then(() => cameBack(3, "ended")),
+      [2, 3],
+    ],
     [
       "nor after a start afresh",
       () => wentWithout(2, 2).then(wentOnFromSave),
@@ -1101,17 +1191,18 @@ describe("the judgment itself", () => {
     known: true,
     asked: null,
     prepended: null,
-    takenAlongBy: null,
     told: [],
+    quoted: null,
+    quotable: true,
     ...link,
   });
 
   test("goes on through turns that took another's request up", () => {
     const turns = [
       turn(1),
-      turn(2, { takenAlongBy: 4 }),
+      turn(2),
       turn(3),
-      turn(4),
+      turn(4, { told: [2] }),
       turn(5, { prepended: 4 }),
       turn(6, { asked: 5 }),
       turn(7),
@@ -1121,6 +1212,31 @@ describe("the judgment itself", () => {
     ]);
     expect([...turnsOfDeleted(turns, new Set())]).toEqual([]);
   });
+
+  test.each<[string, boolean | null, number, number[]]>([
+    ["any of it a person asked for", true, 4, [2, 5]],
+    ["one of the platform's as its last", false, 2, [2, 5]],
+    ["not one of the platform's before its last", false, 4, [2]],
+    ["nor one that never ran", null, 2, [2]],
+  ])(
+    "of unsaved work a turn is told of, what goes is: %s",
+    (_name, quotable, through, expected) => {
+      const turns = [
+        turn(1),
+        turn(2, { quotable }),
+        turn(3),
+        turn(4),
+        turn(5, { quoted: { after: 1, through } }),
+        turn(6, { quoted: { after: 2, through: 5 }, quotable: false }),
+      ];
+      const found = turnsOfDeleted(turns.slice(0, 5), new Set([2]));
+      expect([...found].sort()).toEqual(expected);
+      // The range ends at a turn that went itself.
+      expect(turnsOfDeleted(turns, new Set([2])).has(6)).toBe(
+        expected.includes(5),
+      );
+    },
+  );
 
   test("a later request of the giver's takes what is not known", () => {
     const turns = [turn(1), turn(2, { known: false }), turn(3)];

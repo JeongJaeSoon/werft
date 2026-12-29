@@ -196,10 +196,10 @@ test.each<Before>(["its work not saved", "cut off"])(
   },
 );
 
-test("[보안] a turn an older release handed unsaved work goes with it too", async () => {
+test("[보안] the session's own record of unsaved work says which turn was told of it", async () => {
   const scene = await played("its work not saved");
   expect(await finished(scene)).toBe(true);
-  // It kept no word of what it quoted.
+  // From here only the session names the work.
   await db.execute(sql`UPDATE turns SET quoted_after = NULL,
     quoted_through = NULL WHERE session_id = ${scene.id}::uuid`);
   expect(await withheld(scene.id)).toEqual(NOTHING);

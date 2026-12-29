@@ -600,6 +600,21 @@ const CARRIED_FROM = sql`CASE
   THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
 
 /**
+ * The turns before turn `t` of its session that it goes on from as its next
+ * part: the one a limit cut, or whose request was allowed or answered.
+ */
+export const goesOnFrom = sql<number[]>`ARRAY(
+  SELECT DISTINCT part.turn::int FROM (
+    SELECT ${CARRIED_FROM} AS turn
+    WHERE lower(COALESCE(t.requester_auth #>> '{carried_from,session_id}',
+      t.session_id::text)) = t.session_id::text
+    UNION ALL
+    SELECT parked.sequence FROM turn_continuations c
+    JOIN turns parked ON parked.id = c.parked_turn_id
+    WHERE c.turn_id = t.id) part
+  WHERE part.turn < t.sequence)`;
+
+/**
  * The turns of the session `named` picks out, as rows of `own`, and the turns
  * whose input they carry. Three of them count a turn before: the agent's own
  * counts the last input before it that was not the agent's (`causeOfTurn`), one
