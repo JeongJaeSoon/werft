@@ -15,7 +15,11 @@ import {
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
-import { type PushOutcome, pushRefusalError } from "../ports/push-outcome.ts";
+import {
+  NEVER_MERGES_HERE,
+  type PushOutcome,
+  pushRefusalError,
+} from "../ports/push-outcome.ts";
 import type {
   PushCommand,
   SessionPushBy,
@@ -444,6 +448,9 @@ function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
     return "a workflow run was just started on this branch or tag, so it takes no push for a minute; push it again after that";
   }
   if (outcome.settingsChanged) return SETTINGS_CHANGED;
+  if (outcome.neverMerges) {
+    return `This push would bring the commits of an open pull request into the branch that pull request merges into: push without those commits. ${NEVER_MERGES_HERE}`;
+  }
   if (said !== undefined) return `GitHub turned this down: ${said}`;
   if (refusal === "internal_registry_address") {
     return `these files hold the installation's internal package registry address: ${files.join(", ")}; put the public registry's address back, commit and push again`;

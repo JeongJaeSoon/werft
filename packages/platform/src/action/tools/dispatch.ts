@@ -32,6 +32,7 @@ import {
   type AttemptRequesterRefusal,
   refusedCallActor,
 } from "../../workers/index.ts";
+import { NEVER_MERGES_HERE } from "../ports/push-outcome.ts";
 import { refusalFromServiceError, refusalOf } from "../refusal.ts";
 import { callApproved } from "./approval.ts";
 import {
@@ -120,7 +121,7 @@ export function switchOffDetails(
 
 const NEVER_MERGES = {
   reason_code: "package_updates_never_merge",
-  hint: `This agent cannot merge pull requests in this session: it updates packages for a routine, or goes on from a session that does. No setting changes that. Tell the person that you cannot do it here, and that they can merge on GitHub, or ask in a new session that does not go on from this one. ${CANNOT.merge[1]}`,
+  hint: `${NEVER_MERGES_HERE} ${CANNOT.merge[1]}`,
 } as const;
 
 type SwitchState = {

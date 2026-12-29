@@ -99,6 +99,8 @@ type Session = {
   workflows: boolean;
   /** Merging pull requests, on for the agent and in the workspace. */
   merge: { agent: boolean; workspace: boolean };
+  /** It updates packages for a routine, or goes on from one that does. */
+  neverMerges: boolean;
   ceiling: GitHubCeiling;
   /** The catalog's own branch of the repository. */
   base: string;
@@ -204,6 +206,7 @@ async function session(
     fenced: true,
     workflows: false,
     merge: { agent: true, workspace: true },
+    neverMerges: false,
     ceiling: GITHUB_CEILING_NONE,
     base: "main",
     git: defaultGitRunner,
@@ -282,6 +285,7 @@ async function session(
       context: async () => ({
         ownerId: "owner-a",
         sessionId,
+        neverMerges: settings.neverMerges,
         repositoryId: "app",
         attachedRepositoryIds: null,
         repository: { url: entry.url, branch: entry.branch },
@@ -1623,6 +1627,20 @@ describe("a session's own git push", () => {
       expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);
       expect((await own.remote())["refs/heads/main"]).toBe(head);
       expect(reads()).toBe(before);
+    });
+
+    test("a session that never merges does not either, with both on, and still pushes its own branch", async () => {
+      const own = await session({ neverMerges: true });
+      await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/work")).code).toBe(0);
+      await own.openPull("main", "work");
+      const { code, said } = await own.gitPush("HEAD:refs/heads/main");
+      expect(code).toBe(1);
+      expect(said).toContain("they can merge on GitHub, or ask in a new");
+      expect(said).not.toContain("where merging is turned on");
+      expect((await own.remote())["refs/heads/main"]).toBe(own.first);
+      await own.commit({ "b.txt": "b\n" });
+      expect((await own.gitPush("HEAD:refs/heads/work")).code).toBe(0);
     });
 
     test("when the open pull requests cannot be read, nothing goes", async () => {

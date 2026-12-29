@@ -1,5 +1,9 @@
 import type { HiddenConversationReason, UserLocale } from "@werft-ai/contracts";
-import type { MemberNotice, NoticedConversation } from "@werft-ai/platform";
+import type {
+  HideAskSettled,
+  MemberNotice,
+  NoticedConversation,
+} from "@werft-ai/platform";
 import type { NoticeWords } from "./slack-member-notice.ts";
 
 // Product copy of the notices about a hidden conversation. An owner who hid
@@ -67,6 +71,56 @@ const JA: Phrases = {
       "再度見る必要がある場合は、オーナーにセッション ID を伝えてください。",
     primary_owner:
       "再度見る必要がある場合は、プライマリーオーナーにセッション ID を伝えてください。",
+  },
+};
+
+type Over = Pick<NoticeWords, "title" | "body">;
+
+/** What a request to hide a conversation says once it is settled. */
+export const HIDE_ASK_OVER: Readonly<
+  Record<UserLocale, (settled: HideAskSettled | null) => Over>
+> = {
+  ko: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `${name} 님이 부탁한 대화를 오너가 숨겼습니다. `,
+      refused: (name: string) =>
+        `${name} 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. `,
+      cancelled: (name: string) =>
+        `${name} 님이 대화를 숨겨 달라는 부탁을 취소했습니다. `,
+    };
+    return {
+      title: "대화 숨기기 부탁이 끝났습니다",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}하실 일은 없습니다.`,
+    };
+  },
+  en: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `An owner hid the conversation ${name} asked about. `,
+      refused: (name: string) =>
+        `An owner decided not to hide the conversation ${name} asked about. `,
+      cancelled: (name: string) =>
+        `${name} withdrew the request to hide a conversation. `,
+    };
+    return {
+      title: "A request to hide a conversation is settled",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}There is nothing to do.`,
+    };
+  },
+  ja: (settled) => {
+    const what = {
+      hidden: (name: string) =>
+        `${name} さんが依頼した会話をオーナーが非表示にしました。`,
+      refused: (name: string) =>
+        `${name} さんが依頼した会話について、オーナーは非表示にしないことにしました。`,
+      cancelled: (name: string) =>
+        `${name} さんが会話を非表示にする依頼を取り消しました。`,
+    };
+    return {
+      title: "会話を非表示にする依頼は終了しました",
+      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}必要な操作はありません。`,
+    };
   },
 };
 

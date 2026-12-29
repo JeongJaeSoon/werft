@@ -75,7 +75,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_finish_tells: "team_id channel_id ts slack_user_id",
   // Names, until it is sent.
   slack_member_notices:
-    "source_key kind slack_user_id facts slack_ts error_code",
+    "source_key kind slack_user_id facts slack_ts standing_channel_id error_code",
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
   slack_post_authors: "team_id channel_id ts author_kind author_id -files",
@@ -215,15 +215,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
-  package_advisory_list: "content sha256",
+  package_advisory_list: "content sha256 checked_sha256",
   // Only what a public registry gave under that name: no private package's.
   package_alerts: "registry name version advisory_id",
-  package_allowances: "registry name version reason",
+  package_allowances: "registry name version",
   package_versions: "registry name version",
   // What public registries and the repository's default branch hold.
-  repository_lockfiles: "repository_id commit_sha versions",
+  repository_lockfiles: "repository_id commit_sha versions checked_sha256",
   repository_vulnerable_packages:
-    "repository_id registry name version severity fixed advisories",
+    "repository_id registry name version fixed advisories",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",

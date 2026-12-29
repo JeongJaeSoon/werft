@@ -124,7 +124,7 @@ scheduler は `werft.egress-proxy=<installationId>` label が付いた稼働中�
 <a id="forward-proxy와-허용-목록" />
 ### forward proxy と許可リスト
 
-forward proxy（ポート `3128`）が API に問い合わせずに開く宛先は `WORKER_GATEWAY_URL` のホストとポート（値がないと proxy は起動を拒否します）と、値があるときの `TRACE_INGEST_URL` のホストとポートだけです。それ以外は下記のワークスペースの許可するアドレスでだけ開きます（既定値は[egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)）。
+forward proxy（ポート `3128`）が API に問い合わせずに開く宛先は `WORKER_GATEWAY_URL` のホストとポート（値がないと proxy は起動を拒否します）と、値があるときの `TRACE_INGEST_URL` のホストとポートだけです。それ以外は API に問い合わせて開きます。根拠は、下記のワークスペースの許可するアドレス、ワークスペースオーナーが登録した [API 接続のアドレス](/agents/network-access#api-connection-addresses)、GitHub をオンにしたエージェントの [GitHub API](/integrations/github#session-github)、[公開 Web の読み取り](/agents/network-access#public-web-read)です（既定値は[egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)）。
 
 provider・リポジトリ・object store は credential route でだけ届き、それぞれ接続・リポジトリ・object store 設定に対する API の grant で開きます。コンソールはこれらを許可するアドレスとして受け付けません。proxy は自分のリストを持たず、表示のない grant は拒否します。すべての宛先で link-local（`169.254.0.0/16`・`fe80::/10`）、multicast、reserved、不許可な IPv4-mapped/NAT64 IPv6（`::ffff:a.b.c.d`・`64:ff9b::/96`）、`2000::/3` 外の IPv6（`2002::/16`・`2001::/23`・`fec0::/10`）、先頭 `0` の IPv4（`010.0.0.1`）を拒否し、API が IdP やモデルプロバイダーへ直接送る要求でも同じ判定を使います。リスト外は `403`、`/healthz` 以外の非 absolute-form 要求は `400`、DNS 失敗は `502`、DNS タイムアウトは `504` です。
 
@@ -199,7 +199,7 @@ proxy は、上の六つのレジストリから取得するバージョンを�
 
 更新は、オーナーがエージェントに任せるか、リポジトリごとに決めた時刻に行うルーティンとしてオンにします。エージェントは PR を一つ開き、マージは人が行います。オーナーが見られないセッションがそのリポジトリを更新している間は、進行中であることだけを知らせ、新しく始めません。
 
-ルーティンが開いたセッションには、PR をマージする組み込みの GitHub ツールがなく、そこから分岐したセッション、続きのセッション、仕事を任されたセッションにも、何度経由してもありません。ルーティンは、通知チャンネルにいる全員が開けるセッションがインストールしたバージョンだけを更新します。実行のたびにその時点のチャンネルとセッションで判定し、チャンネルの参加者を確認できないセッションは除きます。することがないときやすでに進行中のときは、モデルを呼び出しません。
+自動更新セッション（このルーティンが開いたセッション）には、PR をマージする組み込みの GitHub ツールがなく、開いている PR の commit をその PR のマージ先のブランチに push するとサーバーが拒否します。そこから分岐したセッション、続きのセッション、仕事を任されたセッションも、何度経由しても同じです。ルーティンは、通知チャンネルにいる全員が開けるセッションがインストールしたバージョンだけを更新します。実行のたびにその時点のチャンネルとセッションで判定し、チャンネルの参加者を確認できないセッションは除きます。することがないときやすでに進行中のときは、モデルを呼び出しません。
 
 セッションの `git push` は追加行に内部パッケージ route URL（`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files|crates|crates-files|maven>/`）が含まれると `internal_registry_address` で拒否し、`git push` の出力に理由とファイルパスを表示します（リモート既存行・削除行や別登録のリモート MCP サーバー書き込みは除外）。proxy ログには `Credential route`（`purpose: packages`・`registry`・`session_id`・`attempt_id`）、`Credential route redirect followed`（`to_host`・`to_port`）、`Credential route redirect refused`、`Credential route denied` が残ります。
 

@@ -894,7 +894,9 @@ export function createFakeSlackWebApi(
     "chat.postMessage"(context) {
       const ts = post("chat.postMessage", context, null);
       if (missingTs.delete("chat.postMessage")) return {};
-      return { channel: context.params.channel, ts };
+      // To a person: Slack names the direct message it put it in.
+      const channel = context.params.channel?.replace(/^[UW]/, "D");
+      return { channel, ts };
     },
 
     "chat.postEphemeral"(context) {

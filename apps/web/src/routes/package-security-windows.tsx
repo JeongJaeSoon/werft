@@ -119,7 +119,7 @@ export function Facts({ items }: { readonly items: readonly Fact[] }) {
       {items.map(([name, value]) => (
         <div
           key={name}
-          className="grid min-h-11 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 border-b py-1"
+          className="grid min-h-11 grid-cols-[--spacing(26)_minmax(0,1fr)] items-center gap-3 border-b py-1"
         >
           <dt className="text-subtle-foreground">{name}</dt>
           <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{value}</dd>
@@ -149,7 +149,7 @@ export function Lines({
           {items.map(({ key, what, more }) => (
             <li
               key={key}
-              className="flex min-h-11 items-center justify-between gap-3 border-b py-1"
+              className="flex min-h-11 items-center justify-between gap-3 border-b py-1 max-md:py-3"
             >
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]">
                 {what}

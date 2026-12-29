@@ -1327,6 +1327,7 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
+export { nameEarlierNotices } from "./surface/earlier-notices.ts";
 export {
   EDITED_TEXT_RETENTION_MS,
   type EditedTexts,

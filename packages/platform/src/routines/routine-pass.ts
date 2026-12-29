@@ -441,11 +441,6 @@ export type RoutinePassDeps = {
     ts: string,
     work: { sessionId: string; again: boolean },
   ): Promise<void>;
-  /**
-   * Takes [Pause] off the line of a run that is over and says how it came
-   * out; nothing for a run whose line never went up.
-   */
-  closeNotice(runId: string, outcome: RoutineRunOutcome): Promise<void>;
   /** Asked once of a routine not asked for its maker when it was turned on. */
   members: Pick<ChannelMemberCheckable, "answerMembership">;
   /**
@@ -607,17 +602,6 @@ export async function runRoutinePass(
           });
     return answer === "member" ? "in" : "unseen";
   };
-  // The run is over whether or not Slack takes the edit.
-  const closeNotice = async (runId: string, outcome: RoutineRunOutcome) => {
-    try {
-      await deps.closeNotice(runId, outcome);
-    } catch (error) {
-      deps.logger.warn("Routine run's line not closed", {
-        run_id: runId,
-        error,
-      });
-    }
-  };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
     run: RoutineRunRecord,
@@ -632,10 +616,6 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
-    await closeNotice(
-      run.id,
-      reason === "source_deleted" ? "stopped" : routineRunOutcome("failed"),
-    );
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -927,7 +907,6 @@ export async function runRoutinePass(
     const skipAsDown = async () => {
       await deps.serverDown(open, place, threadId);
       await skip(run, "server_down");
-      await closeNotice(run.id, routineRunOutcome("skipped"));
     };
     let next = routineRunNext(
       last,
@@ -1215,7 +1194,6 @@ export async function runRoutinePass(
                   : "failed",
               );
         result[end] += 1;
-        await closeNotice(run.id, routineRunOutcome(end, open.turns.at(-1)));
         await paused(stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.

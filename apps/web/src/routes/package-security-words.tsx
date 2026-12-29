@@ -64,10 +64,10 @@ export function SeverityBadge({
   readonly severity: "critical" | "high";
 }) {
   const { t } = useI18n();
-  return (
-    <Badge variant={severity === "critical" ? "red" : "amber"}>
-      {t(`packageSecurity.${severity}`)}
-    </Badge>
+  return severity === "critical" ? (
+    <Badge variant="red">{t("packageSecurity.critical")}</Badge>
+  ) : (
+    <Badge variant="amber">{t("packageSecurity.high")}</Badge>
   );
 }
 

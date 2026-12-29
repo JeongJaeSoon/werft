@@ -28,6 +28,7 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { createPostgresGitHubGateStore } from "./github-settings.ts";
 import {
   createPostgresGitHubMcpStore,
   sessionGitHubMcpOf,
@@ -878,6 +879,9 @@ describe("a session a package update routine ran in", () => {
       session.id,
       crypto.randomUUID(),
     );
+    // What a push is judged by says the same.
+    const gate = await createPostgresGitHubGateStore(db).context(session.id);
+    expect(gate?.neverMerges).toBe(state?.neverMerges);
     return {
       offersMerge: tools?.includes(MERGE),
       offersOther: (tools?.length ?? 0) > 1,

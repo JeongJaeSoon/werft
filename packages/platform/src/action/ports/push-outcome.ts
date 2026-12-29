@@ -6,6 +6,10 @@ import type {
 } from "@werft-ai/contracts";
 import { AGENT_DELETED_REFUSAL } from "../../github/ports/github-gate.ts";
 
+/** Said wherever a session that never merges pull requests is refused it. */
+export const NEVER_MERGES_HERE =
+  "This agent cannot merge pull requests in this session: it updates packages for a routine, or goes on from a session that does. No setting changes that. Tell the person that you cannot do it here, and that they can merge on GitHub, or ask in a new session that does not go on from this one.";
+
 const REASON_MESSAGES: Partial<Record<PushReasonCode, string>> = {
   agent_deleted: AGENT_DELETED_REFUSAL,
   merge_off:
@@ -133,6 +137,8 @@ export type PushOutcome =
       runStarting?: true;
       /** `push_failed` only: what it was checked against changed meanwhile. */
       settingsChanged?: true;
+      /** `merge_off` only: it is the session that never merges, not a switch. */
+      neverMerges?: true;
       /** Set once the remote is known, so the receipt can name it. */
       remoteUrl?: string;
       remoteRef?: string;

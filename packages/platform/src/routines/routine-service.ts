@@ -264,8 +264,6 @@ export function createRoutineService(deps: {
   ): Promise<RoutineChannelRefusal | null>;
   /** What a scheduled run is judged by, for one a person starts. */
   runs: Pick<RoutinePassDeps, "placeOf" | "watched" | "packageUpdates">;
-  /** Told of each routine turned back on; never waited for, and never rejects. */
-  resumed?: ((routineId: string) => Promise<void>) | undefined;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -1292,7 +1290,6 @@ export function createRoutineService(deps: {
     if (result === null || result.routine.state === "deleted") {
       throw NOT_FOUND();
     }
-    if (move.to === "on") void deps.resumed?.(routine.id);
     const view = await viewFor(caller, routine.agentId, [result.routine]);
     return { routine: view(result.routine), receipt_id: result.receiptId };
   }

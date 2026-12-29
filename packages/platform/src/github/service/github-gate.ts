@@ -776,8 +776,12 @@ export function createGitHubGate(deps: {
                   : ("both" as const),
             }),
         ...(workflowsUngranted ? { workflowsUngranted: true as const } : {}),
-        ...(work.purpose === "push" && mergeOffIn(context) !== null
+        ...(work.purpose === "push" &&
+        (context.neverMerges || mergeOffIn(context) !== null)
           ? { mergeOff: true as const }
+          : {}),
+        ...(work.purpose === "push" && context.neverMerges
+          ? { neverMerges: true as const }
           : {}),
         context: {
           ownerId: context.ownerId,

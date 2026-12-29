@@ -309,6 +309,7 @@ function harness(
     github: options.github === undefined ? settings() : options.github,
     policy: options.policy,
     writesStopped: options.writesStopped === true,
+    neverMerges: false,
     githubEnabled: options.githubEnabled ?? true,
     ceiling: options.ceiling ?? GITHUB_CEILING_NONE,
     // The workspace ceiling judges every session; by default it holds every
@@ -348,6 +349,7 @@ function harness(
             pushStopped: options.pushStopped === true,
             sourceDeleted: options.sourceDeleted === true,
             writesStopped: state.writesStopped,
+            neverMerges: state.neverMerges,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -1660,6 +1662,20 @@ describe("merge", () => {
       // Of a push alone: no other work brings commits into a branch.
       expect((await grant({ purpose: "pull_request" }))?.mergeOff).toBe(
         undefined,
+      );
+    }
+  });
+
+  test("a push of a session that never merges is told so, with the switches on or off", async () => {
+    for (const github of [MERGE_ON, settings()]) {
+      const { grant, state } = harness({ github, ceiling: ALL_ON });
+      state.neverMerges = true;
+      expect(await grant({ purpose: "push" })).toMatchObject({
+        mergeOff: true,
+        neverMerges: true,
+      });
+      expect(await grant({ purpose: "pull_request" })).not.toHaveProperty(
+        "mergeOff",
       );
     }
   });

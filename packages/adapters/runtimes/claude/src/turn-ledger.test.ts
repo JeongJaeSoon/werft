@@ -939,6 +939,23 @@ describe("calls that never ran", () => {
     ]).toEqual([true, false, false]);
   });
 
+  test("a call refused the permission it needed did not run, though PreToolUse let it through; one allowed did", () => {
+    const ledger = new TurnLedger("s1");
+    for (const id of ["toolu_denied", "toolu_allowed"]) {
+      ledger.toolStarting(id);
+      ledger.permissionStarting(id);
+      ledger.permissionSettled(id);
+    }
+    ledger.toolRefused("toolu_denied");
+    ledger.observe(results("toolu_denied", "toolu_allowed"));
+    expect([
+      ledger.notRun("toolu_denied"),
+      ledger.notRun("toolu_allowed"),
+    ]).toEqual([true, false]);
+    // Settled as any other call: a checkpoint waits for its result alone.
+    expect(ledger.unmirroredResults(new Set())).toContain("toolu_denied");
+  });
+
   test("a turn's result ends its marks, and a guard that answers after it marks nothing", async () => {
     const ledger = new TurnLedger("s1");
     const gate = held();

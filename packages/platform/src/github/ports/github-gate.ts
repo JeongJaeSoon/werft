@@ -145,10 +145,13 @@ export interface GitHubGrant {
    */
   readonly workflowsUngranted?: true;
   /**
-   * A push of an agent whose pull request merging is off: it brings no open
-   * pull request's commits into the branch that one merges into.
+   * A push of an agent whose pull request merging is off, or of a session
+   * that never merges: it brings no open pull request's commits into the
+   * branch that one merges into.
    */
   readonly mergeOff?: true;
+  /** `mergeOff`, for the session's sake: no switch turns it on. */
+  readonly neverMerges?: true;
   /** What the receipts of the work name. */
   readonly context: GitHubWorkContext;
 }
@@ -282,6 +285,8 @@ export type GitHubSessionContext = {
    * `GitHubWork.adminClose` lets through.
    */
   adminEnded?: boolean;
+  /** It updates packages for a routine, or goes on from one that does. */
+  neverMerges?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;
