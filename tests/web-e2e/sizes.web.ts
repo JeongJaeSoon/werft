@@ -37,9 +37,9 @@ afterAll(async () => {
 async function open(
   path: string,
   width: number,
-  { on = site, still = false } = {},
+  { on = site, still = false, locale = "ko-KR" } = {},
 ) {
-  const page = await openPage(on, { width, locale: "ko-KR", trace: false });
+  const page = await openPage(on, { width, locale, trace: false });
   page.setDefaultTimeout(10_000);
   await page.emulateMedia({
     reducedMotion: still ? "reduce" : "no-preference",
@@ -196,6 +196,38 @@ describe("under a finger", () => {
 });
 
 describe("room", () => {
+  test.each([
+    ["ko-KR", true],
+    ["en-US", false],
+    ["ja-JP", false],
+  ])(
+    "a title's two buttons hold their words in %s, on one line: %p",
+    async (locale, oneLine) => {
+      const page = await open(`/agents/${AGENT}`, 390, { locale });
+      const buttons = page.locator(
+        '[data-slot="page-actions"] [data-werft-button]',
+      );
+      expect(await buttons.count()).toBe(2);
+      const [first, second] = await Promise.all([
+        box(buttons.first()),
+        box(buttons.last()),
+      ]);
+      expect(first.y === second.y).toBe(oneLine);
+      for (const button of await buttons.all()) {
+        const spare = await button.evaluate((element) => {
+          const words = document.createRange();
+          words.selectNodeContents(element);
+          return (
+            element.getBoundingClientRect().width -
+            words.getBoundingClientRect().width
+          );
+        });
+        expect(spare).toBeGreaterThan(20);
+      }
+      await page.context().close();
+    },
+  );
+
   test("a value goes under its description where the card is narrow, not the window", async () => {
     const page = await open(`/agents/${AGENT}?tab=general`, 1440);
     const row = page

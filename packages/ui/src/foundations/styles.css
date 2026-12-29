@@ -1121,7 +1121,8 @@
       }
     }
 
-    /* Two of a page's actions share its width; one keeps its own. */
+    /* Two of a page's actions share its width, or take a line each where their
+       words do not fit; one keeps its own. */
     [data-slot="page-actions"] > div:only-child {
       flex: 1 1 auto;
     }
@@ -1133,6 +1134,7 @@
       ),
     [data-slot="page-actions"] > div:not(:only-child) {
       flex: 1 1 0;
+      min-width: min-content;
       --werft-press-scale: 0.98;
 
       > [data-werft-button] {
