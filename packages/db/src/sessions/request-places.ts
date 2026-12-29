@@ -4,6 +4,8 @@ import {
   type SessionShareScope,
 } from "@werft-ai/contracts";
 import type { ApprovalPlace, RequestPlace } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -69,6 +71,25 @@ export function standingRequesterOf<
 function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
   const root = rootOf(row.turnAuth);
   return root !== null ? root.requester_kind : row.turnKind;
+}
+
+/**
+ * Each session's own row says the people or team choice its share row keeps,
+ * and nothing where it keeps none: a release that does not read the kept
+ * choice takes the session for a shared one by it, not for its starter's own.
+ * The caller holds the sessions and just wrote their shares. Work handed on
+ * says its own share there.
+ */
+export async function repeatKeptShares(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE sessions s SET handed_share_scope = sh.chosen_scope
+    FROM session_shares sh
+    WHERE s.id = ANY(${sql.param(sessionIds)}::uuid[]) AND sh.session_id = s.id
+      AND s.handed_by_agent_id IS NULL
+      AND s.handed_share_scope IS DISTINCT FROM sh.chosen_scope`);
 }
 
 /**

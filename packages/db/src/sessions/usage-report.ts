@@ -57,7 +57,7 @@ export async function recordProviderUsageIn(
       and(eq(sessions.id, input.sessionId), eq(attempts.id, input.attemptId)),
     )
     .limit(1)
-    .for("update");
+    .for("no key update");
   if (!pair) return { outcome: "unknown_attempt" };
   // What the call's open reserved for, read before the settlement deletes it.
   const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(

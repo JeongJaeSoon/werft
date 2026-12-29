@@ -201,7 +201,7 @@ export function createSessionShareService(deps: {
         case "channel_fixed":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
-            "A private channel's session is seen by the channel's members alone",
+            "A private channel's session follows its channel until that is public",
             undefined,
             { reason_code: "private_channel_session" },
           );

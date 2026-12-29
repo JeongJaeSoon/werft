@@ -1,5 +1,5 @@
 ---
-title: "障害復旧（セッション・ログイン）"
+title: "障害復旧"
 description: "停止したセッションを復旧するか、SSO・ログイン障害時に管理アクセスを取り戻す"
 pageId: "P18"
 docType: "作業"
@@ -103,14 +103,14 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
 - **コンソールのセッション一覧に表示される開いたセッション**: 行の末尾の **オーナーによる終了** を押して理由を入力します。動いていた turn は失敗で終わり、依頼者はそのセッションを再開できません。
-- **一覧に表示されないセッション**（共有範囲外、または非公開チャンネルのセッション）: セッション ID で [実行権限を取り消します](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)。
+- **一覧に表示されないセッション**（共有範囲外、または非公開チャンネルのセッション）: セッション ID で [実行権限を取り消します](/run-server/self-hosting/incident-response#2-실행-권한-회수)。
 - **`recovery_required` のセッション**: 上の復旧決定 `close` を使います。
 
 オーナーがログインできない場合は、下の手順 2 のログイン復旧から行います。
 
 ### 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
 
-[プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
+[プライマリーオーナー](/members#primary-owner) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
 
 1. 現在のログイン状態（`password_login`、`emergency_login`、`providers`）を確認します。`emergency_login` の `email` はパスワードログインを閉じている間にパスワードで入る人、`ready` はその人が今入れるかどうかです。
 
@@ -152,7 +152,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 
-[プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
+[プライマリーオーナー](/members#primary-owner) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com

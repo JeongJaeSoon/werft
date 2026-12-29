@@ -1,5 +1,5 @@
 ---
-title: "Configure SSO sign-in"
+title: "SSO sign-in"
 description: "Let people sign in with an OIDC provider and set the sign-up rules"
 pageId: "P34"
 docType: "Task"
@@ -9,7 +9,7 @@ outcome: "Let people sign in with an OIDC provider and set the sign-up rules"
 
 ## What you will do [#무엇을-하게-되나]
 
-Only the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) can add, change, turn on, turn off or delete providers, and close and reopen password sign-in. Other workspace owners can read these settings, and the buttons are locked for them.
+Only the [primary owner](/members#primary-owner) can add, change, turn on, turn off or delete providers, and close and reopen password sign-in. Other workspace owners can read these settings, and the buttons are locked for them.
 
 The primary owner registers a company OpenID Connect (OIDC) provider (such as Google Workspace, OneLogin, Microsoft Entra ID, Okta, or Keycloak) in the console, verifies it with a test sign-in, enables it, and configures sign-up and password sign-in rules.
 
@@ -210,7 +210,7 @@ Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display
 - **Buttons on the sign-in methods screen are disabled, or the link/unlink API returns `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Log out, sign in again, and retry.
 - **Rejected when returning from IdP**: The console was opened under a host different from `CONSOLE_ORIGIN`, breaking the cookie. Open it at `CONSOLE_ORIGIN`.
 
-All reason codes are listed in [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
+All reason codes are listed in [SSO provider values](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
 
 ## Roll back [#되돌리기]
 
@@ -231,4 +231,4 @@ All reason codes are listed in [SSO provider values and reason codes](/run-serve
 
 ## Next steps [#다음에-읽을-곳]
 
-[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys).
+[SSO provider values](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first owner](/run-server/self-hosting/users-and-keys).
