@@ -1,31 +1,30 @@
 import { StatValue, Text } from "@werft-ai/ui";
-import { ChartLine } from "lucide-react";
-import { type JSX, type ReactNode, useState } from "react";
+import type { JSX, ReactNode } from "react";
 
 import type { Locale } from "../../messages/index.ts";
 import { useWerft } from "../../provider.tsx";
-import {
-  type ChartOrTable,
-  ChartTableSwitch,
-  type CostColumn,
-  CostTable,
-} from "./cost-table.tsx";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import { UsageCard } from "./usage-card.tsx";
 import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
-import { dollarAxis, LineKey, monthDay, TrendLine } from "./usage-trend.tsx";
+import {
+  dollarAxis,
+  LineKey,
+  monthDay,
+  TrendLine,
+  TrendReader,
+} from "./usage-trend.tsx";
 
 const DAY_MS = 86_400_000;
 const NAMED = 4;
 
 // A line's hue, and the dash that tells it apart without the hue.
 const LINES = [
-  { series: 1, stroke: "stroke-series-1", dash: undefined },
-  { series: 2, stroke: "stroke-series-2", dash: "8 4" },
-  { series: 3, stroke: "stroke-series-3", dash: "3 4" },
-  { series: 4, stroke: "stroke-series-4", dash: "10 4 2 4" },
-  { series: "rest", stroke: "stroke-series-rest", dash: "1 5" },
+  { stroke: "stroke-series-1", dash: undefined },
+  { stroke: "stroke-series-2", dash: "8 4" },
+  { stroke: "stroke-series-3", dash: "3 4" },
+  { stroke: "stroke-series-4", dash: "10 4 2 4" },
+  { stroke: "stroke-series-rest", dash: "1 5" },
 ] as const;
 
 const MESSAGES: Readonly<
@@ -35,7 +34,6 @@ const MESSAGES: Readonly<
       readonly title: string;
       readonly chart: (first: string, last: string) => string;
       readonly empty: string;
-      readonly note: (zone: string) => string;
     }
   >
 > = {
@@ -43,23 +41,17 @@ const MESSAGES: Readonly<
     title: "에이전트별 이번 달 누적",
     chart: (first, last) => `에이전트별 이번 달 누적 비용, ${first}–${last}`,
     empty: "이번 달에 쓴 비용이 없습니다.",
-    note: (zone) =>
-      `날은 예산과 같은 시간대(${zone})로 나눕니다. 나중에 금액이 고쳐지면 그날에 반영되어 줄이 내려갈 수 있습니다.`,
   },
   en: {
     title: "This month by agent, cumulative",
     chart: (first, last) =>
       `Cumulative cost by agent this month, ${first}–${last}`,
     empty: "Nothing was spent this month.",
-    note: (zone) =>
-      `Days follow the budget's time zone (${zone}). An amount corrected later counts on the day of the correction, so a line can go down.`,
   },
   ja: {
     title: "エージェント別の今月の累計",
     chart: (first, last) => `エージェント別の今月の累計費用、${first}–${last}`,
     empty: "今月使った費用はありません。",
-    note: (zone) =>
-      `日付は予算と同じタイムゾーン（${zone}）で区切ります。後から金額が修正されるとその日に反映されるため、線が下がることがあります。`,
   },
 };
 
@@ -126,27 +118,24 @@ export interface BudgetTrendCardProps {
   /** `usage.period_start`, and today in the same zone. */
   readonly from: string;
   readonly to: string;
-  readonly timeZone: string;
   /** Beside the month's total. */
   readonly description?: ReactNode | undefined;
 }
 
 /**
- * Each agent's spend this month added up day by day, as lines or in a table.
- * Past four agents the others are one line.
+ * Each agent's spend this month added up day by day, as lines. Past four
+ * agents the others are one line.
  */
 export function BudgetTrendCard({
   agents,
   from,
   to,
-  timeZone,
   description,
 }: BudgetTrendCardProps): JSX.Element {
   const { locale } = useWerft();
   const messages = MESSAGES[locale];
   const shared = USAGE_COST_TREND_MESSAGES[locale];
   const { format } = OPERATIONS_MESSAGES[locale];
-  const [view, setView] = useState<ChartOrTable>("chart");
   const { dates, named, rest } = budgetTrend(agents ?? [], from, to);
   // The rest comes fifth: there is one only past four named.
   const lines = [
@@ -167,22 +156,15 @@ export function BudgetTrendCard({
   const total = (agents ?? []).reduce((sum, agent) => sum + agent.spent, 0);
   const labels = dates.map(monthDay);
   return (
-    <UsageCard
-      card="budget"
-      title={messages.title}
-      note={messages.note(timeZone)}
-      views={
-        <ChartTableSwitch view={view} onViewChange={setView} icon={ChartLine} />
-      }
-    >
+    <UsageCard card="budget" title={messages.title}>
       {agents !== undefined && lines.length === 0 ? (
         <p className="m-0 px-4 text-control text-muted-foreground">
           {messages.empty}
         </p>
-      ) : view === "chart" ? (
+      ) : (
         <div className="flex min-w-0 flex-col gap-3 px-4">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <StatValue className="text-title">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+            <StatValue className="text-total">
               <Value loading={agents === undefined}>{format.usd(total)}</Value>
             </StatValue>
             <Text as="span" variant="meta">
@@ -190,18 +172,36 @@ export function BudgetTrendCard({
             </Text>
           </div>
           {agents === undefined ? (
-            <Box chart height="calc(var(--spacing) * 45)" />
+            <Box chart height="calc(var(--spacing) * 63)" />
           ) : (
             <>
-              <div
-                role="img"
-                aria-label={[
-                  label,
-                  ...lines.map(
-                    (line) =>
-                      `${line.name} ${format.usd(line.values.at(-1) ?? 0)}`,
-                  ),
-                ].join(". ")}
+              <TrendReader
+                label={label}
+                count={dates.length}
+                far={7}
+                at={(day) => ({
+                  when: labels[day] ?? "",
+                  parts: [
+                    ...lines.map(({ name, values, stroke, dash }) => ({
+                      name,
+                      value: format.usd(values[day] ?? 0),
+                      mark: { stroke, dash },
+                    })),
+                    ...(lines.length > 1
+                      ? [
+                          {
+                            name: shared.total,
+                            value: format.usd(
+                              lines.reduce(
+                                (sum, line) => sum + (line.values[day] ?? 0),
+                                0,
+                              ),
+                            ),
+                          },
+                        ]
+                      : []),
+                  ],
+                })}
               >
                 <TrendLine
                   tall
@@ -215,7 +215,7 @@ export function BudgetTrendCard({
                     Math.max(0, ...lines.flatMap((line) => line.values)),
                   )}
                 />
-              </div>
+              </TrendReader>
               <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-caption text-muted-foreground">
                 {lines.map((line) => (
                   <li key={line.id} className="flex min-w-0 items-center gap-2">
@@ -227,37 +227,6 @@ export function BudgetTrendCard({
             </>
           )}
         </div>
-      ) : (
-        <CostTable
-          label={label}
-          rows={dates.map((date, index) => ({
-            key: date,
-            label: labels[index] ?? date,
-            days: 1,
-            parts: named.map((agent) => agent.values[index] ?? 0),
-            rest: rest.values[index] ?? 0,
-            total: lines.reduce(
-              (sum, line) => sum + (line.values[index] ?? 0),
-              0,
-            ),
-            partial: false,
-          }))}
-          columns={lines.map(
-            (line): CostColumn => ({
-              id: line.id,
-              name: line.name,
-              series: line.series,
-            }),
-          )}
-          valuesOf={(row) => [
-            ...row.parts,
-            ...(rest.count > 0 ? [row.rest] : []),
-          ]}
-          week={false}
-          loading={agents === undefined}
-          messages={shared}
-          usd={format.usd}
-        />
       )}
     </UsageCard>
   );

@@ -649,6 +649,46 @@ test("rows of a name over a line are one height, and what is cut says so", async
   expect(wrong).toEqual([]);
 }, 60_000);
 
+test("opening the usage filters moves neither their button nor the periods beside it", async () => {
+  for (const [locale, width] of ["ko-KR", "en-US", "ja-JP"].flatMap((locale) =>
+    [390, 360].map((width) => [locale, width] as const),
+  )) {
+    const page = await phonePage(locale, width);
+    await go(page, "/operations/usage");
+    const filters = page.locator("[data-slot=usage-filters]");
+    const button = filters.locator("button[aria-expanded]");
+    const look = () =>
+      filters.evaluate((row) => {
+        const at = (element: Element) => {
+          const { x, y, width } = element.getBoundingClientRect();
+          return {
+            x: Math.round(x),
+            y: Math.round(y),
+            end: Math.round(x + width),
+          };
+        };
+        const button = row.querySelector("button[aria-expanded]") as Element;
+        // The periods share the button's line; the rest opens under it.
+        const line = button.parentElement as Element;
+        return [
+          ...line.querySelectorAll("[data-slot=segmented-control-item]"),
+          button,
+        ].map(at);
+      });
+    const before = await look();
+    expect(before).toHaveLength(5);
+    await button.click();
+    await settled(page);
+    expect(await button.getAttribute("aria-expanded")).toBe("true");
+    const after = await look();
+    expect({ locale, width, at: after }).toEqual({ locale, width, at: before });
+    // Side by side, none over the next.
+    for (const [i, item] of after.entries())
+      expect(item.x).toBeGreaterThanOrEqual(after[i - 1]?.end ?? 0);
+    await page.context().close();
+  }
+}, 60_000);
+
 test("on a phone a server's row is two lines, and names no more than one agent", async () => {
   for (const width of [390, 360]) {
     const page = await phonePage("ko-KR", width);

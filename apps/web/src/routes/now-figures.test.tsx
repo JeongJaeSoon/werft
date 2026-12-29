@@ -39,11 +39,19 @@ const member: Routes = {
   [COUNTS]: counts({ running: 2, idle: 1001 }),
 };
 
-/** The card of a figure, found by its label. */
-const card = async (label: string) =>
-  (await within(await screen.findByRole("main")).findByText(label)).closest(
-    "li",
-  ) as HTMLElement;
+/** What the card of a figure says, less the name its link repeats. */
+const card = async (label: string) => {
+  const [name] = await within(await screen.findByRole("main")).findAllByText(
+    label,
+  );
+  const drawn = name?.closest('[data-slot="stat-card"]');
+  const link = drawn?.querySelector("a");
+  const [, ...rest] = drawn?.children ?? [];
+  return {
+    textContent: [name, ...rest].map((part) => part?.textContent).join(""),
+    href: link?.getAttribute("href"),
+  };
+};
 
 describe("the figures of now", () => {
   test("lead to the sessions they count, with the longest wait beside them", async () => {
@@ -69,17 +77,15 @@ describe("the figures of now", () => {
           ],
         }),
     });
-    const waiting = await card("답변 대기");
-    await waitFor(() =>
-      expect(waiting.textContent).toContain("가장 오래 2시간"),
+    await waitFor(async () =>
+      expect((await card("답변 대기")).textContent).toContain(
+        "가장 오래 2시간",
+      ),
     );
     const said = await Promise.all(
       ["진행 중", "답변 대기", "쉬는 중"].map(async (label) => {
         const found = await card(label);
-        return [
-          found.textContent,
-          found.querySelector("a")?.getAttribute("href"),
-        ];
+        return [found.textContent, found.href];
       }),
     );
     expect(said).toEqual([

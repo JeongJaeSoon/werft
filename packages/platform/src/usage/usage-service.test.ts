@@ -322,6 +322,8 @@ function service(
               runSeconds: 60,
               conversationCostUsd: "0.250000",
               conversationIncompleteCallCount: 0,
+              unknownPrice: { callCount: 2, tokens: 30 },
+              conversationUnknownPrice: { callCount: 4, tokens: 50 },
             },
             {
               date: "2026-10-02",
@@ -335,6 +337,8 @@ function service(
               runSeconds: 0,
               conversationCostUsd: "0.100000",
               conversationIncompleteCallCount: 1,
+              unknownPrice: { callCount: 0, tokens: 0 },
+              conversationUnknownPrice: { callCount: 0, tokens: 0 },
             },
           ],
         };
@@ -351,6 +355,7 @@ function service(
               callCount: 2,
               costUsd: "0.050000",
               incompleteCallCount: 1,
+              unknownPriceCallCount: 1,
             },
             {
               userId: null,
@@ -358,9 +363,15 @@ function service(
               callCount: 1,
               costUsd: "0.010000",
               incompleteCallCount: 0,
+              unknownPriceCallCount: 0,
             },
           ],
-          totals: { callCount: 3, costUsd: "0.060000", incompleteCallCount: 1 },
+          totals: {
+            callCount: 3,
+            costUsd: "0.060000",
+            incompleteCallCount: 1,
+            unknownPriceCallCount: 1,
+          },
         };
       },
       usageSeatTime: async (reach, period) => {
@@ -526,6 +537,8 @@ function service(
           costPerMergedPrUsd: null,
           conversationCostUsd: "0.000000",
           conversationIncompleteCallCount: 0,
+          conversationUnknownPriceCallCount: 2,
+          unknownPrice: { callCount: 0, tokens: 0 },
         };
         return {
           ...figures,
@@ -1273,10 +1286,11 @@ describe("usage service", () => {
         since,
       }),
     );
-    await service().getUsageOutcomes(
+    const outcomes = await service().getUsageOutcomes(
       user("member"),
       usageOutcomesQuerySchema.parse({ scope: "me", team_id: team, since }),
     );
+    expect(outcomes.conversation_unknown_price_call_count).toBe(2);
     expect(asked).toEqual([
       { kind: "user", ownerId: WORKSPACE, userId: USER, narrow },
       {
@@ -2110,6 +2124,7 @@ describe("usage service", () => {
           call_count: 2,
           cost_usd: "0.050000",
           cost_complete: false,
+          unknown_price_call_count: 1,
         },
         {
           user_id: null,
@@ -2117,9 +2132,15 @@ describe("usage service", () => {
           call_count: 1,
           cost_usd: "0.010000",
           cost_complete: true,
+          unknown_price_call_count: 0,
         },
       ],
-      totals: { call_count: 3, cost_usd: "0.060000", cost_complete: false },
+      totals: {
+        call_count: 3,
+        cost_usd: "0.060000",
+        cost_complete: false,
+        unknown_price_call_count: 1,
+      },
     });
     await service().getUsagePeople(user("owner"), peopleQuery(AGENT));
     expect(peopleAsked).toEqual([
@@ -2278,6 +2299,8 @@ describe("usage service", () => {
           run_seconds: 60,
           conversation_cost_usd: "0.250000",
           conversation_cost_complete: true,
+          unknown_price: { call_count: 2, token_count: 30 },
+          conversation_unknown_price: { call_count: 4, token_count: 50 },
         },
         {
           date: "2026-10-02",
@@ -2291,6 +2314,8 @@ describe("usage service", () => {
           run_seconds: 0,
           conversation_cost_usd: "0.100000",
           conversation_cost_complete: false,
+          unknown_price: { call_count: 0, token_count: 0 },
+          conversation_unknown_price: { call_count: 0, token_count: 0 },
         },
       ],
     });
@@ -2403,10 +2428,21 @@ describe("usage service", () => {
           judgeCostUsd: "0",
           judgeEstimatedCalls: 2,
           costPerAchievementUsd: "0.500000",
+          unknownPrice: { callCount: 3, tokens: 70 },
           byCategory: [],
           byType: [],
           byRule: [],
-          byAgent: [],
+          byAgent: [
+            {
+              id: AGENT,
+              name: "Bot",
+              sessionCount: 1,
+              costUsd: "0",
+              achievementCount: 0,
+              costPerAchievementUsd: null,
+              unknownPrice: { callCount: 1, tokens: 20 },
+            },
+          ],
           recent: [
             {
               ...shown,
@@ -2427,6 +2463,13 @@ describe("usage service", () => {
       ),
     );
     expect([body.judge_calls, body.judge_estimated_call_count]).toEqual([3, 2]);
+    expect([
+      body.unknown_price,
+      body.by_agent.map((row) => row.unknown_price),
+    ]).toEqual([
+      { call_count: 3, token_count: 70 },
+      [{ call_count: 1, token_count: 20 }],
+    ]);
     expect(body.recent).toMatchObject([
       {
         hidden: false,

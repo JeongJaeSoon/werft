@@ -1,7 +1,10 @@
 /** Every agent's monthly budget: the usage screen's last tab. */
 export const agentBudgetsKo = {
-  "agentBudgets.intro":
-    "예산은 에이전트마다 달러로 정합니다. 정하지 않으면 0이고, 0이면 누가 불러도 움직이지 않습니다. {percent}%를 쓰면 스스로 하는 일이 먼저 멈추고, 다 쓰면 모두 멈췄다가 다음 달 1일에 다시 시작합니다.",
+  "agentBudgets.own.note": "예산의 {percent}%를 넘김",
+  "agentBudgets.stop.note": "예산을 다 썼거나 0",
+  "agentBudgets.soon": "이번 달 안에 다 쓸 에이전트",
+  "agentBudgets.soon.note": "가장 먼저 {agent}, {date}",
+  "agentBudgets.soon.none": "이 속도면 다 쓰는 곳 없음",
   "agentBudgets.title": "에이전트의 월 예산",
   "agentBudgets.month": "{month} · {day}일째",
   "agentBudgets.agent": "에이전트",
@@ -17,12 +20,15 @@ export const agentBudgetsKo = {
   "agentBudgets.empty": "에이전트가 없습니다.",
   "agentBudgets.showAll": "모두 보기 ({count})",
   "agentBudgets.note":
-    "예산은 워크스페이스 오너가 에이전트의 예산에서 정합니다. 팀에는 예산이 없습니다.",
+    "예산을 정하지 않은 에이전트는 움직이지 않습니다. {percent}%를 쓰면 스스로 하는 일이 멈추고, 다 쓰면 다음 달 1일까지 모두 멈춥니다.",
 } as const;
 
 export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
-  "agentBudgets.intro":
-    "A budget is set per agent, in US dollars. Unless set it is 0, and at 0 the agent does not run for anyone. At {percent}% its own work stops first; once used up, everything stops until the 1st of next month.",
+  "agentBudgets.own.note": "Past {percent}% of the budget",
+  "agentBudgets.stop.note": "Budget used up or 0",
+  "agentBudgets.soon": "Will run out this month",
+  "agentBudgets.soon.note": "First {agent}, {date}",
+  "agentBudgets.soon.none": "None at this pace",
   "agentBudgets.title": "Monthly agent budgets",
   "agentBudgets.month": "{month} · day {day}",
   "agentBudgets.agent": "Agent",
@@ -38,12 +44,15 @@ export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.empty": "There are no agents.",
   "agentBudgets.showAll": "Show all ({count})",
   "agentBudgets.note":
-    "A workspace owner sets the budget on the agent's Budget page. Teams have no budget.",
+    "An agent with no budget set does not run. At {percent}% its own work stops; once used up, everything stops until the 1st of next month.",
 };
 
 export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
-  "agentBudgets.intro":
-    "予算はエージェントごとに米ドルで設定します。設定しなければ0で、0の間は誰が呼び出しても動きません。{percent}%に達すると自発的な作業が先に止まり、使い切るとすべて止まって翌月1日に再開します。",
+  "agentBudgets.own.note": "予算の{percent}%超",
+  "agentBudgets.stop.note": "予算を使い切ったか0",
+  "agentBudgets.soon": "今月中に使い切るエージェント",
+  "agentBudgets.soon.note": "最初は{agent}、{date}",
+  "agentBudgets.soon.none": "このペースなら使い切らない",
   "agentBudgets.title": "エージェントの月間予算",
   "agentBudgets.month": "{month} · {day}日目",
   "agentBudgets.agent": "エージェント",
@@ -59,5 +68,5 @@ export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.empty": "エージェントはありません。",
   "agentBudgets.showAll": "すべて表示（{count}）",
   "agentBudgets.note":
-    "予算はワークスペースオーナーがエージェントの予算で決めます。チームには予算がありません。",
+    "予算を設定していないエージェントは動きません。{percent}%を使うと自発的な作業が止まり、使い切ると翌月1日まですべて止まります。",
 };
