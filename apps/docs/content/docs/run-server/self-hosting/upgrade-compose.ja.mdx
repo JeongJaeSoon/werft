@@ -36,7 +36,7 @@ docker rm bun-copy
 ~/.local/bin/bun --version
 ```
 
-バンドルから checkout へ初回移行するときや LocalStack 定義が変わるときはコンテナが再作成される場合があります。`postgres` は `postgres-data` ボリュームが残りますが、メモリ上の LocalStack（`TEST_OPS_OBJECT_STORE=localstack`）は再作成で bucket が空になるため、`upgrade` が writer を止めて未回収 checkpoint オブジェクトを状態ディレクトリの `upgrade-objects` へ退避し、再作成後に書き戻して re-pin します。空き容量不足で失敗した場合は何も再作成せず既存 release を再開します（`backup --stop` を取り直してください）。LocalStack bucket がすでに空なら `upgrade` は停止するため、`reseed` で復元する（[ローカル試験のよくある問題](/run-server/self-hosting/try-locally#자주-막히는-곳)）か `start` で checkpoint を放棄して進めます。AWS S3（`TEST_OPS_OBJECT_STORE=s3`）設置では不要です。
+バンドルから checkout へ初回移行するときや LocalStack 定義が変わるときはコンテナが再作成される場合があります。`postgres` は `postgres-data` ボリュームが残りますが、メモリ上の LocalStack（`TEST_OPS_OBJECT_STORE=localstack`）は再作成で bucket が空になるため、`upgrade` が writer を止めて未回収 checkpoint オブジェクトと、移したセッション記録・モデル呼び出しのファイルを状態ディレクトリの `upgrade-objects` へ退避し、再作成後に書き戻して re-pin します。空き容量不足で失敗した場合は何も再作成せず既存 release を再開します（`backup --stop` を取り直してください）。LocalStack bucket がすでに空なら `upgrade` は停止するため、`reseed` で復元する（[ローカル試験のよくある問題](/run-server/self-hosting/try-locally#자주-막히는-곳)）か `start` で checkpoint を放棄して進めます。移したセッション記録とモデル呼び出しは `start` では放棄されないため、`reseed` でのみ戻せます。AWS S3（`TEST_OPS_OBJECT_STORE=s3`）設置では不要です。
 
 ### 2. control-host → egress proxy → worker の順序 [#2-control-host--egress-proxy--worker-순서]
 
