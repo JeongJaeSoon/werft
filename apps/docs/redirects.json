@@ -1412,5 +1412,38 @@
         "백업과-복원"
       ]
     }
+  },
+  "/integrations/slack-use": {
+    "anchors": {
+      "/integrations/slack-use#stop": ["멈추기", "stop-a-task", "止める"],
+      "/integrations/slack-use#approvals": [
+        "승인-카드에-답하기",
+        "answer-approval-cards",
+        "承認カードに答える"
+      ],
+      "/integrations/slack-use#thread-commands": [
+        "스레드-명령",
+        "スレッドコマンド"
+      ]
+    }
+  },
+  "/integrations/slack": {
+    "anchors": {
+      "/integrations/slack-use#approvals": [
+        "승인과-답변",
+        "approvals-and-answers",
+        "承認と回答"
+      ],
+      "/integrations/slack-use#stop": [
+        "작업-멈추기",
+        "stop-a-task",
+        "作業を止める"
+      ],
+      "/integrations/slack-use#thread-commands": [
+        "스레드-명령",
+        "thread-commands",
+        "スレッドコマンド"
+      ]
+    }
   }
 }
