@@ -13,29 +13,16 @@ test("names at most twenty of each kind, and cuts a long one short", () => {
     staged: many("staged"),
     commits: ["s".repeat(500), ...many("commit")],
     branches: many("branch"),
-    stashes: 0,
+    stashes: many("stash"),
   });
   expect(line).toContain("kept-19 and 2 more.");
   expect(line).toContain("staged-19 and 2 more.");
   expect(line).toContain(`${"s".repeat(200)}…, commit-0`);
   expect(line).toContain("commit-18 and 3 more.");
   expect(line).toContain("branch-19 and 2 more.");
+  expect(line).toContain("stash-19 and 2 more.");
   expect(line).not.toContain("kept-20");
   expect(line).not.toContain("s".repeat(201));
-  expect(line).not.toContain("local branch");
-});
-
-test("names the local branch the session was on", () => {
-  const line = replacedBaseInputLine({
-    head: "feature",
-    conflicts: 0,
-    kept: [],
-    staged: [],
-    commits: [],
-    branches: [],
-    stashes: 0,
-  });
-  expect(line).toContain("You were on the local branch feature,");
 });
 
 test("names the merged branches the remote no longer has", () => {
@@ -46,7 +33,7 @@ test("names the merged branches the remote no longer has", () => {
       staged: [],
       commits: [],
       branches: [],
-      stashes: 0,
+      stashes: [],
       ...(lost && { lost }),
     });
   expect(line({ branches: ["a", "b"], count: 2 })).toEndWith(
@@ -68,7 +55,7 @@ test("names the merged branches the remote has and this branch does not", () => 
     staged: [],
     commits: [],
     branches: [],
-    stashes: 0,
+    stashes: [],
     lost: { branches: ["gone"], count: 1 },
     elsewhere: { branches: ["side"], count: 2 },
   });

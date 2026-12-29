@@ -515,17 +515,15 @@ async function pushedTo(branch: string) {
 async function pushedIsBack(
   plan: Awaited<ReturnType<SessionCheckpoints["restorePlan"]>>,
 ) {
-  expect(await read("pushed.txt")).toBe("the session's, pushed\n");
-  expect(await read("later.txt")).toBe("not pushed\n");
-  expect(plan.replacedBase?.commits).toEqual([
-    "write later.txt",
-    "write pushed.txt",
-  ]);
-  expect(plan.replacedBase?.branches).toEqual([]);
+  expect(plan.replacedBase).toMatchObject({ commits: [], branches: [] });
   expect(plan.replacedBase?.lost).toBeUndefined();
+  await historyIsBack();
+  expect((await subjects("early"))[0]).toBe("write pushed.txt");
 }
 
-/** The same out of a whole checkpoint, which holds the commits themselves. */
+const subjects = async (of = "HEAD") =>
+  (await git(workspace, "log", "--format=%s", of)).trim().split("\n");
+
 async function historyIsBack() {
   expect(await read("pushed.txt")).toBe("the session's, pushed\n");
   expect(await read("later.txt")).toBe("not pushed\n");
@@ -1465,8 +1463,10 @@ describe("a light checkpoint whose base commit is gone", () => {
     "untouched.txt": "rewritten\n",
   };
 
-  test("has its changes merged into a fresh clone, uncommitted", async () => {
+  test("has its commits moved onto a fresh clone and its changes merged on top, uncommitted", async () => {
+    const people = "--format=%an %ae %ad %cn %ce %cd %B";
     const from = await session(everyKindOfChange);
+    const made = await git(workspace, "log", "-1", people);
     await rewriteRemote({
       ...rewritten,
       "image.bin.recovered": "the remote's own\n",
@@ -1480,11 +1480,15 @@ describe("a light checkpoint whose base commit is gone", () => {
       conflicts: 1,
       kept: ["image.bin"],
       staged: [],
-      commits: ["write local.txt"],
+      commits: [],
       branches: [],
-      stashes: 0,
+      stashes: [],
     });
-    expect((await git(workspace, "rev-parse", "HEAD")).trim()).toBe(tip);
+    expect((await git(workspace, "rev-parse", "HEAD~1")).trim()).toBe(tip);
+    expect(await git(workspace, "log", "-1", people)).toBe(made);
+    expect(await git(workspace, "status", "--porcelain")).not.toContain(
+      "local.txt",
+    );
     expect(await read("both.txt")).toBe(
       lines("ONE", "two", "three", "four", "FIVE"),
     );
@@ -1767,8 +1771,8 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     const plan = await (await replacement(from)).restore();
 
-    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
-    expect(await read("local.txt")).toBe("the session's own\n");
+    expect(plan.replacedBase?.commits).toEqual([]);
+    expect((await subjects())[0]).toBe("write local.txt");
     expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
     expect(await read("gone.txt")).toBe("to be deleted\n");
   });
@@ -1846,9 +1850,9 @@ describe("a light checkpoint whose base commit is gone", () => {
       await replacement({ ...second, objects: from.objects })
     ).restore();
 
-    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+    expect(plan.replacedBase?.commits).toEqual([]);
     expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
-    expect(await read("local.txt")).toBe("the session's own\n");
+    expect((await subjects())[0]).toBe("write local.txt");
     expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
   });
 
@@ -2036,7 +2040,8 @@ describe("a light checkpoint whose base commit is gone", () => {
       await rewriteRemote(rewritten);
       const plan = await (await replacement(again)).restore();
       expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
-      expect(plan.replacedBase?.commits).toEqual([
+      expect(plan.replacedBase?.commits).toEqual([]);
+      expect((await subjects()).slice(0, 3)).toEqual([
         "write more.txt",
         "write after.txt",
         "write later.txt",
@@ -2132,53 +2137,48 @@ describe("a light checkpoint whose base commit is gone", () => {
       const plan = await (await replacement(from)).restore();
 
       expect(plan.replacedBase?.lost).toEqual(lost);
-      expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
-      expect(await read("local.txt")).toBe("the session's own\n");
+      expect(plan.replacedBase?.commits).toEqual([]);
+      expect((await subjects())[0]).toBe("write local.txt");
       for (const path of files) {
         expect(existsSync(join(workspace, path))).toBe(false);
       }
     },
   );
 
-  test.each([
-    ["names", {}, { branches: ["side"], count: 1 }],
-    [
-      "says nothing, where the clone has its files, of",
-      { "side.txt": "theirs\n" },
-      undefined,
-    ],
-  ])(
-    "%s a branch the remote still has and the session was on",
-    async (_, taken, elsewhere) => {
-      await git(other, "switch", "--quiet", "--create", "side");
-      await commit(other, { "side.txt": "theirs\n" });
-      await git(other, "push", "--quiet", origin, "side");
-      await git(other, "switch", "--quiet", "main");
-      await commit(other, { "newer.txt": "after side left main\n" });
-      await git(other, "push", "--quiet", origin, "main");
-      const from = await session(async () => {
-        await git(workspace, "fetch", "--quiet", "origin");
-        await git(workspace, "switch", "--quiet", "side");
-        await commit(workspace, { "local.txt": "the session's own\n" });
-      });
-      await rewriteRemote({ ...rewritten, ...taken });
+  test("names a branch the remote still has, merged on top of what could not be moved", async () => {
+    await git(other, "switch", "--quiet", "--create", "side");
+    await commit(other, { "side.txt": "theirs\n" });
+    await git(other, "push", "--quiet", origin, "side");
+    await git(other, "switch", "--quiet", "main");
+    await commit(other, { "newer.txt": "after side left main\n" });
+    await git(other, "push", "--quiet", origin, "main");
+    const from = await session(async () => {
+      await git(workspace, "switch", "--quiet", "--create", "old", "HEAD~1");
+      await commit(workspace, { "local.txt": "the session's own\n" });
+      for (const branch of ["main", "side"]) {
+        const merged = `origin/${branch}`;
+        await git(workspace, "merge", "--quiet", "--no-edit", merged);
+      }
+    });
+    await rewriteRemote(rewritten);
 
-      const plan = await (await replacement(from)).restore();
+    const plan = await (await replacement(from)).restore();
 
-      expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
-      expect(plan.replacedBase?.lost).toBeUndefined();
-      expect(plan.replacedBase?.elsewhere).toEqual(elsewhere);
-      expect(existsSync(join(workspace, "side.txt"))).toBe("side.txt" in taken);
-      expect(await read("local.txt")).toBe("the session's own\n");
-    },
-  );
+    expect(plan.replacedBase?.elsewhere).toEqual({
+      branches: ["side"],
+      count: 1,
+    });
+    expect((await subjects())[0]).toBe("write local.txt");
+    expect(await read("newer.txt")).toBe("after side left main\n");
+    expect(existsSync(join(workspace, "side.txt"))).toBe(false);
+  });
 
   test.each([
-    ["has", async () => {}],
-    ["dropped", () => git(origin, "branch", "-D", "side")],
+    ["has", async () => {}, "Merge remote-tracking branch 'origin/side'"],
+    ["dropped", () => git(origin, "branch", "-D", "side"), "write local.txt"],
   ])(
     "says nothing of a merged branch from before the base, whose files are put back, that the remote %s",
-    async (_, settle) => {
+    async (_, settle, newest) => {
       await git(other, "switch", "--quiet", "--create", "side");
       await git(other, "switch", "--quiet", "main");
       await commit(other, { "newer.txt": "after side left main\n" });
@@ -2194,43 +2194,11 @@ describe("a light checkpoint whose base commit is gone", () => {
       const plan = await (await replacement(from)).restore();
 
       expect(await read("side.txt")).toBe("theirs\n");
+      expect((await subjects())[0]).toBe(newest);
       expect(plan.replacedBase?.lost).toBeUndefined();
       expect(plan.replacedBase?.elsewhere).toBeUndefined();
     },
   );
-
-  test("says nothing of a merged branch the new history has merged too and gone on from", async () => {
-    await git(other, "switch", "--quiet", "--create", "side");
-    await commit(other, { "side.txt": "theirs\n" });
-    await git(other, "push", "--quiet", origin, "side");
-    await git(other, "switch", "--quiet", "main");
-    await commit(other, { "newer.txt": "after side left main\n" });
-    await git(other, "push", "--quiet", origin, "main");
-    const from = await session(async () => {
-      await git(workspace, "fetch", "--quiet", "origin");
-      await git(workspace, "switch", "--quiet", "side");
-      await commit(workspace, { "local.txt": "the session's own\n" });
-    });
-    await rewriteRemote(rewritten);
-    await git(
-      other,
-      "merge",
-      "--quiet",
-      "--no-edit",
-      "--allow-unrelated-histories",
-      "--strategy-option=ours",
-      "side",
-    );
-    await commit(other, { "side.txt": "theirs, edited since\n" });
-    await git(other, "push", "--quiet", origin, "rewritten:main");
-
-    const plan = await (await replacement(from)).restore();
-
-    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
-    expect(plan.replacedBase?.elsewhere).toBeUndefined();
-    expect(plan.replacedBase?.lost).toBeUndefined();
-    expect(await read("side.txt")).toBe("theirs, edited since\n");
-  });
 
   test("says nothing of a merged branch of another history, whose files are put back", async () => {
     const from = await session(async () => {
@@ -2338,9 +2306,9 @@ describe("a light checkpoint whose base commit is gone", () => {
       await withRemoteBase(from, { merged: [{ commit: "0".repeat(40) }] }),
     );
 
-    const plan = await next.restore();
+    await next.restore();
 
-    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+    expect((await subjects())[0]).toBe("write local.txt");
   });
 
   test("refuses a listed merged commit that is not a commit id", async () => {
@@ -2352,17 +2320,40 @@ describe("a light checkpoint whose base commit is gone", () => {
     await expect(next.restore()).rejects.toThrow("merged");
   });
 
-  test("names the local branch the session was on", async () => {
+  test("moves up to the first commit that conflicts, and names what it could not move", async () => {
     const from = await session(async () => {
-      await git(workspace, "switch", "--quiet", "--create", "feature");
-      await commit(workspace, { "feature.txt": "on a branch of its own\n" });
+      await git(workspace, "switch", "--quiet", "--create", "side");
+      await commit(workspace, { "clash.txt": "on another branch\n" });
+      await git(workspace, "switch", "--quiet", "--create", "partly", "main");
+      await commit(workspace, { "partly.txt": "moves\n" });
+      await commit(workspace, { "clash.txt": "does not\n" });
+      await git(workspace, "switch", "--quiet", "--create", "feature", "main");
+      await commit(workspace, { "feature.txt": "one\n" });
+      await commit(workspace, { "clash.txt": "the session's\n" });
+      await commit(workspace, { "feature.txt": "one\ntwo\n" });
+      for (const path of ["clash.txt", "edited.txt"]) {
+        await writeFile(join(workspace, path), "put aside\n");
+        await git(workspace, "stash", "push", "--quiet", "-m", `of ${path}`);
+      }
     });
     await rewriteRemote(rewritten);
 
     const plan = await (await replacement(from)).restore();
 
-    expect(plan.replacedBase?.head).toBe("feature");
-    expect(plan.replacedBase?.branches).toEqual([]);
+    expect(plan.replacedBase).toMatchObject({
+      conflicts: 1,
+      commits: ["write feature.txt", "write clash.txt"],
+      stashes: ["On feature: of edited.txt", "On feature: of clash.txt"],
+    });
+    expect(plan.replacedBase?.branches.sort()).toEqual(["partly", "side"]);
+    expect(
+      (await git(workspace, "symbolic-ref", "--short", "HEAD")).trim(),
+    ).toBe("feature");
+    expect(await subjects()).toHaveLength(3);
+    expect(await read("feature.txt")).toBe("one\ntwo\n");
+    expect(await read("clash.txt")).toContain("the session's\n");
+    expect((await subjects("partly"))[0]).toBe("write partly.txt");
+    await expect(git(workspace, "rev-parse", "side")).rejects.toThrow();
   });
 
   test("keeps the commit the session moved a submodule on to", async () => {
@@ -2512,8 +2503,11 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     expect(plan.replacedBase?.kept.sort()).toEqual(["edited.txt", "gone.txt"]);
     expect(plan.replacedBase?.conflicts).toBe(1);
-    expect(plan.replacedBase?.branches).toEqual(["side"]);
-    expect(plan.replacedBase?.stashes).toBe(1);
+    expect(plan.replacedBase).toMatchObject({ branches: [], stashes: [] });
+    expect((await subjects("side"))[0]).toBe("write side.txt");
+    expect(await git(workspace, "show", "stash@{0}:both.txt")).toBe(
+      "put aside\n",
+    );
     expect(await read("edited.txt")).toBe("the session's\n");
     expect(await read("gone.txt")).toBe("changed instead\n");
     expect(await read("new.txt")).toContain("<<<<<<< current");
@@ -2643,7 +2637,7 @@ describe("captureOntoChain", () => {
     }) as unknown as WorkspaceCaptureResult;
 
   async function asked(
-    previous: typeof chain & { carried?: string[] },
+    previous: typeof chain & { carried?: string[]; needs?: string[] },
     answers: WorkspaceCaptureResult[],
     options: {
       unsure?: string;
@@ -2720,11 +2714,12 @@ describe("captureOntoChain", () => {
   });
 
   test("does not try a whole bundle again on a light chain", async () => {
+    const light = { carried: ["x"], needs: ["c"] };
     expect(
-      await asked({ ...chain, carried: ["x"] }, [captured(true, true)], {
+      await asked({ ...chain, ...light }, [captured(true, true)], {
         unsure: "main",
       }),
-    ).toEqual([{ base, remoteBase: { ...told, carried: ["x"] } }]);
+    ).toEqual([{ base, remoteBase: { ...told, ...light } }]);
   });
 
   test("keeps a light bundle built on a light chain", async () => {

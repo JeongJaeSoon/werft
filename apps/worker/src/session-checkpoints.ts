@@ -695,6 +695,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           scratch: spool,
           bundles: [...baseFiles, join(spool, "workspace.bundle")],
           needs: light.needs,
+          onto: new Map(),
           ...(light.merged && { merged: light.merged }),
           gitCommit: manifest.workspace.gitCommit,
           untracked: files.map(({ path, executable, parts }) => ({

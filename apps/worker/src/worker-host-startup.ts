@@ -667,7 +667,7 @@ export class WorkerStartup {
       staged: replaced.staged.length,
       commits: replaced.commits.length,
       branches: replaced.branches.length,
-      stashes: replaced.stashes,
+      stashes: replaced.stashes.length,
       ...(replaced.lost === undefined ? {} : { lost: replaced.lost }),
     };
     const ready = (paths: typeof unrestored, left: typeof stash) =>

@@ -60,7 +60,7 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
         ];
   };
   return [
-    "The commit this session started from is gone from the repository, so this workspace is a fresh clone of the branch as it is now, with your changes merged in and left uncommitted.",
+    "A commit this session started from is gone from the repository, so your work was moved onto what the repository has now. Commits, local branches and stash entries that moved are there under new ids, and your uncommitted changes are uncommitted still. Anything that did not move is named below.",
     ...(replaced.conflicts === 0
       ? []
       : [
@@ -74,19 +74,18 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
       "Staged content that differed from the file, which is beside each as .staged",
       replaced.staged,
     ),
-    ...(replaced.head === undefined
-      ? []
-      : [
-          `You were on the local branch ${replaced.head}, which this clone does not have.`,
-        ]),
-    ...listed("Commits of yours that are now uncommitted", replaced.commits),
     ...listed(
-      "Local branches whose commits were not carried",
+      "Commits of yours that could not be moved, whose changes are uncommitted now",
+      replaced.commits,
+    ),
+    ...listed(
+      "Local branches with commits that could not be moved and are not here",
       replaced.branches,
     ),
-    ...(replaced.stashes === 0
-      ? []
-      : [`${replaced.stashes} stash entries were not carried.`]),
+    ...listed(
+      "Stash entries that could not be moved and are not here",
+      replaced.stashes,
+    ),
     ...(replaced.lost === undefined
       ? []
       : [
