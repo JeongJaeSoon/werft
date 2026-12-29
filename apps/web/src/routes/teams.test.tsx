@@ -57,8 +57,6 @@ const PEOPLE_ONLY_HINT =
 const AT = "2026-10-11T00:00:00.000Z";
 // A clock in the year of AT: a date of another year is written with its year.
 const SAME_YEAR = new Date("2026-10-31T00:00:00.000Z");
-const PAGE_DESCRIPTION =
-  "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.";
 const MEMBERS_WITHHELD = "멤버 초대와 관리는 워크스페이스 오너가 합니다.";
 
 const mate: MemberView = {
@@ -638,14 +636,13 @@ describe("팀 화면", () => {
     }
   });
 
-  test("관리 권한이 없는 멤버에게도 팀 상세의 머리말은 화면 설명 한 줄이다", async () => {
+  test("관리 권한이 없는 멤버에게도 팀 상세는 초대와 관리의 안내를 보이지 않는다", async () => {
     const detail = teamServer();
     renderAt(`/members/teams/${TEAM_ID}`, {
       ...detail.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByRole("heading", { level: 2, name: "결제팀" });
-    expect(screen.getByText(PAGE_DESCRIPTION)).toBeDefined();
     expect(screen.queryByText(MEMBERS_WITHHELD)).toBeNull();
   });
 
@@ -655,7 +652,6 @@ describe("팀 화면", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     expect(await screen.findByText(MEMBERS_WITHHELD)).toBeDefined();
-    expect(screen.queryByText(PAGE_DESCRIPTION)).toBeNull();
   });
 
   test("팀 이름 칸은 페이지에 없고, 이름 줄의 [변경]이 이름 바꾸기 대화상자를 연다", async () => {

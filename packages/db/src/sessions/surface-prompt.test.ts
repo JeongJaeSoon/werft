@@ -50,6 +50,44 @@ describe("a pending request's stored payload as the prompt a surface shows", () 
     });
   });
 
+  test.each([
+    [
+      "with what the engine's notice says",
+      { kind: "in_all" as const, count: 20, reason: "reads outside" },
+      {
+        classifierLimit: {
+          kind: "in_all" as const,
+          count: 20,
+          reason: "reads outside",
+        },
+      },
+    ],
+    ["alone, where that does not parse", { kind: "other", count: 0 }, {}],
+  ])("a classifier's verdict %s", async (_, classifier_limit, told) => {
+    const classifier = {
+      verdict: "blocked" as const,
+      reason: "the engine's own words",
+    };
+    expect(
+      await promptOf({
+        kind: "permission",
+        tool: "Bash",
+        input: { command: "ls" },
+        classifier,
+        classifier_limit,
+      }),
+    ).toEqual({
+      kind: "permission",
+      requestId: "req-1",
+      tool: "Bash",
+      input: { command: "ls" },
+      context: {},
+      classifier,
+      ...told,
+      expiresAt: "2026-12-05T10:00:00.000Z",
+    });
+  });
+
   test("an offer of no rules and a classifier that does not parse are left off the permission", async () => {
     expect(
       await promptOf({

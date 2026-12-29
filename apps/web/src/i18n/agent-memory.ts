@@ -10,12 +10,9 @@ export const agentMemoryKo = {
   "agent.memory.forbidden":
     "이 탭은 워크스페이스 오너와 이 에이전트의 관리자만 볼 수 있습니다.",
   "agent.memory.title": "적지 않은 것",
-  "agent.memory.hint":
-    "기억하라고 했는데 적히지 않았으면 여기에 까닭이 있습니다. 따로 둔 글은 읽어 보고 삭제할 수 있습니다.",
+  "agent.memory.hint": "기억하라고 했는데 적히지 않은 것과 그 이유입니다.",
   "agent.memory.loading": "적지 않은 것을 불러오는 중",
   "agent.memory.empty": "적지 않은 것이 없습니다",
-  "agent.memory.emptyHint":
-    "에이전트가 쓴 기억을 받지 않으면 여기에 까닭과 함께 보입니다.",
   "agent.memory.column.text": "내용",
   "agent.memory.column.time": "언제",
   "agent.memory.column.reason": "까닭",
@@ -82,11 +79,9 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
     "Only workspace owners and this agent's managers can see this tab.",
   "agent.memory.title": "Not written down",
   "agent.memory.hint":
-    "If something you asked it to remember is missing, the reason is here. You can read held text and delete it.",
+    "What it was asked to remember and did not write down, and why.",
   "agent.memory.loading": "Loading what was not written down",
   "agent.memory.empty": "Nothing was left out",
-  "agent.memory.emptyHint":
-    "When something the agent wrote is not taken into its memory, it shows here with the reason.",
   "agent.memory.column.text": "Text",
   "agent.memory.column.time": "When",
   "agent.memory.column.reason": "Reason",
@@ -156,12 +151,9 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.forbidden":
     "このタブは、ワークスペースオーナーとこのエージェントの管理者だけが見られます。",
   "agent.memory.title": "書き留めなかった内容",
-  "agent.memory.hint":
-    "覚えるよう頼んだのに残っていない場合、理由はここにあります。別に保管した文章は読んで削除できます。",
+  "agent.memory.hint": "覚えるよう頼んだのに残らなかったものと、その理由です。",
   "agent.memory.loading": "書き留めなかった内容を読み込み中",
   "agent.memory.empty": "書き留めなかった内容はありません",
-  "agent.memory.emptyHint":
-    "エージェントが書いた内容をメモリに取り込まなかったとき、理由とともにここに表示されます。",
   "agent.memory.column.text": "内容",
   "agent.memory.column.time": "日時",
   "agent.memory.column.reason": "理由",

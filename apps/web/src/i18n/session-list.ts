@@ -27,11 +27,9 @@ export const sessionListKo = {
   "sessionList.hidden.one":
     "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
   "sessionList.adminTitle": "세션 관리",
-  "sessionList.adminIntro":
-    "수는 워크스페이스의 모든 세션, 목록은 내가 볼 수 있는 세션입니다.",
+  "sessionList.adminIntro": "숫자는 전체 세션, 목록은 볼 수 있는 세션입니다.",
   "sessionList.admin.requester": "요청자",
   "sessionList.admin.source": "시작한 곳",
-  "sessionList.admin.id": "ID",
   "sessionList.admin.started": "시작",
   "sessionList.admin.duration": "걸린 시간",
   "sessionList.admin.cost": "비용",
@@ -176,10 +174,9 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
   "sessionList.adminTitle": "Sessions",
   "sessionList.adminIntro":
-    "Counts cover every session in the workspace; the list shows the sessions you can see.",
+    "Counts cover every session; the list shows the ones you can see.",
   "sessionList.admin.requester": "Requested by",
   "sessionList.admin.source": "Started from",
-  "sessionList.admin.id": "ID",
   "sessionList.admin.started": "Started",
   "sessionList.admin.duration": "Duration",
   "sessionList.admin.cost": "Cost",
@@ -328,10 +325,9 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
   "sessionList.adminTitle": "セッション管理",
   "sessionList.adminIntro":
-    "件数はワークスペースのすべてのセッション、一覧はあなたが見られるセッションです。",
+    "件数はすべてのセッション、一覧は見られるセッションです。",
   "sessionList.admin.requester": "依頼者",
   "sessionList.admin.source": "開始元",
-  "sessionList.admin.id": "ID",
   "sessionList.admin.started": "開始",
   "sessionList.admin.duration": "所要時間",
   "sessionList.admin.cost": "費用",

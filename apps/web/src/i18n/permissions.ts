@@ -56,15 +56,13 @@ export const permissionsKo = {
     "지금 이 팀에는 아무도 없습니다. 들어오는 사람부터 이 권한을 받습니다.",
   "permissions.teamOwnersOnly":
     "역할이나 예외를 주면 이 팀의 사람은 오너만 넣고 뺄 수 있습니다. 팀 관리자는 넣거나 뺄 수 없습니다.",
-  "permissions.description":
-    "역할로 할 수 있는 일을 정하고, 멤버마다 실제로 할 수 있는 일을 확인합니다.",
   "permissions.matrix": "권한표",
   "permissions.edit": "역할",
   "permissions.assign": "역할 지정",
   "permissions.effective": "멤버별 권한",
   "permissions.base": "기본 권한",
   "permissions.hint":
-    "여기서 허용해도 세션 공유 범위와 에이전트 관리자인지는 할 때마다 따로 확인합니다. '고정' 동작은 역할로 바꿀 수 없습니다. 승인 권한을 주어도 게스트는 멤버의 작업을 승인할 수 없습니다.",
+    "'고정' 동작은 역할로 바꿀 수 없습니다. 여기서 허용해도 세션 공유 범위와 에이전트 관리자인지는 할 때마다 확인하고, 게스트는 멤버의 작업을 승인할 수 없습니다.",
   "permissions.action": "동작",
   "permissions.agentAdmin": "에이전트 관리자",
   "permissions.assignable": "바꿀 수 있음",
@@ -303,15 +301,13 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "No one is in this team now. Whoever joins gets these permissions.",
   "permissions.teamOwnersOnly":
     "Once a team has a role or an exception, only owners add and remove its people. Its team managers cannot.",
-  "permissions.description":
-    "Set what roles allow, and check what each member can actually do.",
   "permissions.matrix": "Matrix",
   "permissions.edit": "Roles",
   "permissions.assign": "Assign roles",
   "permissions.effective": "Access by member",
   "permissions.base": "Default access",
   "permissions.hint":
-    "Even when allowed here, session sharing and whether a person is the agent's manager are checked each time. Fixed actions cannot be changed by a role. A guest can't approve a member's work, even with the right to approve.",
+    "Fixed actions cannot be changed by a role. Even when allowed here, session sharing and whether a person is the agent's manager are checked each time, and a guest can't approve a member's work.",
   "permissions.action": "Action",
   "permissions.agentAdmin": "Agent manager",
   "permissions.assignable": "Can change",
@@ -551,15 +547,13 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "現在このチームにはだれもいません。入った人からこの権限を受け取ります。",
   "permissions.teamOwnersOnly":
     "ロールや例外を割り当てたチームの人は、オーナーだけが追加と削除をできます。チーム管理者はできません。",
-  "permissions.description":
-    "ロールでできることを決め、メンバーごとに実際にできることを確認します。",
   "permissions.matrix": "権限表",
   "permissions.edit": "ロール",
   "permissions.assign": "ロールの割り当て",
   "permissions.effective": "メンバー別の権限",
   "permissions.base": "基本権限",
   "permissions.hint":
-    "ここで許可しても、セッションの共有範囲とエージェント管理者かどうかは毎回確認します。「固定」の操作はロールでは変更できません。承認の権限があっても、ゲストはメンバーの作業を承認できません。",
+    "「固定」の操作はロールでは変更できません。ここで許可しても、セッションの共有範囲とエージェント管理者かどうかは毎回確認し、ゲストはメンバーの作業を承認できません。",
   "permissions.action": "操作",
   "permissions.agentAdmin": "エージェント管理者",
   "permissions.assignable": "変更可",
