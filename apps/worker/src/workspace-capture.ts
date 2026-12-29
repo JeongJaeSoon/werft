@@ -15,7 +15,6 @@ import {
   type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
-  MAX_CHECKPOINT_MERGED,
   OutsideError,
   openWorkspaceFile,
   UNTRACKED_PART_BYTES,
@@ -32,6 +31,7 @@ import {
   unrepresentable,
 } from "./capture-checks.ts";
 import {
+  describeNeeds,
   localSources,
   mergedTips,
   originUpstream,
@@ -1089,55 +1089,12 @@ async function captureWorkspaceOnce(
             remote,
             input.remoteBase?.history ?? {},
           );
-    const needsBelow = async (tip: string) => {
-      const below: string[] = [];
-      for (const need of light?.needs ?? []) {
-        const reached = await workspace([
-          "merge-base",
-          "--is-ancestor",
-          need,
-          tip,
-        ]);
-        if (reached.code === 0) below.push(need);
-      }
-      return below;
-    };
-    // One left to the remote is told by the commits a restore asks for: what
-    // the session may have pushed is gone with any of those below it.
-    const mergedNeeds = new Map<string, CheckpointMergedCommit>();
-    for (const one of merged) {
-      if (!remote.includes(one.commit)) {
-        mergedNeeds.set(one.commit, one);
-        continue;
-      }
-      for (const commit of await needsBelow(one.commit)) {
-        mergedNeeds.set(commit, { ...one, commit });
-      }
-    }
-    // A commit two repositories have is asked of one, the session's own first.
-    const placed = new Set<string>();
-    const place = async (tips: readonly string[]) => {
-      const commits: string[] = [];
-      for (const tip of tips) {
-        if (!remote.includes(tip)) continue;
-        for (const need of await needsBelow(tip)) {
-          if (placed.has(need)) continue;
-          placed.add(need);
-          commits.push(need);
-        }
-      }
-      return commits;
-    };
-    const attachedNeeds: CheckpointAttachedBase[] = [];
-    if (attached.length > 0) {
-      await place(own);
-      for (const { repositoryId, commits } of attached) {
-        const found = await place(commits);
-        if (found.length > 0) {
-          attachedNeeds.push({ repositoryId, commits: found });
-        }
-      }
-    }
+    const described = await describeNeeds(workspace, light?.needs ?? [], {
+      merged,
+      remote,
+      own,
+      attached,
+    });
     const fingerprint = createHash("sha256")
       .update(
         JSON.stringify([
@@ -1166,15 +1123,7 @@ async function captureWorkspaceOnce(
               remoteBase: {
                 ...light,
                 commits: light.needs,
-                ...(mergedNeeds.size === 0
-                  ? {}
-                  : {
-                      merged: [...mergedNeeds.values()].slice(
-                        0,
-                        MAX_CHECKPOINT_MERGED,
-                      ),
-                    }),
-                ...(attachedNeeds.length > 0 && { attached: attachedNeeds }),
+                ...described,
                 history: merged,
               },
             }),

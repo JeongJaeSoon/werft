@@ -573,13 +573,13 @@ export async function advanceCheckpointPointer(
     turnRowId: number | null;
     now: Date;
     versionsHeld: boolean;
-    transcriptBytes?: number;
+    transcriptBytes?: number | undefined;
     runtime?: RuntimeFingerprint;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
-    outputsDigest?: string | null;
+    outputsDigest?: string | null | undefined;
     remoteBaseCommit?: string | undefined;
     remoteBaseAttached?: boolean | null | undefined;
     changes?: CheckpointChanges | undefined;
@@ -2565,15 +2565,11 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
             versionsHeld: input.checkpointVersionsHeld === true,
-            ...(input.checkpointTranscriptBytes === undefined
-              ? {}
-              : { transcriptBytes: input.checkpointTranscriptBytes }),
+            transcriptBytes: input.checkpointTranscriptBytes,
             ...(input.checkpointOutputs === undefined
               ? {}
               : { outputs: input.checkpointOutputs }),
-            ...(input.checkpointOutputsDigest === undefined
-              ? {}
-              : { outputsDigest: input.checkpointOutputsDigest }),
+            outputsDigest: input.checkpointOutputsDigest,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
             remoteBaseAttached: input.checkpointRemoteBaseAttached,
             ...(input.checkpointRuntime === undefined
@@ -2872,15 +2868,11 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: target.turnRowId,
           now,
           versionsHeld: input.checkpointVersionsHeld === true,
-          ...(input.checkpointTranscriptBytes === undefined
-            ? {}
-            : { transcriptBytes: input.checkpointTranscriptBytes }),
+          transcriptBytes: input.checkpointTranscriptBytes,
           ...(input.checkpointOutputs === undefined
             ? {}
             : { outputs: input.checkpointOutputs }),
-          ...(input.checkpointOutputsDigest === undefined
-            ? {}
-            : { outputsDigest: input.checkpointOutputsDigest }),
+          outputsDigest: input.checkpointOutputsDigest,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
           remoteBaseAttached: input.checkpointRemoteBaseAttached,
           ...(input.checkpointRuntime === undefined

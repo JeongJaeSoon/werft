@@ -876,9 +876,7 @@ export function createWorkerGateway(
       revision: ref.revision,
       manifestRef: ref.manifest_ref,
       manifestSha256: ref.manifest_sha256,
-      ...(ref.manifest_version === undefined
-        ? {}
-        : { manifestVersion: ref.manifest_version }),
+      ...(ref.manifest_version && { manifestVersion: ref.manifest_version }),
       versionsHeld: verdict.versionsHeld === true,
       ...(verdict.transcriptBytes === undefined
         ? {}

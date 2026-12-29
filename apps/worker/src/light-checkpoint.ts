@@ -261,6 +261,30 @@ export type AttachedKnown = {
 };
 
 /**
+ * `AttachedKnown` once the checkpoint of `light` is restored at `head`: `gone`
+ * are its commits the remotes lost, and `unpinned` the repositories the claim
+ * named no commit of.
+ */
+export function attachedKnown(
+  light: CheckpointRemoteBase | undefined,
+  gone: readonly string[],
+  unpinned: readonly string[],
+  head: string | undefined,
+): AttachedKnown {
+  const named = (light?.attached ?? []).map(({ repositoryId, commits }) => ({
+    repositoryId,
+    commits: commits.filter((commit) => !gone.includes(commit)),
+  }));
+  return {
+    named,
+    unpinned: unpinned.filter(
+      (id) => !named.some(({ repositoryId }) => repositoryId === id),
+    ),
+    head,
+  };
+}
+
+/**
  * What the next bundle may leave to the repositories the session attached: the
  * commits the checkpoint it went on from named, and the one the claim says the
  * session was first given. A repository the claim no longer has is not here,

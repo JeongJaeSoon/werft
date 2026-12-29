@@ -49,7 +49,6 @@ import {
   type WorkspaceArtifact,
   workingTreeSnapshotMismatch,
   workspacePathsProblem,
-  writeWorkspaceFile,
 } from "@werft-ai/runtime-core";
 import {
   claimExpectations,
@@ -83,6 +82,7 @@ import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   type AttachedKnown,
   attachedCommits,
+  attachedKnown,
   attachMoved,
   captureOntoChain,
   type LeftToRemote,
@@ -123,6 +123,7 @@ import {
   downloadAll,
   restoredFiles,
   spooledParts,
+  writeSpooledFiles,
 } from "./restore-artifacts.ts";
 import {
   answeredBusy,
@@ -133,7 +134,6 @@ import {
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
-  unavailableAs,
   versionsOf,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
@@ -761,34 +761,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           staged,
         });
         spool = tree.kept ?? spool;
-        // Each part streamed from its spool file, which goes once the last
-        // file that names it is written: a restore holds at most one more
-        // copy of the untracked bytes than the workspace does.
-        const uses = new Map<string, number>();
-        for (const file of files) {
-          for (const part of file.parts) {
-            uses.set(part.key, (uses.get(part.key) ?? 0) + 1);
-          }
-        }
-        for (const file of files) {
-          signal.throwIfAborted();
-          const refusal = await writeWorkspaceFile({
-            bytes: spooledParts(spool, spooled, file.parts),
-            executable: file.executable,
-            path: file.path,
-            workspaceRoot,
-          });
-          if (refusal !== undefined) throw unavailableAs(refusal);
-          for (const part of file.parts) {
-            const left = (uses.get(part.key) ?? 1) - 1;
-            uses.set(part.key, left);
-            if (left === 0) {
-              await rm(join(spool, spooled.get(part.key) as string), {
-                force: true,
-              });
-            }
-          }
-        }
+        await writeSpooledFiles(files, spool, spooled, workspaceRoot, signal);
       }
       signal.throwIfAborted();
       // Last, on the volume the new tree is already on: the transcript was
@@ -815,10 +788,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         ? this.#options.instructionsCommit?.()
         : undefined;
       const own = still(light ? ownCommits(light) : []);
-      const named = light?.attached?.map(({ repositoryId, commits }) => ({
-        repositoryId,
-        commits: still(commits),
-      }));
       const known =
         tree === undefined || current === undefined || repository === null
           ? { commits: [...own, ...(cloned ? [cloned] : [])] }
@@ -842,13 +811,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         runtime,
         store,
         remote: known,
-        attached: {
-          named,
-          unpinned: unpinned.filter(
-            (id) => !named?.some(({ repositoryId }) => repositoryId === id),
-          ),
-          head: tree?.staged.head,
-        },
+        attached: attachedKnown(light, gone, unpinned, tree?.staged.head),
         history: {
           merged: light?.merged,
           restored: tree?.staged.head,
