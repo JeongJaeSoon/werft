@@ -57,12 +57,14 @@ const options: SlackPromptMessageOptions = {
     conversationScope: null,
   }).guard,
 };
-const windowOf = (prompt: Permission, over = {}) =>
+const viewOf = (prompt: Permission, over = {}) =>
   slackRequestView(
     prompt,
     { s: SESSION, r: "req_1", c: "D0ME", m: "1.2", t: "1.1", h: true },
     { ...options, ...over },
-  ).blocks as Block[];
+  );
+const windowOf = (prompt: Permission, over = {}) =>
+  viewOf(prompt, over).blocks as Block[];
 
 /** What is written in the blocks, one after another. */
 const written = (blocks: Block[]) =>
@@ -230,15 +232,46 @@ describe("the window a permission request is answered in", () => {
           `${copy.tooLong} <${LINK}|${copy.seeOnWeb}>`,
         );
         expect(answersOf(blocks)).toEqual([permissionAllow, permissionDeny]);
-        // What Slack takes in one view.
-        expect(blocks.length).toBeLessThanOrEqual(100);
-        expect(Buffer.byteLength(said)).toBeLessThan(250_000);
 
         const nowhere = windowOf(asked(tool, input), {
           locale,
           linkUrl: undefined,
         });
         expect(nowhere.at(-3)?.text?.text).toBe(copy.tooLong);
+      }
+    },
+  );
+
+  // As JSON, one of these takes three bytes or more, or is written as two or six.
+  test.each([
+    ["Hangul", "가"],
+    ["line ends", "\n"],
+    ["quotes", '"'],
+    ["control characters", "\u0001"],
+    ["emoji", "🙂"],
+    ["plain letters", "x"],
+  ])(
+    "is within what Slack takes in one view, however long the input: %s",
+    (_, one) => {
+      const long = `a${one.repeat(300_000)}b`;
+      const inputs = [
+        asked("Write", { file_path: "a.md", content: long }),
+        asked("Bash", { command: long }),
+        asked("Write", { file_path: long, content: long }),
+        asked(
+          "mcp__github__submit_review",
+          Object.fromEntries(
+            Array.from({ length: 3000 }, (_, i) => [`${i}${one}`, one]),
+          ),
+        ),
+      ];
+      for (const locale of ["ko", "en", "ja"] satisfies UserLocale[]) {
+        for (const prompt of inputs) {
+          const view = viewOf(prompt, { locale });
+          expect((view.blocks as Block[]).length).toBeLessThanOrEqual(100);
+          const sent = JSON.stringify({ trigger_id: "1.2.a", view });
+          expect(Buffer.byteLength(sent)).toBeLessThan(250_000);
+        }
       }
     },
   );
