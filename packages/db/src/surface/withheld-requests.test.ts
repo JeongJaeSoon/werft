@@ -9,12 +9,15 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresConsoleChanges,
   createPostgresPendingRequests,
+  createPostgresSessionFleet,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { answerableRequest } from "../sessions/index.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -251,13 +254,47 @@ test("one still open in work handed on shows what it asks, until it is over", as
   expect((await read([id])).shown).not.toContain("KEPT");
 });
 
-test("one whose session takes no answer any more is not listed as open", async () => {
+test("one whose session takes no answer any more is open nowhere", async () => {
   const id = await asked(3, "permission", "open");
+  const owner = stage.workspaceId;
+  const viewer = {
+    userId: stage.userId,
+    apiKeyId: null,
+    agentIds: [stage.agentId],
+    privateChannels: [stage.conversationId],
+  };
+  const open = async () => {
+    const [change] =
+      (
+        await createPostgresConsoleChanges(db).changesFor(
+          owner,
+          [sessionId],
+          [viewer],
+        )
+      )[0] ?? [];
+    const fleet = createPostgresSessionFleet(db);
+    return {
+      session: (await requests().listOpen(owner, sessionId))?.length,
+      inbox: (await requests().listOpenAcross(owner, viewer, 10)).length,
+      places: (await requests().openPlacesAcross?.(owner))?.length,
+      fleet: (await fleet.openRequests(owner, {}, viewer, 10)).length,
+      console: change?.open_request_ids.length,
+      card: (await answerableRequest(db, sql`${id}`, sql`${sessionId}::uuid`))
+        .length,
+    };
+  };
+  const everywhere = (count: number) => ({
+    session: count,
+    inbox: count,
+    places: count,
+    fleet: count,
+    console: count,
+    card: count,
+  });
+  expect(await open()).toEqual(everywhere(1));
   await lay(sql`UPDATE sessions SET source_deleted_at = now()
     WHERE id = ${sessionId}::uuid`);
-  const owner = stage.workspaceId;
-  expect(await requests().listOpen(owner, sessionId)).toEqual([]);
-  expect(await requests().openPlacesAcross?.(owner)).toEqual([]);
+  expect(await open()).toEqual(everywhere(0));
   expect((await requests().displayOf(owner, sessionId, id))?.state).toBe(
     "closed",
   );

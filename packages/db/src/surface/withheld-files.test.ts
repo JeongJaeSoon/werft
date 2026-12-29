@@ -515,6 +515,10 @@ describe("[보안] a deleted request's files are withheld in", () => {
     expect(files.unnamed).toEqual([]);
     await change(1, "src/a.ts", undefined, copy);
     expect((await withheld(copy)).unnamed).toEqual(["source_emptied"]);
+    // Its list is of out/ alone, and says nothing of the others.
+    await lay(sql`UPDATE checkpoints SET changed_outputs = '[]'
+      WHERE session_id = ${copy}::uuid`);
+    expect((await withheld(copy)).unnamed).toEqual(["source_emptied"]);
   });
 
   test("a copy of the session, and a copy of that", async () => {
