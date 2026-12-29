@@ -20,7 +20,9 @@ test("[보안] what an assistant's session met on the web is read in these place
       continue;
     }
     const text = await Bun.file(join(ROOT, file)).text();
-    if (/\bweb_addresses\b|\bwebAddresses\b/.test(text)) found.push(file);
+    if (/(\b|_)web_addresses\b|\b(w|writtenW)ebAddresses\b/.test(text)) {
+      found.push(file);
+    }
   }
   expect(found.sort()).toEqual(Object.keys(READERS).sort());
 });

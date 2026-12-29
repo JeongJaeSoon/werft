@@ -21,6 +21,14 @@ CREATE TABLE "web_read_grants" (
 	CONSTRAINT "web_read_grants_network_check" CHECK ("web_read_grants"."network" IN ('public', 'private'))
 );
 --> statement-breakpoint
+CREATE TABLE "written_web_addresses" (
+	"person_id" uuid NOT NULL,
+	"digest" "bytea" NOT NULL,
+	CONSTRAINT "written_web_addresses_person_id_digest_pk" PRIMARY KEY("person_id","digest"),
+	CONSTRAINT "written_web_addresses_digest_check" CHECK (octet_length("written_web_addresses"."digest") = 32)
+);
+--> statement-breakpoint
+ALTER TABLE "written_web_addresses" ADD CONSTRAINT "written_web_addresses_person_id_users_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "web_addresses" ADD CONSTRAINT "web_addresses_person_id_users_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "web_addresses" ADD CONSTRAINT "web_addresses_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "web_read_grants" ADD CONSTRAINT "web_read_grants_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

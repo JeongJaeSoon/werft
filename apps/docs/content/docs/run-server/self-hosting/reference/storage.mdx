@@ -142,7 +142,7 @@ API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이�
 
 설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 만료 `7`일 전에 스레드와 콘솔에 알리고, 만료되면 숨긴다. 되살릴 수 있는 `7`일이 지나면 열린 세션을 닫고 purge job이 완전히 삭제한다. 알린 뒤 스레드에 활동이 있거나 대기·실행 중인 세션은 빠진다. 에이전트가 건 기다리기가 남았거나 스레드에 때가 안 된 [리마인드](/sessions/lifecycle#follow-ups)가 있으면, 끝날 때까지 알리지도 숨기지도 않는다.
 
-- **지우는 것**: 세션 이벤트, checkpoint 행과 객체(`sessions/<id>/`), 보관 이벤트(`session-archive/`), push 기록, `slack_outbox`. 세션과 turn 행은 뼈대만 남긴다. receipt, 도구 호출, 사용량, PR, 대화 기록, 메모리는 남고 `purge_inactive_session` receipt를 적는다.
+- **지우는 것**: 세션 이벤트, checkpoint 행과 객체(`sessions/<id>/`), 보관 이벤트(`session-archive/`), push 기록, `slack_outbox`. 세션과 turn 행은 뼈대만 남긴다. receipt, 도구 호출, 사용량, PR, 대화 기록, 메모리, [비서가 쓴 웹 주소를 알아보는 값](#삭제해도-남는-것)은 남고 `purge_inactive_session` receipt를 적는다.
 - **일정**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 한 번(UTC 자정) 돌린다. [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)과 겹치지 않게 한다. 손으로 돌리는 명령은 다음과 같다.
 
 ```bash
@@ -193,6 +193,7 @@ purge job은 내용을 지우기 전에 [지운 기록](/run-server/self-hosting
 | 대화에서 만든 루틴 | `routines.name`, `routines.instructions` | 루틴의 설정에서 고친다. 삭제하기 전의 화면이 그런 루틴을 알려 준다 |
 | Werft 비서에 만든 개인 루틴 | `person_routines.name`, `person_routines.instructions` | 그 사람만 고치거나 삭제한다. 루틴을 삭제하면 이름과 지시도 비운다 |
 | 세션이 나간 주소와 경로. 물음표 뒤의 값은 가려서 저장한다 | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | 감사 기록이라 고칠 수 없다 |
+| 비서가 쓴 웹 주소를 알아보는 값. 주소로 되돌릴 수 없다 | `written_web_addresses.digest` | 할 일은 없다. 누구의 것인지만 함께 남고, 비서를 삭제하면 지워진다 |
 | 감사 보기로 읽을 때 적은 사유 | `authz_decisions.justification` | 감사 기록이라 고칠 수 없다. 사유에 내용을 옮겨 적지 않는다 |
 
 감사 기록의 행은 모두 남는다. 다만 삭제한 대화의 감사 기록에서는 거절된 push의 파일 목록(`receipts.result`)과 오류 글(`receipts.error`)을 비우고, 오류 글 자리에 삭제로 비웠다고 적는다. 누가 언제 무엇을 했는지, 결과, 오류 코드, 브랜치, commit은 그대로다. 이미 내보낸 사본과 [파일 저장소에 둔 사본](#감사-기록의-사본)에는 비우기 전의 것이 남는다.

@@ -15,7 +15,13 @@ import {
 } from "@werft-ai/system/web-addresses";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessions, webAddresses } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  sessions,
+  webAddresses,
+  writtenWebAddresses,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { isAssistantSession } from "./assistant-session.ts";
 import type { WebAddressKind } from "./schema-web-reads.ts";
@@ -159,7 +165,9 @@ export async function keepMetAddresses(
   }));
   const asked = rows.flatMap(({ own }) => own.map(({ digest }) => digest));
   const written = new Map<string, Set<string | null>>();
+  const writtenBefore = new Set<string>();
   for (let at = 0; at < asked.length; at += 5_000) {
+    const digests = asked.slice(at, at + 5_000);
     const kept = await tx
       .select({
         kind: webAddresses.kind,
@@ -170,12 +178,25 @@ export async function keepMetAddresses(
       .where(
         and(
           eq(webAddresses.personId, place.personId),
-          inArray(webAddresses.digest, asked.slice(at, at + 5_000)),
+          inArray(webAddresses.digest, digests),
         ),
       );
     for (const row of kept) {
       const key = `${row.kind}:${Buffer.from(row.digest).toString("hex")}`;
       written.set(key, (written.get(key) ?? new Set()).add(row.sessionId));
+    }
+    // Read second: a deletion under way moves a row from there to here.
+    const left = await tx
+      .select({ digest: writtenWebAddresses.digest })
+      .from(writtenWebAddresses)
+      .where(
+        and(
+          eq(writtenWebAddresses.personId, place.personId),
+          inArray(writtenWebAddresses.digest, digests),
+        ),
+      );
+    for (const { digest } of left) {
+      writtenBefore.add(Buffer.from(digest).toString("hex"));
     }
   }
   await keep(
@@ -185,10 +206,11 @@ export async function keepMetAddresses(
       .filter(
         ({ own }) =>
           !own.some(({ kind, digest, inSession }) => {
-            const where = written.get(`${kind}:${digest.toString("hex")}`);
-            return (
-              where !== undefined && (!inSession || where.has(place.sessionId))
-            );
+            const key = digest.toString("hex");
+            const where = written.get(`${kind}:${key}`);
+            return inSession
+              ? where?.has(place.sessionId)
+              : where !== undefined || writtenBefore.has(key);
           }),
       )
       .map(({ exact }) => ({ kind: "met" as const, digest: exact })),
@@ -371,12 +393,58 @@ export async function sessionMetAddress(
   return (await metAmong(db, place, [exact])).has(exact);
 }
 
-/** Forgets the addresses of the topics `topics` selects, with their words. */
-export async function dropWebAddressesOfTopics(
+/**
+ * Forgets the addresses of the rows `rows` selects of `w`, but for whose they
+ * are and the digests of those the assistant wrote. Of an assistant that is
+ * deleted nothing is left. Answers how many rows went.
+ */
+async function drop(tx: Database, rows: SQL): Promise<number> {
+  const agentOf = sql`coalesce(
+    (SELECT t.agent_id FROM conversation_topics t WHERE t.id = w.topic_id),
+    (SELECT r.agent_id FROM ${sessions} s
+      JOIN ${agentReleases} r ON r.id = s.agent_release_id
+      WHERE s.id = w.session_id))`;
+  // Held to the end, so that a deletion of the assistant comes before this
+  // reads it, or after what is left here can be seen.
+  await tx.execute(sql`
+    SELECT 1 FROM ${agents} a
+    WHERE a.id IN (SELECT ${agentOf} FROM ${webAddresses} w WHERE ${rows})
+    FOR SHARE`);
+  await tx.execute(sql`
+    INSERT INTO ${writtenWebAddresses} (person_id, digest)
+    SELECT DISTINCT w.person_id, w.digest FROM ${webAddresses} w
+    WHERE ${rows} AND w.kind IN ('given', 'said')
+      AND EXISTS (SELECT 1 FROM ${agents} a
+        WHERE a.id = ${agentOf} AND a.deleted_at IS NULL)
+    ORDER BY 1, 2
+    ON CONFLICT DO NOTHING`);
+  const gone = await tx.execute(
+    sql`DELETE FROM ${webAddresses} w WHERE ${rows} RETURNING w.id`,
+  );
+  return rowsOf(gone).length;
+}
+
+/** `drop` for the topics `topics` selects, with their words. */
+export const dropWebAddressesOfTopics = (tx: Database, topics: SQL) =>
+  drop(tx, sql`w.topic_id IN (${topics})`);
+
+/** `drop` for a session, with its content. */
+export const dropWebAddressesOfSession = (db: Database, sessionId: string) =>
+  db.transaction((tx) => drop(tx, sql`w.session_id = ${sessionId}::uuid`));
+
+/**
+ * Forgets what is left of deleted sessions with this agent, if it is the
+ * assistant: a workspace has one, so all that its members have left.
+ */
+export async function dropWrittenAddressesOfAssistant(
   tx: Database,
-  topics: SQL,
+  agentId: string,
 ): Promise<void> {
-  await tx.delete(webAddresses).where(sql`topic_id IN (${topics})`);
+  await tx.execute(sql`
+    DELETE FROM ${writtenWebAddresses} w
+    USING memberships m, ${agents} a
+    WHERE a.id = ${agentId}::uuid AND a.kind = 'assistant'
+      AND m.workspace_id = a.workspace_id AND w.person_id = m.user_id`);
 }
 
 /** The person whose session with the assistant this is; null for any other. */

@@ -14,6 +14,7 @@ import { keepAnsweredAddresses } from "../conversations/assistant-words.ts";
 import { deleteTopicContents } from "../conversations/topic-contents.ts";
 import { createPostgresWebTaskDrafts } from "../conversations/web-task-drafts.ts";
 import {
+  createPostgresAgentStore,
   createPostgresSessionPurge,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -24,10 +25,12 @@ import { rowsOf } from "../statement-rows.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { idOf, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
+  dropWrittenAddressesOfAssistant,
   keepGivenToTool,
   keepMetAddresses,
   keepSentAddresses,
@@ -367,9 +370,38 @@ test("[보안] what is kept is no address, and is not the same for two people", 
   expect(first.filter((digest) => second.includes(digest))).toEqual([]);
 });
 
-test("[보안] a session's and a talk's go when they are deleted", async () => {
+const MADE = "https://made.example/x?q=1";
+
+/** The purge both the cleanup of unused sessions and a deletion end in. */
+async function purge(sessionId: string) {
+  await seedSessionCleanup(db, {
+    sessionId,
+    workspaceId: world.workspaceId,
+    state: "purging",
+  });
+  return createPostgresSessionPurge(db, "disabled").rows(sessionId);
+}
+
+const deleteTalk = () =>
+  deleteTopicContents(
+    db,
+    sql`SELECT id FROM conversation_topics
+      WHERE conversation_id = ${dm.conversationId}::uuid`,
+    [],
+  );
+
+const written = async () =>
+  rowsOf<Record<string, unknown>>(
+    await db.execute(sql`
+      SELECT * FROM written_web_addresses
+      WHERE person_id = ${dm.userId}::uuid`),
+  );
+
+test("[보안] a session's and a talk's go when they are deleted, and of those the assistant wrote whose and a digest stay", async () => {
   const one = await session(`read ${A}`);
-  await one.given({ note: "https://made.example/" });
+  await one.given({ note: MADE });
+  const { turnId } = await dm.writeOnWeb("and?");
+  await keepAnsweredAddresses(db, turnId, "see https://said.example/");
   const left = async () =>
     rowsOf<{ of_session: number; of_topic: number }>(
       await db.execute(sql`
@@ -377,19 +409,82 @@ test("[보안] a session's and a talk's go when they are deleted", async () => {
           count(topic_id)::int AS of_topic
         FROM web_addresses WHERE person_id = ${dm.userId}::uuid`),
     )[0];
-  expect(await left()).toEqual({ of_session: 3, of_topic: 1 });
-  await seedSessionCleanup(db, {
-    sessionId: one.sessionId,
-    workspaceId: world.workspaceId,
-    state: "purging",
-  });
-  await createPostgresSessionPurge(db, "disabled").rows(one.sessionId);
-  expect(await left()).toEqual({ of_session: 0, of_topic: 1 });
-  await deleteTopicContents(
-    db,
-    sql`SELECT id FROM conversation_topics
-      WHERE conversation_id = ${dm.conversationId}::uuid`,
-    [],
-  );
+  expect(await left()).toEqual({ of_session: 3, of_topic: 2 });
+  await purge(one.sessionId);
+  expect(await left()).toEqual({ of_session: 0, of_topic: 2 });
+  expect(await written()).toHaveLength(1);
+  await deleteTalk();
   expect(await left()).toEqual({ of_session: 0, of_topic: 0 });
+  const rows = await written();
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
+    expect(Object.keys(row).sort()).toEqual(["digest", "person_id"]);
+  }
+});
+
+test("[보안] an address the assistant wrote in a deleted session or talk is met no more than before, by its person alone", async () => {
+  const said = "https://said.example/x?q=1";
+  const one = await session();
+  await one.given({ note: MADE });
+  const { turnId } = await dm.writeOnWeb("and?");
+  await keepAnsweredAddresses(db, turnId, `see ${said}`);
+  await purge(one.sessionId);
+  await deleteTalk();
+  for (const address of [MADE, said]) {
+    const next = await session();
+    await next.linked(address);
+    expect(await next.met(address)).toBe(false);
+    await next.answered(address);
+    expect(await next.met(address)).toBe(false);
+    // As with a live session's, a search finds it for itself.
+    await next.searched(address);
+    expect(await next.met(address)).toBe(true);
+  }
+  dm = await world.person();
+  const others = await session();
+  await others.answered(`${MADE} ${said}`);
+  expect(await others.met(MADE)).toBe(true);
+  expect(await others.met(said)).toBe(true);
+});
+
+test("[보안] what stays of deleted sessions goes with their person", async () => {
+  const one = await session();
+  await one.given({ note: MADE });
+  await purge(one.sessionId);
+  // Given to a person with no other row, which would hold the deletion back.
+  const id = randomUUID();
+  await db.execute(sql`
+    INSERT INTO users (id, email, display_name)
+    VALUES (${id}::uuid, ${`${id}@example.invalid`}, 'gone')`);
+  const moved = await db.execute(sql`
+    UPDATE written_web_addresses SET person_id = ${id}::uuid
+    WHERE person_id = ${dm.userId}::uuid RETURNING digest`);
+  expect(rowsOf(moved)).toHaveLength(1);
+  await db.execute(sql`DELETE FROM users WHERE id = ${id}::uuid`);
+  const left = await db.execute(sql`
+    SELECT 1 FROM written_web_addresses WHERE person_id = ${id}::uuid`);
+  expect(rowsOf(left)).toEqual([]);
+});
+
+test("[보안] what stays of deleted sessions goes with the assistant, and nothing stays of those deleted after it", async () => {
+  const all = async () =>
+    rowsOf(await db.execute(sql`SELECT 1 FROM written_web_addresses`)).length;
+  const [first, later] = [await session(), await session()];
+  await first.given({ note: MADE });
+  await later.given({ note: MADE });
+  await purge(first.sessionId);
+  // Of another agent's deletion nothing here goes.
+  await dropWrittenAddressesOfAssistant(db, randomUUID());
+  expect(await written()).toHaveLength(1);
+  const admin = await person(db, world.workspaceId, "admin");
+  const removed = await createPostgresAgentStore(db).archive({
+    principal: admin,
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    deletedBy: idOf(admin),
+  });
+  expect(removed.outcome).toBe("archived");
+  expect(await all()).toBe(0);
+  await purge(later.sessionId);
+  expect(await all()).toBe(0);
 });

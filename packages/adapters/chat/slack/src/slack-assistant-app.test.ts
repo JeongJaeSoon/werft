@@ -104,7 +104,10 @@ async function setup(icon: (appId: string) => Promise<void>) {
     manifest: (appId: string) =>
       slack.state.apps.get(appId)?.manifest as {
         display_information: { name: string };
-        features: { bot_user: { display_name: string } };
+        features: {
+          app_home: { agent_tasks_enabled?: boolean };
+          bot_user: { display_name: string };
+        };
         oauth_config: { scopes: { bot: string[] } };
         settings: { event_subscriptions: { bot_events: string[] } };
       },
@@ -163,6 +166,28 @@ test("its name follows the primary owner's language, and nothing else of it chan
     settings: before.settings,
   });
   expect(manifest(other)).toEqual(untouched);
+});
+
+test("the assistant's app shows no Tasks tab, an agent's as it was", async () => {
+  const { service, make, manifest, later } = await setup(async () => {});
+  const [own, other] = [await make(ASSISTANT), await make(OTHER)];
+  expect(manifest(own).features.app_home.agent_tasks_enabled).toBe(false);
+  expect(manifest(other).features.app_home).not.toHaveProperty(
+    "agent_tasks_enabled",
+  );
+  // Turned on in Slack's own settings.
+  for (const appId of [own, other]) {
+    manifest(appId).features.app_home.agent_tasks_enabled = true;
+  }
+  for (const [agent, sent] of [
+    ["assistant", 1],
+    [undefined, 0],
+  ] as const) {
+    later();
+    expect((await service.syncAgentAppManifests(agent)).sent).toBe(sent);
+  }
+  expect(manifest(own).features.app_home.agent_tasks_enabled).toBe(false);
+  expect(manifest(other).features.app_home.agent_tasks_enabled).toBe(true);
 });
 
 test("an app Slack gives no picture is made all the same", async () => {

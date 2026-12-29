@@ -4,6 +4,7 @@ import {
   check,
   index,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -31,7 +32,8 @@ export type WebAddressKind = (typeof WEB_ADDRESS_KINDS)[number];
  * The web addresses a person's sessions with the assistant met and the ones
  * it wrote, by salted digest alone: a session's, or those of the topic it was
  * opened from. A digest is of what the person or the assistant wrote, so it
- * is shown and logged nowhere, and goes with its session or topic.
+ * is shown and logged nowhere, and goes with its session or topic. Of the
+ * addresses the assistant wrote, `writtenWebAddresses` keeps the digest.
  */
 export const webAddresses = pgTable(
   "web_addresses",
@@ -67,6 +69,28 @@ export const webAddresses = pgTable(
     ),
     check(
       "web_addresses_digest_check",
+      sql`octet_length(${table.digest}) = 32`,
+    ),
+  ],
+);
+
+/**
+ * The addresses the assistant wrote (`given`, `said`) in sessions and topics
+ * since deleted: whose, and the digest `webAddresses` held. No column may say
+ * which session or when. A row goes with its person, or with the assistant.
+ */
+export const writtenWebAddresses = pgTable(
+  "written_web_addresses",
+  {
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    digest: bytea().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.personId, table.digest] }),
+    check(
+      "written_web_addresses_digest_check",
       sql`octet_length(${table.digest}) = 32`,
     ),
   ],

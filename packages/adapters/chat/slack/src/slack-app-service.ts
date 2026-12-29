@@ -1371,7 +1371,8 @@ function manifestOf(
     redirectUrl: record.redirectUrl,
     eventsUrl: sent.eventsUrl,
     permissions: sent.permissions ?? slackAppPermissions(record),
-    tasksTab: sent.tasksTab,
+    // A person's tasks with the assistant are not shown in Slack's own tab.
+    tasksTab: agent.assistant ? false : sent.tasksTab,
   });
 }
 

@@ -157,6 +157,7 @@ import {
 } from "./sessions/team-change-requests.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
+import { dropWrittenAddressesOfAssistant } from "./sessions/web-addresses.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -869,10 +870,12 @@ export function createPostgresAgentStore(
       await lockFolder(tx, agent.agentId);
       await agentLaterWork.lock(tx, agent);
     },
-    end: async (tx, agent) => ({
-      routineIds: await agentLaterWork.end(tx, agent),
-      memoryFiles: await purgeAgentMemory(tx, deletions, agent),
-    }),
+    async end(tx, agent) {
+      const routineIds = await agentLaterWork.end(tx, agent);
+      const memoryFiles = await purgeAgentMemory(tx, deletions, agent);
+      await dropWrittenAddressesOfAssistant(tx, agent.agentId);
+      return { routineIds, memoryFiles };
+    },
   });
   return {
     ...store,

@@ -421,6 +421,7 @@ describe("database schema", () => {
       "workspace_mcp_servers",
       "workspace_permission_policies",
       "workspaces",
+      "written_web_addresses",
     ]);
   });
 
