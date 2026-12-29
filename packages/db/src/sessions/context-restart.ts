@@ -117,6 +117,7 @@ export async function restoreUnmet(
     workspaceRestore?: boolean;
     workspaceStale?: boolean;
     remoteBaseRestore?: boolean;
+    attachedBaseRestore?: boolean;
   },
   session: SessionRow,
 ) {
@@ -132,9 +133,12 @@ export async function restoreUnmet(
     return { outcome: "workspace_restore_unsupported" } as const;
   }
   const restores = hasRestorePoint(session) || holdsWorkspaceRestore(session);
-  if (worker.remoteBaseRestore === true || !restores) return null;
+  if (worker.attachedBaseRestore === true || !restores) return null;
   const [pointer] = await tx
-    .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+    .select({
+      remoteBaseCommit: checkpoints.remoteBaseCommit,
+      remoteBaseAttached: checkpoints.remoteBaseAttached,
+    })
     .from(checkpoints)
     .where(
       and(
@@ -142,7 +146,10 @@ export async function restoreUnmet(
         eq(checkpoints.revision, session.checkpointRevision as number),
       ),
     );
-  return pointer?.remoteBaseCommit
+  if (pointer?.remoteBaseAttached) {
+    return { outcome: "attached_base_restore_unsupported" } as const;
+  }
+  return pointer?.remoteBaseCommit && worker.remoteBaseRestore !== true
     ? ({ outcome: "remote_base_restore_unsupported" } as const)
     : null;
 }

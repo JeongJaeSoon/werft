@@ -144,7 +144,10 @@ describe("serviceCheckpointVerifier", () => {
 
   test("carries a remote base's first commit to the pointer row, and none for a manifest without one", async () => {
     const commits = ["a".repeat(40), "b".repeat(40)];
-    const verdictOf = async (remoteBase?: { commits: string[] }) =>
+    const verdictOf = async (remoteBase?: {
+      commits: string[];
+      attached?: unknown[];
+    }) =>
       serviceCheckpointVerifier({
         async verifyAttemptManifest() {
           return {
@@ -162,8 +165,12 @@ describe("serviceCheckpointVerifier", () => {
         at: new Date("2026-12-21T00:00:00Z"),
       });
 
-    expect(await verdictOf({ commits })).toMatchObject({
+    const own = await verdictOf({ commits });
+    expect(own).toMatchObject({ remoteBaseCommit: commits[0] });
+    expect(own).not.toHaveProperty("remoteBaseAttached");
+    expect(await verdictOf({ commits, attached: [{}] })).toMatchObject({
       remoteBaseCommit: commits[0],
+      remoteBaseAttached: true,
     });
     expect(await verdictOf()).not.toHaveProperty("remoteBaseCommit");
   });

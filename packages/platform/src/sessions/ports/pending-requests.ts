@@ -406,6 +406,7 @@ export type ApprovalCheckpointCommit = {
   versionsHeld: boolean;
   transcriptBytes?: number;
   runtime?: RuntimeFingerprint;
+  remoteBaseAttached?: true;
   remoteBaseCommit?: string;
   answersThrough: number;
 };

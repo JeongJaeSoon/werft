@@ -48,8 +48,10 @@ let db: Database;
 let gateway: WorkerGateway;
 // What the next verified checkpoint names as its remote base, if anything.
 let verdictBase: string | undefined;
+let verdictAttached = false;
 
 beforeEach(async () => {
+  verdictAttached = false;
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   verdictBase = undefined;
@@ -61,6 +63,7 @@ beforeEach(async () => {
           ...(verdictBase === undefined
             ? {}
             : { remoteBaseCommit: verdictBase }),
+          ...(verdictAttached && { remoteBaseAttached: true as const }),
         };
       },
     },
@@ -169,6 +172,21 @@ describe("a checkpoint with a remote base", () => {
     expect(await claim({ remote_base_restore: true })).toMatchObject({
       restore: { revision: 0 },
     });
+  });
+
+  test("a worker that fetches only the session's own repository is not handed a session that needs an attached one's, however it was committed", async () => {
+    verdictBase = randomBytes(20).toString("hex");
+    verdictAttached = true;
+    for (const commit of ["finalize", "after"] as const) {
+      const claim = await launched(await checkpointed(commit));
+
+      await expect(claim({ remote_base_restore: true })).rejects.toThrow(
+        "history a repository it attached has",
+      );
+      expect(
+        await claim({ remote_base_restore: true, attached_base_restore: true }),
+      ).toMatchObject({ restore: { revision: 0 } });
+    }
   });
 
   test("a worker that cannot fetch a remote base is not handed the workspace a restarted context keeps", async () => {

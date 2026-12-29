@@ -581,6 +581,7 @@ export async function advanceCheckpointPointer(
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
     remoteBaseCommit?: string | undefined;
+    remoteBaseAttached?: boolean | null | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -620,6 +621,7 @@ export async function advanceCheckpointPointer(
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
     remoteBaseCommit: input.remoteBaseCommit ?? null,
+    remoteBaseAttached: input.remoteBaseAttached ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
@@ -848,6 +850,7 @@ async function parkOnApprovalCheckpoint(
     ...(checkpoint.remoteBaseCommit === null
       ? {}
       : { remoteBaseCommit: checkpoint.remoteBaseCommit }),
+    remoteBaseAttached: checkpoint.remoteBaseAttached,
   });
   if (advanced.outcome !== "committed") return false;
   // No out/ list is kept for an approval checkpoint, so whether it changed is
@@ -1309,6 +1312,7 @@ async function workerCannotCarry(
     | "workspaceRestore"
     | "workspaceStale"
     | "remoteBaseRestore"
+    | "attachedBaseRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
@@ -2571,6 +2575,7 @@ export function createPostgresWorkerUnitOfWork(
               ? {}
               : { outputsDigest: input.checkpointOutputsDigest }),
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
+            remoteBaseAttached: input.checkpointRemoteBaseAttached,
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
@@ -2877,6 +2882,7 @@ export function createPostgresWorkerUnitOfWork(
             ? {}
             : { outputsDigest: input.checkpointOutputsDigest }),
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
+          remoteBaseAttached: input.checkpointRemoteBaseAttached,
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),

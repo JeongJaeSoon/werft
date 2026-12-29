@@ -887,6 +887,7 @@ export function createWorkerGateway(
       ...(verdict.remoteBaseCommit === undefined
         ? {}
         : { remoteBaseCommit: verdict.remoteBaseCommit }),
+      ...(verdict.remoteBaseAttached && { remoteBaseAttached: true }),
       answersThrough: answers_through,
     };
   }
@@ -1709,6 +1710,7 @@ export function createWorkerGateway(
         case "renamed_extension_plugins_unsupported":
         case "workspace_restore_unsupported":
         case "remote_base_restore_unsupported":
+        case "attached_base_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",

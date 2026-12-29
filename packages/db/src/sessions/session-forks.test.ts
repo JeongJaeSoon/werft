@@ -584,7 +584,7 @@ describe("opening a fork's session", () => {
     const remoteBase = randomBytes(20).toString("hex");
     await db
       .update(checkpoints)
-      .set({ remoteBaseCommit: remoteBase })
+      .set({ remoteBaseCommit: remoteBase, remoteBaseAttached: true })
       .where(
         and(eq(checkpoints.sessionId, source), eq(checkpoints.revision, 0)),
       );
@@ -594,10 +594,13 @@ describe("opening a fork's session", () => {
     );
 
     const [copied] = await db
-      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .select({
+        commit: checkpoints.remoteBaseCommit,
+        attached: checkpoints.remoteBaseAttached,
+      })
       .from(checkpoints)
       .where(eq(checkpoints.sessionId, fork.id));
-    expect(copied?.remoteBaseCommit).toBe(remoteBase);
+    expect(copied).toEqual({ commit: remoteBase, attached: true });
   });
 
   test("[보안] a fork of a session no guest may see is none either, told of the same channels and of what a search found", async () => {
