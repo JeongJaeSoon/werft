@@ -1,4 +1,5 @@
 import type {
+  AgentGitHubPushBlock,
   AgentGitHubSettings,
   AgentGitHubSettingsRow,
   PushAttached,
@@ -67,6 +68,14 @@ export interface AgentGitHubStore {
   enabled(workspaceId: string, agentId: string): Promise<boolean | null>;
   /** The agent's own GitHub settings; null without a row. */
   settings(agentId: string): Promise<AgentGitHubSettingsRow | null>;
+  /**
+   * How the `deny` in the agent's settings row came to be, as the receipts of
+   * its changes tell; null where they do not.
+   */
+  pushBlockReason(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<AgentGitHubPushBlock | null>;
   /** Null allows none. */
   repositoryCeiling(workspaceId: string): Promise<RepositoryCeiling | null>;
   /** Writes `set_agent_github` only when the value changes. */

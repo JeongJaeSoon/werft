@@ -242,7 +242,7 @@ export const networkAccessKo = {
   "networkAccess.denied.reason.no_key": "이 연결에 저장된 키가 없음",
   "networkAccess.denied.reason.key_unusable": "저장된 키를 쓸 수 없음",
   "networkAccess.denied.reason.github_read_only":
-    "세션의 GitHub token은 읽기만 할 수 있음",
+    "세션에서 GitHub API는 읽기만 할 수 있음",
   "networkAccess.denied.reason.github_unavailable":
     "GitHub App의 token을 받지 못함",
   "networkAccess.denied.reason.access_lost":
@@ -621,7 +621,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.reason.no_key": "no key is stored for this connection",
   "networkAccess.denied.reason.key_unusable": "the stored key cannot be used",
   "networkAccess.denied.reason.github_read_only":
-    "the session's GitHub token only reads",
+    "a session only reads through the GitHub API",
   "networkAccess.denied.reason.github_unavailable":
     "no GitHub App token could be issued",
   "networkAccess.denied.reason.access_lost":
@@ -1004,7 +1004,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.reason.no_key": "この接続に保存されたキーがない",
   "networkAccess.denied.reason.key_unusable": "保存されたキーを使えない",
   "networkAccess.denied.reason.github_read_only":
-    "セッションの GitHub トークンは読み取りしかできない",
+    "セッションから GitHub API は読み取りしかできない",
   "networkAccess.denied.reason.github_unavailable":
     "GitHub App のトークンを取得できない",
   "networkAccess.denied.reason.access_lost":

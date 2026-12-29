@@ -49,7 +49,7 @@ describe("a refusal by an API connection", () => {
     expect(github.type).toBe("application/json; charset=utf-8");
     expect(JSON.parse(github.body)).toEqual({
       message:
-        "egress denied: this session's GitHub token only reads; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
+        "egress denied: GitHub's API is only read from this session; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
     });
     for (const path of ["/api/v3/repos/acme/app/issues", "/api/graphql"]) {
       const enterprise = await told("github.example.com", path);

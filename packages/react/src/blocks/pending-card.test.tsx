@@ -79,7 +79,11 @@ function silentServer() {
   return { client, posted };
 }
 
-function show(items: PendingRequest[], layout: "card" | "composer" = "card") {
+function show(
+  items: PendingRequest[],
+  layout: "card" | "composer" = "card",
+  first?: string,
+) {
   const server = silentServer();
   const queries = new QueryClient();
   const draw = (listed: PendingRequest[]) => (
@@ -96,6 +100,7 @@ function show(items: PendingRequest[], layout: "card" | "composer" = "card") {
         <PendingAnswers
           sessionId={SESSION_ID}
           items={listed}
+          first={first}
           answerable
           layout={layout}
         />
@@ -195,6 +200,11 @@ describe("requests over the message box", () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ request_id: "two", action: "allow" });
     expect(posted[0]).not.toHaveProperty("remember");
+  });
+
+  test("the one the reader came for is in sight first, and one that is gone changes nothing", () => {
+    expect(shown(show(three, "composer", "two").view)).toEqual(["two"]);
+    expect(shown(show(three, "composer", "gone").view)).toEqual(["one"]);
   });
 
   test("the pager stops at either end, and one alone has none", () => {

@@ -549,12 +549,14 @@
   "/run-server/self-hosting/setup-checklist": {
     "to": "/run-server/self-hosting",
     "anchors": {
-      "/run-server/self-hosting#설치-뒤-설정-점검": [
+      "/run-server/self-hosting/after-install#console-settings": [
         "무엇을-하게-되나",
         "확인-표",
         "표에-넣지-않은-것"
       ],
-      "/run-server/self-hosting#팀-월-예산-한도": ["팀-월-예산-한도"],
+      "/run-server/self-hosting/after-install#팀-월-예산-한도": [
+        "팀-월-예산-한도"
+      ],
       "/run-server/self-hosting#운영과-레퍼런스": ["다음에-읽을-곳"]
     }
   },
@@ -1148,5 +1150,267 @@
   "/ui/install": "/ui/package",
   "/ui/session-blocks": "/ui/package",
   "/ui/tables": "/ui/package",
-  "/ui/theme": "/ui/package"
+  "/ui/theme": "/ui/package",
+  "/run-server/self-hosting/users-and-keys": {
+    "anchors": {
+      "/api-keys": [
+        "2-사용자별-key-발급",
+        "2-issue-per-user-keys",
+        "2-利用者ごとの-key-発行"
+      ],
+      "/run-server/self-hosting/incident-response#execution-restore": [
+        "3-폐기-연락과-실행-권한",
+        "3-revocation-contacts-and-execution-grants",
+        "3-廃止時の連絡と実行権限"
+      ],
+      "/api-keys#personal-keys": [
+        "4-개인-key",
+        "4-personal-keys",
+        "4-個人-key"
+      ],
+      "/members#offboarding": [
+        "5-멤버-내보내기와-인수",
+        "5-offboarding-members",
+        "5-メンバーの除外"
+      ],
+      "/audit#audit-log": [
+        "6-감사-기록과-보존-기간",
+        "6-audit-log-and-retention",
+        "6-監査記録と保持期間"
+      ],
+      "/audit#outside-share-scope": [
+        "7-공유-범위-밖의-세션",
+        "7-sessions-outside-the-share-scope",
+        "7-共有範囲外のセッション"
+      ],
+      "/audit#audit-view": ["audit-view", "監査閲覧"],
+      "/members#login-sessions": [
+        "8-다른-기기의-로그인-끊기",
+        "8-ending-sign-ins-on-other-devices",
+        "8-他の端末のログインを切る"
+      ],
+      "/api-keys#credential-lifetimes": [
+        "로그인과-키의-최대-수명",
+        "maximum-lifetime-of-sign-ins-and-api-keys",
+        "ログインとキーの最大有効期間"
+      ]
+    }
+  },
+  "/run-server/self-hosting": {
+    "anchors": {
+      "/run-server/self-hosting/after-install#console-settings": [
+        "설치-뒤-설정-점검"
+      ],
+      "/run-server/self-hosting/after-install#팀-월-예산-한도": [
+        "팀-월-예산-한도"
+      ],
+      "/run-server/self-hosting/after-install#validation-checklist": [
+        "validation-checklist"
+      ],
+      "/run-server/self-hosting/after-install#personal-mcp-accounts": [
+        "personal-mcp-accounts"
+      ],
+      "/run-server/self-hosting/after-install#decisions-connection": [
+        "decisions-connection"
+      ],
+      "/run-server/self-hosting/after-install#auto-mode-check": [
+        "auto-mode-check"
+      ],
+      "/run-server/self-hosting#설치-방식-고르기": [
+        "choose-an-install-method",
+        "operating-after-the-install",
+        "設置方法を選ぶ",
+        "設置後の運用",
+        "설치-뒤-운영"
+      ],
+      "/run-server/self-hosting/reference/packages#계약": [
+        "published-packages",
+        "read-the-release-manifest",
+        "公開されたパッケージ",
+        "リリース-manifest-を読む",
+        "게시된-패키지",
+        "릴리스-manifest-읽기"
+      ],
+      "/run-server/self-hosting/backup-and-restore#무엇을-하게-되나": [
+        "verification-status",
+        "実測の状態",
+        "실측-상태"
+      ],
+      "/getting-started/quickstart": [
+        "connect-to-the-server",
+        "サーバーに接続する",
+        "서버에-붙기"
+      ]
+    }
+  },
+  "/run-server/self-hosting/worker-nodes": {
+    "to": "/run-server/self-hosting/after-install#node-check",
+    "anchors": {
+      "/run-server/self-hosting/after-install#node-check": ["node-check"],
+      "/run-server/self-hosting/after-install#proxy-bypass": ["proxy-bypass"]
+    }
+  },
+  "/run-server/self-hosting/stop-test-record": {
+    "to": "/run-server/self-hosting/incident-response#stop-methods",
+    "anchors": {
+      "/run-server/self-hosting/incident-response#stop-methods": [
+        "method",
+        "results"
+      ],
+      "/run-server/self-hosting/incident-response#terminate": ["terminate"],
+      "/run-server/self-hosting/incident-response#emergency-stop": [
+        "emergency-stop"
+      ],
+      "/run-server/self-hosting/incident-response#member-disable": [
+        "member-disable"
+      ],
+      "/run-server/self-hosting/incident-response#execution-revocation": [
+        "execution-revocation"
+      ],
+      "/run-server/self-hosting/incident-response#common": ["common"],
+      "/run-server/self-hosting/incident-response#app-suspend": ["app-suspend"],
+      "/run-server/self-hosting/incident-response#push-after-stop": [
+        "push-after-stop"
+      ],
+      "/run-server/self-hosting/incident-response#readable-tokens": [
+        "readable-tokens"
+      ],
+      "/run-server/self-hosting/incident-response#gaps": ["gaps"]
+    }
+  },
+  "/run-server/self-hosting/kubernetes": {
+    "anchors": {
+      "/run-server/self-hosting/kubernetes#무엇을-하게-되나": [
+        "requirements",
+        "1-choose-a-version",
+        "2-create-the-namespace-and-secret",
+        "3-write-the-values-file",
+        "4-install",
+        "5-check",
+        "next",
+        "必要なもの",
+        "1-バージョンを決める",
+        "2-namespace-と-secret-を作る",
+        "3-values-ファイルを作る",
+        "4-設置する",
+        "5-確認する",
+        "次のステップ",
+        "1-버전-정하기",
+        "2-namespace와-secret-만들기",
+        "3-values-파일-만들기",
+        "4-설치하기",
+        "5-확인하기",
+        "다음-단계"
+      ],
+      "/run-server/self-hosting/reference/storage#계약": [
+        "workspace-storage-and-its-limits",
+        "workspace-のストレージと上限",
+        "workspace-저장소와-상한"
+      ],
+      "/run-server/self-hosting/users-and-keys#무엇을-하게-되나": [
+        "6-first-owner-and-api-key",
+        "6-最初の-owner-と-api-key",
+        "6-첫-owner와-api-key"
+      ],
+      "/run-server/self-hosting/try-locally#무엇을-하게-되나": [
+        "try-it-on-kind-first",
+        "まず-kind-で試す",
+        "kind에서-먼저-해-보기"
+      ],
+      "/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거": [
+        "upgrade-and-remove",
+        "アップグレードと削除",
+        "업그레이드와-제거"
+      ]
+    }
+  },
+  "/run-server/self-hosting/single-server": {
+    "anchors": {
+      "/run-server/self-hosting/single-server#무엇을-하게-되나": [
+        "decisions",
+        "requirements",
+        "1-read-the-image-digests",
+        "2-get-the-checkout",
+        "3-write-the-configuration",
+        "4-write-the-release-file",
+        "5-install",
+        "6-check",
+        "配備の判断",
+        "必要なもの",
+        "1-イメージの-digest-を読む",
+        "2-checkout-を取得する",
+        "3-設定ファイルを作る",
+        "4-release-ファイルを作る",
+        "5-設置する",
+        "6-確認する",
+        "배포-결정",
+        "1-이미지-digest-읽기",
+        "2-checkout-받기",
+        "3-설정-파일-만들기",
+        "4-release-파일-만들기",
+        "5-설치하기",
+        "6-확인하기"
+      ],
+      "/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버": [
+        "disk-setup-xfs-prjquota",
+        "ディスクの準備-xfs-prjquota",
+        "디스크-준비-xfs-prjquota"
+      ],
+      "/run-server/self-hosting/single-server#릴리스-번들로-받기": [
+        "install-without-a-checkout-the-release-bundle",
+        "checkout-なしでインストールする-リリースバンドル",
+        "checkout-없이-설치하기-릴리스-번들"
+      ],
+      "/run-server/self-hosting/build-images#무엇을-하게-되나": [
+        "when-you-build-the-images-yourself",
+        "イメージを自分でビルドするとき",
+        "이미지를-직접-빌드할-때"
+      ],
+      "/run-server/self-hosting/users-and-keys#무엇을-하게-되나": [
+        "7-first-owner-and-api-key",
+        "7-最初の-owner-と-api-key",
+        "7-첫-owner와-api-key"
+      ],
+      "/run-server/self-hosting/model-connections#무엇을-하게-되나": [
+        "8-enter-the-model-key",
+        "alternative-put-the-model-key-in-an-environment-variable",
+        "8-モデルキーを入れる",
+        "代替手段モデルキーを環境変数で渡す",
+        "8-모델-키-넣기",
+        "대안-모델-키를-환경-변수로-넣기"
+      ],
+      "/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거": [
+        "take-it-down",
+        "operations",
+        "reboot",
+        "day-1",
+        "next",
+        "片付ける",
+        "運用する",
+        "再起動",
+        "初日の運用",
+        "次のステップ",
+        "내리기",
+        "운영하기",
+        "재부팅",
+        "첫날-운영",
+        "다음-단계"
+      ],
+      "/run-server/self-hosting/access#무엇을-하게-되나": [
+        "access-path",
+        "アクセス経路",
+        "접근-경로"
+      ],
+      "/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비": [
+        "dedicated-s3-bucket",
+        "専用の-s3-bucket",
+        "전용-s3-bucket"
+      ],
+      "/run-server/self-hosting/backup-and-restore#무엇을-하게-되나": [
+        "backup-and-restore",
+        "バックアップと復元",
+        "백업과-복원"
+      ]
+    }
+  }
 }

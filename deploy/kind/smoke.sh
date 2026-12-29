@@ -609,8 +609,18 @@ pass
 # docker-pod-shape.ts from the scheduler's own env. The scheduler's own check of
 # this cluster, which runs a Pod of that shape, must then find it unfit.
 step docker-rules
+# On without an image, the upgrade stops before it changes the cluster.
+if refused="$(helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
+  --namespace "$NAMESPACE" --reuse-values --set worker.vm.docker.enabled=true --timeout 10m 2>&1)"; then
+  fail "docker without an image was let in"
+fi
+grep -qF 'worker.vm.docker.enabled needs worker.vm.docker.image' <<<"$refused" ||
+  fail "docker without an image was refused otherwise: ${refused}"
+[ "$(helm_status)" = deployed ] || fail "the refused upgrade left the release $(helm_status)"
 helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
-  --namespace "$NAMESPACE" --reuse-values --set worker.vm.docker.enabled=true --timeout 10m
+  --namespace "$NAMESPACE" --reuse-values --set worker.vm.docker.enabled=true \
+  --set worker.vm.docker.image=docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c \
+  --timeout 10m
 [ "$(helm_status)" = deployed ] || fail "the upgrade left the release $(helm_status)"
 proxy_ip="$(k get service "${fullname}-egress-proxy" -o jsonpath='{.spec.clusterIP}')"
 shape="$(
@@ -638,6 +648,18 @@ echo "the scheduler's Docker check: ${found}"
 # On a runc class it is either refused by its start script or never ran.
 grep -Eq '^(failed|unproven)\|.*(not_a_vm_runtime|no_kata_node)' <<<"$found" ||
   fail "the scheduler's Docker check did not close the gate for the missing VM runtime: ${found:-no result}"
+# Off and with no image named, the namespace left behind refuses that same Pod.
+# Labelled privileged again, it is the rules that answer and not Pod Security.
+helm upgrade "$RELEASE" "$root/deploy/helm/werft" --namespace "$NAMESPACE" --reuse-values \
+  --set worker.vm.docker.enabled=false --set worker.vm.docker.image= --timeout 10m
+[ "$(helm_status)" = deployed ] || fail "turning docker off left the release $(helm_status)"
+kubectl label namespace "${NAMESPACE}-docker" pod-security.kubernetes.io/enforce=privileged --overwrite
+if refused="$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape" |
+  kubectl create --dry-run=server -o name -f - 2>&1)"; then
+  fail "the namespace docker left admits a docker container"
+fi
+grep -qF 'worker.vm.docker is off, so no Pod runs a docker container' <<<"$refused" ||
+  fail "the namespace docker left refuses its Pod for another reason: ${refused}"
 pass
 
 fi # levels

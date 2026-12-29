@@ -465,7 +465,7 @@ egress_proxy_smoke() {
   [ "$exit_code" = 0 ] || { echo "expected the proxy to exit 0 on SIGTERM, not be killed" >&2; exit 1; }
 }
 
-# A published image holds no test source, testkit or demo tool.
+# A published image holds no test source, testkit, demo tool or other app's source.
 # Two counts: scripts/image-prune.sh's own list run inside the image, and the
 # names a published image must not hold, spelled out here so a list that is
 # too narrow cannot vouch for itself. Neither may print anything.
@@ -473,7 +473,7 @@ assert_published_tree() {
   local image="$1" listed named
   listed="$(docker run --rm --entrypoint sh \
     -v "$(cd "$(dirname "$0")/../.." && pwd)/scripts/image-prune.sh:/tmp/image-prune.sh:ro" \
-    "$image" /tmp/image-prune.sh --list /app)"
+    "$image" /tmp/image-prune.sh --list /app "$app")"
   # A dependency's own tests (zod's) are not ours: node_modules is skipped.
   named="$(docker run --rm --entrypoint find "$image" /app -name node_modules -prune -o \
     \( -name '*.test.ts' -o -name '*.test.tsx' \
@@ -539,7 +539,10 @@ case "$app" in
     gh_version="$(docker run --rm "$image" gh --version)"
     echo "gh --version: $gh_version"
     [ "${gh_version%%$'\n'*}" = "gh version 2.107.0" ] || { echo "expected gh version 2.107.0" >&2; exit 1; }
-    docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/worker/src/main.ts >/dev/null
+    # Its own app alone, and every import of the entry points it runs resolves.
+    [ "$(docker run --rm "$image" ls apps)" = worker ] || { echo "expected apps/worker alone" >&2; exit 1; }
+    docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve \
+      apps/worker/src/main.ts apps/worker/src/conversation/main.ts apps/worker/src/image-runtime.ts >/dev/null
     # What skill scripts import: a session cannot install it.
     docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v'
     "$(dirname "$0")/image-tools.sh" "$image"
@@ -592,9 +595,14 @@ case "$app" in
     # The docs the built-in `werft` MCP server answers from, in all three
     # languages: without them the API refuses to start.
     docker run --rm "$image" bun -e 'import { installedWerftDocs } from "./apps/control-host/src/api/werft-docs.ts"; const paths = installedWerftDocs().map((f) => f.path); for (const p of ["index.mdx", "index.en.mdx", "index.ja.mdx"]) if (!paths.includes(p)) throw new Error("no " + p); console.log("werft docs in the image:", paths.length, "pages")'
-    # Every import of the pruned tree resolves: bundling the role entry point
+    # Of the other apps, the built console and the docs alone.
+    others="$(docker run --rm "$image" sh -c 'echo $(ls -d apps/* apps/web/* apps/docs/*)')"
+    [ "$others" = "apps/control-host apps/docs apps/docs/content apps/web apps/web/dist" ] ||
+      { echo "unexpected files of other apps: $others" >&2; exit 1; }
+    # Every import of the pruned tree resolves: bundling the entry points
     # follows them all, so one into a removed file fails the build here.
-    docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/control-host/src/main.ts >/dev/null
+    docker run --rm "$image" sh -c 'bun build --target=bun --outdir=/tmp/resolve apps/control-host/src/main.ts \
+      apps/control-host/src/wiring/installation-config-carry.ts apps/control-host/src/cli/*.ts' >/dev/null
     # DEMO_ACCOUNTS=local has nothing to run in a published image: the CLI is
     # absent, and bun says so. Any other failure (a refusal exits 2 with
     # "demo accounts refused") would mean the file is there.

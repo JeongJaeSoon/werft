@@ -23,6 +23,7 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackFinishTells,
+  createPostgresSlackHomePlaces,
   createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
@@ -862,6 +863,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
     home: slackHome(deps),
+    asked: createPostgresSlackHomePlaces(deps.db).askedOf,
     handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),
