@@ -7,10 +7,12 @@ export function formatBytes(bytes: number, locale: string): string {
     value /= 1024;
     unit += 1;
   }
-  return new Intl.NumberFormat(locale, {
+  const said = new Intl.NumberFormat(locale, {
     style: "unit",
-    unit: UNITS[unit],
+    // "byte" is written out where the others are letters: "100byte", "1.5kB".
+    unit: UNITS[Math.max(unit, 1)],
     unitDisplay: "short",
     maximumFractionDigits: unit === 0 ? 0 : 1,
   }).format(value);
+  return unit === 0 ? said.replace(/kB$/i, "B") : said;
 }

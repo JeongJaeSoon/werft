@@ -19,6 +19,10 @@ export {
   SERVICE_ACCOUNT_KEY_FILE_MAX,
 } from "@werft-ai/contracts/google-drive-mcp";
 export {
+  API_CONNECTION_HOST,
+  TEAM_SLACK_CHANNEL_ID,
+} from "@werft-ai/contracts/input-rules";
+export {
   agentAdditionalTeamsQuery,
   agentCountsQuery,
   agentListsFilter,

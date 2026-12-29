@@ -16,7 +16,7 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  FieldError,
+  RefusalNote,
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
@@ -170,7 +170,7 @@ export function MemorySettings({
           </SegmentedControl>
         </div>
       </div>
-      {value === "off" ? (
+      {stored === "off" ? (
         <Text variant="sub">{t("memoryAccess.agent.offIsNotErase")}</Text>
       ) : null}
       {stored !== "off" &&
@@ -190,11 +190,11 @@ export function MemorySettings({
         </Text>
       ) : null}
       {save.error ? (
-        <FieldError>
+        <RefusalNote>
           {save.error.code === "MEMORY_ACCESS_ABOVE_CEILING"
             ? t("memoryAccess.agent.ceilingMoved")
             : refusalText(t, save.error, "agent.manage", role)}
-        </FieldError>
+        </RefusalNote>
       ) : null}
     </div>
   );

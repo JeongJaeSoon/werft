@@ -23,6 +23,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   EmptyState,
   Field,
   FieldDescription,
@@ -32,6 +33,7 @@ import {
   Input,
   Page,
   personInitials,
+  RefusalNote,
   SearchInput,
   Section,
   Table,
@@ -233,15 +235,6 @@ function Requests({ names }: { readonly names: ConversationNames }) {
           name: names.person(request.requested_by_user_id),
         }),
       ),
-    onError: (error) =>
-      notify(
-        t(
-          error.code === "NOT_FOUND"
-            ? "hiddenConversations.askGone"
-            : errorKey(error.code),
-        ),
-        { tone: "error" },
-      ),
     onSettled: (_, error, request) => {
       if (!error || error.code === "NOT_FOUND") {
         // The row leaves with the focus in it: the next one takes it.
@@ -373,6 +366,15 @@ function Requests({ names }: { readonly names: ConversationNames }) {
           </Table>
         </TableContainer>
       )}
+      {refuse.error ? (
+        <RefusalNote>
+          {t(
+            refuse.error.code === "NOT_FOUND"
+              ? "hiddenConversations.askGone"
+              : errorKey(refuse.error.code),
+          )}
+        </RefusalNote>
+      ) : null}
       <HideRequested
         request={hiding}
         names={names}
@@ -481,6 +483,7 @@ function FindDialog({
   const navigate = useNavigate();
   const primary = useIsPrimaryOwner();
   const input = useRef<HTMLInputElement>(null);
+  const [empty, setEmpty] = useState(true);
   const [refused, setRefused] = useState<MessageKey | null>(null);
   const refuse = (key: MessageKey) => {
     setRefused(key);
@@ -514,6 +517,7 @@ function FindDialog({
       open={open}
       onOpenChange={(next) => {
         setRefused(null);
+        setEmpty(true);
         onOpenChange(next);
       }}
     >
@@ -526,7 +530,6 @@ function FindDialog({
             if (find.isPending) return;
             const typed = input.current?.value.trim() ?? "";
             if (typed) find.mutate(typed);
-            else refuse("hiddenConversations.findEmpty");
           }}
         >
           <DialogHeader>
@@ -539,7 +542,10 @@ function FindDialog({
               autoComplete="off"
               maxLength={2048}
               className="font-mono"
-              onChange={() => setRefused(null)}
+              onChange={(event) => {
+                setEmpty(event.target.value.trim() === "");
+                setRefused(null);
+              }}
             />
             <FieldDescription>
               {t(
@@ -556,9 +562,17 @@ function FindDialog({
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" aria-busy={find.isPending || undefined}>
-              {t("hiddenConversations.findAction")}
-            </Button>
+            <DisabledReason
+              mode="control"
+              reason={empty ? t("hiddenConversations.findEmpty") : undefined}
+            >
+              <Button
+                type="submit"
+                busy={find.isPending && t("common.working")}
+              >
+                {t("hiddenConversations.findAction")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

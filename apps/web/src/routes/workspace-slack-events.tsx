@@ -172,7 +172,6 @@ export function SlackEventsSetting({
           ? t("workspace.eventsInvalid")
           : refusalText(t, error, PERMISSION, role),
       );
-      inputRef.current?.focus();
     },
   });
 
@@ -251,7 +250,6 @@ export function SlackEventsSetting({
     if (busy || unchanged) return;
     if (invalid) {
       setShownError(t("workspace.eventsInvalid"));
-      inputRef.current?.focus();
       return;
     }
     save.mutate(base === "" ? null : base);
@@ -287,10 +285,7 @@ export function SlackEventsSetting({
       <div className="flex min-w-0 flex-col gap-1">
         <Text variant="meta">{t("workspace.eventsPreview")}</Text>
         {invalid ? (
-          // After a refused save the field's error says it already.
-          shownError === null ? (
-            <Text variant="sub">{t("workspace.eventsInvalid")}</Text>
-          ) : null
+          <Text variant="sub">{t("workspace.eventsInvalid")}</Text>
         ) : effective === null ? (
           <Text variant="sub">{t("workspace.eventsPreviewNone")}</Text>
         ) : (

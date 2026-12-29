@@ -6779,7 +6779,7 @@ export interface paths {
         get: operations["getMemoryFile"];
         /**
          * Change the text of an agent's memory file
-         * @description Writes `body` as the file's next revision, which sessions that start from then on are handed. `revision` is the one the text was made from: a file written since is 409 `REVISION_CONFLICT` with `details.reason_code` `file_changed`, and nothing is written. A body with a secret in it, an empty or too long one, or one the folder has no room for is 400 with `details.reason_code` `secret`, `size` or `folder_size`, and `check_failed` when it could not be checked. With `secret`, `details.lines` has the number of every line of `body` that holds a part of one, counted from 1, and never the value. The same text again writes nothing and answers the revision there is. Earlier revisions keep their text: to delete what a file says, use `POST /v1/agents/{id}/memory/files/{document_id}/delete-lines`. An `edit_memory_file` receipt records it, with the file's id, revisions and body hashes, never its text or path. For whoever may read the file; API keys are refused.
+         * @description Writes `body` as the file's next revision, which sessions that start from then on are handed. `revision` is the one the text was made from: a file written since is 409 `REVISION_CONFLICT` with `details.reason_code` `file_changed`, and nothing is written. A body with a secret in it, an empty or too long one, or one the folder has no room for is 400 with `details.reason_code` `secret`, `size` or `folder_size`, `head` when the file's name and description at the top no longer sit between two `---` lines, and `check_failed` when it could not be checked. With `secret`, `details.lines` has the number of every line of `body` that holds a part of one, counted from 1, and never the value. The same text again writes nothing and answers the revision there is. Earlier revisions keep their text: to delete what a file says, use `POST /v1/agents/{id}/memory/files/{document_id}/delete-lines`. An `edit_memory_file` receipt records it, with the file's id, revisions and body hashes, never its text or path. For whoever may read the file; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9652,7 +9652,7 @@ export interface paths {
         put?: never;
         /**
          * Let agents call a connection its provider refused again
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Clears the connection's `refusals`, so what agents do unasked goes out on it again. Calls no provider: the next call it refuses stops them again. Writes a `retry_connection` receipt.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Clears the connection's `refusals`, so what agents do unasked goes out on it again. Calls no provider: the next call it refuses stops them again. A disabled connection is 409 `disabled`. Writes a `retry_connection` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */

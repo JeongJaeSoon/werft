@@ -24,6 +24,7 @@ import {
   conversationReadKind,
   copiesMessage,
   PROPOSAL_BODY_MAX,
+  PROPOSAL_TITLE_MAX,
   proposalSaysTooMuch,
   ROUTINE_RESULTS_IN_VALUES,
   SCHEDULED_WORK_TOOL,
@@ -127,7 +128,7 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   spawn_task: `Starts a new task for this conversation, which answers in its thread: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. Start it also when you do not know whether it can reach what the person asks for: it finds out. The person's message goes with it. Write \`goal\` and \`done_when\` in the language of that message, and say in them what the person asked for and nothing they did not: the task knows by itself how a change reaches the repository, so name no commit, push, branch or pull request unless the person did. What they did say of it, such as a branch, "no pull request" or "push it straight away", goes in as they said it. Write no answer: the server tells the thread whether it started. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said. ${ENDS_TURN}`,
   propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule, which runs only once a person starts the draft. Use it only when they asked for something to happen at set times. \`instructions\`, in the thread's language, say what each run does so that it can be done with no one watching. In \`schedule\`, \`time\` is on the 24-hour clock; once and every_hours take \`date\`, weekly \`days\` (0 is Sunday), monthly \`day\`, every_hours \`hours\`. Give \`time_zone\`, an IANA name, only when the thread says it, and \`run_token_max\` only when they named one: do not guess or ask for the zone, the draft shows the one of the person's profile. \`results_in\` is where the person said each run's result goes: \`thread\`, \`channel\` for a new thread in this channel each run, or \`unsaid\` when they did not say, never your guess: the answer then tells you where it goes, and you call again with that. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, or to be told only if something there needs work ("tell me if anything needs fixing"), not to do a set task or report every time: \`code\`, \`issues\` (pull requests too) or \`ci\`, with a \`repository\` by its owner/name when the thread says which; \`connector\` with a workspace MCP \`server\`; or your own \`past_tasks\`. Such a routine only reads and proposes in the channel: \`results_in\` is \`channel\`, and \`instructions\` say what is worth proposing. Do not ask which repository: the draft shows it. If they did not say what to look at at all, reply to ask. \`body\` is what the thread is told above the draft: what the routine will do and, if it says where results go, the place \`results_in\` names. Name no button in it, nor how the draft is made. ${ENDS_TURN}`,
-  propose_task: `Proposes a task nobody asked for, in this thread: it starts only if a person presses Start. Read first, then propose once: the thread, the channel summary, earlier turns and your own work with find_work. \`body\` is all the thread is told: what you suggest and why, politely and formally, in one or two sentences of plain text on one line, at most ${PROPOSAL_BODY_MAX} characters, in the thread's language. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there. ${WITHIN_REACH} \`changes\` is whether it would change files, GitHub or another service: the post says which, and that it goes on in this thread, so leave both out of \`body\`. \`repository\`, when it is not the agent's usual one, is its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` its steps, only when this turn read something: the task gets both, and none of it is posted. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. Nothing is posted when this thread already has an open proposal or open work. ${ENDS_TURN}`,
+  propose_task: `Proposes a task nobody asked for, in this thread: it starts only if a person presses Start. Read first, then propose once: the thread, the channel summary, earlier turns and your own work with find_work. \`body\` is all the thread is told: what you suggest and why, politely and formally, in one or two sentences of plain text on one line, at most ${PROPOSAL_BODY_MAX} characters, in the thread's language. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there. \`title\` names the task in the thread's language, on one line of at most ${PROPOSAL_TITLE_MAX} characters, as the name of a piece of work and not a sentence, with no period: a list of proposals shows it alone, above the \`goal\`. ${WITHIN_REACH} \`changes\` is whether it would change files, GitHub or another service: the post says which, and that it goes on in this thread, so leave both out of \`body\`. \`repository\`, when it is not the agent's usual one, is its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` its steps, only when this turn read something: the task gets both, and none of it is posted. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. Nothing is posted when this thread already has an open proposal or open work. ${ENDS_TURN}`,
   introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, by your own name, in the language this turn asks for and fitted to what the channel is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` and its \`goal\`, which the channel sees too, in the same language, \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it would work in. ${WITHIN_REACH} Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Write \`title\` and \`goal\` as the name of a piece of work, not as a sentence, with no period at the end: in Korean end \`goal\` in "-기" ("링크가 열리는지 확인하고 결과 정리하기"), in Japanese in a plain verb ("リンクが開くか確認し、結果をまとめる"), in English start it with a verb ("Check that the links open and sum up the results"). Do not call the people here "the user". \`body\` stays in polite full sentences. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. ${ENDS_TURN}`,
   report_channel: `Reports what you read of the channel this turn was given. \`findings\` are up to ${CHANNEL_REPORT_FINDINGS_MAX} things that may be worth a task, each with \`text\`, a sentence or two in your own words that copies no part of a post, and \`posts\`, the \`ts\` of the 1 to ${CHANNEL_REPORT_POSTS_MAX} posts it rests on, as read_channel gave them. When there is none, call no_reply instead. ${ENDS_TURN}`,
 };
@@ -137,25 +138,24 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
  * task's goal, so the control host is sent the decision as every release
  * knows it.
  */
-export const PROPOSAL_FOLDED_FIELDS = ["grounds", "plan"] as const;
+export const PROPOSAL_FOLDED_FIELDS = ["title", "grounds", "plan"] as const;
 
 /**
- * A proposal as it is sent: its body alone on the card, its grounds and plan
- * after its goal, where only the task gets them; those two only when the turn
- * read something, so that no plan is handed on that rests on nothing read. A
- * body too long for the card is not cut but refused, so the model says it
- * shorter. The rest of an input not of the decision's shape is left for its
- * parse to name the field at fault.
+ * A proposal as it is sent: its body alone on the card, its title as the
+ * goal's first line, which names it in a list, and its grounds and plan after
+ * the goal, where only the task gets them; those two only when the turn read
+ * something, so that no plan is handed on that rests on nothing read. A body
+ * too long for the card is not cut but refused, so the model says it shorter.
+ * The rest of an input not of the decision's shape is left for its parse to
+ * name the field at fault.
  */
 function foldProposal(
   input: Record<string, unknown>,
   read: boolean,
 ): { decision: Record<string, unknown> } | { wrong: ToolAnswer } {
-  const { grounds, plan, ...decision } = input;
-  const said = [grounds, plan];
-  for (const [index, part] of said.entries()) {
-    if (part !== undefined && typeof part !== "string") {
-      const field = PROPOSAL_FOLDED_FIELDS[index] ?? "input";
+  const { title, grounds, plan, ...decision } = input;
+  for (const field of PROPOSAL_FOLDED_FIELDS) {
+    if (input[field] !== undefined && typeof input[field] !== "string") {
       return { wrong: wrongField(field, "it is not text") };
     }
   }
@@ -168,10 +168,12 @@ function foldProposal(
       ),
     };
   }
-  if (!read || typeof goal !== "string" || goal.trim() === "") {
-    return { decision };
-  }
-  const handed = [goal, ...said]
+  if (typeof goal !== "string" || goal.trim() === "") return { decision };
+  const handed = [
+    typeof title === "string" ? title.replace(/\s+/g, " ") : undefined,
+    goal,
+    ...(read ? [grounds, plan] : []),
+  ]
     .filter((part): part is string => typeof part === "string")
     .map((part) => part.trim())
     .filter((part) => part !== "")
@@ -180,7 +182,7 @@ function foldProposal(
     ? {
         wrong: wrongField(
           "goal",
-          `with \`grounds\` and \`plan\` it comes to ${handed.length} characters, past the ${TASK_INTERPRETATION_TEXT_MAX} a task is given`,
+          `with \`title\`, \`grounds\` and \`plan\` it comes to ${handed.length} characters, past the ${TASK_INTERPRETATION_TEXT_MAX} a task is given`,
         ),
       }
     : { decision: { ...decision, goal: handed } };
@@ -222,6 +224,7 @@ export const DECISION_INPUT_SCHEMAS: Record<
   propose_task: takes(
     {
       body: text(PROPOSAL_BODY_MAX),
+      title: text(PROPOSAL_TITLE_MAX),
       goal: text(TASK_INTERPRETATION_TEXT_MAX),
       done_when: text(TASK_INTERPRETATION_TEXT_MAX),
       changes: { type: "boolean" },

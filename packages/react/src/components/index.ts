@@ -21,10 +21,12 @@ export {
   guidanceFor,
 } from "./feedback/error-guidance.ts";
 export {
+  DoneNotice,
   FormError,
   Notice,
   type Outcome,
   OutcomeLine,
+  ResultLine,
 } from "./feedback/outcome-line.tsx";
 export {
   ListToolbar,

@@ -89,7 +89,12 @@ export function useStepForm<S extends StepSchema>(
     () => stepResolver(schema, messages),
     [schema, messages],
   );
-  return useForm<z.input<S>, unknown, z.output<S>>({ ...props, resolver });
+  return useForm<z.input<S>, unknown, z.output<S>>({
+    // The keyboard stays on the button, where what is wrong is said.
+    shouldFocusError: false,
+    ...props,
+    resolver,
+  });
 }
 
 /**

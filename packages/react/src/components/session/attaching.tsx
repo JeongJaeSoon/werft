@@ -460,6 +460,9 @@ export function MessageFileCards({
         <FileCard
           key={id}
           name={name}
+          // As wide as a phone's message may be: a name in wide letters is
+          // told by its start as well as its end.
+          className="max-md:w-80"
           detail={formatBytes(bytes, LOCALE_TAG[locale])}
           actions={
             sessionId === undefined ? null : (

@@ -33,7 +33,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { type Outcome, ResultLine } from "../components/outcome.tsx";
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { slackFailure } from "./agent-detail/slack/shared.ts";
@@ -104,10 +104,8 @@ export function SlackApps() {
       titleAs="h3"
       title={t("workspace.slackApps")}
       box={apps.isPending || apps.isError || none}
+      result={<ResultLine outcome={outcome} />}
     >
-      {left.length > 0 || outcome ? (
-        <OutcomeLine outcome={outcome} live />
-      ) : null}
       {apps.isPending ? (
         <Skeleton width="50%" label={t("status.loading.title")} />
       ) : apps.isError ? (
@@ -147,7 +145,8 @@ function LeftInSlack({
   const workspaceId = workspace?.id ?? "";
   const nameOf = (item: MadeApp) => nameInSlack(item, workspace?.name ?? "", t);
   const recheck = useMutation({
-    onMutate: () => onOutcome(null),
+    onMutate: () =>
+      onOutcome({ kind: "notice", text: t("slack.eventsUrl.checking") }),
     mutationFn: (item: MadeApp) =>
       unwrap(
         client.POST("/v1/workspaces/{id}/slack/apps/{app_id}/cleanup", {
@@ -159,7 +158,7 @@ function LeftInSlack({
       await cache.invalidateQueries({
         queryKey: scopedKey(client, "workspace", workspaceId, "slack-apps"),
       });
-      if (slack_cleanup === null) return;
+      if (slack_cleanup === null) return onOutcome(null);
       onOutcome(
         slack_cleanup.outcome === "done"
           ? { kind: "notice", text: t("slack.appCheck.gone", { name }) }
@@ -182,13 +181,14 @@ function LeftInSlack({
               <Button
                 type="button"
                 disabled={recheck.isPending}
+                busy={
+                  recheck.isPending &&
+                  recheck.variables === item &&
+                  t("slack.working")
+                }
                 onClick={() => recheck.mutate(item)}
               >
-                {t(
-                  recheck.isPending && recheck.variables === item
-                    ? "slack.working"
-                    : "slack.appCheck.recheck",
-                )}
+                {t("slack.appCheck.recheck")}
               </Button>
             }
           >

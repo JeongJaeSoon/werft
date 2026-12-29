@@ -17,6 +17,7 @@
     "./execution-queue": "./src/api/execution-queue.ts",
     "./egress-presets": "./src/api/egress-presets.ts",
     "./github-rules": "./src/github/github-rules.ts",
+    "./input-rules": "./src/shared/input-rules.ts",
     "./google-drive-mcp": "./src/extensions/mcp/google-drive-mcp.ts",
     "./follow-up-states": "./src/conversations/follow-up-states.ts",
     "./follow-ups": "./src/domain/follow-ups.ts",

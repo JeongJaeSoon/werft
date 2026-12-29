@@ -23,6 +23,7 @@ import {
   IconTile,
   ItemCount,
   Page,
+  RefusalNote,
   RowList,
   SettingRow,
   SettingsSection,
@@ -360,15 +361,12 @@ function ExportSection() {
           type="button"
           className="max-md:w-full"
           aria-disabled={download.isPending || undefined}
+          busy={download.isPending && t("settingsTransfer.downloading")}
           onClick={() => {
             if (!download.isPending) download.mutate();
           }}
         >
-          {t(
-            download.isPending
-              ? "settingsTransfer.downloading"
-              : "settingsTransfer.download",
-          )}
+          {t("settingsTransfer.download")}
         </Button>
         <Text as="span" role="status">
           {download.isSuccess ? (
@@ -379,16 +377,9 @@ function ExportSection() {
         </Text>
       </div>
       {download.isError ? (
-        <Alert variant="red" role="alert">
-          <AlertDescription>
-            {refusalText(
-              t,
-              download.error,
-              "installation.settings.manage",
-              role,
-            )}
-          </AlertDescription>
-        </Alert>
+        <RefusalNote>
+          {refusalText(t, download.error, "installation.settings.manage", role)}
+        </RefusalNote>
       ) : null}
     </SettingsSection>
   );
@@ -831,11 +822,7 @@ function Preview({
       <AddTables lines={add} />
       <ZeroCost models={zeroed} added={add} />
       <KeptLines lines={keep} open={add.length === 0 && leave.length === 0} />
-      {error === null ? null : (
-        <Alert variant="red" role="alert">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <RefusalNote>{error}</RefusalNote>
       <FormActions>
         <Button
           type="button"
@@ -849,18 +836,17 @@ function Preview({
           type="button"
           disabled={add.length === 0}
           aria-disabled={pending || undefined}
+          busy={pending && t("settingsTransfer.applying")}
           onClick={() => {
             if (!pending) onApply();
           }}
         >
-          {pending
-            ? t("settingsTransfer.applying")
-            : t(
-                leave.length > 0
-                  ? "settingsTransfer.applyOnly"
-                  : "settingsTransfer.apply",
-                numbers,
-              )}
+          {t(
+            leave.length > 0
+              ? "settingsTransfer.applyOnly"
+              : "settingsTransfer.apply",
+            numbers,
+          )}
         </Button>
       </FormActions>
     </>

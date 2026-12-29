@@ -163,7 +163,6 @@ export function NewAppForm({
     const login = loginRef.current?.value.trim() ?? "";
     if (owner === "organization" && !LOGIN.test(login)) {
       setLoginMissing(true);
-      loginRef.current?.focus();
       return;
     }
     setLoginMissing(false);

@@ -332,14 +332,16 @@ export function SettingsHistory({
                       {active || !manages ? null : (
                         <RowAction
                           disabled={activating !== undefined}
+                          busy={
+                            activating === item.id &&
+                            t("agent.settingsHistory.rollingBack")
+                          }
                           aria-label={t("agent.settingsHistory.rollbackFor", {
                             settings: label,
                           })}
                           onClick={() => setConfirming(item)}
                         >
-                          {activating === item.id
-                            ? t("agent.settingsHistory.rollingBack")
-                            : t("agent.settingsHistory.rollback")}
+                          {t("agent.settingsHistory.rollback")}
                         </RowAction>
                       )}
                     </TableCell>
