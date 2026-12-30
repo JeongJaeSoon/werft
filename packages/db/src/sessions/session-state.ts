@@ -418,6 +418,7 @@ export const SESSION_TABLE_ITEM = {
   egress_requests: "audit",
   events: ["conversation", "context"],
   executions: "worker",
+  github_work: ["places", "waits"],
   github_workflow_dispatches: "places",
   handoff_lines: "handed_work",
   hidden_conversations: "lifecycle",

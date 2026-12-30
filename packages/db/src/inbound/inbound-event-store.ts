@@ -1,10 +1,12 @@
-import type {
-  InboundEvent,
-  InboundEventStore,
-  InboundTurn,
+import {
+  type InboundEvent,
+  type InboundEventStore,
+  type InboundTurn,
+  waitsForNextTurn,
 } from "@werft-ai/platform";
 import {
   and,
+  asc,
   desc,
   eq,
   inArray,
@@ -125,12 +127,16 @@ export function createPostgresInboundEventStore(
         eq(inboundEvents.workspaceId, workspaceId),
         eq(inboundEvents.targetId, waitId),
       );
-      const [open] = await newest(
-        and(ofIt, eq(inboundEvents.state, "received")),
-        1,
-      );
+      const received = await db
+        .select()
+        .from(inboundEvents)
+        .where(and(ofIt, eq(inboundEvents.state, "received")))
+        .orderBy(asc(inboundEvents.receivedAt), asc(inboundEvents.id));
+      const allOpen = received.map(eventOf);
       return {
-        open: open ?? null,
+        open:
+          allOpen.filter((event) => !waitsForNextTurn(event)).at(-1) ?? null,
+        allOpen,
         ended: await db.$count(
           inboundEvents,
           and(ofIt, ne(inboundEvents.state, "received")),

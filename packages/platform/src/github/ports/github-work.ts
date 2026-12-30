@@ -20,6 +20,32 @@ export const GITHUB_WORK_ENDS = [
 export type GitHubWorkEnd = (typeof GITHUB_WORK_ENDS)[number];
 
 /**
+ * What came of a session taking over a pull request another one had, or had
+ * had, as its work. `own`: it is this session's already. `busy`: the other is
+ * at work, so nothing changed. `not_asked`: no person asked for the turn.
+ * `unknown`: no session of the workspace ever had it.
+ */
+export type WorkTakenOver = "taken" | "own" | "busy" | "not_asked" | "unknown";
+
+export interface GitHubWorkTakeOver {
+  /**
+   * Makes the open pull request the work of the session the attempt runs, and
+   * in the same transaction ends what waited on it in the other session: its
+   * waits, and the turns they queued. What had come in and no turn had taken
+   * goes on to this one.
+   */
+  takeOver(input: {
+    sessionId: string;
+    attemptId: string;
+    repositoryId: string;
+    githubRepositoryId: number | null;
+    number: number;
+    /** Whether this session goes on with what comes in for it. */
+    follow: boolean;
+  }): Promise<WorkTakenOver>;
+}
+
+/**
  * How many commits pushed for failed checks may fail in a row, whatever for,
  * before the agent stops and a person is told.
  */

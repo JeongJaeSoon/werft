@@ -208,6 +208,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     listPullRequestFiles: unused,
     getMergeConditions: unused,
     listPullRequestReviews: unused,
+    listPullRequestComments: unused,
+    unchangedReads: () => 0,
     reviewHasComments: unused,
     replyToReviewComment: unused,
     getRepositoryPermission: unused,

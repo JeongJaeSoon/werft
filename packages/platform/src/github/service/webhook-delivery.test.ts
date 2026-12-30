@@ -35,10 +35,8 @@ function setup() {
     pushed: async (push) => {
       pushed.push(push);
     },
-    gate: {
-      lookup: () => ({ ok: true }),
-      admit: async () => ({ ok: true }),
-    },
+    pullRequestSignalled: async () => {},
+    gate: { lookup: () => ({ ok: true }) },
     log: { received: async () => {}, mismatched: async () => {} },
     logFailed: () => {},
   });
@@ -179,12 +177,7 @@ describe("a push delivery", () => {
 describe("the counters a delivery meets", () => {
   type Logged = Parameters<GitHubWebhookLog["received"]>[0];
   function counted(
-    options: {
-      lookupOk?: boolean;
-      admitOk?: boolean;
-      pushFails?: Error;
-      logFails?: Error;
-    } = {},
+    options: { lookupOk?: boolean; pushFails?: Error; logFails?: Error } = {},
   ) {
     const secret = randomBytes(24).toString("hex");
     /** The same App, connected in another workspace. */
@@ -230,13 +223,8 @@ describe("the counters a delivery meets", () => {
             ? { ok: false, retryAfter: 7 }
             : { ok: true };
         },
-        admit: async (appId) => {
-          calls.push(`admit:${appId}`);
-          return options.admitOk === false
-            ? { ok: false, retryAfter: 9 }
-            : { ok: true };
-        },
       },
+      pullRequestSignalled: async () => {},
     });
     const deliver = (
       appId: string,
@@ -266,15 +254,13 @@ describe("the counters a delivery meets", () => {
   const FROM = [{ workspaceId: "w-1", connectionId: "c-1" }];
 
   test("a delivery is logged for the connection whose secret signed it alone", async () => {
-    for (const options of [{}, { admitOk: false }]) {
-      const { logged, otherSecret, deliver } = counted(options);
-      await deliver("1234");
-      await deliver("1234", otherSecret);
-      expect(logged.map((one) => one.connections)).toEqual([
-        FROM,
-        [{ workspaceId: "w-2", connectionId: "c-2" }],
-      ]);
-    }
+    const { logged, otherSecret, deliver } = counted();
+    await deliver("1234");
+    await deliver("1234", otherSecret);
+    expect(logged.map((one) => one.connections)).toEqual([
+      FROM,
+      [{ workspaceId: "w-2", connectionId: "c-2" }],
+    ]);
   });
 
   test("a verified delivery is logged with its event, repository and what came of it, and nothing else", async () => {
@@ -307,10 +293,7 @@ describe("the counters a delivery meets", () => {
     ]);
   });
 
-  test("a delivery past the App's rate, or one this server fails on, is logged as failed", async () => {
-    const limited = counted({ admitOk: false });
-    await limited.deliver("1234");
-    expect(limited.logged.map((one) => one.failure)).toEqual(["rate_limited"]);
+  test("a delivery this server fails on is logged as failed", async () => {
     const pushFails = new Error("database down");
     const failing = counted({ pushFails });
     expect(await failing.deliver("1234").catch((error) => error)).toBe(
@@ -371,29 +354,5 @@ describe("the counters a delivery meets", () => {
     });
     expect(calls).toEqual(["lookup"]);
     expect(pushed).toEqual([]);
-  });
-
-  test("a verified delivery past the App's rate hands nothing on", async () => {
-    const { calls, pushed, deliver } = counted({ admitOk: false });
-    expect(await deliver("1234")).toEqual({
-      kind: "rate_limited",
-      retryAfter: 9,
-    });
-    expect(calls).toEqual(["lookup", "read:1234", "admit:1234"]);
-    expect(pushed).toEqual([]);
-  });
-
-  test("a signed installation event past the App rate limit does not change any installation", async () => {
-    const { calls, installations, deliver } = counted({ admitOk: false });
-    const body = JSON.stringify({
-      action: "suspend",
-      installation: { id: 60 },
-    });
-    expect(await deliver("1234", undefined, "installation", body)).toEqual({
-      kind: "rate_limited",
-      retryAfter: 9,
-    });
-    expect(calls).toEqual(["lookup", "read:1234", "admit:1234"]);
-    expect(installations).toEqual([]);
   });
 });

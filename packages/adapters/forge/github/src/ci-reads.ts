@@ -284,7 +284,7 @@ export function ciReadsOf(deps: {
     },
     async reviewHasComments(number, reviewId) {
       try {
-        const { data } = await once.request(
+        const { data } = await again.once.request(
           "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments",
           {
             ...target,
@@ -301,7 +301,7 @@ export function ciReadsOf(deps: {
     },
     async getRepositoryPermission(login) {
       try {
-        const { data } = await once.request(
+        const { data } = await again.once.request(
           "GET /repos/{owner}/{repo}/collaborators/{username}/permission",
           { ...target, username: login, headers },
         );

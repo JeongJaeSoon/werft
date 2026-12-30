@@ -81,6 +81,7 @@ import {
   forgetComponentAddresses,
   reportComponentAddresses,
 } from "@werft-ai/db/component-addresses";
+import { createPostgresWorkTakeOver } from "@werft-ai/db/github-work";
 import { sessionPackagesSwitch } from "@werft-ai/db/package-security";
 import {
   createLogger,
@@ -1464,6 +1465,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     catalog,
     gate: github,
     branches: githubGateStore,
+    work: createPostgresWorkTakeOver(db),
     redact: sanitizeText,
     checkText,
     attribution: sessionAttribution,
@@ -1520,7 +1522,11 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, tools, slackChannelMembers, logger);
+const dueReads = startDueReads(db, github, tools, slackChannelMembers, logger, {
+  attribution: sessionAttribution,
+  catalog,
+  consoleOrigin,
+});
 const handoffs = wireHandoffs(db, {
   sessions,
   controls: sessionControls,
@@ -2055,6 +2061,7 @@ const app = createApiApp({
             woken,
           });
         },
+        pullRequestSignalled: dueReads.signalled,
         log: githubWebhookDeliveries,
         logFailed: (error) =>
           logger.warn("A GitHub webhook delivery was not logged", {
@@ -2331,7 +2338,7 @@ onStopSignals(
         ...pushes.loops,
         ...packageSecurity.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
-        ...dueReads,
+        ...dueReads.closing,
         ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

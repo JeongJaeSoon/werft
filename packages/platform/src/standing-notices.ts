@@ -292,6 +292,7 @@ export const STANDING_RULES = {
   ],
   "wait.refused": WORK,
   "wait.needs_person": WORK,
+  "wait.fixes_stopped": WORK,
 
   cleanupNoticeTask: CLEANUP,
   cleanupNoticeSession: CLEANUP,

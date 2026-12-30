@@ -10,6 +10,25 @@ export {
   githubPolicyOfRow,
   workspaceFeatureCeiling,
 } from "./github-settings.ts";
+export {
+  countChecks,
+  createPostgresCiStopStore,
+  endWork,
+  type GitHubWorkRow,
+  githubNumberOf,
+  holderOf,
+  holdOpened,
+  holdPullRequest,
+  lockWork,
+  settleWork,
+  turnRepliesOff,
+  updateWork,
+  type WorkedPullRequest,
+  webhookTells,
+  workArmed,
+  workOwnerOf,
+  worksToArm,
+} from "./github-work.ts";
 export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
 export {
   attemptReadsOnly,

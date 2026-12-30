@@ -158,6 +158,10 @@ function harness(
     listPullRequestReviews: async () => {
       throw new Error("not used");
     },
+    listPullRequestComments: async () => {
+      throw new Error("not used");
+    },
+    unchangedReads: () => 0,
     getMergeConditions: async (number, base) => {
       calls.push(`conditions ${number} ${base}`);
       return options.conditions ?? mergeConditions();

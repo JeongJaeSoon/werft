@@ -57,6 +57,8 @@ function lineOf(wait: PlacedWait, notice: WaitNotice, now: Date) {
         true,
         `held:${now.getTime()}`,
       );
+    case "ci_stopped":
+      return line(true, true, `ci-stopped:${now.getTime()}`);
     case "resumed":
       return line(false, false, `resumed:${notice.heldAt.getTime()}`);
     case "expired":

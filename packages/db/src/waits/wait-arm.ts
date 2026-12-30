@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type AgentId,
   requesterAuthSchema,
@@ -28,7 +29,12 @@ import {
   lockFollowUpsOfSession,
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
-import { causeOfTurn } from "../github/index.ts";
+import {
+  causeOfTurn,
+  updateWork,
+  workArmed,
+  worksToArm,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -165,7 +171,10 @@ async function subjectOf(
   return { commitSha, pullRequestNumber: found?.number ?? null };
 }
 
-/** Whether the session ever had a wait for the reviews of the pull request. */
+/**
+ * Whether the session had a wait for the reviews of the pull request since it
+ * became its work: taken over again, it is followed again.
+ */
 async function hadReviewWait(
   tx: Database,
   sessionId: string,
@@ -180,6 +189,11 @@ async function hadReviewWait(
         eq(agentWaits.targetKind, "pr_review"),
         eq(agentWaits.repositoryId, repositoryId),
         eq(agentWaits.pullRequestNumber, pullRequestNumber),
+        sql`${agentWaits.createdAt} >= coalesce((SELECT k.started_at
+          FROM github_work k WHERE k.session_id = ${sessionId}::uuid
+            AND k.repository_id = ${repositoryId}
+            AND k.pull_request_number = ${pullRequestNumber}
+            AND k.ended_at IS NULL), '-infinity')`,
       ),
     )
     .limit(1);
@@ -240,17 +254,18 @@ const refused = (reason: WaitArmRefusal) => ({
   reason,
 });
 
-export function createPostgresWaitArmStore(
-  db: Database,
-  parts: WaitArmParts,
-): WaitArmStore {
+/** The turn a wait is armed for: the one an attempt runs, or one it ran. */
+type ArmingCall = WaitCall | { sessionId: string; turnSequence: number };
+
+/** What arms a session's waits, with the parts of its caller. */
+export function armingWith(db: Database, parts: WaitArmParts) {
   /**
    * The turn the call runs and who a wait it arms is for, under the session's
    * lock, or why it may arm none. `unasked`: the server arms it by itself.
    */
   const armingTurn = async (
     tx: Database,
-    call: WaitCall,
+    call: ArmingCall,
     { unasked }: { unasked: boolean },
   ) => {
     const { sessionId } = call;
@@ -261,15 +276,22 @@ export function createPostgresWaitArmStore(
       .where(
         and(
           eq(turns.sessionId, sessionId),
-          eq(turns.attemptId, call.attemptId),
-          eq(turns.status, "running"),
+          "attemptId" in call
+            ? and(
+                eq(turns.attemptId, call.attemptId),
+                eq(turns.status, "running"),
+              )
+            : eq(turns.sequence, call.turnSequence),
         ),
       );
-    if (agent === undefined || turn === undefined) {
+    if (agent === undefined || turn === undefined || !turn.attemptId) {
       return refused("no_turn");
     }
     if (givenUpContext(agent, turn.sequence)) return refused("restarted");
-    const outsider = await requestersRefused(tx, call);
+    const outsider = await requestersRefused(tx, {
+      sessionId,
+      attemptId: turn.attemptId,
+    });
     if (outsider !== null) return refused(outsider);
     const { workspaceId, agentId } = agent;
     if (
@@ -316,7 +338,7 @@ export function createPostgresWaitArmStore(
    * server follows by itself: that one only where a turn it wakes could go on.
    */
   const arm = (
-    call: WaitCall,
+    call: ArmingCall,
     {
       id,
       target,
@@ -366,7 +388,8 @@ export function createPostgresWaitArmStore(
         throw new Error("the wait is another workspace's");
       }
       await dropOpenEvent(tx, workspaceId, armed.id, "superseded", now);
-      await parts.tell(tx, armed, { is: "armed" }, now);
+      const followed = note === null;
+      await parts.tell(tx, armed, { is: "armed", followed }, now);
       // Not one the server follows by itself: nobody asked the agent for it.
       if (note !== null) {
         await insertAgentActReceipt(tx, {
@@ -384,6 +407,71 @@ export function createPostgresWaitArmStore(
         asker: { workspaceId, agentId, askedBy },
       };
     });
+
+  /** Follows a pull request of the session's, unless it was followed before. */
+  async function follow(
+    call: ArmingCall,
+    { id, againInMs, ...pullRequest }: FollowInput,
+  ): Promise<void> {
+    if (!(await hadReviewWait(db, call.sessionId, pullRequest))) {
+      await arm(call, {
+        id,
+        target: { kind: "pr_review", ...pullRequest },
+        // Its baseline is when it became the session's work.
+        reading: { baseline: {}, againInMs },
+        note: null,
+        until: null,
+      });
+    }
+    await workArmed(db, { sessionId: call.sessionId, ...pullRequest });
+  }
+
+  return { armingTurn, arm, follow };
+}
+
+type FollowInput = Parameters<WaitArmStore["followReviews"]>[1];
+
+/** How many pull requests left unfollowed one pass takes up. */
+const LEFT_OVER_AT_ONCE = 50;
+const LEFT_OVER_AGAIN_MS = 5 * 60_000;
+
+/**
+ * Follows the pull requests whose session's turn never came to it. One that
+ * may not be followed is let go: it stays the session's work.
+ */
+export async function followLeftOver(
+  db: Database,
+  parts: WaitArmParts,
+  onError: (sessionId: string, error: unknown) => void,
+): Promise<void> {
+  const left = await worksToArm(db, LEFT_OVER_AT_ONCE);
+  const { follow } = armingWith(db, parts);
+  for (const { sessionId, turnSequence, ...work } of left) {
+    try {
+      // Tried again later if this fails, behind the others.
+      await updateWork(db, work.id, {
+        armAt: new Date(Date.now() + LEFT_OVER_AGAIN_MS),
+      });
+      await follow(
+        { sessionId, turnSequence },
+        {
+          id: randomUUID() as WaitId,
+          repositoryId: work.repositoryId,
+          pullRequestNumber: work.pullRequestNumber,
+          againInMs: 0,
+        },
+      );
+    } catch (error) {
+      onError(sessionId, error);
+    }
+  }
+}
+
+export function createPostgresWaitArmStore(
+  db: Database,
+  parts: WaitArmParts,
+): WaitArmStore {
+  const { armingTurn, arm, follow } = armingWith(db, parts);
 
   return {
     readRefused: (call) => requestersRefused(db, call),
@@ -498,17 +586,7 @@ export function createPostgresWaitArmStore(
         return open.dueAt;
       }),
 
-    async followReviews(call, { id, againInMs, ...pullRequest }) {
-      if (await hadReviewWait(db, call.sessionId, pullRequest)) return;
-      await arm(call, {
-        id,
-        target: { kind: "pr_review", ...pullRequest },
-        // Opened just now: every review of it is one to come.
-        reading: { baseline: {}, againInMs },
-        note: null,
-        until: null,
-      });
-    },
+    followReviews: follow,
 
     takeBack: (call, target) =>
       db.transaction(async (tx) => {

@@ -35,11 +35,14 @@ export type WaitNoticeSubject = {
  * read; `asker_gone`, the person it was for may no longer give the agent
  * work or go on in its session; `channel_shared`, another organization may read its thread, so the
  * line names nothing; `repository_gone`, the agent may no longer read its
- * repository; and `needs_person`, what it waited for came (`seen`) and the
- * agent goes on only once a person writes.
+ * repository; `needs_person`, what it waited for came (`seen`) and the
+ * agent goes on only once a person writes; and `ci_stopped`, fixes of failed
+ * checks failed too often in a row, so no more is made till a person writes.
+ * `followed`: it is armed for all that is new on a session's pull request.
  */
 export type WaitNotice =
-  | { is: "armed" }
+  | { is: "armed"; followed?: boolean }
+  | { is: "ci_stopped" }
   | {
       is: "held";
       reason: WaitHeldReason;
@@ -82,6 +85,9 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     UserLocale,
     {
       armed: ByTarget;
+      /** Instead of `armed.pr_review`, for a session's own pull request. */
+      followed: string;
+      ciStopped: string;
       held: Readonly<Record<WaitHeldReason, string>>;
       /** Instead of `held.same_failure`. */
       refused: Readonly<Record<WaitHeldCause, string>>;
@@ -119,6 +125,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "이 스레드에 답글이 오면 이어서 할게요. {until}까지 기다려요.",
       time: "{due}에 다시 볼게요.",
     },
+    followed:
+      "{pr}에 리뷰가 오거나 CI가 실패하면 이어서 할게요. {until}까지 기다려요.",
+    ciStopped:
+      "고쳐 올려도 {pr}의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요.",
     held: {
       same_failure:
         "같은 실패가 세 번 이어져 {pr} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
@@ -210,6 +220,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       slack_reply: "このスレッドに返信が来たら続けます。{until} まで待ちます。",
       time: "{due} にもう一度確認します。",
     },
+    followed:
+      "{pr} にレビューが届くか CI が失敗したら続けます。{until} まで待ちます。",
+    ciStopped:
+      "直してプッシュしても {pr} の CI が3回続けて失敗したため、CI の修正を止めました。失敗したチェックは PR に書いておきます。ここに書き込むと、もう一度直してみます。",
     held: {
       same_failure:
         "同じ失敗が3回続いたため、{pr} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
@@ -306,6 +320,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "I'll carry on once someone replies in this thread. I'll wait until {until}.",
       time: "I'll look at this again on {due}.",
     },
+    followed:
+      "I'll carry on when {pr} gets a review or its CI fails. I'll wait until {until}.",
+    ciStopped:
+      "CI on {pr} failed three times in a row after my fixes, so I've stopped fixing it. I'll note the failed checks on the pull request. Write here and I'll try again.",
     held: {
       same_failure:
         "The same failure came three times in a row, so work on {pr} has stopped. Write in this thread and it carries on, until {until}.",
@@ -414,7 +432,9 @@ function messageOf(
   const messages = SLACK_WAIT_MESSAGES[locale];
   switch (notice.is) {
     case "armed":
-      return messages.armed[kind];
+      return notice.followed ? messages.followed : messages.armed[kind];
+    case "ci_stopped":
+      return messages.ciStopped;
     case "held":
       if (notice.cause === "withheld") {
         return SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(false)];
@@ -466,6 +486,8 @@ export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
   switch (notice.is) {
     case "armed":
       return "wait.armed";
+    case "ci_stopped":
+      return "wait.fixes_stopped";
     case "held":
       return notice.reason === "same_failure" &&
         notice.cause &&

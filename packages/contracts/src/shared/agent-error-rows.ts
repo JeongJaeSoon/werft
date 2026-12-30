@@ -355,6 +355,13 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   PINNED_APP_REMOVED: inWorkspaceGitHub(
     "Werft did not ask GitHub: the GitHub App chosen for this repository was removed.",
   ),
+  PULL_REQUEST_BUSY: told("conflict", {
+    message:
+      "Nothing was done: another task is at work on this pull request now. It can be taken over once that work is over.",
+    next: ["retry_later", "ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
   PULL_REQUEST_DIFFERS: told("conflict", {
     message:
       "Nothing was done: on GitHub, the pull request of that number has another title or was opened by someone else than the call says. GitHub's own are in outside_text.",

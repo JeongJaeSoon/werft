@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
-import { GITHUB_WEBHOOK_LIMITS, slackEventsGateOf } from "./rate-limit.ts";
+import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 
 const NOW = 1_764_900_000_000;
 
@@ -60,21 +60,8 @@ describe("the limits the settings default to", () => {
   });
 });
 
-describe("the GitHub webhook's fixed limits", () => {
-  test("one App gets 600 deliveries a minute and all Apps together 1000", async () => {
-    const gate = slackEventsGateOf(GITHUB_WEBHOOK_LIMITS, () => NOW);
-    const oneApp = [];
-    for (let i = 0; i < 601; i += 1) {
-      oneApp.push((await gate.admit({ agentId: "1234", bot: false })).ok);
-    }
-    expect(oneApp.filter(Boolean)).toHaveLength(600);
-    const others = slackEventsGateOf(GITHUB_WEBHOOK_LIMITS, () => NOW);
-    const together = [];
-    for (let i = 0; i < 1001; i += 1) {
-      together.push(
-        (await others.admit({ agentId: String(1 + (i % 4)), bot: false })).ok,
-      );
-    }
-    expect(together.filter(Boolean)).toHaveLength(1000);
-  });
+test("the GitHub webhook reads the secrets of 1000 unknown Apps a minute", () => {
+  const { lookup } = githubWebhookGateOf(() => NOW);
+  const asked = Array.from({ length: 1001 }, () => lookup().ok);
+  expect(asked.filter(Boolean)).toHaveLength(1000);
 });

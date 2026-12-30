@@ -1122,12 +1122,12 @@ export const createPostgresTimelineStore = (db: Database) =>
 export const createPostgresAgentBudgetStore = (db: Database) =>
   createAgentBudgetStoreWith(db, { budgetOpen: recheckBudgetHeldWaits });
 
-const waitWakeParts: WaitWakeParts = {
+const waitWakeParts = {
   ...routineCutTurnRequester,
   ...slackAskerKind,
   budgetOf: readAgentBudget,
   tell: slackWaitNotices,
-};
+} satisfies WaitWakeParts;
 
 /** The waits a session's agent arms and takes back. */
 export const createPostgresWaitArmStore = (db: Database) =>
@@ -1153,7 +1153,8 @@ export const createPostgresWaitReadStore = (
   onError: Parameters<typeof createWaitReadStoreWith>[2] = (_, error) => {
     throw error;
   },
-) => createWaitReadStoreWith(db, waitWakeParts, onError);
+  sessionBudget?: Parameters<typeof createWaitReadStoreWith>[3],
+) => createWaitReadStoreWith(db, waitWakeParts, onError, sessionBudget);
 
 /** The work agents hand each other: a session with a wait open goes on. */
 export const createPostgresHandoffStore = (

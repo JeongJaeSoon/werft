@@ -174,6 +174,8 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   getMergeConditions: "read",
   listPullRequestReviews: "read",
   reviewHasComments: "read",
+  listPullRequestComments: "read",
+  unchangedReads: "read",
   getRepositoryPermission: "read",
   itemState: "read",
   lastChangedItem: "read",
@@ -475,6 +477,8 @@ describe("what a caller writes to GitHub", () => {
       if (/\b(gate|github)\.grant\(/.test(text)) granted.push(path);
     }
     expect(writing).toEqual({
+      // The one fixed note that fixes of failed checks stopped.
+      [`${ACTION}/change-request/ci-stop-notes.ts`]: ["upsertComment"],
       [`${ACTION}/change-request/pull-request-admin-close.ts`]: [
         "updatePullRequest",
       ],
@@ -492,6 +496,7 @@ describe("what a caller writes to GitHub", () => {
       ],
     });
     expect(granted.sort()).toEqual([
+      `${ACTION}/change-request/ci-stop-notes.ts`,
       // Reads the checks a pull request waits for.
       `${ACTION}/change-request/merge-standing.ts`,
       `${ACTION}/change-request/pull-request-service.ts`,

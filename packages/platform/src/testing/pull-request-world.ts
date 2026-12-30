@@ -39,6 +39,10 @@ import {
   GitHubGateError,
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
+import type {
+  GitHubWorkTakeOver,
+  WorkTakenOver,
+} from "../github/ports/github-work.ts";
 import { inProcessPushScanner } from "./push-scan.ts";
 import { fakeRepositoryReads } from "./repository-tree-fake.ts";
 
@@ -264,6 +268,9 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     stoppedAtSend: false,
     /** What stops the session is an emergency stop. */
     emergencyStopped: false,
+    /** What comes of taking over a pull request another session has. */
+    takenOver: "unknown" as WorkTakenOver,
+    takeOvers: [] as Parameters<GitHubWorkTakeOver["takeOver"]>[0][],
   };
   const fail = (call: string) => {
     if (
@@ -574,6 +581,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     submitReview: unused,
     listPullRequestFileStatuses: unused,
     listPullRequestReviews: unused,
+    listPullRequestComments: unused,
+    unchangedReads: () => 0,
     reviewHasComments: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
@@ -620,6 +629,12 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     store,
     catalog: CATALOG,
     gate: options.gateOf?.(forge, CATALOG) ?? gate,
+    work: {
+      takeOver: async (input) => {
+        world.takeOvers.push(input);
+        return world.takenOver;
+      },
+    },
     branches: {
       startMerge: async (id, into) => {
         if (world.record === "down") throw new Error("no record");

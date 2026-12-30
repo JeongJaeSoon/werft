@@ -781,6 +781,7 @@ domains:
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/agent-cost-window.
+      - tests/agent-face.
       - tests/architecture.
       - tests/bundle-total.
       - tests/code-channel-places.

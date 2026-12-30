@@ -1,18 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import {
-  type InboundDropReason,
-  type PushRoot,
-  type RequesterAuth,
-  type TurnStatus,
-  WAIT_TARGET_KIND_VALUES,
-  type WaitEndReason,
-  type WaitHeldCause,
-  type WaitHeldReason,
-  type WaitId,
-  type WaitNotice,
-  type WaitSeen,
-  type WorkspaceId,
+import type {
+  InboundDropReason,
+  PushRoot,
+  RequesterAuth,
+  TurnStatus,
+  WaitEndReason,
+  WaitHeldCause,
+  WaitHeldReason,
+  WaitId,
+  WaitNotice,
+  WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   budgetExceeded,
@@ -20,6 +18,7 @@ import {
   budgetHeldVerdict,
   budgetTakesAgentWork,
   type DueWait,
+  followedTurnInput,
   type InboundEvent,
   inboundDedupeKey,
   nextFailureShapes,
@@ -33,7 +32,6 @@ import {
   type WaitRefusal,
   type WaitSubject,
   waitExpired,
-  waitLength,
   waitTurnInput,
   wakeVerdict,
   wokenTurnsFailed,
@@ -78,8 +76,14 @@ import {
   turnStopsWait,
   withinBudget,
 } from "../sessions/index.ts";
-import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  endFollowed,
+  followedLookOf,
+  followedStands,
+  followedUnread,
+  recordFollowed,
+} from "./followed-waits.ts";
 import {
   heldCauseOf,
   type WokenTurnCause,
@@ -91,6 +95,7 @@ import {
   mayGoOnAfterStop,
   sessionGoneOnSinceStop,
 } from "./stop-holds.ts";
+import { followLeftOver, type WaitArmParts } from "./wait-arm.ts";
 import {
   dropOpenEvent,
   isSessionWait,
@@ -101,6 +106,7 @@ import {
   pullRequestOf,
   recordOf,
   type SessionWait,
+  seenOf,
   type TopicWait,
   timestamp,
   type WaitNotices,
@@ -300,15 +306,6 @@ async function refusedCause(
   return row?.cause ?? null;
 }
 
-/** What came for the wait, as its line says it. */
-function seenOf({ kind, facts }: InboundEvent): WaitSeen {
-  if ("push_failure" in facts) return "push_failed";
-  if (kind === "time") return "time";
-  if (kind === "pr_checks") return "checks";
-  if (kind === "pr_review") return "review";
-  return facts.merged === true ? "merged" : "closed";
-}
-
 /** What the line of an expired wait says of it, as it stood till then. */
 async function expiredNotice(
   tx: Database,
@@ -391,9 +388,11 @@ type Leased = Pick<DueWait, "id" | "workspaceId" | "leasedUntil"> & {
 
 export function createPostgresWaitReadStore(
   db: Database,
-  parts: WaitWakeParts,
-  /** One wait that could not be claimed: the others due with it are. */
-  onError: (waitId: WaitId, error: unknown) => void,
+  parts: WaitWakeParts & WaitArmParts,
+  /** One wait or session that failed: the others due with it go on. */
+  onError: (id: string, error: unknown) => void,
+  /** Without it, what happened waits for the reconciler's pass to judge it. */
+  sessionBudget?: () => Promise<SessionBudget>,
 ): WaitReadStore {
   const shares = createPostgresSessionShareStore(db);
 
@@ -407,17 +406,26 @@ export function createPostgresWaitReadStore(
       const due = rowsOf<{ id: string }>(
         await tx.execute(sql`
           SELECT w.id FROM agent_waits w
-          JOIN agents a ON a.id = w.agent_id
-          WHERE w.state = 'waiting'
-            AND (w.next_check_at <= ${timestamp(now)}
-              OR (w.due_at IS NOT NULL AND w.next_check_at IS NOT NULL
-                AND w.due_check_at <= ${timestamp(now)}))
-            -- A reply is no reading of GitHub's (topic-wakes.ts).
-            AND (w.target_kind <> 'slack_reply' OR w.due_at IS NOT NULL)
-            AND w.expires_at > ${timestamp(now)}
-            AND a.status = 'active'
-            AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
-          ORDER BY coalesce(w.due_check_at, w.next_check_at)
+          JOIN LATERAL (
+            SELECT row_number() OVER (PARTITION BY due.agent_id
+              ORDER BY coalesce(due.due_check_at, due.next_check_at)) AS turn, due.id
+            FROM agent_waits due JOIN agents a ON a.id = due.agent_id
+            WHERE due.state = 'waiting'
+              AND (due.next_check_at <= ${timestamp(now)}
+                OR (due.due_at IS NOT NULL AND due.next_check_at IS NOT NULL
+                  AND due.due_check_at <= ${timestamp(now)}))
+              -- A reply is no reading of GitHub's (topic-wakes.ts).
+              AND (due.target_kind <> 'slack_reply' OR due.due_at IS NOT NULL)
+              AND due.expires_at > ${timestamp(now)}
+              AND a.status = 'active'
+              AND NOT ${workspaceStoppedOf(sql`due.workspace_id`)}
+          ) in_line ON in_line.id = w.id
+          -- One of each agent's before the second of any: no agent's many
+          -- keep another's waiting. Seen again once locked, as it may be
+          -- another reader's by then.
+          WHERE w.state = 'waiting' AND coalesce(w.due_check_at, w.next_check_at)
+            <= ${timestamp(now)}
+          ORDER BY in_line.turn, coalesce(w.due_check_at, w.next_check_at)
           LIMIT ${limit}
           FOR UPDATE OF w SKIP LOCKED`),
       );
@@ -470,17 +478,18 @@ export function createPostgresWaitReadStore(
     });
 
   /** What to read of the wait now. */
-  function lookOf(wait: SessionWait): DueWait["look"] {
+  async function lookOf(wait: SessionWait): Promise<DueWait["look"]> {
     const { target, baseline } = wait;
     if (target.kind === "time") {
       return { at: "time", reading: { kind: "due", dueAt: target.dueAt } };
     }
     const { kind, repositoryId } = target;
+    const followed = await followedLookOf(db, wait);
     const readAt = (subject: WaitSubject) => ({
       at: "github" as const,
       target: { kind, repositoryId, ...subject },
       baseline,
-      unasked: isUnasked(wait),
+      followed,
     });
     if (target.commitSha) return readAt({ commitSha: target.commitSha });
     if (target.pullRequestNumber !== null) {
@@ -525,7 +534,7 @@ export function createPostgresWaitReadStore(
           at: "github",
           target: { kind, repositoryId, pullRequestNumber },
           baseline: wait.baseline,
-          unasked: false,
+          followed: null,
         },
       };
     }
@@ -564,10 +573,12 @@ export function createPostgresWaitReadStore(
     const { stands } = await askerStands(db, wait, session, armedBy, parts);
     if (stands === "no") await endAskerGone(claimed);
     if (stands !== "yes") return null;
-    return { ...claimed, look: lookOf(wait) };
+    return { ...claimed, look: await lookOf(wait) };
   }
 
   return {
+    armLeftOver: () => followLeftOver(db, parts, onError),
+
     async claimDue({ limit, leaseMs }) {
       const due: DueWait[] = [];
       const { waits, leasedUntil } = await leaseDue(limit, leaseMs);
@@ -587,12 +598,16 @@ export function createPostgresWaitReadStore(
       await endAskerGone({ ...due, sessionId });
     },
 
-    record: (due, reading) =>
-      db.transaction(async (tx) => {
+    async record(due, reading) {
+      let happened = false;
+      await db.transaction(async (tx) => {
+        // What it may tell the thread holds the session too.
+        if (due.sessionId !== null) await lockSession(tx, due.sessionId);
         const wait = await lockLeased(tx, due);
         if (wait === null) return;
         const now = await dbNow(tx);
         const next = async (nextCheckAt: Date | null, baseline?: object) => {
+          happened = nextCheckAt === null;
           await tx.execute(sql`
             UPDATE agent_waits
             SET ${nextLookColumns(nextCheckAt)},
@@ -600,7 +615,18 @@ export function createPostgresWaitReadStore(
             WHERE id = ${wait.id}::uuid`);
         };
         if (reading.kind === "unread") {
-          return next(new Date(now.getTime() + reading.againInMs));
+          const goOn =
+            isSessionWait(wait) && (await followedUnread(tx, wait, now));
+          return next(
+            goOn ? null : new Date(now.getTime() + reading.againInMs),
+          );
+        }
+        if (reading.kind === "followed") {
+          if (!isSessionWait(wait)) throw new Error("no session follows it");
+          const kept = await recordFollowed(tx, wait, reading, parts.tell, now);
+          return kept.is === "elsewhere"
+            ? endWait(tx, wait, "place_gone", parts, now)
+            : next(kept.nextCheckAt, kept.baseline);
         }
         if (reading.kind === "refused") {
           return endWait(tx, wait, "repository_gone", parts, now);
@@ -608,6 +634,9 @@ export function createPostgresWaitReadStore(
         if (reading.kind === "over") {
           const { workspaceId, id } = wait;
           await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
+          if (isSessionWait(wait)) {
+            await endFollowed(tx, wait, reading.merged === true, now);
+          }
           return endWait(tx, wait, "done", parts, now);
         }
         const events = createPostgresInboundEventStore(tx);
@@ -690,7 +719,14 @@ export function createPostgresWaitReadStore(
           );
         }
         return next(null, reading.baseline);
-      }),
+      });
+      if (!happened || due.sessionId === null || !sessionBudget) return;
+      await judgeWait(db, await sessionBudget(), parts, {
+        id: due.id,
+        workspace_id: due.workspaceId,
+        session_id: due.sessionId,
+      });
+    },
   };
 }
 
@@ -820,7 +856,7 @@ async function queueWokenTurn(
   tx: Database,
   wait: SessionWait,
   { armedBy, root }: { armedBy: typeof turns.$inferSelect; root: PushRoot },
-  event: InboundEvent,
+  events: readonly InboundEvent[],
 ): Promise<number> {
   const { sessionId } = wait.place;
   const requesterAuth: RequesterAuth = {
@@ -835,15 +871,13 @@ async function queueWokenTurn(
     requesterId: wait.agentId,
     requesterAuth,
   };
-  const message = waitTurnInput(
-    {
-      repositoryId: pullRequestOf(wait.target)?.repositoryId ?? null,
-      note: wait.note,
-      unasked: isUnasked(wait),
-      createdAt: wait.createdAt,
-    },
-    event,
-  );
+  const [event] = events;
+  if (event === undefined) throw new Error(`wait ${wait.id} has no event`);
+  const repositoryId = pullRequestOf(wait.target)?.repositoryId ?? null;
+  const message =
+    wait.followsReviews && repositoryId !== null
+      ? followedTurnInput({ ...wait, repositoryId }, events)
+      : waitTurnInput({ ...wait, repositoryId }, event);
   const [last] = await tx
     .select({ sequence: max(turns.sequence) })
     .from(turns)
@@ -1241,13 +1275,27 @@ async function judgeHappened(
 ): Promise<WaitStep> {
   const { workspaceId, agentId, id } = wait;
   const events = createPostgresInboundEventStore(tx);
-  const { open: event } = await events.ofWait(workspaceId, id);
+  const { open: event, allOpen } = await events.ofWait(workspaceId, id);
   if (event === null) throw new Error(`wait ${id} has no event to judge`);
   const facts = await workOf(tx, wait);
   // Past its limit nothing of the session is launched, what is in line included.
   const overLimit = budgetExceeded(session, sessionBudget);
   // The turn before it may do this one's work too: judged once it ended.
   if (!(facts.takes || facts.stopped || overLimit)) return null;
+  const stands = await followedStands(tx, wait, event, parts.tell, now);
+  if (stands === "gone" || stands === "fixes_stopped") {
+    if (stands === "fixes_stopped") {
+      await dropOpenEvent(tx, workspaceId, id, "fix_limit", now);
+    }
+    const reason = stands === "gone" ? "place_gone" : "done";
+    await endWait(tx, wait, reason, parts, now);
+    return "ended";
+  }
+  if (stands === "read_again") {
+    await tx.execute(sql`
+      UPDATE agent_waits SET ${nextLookColumns(now)} WHERE id = ${id}::uuid`);
+    return "waiting";
+  }
   const armedBy = await armingTurnOf(tx, wait);
   const asker = await askerStands(tx, wait, session, armedBy, parts);
   if (asker.stands === "agent_paused") return null;
@@ -1258,7 +1306,13 @@ async function judgeHappened(
   // about it since.
   const seen =
     refusal === null
-      ? nextFailureShapes(counted, outcomeSeenIn(event.kind, event.facts))
+      ? nextFailureShapes(
+          counted,
+          // Of its own pull request the failed fixes are counted by its work.
+          wait.followsReviews
+            ? { kind: "happened" }
+            : outcomeSeenIn(event.kind, event.facts),
+        )
       : counted;
   // One that armed the wait before it was refused has not held it for that.
   const armedRefused =
@@ -1324,13 +1378,15 @@ async function judgeHappened(
         tx,
         wait,
         { armedBy, root: asker.root },
-        event,
+        allOpen,
       );
-      await events.settle(workspaceId, event.id, {
-        state: "delivered",
-        turn: { sessionId: wait.place.sessionId, sequence },
-        now,
-      });
+      for (const { id: eventId } of allOpen) {
+        await events.settle(workspaceId, eventId, {
+          state: "delivered",
+          turn: { sessionId: wait.place.sessionId, sequence },
+          now,
+        });
+      }
       await moveWait(tx, workspaceId, id, {
         to: "waking",
         now,
@@ -1433,58 +1489,3 @@ export async function runWaitWakes(
   }
   return applied;
 }
-
-/**
- * Has the agent's waits held for its budget judged now, not when the next
- * budget month starts: in the transaction that set a budget which takes the
- * agent's work again. In id order, as an emergency stop locks them.
- */
-export async function recheckBudgetHeldWaits(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<void> {
-  await tx.execute(sql`
-    UPDATE agent_waits w SET next_check_at = clock_timestamp()
-    FROM (SELECT id FROM agent_waits
-      WHERE workspace_id = ${workspaceId}::uuid AND agent_id = ${agentId}::uuid
-        AND state = 'held' AND held_reason = 'budget'
-      ORDER BY id FOR UPDATE) held
-    WHERE w.id = held.id`);
-}
-
-/**
- * The last end date among a session's short waits still waiting, so its
- * worker can stay for them; null when it has none.
- */
-export async function shortWaitUntil(
-  db: Database,
-  sessionId: string,
-): Promise<Date | null> {
-  const short = WAIT_TARGET_KIND_VALUES.filter(
-    (kind) => waitLength(kind) === "short",
-  );
-  const [row] = rowsOf<{ until: Date | string | null }>(
-    await db.execute(sql`
-      SELECT max(expires_at) AS until FROM agent_waits
-      WHERE session_id = ${sessionId}::uuid AND state = 'waiting'
-        AND target_kind IN (${sqlLiterals(short)})`),
-  );
-  return row?.until ? new Date(row.until) : null;
-}
-
-/**
- * Whether session `s` has a wait open: its work goes on once the wait does,
- * so a merged pull request does not close it before. One no person asked for
- * counts only while its turn is at work, or `unaskedToo`.
- */
-export const sessionHasOpenWait = (
-  session: "s",
-  unaskedToo = false,
-): SQL<boolean> =>
-  sql<boolean>`EXISTS (
-    SELECT 1 FROM agent_waits w
-    WHERE w.session_id = ${sql.raw(session)}.id AND w.state <> 'ended'
-      AND (${unaskedToo} OR w.state = 'waking'
-        OR NOT (w.follows_reviews AND w.note IS NULL))
-      AND w.expires_at > now())`;

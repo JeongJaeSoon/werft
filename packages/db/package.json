@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./component-addresses": "./src/sessions/component-addresses.ts",
+    "./github-work": "./src/surface/github-work.ts",
     "./migrate": "./src/migrate.ts",
     "./migration-journal": "./src/migration-journal.ts",
     "./package-security": "./src/package-security/index.ts",

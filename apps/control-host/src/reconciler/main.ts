@@ -56,6 +56,7 @@ import {
   syncHandOffClosing,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
+import { settleWork } from "@werft-ai/db/github-work";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -265,6 +266,7 @@ export async function reconcilerPass(
     dryRun,
     wake: async (onError) => {
       await forgetRestartedNotes(db);
+      await settleWork(db);
       return runWaitWakes(
         db,
         await installationConfigOf(db, logger).sessionBudget(),

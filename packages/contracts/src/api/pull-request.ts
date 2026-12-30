@@ -186,6 +186,8 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   "base_not_found",
   // The branch's pull request is open, or being opened, into another one.
   "base_differs",
+  // Taking over the branch's pull request: the session whose work it is runs.
+  "pull_request_busy",
   // Merging: GitHub will not merge it now (checks, reviews, conflicts, draft).
   "merge_blocked",
   "pull_request_closed",

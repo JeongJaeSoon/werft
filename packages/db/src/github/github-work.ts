@@ -1,0 +1,398 @@
+import { randomUUID } from "node:crypto";
+import { CLOSING_ADMISSION_STATES } from "@werft-ai/contracts";
+import {
+  type CiFixes,
+  type CiStopStore,
+  ciFixesAfter,
+  type GitHubWorkEnd,
+  type GitHubWorkStart,
+} from "@werft-ai/platform";
+import { and, eq, isNotNull, isNull, lte, type SQL, sql } from "drizzle-orm";
+import { dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  agentReleases,
+  agents,
+  catalogRepositories,
+  githubWork,
+  sessions,
+} from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+// Which one session a pull request is the work of. Whoever changes a row holds
+// its session's lock, and the lock of the wait that reads it where there is
+// one, before the row's own.
+
+export type GitHubWorkRow = typeof githubWork.$inferSelect;
+
+/** A pull request as the waits name it. */
+export type WorkedPullRequest = {
+  sessionId: string;
+  repositoryId: string;
+  pullRequestNumber: number;
+};
+
+const openWorkOf = (of: WorkedPullRequest) =>
+  and(
+    eq(githubWork.sessionId, of.sessionId),
+    eq(githubWork.repositoryId, of.repositoryId),
+    eq(githubWork.pullRequestNumber, of.pullRequestNumber),
+    eq(githubWork.role, "holder"),
+    isNull(githubWork.endedAt),
+  );
+
+/** The open row of the session's pull request, locked; null for none. */
+export async function lockWork(
+  tx: Database,
+  of: WorkedPullRequest,
+): Promise<GitHubWorkRow | null> {
+  const [row] = await tx
+    .select()
+    .from(githubWork)
+    .where(openWorkOf(of))
+    .for("update");
+  return row ?? null;
+}
+
+/** GitHub's own number of a repository, as the catalog has it. */
+export async function githubNumberOf(
+  db: Database,
+  repositoryId: string,
+): Promise<number | null> {
+  const [row] = await db
+    .select({ number: catalogRepositories.githubRepositoryId })
+    .from(catalogRepositories)
+    .where(eq(catalogRepositories.id, repositoryId));
+  return row?.number == null ? null : Number(row.number);
+}
+
+/** The session that has the pull request as its work now. */
+export async function holderOf(
+  db: Database,
+  at: { githubRepositoryId: number; pullRequestNumber: number },
+): Promise<GitHubWorkRow | null> {
+  const [row] = await db
+    .select()
+    .from(githubWork)
+    .where(
+      and(
+        eq(githubWork.githubRepositoryId, at.githubRepositoryId),
+        eq(githubWork.pullRequestNumber, at.pullRequestNumber),
+        eq(githubWork.role, "holder"),
+        isNull(githubWork.endedAt),
+      ),
+    );
+  return row ?? null;
+}
+
+/**
+ * Makes the pull request the session's work. Null, writing nothing, when it
+ * is another's already: the unique index decides it, not a read before.
+ */
+export async function holdPullRequest(
+  tx: Database,
+  input: WorkedPullRequest & {
+    workspaceId: string;
+    agentId: string;
+    githubRepositoryId: number;
+    startedBy: GitHubWorkStart;
+    turnSequence: number;
+    /** When its wait is armed if nothing has by then; null for none. */
+    armAt: Date | SQL | null;
+    startedAt?: Date;
+  },
+): Promise<GitHubWorkRow | null> {
+  const [made] = await tx
+    .insert(githubWork)
+    .values({ id: randomUUID(), role: "holder", ...input })
+    .onConflictDoNothing()
+    .returning();
+  return made ?? lockWork(tx, input);
+}
+
+/** How long the turn that opened one has to have it followed itself. */
+const FOLLOWED_BY_TURN = sql`now() + interval '1 minute'`;
+
+/**
+ * Makes a pull request the session opened just now its work, in the
+ * transaction that records it: a server that stops before anything waits on
+ * it finds it here. Nothing for a session of no agent.
+ */
+export async function holdOpened(
+  tx: Database,
+  opened: WorkedPullRequest & {
+    githubRepositoryId: number | null;
+    /** The turn it is the work of; null for the newest that began. */
+    turnSequence: number | null;
+    follow: boolean;
+  },
+): Promise<void> {
+  const { githubRepositoryId, turnSequence, follow, ...of } = opened;
+  const number =
+    githubRepositoryId ?? (await githubNumberOf(tx, of.repositoryId));
+  const owner = await workOwnerOf(tx, of.sessionId);
+  if (number === null || owner === null) return;
+  await holdPullRequest(tx, {
+    ...of,
+    ...owner,
+    githubRepositoryId: number,
+    startedBy: "opened",
+    turnSequence: turnSequence ?? owner.turnSequence,
+    armAt: follow ? FOLLOWED_BY_TURN : null,
+  });
+}
+
+/** Whose work a session's is, and its newest turn that began. */
+export async function workOwnerOf(
+  tx: Database,
+  sessionId: string,
+): Promise<{
+  workspaceId: string;
+  agentId: string;
+  turnSequence: number;
+} | null> {
+  const [row] = await tx
+    .select({
+      workspaceId: agents.workspaceId,
+      agentId: agents.id,
+      turnSequence: sql<number>`coalesce((SELECT max(t.sequence) FROM turns t
+        WHERE t.session_id = ${sessionId}::uuid AND t.started_at IS NOT NULL), 1)::int`,
+    })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(eq(sessions.id, sessionId));
+  return row ?? null;
+}
+
+/** What a read of the pull request, or its wait being armed, leaves. */
+export async function updateWork(
+  tx: Database,
+  id: string,
+  change: Partial<
+    Pick<
+      GitHubWorkRow,
+      | "armAt"
+      | "readingSince"
+      | "readAt"
+      | "repliesOffAt"
+      | "ciTellAt"
+      | "signalledAt"
+    >
+  >,
+): Promise<void> {
+  await tx.update(githubWork).set(change).where(eq(githubWork.id, id));
+}
+
+/** The wait was armed, by whichever path came first. */
+export const workArmed = (tx: Database, of: WorkedPullRequest) =>
+  tx.update(githubWork).set({ armAt: null }).where(openWorkOf(of));
+
+/** The open work whose wait was to be armed by now and was not. */
+export const worksToArm = (db: Database, limit: number) =>
+  db
+    .select()
+    .from(githubWork)
+    .where(and(isNull(githubWork.endedAt), lte(githubWork.armAt, sql`now()`)))
+    .orderBy(githubWork.armAt)
+    .limit(limit);
+
+/** A person turned off going on by itself: the work stays the session's. */
+export const turnRepliesOff = (
+  tx: Database,
+  of: WorkedPullRequest,
+  now: Date,
+) =>
+  tx
+    .update(githubWork)
+    .set({ repliesOffAt: now, armAt: null, ciTellAt: null })
+    .where(and(openWorkOf(of), isNull(githubWork.repliesOffAt)));
+
+export async function endWork(
+  tx: Database,
+  id: string,
+  reason: GitHubWorkEnd,
+  now: Date,
+): Promise<void> {
+  await tx
+    .update(githubWork)
+    .set({
+      endedAt: now,
+      endReason: reason,
+      armAt: null,
+      ciTellAt: null,
+      readingSince: null,
+    })
+    .where(and(eq(githubWork.id, id), isNull(githubWork.endedAt)));
+}
+
+/**
+ * Counts a finished run of checks on the session's own commit, by the number
+ * that tells a failure from any other, null for checks that passed. Once a
+ * person has had the session at work since the last one, the count starts
+ * over. `stoppedNow` the one time it reaches the last fix.
+ */
+export async function countChecks(
+  tx: Database,
+  work: GitHubWorkRow,
+  failure: number | null,
+  /** When a person last had a turn of the session's. */
+  lastPersonAt: Date | null,
+): Promise<{ stopped: boolean; stoppedNow: boolean }> {
+  const since = work.ciStoppedAt ?? work.failedAt;
+  const startedOver =
+    since !== null && lastPersonAt !== null && lastPersonAt > since;
+  const before: CiFixes = startedOver
+    ? { failed: 0, last: null, stopped: false }
+    : {
+        failed: work.fixesFailed,
+        last: work.failedChecks,
+        stopped: work.ciStoppedAt !== null,
+      };
+  const after = ciFixesAfter(before, failure);
+  const stoppedNow = after.stopped && !before.stopped;
+  if (after === before && !startedOver) {
+    return { stopped: after.stopped, stoppedNow };
+  }
+  const now = await dbNow(tx);
+  await tx
+    .update(githubWork)
+    .set({
+      fixesFailed: after.failed,
+      failedChecks: after.last,
+      failedAt: after.last === before.last ? work.failedAt : now,
+      ciStoppedAt: after.stopped ? (work.ciStoppedAt ?? now) : null,
+      ...(stoppedNow ? { ciTellAt: now } : {}),
+    })
+    .where(eq(githubWork.id, work.id));
+  return { stopped: after.stopped, stoppedNow };
+}
+
+/**
+ * Whether GitHub's webhook has told of both reviews and finished checks of
+ * the repository of late: then a read only looks for what it missed. By the
+ * repository, so one whose App was never given those events is read as often
+ * as before.
+ */
+export async function webhookTells(
+  db: Database,
+  workspaceId: string,
+  repositoryId: string,
+): Promise<boolean> {
+  const told = (event: string) => sql`EXISTS (
+    SELECT 1 FROM github_webhook_deliveries d
+    WHERE d.workspace_id = ${workspaceId}::uuid AND d.failure IS NULL
+      AND d.event = ${event} AND lower(d.repository) = lower(r.owner || '/' || r.name)
+      AND d.received_at > now() - interval '7 days')`;
+  const [row] = await db
+    .select({
+      tells: sql<boolean>`${told("pull_request_review")} AND ${told("check_suite")}`,
+    })
+    .from(sql`catalog_repositories r`)
+    .where(sql`r.id = ${repositoryId}`);
+  return row?.tells === true;
+}
+
+/** The work GitHub is still to be told the fixes of have stopped, locked. */
+const ciStopsDue = (tx: Database, limit: number) =>
+  tx
+    .select({
+      work: githubWork,
+      failed: sql<string[] | null>`(SELECT e.facts -> 'failed'
+            FROM inbound_events e JOIN agent_waits w ON w.id = e.target_id
+            WHERE w.session_id = ${githubWork.sessionId}
+              AND e.facts ->> 'checks' = ${githubWork.failedChecks}::text
+            ORDER BY e.received_at DESC LIMIT 1)`,
+    })
+    .from(githubWork)
+    .where(
+      and(
+        isNull(githubWork.endedAt),
+        isNotNull(githubWork.ciStoppedAt),
+        lte(githubWork.ciTellAt, sql`now()`),
+      ),
+    )
+    .orderBy(githubWork.ciTellAt)
+    .limit(limit)
+    .for("update", { of: githubWork, skipLocked: true });
+
+/** Two replicas at once tell each pull request once. */
+const TELLING_FOR_MS = 2 * 60_000;
+
+export function createPostgresCiStopStore(db: Database): CiStopStore {
+  return {
+    async ciStopsToTell(limit) {
+      const rows = await db.transaction(async (tx) => {
+        const due = await ciStopsDue(tx, limit);
+        const ciTellAt = new Date((await dbNow(tx)).getTime() + TELLING_FOR_MS);
+        for (const { work } of due) await updateWork(tx, work.id, { ciTellAt });
+        return due;
+      });
+      return rows.flatMap(({ work, failed }) =>
+        work.ciStoppedAt === null
+          ? []
+          : [
+              {
+                workId: work.id,
+                sessionId: work.sessionId,
+                repositoryId: work.repositoryId,
+                number: work.pullRequestNumber,
+                stoppedAt: work.ciStoppedAt,
+                failed: failed ?? [],
+              },
+            ],
+      );
+    },
+    ciStopTold: (workId, againAt) =>
+      updateWork(db, workId, { ciTellAt: againAt }),
+  };
+}
+
+/**
+ * Ends the work whose pull request was merged or closed, or whose session is
+ * over, and gives a session back the one that was opened again. Returns how
+ * many rows it changed. Two passes at once change each row once.
+ */
+export async function settleWork(db: Database): Promise<number> {
+  const outcome = sql`o.session_id = k.session_id
+    AND o.type = 'github_pull_request' AND o.repository_id = k.repository_id
+    AND o.external_id = k.pull_request_number::text`;
+  const sessionOver = sql`(s.source_deleted_at IS NOT NULL
+    OR s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))`;
+  const ended = rowsOf(
+    await db.execute(sql`
+      UPDATE github_work k SET ended_at = now(), end_reason = d.reason,
+        arm_at = NULL, ci_tell_at = NULL, reading_since = NULL
+      FROM (
+        SELECT k.id, CASE WHEN ${sessionOver} THEN 'session_ended'
+          ELSE (SELECT o.state FROM session_outcomes o WHERE ${outcome}) END AS reason
+        FROM github_work k JOIN sessions s ON s.id = k.session_id
+        WHERE k.ended_at IS NULL AND (${sessionOver} OR EXISTS (
+          SELECT 1 FROM session_outcomes o
+          WHERE ${outcome} AND o.state IN ('merged', 'closed')))
+        FOR UPDATE OF k SKIP LOCKED) d
+      WHERE k.id = d.id RETURNING k.id`),
+  );
+  const again = rowsOf(
+    await db.execute(sql`
+      INSERT INTO github_work (id, workspace_id, agent_id, session_id,
+        github_repository_id, repository_id, pull_request_number, started_by,
+        turn_sequence, arm_at, replies_off_at)
+      SELECT gen_random_uuid(), k.workspace_id, k.agent_id, k.session_id,
+        k.github_repository_id, k.repository_id, k.pull_request_number,
+        k.started_by, k.turn_sequence,
+        CASE WHEN k.replies_off_at IS NULL THEN now() END, k.replies_off_at
+      FROM github_work k JOIN sessions s ON s.id = k.session_id
+      WHERE k.end_reason = 'closed' AND k.role = 'holder' AND NOT ${sessionOver}
+        AND EXISTS (SELECT 1 FROM session_outcomes o WHERE ${outcome}
+          AND o.state = 'open' AND o.state_changed_at > k.ended_at)
+        AND NOT EXISTS (SELECT 1 FROM github_work later
+          WHERE later.github_repository_id = k.github_repository_id
+            AND later.pull_request_number = k.pull_request_number
+            AND later.role = 'holder' AND later.id <> k.id
+            AND later.started_at >= k.ended_at)
+      ON CONFLICT DO NOTHING RETURNING id`),
+  );
+  return ended.length + again.length;
+}

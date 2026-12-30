@@ -9,6 +9,7 @@ import type {
   WaitHeldReason,
   WaitId,
   WaitNotice,
+  WaitSeen,
   WaitState,
   WorkspaceId,
 } from "@werft-ai/contracts";
@@ -16,8 +17,13 @@ import {
   UNFINISHED_TURN_STATUSES,
   WAIT_STATE_VALUES,
 } from "@werft-ai/contracts";
-import { type PullRequestWaitKind, waitMoveAllowed } from "@werft-ai/platform";
+import {
+  type InboundEvent,
+  type PullRequestWaitKind,
+  waitMoveAllowed,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { turnRepliesOff, type WorkedPullRequest } from "../github/index.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -298,19 +304,38 @@ export type WaitArmInput = {
   rearmed?: { from: WaitId; askerRoot: PushRoot };
 };
 
-/**
- * The review the row's wait woke a turn for last, as the baseline the next
- * one is told from. By when it came where its event does not say when it was
- * submitted, as the version before this one wrote it.
- */
-export const reviewDealtWith = sql`coalesce((
-  SELECT jsonb_build_object('review_id', (e.facts ->> 'review_id')::float8,
-    'submitted_at', coalesce((e.facts ->> 'submitted_at')::float8,
-      floor(extract(epoch FROM e.received_at) * 1000)))
-  FROM inbound_events e
+/** What `shape` reads of the last event (`e`) with `fact` a turn was woken with. */
+const lastDelivered = (fact: string, shape: SQL, order: SQL) => sql`coalesce((
+  SELECT ${shape} FROM inbound_events e
   WHERE e.target_id = agent_waits.id AND e.state = 'delivered'
-    AND e.facts ->> 'review_id' IS NOT NULL
-  ORDER BY e.settled_at DESC LIMIT 1), agent_waits.baseline)`;
+    AND e.facts ->> ${sql.raw(`'${fact}'`)} IS NOT NULL
+  ORDER BY e.settled_at DESC, ${order} DESC NULLS LAST LIMIT 1), '{}'::jsonb)`;
+
+/**
+ * What the row's wait woke a turn for last, as the baseline what comes next
+ * is told from: the review, and of a session's own pull request the comment
+ * and the failed checks. A review is told by when it came where its event
+ * does not say when it was submitted, as an earlier version wrote it.
+ */
+export const reviewDealtWith = sql`(agent_waits.baseline
+  || ${lastDelivered(
+    "review_id",
+    sql`jsonb_build_object('review_id', (e.facts ->> 'review_id')::float8,
+      'submitted_at', coalesce((e.facts ->> 'submitted_at')::float8,
+        floor(extract(epoch FROM e.received_at) * 1000)))`,
+    sql`(e.facts ->> 'submitted_at')::float8`,
+  )}
+  || ${lastDelivered(
+    "comment_id",
+    sql`jsonb_build_object('comment_id', (e.facts ->> 'comment_id')::float8,
+      'commented_at', (e.facts ->> 'commented_at')::float8)`,
+    sql`(e.facts ->> 'comment_id')::float8`,
+  )}
+  || ${lastDelivered(
+    "checks",
+    sql`jsonb_build_object('checks', (e.facts ->> 'checks')::float8)`,
+    sql`e.received_at`,
+  )})`;
 
 /**
  * A wait that waits again is under no emergency stop's hold, and does not say
@@ -520,7 +545,7 @@ export async function moveWait(
   return row === undefined ? null : recordOf(row);
 }
 
-/** Drops the event a wait had not carried on from, if it has one. */
+/** Drops what a wait had not carried on from, if anything. */
 export async function dropOpenEvent(
   tx: Database,
   workspaceId: WorkspaceId,
@@ -529,9 +554,14 @@ export async function dropOpenEvent(
   now: Date,
 ): Promise<void> {
   const events = createPostgresInboundEventStore(tx);
-  const { open } = await events.ofWait(workspaceId, id);
-  if (open === null) return;
-  await events.settle(workspaceId, open.id, { state: "dropped", reason, now });
+  const { allOpen } = await events.ofWait(workspaceId, id);
+  for (const event of allOpen) {
+    await events.settle(workspaceId, event.id, {
+      state: "dropped",
+      reason,
+      now,
+    });
+  }
 }
 
 /**
@@ -593,16 +623,43 @@ export async function openSessionWaits(
   return row?.open ?? 0;
 }
 
-/** Takes a wait back: the agent that armed it, or a person, ends it. */
-export const cancelWait = (
+/**
+ * Takes a wait back: the agent that armed it, or a person, ends it. One that
+ * followed a pull request leaves the session's work not gone on with by itself.
+ */
+export async function cancelWait(
   db: Database,
   workspaceId: WorkspaceId,
   id: WaitId,
   by: "person" | "agent",
   now: Date,
-) =>
-  moveWait(db, workspaceId, id, {
+): Promise<WaitRecord | null> {
+  const wait = await moveWait(db, workspaceId, id, {
     to: "ended",
     reason: by === "person" ? "cancelled_by_person" : "cancelled_by_agent",
     now,
   });
+  const followed = wait?.followsReviews ? workOf(wait) : null;
+  if (followed !== null) await turnRepliesOff(db, followed, now);
+  return wait;
+}
+
+/** What came for a wait, as its line says it. */
+export function seenOf({ kind, facts }: InboundEvent): WaitSeen {
+  if ("push_failure" in facts) return "push_failed";
+  if (kind === "time") return "time";
+  if (kind === "pr_checks") return "checks";
+  if (kind === "pr_review") return "review";
+  return facts.merged === true ? "merged" : "closed";
+}
+
+/** The pull request a session's wait is on, as its work is named. */
+export function workOf({
+  place,
+  target,
+}: Pick<WaitRecord, "place" | "target">): WorkedPullRequest | null {
+  const { repositoryId, pullRequestNumber } = pullRequestOf(target) ?? {};
+  return "sessionId" in place && repositoryId && pullRequestNumber
+    ? { sessionId: place.sessionId, repositoryId, pullRequestNumber }
+    : null;
+}

@@ -38,6 +38,8 @@ export type ForgePullRequest = {
   /** GitHub's own times, as it reports them; null while open or unmerged. */
   mergedAt: string | null;
   closedAt: string | null;
+  /** The forge's own number of the repository, when its answer has it. */
+  githubRepositoryId?: number;
 };
 
 /** One pull request read by number, with the figures its list entry lacks. */

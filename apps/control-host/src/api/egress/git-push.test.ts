@@ -614,6 +614,7 @@ async function session(
         catalog,
         gate,
         branches,
+        work: { takeOver: async () => "unknown" },
         checkText: async () => null,
         redact: (line) => line,
         attribution: undefined as never,
