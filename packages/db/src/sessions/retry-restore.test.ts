@@ -121,7 +121,7 @@ test.each<Case>([
     "its transcript takes no more work",
     "not_restore_failed",
     RESUME_FAILED,
-    { checkpointPendingReason: "mirror_error" },
+    { checkpointPendingReason: "transcript_too_large" },
   ],
   [
     "the worker that failed to resume it is not confirmed gone",
