@@ -45,7 +45,13 @@ export const mcpServersSection: SettingListSection<Database> = {
           ...layersOf(row),
         ] as McpServerFile["connection_layers"],
         tool_default: row.toolDefault,
-        tools: row.toolChoices as McpServerFile["tools"],
+        tools: {
+          ...row.toolChoices,
+          // Off here until an owner turns it on, so off there too.
+          ...Object.fromEntries(
+            Object.keys(row.toolsOff).map((name) => [name, "block"]),
+          ),
+        } as McpServerFile["tools"],
         default_install: row.defaultInstall,
       } satisfies McpServerFile;
       return {

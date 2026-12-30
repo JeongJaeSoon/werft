@@ -2,11 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { deniedMcpTools } from "./bindings.ts";
 import {
   blockedWorkspaceMcpTools,
+  workspaceMcpToolBlocker as blockerOf,
   mcpToolDenied,
   mcpToolKind,
   visibleMcpTools,
-  workspaceMcpToolBlocker,
+  type WorkspaceMcpToolRules,
 } from "./mcp-tool-decision.ts";
+
+const workspaceMcpToolBlocker = (
+  rules: Omit<WorkspaceMcpToolRules, "off"> & { off?: string[] },
+  tool: string,
+  agentBlocked: readonly string[],
+) => blockerOf({ off: [], ...rules }, tool, agentBlocked);
 
 const allow = ["mcp__docs__search", "mcp__docs__read", "mcp__wiki__read"];
 
@@ -144,6 +151,18 @@ describe("workspaceMcpToolBlocker", () => {
     expect(workspaceMcpToolBlocker(open, "write_false", [])).toBe("admin");
   });
 
+  test("a tool that is off goes through by no default, no mark and no word", () => {
+    for (const toolDefault of ["allow_all", "read_only"]) {
+      const choices = { write_false: "allow" };
+      const off = ["read", "write_false"];
+      const rules = { toolDefault, readOnly, choices, off };
+      for (const tool of off) {
+        expect(workspaceMcpToolBlocker(rules, tool, [])).toBe("not_turned_on");
+        expect(workspaceMcpToolBlocker(rules, tool, [tool])).toBe("agent");
+      }
+    }
+  });
+
   test("an agent's block wins over an owner's allow", () => {
     const rules = {
       toolDefault: "allow_all",
@@ -189,6 +208,7 @@ describe("mcpToolKind", () => {
     toolDefault: "allow_all",
     readOnly: ["read", "list_all"],
     choices: { read: "block", write_it: "allow" },
+    off: [],
   };
 
   test("a tool the server marked read-only is read", () => {
@@ -238,6 +258,7 @@ describe("blockedWorkspaceMcpTools", () => {
             toolDefault: "read_only",
             readOnly: ["read"],
             choices: { drop: "allow" },
+            off: [],
           },
           ["drop"],
         ),

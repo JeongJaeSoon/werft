@@ -158,7 +158,7 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
 
 /** The docs' section on that question and what each of its buttons means. */
 export const slackAccountDocsUrl = (locale: UserLocale): string =>
-  `https://jeongjaesoon.github.io/werft/${locale}/agents/permissions/#slack-account-card`;
+  `https://jeongjaesoon.github.io/werft/${locale}/agents/mcp-servers/#slack-account-card`;
 
 /**
  * One of those lines with its blanks filled; the values are read once, as

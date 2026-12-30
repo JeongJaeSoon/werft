@@ -1519,5 +1519,77 @@
       "/agents/secrets#api-connection-requests": ["api-connection-requests"],
       "/agents/secrets#secret-requests": ["secret-requests"]
     }
+  },
+  "/agents/permissions": {
+    "anchors": {
+      "/agents/managers#agent-administrators": [
+        "에이전트-관리자",
+        "agent-administrators",
+        "エージェント管理者"
+      ],
+      "/agents/managers#team-invariants": [
+        "담당-팀-유지-규칙",
+        "responsible-team-invariants",
+        "担当チームの維持規則"
+      ],
+      "/agents/managers#change-team": ["change-team"],
+      "/agents/managers#past-team-sessions": ["past-team-sessions"],
+      "/agents/managers#who-can-use": ["who-can-use"],
+      "/agents/managers#outside-members": ["outside-members"],
+      "/agents/managers#agents-with-no-administrator": [
+        "관리자-없는-에이전트",
+        "agents-with-no-administrator",
+        "管理者のいないエージェント"
+      ],
+      "/agents/mcp-servers#external-keys": [
+        "외부-서비스의-키",
+        "keys-for-external-services",
+        "外部サービスのキー"
+      ],
+      "/agents/mcp-servers#workspace-mcp-servers": ["workspace-mcp-servers"],
+      "/agents/mcp-servers#common-mcp-servers": ["common-mcp-servers"],
+      "/agents/mcp-servers#task-sessions-only": [
+        "작업-세션에만-실린다",
+        "task-sessions-only",
+        "作業セッションでのみ読み込まれる"
+      ],
+      "/agents/mcp-servers#per-tool-permissions": [
+        "도구별-허용차단",
+        "per-tool-allow-and-block",
+        "ツールごとの許可ブロック"
+      ],
+      "/agents/mcp-servers#session-load-limit": [
+        "세션-적재-한도2-mib--20초",
+        "session-loading-limit-2-mib--20-seconds",
+        "セッションの積載上限-2-mib20-秒"
+      ],
+      "/agents/mcp-servers#identity-boundary": [
+        "신원-경계와-외부-slack-차단",
+        "identity-boundary-and-external-slack-blocking",
+        "id-の境界と外部-slack-の遮断"
+      ],
+      "/agents/mcp-servers#workspace-mcp-agent-account": [
+        "workspace-mcp-agent-account"
+      ],
+      "/agents/mcp-servers#workspace-mcp-personal-account": [
+        "workspace-mcp-personal-account"
+      ],
+      "/agents/mcp-servers#slack-account-card": ["slack-account-card"],
+      "/agents/mcp-servers#mcp-connection-wait": ["mcp-connection-wait"],
+      "/agents/mcp-servers#mcp-notice-places": ["mcp-notice-places"],
+      "/agents/mcp-servers#mcp-tool-changes": ["mcp-tool-changes"],
+      "/agents/mcp-servers#mcp-refusal-notice": ["mcp-refusal-notice"],
+      "/agents/mcp-servers#workspace-mcp-accepted-auth-kinds": [
+        "workspace-mcp-accepted-auth-kinds"
+      ],
+      "/agents/mcp-servers#workspace-mcp-connection-layers": [
+        "workspace-mcp-connection-layers"
+      ],
+      "/agents/mcp-servers#builtin-werft-server": [
+        "내장-werft-mcp-서버",
+        "built-in-werft-mcp-server",
+        "組み込み-werft-mcp-サーバー"
+      ]
+    }
   }
 }

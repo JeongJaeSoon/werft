@@ -316,6 +316,78 @@ describe("에이전트 계정 연결", () => {
     expect(rowText(mcp, "srv-2")).not.toContain(USE);
   });
 
+  test.each([
+    [me(), "MCP 서버 설정에서 켜기"],
+    [memberMe(), "워크스페이스 오너가 켤 수 있습니다."],
+  ])(
+    "the agent's changed tools show on its row, then by name once read again, and who turns them on: %#",
+    async (signedIn, who) => {
+      const active = (over: Partial<AgentMcpConnection> = {}) =>
+        own({ state: "active", tool_count: 1, ...over });
+      let items = [
+        server(1, {
+          agent_connection: active({
+            tools_unread: { added: 1, now_writes: 0, now_reads: 0, removed: 0 },
+          }),
+        }),
+      ];
+      const { api } = renderAt(ACCESS, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, signedIn),
+        [`GET ${SERVERS}`]: () => json(200, { items }),
+        [`POST ${SERVERS}/${id(1)}/tools/refresh`]: () => {
+          const tools = [
+            {
+              name: "create_issue",
+              read_only: false,
+              workspace_allowed: false,
+              off: "new" as const,
+              agent_blocked: false,
+            },
+          ];
+          items = [server(1, { tools, agent_connection: active() })];
+          return json(200, {
+            servers: {
+              items: [
+                server(1, {
+                  tools,
+                  agent_connection: active({
+                    tool_changes: {
+                      added: ["create_issue"],
+                      now_writes: [],
+                      now_reads: [],
+                      removed: [],
+                    },
+                  }),
+                }),
+              ],
+            },
+          });
+        },
+      });
+      const mcp = await section();
+      await within(mcp).findByText("새 도구 1개");
+      const user = await setupUser();
+      await user.click(
+        within(mcp).getByRole("button", {
+          name: "도구 다시 읽기",
+        }),
+      );
+      await within(mcp).findByText("도구 1개가 바뀌었습니다");
+      expect(mcp.textContent).toContain(
+        "새 도구 1개: create_issue. 꺼져 있습니다.",
+      );
+      expect(mcp.textContent).toContain(who);
+      expect(within(mcp).queryByRole("button", { name: /^create_issue/ })).toBe(
+        null,
+      );
+      expect(within(mcp).queryByRole("checkbox")).toBeNull();
+      expect(writes(api).map(({ path }) => path)).toEqual([
+        `${SERVERS}/${id(1)}/tools/refresh`,
+      ]);
+    },
+  );
+
   test("a server whose account must be connected again is open from the start; the others wait for a press", async () => {
     renderAt(ACCESS, {
       ...agentServer().routes,

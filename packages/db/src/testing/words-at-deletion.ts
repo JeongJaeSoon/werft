@@ -333,11 +333,13 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   users: "email password_hash display_name",
   web_sessions: "token_hash user_agent",
   web_task_drafts: "-body repository sources -accepted_body",
+  // The tools here and on the server are what it answers when asked for its
+  // list, names and marks: nothing of a conversation is sent to ask for it.
   workspace_mcp_connections:
-    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list account",
+    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list seen_tools account",
   workspace_mcp_server_icons: "bytes version",
   workspace_mcp_servers:
-    "name url oauth tools tool_choices tools_read_only tools_unlistable accepted_auth_kinds connection_layers",
+    "name url oauth tools tool_choices tools_off tools_read_only tools_unlistable accepted_auth_kinds connection_layers",
   workspace_permission_policies: "policy",
   workspaces: "slug name settings",
 };

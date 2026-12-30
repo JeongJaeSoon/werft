@@ -5,7 +5,7 @@ description: 권한 요청과 질문에 답하고, 세션을 pause·resume·rest
 
 이 문서에서는 HTTP API 개발자와 멤버가 `needs_input` 상태의 권한 요청·질문에 답하고, 세션을 일시 정지(`pause`)·재개(`resume`)·새로 시작(`restart`)하는 절차를 설명한다.
 
-아래 예제는 [세션 시작](/sessions/start)에서 만든 세션(`SID`)을 이어 쓰며, `pause`·`resume`·`restart`에는 `sessions:control` scope가 필요하다. 권한 요청과 질문은 턴 요청자·에이전트 관리자·워크스페이스 오너 중 로그인한 사람만 답할 수 있고([권한](/agents/permissions)), 워크스페이스 API 키(개인·에이전트)로 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)이 돌아온다. HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 쿠키(`Cookie`)와 `X-Requested-With: werft-web` 헤더를 쓴다.
+아래 예제는 [세션 시작](/sessions/start)에서 만든 세션(`SID`)을 이어 쓰며, `pause`·`resume`·`restart`에는 `sessions:control` scope가 필요하다. 권한 요청과 질문은 턴 요청자·에이전트 관리자·워크스페이스 오너 중 로그인한 사람만 답할 수 있고([도구 권한과 승인](/agents/permissions)), 워크스페이스 API 키(개인·에이전트)로 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)이 돌아온다. HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 쿠키(`Cookie`)와 `X-Requested-With: werft-web` 헤더를 쓴다.
 
 ## 1. 대기 중인 요청 확인하기
 
@@ -66,7 +66,7 @@ Slack에서 시작한 세션을 1시간 넘게 비웠다가 콘솔에서 열면 
 **세션을 제어할 수 있는 사람이 멈춘 때**(세션을 시작한 사람, 담당 팀, 에이전트 관리자, 오너)와 API 키로 멈춘 때에는 세션이 사람이 다시 말할 때까지 멈춰 있다.
 
 - **사람이 보내지 않은 입력**: 기다리던 CI의 결과, 예약한 다시 보기, 서비스 키로 보낸 글은 멈추기 전에 왔든 뒤에 왔든 새 턴을 시작하지 않는다. 대화에는 따로 실행하지 않았다고 나오고, 사람이 다시 말하면 "멈춰 있는 동안 온 것"이라는 자료로 그 말과 함께 에이전트에 간다.
-- **계정 연결을 기다리던 일**: [연결하면 이어서 하려던 일](/agents/permissions#mcp-connection-wait)도 함께 멈춘다. 그 뒤 계정을 연결해도 저절로 이어지지 않고, 사람이 다시 말하면 이어 간다. 도는 턴 없이 연결만 기다리는 세션은 Slack의 멈추기 버튼, 🛑 이모지, `그만`으로 멈춘다.
+- **계정 연결을 기다리던 일**: [연결하면 이어서 하려던 일](/agents/mcp-servers#mcp-connection-wait)도 함께 멈춘다. 그 뒤 계정을 연결해도 저절로 이어지지 않고, 사람이 다시 말하면 이어 간다. 도는 턴 없이 연결만 기다리는 세션은 Slack의 멈추기 버튼, 🛑 이모지, `그만`으로 멈춘다.
 - **다른 에이전트에게 맡긴 일**: 아직 하고 있던 일은 함께 끝나고, 거기서 올 답은 없다. 멈추기 전에 이미 돌아온 답은 다음 말과 함께 한 번 전해진다. 사람이 다시 말하면 에이전트는 어느 일이 끝나지 않았는지 듣는다.
 - **멈추기 전에 사람이 보낸 말**: 콘솔이나 API로 멈추면 대기하던 말로 바로 이어 간다. Slack에서 멈추면 대기하던 말은 [취소된다](/integrations/slack-use#stop).
 - **멈춘 턴**: 멈추는 동안 worker가 연결을 잃거나 사라지거나 서버가 다시 시작해도 저절로 다시 돌지 않는다.

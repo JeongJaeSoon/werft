@@ -613,7 +613,8 @@ export function chatItems(
                 part.key === "session.event.configDefault" ||
                 part.key === "session.event.configBlocked" ||
                 part.key === "session.event.configUnavailable" ||
-                part.key === "session.event.configTools"),
+                part.key === "session.event.configTools" ||
+                part.key === "session.event.archivedEventsLost"),
           )
         ) {
           items.push({

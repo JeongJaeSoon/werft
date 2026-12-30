@@ -286,7 +286,8 @@ export function createPostgresSessionPurge(
         DELETE FROM session_carried_turns WHERE ${of} AND position > 0`);
       await db.execute(sql`
         UPDATE session_carried_turns
-        SET asked = NULL, asked_by = NULL, answered = NULL, sources = NULL
+        SET asked = NULL, asked_by = NULL, answered = NULL,
+          answer_lost = false, sources = NULL
         WHERE ${of}`);
       done.other += await gone(sql`
         DELETE FROM turn_continuations

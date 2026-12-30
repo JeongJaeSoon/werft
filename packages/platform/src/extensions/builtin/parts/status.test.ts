@@ -75,9 +75,20 @@ const connections: StatusConnections = {
     ],
   },
   mcpServers: [
-    { name: "linear", state: "connected" },
-    { name: "notion", state: "sign_in_needed" },
-    { name: "sentry", state: "left_out" },
+    {
+      name: "linear",
+      state: "connected",
+      toolsOff: [
+        { name: "create_issue", agentAccountOnly: false },
+        { name: "close_issue", agentAccountOnly: true },
+      ],
+    },
+    { name: "notion", state: "sign_in_needed", toolsOff: [] },
+    {
+      name: "sentry",
+      state: "left_out",
+      toolsOff: [{ name: "mute_alert", agentAccountOnly: true }],
+    },
   ],
   skills: [{ name: "review", scope: "workspace" }],
   tools: ["Read", "Bash"],
@@ -335,6 +346,7 @@ const FIELDS: Record<string, readonly Reader[]> = {
   "connections.slack.channels.*": TEAMS,
   "connections.mcp_servers.servers": INSIDE,
   "connections.mcp_servers.servers.*": TEAMS,
+  "connections.mcp_servers.tools_off": INSIDE,
   "connections.skills.skills": INSIDE,
   "connections.skills.skills.*": TEAMS,
   "connections.tools.tools": INSIDE,
@@ -399,6 +411,10 @@ const WORDS: Record<string, readonly Reader[]> = {
   C0PUBLIC: TEAMS,
   notion: TEAMS,
   linear: TEAMS,
+  create_issue: TEAMS,
+  close_issue: MANAGERS,
+  mute_alert: MANAGERS,
+  "stays off until a person": INSIDE,
   "review-skill": TEAMS,
   AskUserQuestion: TEAMS,
   "api.stripe.com": OPENS,
@@ -722,7 +738,7 @@ describe("what the status tool answers", () => {
     expect(told).toMatchObject({
       werft_version: "v9.9.9",
       connections:
-        "GitHub connected, Slack connected, 3 MCP servers (1 without a sign-in that works), 1 skill.",
+        "GitHub connected, Slack connected, 3 MCP servers (1 without a sign-in that works, 1 tool not turned on yet), 1 skill.",
       waits: "You wait for 1 thing.",
       budget: "Not told here.",
     });
@@ -750,6 +766,47 @@ describe("what the status tool answers", () => {
       },
       merge_pull_requests: { state: "off", who: "a workspace owner" },
     });
+  });
+
+  test("the tools a server added or changed are said with who turns them on: by server to those who may read the agent, as one number to others, and those of the agent's own account to its managers alone", async () => {
+    const mcpFor = async (reader: Reader) =>
+      (await asking(READERS[reader])({ about: "connections" })).mcp_servers as {
+        servers: unknown;
+        tools_off: unknown;
+      };
+    for (const reader of INSIDE) {
+      const manages = MANAGERS.includes(reader);
+      const { servers, tools_off } = await mcpFor(reader);
+      expect(tools_off).toEqual({
+        count: manages ? 3 : 1,
+        reason: expect.stringContaining("You cannot turn them on"),
+        who: "a workspace owner",
+        where: expect.stringContaining("https://werft.example/"),
+      });
+      const off = (...names: string[]) =>
+        names.length === 0 ? {} : { tools_off: { count: names.length, names } };
+      expect(servers).toEqual(
+        TEAMS.includes(reader)
+          ? [
+              {
+                name: "linear",
+                state: "connected",
+                ...off("create_issue", ...(manages ? ["close_issue"] : [])),
+              },
+              { name: "notion", state: "sign_in_needed" },
+              {
+                name: "sentry",
+                state: "left_out",
+                ...off(...(manages ? ["mute_alert"] : [])),
+              },
+            ]
+          : 3,
+      );
+      const { connections: line } = await asking(READERS[reader])();
+      expect(line).toContain(
+        manages ? "3 tools not turned on yet" : "1 tool not turned on yet",
+      );
+    }
   });
 
   test("merging, in a session that never does, is off with nobody to turn it on", async () => {
@@ -790,6 +847,7 @@ describe("what the status tool answers", () => {
     const mcpServers = Array.from({ length: 53 }, (_, n) => ({
       name: `server-${n}`,
       state: "connected" as const,
+      toolsOff: [],
     }));
     const told = await asking(
       { alone: MANAGER },

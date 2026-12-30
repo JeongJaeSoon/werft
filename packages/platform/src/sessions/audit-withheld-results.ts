@@ -1,6 +1,7 @@
 import {
   type AuditToolCallsResponse,
   BUILTIN_MCP_SERVER_NAMES,
+  builtinMcpToolOf,
 } from "@werft-ai/contracts";
 import type { AuditMcpAccounts } from "./ports/session-unit-of-work.ts";
 
@@ -42,8 +43,8 @@ export function withheldFromAudit(accounts: AuditMcpAccounts) {
     if (name.startsWith("mcp__")) {
       // Answered by the platform's own server, which reads no workspace.
       if (
-        BUILTIN_MCP_SERVER_NAMES.some((server) =>
-          name.startsWith(`mcp__${server}__`),
+        BUILTIN_MCP_SERVER_NAMES.some(
+          (server) => builtinMcpToolOf(server, name) !== null,
         )
       ) {
         return null;
