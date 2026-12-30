@@ -923,6 +923,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
             "unknown",
           preview: false,
           conversation: false,
+          keptFromGuests: false,
           taken: [],
         }),
       );

@@ -411,6 +411,41 @@ describe("a routine's draft card", () => {
     },
   );
 
+  test("a card for members alone says the home channel is where a look-around proposes, and a task's as ever", () => {
+    const placeOf = (over: object) => {
+      const blocks = slackRoutineProposalRowBlocks({
+        kind: "routine_proposal",
+        body: {
+          text: "I can look every morning.",
+          locale: "en",
+          routine_proposal: {
+            id: crypto.randomUUID(),
+            name: "Rounds",
+            instructions: "Look around.",
+            schedule: { kind: "daily", time: time("09:00") },
+            time_zone: "Asia/Seoul",
+            next_run_at: "2026-12-21T00:00:00.000Z",
+            thread_ts: null,
+            on_count: 1,
+            runs_within_day: 1,
+            run_token_max: null,
+            says_why: true,
+            ...over,
+          },
+        },
+      });
+      return fieldsOf({ blocks: blocks ?? [] }).at(-1);
+    };
+    const sources = [{ kind: "past_tasks" }];
+    expect(placeOf({ sources, members_only: true })).toContain(
+      "The agent's home channel",
+    );
+    expect(placeOf({ sources })).toContain("This channel");
+    expect(placeOf({ members_only: true })).toContain(
+      "A new thread in this channel",
+    );
+  });
+
   test.each([
     [
       "ko",
@@ -487,10 +522,30 @@ describe("a routine's draft card", () => {
     );
   });
 
-  test("a long task is cut to what one section holds", () => {
-    const long = card({ instructions: "x".repeat(5000) });
-    expect([...(blocksOf(long)[2]?.text?.text ?? "")].length).toBe(3000);
-  });
+  test.each([
+    ["one word", "x".repeat(4000), ""],
+    ["characters of two halves", "🗂".repeat(2000), ""],
+    ["such characters after one letter", `a${"🗂".repeat(2000)}`, ""],
+    ["sentences", `${"Look again. ".repeat(330)}The end.`, " "],
+    ["lines", `${"Look at one more place\n".repeat(170)}The end.`, "\n"],
+  ])(
+    "a long task of %s is read to its end, over as many sections as it takes",
+    (_, instructions, cut) => {
+      const texts = blocksOf(card({ instructions }))
+        .slice(2)
+        .flatMap(({ type, text }) => (type === "section" && text ? text : []));
+      expect(texts.length).toBeGreaterThan(1);
+      for (const { type, text } of texts) {
+        expect(type).toBe("plain_text");
+        expect(text.length).toBeLessThanOrEqual(3000);
+        // No half of a character on its own.
+        expect(text).not.toMatch(/\p{Surrogate}/u);
+      }
+      expect(texts.map(({ text }) => text).join(cut)).toBe(
+        `할 일\n${instructions}`,
+      );
+    },
+  );
 });
 
 describe("the card once its time to start passed", () => {

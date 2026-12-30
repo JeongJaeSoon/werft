@@ -237,7 +237,7 @@ Each branch or tag is one row, the newest first. The server writes the row befor
 - Read the session's pull requests with `GET /v1/sessions/{id}/pull-requests`.
 - Only people and keys that can see the session can read either list.
 
-## Track outcomes with receipts [#receipts]
+## Check how a command turned out [#receipts]
 
 Messages, session controls (`interrupt`, `pause`, `resume`, `close`, `terminate`, recovery decisions), pushes and pull requests, and account/key operations all write a receipt. A receipt records `actor`, `operation`, `target_ref`, `status`, `result`, and `error` (`sessions:read` scope).
 

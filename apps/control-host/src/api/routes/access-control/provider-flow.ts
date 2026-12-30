@@ -1,10 +1,14 @@
 import {
   LOGIN_FLOW_COOKIE_NAME,
   LOGIN_FLOW_TTL_MINUTES,
+  PROVIDER_ASK_OWNER,
   PROVIDER_FLOW_ELSEWHERE,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { SessionServiceError } from "@werft-ai/platform";
+import {
+  type LoginDirectoryStore,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import type { Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { ProviderLoginError } from "../../provider-login.ts";
@@ -33,6 +37,41 @@ export const PROVIDER_REJECTED = "Sign-in was not accepted";
 
 export const providerOff = () =>
   new SessionServiceError("NOT_FOUND", "No such sign-in provider");
+
+/**
+ * The answer to a sign-in whose address stays with somebody else's account:
+ * an owner alone can settle it, so they are told and the person asks one.
+ */
+export async function addressHeld(
+  deps: {
+    logger?: StructuredLogger | undefined;
+    directories?: Pick<LoginDirectoryStore, "addressHeld"> | undefined;
+  },
+  providerId: string,
+  { issuer, email }: { issuer: string; email: string | null },
+): Promise<SessionServiceError> {
+  deps.logger?.info("Provider sign-in refused", {
+    provider_id: providerId,
+    kind: "rejected",
+    reason: "address_held",
+  });
+  if (email !== null) {
+    await deps.directories
+      ?.addressHeld({ issuer, address: email })
+      .catch((error: unknown) =>
+        deps.logger?.warn("Owners not told of an address held", {
+          provider_id: providerId,
+          error,
+        }),
+      );
+  }
+  return new SessionServiceError(
+    "UNAUTHORIZED",
+    `${PROVIDER_REJECTED}; ask an owner of the workspace`,
+    undefined,
+    { reason_code: PROVIDER_ASK_OWNER },
+  );
+}
 
 // A flow the browser did not bring back: no flow cookie that opens, or not
 // the session a test was started from. Both are what a flow started on

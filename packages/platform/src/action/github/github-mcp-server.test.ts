@@ -244,6 +244,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     }),
     getWorkflowRun: unused,
     getCommitCi: unused,
+    getDependabotAlerts: unused,
     rerunWorkflow: unused,
     submitReview: async (input) => {
       forge.reviews.push({ commitId: input.commitId, body: input.body });

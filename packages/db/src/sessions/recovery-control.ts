@@ -11,7 +11,11 @@ import type {
   ResumeSessionInput,
   ResumeSessionResult,
 } from "@werft-ai/platform";
-import { publicStatus, receiptActorOf } from "@werft-ai/platform";
+import {
+  publicStatus,
+  receiptActorOf,
+  storedPendingReasonHoldsWork,
+} from "@werft-ai/platform";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
   lockPreviewFeed,
@@ -859,13 +863,42 @@ export async function gapAtClaim(
 }
 
 /**
+ * Whether the session stopped because no worker could bring it back: its
+ * restores failed, or its resume from `paused` did. A failed resume leaves no
+ * word of that on the row, in this release or an earlier one, so it is told
+ * by what every other stop leaves behind: a turn of unknown outcome, a turn
+ * the checkpoint does not cover, a transcript that takes no more work, no
+ * restore point, or `idle` while it waits at its last save (waitAtSave), whose
+ * `session_endings` row may outlive the wait. The stream would say it too, but
+ * its events are archived.
+ */
+async function failedToComeBack(
+  tx: Database,
+  session: SessionRow,
+): Promise<boolean> {
+  if (
+    session.admissionState !== "recovery_required" ||
+    !hasRestorePoint(session)
+  ) {
+    return false;
+  }
+  return (
+    stoppedByRestores(session) ||
+    (session.status !== "idle" &&
+      !storedPendingReasonHoldsWork(session.checkpointPendingReason) &&
+      (await earliestUnknownTurn(tx, session.id)) === null &&
+      !contextGap(session, await contextCoverage(tx, session)))
+  );
+}
+
+/**
  * retry_restore: the restores that stopped the session failed on
  * something outside it — a proxy damaging the read in transit, a wrong store
  * path — which the operator has since fixed. The count starts over and the
  * next claim restores what the failing ones did: the pointer is not touched.
  * Queued input is dispatched as on a resume.
  *
- * Only for a session its failed restores stopped. Any other hold
+ * Only for a session that failed to come back. Any other hold
  * — an unknown turn, a context gap, a startup with nothing to restore — is
  * not answered by restoring the same checkpoint again.
  */
@@ -873,11 +906,7 @@ export async function retryRestoreRefusal(
   tx: Database,
   session: SessionRow,
 ): Promise<DecisionRefusal | null> {
-  if (
-    session.admissionState !== "recovery_required" ||
-    !stoppedByRestores(session) ||
-    !hasRestorePoint(session)
-  ) {
+  if (!(await failedToComeBack(tx, session))) {
     return {
       outcome: "not_restore_failed",
       admissionState: session.admissionState,

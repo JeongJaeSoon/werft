@@ -172,6 +172,21 @@ export type GitTreeEntry = {
   size: number | null;
 };
 
+/** An open Dependabot alert: one advisory of one package a manifest asks for. */
+export type GitHubDependabotAlert = {
+  /** GitHub's word for it: `NPM`, `PIP`, `RUST`. */
+  ecosystem: string;
+  name: string;
+  /** What the manifest asks for: `= 1.2.3` where a lockfile says, else a range. */
+  requirement: string | null;
+  severity: "CRITICAL" | "HIGH" | "MODERATE" | "LOW";
+  /** The first version without the flaw; null while there is none. */
+  fixed: string | null;
+  advisory: { id: string; summary: string };
+  /** The open pull request Dependabot made for it. */
+  pullRequest: { number: number; url: string } | null;
+};
+
 /** A pull request as the list of a branch's has it. */
 export type OpenedPullRequest = {
   number: number;
@@ -242,6 +257,12 @@ export interface GitHubApi {
     base: string,
     headSha: string,
   ): Promise<GitHubMergeConditions>;
+  /**
+   * The open Dependabot alerts; null where the repository has them turned
+   * off. One request a page, never retried; needs `vulnerability_alerts: read`
+   * and `pull_requests: read`.
+   */
+  getDependabotAlerts(): Promise<GitHubDependabotAlert[] | null>;
   /**
    * Issue or pull request `number` as its repository's issue list holds it.
    * No redirect is followed: "transferred" for an issue moved out of a

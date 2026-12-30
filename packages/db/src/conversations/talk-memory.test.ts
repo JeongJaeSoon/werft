@@ -451,6 +451,7 @@ describe("the DM's record, as a turn of it reads it", () => {
       createPostgresTalkToldStore(db).keepTold(turnId, {
         sources: { direct: [], inherited: [], overflow: false },
         notes: false,
+        work: [],
       });
     await keep(plain.turnId);
     await read(plain.turnId);

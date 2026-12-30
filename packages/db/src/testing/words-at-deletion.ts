@@ -113,6 +113,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   launch_plans:
     "runtime deviation agent_level worker_launch_id image runtime_class_name disk extensions docker_deviation docker_policy repository_configs tools tool_deviation",
   lost_checkpoint_notices: "session_ids",
+  package_update_sessions: "repository_id",
   session_achievements:
     "owner_id agent_release_id -title link -evidence_id -payload -review_note",
   session_cleanups: "state share_scope slack_notice deferred_reason",
@@ -168,7 +169,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_marks: "repository_id mark",
   routine_runs: "state reason notice_ts marks unread_targets place_reads",
   routines:
-    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id",
+    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id told_updates",
 
   // Audits.
   audit_export_backfills: "table_name",
@@ -229,6 +230,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   package_alerts: "registry name version advisory_id",
   package_allowances: "registry name version",
   package_versions: "registry name version",
+  // What GitHub's Dependabot says of the repository.
+  repository_dependabot_alerts: "repository_id packages",
   // What public registries and the repository's default branch hold.
   repository_lockfiles: "repository_id commit_sha versions checked_sha256",
   repository_vulnerable_packages:
@@ -298,11 +301,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_webhook_mismatches: "hours",
   github_webhook_settings: "public_url",
   github_workspace_settings: "ceiling repository_ceiling pull_request",
+  held_address_notices: "address told_as",
   invites: "email token_hash",
   key_custody: "key_ref work_key next_key_ref next_work_key",
   linked_accounts:
     "external_tenant external_user_id revoked_reason verified_via external_tenant_name external_user_name",
-  login_methods: "issuer subject email_at_link",
+  login_directories: "kind token_hash account_email company_id broken_reason",
+  login_directory_people:
+    "external_id former_external_id company_id user_name profile addresses off_as",
+  login_methods: "issuer subject account_id email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",
   mcp_token_revocations:

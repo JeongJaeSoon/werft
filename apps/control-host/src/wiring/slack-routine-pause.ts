@@ -132,12 +132,9 @@ export function slackRoutinePauser(
       if (routine.state !== "on") return "already_paused";
       if (presser === null) return "unavailable";
       const moved = await move(pressed, presser, "routine_pause", null);
-      return moved === "moved"
-        ? "paused"
-        : // Another press got there first.
-          moved === "unchanged"
-          ? "already_paused"
-          : moved;
+      if (moved === "refused" || moved === "unavailable") return moved;
+      // Another press got there first.
+      return moved === "unchanged" ? "already_paused" : "paused";
     },
 
     async resume(pressed) {
@@ -175,12 +172,10 @@ export function slackRoutinePauser(
         "routine_resume",
         here ? userId : null,
       );
-      return moved === "moved"
-        ? "resumed"
-        : // Another press got there first.
-          moved === "unchanged"
-          ? "already_on"
-          : moved;
+      if (moved === "moved") return "resumed";
+      if (moved === "moved_unposted") return "resumed_unposted";
+      // Another press got there first.
+      return moved === "unchanged" ? "already_on" : moved;
     },
 
     async stopLookBack(pressed) {
@@ -200,7 +195,7 @@ export function slackRoutinePauser(
       const moved = await move(pressed, presser, "follow_up_stop", null);
       // One that ended since says so nowhere twice.
       if (moved === "unchanged") return "refused";
-      if (moved !== "moved") return moved;
+      if (moved === "refused" || moved === "unavailable") return moved;
       await work.say(pressed, lookBack, {
         stopped: { by: pressed.slackUserId, at: new Date() },
         userId: person.userId,

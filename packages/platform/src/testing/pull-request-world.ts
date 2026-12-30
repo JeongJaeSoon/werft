@@ -573,6 +573,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     listItemEdits: unused,
     getWorkflowRun: unused,
     getCommitCi: unused,
+    getDependabotAlerts: unused,
     hasActiveWorkflow: unused,
     listWorkflowRuns: unused,
     checkedByActionsAlone: unused,

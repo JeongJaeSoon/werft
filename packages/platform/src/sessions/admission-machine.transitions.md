@@ -46,7 +46,7 @@
 | `restart_asked` | 사람이 다시 시작을 부탁해, 다음 worker가 쥘 때 지난 context를 포기함 |
 | `work_to_lose` | `start_fresh`가 결과를 모르는 턴 말고도 잃게 할 것이 있음 |
 | `unanswered` | 지금 context에 저장본이 없고, 마지막으로 건넨 요청에 답하지 못함 |
-| `restore_failed` | 저장본 복원이 거듭 실패해 멈춤 |
+| `restore_failed` | 저장본 복원이 거듭 실패했거나, 일시정지에서 재개하지 못해 멈춤 |
 | `last_try` | worker가 준비를 마치지 못했고, 그 worker가 마지막 시도였음 |
 | `close_open`, `terminate_open` | 닫기, 종료의 접수증이 아직 끝나지 않음 |
 
@@ -239,6 +239,7 @@
 | | 그 밖 | `stopped` | `recovery_decision succeeded` | |
 | `recovery_close` | | `closed` | `recovery_decision succeeded` | `ended` |
 | `retry_restore` | `not restore_failed` | 거절 `not_restore_failed` | | |
+| | `worker_bound` | 거절 `execution_unconfirmed` | | |
 | | 그 밖 | `active` | `recovery_decision succeeded` | |
 | `input_taken` | | 거절 `no_input` | | |
 | `turn_ended`, `turn_unknown`, `worker_claimed` | | 일어나지 않음 | | |

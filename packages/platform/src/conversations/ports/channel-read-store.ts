@@ -111,6 +111,13 @@ export interface ChannelReadStore {
   worksRead(
     turnId: ConversationTurnId,
   ): Promise<{ channels: string[] | null } | null>;
+  /**
+   * The same of the package updates closed to guests that the turn, or an
+   * earlier one of its topic, was told of. Null for none told.
+   */
+  updatesTold(
+    turnId: ConversationTurnId,
+  ): Promise<{ channels: string[] | null } | null>;
   /** What a search found for the turn that armed what woke this one. */
   foundBefore(turnId: ConversationTurnId): Promise<AnswerChannelsRead | null>;
   /**

@@ -79,6 +79,9 @@ export type ChangeReadable = Pick<
 /** How a branch came to be as it is. */
 export type HistoryReadable = Pick<GitHubApi, "history">;
 
+/** What Dependabot alerts of in a repository. */
+export type DependabotAlertsReadable = Pick<GitHubApi, "getDependabotAlerts">;
+
 /** A run's jobs and a job's log. */
 export type WorkflowLogReadable = Pick<
   GitHubApi,

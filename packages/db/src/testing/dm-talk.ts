@@ -281,6 +281,7 @@ export async function dmTalkWorld(
         sources: { direct: [], inherited: keys, overflow },
         notes:
           context.dm?.notes !== false || tellsMoreThan(keys, context.dm.said),
+        work: context.dm?.work ?? [],
       });
       return { text: context.text, keys };
     }

@@ -853,6 +853,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
           writers.push(...written.map(({ writer }) => writer));
           return true;
         },
+        keepUpdatesTold: unused,
         readTooMuch: async () => false,
         markInternalRead: unused,
         markNotesRead: async () => {},

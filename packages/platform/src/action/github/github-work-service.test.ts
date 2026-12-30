@@ -98,6 +98,9 @@ function harness(
     hasBranch: async () => {
       throw new Error("not used");
     },
+    getDependabotAlerts: async () => {
+      throw new Error("not used");
+    },
     getBranchHead: async () => {
       throw new Error("not used");
     },

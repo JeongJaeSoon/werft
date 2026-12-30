@@ -1,0 +1,8 @@
+#### Release that disables people your login provider deactivated [#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스]
+
+Each login provider can now have **Automatic deactivation**. With it on, people your company deactivates at that provider are disabled in Werft too, and come back when they are reactivated. It starts off, and nothing changes until you turn it on. Nothing has to be done when you upgrade.
+
+- [Disable people as their company accounts are](/run-server/self-hosting/sso#auto-deactivation) says how to turn it on and how long each provider takes.
+- To connect OneLogin, Okta or Microsoft Entra ID, what is under `/v1/scim/v2/` of `CONSOLE_ORIGIN` has to be reachable from the internet over HTTPS. For Google Workspace it is Werft that asks, so nothing has to be opened, but the server has to reach `admin.googleapis.com`.
+
+You can roll back to `vPREVIOUS`. The new tables stay. While rolled back, people deactivated at the company are not disabled by themselves, so disable them yourself. People already disabled stay disabled, and an owner can re-enable them while rolled back.

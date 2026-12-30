@@ -27,11 +27,23 @@ Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https:/
 | **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
 | **Merge PRs** | Off | Author App: `contents: write`, `pull_requests: read` |
 
+**Reading Dependabot alerts** has no switch. It is on when the author App has `vulnerability_alerts: read`, which GitHub's pages call **Dependabot alerts**. Werft uses it only to show what Dependabot found on the [package security](#dependabot-alerts) screen, and everything else works without it.
+
 A capability works only when it is on in two places. An owner turns it on or off for the whole workspace in **App integrations > GitHub**, and an agent manager or a manager for each agent on the agent's **GitHub** page. One that is off for the workspace cannot be turned on on the agent's GitHub page, and the reason and where to turn it on are shown next to the switch. Turning one off applies from the next call, turning one on applies from the next message in the same conversation, and the session goes on either way. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. The agent is told to answer that this agent cannot do it, and where it is turned on.
 
 An agent with **Merge PRs** on merges a pull request a person asked for in the conversation, including one that another person or another session opened. It never bypasses GitHub's rulesets (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](/integrations/github-work#secret-check) is not merged.
 
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
+
+### Dependabot alerts [#dependabot-alerts]
+
+The server reads Dependabot alerts and merges them into the [updates listed under package security](/run-server/self-hosting/explanation/isolation#vulnerable-packages). An App created from the console asks for this permission. Add it to an App you already use as follows.
+
+1. In the author App's GitHub settings, set **Permissions & events → Repository permissions → Dependabot alerts** to `Read-only` and save. **Add it on GitHub** on the package security screen opens this page.
+2. An owner of each organization or account where the App is installed approves the new permission on GitHub. Until then, the package security screen says it is waiting for approval.
+3. In the repository's **Settings → Advanced Security**, check that Dependabot alerts are on. A repository where they are off has no alerts to read.
+
+The permission only reads. Werft never dismisses or changes an alert.
 
 ### Default branch protection [#default-branch-protection]
 
@@ -174,5 +186,5 @@ Werft keeps the time, event name, repository and result of each event for 7 days
 
 ## Next steps
 
-- [Hand over code work and push](/integrations/github-work): handing over work, refused pushes, push records and receipts
+- [Hand over code work and push](/integrations/github-work): handing over work, refused pushes, push records and command results
 - [Connect and configure Slack](/integrations/slack): installing the Slack app and connecting channels

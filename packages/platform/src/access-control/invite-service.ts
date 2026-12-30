@@ -1,4 +1,5 @@
 import {
+  INVITE_ADDRESS_STAYS,
   INVITE_ALREADY_MEMBER,
   INVITE_LIST_LIMIT,
   INVITE_TTL_DAYS,
@@ -18,6 +19,7 @@ import type {
 } from "./ports/identity-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import {
+  COMPANY_ACCOUNT,
   EMERGENCY_LOGIN,
   NOT_FOUND,
   PRIMARY_OWNER,
@@ -68,6 +70,16 @@ const REFUSALS = {
       undefined,
       { field: "email", reason_code: INVITE_ALREADY_MEMBER },
     ),
+  company_account_off: COMPANY_ACCOUNT,
+  // The name goes only to whoever may read the member list: `member.manage` is
+  // what both ask for.
+  address_stays: ({ name }: { outcome: string; name?: string }) =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "This address stays with an account of the workspace; turn that one on if it is the same person, or invite another address",
+      undefined,
+      { reason_code: INVITE_ADDRESS_STAYS, member_name: name ?? "" },
+    ),
   accepted: () =>
     new SessionServiceError("INVITE_USED", "The invite was already accepted"),
   last_owner: () =>
@@ -100,7 +112,7 @@ function passed<R extends { outcome: string }>(
   result: R,
 ): Exclude<R, { outcome: Refusal }> {
   if (Object.hasOwn(REFUSALS, result.outcome)) {
-    throw REFUSALS[result.outcome as Refusal]();
+    throw REFUSALS[result.outcome as Refusal](result);
   }
   return result as Exclude<R, { outcome: Refusal }>;
 }
@@ -198,8 +210,17 @@ export function createInviteService(deps: {
           actions: memberActions(viewer, {
             ...row,
             blocked: row.blockedAt !== null,
+            companyAccountOff: row.offAtProvider !== null,
           }),
           blocked_at: row.blockedAt?.toISOString() ?? null,
+          company_account: {
+            ended_by: row.endedByProvider,
+            off_at: row.offAtProvider,
+            new_account: row.newCompanyAccount,
+            unlinked_from: row.unlinkedFromProvider,
+            to_connect: row.toConnect,
+            way_in: row.wayBackIn,
+          },
           token_revocations: row.tokenRevocations,
           assigned_agents: row.assignedAgents,
           teams: row.teams,

@@ -32,6 +32,7 @@ import {
 } from "./conversation-deletion-flow.ts";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
 import { POST_LOGIN_PATH_KEY, safeRedirect } from "./login.tsx";
+import { connectRefusalKey, DIRECTORY_FLOW_KEY } from "./login-directory.tsx";
 import { LINK_FLOW_KEY, LINK_REFUSALS, leaveToLink } from "./login-methods.tsx";
 import { TRANSFER_FLOW_KEY, transferRefusalKey } from "./owner-transfer.ts";
 import {
@@ -69,6 +70,8 @@ function refusalKey(error: ApiError, joining: boolean): MessageKey {
       : "loginMethods.callback.taken";
   if (error.code === "UNAUTHORIZED" && reasonCode(error) === "flow_elsewhere")
     return joining ? "invite.provider.elsewhere" : "login.provider.elsewhere";
+  if (error.code === "UNAUTHORIZED" && reasonCode(error) === "ask_owner")
+    return "login.provider.askOwner";
   if (error.code === "UNAUTHORIZED")
     // Joining from an invite does not go by the provider's address, and the
     // server does not say what it was (the invite ended meanwhile, what the
@@ -102,6 +105,7 @@ function linkRefusalKey(error: ApiError): MessageKey {
 type Finished =
   | { readonly outcome: "signed_in" }
   | { readonly outcome: "linked" }
+  | { readonly outcome: "directory_connected" }
   | { readonly outcome: "link_started"; readonly authorization_url: string }
   | { readonly outcome: "reauthenticated"; readonly action: ProvenAction }
   | {
@@ -233,12 +237,14 @@ export function ProviderCallbackScreen() {
   const [transferring] = useState(() => flowStarted(TRANSFER_FLOW_KEY, state));
   const [deleting] = useState(() => readDeletionFlow(state));
   const [creating] = useState(() => passwordFlowPlace(state));
+  const [connecting] = useState(() => flowStarted(DIRECTORY_FLOW_KEY, state));
   useEffect(() => {
     forgetDeletionFlow();
     try {
       sessionStorage.removeItem(INVITE_FLOW_KEY);
       sessionStorage.removeItem(LINK_FLOW_KEY);
       sessionStorage.removeItem(TRANSFER_FLOW_KEY);
+      sessionStorage.removeItem(DIRECTORY_FLOW_KEY);
       forgetPasswordFlow();
     } catch {
       // Nothing to forget where nothing could be kept.
@@ -292,6 +298,20 @@ export function ProviderCallbackScreen() {
       }),
     [navigate, creating],
   );
+  // The same for an administrator's consent to follow Google's accounts.
+  const backToProvider = useCallback(
+    (refused?: MessageKey) =>
+      navigate({
+        to: "/settings/workspace/login/$providerId",
+        params: { providerId },
+        replace: true,
+        state: (previous) => ({
+          ...previous,
+          loginDirectory: refused ? { refused } : {},
+        }),
+      }),
+    [navigate, providerId],
+  );
   // A deletion not booked goes back to its screen, with what was chosen there.
   const backToDeletion = useCallback(
     (key: MessageKey) =>
@@ -315,19 +335,30 @@ export function ProviderCallbackScreen() {
     meta: { public: true },
     // A test's answer names an account; it goes when this screen does.
     gcTime: 0,
-    mutationFn: () =>
-      unwrap(
+    mutationFn: async () => {
+      const back = {
+        code: code ?? "",
+        state: state ?? "",
+        ...(iss ? { iss } : {}),
+      };
+      if (connecting) {
+        await unwrap(
+          client.POST("/v1/login-providers/{id}/directory/google/finish", {
+            params: { path: { id: providerId } },
+            body: back,
+          }),
+        );
+        return { outcome: "directory_connected" };
+      }
+      return unwrap(
         client.POST("/v1/auth/oidc/callback", {
           params: { header: { "X-Requested-With": CSRF_HEADER_VALUE } },
-          body: {
-            provider_id: providerId,
-            code: code ?? "",
-            state: state ?? "",
-            ...(iss ? { iss } : {}),
-          },
+          body: { provider_id: providerId, ...back },
         }),
-      ),
+      );
+    },
     onSuccess: async (answer) => {
+      if (answer.outcome === "directory_connected") return backToProvider();
       // An owner's test signed nobody in: their session and what it has
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
@@ -356,6 +387,7 @@ export function ProviderCallbackScreen() {
       if (linking) await backToLoginMethods(linkRefusalKey(error));
       if (transferring) await backToTransfer(transferRefusalKey(error));
       if (creating) await backToPassword(createRefusalKey(error, true));
+      if (connecting) await backToProvider(connectRefusalKey(error));
       await backToDeletion(deletionRefusalKey(error, "callback"));
     },
   });
@@ -378,6 +410,9 @@ export function ProviderCallbackScreen() {
     } else if (creating) {
       sent.current = true;
       void backToPassword("loginMethods.create.cancelled");
+    } else if (connecting) {
+      sent.current = true;
+      void backToProvider("loginDirectory.refused.cancelled");
     } else if (deleting) {
       sent.current = true;
       void backToDeletion("workspace.transfer.cancelled");
@@ -392,13 +427,20 @@ export function ProviderCallbackScreen() {
     backToTransfer,
     creating,
     backToPassword,
+    connecting,
+    backToProvider,
     deleting,
     backToDeletion,
   ]);
 
   // One given up says so on the screen it goes back to, not here.
   const failure =
-    (code && state) || linking || transferring || creating || deleting
+    (code && state) ||
+    linking ||
+    transferring ||
+    creating ||
+    connecting ||
+    deleting
       ? null
       : joining
         ? "invite.provider.cancelled"

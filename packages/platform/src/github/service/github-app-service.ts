@@ -208,6 +208,8 @@ export function githubAppManifest(input: {
       workflows: "write",
       ...GITHUB_FOLLOW_PERMISSIONS,
       actions: input.actions ? "write" : "read",
+      // Dependabot alerts, for the package security screen.
+      vulnerability_alerts: "read",
     },
     // GitHub rejects a hook URL it cannot reach, even an inactive one, so a
     // server without a public address asks for no webhook at all.
