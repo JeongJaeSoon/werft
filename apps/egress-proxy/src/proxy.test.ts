@@ -429,7 +429,7 @@ describe("egress proxy", () => {
     talk.send(
       request(`GET http://scripted.test:${scripted.port}/huge-head HTTP/1.1`),
     );
-    expect(await talk.waitFor("502")).toContain("response head");
+    expect(await talk.waitFor("502")).toContain("address_unreached");
     expect(await waitFor(() => talk.isClosed(), 2_000)).toBe(true);
   });
 
@@ -1023,21 +1023,21 @@ describe("egress proxy", () => {
   test("a host outside the allowlist gets 403 and no connection", async () => {
     const talk = await connect(proxy.port);
     talk.send(request("GET http://evil.test/ HTTP/1.1"));
-    expect(await talk.waitFor("403")).toContain("not allowlisted");
+    expect(await talk.waitFor("403")).toContain("address_not_allowed");
     talk.close();
   });
 
   test("an allowlisted port is not an allowlist for every port", async () => {
     const talk = await connect(proxy.port);
     talk.send(request(`GET http://gateway.test:1/ HTTP/1.1`));
-    expect(await talk.waitFor("403")).toContain("not allowlisted");
+    expect(await talk.waitFor("403")).toContain("address_not_allowed");
     talk.close();
   });
 
   test("a public entry resolving to a private address is refused", async () => {
     const talk = await connect(proxy.port);
     talk.send(request("CONNECT public.test:443 HTTP/1.1"));
-    expect(await talk.waitFor("403")).toContain("10.0.0.7 is private");
+    expect(await talk.waitFor("403")).toContain("address_reserved");
     talk.close();
   });
 
@@ -1051,7 +1051,7 @@ describe("egress proxy", () => {
     ]) {
       const talk = await connect(proxy.port);
       talk.send(request(head));
-      const response = await talk.waitFor("does not resolve");
+      const response = await talk.waitFor("address_not_resolved");
       expect(response).toStartWith("HTTP/1.1 502");
       talk.close();
     }
@@ -1091,7 +1091,7 @@ describe("egress proxy", () => {
           `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`,
         );
         const answer = await talk.waitFor("403");
-        expect(answer, authority).toContain("is metadata");
+        expect(answer, authority).toContain("address_reserved");
         expect(answer, authority).not.toContain(" 200 ");
         talk.close();
       }
@@ -1121,7 +1121,7 @@ describe("egress proxy", () => {
         const talk = await connect(listed.port);
         talk.send(request(`GET http://${spelled}/latest/meta-data/ HTTP/1.1`));
         expect(await talk.waitFor("403"), spelled).toContain(
-          "100.100.100.200 is metadata",
+          "address_reserved",
         );
         talk.close();
       }
@@ -1133,7 +1133,7 @@ describe("egress proxy", () => {
   test("metadata is refused even though the host is allowlisted", async () => {
     const talk = await connect(proxy.port);
     talk.send(request("GET http://metadata.test/latest/meta-data/ HTTP/1.1"));
-    expect(await talk.waitFor("403")).toContain("169.254.169.254 is metadata");
+    expect(await talk.waitFor("403")).toContain("address_reserved");
     talk.close();
   });
 
@@ -1762,7 +1762,7 @@ describe("egress proxy", () => {
         const holder = await connect(server.port);
         const waiting = await connect(server.port);
         const past = await connect(server.port);
-        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        expect(await past.waitFor("503", 2_000)).toContain("werft_busy");
         expect(waiting.text()).toBe("");
         for (const one of [holder, waiting, past]) one.close();
       } finally {
@@ -1781,7 +1781,7 @@ describe("egress proxy", () => {
         const past: Conversation[] = [];
         for (let n = 0; n < 6; n += 1) past.push(await connect(server.port));
         for (const one of past) {
-          expect(await one.waitFor("503", 2_000)).toContain("connection limit");
+          expect(await one.waitFor("503", 2_000)).toContain("werft_busy");
         }
         expect(
           await waitFor(() => past.every((one) => one.isClosed()), 2_000),
@@ -1806,7 +1806,7 @@ describe("egress proxy", () => {
         const holder = await connect(server.port);
         const waiting = await connect(server.port);
         const past = await connect(server.port);
-        const answer = await past.waitFor("connection limit", 2_000);
+        const answer = await past.waitFor("werft_busy", 2_000);
         expect(answer).toStartWith("HTTP/1.1 503 ");
         expect(answer.toLowerCase()).toContain("\r\nretry-after: 1\r\n");
         for (const one of [holder, waiting, past]) one.close();
@@ -1823,7 +1823,7 @@ describe("egress proxy", () => {
         const holder = await connect(server.port);
         const waiting = await connect(server.port);
         const past = await connect(server.port);
-        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        expect(await past.waitFor("503", 2_000)).toContain("werft_busy");
         expect(waiting.text()).toBe("");
         for (const one of [holder, waiting, past]) one.close();
       } finally {
@@ -2084,7 +2084,7 @@ describe("egress proxy", () => {
         await Bun.sleep(100);
         expect(waiter.text()).toBe("");
         holder.close();
-        expect(await waiter.waitFor("403")).toContain("not allowlisted");
+        expect(await waiter.waitFor("403")).toContain("address_not_allowed");
         waiter.close();
       } finally {
         server.stop();
@@ -2188,7 +2188,7 @@ describe("egress proxy", () => {
         for (let n = 0; n < 4; n += 1) theirs.push(await connect(server.port));
         const past = await connect(server.port);
         past.send(work("/past"));
-        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        expect(await past.waitFor("503", 2_000)).toContain("werft_busy");
         const beat = await connect(server.port, 0, "::1");
         beat.send(call("/internal/worker/heartbeat"));
         expect(
@@ -2265,7 +2265,7 @@ describe("egress proxy", () => {
         expect(second.text()).toBe("");
         const past = await connect(server.port);
         past.send(call("/internal/worker/release"));
-        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        expect(await past.waitFor("503", 2_000)).toContain("werft_busy");
         first.close();
         expect(
           await second.waitFor("upstream /internal/worker/finalize"),
@@ -2293,7 +2293,7 @@ describe("egress proxy", () => {
         await first.waitFor("upstream /internal/worker/heartbeat");
         const past = await connect(server.port);
         past.send(call("/internal/worker/finalize"));
-        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        expect(await past.waitFor("503", 2_000)).toContain("werft_busy");
         holder.close();
         expect(await waiting.waitFor("other /waits")).toContain("HTTP/1.1 200");
         for (const one of [waiting, first, past]) one.close();
@@ -2489,7 +2489,7 @@ describe("egress proxy", () => {
       first.send(
         request(`GET http://gateway.test:${upstreamPort}/hang HTTP/1.1`),
       );
-      expect(await first.waitFor("504")).toContain("timed out");
+      expect(await first.waitFor("504")).toContain("address_not_resolved");
       first.close();
       await Bun.sleep(50);
 
@@ -2499,7 +2499,7 @@ describe("egress proxy", () => {
       second.send(
         request(`GET http://gateway.test:${upstreamPort}/hang HTTP/1.1`),
       );
-      expect(await second.waitFor("504")).toContain("timed out");
+      expect(await second.waitFor("504")).toContain("address_not_resolved");
       second.close();
     } finally {
       stuck.stop();

@@ -51,11 +51,14 @@ export function historyReadsOf(
           recursive: "1",
         }),
       );
-      return data.tree.flatMap(({ path, mode, sha, size }) =>
-        path && sha && (mode === "100644" || mode === "100755")
-          ? [{ path, sha, size: size ?? null }]
-          : [],
-      );
+      return {
+        files: data.tree.flatMap(({ path, mode, sha, size }) =>
+          path && sha && (mode === "100644" || mode === "100755")
+            ? [{ path, sha, size: size ?? null }]
+            : [],
+        ),
+        whole: data.truncated === false,
+      };
     },
     async headBefore(branch, days) {
       const period = PERIODS.find(([covers]) => days <= covers)?.[1];

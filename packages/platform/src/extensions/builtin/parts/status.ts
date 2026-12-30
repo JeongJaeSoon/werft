@@ -1,78 +1,44 @@
-import type { AuthorizationSubject } from "@werft-ai/contracts";
+import type { AuthorizationRequest } from "@werft-ai/contracts";
+import {
+  type AgentPlace,
+  agentError,
+  agentWhoOf,
+} from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
+import type { AuthorizationPolicy } from "../../../access-control/index.ts";
+import type {
+  StatusAddress,
+  StatusAsk,
+  StatusConnections,
+  StatusStopped,
+  StatusSwitch,
+  WerftStatusStore,
+} from "../../ports/status-store.ts";
 import {
-  type AuthorizationPolicy,
-  AuthorizationUndecidedError,
-} from "../../../access-control/index.ts";
-import {
-  type WerftMcpCall,
-  type WerftMcpPart,
-  type WerftMcpPartContext,
+  errorResult,
+  type WerftMcpTool,
+  type WerftMcpToolResult,
   werftTool,
 } from "../part.ts";
-
-/**
- * What the status tool reads about one session, all of it already the
- * session's or its agent's. No column that holds a secret is read: a
- * credential is told only by whether it is set.
- */
-export type WerftStatusFacts = {
-  workspaceId: string;
-  agentId: string;
-  /**
-   * The person asking: the requester of the attempt's running turn (its
-   * root's for a push follow-up), else whoever started the session. Null
-   * when none is a person, such as a key's session.
-   */
-  requesterUserId: string | null;
-  /**
-   * Where the session's answers go: its parent conversation, a channel's or
-   * a person's DM. Null for a session with none, whose answer goes where no
-   * private channel may be named. `alone`: the DM's session is shared with
-   * no one (share scope private), so its person alone reads the answer.
-   */
-  replyTo:
-    | { kind: "channel"; conversationId: string }
-    | { kind: "dm"; personUserId: string; alone: boolean }
-    | null;
-  github: {
-    /** The workspace has a GitHub App with an installation not suspended. */
-    app: boolean;
-    /** The agent's GitHub switch, now and as the session started. */
-    agentEnabled: boolean;
-    /** The repositories the session's GitHub settings name. */
-    repositories: readonly { owner: string; name: string }[];
-  };
-  slack: {
-    /** The agent has a Slack app: one Werft created, or a linked identity. */
-    app: boolean;
-    /** The agent's bot identity is active, so the app is installed. */
-    identity: boolean;
-    /** The channels the agent listens in. */
-    channels: readonly {
-      /** Null for a channel no conversation has started in yet. */
-      conversationId: string | null;
-      channelId: string;
-      /** The name last seen; null when none was kept. */
-      name: string | null;
-      private: boolean;
-      listen: "free" | "mention";
-    }[];
-  };
-  /** The workspace MCP servers the session started with. */
-  workspaceMcpServers: readonly string[];
-  /** The skill bundles on the session. */
-  skills: readonly { name: string; scope: "workspace" | "agent" | "session" }[];
-  /** The engine tools the release allows. */
-  tools: readonly string[];
-};
-
-export interface WerftStatusStore {
-  /** Null when the session pins no agent release. */
-  factsOf(call: WerftMcpCall): Promise<WerftStatusFacts | null>;
-}
+import {
+  personHolds,
+  personSubject,
+  unlessUndecided,
+} from "../person-holds.ts";
 
 export const WERFT_STATUS_TOOL = "get_status";
+
+export const STATUS_ABOUT_VALUES = [
+  "connections",
+  "network",
+  "packages",
+  "secrets",
+  "budget",
+  "approvals",
+  "waits",
+  "session",
+] as const;
+export type StatusAbout = (typeof STATUS_ABOUT_VALUES)[number];
 
 // Every console link reads this one site, as the console's does.
 const DOCS_SITE_URL = "https://jeongjaesoon.github.io/werft/";
@@ -81,8 +47,6 @@ const docsOf = (page: string) => ({
   en: `${DOCS_SITE_URL}en/${page}/`,
   ja: `${DOCS_SITE_URL}ja/${page}/`,
 });
-
-type State = "connected" | "not_connected" | "not_allowed";
 
 function setupOf(agentId: string) {
   const agent = (tab: string) => `/agents/${agentId}?tab=${tab}`;
@@ -117,259 +81,646 @@ function setupOf(agentId: string) {
       path: agent("history"),
       docs: docsOf("agents/permissions"),
     },
-  };
-}
-
-/** The requester as the authorization policy judges them, re-read there. */
-function subjectOf(
-  facts: WerftStatusFacts,
-  userId: string,
-): AuthorizationSubject {
-  return {
-    // The policy re-reads the role and holds the scopes to it; a member with
-    // no scope is only where that reading starts.
-    principal: {
-      kind: "user",
-      id: userId,
-      workspace_id: facts.workspaceId,
-      role: "member",
-      scopes: [],
+    network: {
+      menu: "Agents > this agent > Website access",
+      path: agent("network"),
+      docs: docsOf("agents/network-access"),
     },
-    actor_user_id: userId,
-    surface: { kind: "api" },
+    secrets: {
+      menu: "Agents > this agent > Secrets",
+      path: agent("secrets"),
+      docs: docsOf("agents/network-access"),
+    },
+    budget: {
+      menu: "Agents > this agent > Budget",
+      path: agent("budget"),
+    },
   };
 }
 
-/**
- * The private channels an answer going to `replyTo` may name: in the
- * requester's own DM, while no one else may read the session, any; in a
- * channel only that channel itself; elsewhere none. Who is a member is a
- * separate question.
- */
-function privateChannelsFor(
-  facts: WerftStatusFacts,
-  userId: string,
-): ReadonlySet<string> {
-  const reply = facts.replyTo;
-  const ids = facts.slack.channels.flatMap((channel) =>
-    channel.private && channel.conversationId !== null
-      ? [channel.conversationId.toLowerCase()]
-      : [],
-  );
-  if (reply === null) return new Set();
-  if (reply.kind === "dm") {
-    return reply.alone &&
-      reply.personUserId.toLowerCase() === userId.toLowerCase()
-      ? new Set(ids)
-      : new Set();
-  }
-  const here = reply.conversationId.toLowerCase();
-  return new Set(ids.filter((id) => id === here));
-}
+type Judge = {
+  /** The one person who reads the answer holds it; false for any other place. */
+  holds(action: AuthorizationRequest["action"]): Promise<boolean>;
+  /** The private channels they are in; `pending` while one is being checked. */
+  privateChannels(): Promise<{ ids: ReadonlySet<string>; pending: boolean }>;
+};
 
-/**
- * What the requester may see beyond the states and menus: repository and
- * channel names when they are inside the agent, as its settings screen asks,
- * and a private channel only while they are its member and the answer goes back
- * to that channel or to their own DM. Whatever cannot be confirmed is hidden,
- * save a store that could not be read: the call fails, to be tried again.
- */
-async function visibleTo(
+/** What the person alone with the agent may be told. */
+function judgeOf(
   authorization: AuthorizationPolicy,
-  facts: WerftStatusFacts,
+  ask: StatusAsk,
   requestId: string,
-): Promise<{
-  details: boolean;
-  privateChannels: ReadonlySet<string>;
-  pending: boolean;
-}> {
-  const none = {
-    details: false,
-    privateChannels: new Set<string>(),
-    pending: false,
-  };
-  const userId = facts.requesterUserId;
-  if (userId === null) return none;
-  const subject = subjectOf(facts, userId);
-  try {
-    // Kept: the answer hands over the agent's details or holds them back.
-    const decision = await authorization.authorize({
-      subject,
-      action: "agent.read",
-      resource: {
-        kind: "agent",
-        id: facts.agentId,
-        owner_scope: facts.workspaceId,
-      },
-      request_id: requestId,
-    });
-    if (decision.outcome !== "allow") return none;
-  } catch (error) {
-    if (error instanceof AuthorizationUndecidedError) throw error;
-    return none;
-  }
-  const mayName = privateChannelsFor(facts, userId);
-  let privateChannels: string[] = [];
-  let pending = false;
-  // Cached member lists alone: a model's tool call never waits on Slack (a
-  // stale list may be read again in the background). A channel this answer
-  // could name that is not yet confirmed is left out, and the answer says it
-  // may be incomplete.
-  if (mayName.size > 0 && authorization.privateChannelsOf !== undefined) {
-    try {
-      const found = await authorization.privateChannelsOf(
-        subject,
-        facts.workspaceId,
-      );
-      privateChannels = found.conversationIds;
-      // Only a channel this answer could name makes it incomplete; a policy
-      // that does not say which is taken at its word.
-      pending =
-        found.pendingConversationIds === undefined
-          ? found.pending
-          : found.pendingConversationIds.some((id) =>
-              mayName.has(id.toLowerCase()),
-            );
-    } catch (error) {
-      if (error instanceof AuthorizationUndecidedError) throw error;
-      privateChannels = [];
-    }
-  }
+): Judge {
+  const { alone, workspaceId, agentId } = ask;
   return {
-    details: true,
-    privateChannels: new Set(
-      privateChannels
-        .map((id) => id.toLowerCase())
-        .filter((id) => mayName.has(id)),
-    ),
-    pending,
+    holds: async (action) =>
+      alone !== null &&
+      !ask.outsiders &&
+      personHolds(
+        authorization,
+        { workspaceId, agentId, userId: alone },
+        action,
+        requestId,
+      ),
+    async privateChannels() {
+      const none = { ids: new Set<string>(), pending: false };
+      if (alone === null) return none;
+      try {
+        // Cached member lists alone: a model's call never waits on Slack.
+        const found = await authorization.privateChannelsOf?.(
+          personSubject(workspaceId, alone),
+          workspaceId,
+        );
+        return found === undefined
+          ? none
+          : {
+              ids: new Set(found.conversationIds.map((id) => id.toLowerCase())),
+              pending: found.pending,
+            };
+      } catch (error) {
+        return unlessUndecided(error, none);
+      }
+    },
   };
 }
 
-/** The status an answer carries; a test reads the same shape. */
-export async function werftStatusOf(
-  deps: { authorization: AuthorizationPolicy; version: string },
-  facts: WerftStatusFacts,
-  requestId: string,
-) {
-  const seen = await visibleTo(deps.authorization, facts, requestId);
-  const setup = setupOf(facts.agentId);
-  const github = facts.github;
-  const githubState: State = !github.app
+type Section = { state: string } & Record<string, unknown>;
+
+const notTold = (who: string): Section => ({
+  state: "not_told_here",
+  reason: `Only ${who} are told this, and only where they talk with you alone.`,
+});
+const NOT_TOLD = notTold(
+  "this agent's managers, the team it is assigned to and workspace owners",
+);
+const MANAGERS_ALONE = notTold("this agent's managers and workspace owners");
+/** What one of the session's parts says where not all may open the session. */
+const ONLY_HOW_IT_IS = {
+  reason:
+    "Someone who reads this place may not open the session, so no more of it is told here.",
+};
+const OUTSIDERS: Section = {
+  state: "not_told_here",
+  reason:
+    "Someone from outside the company may read this place, or that could not be checked. A member can ask you in a direct message.",
+};
+
+/** The most of one list; the rest is only counted. */
+const LISTED_MAX = 50;
+const listed = <T>(name: string, items: readonly T[]) => ({
+  [name]: items.slice(0, LISTED_MAX),
+  ...(items.length > LISTED_MAX
+    ? { [`${name}_not_listed`]: items.length - LISTED_MAX }
+    : {}),
+});
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+const stoppedView = ({ error, at, still }: StatusStopped) => ({
+  ...error,
+  at: at.toISOString(),
+  still,
+});
+
+const switchView = (
+  state: StatusSwitch,
+  code: "REVIEW_OFF" | "ACTIONS_OFF" | "MERGE_OFF",
+  place: AgentPlace,
+) => {
+  if (state === "on") return { state: "on" };
+  if (state === "never_here") {
+    return { state: "off", reason: agentError("MERGES_NOT_HERE").message };
+  }
+  const { message, who, where } = agentError(code, {
+    place,
+    ...(state === "off_for_workspace"
+      ? { who: "workspace_owner", where: "workspace_github" }
+      : {}),
+  });
+  return { state: "off", reason: message, who, where };
+};
+
+/** What was stopped here, read once for the whole answer. */
+type Lately = () => Promise<StatusStopped[]>;
+
+type Told = {
+  /** What a section says in one line of the summary. */
+  line: string;
+  section: Section;
+  /** What someone should look at, in the shape every error has. */
+  attention?: readonly unknown[];
+};
+
+/** What is told where someone from outside may read: these two, on or not. */
+function connectedAtAll(facts: StatusConnections): Told {
+  const github =
+    githubStateOf(facts) === "connected" ? "connected" : "not_connected";
+  const slack = facts.slack.identity ? "connected" : "not_connected";
+  return {
+    line: `GitHub ${spoken(github)}, Slack ${spoken(slack)}.`,
+    section: {
+      state: "told",
+      github: { state: github },
+      slack: { state: slack },
+    },
+  };
+}
+
+const githubStateOf = ({ github }: StatusConnections) =>
+  !github.app
     ? "not_connected"
     : github.agentEnabled && github.repositories.length > 0
       ? "connected"
       : "not_allowed";
-  const slack = facts.slack;
-  const slackState: State = slack.identity ? "connected" : "not_connected";
+
+const spoken = (state: string) => state.replaceAll("_", " ");
+
+function connectionsTold(
+  facts: StatusConnections,
+  seen: {
+    names: boolean;
+    privateChannels: ReadonlySet<string>;
+    pending: boolean;
+  },
+  ask: StatusAsk,
+  place: AgentPlace,
+  version: string,
+): Told {
+  const setup = setupOf(ask.agentId);
+  const { github, slack } = facts;
+  const githubState = githubStateOf(facts);
+  const slackState = slack.identity ? "connected" : "not_connected";
   const channels = slack.channels.filter(
     (channel) =>
       !channel.private ||
       (channel.conversationId !== null &&
         seen.privateChannels.has(channel.conversationId.toLowerCase())),
   );
+  /** By name to those who may read the agent, and to others how many. */
+  const named = (name: string, items: readonly unknown[]) =>
+    seen.names ? listed(name, items) : { [name]: items.length };
+  const signIns = facts.mcpServers.filter(
+    ({ state }) => state === "sign_in_needed",
+  );
   return {
-    werft: { version: deps.version },
-    details: seen.details ? "shown" : "hidden",
-    // Some private channel is still being checked, so it may be missing
-    // from slack.channels; never how many.
-    ...(seen.pending ? { incomplete: true as const } : {}),
-    github: {
-      state: githubState,
-      app: github.app ? "connected" : "not_connected",
-      agent: github.agentEnabled ? "on" : "off",
-      ...(seen.details
-        ? {
-            repositories: github.repositories.map(
-              (repository) => `${repository.owner}/${repository.name}`,
-            ),
-          }
-        : {}),
-      setup: github.app ? setup.githubAgent : setup.githubApp,
+    line: `GitHub ${spoken(githubState)}, Slack ${spoken(slackState)}, ${count(
+      facts.mcpServers.length,
+      "MCP server",
+    )}${signIns.length === 0 ? "" : ` (${signIns.length} without a sign-in that works)`}, ${count(facts.skills.length, "skill")}.`,
+    section: {
+      state: "told",
+      names: seen.names ? "shown" : "hidden",
+      ...(seen.pending ? { incomplete: true } : {}),
+      werft_version: version,
+      github: {
+        state: githubState,
+        app: github.app ? "connected" : "not_connected",
+        agent: github.agentEnabled ? "on" : "off",
+        ...named(
+          "repositories",
+          github.repositories.map(({ owner, name }) => `${owner}/${name}`),
+        ),
+        // Werft's settings alone: GitHub's own rules still decide.
+        approve_reviews: switchView(github.approveReviews, "REVIEW_OFF", place),
+        run_workflows: switchView(github.runWorkflows, "ACTIONS_OFF", place),
+        merge_pull_requests: switchView(
+          github.mergePullRequests,
+          "MERGE_OFF",
+          place,
+        ),
+        setup: github.app ? setup.githubAgent : setup.githubApp,
+      },
+      slack: {
+        state: slackState,
+        app: slack.app ? "connected" : "not_connected",
+        ...named(
+          "channels",
+          channels.map((channel) => ({
+            id: channel.channelId,
+            name: channel.name,
+            private: channel.private,
+            listen: channel.listen,
+          })),
+        ),
+        setup: setup.slack,
+      },
+      mcp_servers: {
+        ...named("servers", facts.mcpServers),
+        setup: setup.mcp,
+      },
+      skills: { ...named("skills", facts.skills), setup: setup.skills },
+      tools: { ...named("tools", facts.tools), setup: setup.tools },
     },
-    slack: {
-      state: slackState,
-      app: slack.app ? "connected" : "not_connected",
-      identity: slack.identity ? "connected" : "not_connected",
-      ...(seen.details
-        ? {
-            channels: channels.map((channel) => ({
-              id: channel.channelId,
-              name: channel.name,
-              private: channel.private,
-              listen: channel.listen,
-            })),
-          }
-        : {}),
-      setup: setup.slack,
-    },
-    mcp_servers: {
-      servers: [
-        ...facts.workspaceMcpServers.map((name) => ({
-          name,
-          kind: "workspace",
-        })),
-        ...(githubState === "connected"
-          ? [{ name: "github", kind: "built_in" }]
-          : []),
-        { name: "werft", kind: "built_in" },
-      ],
-      setup: setup.mcp,
-    },
-    skills: {
-      skills: facts.skills.map((skill) => ({
-        name: skill.name,
-        scope: skill.scope,
-      })),
-      setup: setup.skills,
-    },
-    tools: { tools: [...facts.tools], setup: setup.tools },
+    attention: seen.names
+      ? signIns.map(({ name, state }) => ({
+          mcp_server: name,
+          state,
+          setup: setup.mcp,
+        }))
+      : signIns.length === 0
+        ? []
+        : [
+            {
+              mcp_servers: signIns.length,
+              state: "sign_in_needed",
+              setup: setup.mcp,
+            },
+          ],
   };
 }
 
-const DESCRIPTION = [
-  "What this agent is connected to in Werft and what it may use, read now: GitHub (the workspace's GitHub App, this agent's switch and repositories), Slack (the agent's app, its bot identity and the channels it listens in), the MCP servers, skills and tools this session runs with, and the Werft version.",
-  "Each integration says connected, not_connected or not_allowed (connected for the workspace but not for this agent), with the console menu and documentation where it is set up.",
-  "Use it before answering how to connect or set up anything in Werft, and whenever it is unclear whether this agent can reach something: it reads only and is cheap. Prefer it over general CLI advice such as gh auth login.",
-  "Repository and channel names appear only when the person asking may see them; a private channel only to its members, and only when this answer goes back to that channel or to the person's own DM shared with no one. It never returns a token, key or other secret, only whether one is set.",
-  'Example questions: "Can you use GitHub?", "Which repositories can you push to?", "Which Slack channels do you listen in?", "What tools do you have?", "Which Werft version is this?"',
-].join(" ");
+const PACKAGE_CODES = new Set([
+  "packages_off",
+  "package_malicious",
+  "package_not_checked",
+  "package_host_direct",
+  "release_too_new",
+  "github_package_refused",
+]);
+/** What stopped a connection or a request to an address. */
+const NETWORK_CODE =
+  /^(address|request|connection|local_certificate|graphql|answer_held)_/;
 
-/** What this session's agent is connected to and may do, read only. */
-export function statusPart(
-  context: WerftMcpPartContext,
-  deps: { store: WerftStatusStore; authorization: AuthorizationPolicy },
-): WerftMcpPart {
-  return {
-    tools: [
-      werftTool({
-        name: WERFT_STATUS_TOOL,
-        description: DESCRIPTION,
-        input: z.object({}).strict(),
-        async call(_args, call) {
-          const facts = await deps.store.factsOf(call);
-          if (facts === null) {
-            return {
-              isError: true,
-              content: [
-                {
-                  type: "text",
-                  text: "This session runs no agent, so it has no status to read.",
+const addressView = (entry: StatusAddress) => ({
+  address: `${entry.host}:${entry.port}`,
+  ...(entry.methods === null ? {} : { methods: entry.methods }),
+  ...(entry.pathPatterns.length === 0 ? {} : { paths: entry.pathPatterns }),
+  for: entry.forWorkspace ? "every agent" : "this agent",
+});
+
+const input = z
+  .strictObject({
+    about: z
+      .enum(STATUS_ABOUT_VALUES)
+      .optional()
+      .describe(
+        "One part in full, such as `connections` (GitHub, Slack, MCP servers, skills, tools), `network` (addresses refused and allowed) or `approvals` (what a person has to answer). Left out: a line of each, and what needs attention.",
+      ),
+    error: z
+      .string()
+      .regex(/^e_[0-9a-f]{8}$/)
+      .optional()
+      .describe(
+        "The `id` of an error of this session: whether it still stands. Leave `about` out.",
+      ),
+  })
+  .refine(
+    ({ about, error }) => about === undefined || error === undefined,
+    "With `error`, leave `about` out",
+  );
+
+const definition = {
+  name: WERFT_STATUS_TOOL,
+  description:
+    "Says how you stand in Werft now, read only: your connections, what was stopped here and whether it still is, what waits on a person, your budget. Look here before you say what you can or cannot do, or how to connect something: people do that in the Werft console, never with a command-line login. It never gives a secret value.",
+  input,
+};
+
+const answered = (value: Record<string, unknown>): WerftMcpToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+  structuredContent: value,
+});
+
+export type StatusToolDeps<Call> = {
+  store: WerftStatusStore;
+  authorization: AuthorizationPolicy;
+  /**
+   * Who asks and who reads the answer, by the server's records alone; null
+   * for a call whose turn is over.
+   */
+  askOf(call: Call): Promise<StatusAsk | null>;
+  version: string;
+  /** Where the screens it names are; null when no console is known. */
+  consoleOrigin: string | null;
+};
+
+/**
+ * The one tool an agent reads its own standing with, the same in a session and
+ * in a conversation; `askOf` alone tells them apart.
+ */
+export function statusTool<Call extends { requestId: string }>(
+  deps: StatusToolDeps<Call>,
+): WerftMcpTool<Call> {
+  const { store, authorization, version, consoleOrigin } = deps;
+
+  const READS: Record<
+    StatusAbout,
+    (ask: StatusAsk, judge: Judge, lately: Lately) => Promise<Told | null>
+  > = {
+    async connections(ask, judge) {
+      const facts = await store.connections(ask);
+      if (facts === null) return null;
+      if (ask.outsiders) return connectedAtAll(facts);
+      const names = await judge.holds("agent.read");
+      const channels = names
+        ? await judge.privateChannels()
+        : { ids: new Set<string>(), pending: false };
+      return connectionsTold(
+        facts,
+        { names, privateChannels: channels.ids, pending: channels.pending },
+        ask,
+        { consoleOrigin, agentId: ask.agentId },
+        version,
+      );
+    },
+
+    async network(ask, judge, lately) {
+      const [every, all] = await Promise.all([
+        lately(),
+        judge.holds("egress_destination.read"),
+      ]);
+      const stopped = every.filter(({ error }) =>
+        NETWORK_CODE.test(error.code),
+      );
+      const addresses = all ? await store.addresses(ask) : null;
+      const of = (kind: StatusAddress["kind"]) =>
+        addresses?.entries
+          .filter((entry) => entry.kind === kind)
+          .map(addressView) ?? [];
+      return {
+        line:
+          stopped.length === 0
+            ? "No address was refused here lately."
+            : !ask.opens
+              ? "An address was refused here lately."
+              : `${count(stopped.length, "refusal")} of an address here lately.`,
+        section: {
+          state: stopped.some(({ still }) => still !== false)
+            ? "something_refused"
+            : "nothing_refused",
+          ...(ask.opens
+            ? listed("refused_here", stopped.map(stoppedView))
+            : ONLY_HOW_IT_IS),
+          allowed:
+            addresses === null
+              ? NOT_TOLD
+              : {
+                  state: "told",
+                  public_web_read: addresses.publicWebRead,
+                  ...listed("addresses", of("allow")),
+                  ...listed("blocked", of("block")),
                 },
-              ],
-            };
-          }
-          const status = await werftStatusOf(
-            { authorization: deps.authorization, version: context.version },
-            facts,
-            call.requestId,
-          );
-          return {
-            content: [{ type: "text", text: JSON.stringify(status) }],
-            structuredContent: status,
-          };
+          setup: setupOf(ask.agentId).network,
         },
-      }),
-    ],
+      };
+    },
+
+    async packages(ask, _judge, lately) {
+      const [every, { enabled, minReleaseAgeDays: days }] = await Promise.all([
+        lately(),
+        store.packages(ask),
+      ]);
+      const stopped = every.filter(({ error }) =>
+        PACKAGE_CODES.has(error.code),
+      );
+      return {
+        line: enabled
+          ? `Public package registries are on${days === 0 ? "" : `; a release is used once it is ${count(days, "day")} old`}.`
+          : "Public package registries are off.",
+        section: {
+          state: enabled ? "on" : "off",
+          release_age_days: days,
+          ...(ask.opens
+            ? listed("refused_here", stopped.map(stoppedView))
+            : {}),
+          setup: setupOf(ask.agentId).network,
+        },
+      };
+    },
+
+    async secrets(ask, judge) {
+      if (!(await judge.holds("agent.manage"))) {
+        return { line: "Not told here.", section: MANAGERS_ALONE };
+      }
+      const secrets = await store.secrets(ask);
+      return {
+        line: `${count(secrets.length, "secret")} registered.`,
+        section: {
+          state: "told",
+          note: "A variable holds a stand-in in the session. The value itself is never told; Werft puts it on requests to these addresses only.",
+          ...listed("secrets", secrets),
+          setup: setupOf(ask.agentId).secrets,
+        },
+      };
+    },
+
+    async budget(ask, judge) {
+      const [told, read] = await Promise.all([
+        judge.holds("agent.budget_read"),
+        store.budget(ask),
+      ]);
+      const { limit, usage } = read ?? { limit: { costUsd: 0 }, usage: null };
+      const spent = usage?.costUsd.spent ?? 0;
+      const state =
+        limit.costUsd === 0
+          ? "none"
+          : usage?.costUsd.stopped
+            ? "used_up"
+            : spent >= limit.costUsd * 0.8
+              ? "over_80_percent"
+              : "within";
+      const place = { consoleOrigin, agentId: ask.agentId };
+      const action = "make a model call";
+      const stopped =
+        state === "none"
+          ? agentError("BUDGET_ZERO", { place, fill: { action } })
+          : state === "used_up"
+            ? agentError("BUDGET_EXCEEDED", { place, fill: { action } })
+            : null;
+      const why =
+        stopped === null
+          ? {}
+          : {
+              reason: stopped.message,
+              who: stopped.who,
+              where: stopped.where,
+            };
+      if (!told && stopped === null) {
+        return { line: "Not told here.", section: NOT_TOLD };
+      }
+      return {
+        line: `Budget for the month: ${spoken(state)}.`,
+        section: {
+          state,
+          ...why,
+          ...(told && usage !== null
+            ? {
+                limit_usd: limit.costUsd,
+                spent_usd: spent,
+                held_usd: usage.costUsd.reserved,
+                month_from: usage.periodStart,
+                time_zone: usage.timeZone,
+                work_you_start_yourself: usage.costUsd.agentStopped
+                  ? "stopped"
+                  : "goes_on",
+              }
+            : {}),
+          setup: setupOf(ask.agentId).budget,
+        },
+        ...(stopped === null ? {} : { attention: [stopped] }),
+      };
+    },
+
+    async approvals(ask) {
+      const open = await store.approvals(ask);
+      if (!ask.opens && open.length > 0) {
+        return {
+          line: "Something waits on a person.",
+          section: { state: "waiting", ...ONLY_HOW_IT_IS },
+        };
+      }
+      const items = open.map((each) => ({
+        what: each.what,
+        kind: each.kind,
+        since: each.since.toISOString(),
+        who: each.who.map(agentWhoOf),
+      }));
+      return {
+        line:
+          open.length === 0
+            ? "Nothing waits on a person."
+            : `${count(open.length, "request")} a person has to answer.`,
+        section: {
+          state: open.length === 0 ? "none_waiting" : "waiting",
+          ...listed("requests", items),
+        },
+        attention: items
+          .slice(0, 5)
+          .map((item) => ({ waits_for_a_person: item })),
+      };
+    },
+
+    async waits(ask) {
+      const waits = await store.waits(ask);
+      if (!ask.opens && waits.length > 0) {
+        return {
+          line: "You wait for something.",
+          section: { state: "waiting", ...ONLY_HOW_IT_IS },
+        };
+      }
+      return {
+        line:
+          waits.length === 0
+            ? "You wait for nothing."
+            : `You wait for ${count(waits.length, "thing")}.`,
+        section: {
+          state: waits.length === 0 ? "none" : "waiting",
+          ...listed(
+            "waits",
+            waits.map(({ since, until, ...wait }) => ({
+              ...wait,
+              since: since.toISOString(),
+              until: until.toISOString(),
+            })),
+          ),
+        },
+      };
+    },
+
+    async session(ask, _judge, lately) {
+      const [session, stopped] = await Promise.all([
+        store.session(ask),
+        lately(),
+      ]);
+      if (session === null) {
+        return {
+          line: "No task of this thread to tell of here.",
+          section: { state: "none" },
+        };
+      }
+      const paused = session.admission === "paused";
+      const state = paused ? "paused" : session.status;
+      const line = `The ${ask.topicId === null ? "session" : "thread's task"} is ${spoken(state)}.`;
+      if (!ask.opens) return { line, section: { state, ...ONLY_HOW_IT_IS } };
+      return {
+        line,
+        section: {
+          state,
+          ...(paused && session.pauseReason !== null
+            ? { reason: session.pauseReason }
+            : {}),
+          id: ask.sessionId,
+          started_at: session.startedAt.toISOString(),
+          last_active_at: session.lastActiveAt.toISOString(),
+          ...listed("stopped_here", stopped.map(stoppedView)),
+        },
+      };
+    },
   };
+
+  const tellOne = async (
+    about: StatusAbout,
+    ask: StatusAsk,
+    judge: Judge,
+    lately: Lately,
+  ): Promise<Told | null> =>
+    ask.outsiders && about !== "connections"
+      ? { line: "Not told here.", section: OUTSIDERS }
+      : READS[about](ask, judge, lately);
+
+  const NO_AGENT = () =>
+    errorResult(
+      agentError("NOT_FOUND", {
+        next: "stop",
+        fill: { what: "agent behind this session" },
+      }),
+    );
+
+  return werftTool({
+    ...definition,
+    async call({ about, error }, call: Call) {
+      const ask = await deps.askOf(call);
+      if (ask === null) return errorResult(agentError("TURN_OVER"));
+      if (error !== undefined) {
+        const stopped =
+          ask.outsiders || !ask.opens
+            ? null
+            : await store.stoppedOf(ask, error);
+        return stopped === null
+          ? errorResult(
+              agentError("NOT_FOUND", {
+                fill: { what: `error with the id ${error}` },
+              }),
+            )
+          : answered({ error: stoppedView(stopped) });
+      }
+      const judge = judgeOf(authorization, ask, call.requestId);
+      let read: Promise<StatusStopped[]> | undefined;
+      const lately = () => {
+        read ??= store.stopped(ask);
+        return read;
+      };
+      if (about !== undefined) {
+        const told = await tellOne(about, ask, judge, lately);
+        return told === null
+          ? NO_AGENT()
+          : answered({ about, ...told.section });
+      }
+      const all = await Promise.all(
+        STATUS_ABOUT_VALUES.map(
+          async (each) =>
+            [each, await tellOne(each, ask, judge, lately)] as const,
+        ),
+      );
+      const told = all.flatMap(([each, one]) =>
+        one === null ? [] : [[each, one] as const],
+      );
+      if (told.length < all.length) return NO_AGENT();
+      const standing =
+        ask.outsiders || !ask.opens
+          ? []
+          : (await lately()).filter(({ still }) => still !== false);
+      return answered({
+        // Before the line of `secrets`: behind that name, the ids are hidden as
+        // values of it in what a person reads of the session.
+        attention: [
+          ...standing.slice(0, 5).map(stoppedView),
+          ...told.flatMap(([, { attention }]) => attention ?? []),
+        ],
+        ...(ask.outsiders ? {} : { werft_version: version }),
+        ...Object.fromEntries(told.map(([each, { line }]) => [each, line])),
+        more: "Give `about` for one of these in full.",
+      });
+    },
+  });
 }

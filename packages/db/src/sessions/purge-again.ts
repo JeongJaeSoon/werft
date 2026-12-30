@@ -100,7 +100,8 @@ export function recordSessionPurge(
 }
 
 /**
- * A session the install joined keeps its web messages and agent replies.
+ * A session the install joined keeps its web messages and agent replies, but
+ * not the talk one was told with posts of the install in it.
  * A queued or running turn still needs its Slack message, so a later pass
  * clears it and releases its bytes.
  */
@@ -111,23 +112,31 @@ export async function emptyJoinedSlackTurns(
 ) {
   const [row] = rowsOf<{ emptied: number; unrun: number }>(
     await tx.execute(sql`
-      WITH held AS (
+      WITH joined AS (
+        SELECT l.session_id FROM session_links l
+        JOIN sessions s ON s.id = l.session_id
+        WHERE l.installation_id = ${install.installation_id}::uuid
+          AND s.workspace_id = ${install.workspace_id}::uuid
+          AND NOT (s.channel IS NOT DISTINCT FROM 'slack'
+            AND l.installation_id = (SELECT f.installation_id
+              FROM session_links f WHERE f.session_id = s.id
+              ORDER BY f.created_at, f.id LIMIT 1))),
+      untold AS (
+        UPDATE turns t SET talk_before = NULL
+        WHERE t.channel IS DISTINCT FROM 'slack'
+          AND t.session_id IN (SELECT session_id FROM joined)
+          AND t.talk_before -> 'direct'
+            @> jsonb_build_array(jsonb_build_object('team_id', ${install.team_id}::text))
+          ${madeBy("t.created_at", upTo)}),
+      held AS (
         SELECT t.id, t.status, octet_length(t.message) AS bytes FROM turns t
         WHERE t.channel = 'slack' AND t.message <> ''
           AND t.slack_message ->> 'team_id' = ${install.team_id}
           ${madeBy("t.created_at", upTo)}
-          AND t.session_id IN (
-            SELECT l.session_id FROM session_links l
-            JOIN sessions s ON s.id = l.session_id
-            WHERE l.installation_id = ${install.installation_id}::uuid
-              AND s.workspace_id = ${install.workspace_id}::uuid
-              AND NOT (s.channel IS NOT DISTINCT FROM 'slack'
-                AND l.installation_id = (SELECT f.installation_id
-                  FROM session_links f WHERE f.session_id = s.id
-                  ORDER BY f.created_at, f.id LIMIT 1)))
+          AND t.session_id IN (SELECT session_id FROM joined)
         FOR UPDATE OF t),
       emptied AS (
-        UPDATE turns SET message = '' FROM held
+        UPDATE turns SET message = '', talk_before = NULL FROM held
         WHERE turns.id = held.id AND held.status NOT IN ('queued', 'running')
         RETURNING held.bytes),
       freed AS (

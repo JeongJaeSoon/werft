@@ -279,6 +279,7 @@ export function createPostgresTopicHandoffWakes(
         if (back.some(({ handoff }) => handoff.toldChannels !== null)) {
           await inheritChannelReads(tx, returns.giverTurnId, turnId);
         }
+        await inheritWorkReads(tx, returns.giverTurnId, turnId);
         return issued;
       }),
 
@@ -320,11 +321,10 @@ export function createPostgresTopicHandoffWakes(
   };
 }
 
-/**
- * What the giver's turn read of other channels is behind what came back of
- * it: the woken turn answers for those reads as for its own, so that they are
- * judged again before its answer is posted.
- */
+// What the giver's turn read of other channels, and of the agent's other work,
+// is behind what came back of it: the woken turn answers for those reads as
+// for its own, so that they are judged again before its answer is posted.
+
 async function inheritChannelReads(
   tx: Database,
   fromTurnId: string,
@@ -339,4 +339,16 @@ async function inheritChannelReads(
     FROM conversation_turn_channel_reads
     WHERE turn_id = ${fromTurnId}::uuid
       AND (refused IS NULL OR refused = 'withheld')`);
+}
+
+/** Work of the same channel too: who reads there is asked of it as well. */
+async function inheritWorkReads(
+  tx: Database,
+  fromTurnId: string,
+  toTurnId: ConversationTurnId,
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO agent_work_reads (turn_id, work_id, channel_ids, read_at)
+    SELECT ${toTurnId}::uuid, work_id, channel_ids, read_at
+    FROM agent_work_reads WHERE turn_id = ${fromTurnId}::uuid`);
 }

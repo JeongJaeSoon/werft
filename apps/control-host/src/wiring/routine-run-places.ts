@@ -22,9 +22,12 @@ export function wireRoutineRunPlaces(
   deps: {
     db: Database;
     authorization: AuthorizationPolicy;
-  } & Pick<Parameters<typeof routineRunPlaces>[0], "apps" | "sharingOf">,
+  } & Pick<
+    Parameters<typeof routineRunPlaces>[0],
+    "apps" | "sharingOf" | "guestsIn"
+  >,
 ) {
-  const { db, authorization, apps, sharingOf } = deps;
+  const { db, authorization, apps, sharingOf, guestsIn } = deps;
   const store = createPostgresRoutineStore(db);
   return routineRunPlaces({
     holdOf: store.holdOf,
@@ -42,5 +45,6 @@ export function wireRoutineRunPlaces(
     budgets: createPostgresAgentBudgetStore(db),
     providerRefused: (call) => providerRefused(db, call),
     sharingOf,
+    guestsIn,
   });
 }

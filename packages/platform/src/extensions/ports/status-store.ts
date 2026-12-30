@@ -1,0 +1,153 @@
+import type { AgentError, AgentWho } from "@werft-ai/contracts/agent-error";
+import type { AgentBudgetRead } from "../../agents/ports/agent-budget-store.ts";
+
+/** Whose status is asked for, and who reads the answer. */
+export type StatusAsk = {
+  workspaceId: string;
+  agentId: string;
+  /** The session the call comes from, or the task of the thread it is asked in. */
+  sessionId: string | null;
+  /** The conversation's thread it is asked in; null for a call of a session. */
+  topicId: string | null;
+  /**
+   * Who asked, where nobody else reads the answer. Null anywhere else, for
+   * a run no person asked for and for work another agent handed on.
+   */
+  alone: string | null;
+  /** Someone from outside the company may read it, or nobody can tell. */
+  outsiders: boolean;
+  /**
+   * Everyone who reads the answer may open the session, so more than how it is
+   * may be told of it. True with no session.
+   */
+  opens: boolean;
+};
+
+/**
+ * Whether one kind of GitHub work is on, and where it is off: `never_here` is
+ * the session's own, whatever the settings say.
+ */
+export type StatusSwitch =
+  | "on"
+  | "off_for_agent"
+  | "off_for_workspace"
+  | "never_here";
+
+/**
+ * What the agent is connected to. No column that holds a secret is read: a
+ * credential is told only by whether it is set.
+ */
+export type StatusConnections = {
+  github: {
+    /** The workspace has a GitHub App with an installation not suspended. */
+    app: boolean;
+    /** The agent's GitHub switch, now and as the session started. */
+    agentEnabled: boolean;
+    /** The repositories its GitHub settings name. */
+    repositories: readonly { owner: string; name: string }[];
+    approveReviews: StatusSwitch;
+    runWorkflows: StatusSwitch;
+    mergePullRequests: StatusSwitch;
+  };
+  slack: {
+    /** The agent has a Slack app: one Werft created, or a linked identity. */
+    app: boolean;
+    /** The agent's bot identity is active, so the app is installed. */
+    identity: boolean;
+    /** The channels the agent listens in. */
+    channels: readonly {
+      /** Null for a channel no conversation has started in yet. */
+      conversationId: string | null;
+      channelId: string;
+      /** The name last seen; null when none was kept. */
+      name: string | null;
+      private: boolean;
+      listen: "free" | "mention";
+    }[];
+  };
+  /** `left_out`: on for the agent, and not in this session. */
+  mcpServers: readonly {
+    name: string;
+    state: "connected" | "sign_in_needed" | "left_out";
+  }[];
+  skills: readonly { name: string; scope: string }[];
+  /** The engine tools the release allows. */
+  tools: readonly string[];
+};
+
+/** Something Werft stopped in the session, judged again now. */
+export type StatusStopped = {
+  error: AgentError;
+  at: Date;
+  /** Whether the same call would be stopped now. */
+  still: boolean | "unknown";
+};
+
+export type StatusAddress = {
+  host: string;
+  port: number;
+  kind: "allow" | "block";
+  /** Null: every method. */
+  methods: readonly string[] | null;
+  /** None: every path. */
+  pathPatterns: readonly string[];
+  forWorkspace: boolean;
+};
+
+export type StatusSecret = {
+  name: string;
+  /** Where it is set in the session. */
+  variables: readonly string[];
+  /** Its key goes nowhere else. */
+  addresses: readonly string[];
+  set: boolean;
+};
+
+export type StatusApproval = {
+  /** The tool whose call waits, or the question asked. */
+  what: string;
+  kind: "permission" | "question";
+  since: Date;
+  /** Who may answer it. */
+  who: readonly AgentWho[];
+};
+
+export type StatusWait = {
+  for: string;
+  /** What it waits on, such as `acme/api#12` or an MCP server's name. */
+  on: string | null;
+  note: string | null;
+  state: string;
+  since: Date;
+  until: Date;
+};
+
+export type StatusSession = {
+  status: string;
+  admission: string;
+  pauseReason: string | null;
+  startedAt: Date;
+  lastActiveAt: Date;
+};
+
+/** What the status tool reads; none of it says who may be told. */
+export interface WerftStatusStore {
+  /** Null once there is no such agent, or the session pins no release. */
+  connections(ask: StatusAsk): Promise<StatusConnections | null>;
+  /** The latest things stopped in the session, the newest first. */
+  stopped(ask: StatusAsk): Promise<StatusStopped[]>;
+  /** One of them by the `id` its error had; null for none in this session. */
+  stoppedOf(ask: StatusAsk, id: string): Promise<StatusStopped | null>;
+  packages(
+    ask: StatusAsk,
+  ): Promise<{ enabled: boolean; minReleaseAgeDays: number }>;
+  /** Every address placed for the agent, and whether it reads public ones. */
+  addresses(
+    ask: StatusAsk,
+  ): Promise<{ entries: StatusAddress[]; publicWebRead: boolean }>;
+  secrets(ask: StatusAsk): Promise<StatusSecret[]>;
+  budget(ask: StatusAsk): Promise<AgentBudgetRead | null>;
+  approvals(ask: StatusAsk): Promise<StatusApproval[]>;
+  waits(ask: StatusAsk): Promise<StatusWait[]>;
+  session(ask: StatusAsk): Promise<StatusSession | null>;
+}

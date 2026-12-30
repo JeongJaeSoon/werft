@@ -5,8 +5,10 @@ import type {
   HeartbeatResponse,
   WorkerScope,
 } from "@werft-ai/contracts";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { CodedError } from "@werft-ai/runtime-core";
+import type { PackageNotice } from "../package-security/ports/package-records.ts";
 import type { McpEgressDecision } from "./mcp-egress/mcp-egress.ts";
 import type {
   FenceRejection,
@@ -29,6 +31,9 @@ export const HEARTBEAT_STATES = new Set<AttemptState>([
 ]);
 
 export class WorkerGatewayError extends CodedError<ApiErrorCode> {
+  /** What the egress proxy tells the agent of it, where it refused a request. */
+  agent?: AgentError;
+
   constructor(
     readonly status: WorkerGatewayStatus,
     code: ApiErrorCode,
@@ -42,6 +47,11 @@ export class WorkerGatewayError extends CodedError<ApiErrorCode> {
     readonly retryCase?: RetryCase,
   ) {
     super(code, message, { reason: retryCase ?? reasonCode });
+  }
+
+  tells(agent: AgentError | undefined): this {
+    if (agent !== undefined) this.agent = agent;
+    return this;
   }
 }
 
@@ -100,7 +110,7 @@ export function mcpRefused(
     decision.message,
     decision.receiptId,
     decision.reasonCode,
-  );
+  ).tells(decision.agent);
 }
 
 const TOKEN_REFUSALS: Record<
@@ -139,6 +149,9 @@ export function tokenRefused(refusal: TokenRefusal): never {
   const [status, code, message] = TOKEN_REFUSALS[refusal];
   throw new WorkerGatewayError(status, code, message);
 }
+
+const packageNote = (of: PackageNotice): string =>
+  `${of.name} ${of.version}, added in this session, has a known ${of.severity} vulnerability (${of.advisoryId}). It is fixed in ${of.fixed}, which can be installed now.`;
 
 /**
  * A heartbeat. Its token is judged in the statement that writes it, so the
@@ -196,6 +209,9 @@ export function heartbeatCall(deps: {
       lease_expires_at: result.leaseExpiresAt.toISOString(),
       lease_remaining_ms: result.leaseRemainingMs,
       control_pending: result.controlPending,
+      ...(result.packageNotices === undefined
+        ? {}
+        : { notes: result.packageNotices.map(packageNote) }),
     };
   };
 }

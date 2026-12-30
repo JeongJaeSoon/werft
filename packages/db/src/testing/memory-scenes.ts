@@ -586,9 +586,10 @@ const keyScenes: MemoryScene[] = [
         await h.memory.harvest(await b.turn(), [put(K, ONE)]),
       ];
     },
+    // The second is handed the revision the folder has: one file says it once.
     expected: [
       { files: [{ path: K, outcome: "accepted", revision: 1, body: null }] },
-      { files: [{ path: K, outcome: "unchanged" }] },
+      { files: [{ path: K, outcome: "accepted", revision: 1, body: null }] },
     ],
   },
   {
@@ -609,7 +610,7 @@ const keyScenes: MemoryScene[] = [
     expected: {
       answers: [
         { files: [{ path: K, outcome: "accepted", revision: 1, body: null }] },
-        { files: [{ path: K, outcome: "unchanged" }] },
+        { files: [{ path: K, outcome: "accepted", revision: 1, body: null }] },
       ],
       kept: [2],
     },

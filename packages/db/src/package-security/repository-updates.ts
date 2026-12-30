@@ -1,0 +1,360 @@
+import {
+  type PackageSecurityStore,
+  packageKey,
+  type RepositoryUpdateRow,
+  type SessionViewer,
+  type VulnerablePackage,
+} from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { openToChannel } from "../access-control/index.ts";
+import { agentIdOfRelease } from "../agents/index.ts";
+import type { Database } from "../queries.ts";
+import { catalogRepositories, sessions } from "../schema.ts";
+import { sessionCleanedUp } from "../sessions/index.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
+import { openPullRequest } from "./package-findings-store.ts";
+import {
+  type PackageSecurityParts,
+  sessionRepositories,
+  shownTo,
+} from "./package-sessions.ts";
+import {
+  packageUpdateSessions,
+  packageVersions,
+  repositoryLockfiles,
+  repositoryVulnerablePackages,
+  sessionPackageVersions,
+} from "./schema.ts";
+
+type Row = {
+  repository_id: string;
+  name: string;
+  last_agent_id: string | null;
+  judged: boolean;
+  packages: VulnerablePackage[] | null;
+  under_way: boolean;
+  session: {
+    session_id: string;
+    title: string | null;
+    agent_id: string | null;
+    status: string;
+    checks: NonNullable<RepositoryUpdateRow["session"]>["checks"];
+    pull_request: { number: number; url: string } | null;
+  } | null;
+  automatic: RepositoryUpdateRow["automatic"];
+};
+
+// Registries and lockfiles may spell one name in more than one way. This
+// finds every candidate, and `packageKey` then tells which are the same.
+const looseName = (name: SQL) =>
+  sql`regexp_replace(lower(${name}), '[-_.]+', '-', 'g')`;
+
+const repositoryName = sql`CASE WHEN c.owner = '' THEN c.id ELSE c.owner || '/' || c.name END`;
+
+/**
+ * The rows `wanted`: the vulnerable versions the lockfiles hold, each by every
+ * spelling a session took it under. Matched against the versions taken at all,
+ * a session's own being many times as many.
+ */
+async function wantedVersions(
+  db: Database,
+  workspaceId: string,
+  repositoryId?: string,
+): Promise<SQL> {
+  const candidates = rowsOf<{
+    repository_id: string;
+    registry: string;
+    name: string;
+    version: string;
+    taken_name: string;
+    taken_version: string;
+  }>(
+    await db.execute(sql`
+      SELECT p.repository_id, p.registry, p.name, p.version,
+        v.name AS taken_name, v.version AS taken_version
+      FROM ${repositoryVulnerablePackages} p
+      JOIN ${catalogRepositories} c ON c.id = p.repository_id
+        AND c.removed_at IS NULL
+      JOIN ${packageVersions} v ON v.registry = p.registry
+        AND ${looseName(sql`v.name`)} = ${looseName(sql`p.name`)}
+      WHERE p.workspace_id = ${workspaceId}::uuid
+        AND ${repositoryId === undefined ? sql`true` : sql`p.repository_id = ${repositoryId}`}`),
+  );
+  const same = candidates.filter(
+    (one) =>
+      packageKey(one.registry, one.name, one.version) ===
+      packageKey(one.registry, one.taken_name, one.taken_version),
+  );
+  return sql`wanted AS MATERIALIZED (
+    SELECT * FROM jsonb_to_recordset(${JSON.stringify(same)}::jsonb) AS w
+      (repository_id text, registry text, name text, version text,
+        taken_name text, taken_version text))`;
+}
+
+// What asks for a session's packages stops at the first row that answers.
+// `OFFSET 0` and `IS TRUE` keep it asked a row at a time over hashed lists: as joins they would read
+// every version of every session.
+
+/** Whether a session of `took` that is `which` took the wanted version `w`. */
+const tookWanted = (which: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM ${sessionPackageVersions} v
+  WHERE v.registry = w.registry AND v.name = w.taken_name
+    AND v.version = w.taken_version
+    AND ((v.session_id, w.repository_id) IN (
+      SELECT took.id, took.repository_id FROM took WHERE ${which})) IS TRUE
+  OFFSET 0)`;
+
+/** Whether the session of the row of `took` took any wanted version. */
+const tookAnyWanted = sql`EXISTS (
+  SELECT 1 FROM ${sessionPackageVersions} v
+  WHERE v.session_id = took.id
+    AND ((took.repository_id, v.registry, v.name, v.version) IN (
+      SELECT w.repository_id, w.registry, w.taken_name, w.taken_version
+      FROM wanted w)) IS TRUE
+  OFFSET 0)`;
+
+/** Whether the lockfiles `l` were read whole and checked against a list. */
+const judgedLockfiles = sql`(l.whole AND l.checked_sha256 IS NOT NULL)`;
+
+/** The sessions that took a wanted version `w`, as rows of `v`. */
+const takers = sql`JOIN ${sessionPackageVersions} v
+  ON v.registry = w.registry AND v.name = w.taken_name
+  AND v.version = w.taken_version`;
+
+const packagesOf = (which: SQL): SQL => sql`(
+  SELECT jsonb_agg(jsonb_build_object(
+      'registry', p.registry, 'name', p.name, 'version', p.version,
+      'severity', p.severity, 'fixed', p.fixed, 'advisories', p.advisories))
+  FROM ${repositoryVulnerablePackages} p WHERE ${which})`;
+
+/**
+ * The repositories whose lockfiles are read and that a session the viewer
+ * sees took packages in, with the vulnerable versions those sessions took and
+ * the lockfiles still hold. Of any other session it says only how many took
+ * one, of whichever repository, and that one is at a repository's updates now.
+ */
+export function readRepositoryUpdates(
+  db: Database,
+  {
+    workspaceId,
+    viewer,
+    repositoryId,
+  }: Parameters<PackageSecurityStore["updates"]>[0],
+  parts: PackageSecurityParts,
+): ReturnType<PackageSecurityStore["updates"]> {
+  return withoutJit(db, async (tx) => {
+    const wanted = await wantedVersions(tx, workspaceId, repositoryId);
+    const [read] = rowsOf<{ hidden: number; repositories: Row[] | null }>(
+      await tx.execute(sql`
+        WITH ${wanted}, took AS MATERIALIZED (
+          SELECT ${sessions.id}, r.repository_id, ${sessions.createdAt},
+            ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
+            ${shownTo(db, viewer)} AS seen,
+            q.id IS NOT NULL AND ${openToChannel(db, sql`q`)} AS told
+          FROM ${sessions} CROSS JOIN LATERAL (${sessionRepositories}) r
+          LEFT JOIN LATERAL (${parts.updatesRoutine(workspaceId, sql`r.repository_id`)}) q ON true
+          WHERE ${sessions.ownerId} = ${workspaceId}
+            AND ${repositoryId === undefined ? sql`true` : sql`r.repository_id = ${repositoryId}`}
+            AND EXISTS (SELECT 1 FROM ${sessionPackageVersions} v
+              WHERE v.session_id = ${sessions.id} OFFSET 0)
+            AND NOT ${sessionCleanedUp(sessions.id)}
+        ), shown AS MATERIALIZED (
+          SELECT w.repository_id, w.registry, w.name, w.version,
+            bool_or(${tookWanted(sql`took.seen AND took.told`)}) AS told
+          FROM wanted w WHERE ${tookWanted(sql`took.seen`)}
+          GROUP BY w.repository_id, w.registry, w.name, w.version
+        ), listed AS (
+          SELECT l.repository_id,
+            bool_and(${judgedLockfiles}) AS judged,
+            (array_agg(took.agent_id ORDER BY took.created_at DESC, took.id)
+              FILTER (WHERE took.agent_id IS NOT NULL))[1] AS last_agent_id
+          FROM took JOIN ${repositoryLockfiles} l
+            ON l.repository_id = took.repository_id
+            AND l.workspace_id = ${workspaceId}::uuid
+            AND l.commit_sha IS NOT NULL
+          WHERE took.seen
+          GROUP BY l.repository_id
+        )
+        SELECT (SELECT count(DISTINCT took.id)::int FROM took
+            WHERE NOT took.seen AND ${tookAnyWanted}) AS hidden,
+          (SELECT jsonb_agg(row) FROM (
+            SELECT listed.repository_id, listed.judged, listed.last_agent_id,
+              ${repositoryName} AS name,
+              ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
+                AND p.repository_id = listed.repository_id
+                AND (p.repository_id, p.registry, p.name, p.version) IN (
+                  SELECT repository_id, registry, name, version FROM shown)`)} AS packages,
+              ${workingAt(workspaceId, sql`listed.repository_id`)} AS under_way,
+              (${updateSession(db, viewer, workspaceId, parts)}) AS session,
+              (SELECT jsonb_build_object('routineId', q.id,
+                  'agentId', q.agent_id, 'schedule', q.schedule,
+                  'timeZone', q.time_zone, 'channelId', q.channel_id,
+                  'on', q.state = 'on', 'leftOut',
+                  (SELECT count(*) FROM shown WHERE NOT shown.told
+                    AND shown.repository_id = listed.repository_id))
+                FROM (${parts.updatesRoutine(workspaceId, sql`listed.repository_id`)}) q
+              ) AS automatic
+            FROM listed JOIN ${catalogRepositories} c ON c.id = listed.repository_id
+            WHERE c.removed_at IS NULL) row) AS repositories`),
+    );
+    return {
+      repositories: (read?.repositories ?? []).map((row) => ({
+        repositoryId: row.repository_id,
+        name: row.name,
+        lastAgentId: row.last_agent_id,
+        packages: row.packages ?? [],
+        judged: row.judged,
+        underWay: row.under_way,
+        session: row.session && {
+          sessionId: row.session.session_id,
+          title: row.session.title,
+          agentId: row.session.agent_id,
+          status: row.session.status,
+          checks: row.session.checks,
+          pullRequest: row.session.pull_request,
+        },
+        automatic: row.automatic,
+      })),
+      hiddenSessionCount: read?.hidden ?? 0,
+    };
+  });
+}
+
+/**
+ * What the routine that updates the repository is told: the versions taken by
+ * the sessions everyone in its channel may open now.
+ */
+export function readAutomaticUpdates(
+  db: Database,
+  workspaceId: string,
+  repositoryId: string,
+  parts: PackageSecurityParts,
+): ReturnType<PackageSecurityStore["automaticUpdates"]> {
+  return withoutJit(db, async (tx) => {
+    const wanted = await wantedVersions(tx, workspaceId, repositoryId);
+    const [row] = rowsOf<{
+      name: string;
+      unread: boolean;
+      packages: VulnerablePackage[] | null;
+    }>(
+      await tx.execute(sql`
+        WITH ${wanted}, told AS MATERIALIZED (
+          SELECT ${sessions.id}
+          FROM (${parts.updatesRoutine(workspaceId, sql`${repositoryId}`)}) q
+          JOIN ${sessions} ON ${sessions.ownerId} = ${workspaceId}
+          WHERE EXISTS (SELECT 1 FROM (${sessionRepositories}) r
+              WHERE r.repository_id = ${repositoryId})
+            AND NOT ${sessionCleanedUp(sessions.id)}
+            AND ${openToChannel(db, sql`q`)}
+        ), taken AS MATERIALIZED (
+          SELECT DISTINCT w.registry, w.name, w.version
+          FROM wanted w ${takers} JOIN told ON told.id = v.session_id
+        )
+        SELECT ${repositoryName} AS name,
+          EXISTS (SELECT 1 FROM ${repositoryLockfiles} l
+            WHERE l.workspace_id = ${workspaceId}::uuid
+              AND l.repository_id = c.id AND NOT ${judgedLockfiles}) AS unread,
+          ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
+            AND p.repository_id = c.id
+            AND (p.registry, p.name, p.version) IN (
+              SELECT registry, name, version FROM taken)`)} AS packages
+        FROM ${catalogRepositories} c
+        WHERE c.id = ${repositoryId} AND c.removed_at IS NULL`),
+    );
+    if (row === undefined) return null;
+    const { name, packages, unread } = row;
+    if (packages !== null) return { name, packages };
+    return unread ? "unread" : null;
+  });
+}
+
+/** Whether any session, seen or not, works at the repository's updates now. */
+const workingAt = (workspaceId: string, repositoryId: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM ${packageUpdateSessions} w JOIN ${sessions} s ON s.id = w.session_id
+  WHERE w.repository_id = ${repositoryId} AND s.owner_id = ${workspaceId}
+    AND s.status IN ('queued', 'running'))`;
+
+export async function updateUnderWay(
+  db: Database,
+  workspaceId: string,
+  repositoryId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ under_way: boolean }>(
+    await db.execute(sql`
+      SELECT ${workingAt(workspaceId, sql`${repositoryId}`)} OR EXISTS (
+        SELECT 1 FROM ${packageUpdateSessions} u
+        JOIN ${sessions} ON ${sessions.id} = u.session_id
+        WHERE u.repository_id = ${repositoryId}
+          AND ${sessions.ownerId} = ${workspaceId}
+          AND EXISTS (${openPullRequest()})) AS under_way`),
+  );
+  return row?.under_way === true;
+}
+
+export async function recordUpdateSession(
+  db: Database,
+  sessionId: string,
+  repositoryId: string,
+): Promise<void> {
+  await db
+    .insert(packageUpdateSessions)
+    .values({ sessionId, repositoryId })
+    .onConflictDoNothing();
+}
+
+/**
+ * Holds the repository for one person's start: false while another's holds it.
+ * One never let go, its server gone, is over after two minutes.
+ */
+export async function claimUpdate(
+  db: Database,
+  workspaceId: string,
+  repositoryId: string,
+): Promise<boolean> {
+  const claimed = rowsOf(
+    await db.execute(sql`
+      UPDATE ${repositoryLockfiles} AS l SET update_claimed_at = now()
+      WHERE l.workspace_id = ${workspaceId}::uuid
+        AND l.repository_id = ${repositoryId}
+        AND (l.update_claimed_at IS NULL
+          OR l.update_claimed_at < now() - interval '2 minutes')
+      RETURNING l.repository_id`),
+  );
+  return claimed.length > 0;
+}
+
+export async function releaseUpdate(
+  db: Database,
+  workspaceId: string,
+  repositoryId: string,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE ${repositoryLockfiles} AS l SET update_claimed_at = NULL
+    WHERE l.workspace_id = ${workspaceId}::uuid
+      AND l.repository_id = ${repositoryId}`);
+}
+
+/**
+ * The session to show for the updates of `listed`: of those the viewer sees,
+ * the latest with an open pull request, or at work, or else the latest.
+ */
+const updateSession = (
+  db: Database,
+  viewer: SessionViewer,
+  workspaceId: string,
+  { servedTitle }: PackageSecurityParts,
+): SQL => sql`
+  SELECT jsonb_build_object('session_id', ${sessions.id},
+    'title', ${servedTitle("sessions")},
+    'agent_id', ${agentIdOfRelease(sessions.agentReleaseId)},
+    'status', ${sessions.status}, 'checks', u.checks,
+    'pull_request', CASE WHEN o.url IS NOT NULL THEN
+      jsonb_build_object('number', o.external_id::bigint, 'url', o.url) END)
+  FROM ${packageUpdateSessions} u
+  JOIN ${sessions} ON ${sessions.id} = u.session_id
+  LEFT JOIN LATERAL (${openPullRequest()}) o ON true
+  WHERE u.repository_id = listed.repository_id
+    AND ${sessions.ownerId} = ${workspaceId} AND ${shownTo(db, viewer)}
+  ORDER BY (o.url IS NOT NULL) DESC,
+    (${sessions.status} IN ('queued', 'running', 'needs_input')) DESC,
+    u.started_at DESC, u.session_id LIMIT 1`;

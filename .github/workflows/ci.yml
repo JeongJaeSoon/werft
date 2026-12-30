@@ -273,9 +273,9 @@ jobs:
           REUSED: ${{ steps.reuse.outputs.reused }}
         run: echo "k8s-smoke passed in ${REUSED:-the reused PR run (the rest of the plan runs here)}"
 
-  # A main push that reuses the PR run of its tree skips it: ci-reuse.sh
-  # counts that run's own static job among its proofs, and `check` accepts the
-  # skip only with the reused run's URL.
+  # A main push that reuses the PR run of its tree skips this and `typecheck`:
+  # ci-reuse.sh counts that run's own jobs among its proofs, and `check` accepts
+  # the skip only with the reused run's URL.
   static:
     name: check (static)
     needs: changes
@@ -292,13 +292,6 @@ jobs:
       - uses: ./.github/actions/bun-setup
       - id: install
         run: scripts/bun-install.sh --frozen-lockfile
-      # A pull request typechecks the packages its merge changed and the ones
-      # that depend on them (everything when a root or typecheck config
-      # changed); a main push and a manual run typecheck everything.
-      - if: github.event_name == 'pull_request'
-        run: bun scripts/changed.ts typecheck --base HEAD^1
-      - if: github.event_name != 'pull_request'
-        run: bun run typecheck
       - if: '!cancelled() && steps.install.outcome == ''success'''
         run: bun run lint
       - if: '!cancelled() && steps.install.outcome == ''success'''
@@ -316,6 +309,36 @@ jobs:
       # The release gate's check, before the release is merged.
       - if: '!cancelled() && steps.install.outcome == ''success'' && github.head_ref == ''release/next'''
         run: bun .github/scripts/bundle-size.ts
+
+  # One runner did not hold every typecheck target inside its time limit, so two
+  # jobs take every other one (scripts/typecheck.ts `shardOf`). ci-reuse.sh
+  # names both jobs.
+  typecheck:
+    name: typecheck (shard ${{ matrix.shard }}/2)
+    needs: changes
+    if: >-
+      needs.changes.outputs.reused == ''
+      && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge's first parent, which a pull request compares with.
+          fetch-depth: 2
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      # A pull request typechecks the packages its merge changed and the ones
+      # that depend on them (everything when a root or typecheck config
+      # changed); a main push and a manual run typecheck everything.
+      - if: github.event_name == 'pull_request'
+        run: bun scripts/changed.ts typecheck --base HEAD^1 --shard ${{ matrix.shard }}/2
+      - if: github.event_name != 'pull_request'
+        run: bun run typecheck --shard ${{ matrix.shard }}/2
 
   # The baselines only shrink against the main this run merges the head onto.
   # A job of its own, not a step of `static`: the label is read live, so once
@@ -467,6 +490,35 @@ jobs:
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
 
+  # The same tests on what the next release pull request will hold: the upgrade
+  # notes and the changelog fragments collected into their pages. A problem
+  # only the collected text has shows here, before that pull request. Main's
+  # full manual run alone has it, and no required check waits for it.
+  release-docs:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.only == 'all'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The history and the tags, which tell the release before.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
+      - name: Collect the next release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun .github/scripts/release-pr.ts prepare
+          git add --all -- .
+      - name: Repository policy and documentation tests
+        run: |
+          files=$(bun .github/scripts/unit-part.ts docs --slice rest)
+          mapfile -t files <<<"$files"
+          bun test --timeout=15000 "${files[@]}"
+
   # Integration domains already run every unit test with their services on.
   # Manual checks keep all shards. The web plan runs only the complement
   # of surface, retaining policy tests without repeating surface files.
@@ -520,7 +572,7 @@ jobs:
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
-    needs: [changes, static, baseline-ratchet, migration-order, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart]
+    needs: [changes, static, typecheck, baseline-ratchet, migration-order, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart]
     if: >-
       always()
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
@@ -533,6 +585,7 @@ jobs:
           RESULT: ${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}
           PLAN: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
           BASELINE: ${{ needs.baseline-ratchet.result }}
           ORDER: ${{ needs.migration-order.result }}
           EVENT: ${{ github.event_name }}
@@ -549,9 +602,9 @@ jobs:
           # plans no integration job, and so none of their unit tests.
           none=
           [ "$TESTS:$PLANNED_AS:$DOMAINS" != 'true:pull_request:[]' ] || none=none
-          case "$STATIC:${REUSED:+reused}" in
-            success:* | skipped:reused) ;;
-            *) echo "::error::check (static) did not pass"; exit 1 ;;
+          case "$STATIC:$TYPECHECK:${REUSED:+reused}" in
+            success:success:* | skipped:skipped:reused) ;;
+            *) echo "::error::check (static) or a typecheck shard did not pass"; exit 1 ;;
           esac
           # baseline-ratchet runs on every pull request, migration-order on every
           # push too: there only their success passes, and elsewhere only their

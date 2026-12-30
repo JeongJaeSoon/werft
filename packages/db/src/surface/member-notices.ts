@@ -500,7 +500,9 @@ export function createPostgresMemberNoticeStore(
           const skip =
             unreachable(row) ??
             // For who is an owner as it is sent, not as it was queued.
-            (row.notice.kind === "admin_added" &&
+            ((row.notice.kind === "admin_added" ||
+              row.notice.kind === "malicious_package_found" ||
+              row.notice.kind === "member_access_ended") &&
             !relationHolds("workspace", row.role, "owner")
               ? "not_an_admin"
               : null) ??

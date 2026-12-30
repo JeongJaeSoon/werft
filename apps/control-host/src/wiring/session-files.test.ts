@@ -78,9 +78,9 @@ function stage(
           ? { ...OWNER, held: options.held ?? null }
           : null,
       kept: async () => new Set(["F1"]),
-      givenUnnoted: async () => given.length === 0,
+      unnoted: async () => new Map(given.length === 0 ? [["F1", false]] : []),
       noteGiven: async (_session, { sha256 }) => {
-        given.push(sha256);
+        given.push(sha256 ?? "unread");
       },
       noteUnread: async (_session, _file, reason) => {
         if (options.noteFails) throw new Error("storage");
@@ -175,6 +175,16 @@ describe("a file attached to a session's message", () => {
     await before.files.store(SESSION, "F1");
     expect(before.given).toEqual([digest("uploaded")]);
     expect(before.streamed).toHaveLength(1);
+
+    // Kept before, and not asked for again: only what has no note is read.
+    const kept = stage();
+    const prefix = sessionFilesPrefix(SESSION);
+    kept.stored.set(`${prefix}F1.txt`, new Uint8Array());
+    kept.stored.set(`${prefix}F2.txt`, new Uint8Array());
+    await kept.files.noteStored(SESSION);
+    await kept.files.noteStored(SESSION);
+    expect(kept.given).toEqual([digest("uploaded")]);
+    expect(kept.streamed).toEqual([`${prefix}F1.txt`]);
 
     const empty = stage({ body: "" });
     await empty.files.store(SESSION, "F1");

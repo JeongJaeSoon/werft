@@ -9,6 +9,12 @@ export {
 export { agentMark, quotedAgent } from "./agent-marks.ts";
 export { seesBudgetAmounts, withoutBudgetAmounts } from "./budget-amounts.ts";
 export { type NeutralizeEvent, neutralFieldsOf } from "./event-codecs.ts";
+export {
+  type AgentWorkFinder,
+  outsidersRead,
+  type PrivateChannelReader,
+  personViewer,
+} from "./find-work-part.ts";
 export { withFleet } from "./fleet.ts";
 export { withFoundBefore } from "./found-by-search.ts";
 export {
@@ -18,6 +24,7 @@ export {
   coAuthorOfLink,
   sessionUrlOf,
 } from "./git-attribution.ts";
+export type { InterruptService } from "./interrupt-service.ts";
 export { levelOfRuntime } from "./launch-record-read.ts";
 export {
   mcpChoiceMismatch,
@@ -44,4 +51,5 @@ export {
 } from "./session-signals.ts";
 export { startChannelReads } from "./session-start-channel-reads.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
+export { aloneThere } from "./status-part.ts";
 export type { TextAuthor } from "./turn-text-authors.ts";

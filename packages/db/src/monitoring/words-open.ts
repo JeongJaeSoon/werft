@@ -66,10 +66,12 @@ const searchedIn = (found: SQL): SQL => sql`(
 
 /**
  * Whether the session `s` was itself given what not every owner may open: the
- * posts of a channel, or a folder of memory. What nothing tells of counts.
+ * posts of a channel, a folder of memory, or other work of its agent, which it
+ * found as the person who asked may see it. What nothing tells of counts.
  */
 const sessionGivenClosed = sql`(
   (s.closed_to_guests AND s.told_channel_ids IS NULL)
+  OR EXISTS (SELECT 1 FROM agent_work_reads wr WHERE wr.session_id = s.id)
   OR ${closedChannelIn(sql`
     SELECT s.workspace_id, sc.team_id, told.id AS channel_id
     FROM (SELECT unnest(s.told_channel_ids) AS id
@@ -114,11 +116,11 @@ const calledAnother = sql`EXISTS (
 
 /**
  * Whether the conversation's turn `t`, of the topic `tp` of `oc`, was itself
- * given what not every owner may open. Which folders of memory it was handed
- * is not kept, so its channel's having one counts; so does a delete of the
- * channel's records since its topic began, which may have taken a turn it goes
- * on from, and work its topic handed on, whose answers it was told. A turn with
- * no permit called no model.
+ * given what not every owner may open. Its channel's having a folder of memory
+ * counts, whether the turn was handed it (`memory_folder_ids`) or not; so does
+ * a delete of the channel's records since its topic began, which may have taken
+ * a turn it goes on from, and work its topic handed on, whose answers it was
+ * told. A turn with no permit called no model.
  */
 const turnGivenClosed = sql`(
   ${calledAnother}

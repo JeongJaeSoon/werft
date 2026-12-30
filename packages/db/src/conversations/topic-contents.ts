@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { proposalOfHidden } from "./hidden-conversations.ts";
+import { dropTopicSummariesOfTopics } from "./topic-summaries.ts";
 
 /**
  * The ids of the look-around proposals made of a post in the hidden thread.
@@ -24,6 +25,10 @@ export async function deleteTopicContents(
 ): Promise<void> {
   const turns = sql`(SELECT ct.id FROM conversation_turns ct
     WHERE ct.topic_id IN (${topics}))`;
+  await dropTopicSummariesOfTopics(tx, topics);
+  await tx.execute(sql`
+    DELETE FROM conversation_message_threads
+    WHERE floor_topic_id IN (${topics})`);
   await tx.execute(sql`
     DELETE FROM conversation_engagements
     WHERE conversation_turn_id IN ${turns}

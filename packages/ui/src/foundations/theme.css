@@ -22,6 +22,13 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @custom-variant one-line (@container (width >= 63.75rem));
 
+/* The screens where a talk's threads have a column beside it, and the ones
+   where they cover it: `TALK_BESIDE_QUERY` for a script. */
+/* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+@custom-variant talk-beside (@media (width >= 75rem));
+/* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+@custom-variant talk-alone (@media (width < 75rem));
+
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @theme inline {
   /* The line under each text size, by Tailwind's step for its height on a PC:

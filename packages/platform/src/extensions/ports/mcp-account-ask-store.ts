@@ -5,7 +5,10 @@ import type {
   WorkspaceId,
 } from "@werft-ai/contracts";
 
-/** How long a question about using a person's own account stays open. */
+/**
+ * How long work waits for a person to connect an account. A question that needs
+ * only their answer stays open until it has one.
+ */
 export const MCP_ACCOUNT_ASK_OPEN_FOR_MS = 24 * 60 * 60 * 1000;
 
 /** A question as a press of one of its buttons is judged against it. */

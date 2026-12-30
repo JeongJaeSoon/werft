@@ -1503,6 +1503,7 @@
       "/agents/web-reading#webfetch": ["webfetch"],
       "/agents/web-reading#public-web-read": ["public-web-read"],
       "/agents/web-reading#package-registries": ["package-registries"],
+      "/agents/web-reading#package-security": ["package-security"],
       "/agents/web-reading#web-search": ["web-search"],
       "/agents/web-reading#web-search-domains": ["web-search-domains"],
       "/agents/secrets#api-connections": ["api-connections"],

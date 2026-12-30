@@ -71,6 +71,7 @@ export async function insertQueuedTurn(
                 AND w.sequence = ${goesOnWith}::int)`,
       sources: input.given.sources,
       textAuthors: input.given.textAuthors,
+      talkBefore: input.given.talkBefore ?? null,
       ...turnPersonFlags(input),
       ...(await newTurnQueue(tx, input)),
     })

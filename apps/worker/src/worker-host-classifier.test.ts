@@ -136,7 +136,9 @@ function harness(
 
 const DENIED = {
   behavior: "deny" as const,
-  message: "The user denied this request without giving a reason.",
+  message: expect.stringContaining(
+    "The user denied this request without giving a reason.",
+  ),
 };
 
 describe("WorkerHost: a call auto mode refused", () => {
@@ -263,7 +265,7 @@ describe("WorkerHost: a call auto mode refused", () => {
     expect(runtime.permissionDecisions).toEqual([
       {
         behavior: "deny",
-        message: "The approval was set aside for a later turn",
+        message: expect.stringContaining("set aside for a later turn"),
         interrupt: true,
       },
     ]);

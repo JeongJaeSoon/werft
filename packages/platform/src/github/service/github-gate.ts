@@ -48,6 +48,7 @@ import {
   type GitHubLockfileReadGate,
   GitHubPermissionError,
   type GitHubPermissions,
+  type GitHubPullRequestChecksReadGate,
   type GitHubReleaseRead,
   type GitHubReleaseReadGate,
   type GitHubSessionContext,
@@ -57,6 +58,7 @@ import {
   githubRefusalMessage,
   LOCKFILE_READ_PERMISSIONS,
   type PrivateRepositories,
+  PULL_REQUEST_CHECKS_READ_PERMISSIONS,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
 } from "../ports/github-gate.ts";
 import {
@@ -136,7 +138,8 @@ export function createGitHubGate(deps: {
   GitHubReleaseReadGate &
   GitHubConversationReadGate &
   GitHubConfigReadGate &
-  GitHubLockfileReadGate {
+  GitHubLockfileReadGate &
+  GitHubPullRequestChecksReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -153,6 +156,7 @@ export function createGitHubGate(deps: {
       | "release_instructions"
       | "config_read"
       | "lockfile_read"
+      | "pull_request_checks_read"
       | "visibility_read",
     permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
   ) {
@@ -792,8 +796,12 @@ export function createGitHubGate(deps: {
                   : ("both" as const),
             }),
         ...(workflowsUngranted ? { workflowsUngranted: true as const } : {}),
-        ...(work.purpose === "push" && mergeOffIn(context) !== null
+        ...(work.purpose === "push" &&
+        (context.neverMerges || mergeOffIn(context) !== null)
           ? { mergeOff: true as const }
+          : {}),
+        ...(work.purpose === "push" && context.neverMerges
+          ? { neverMerges: true as const }
           : {}),
         context: {
           ownerId: context.ownerId,
@@ -816,6 +824,14 @@ export function createGitHubGate(deps: {
         { workspaceId, repositoryId },
         "lockfile_read",
         LOCKFILE_READ_PERMISSIONS,
+      );
+      return grant?.api ?? null;
+    },
+    async pullRequestChecksRead({ workspaceId, repositoryId }) {
+      const grant = await contentsRead(
+        { workspaceId, repositoryId },
+        "pull_request_checks_read",
+        PULL_REQUEST_CHECKS_READ_PERMISSIONS,
       );
       return grant?.api ?? null;
     },

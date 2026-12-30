@@ -671,6 +671,7 @@ export class WorkerStartup {
       replaced,
       resumed?.emptySubmodules,
       plan.lostSubmodules,
+      claim.workspace.repository?.contents_on_demand,
     );
     if (claim.restore === null && replaced === undefined) return true;
     let base = replaced && {

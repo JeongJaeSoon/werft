@@ -104,6 +104,12 @@ import {
   operationsUsageSearch,
 } from "./routes/operations-search.ts";
 import { OwnerlessAgentsScreen } from "./routes/ownerless-agents.tsx";
+import {
+  PackageBlocksScreen,
+  PackageInstallsScreen,
+  PackageUpdatesScreen,
+} from "./routes/package-security.tsx";
+import { PasswordLinkScreen } from "./routes/password-link.tsx";
 import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
 import {
   ProviderCallbackScreen,
@@ -127,8 +133,8 @@ import {
   type SessionCleanupsSearch,
   sessionCleanupsSearch,
 } from "./routes/session-cleanups.tsx";
+import { SessionDetailScreen } from "./routes/session-detail-screen.tsx";
 import {
-  SessionDetailScreen,
   type SessionSearch,
   type SessionsSearch,
   sessionSearch,
@@ -201,6 +207,12 @@ const bootstrap = createRoute({
   getParentRoute: () => root,
   path: "/bootstrap",
   component: BootstrapScreen,
+});
+
+const passwordLink = createRoute({
+  getParentRoute: () => root,
+  path: "/password",
+  component: PasswordLinkScreen,
 });
 
 // Public: a login provider sends the browser back here, to the redirect URI
@@ -616,6 +628,24 @@ const auditView = createRoute({
   component: AuditViewScreen,
 });
 
+const packageUpdates = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security",
+  component: PackageUpdatesScreen,
+});
+
+const packageBlocks = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security/blocked",
+  component: PackageBlocksScreen,
+});
+
+const packageInstalls = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security/installed",
+  component: PackageInstallsScreen,
+});
+
 const workspacePermissions = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/permissions",
@@ -818,6 +848,7 @@ const agentRoutine = createRoute({
 const routeTree = root.addChildren([
   login,
   bootstrap,
+  passwordLink,
   providerCallback,
   workspaceMcpCallback,
   invite,
@@ -878,6 +909,9 @@ const routeTree = root.addChildren([
     runtimePackages,
     auditLog,
     auditView,
+    packageUpdates,
+    packageBlocks,
+    packageInstalls,
     agentsWithoutManager,
     slackAppApprovals,
     workspacePermissions,

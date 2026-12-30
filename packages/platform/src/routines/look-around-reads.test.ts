@@ -213,11 +213,22 @@ describe("lookAroundPlaceUnread", () => {
     }
   });
 
-  test("past tasks cannot be read yet, and a channel is as it was read", () => {
+  test("past tasks are read by find_work, and by no other tool of the server", () => {
+    const said = (name: string, outcome: string) =>
+      lookAroundPlaceUnread(
+        { id: "s1", kind: "past_tasks" },
+        { repo: null, server: null },
+        { ...NOTHING, toolRecords: "in", tools: [{ name, outcome }] },
+      );
+    expect([
+      said("mcp__werft__find_work", "ok"),
+      said("mcp__werft__find_work", "failed"),
+      said("mcp__werft__propose_task", "ok"),
+    ]).toEqual([null, "failed", "not_read"]);
+  });
+
+  test("a channel is as it was read", () => {
     const named = { repo: null, server: null };
-    expect(
-      lookAroundPlaceUnread({ id: "s1", kind: "past_tasks" }, named, NOTHING),
-    ).toBe("not_yet");
     const channel = { id: "s1", kind: "channel", channelId: "C1" } as const;
     const channels = [
       { sourceId: "s1", name: "dev", unread: "channel_off" as const },

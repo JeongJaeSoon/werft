@@ -244,9 +244,7 @@ describe("the packages route", () => {
       { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
     );
     expect(response.status).toBe(502);
-    expect(await response.text()).toBe(
-      "upstream answered with an encoded body\n",
-    );
+    expect(await response.text()).toContain('"code":"package_not_checked"');
   });
 
   test("takes a packages token from the path, as Go needs, and never passes it on", async () => {
@@ -342,9 +340,7 @@ describe("the packages route", () => {
       },
     );
     expect(response.status).toBe(502);
-    expect(await response.text()).toBe(
-      "upstream redirected to a host the packages route does not follow\n",
-    );
+    expect(await response.text()).toContain("an address Werft does not follow");
     expect(registry.seen[0]?.headers.authorization).toBe(
       "Bearer registry-credential",
     );
@@ -420,9 +416,7 @@ describe("the packages route", () => {
       { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
     );
     expect(response.status).toBe(502);
-    expect(await response.text()).toBe(
-      "upstream redirected to a host the packages route does not follow\n",
-    );
+    expect(await response.text()).toContain("an address Werft does not follow");
     expect(
       logged
         .map((entry) => JSON.parse(entry))
@@ -493,9 +487,7 @@ describe("the packages route", () => {
       { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
     );
     expect(response.status).toBe(502);
-    expect(await response.text()).toBe(
-      "upstream redirected to a host the packages route does not follow\n",
-    );
+    expect(await response.text()).toContain("an address Werft does not follow");
     expect(response.headers.get("location")).toBeNull();
     expect(
       logged
@@ -639,6 +631,6 @@ describe("the packages route", () => {
     expect(registry.seen[0]?.headers.authorization).toBe(`Bearer ${bot}`);
     // A body that echoes the bot token never reaches the session.
     expect(response.status).toBe(502);
-    expect(await response.text()).toBe("upstream connection failed\n");
+    expect(await response.text()).toContain('"code":"address_unreached"');
   });
 });

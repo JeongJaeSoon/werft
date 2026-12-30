@@ -3,9 +3,14 @@ import {
   knownSurface,
   type SurfaceKind,
 } from "@werft-ai/contracts";
-import type { SessionInputOrigin, TextAuthor } from "@werft-ai/platform";
+import type {
+  AcceptSessionInput,
+  SessionInputOrigin,
+  TextAuthor,
+} from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
+import type { TalkGiven } from "./schema-told-first.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
@@ -15,7 +20,12 @@ import type { SessionSourceParticipation } from "./source-participation.ts";
 export type TurnSources = (typeof turns.$inferSelect)["sources"];
 
 /** The same, with who wrote what the turn is given beside its own input. */
-export type TurnGiven = { sources: TurnSources; textAuthors: TextAuthor[] };
+export type TurnGiven = {
+  sources: TurnSources;
+  textAuthors: TextAuthor[];
+  /** The talk before the message a session starts with, told with it. */
+  talkBefore?: TalkGiven | undefined;
+};
 
 /** What a turn keeps of the place its input came from, as its surface gave it. */
 export type TurnPlace = NonNullable<
@@ -66,16 +76,18 @@ export type SessionInputParticipation<Part = unknown> = {
    * A new session: what its surface refuses the input for. Called after the
    * agent's own refusals and before the input is counted against a limit.
    * The locks it takes come after those refusals' and before the task
-   * count's. `conflict`: the task `threadLinkId` was reserved for ended, or
-   * was given up, since `linkTaskEnded` looked; read last, with all an
-   * emergency stop holds held here.
+   * count's. `conflict`: the task `threadLinkId` was reserved for, or
+   * `taskTurnId` decided on, ended, or was given up, since `linkTaskEnded` or
+   * `turnTaskEnded` looked; read last, with all an emergency stop holds held
+   * here.
    */
   startRefused(
     tx: Database,
     input: {
       workspaceId: string | null | undefined;
       releaseId: string | undefined;
-      threadLinkId?: string | undefined;
+      /** The start itself: which task it is for. */
+      task: Pick<AcceptSessionInput, "threadLinkId" | "taskTurnId">;
       from: StartFrom<Part>;
       /** As `AcceptSessionInput.readBefore`. */
       readBefore?: unknown;
@@ -107,6 +119,8 @@ export type SessionInputParticipation<Part = unknown> = {
    * Holds what a give-up of it takes first, before the idempotency lock.
    */
   linkTaskEnded(tx: Database, linkId: string): Promise<boolean>;
+  /** The same of the task the turn decided on (`taskTurnId`). */
+  turnTaskEnded(tx: Database, turnId: string): Promise<boolean>;
   /** The locks the surface takes before the session's row is taken. */
   lockBeforeSession(
     tx: Database,
@@ -114,6 +128,12 @@ export type SessionInputParticipation<Part = unknown> = {
   ): Promise<void>;
   /** Whether the surface holds the session stopped, with its row held. */
   sessionHeld(tx: Database, sessionId: string): Promise<boolean>;
+  /**
+   * Whether what the input goes on with was stopped since it was taken up,
+   * with the session's row held: a stop holds it too, so it either finds the
+   * input queued or is found here.
+   */
+  goesOnStopped(tx: Database, from: InputFrom<Part>): Promise<boolean>;
   /**
    * What the session's new turn is stored with, or that a source it would
    * carry is gone. `from` is null for a turn of the platform's own.
@@ -147,7 +167,12 @@ export type SessionInputParticipation<Part = unknown> = {
   /** The input a task's first turn took, by its id, for the task's request. */
   taskInput(
     tx: Database,
-    input: { releaseId: string; from: StartFrom<Part> },
+    input: {
+      releaseId: string;
+      from: StartFrom<Part>;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
+    },
   ): Promise<string | undefined>;
   /**
    * A new session opened for a link its surface reserved before it: fills
@@ -207,6 +232,21 @@ export function originOf(
   return read;
 }
 
+/** What a stop refuses the input for, with the session's row held. */
+export async function inputStopped(
+  tx: Database,
+  participation: SessionInputParticipation,
+  sessionId: string,
+  from: InputFrom,
+): Promise<{ outcome: "emergency_stopped" } | { outcome: "conflict" } | null> {
+  if (await participation.sessionHeld(tx, sessionId)) {
+    return { outcome: "emergency_stopped" };
+  }
+  return (await participation.goesOnStopped(tx, from))
+    ? { outcome: "conflict" }
+    : null;
+}
+
 const NEEDS_SURFACE =
   "an input from a surface needs that surface's part in the acceptance";
 
@@ -240,8 +280,14 @@ export const withoutSurface: SessionInputParticipation = {
   async linkTaskEnded() {
     throw new Error(NEEDS_SURFACE);
   },
+  async turnTaskEnded() {
+    throw new Error(NEEDS_SURFACE);
+  },
   async lockBeforeSession() {},
   async sessionHeld() {
+    return false;
+  },
+  async goesOnStopped() {
     return false;
   },
   async inputSources() {

@@ -4,12 +4,14 @@ import {
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_SERVER,
   type GitHubCeiling,
+  type GitHubMcpTool,
   githubMcpToolNames,
   githubMcpTools,
   githubPolicySourceOf,
   parseRequestId,
   type ReceiptActor,
   storedAgentGitHubSchema,
+  withoutMergeTools,
 } from "@werft-ai/contracts";
 import {
   attemptRequesterRefusal,
@@ -48,6 +50,7 @@ import {
   attemptReadsOnly,
   causeOfTurn,
   routineOfTurn,
+  sessionNeverMerges,
   type TurnCause,
 } from "./routine-of-turn.ts";
 
@@ -58,13 +61,22 @@ import {
  */
 export async function sessionGitHubMcpOf(
   executor: Database,
-  session: { agentReleaseId: string | null; githubPolicySource: string },
+  session: {
+    /** Null before there is a session: what one may have at most. */
+    id: string | null;
+    agentReleaseId: string | null;
+    githubPolicySource: string;
+  },
 ): Promise<SessionGitHubMcp | null> {
   if (session.agentReleaseId === null) return null;
+  const neverMerges =
+    session.id !== null && (await sessionNeverMerges(executor, session.id));
+  const named = (tools: readonly GitHubMcpTool[]) =>
+    githubMcpToolNames(neverMerges ? withoutMergeTools(tools) : tools);
   if (githubPolicySourceOf(session.githubPolicySource) !== "release") {
     return {
       releaseId: session.agentReleaseId,
-      tools: githubMcpToolNames(GITHUB_MCP_FIXED_TOOLS),
+      tools: named(GITHUB_MCP_FIXED_TOOLS),
       earlierTools: earlierGitHubTools(null),
     };
   }
@@ -86,7 +98,7 @@ export async function sessionGitHubMcpOf(
   const pinned = storedAgentGitHubSchema.safeParse(release.pin);
   return {
     releaseId: session.agentReleaseId,
-    tools: githubMcpToolNames(githubMcpTools(settings)),
+    tools: named(githubMcpTools(settings)),
     earlierTools: distinctToolLists([
       ...earlierGitHubTools(settings.features),
       ...(pinned.success ? earlierGitHubTools(pinned.data.features) : []),
@@ -265,6 +277,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           attemptId,
           agentId: session.agentId,
         }),
+        neverMerges: await sessionNeverMerges(db, sessionId),
         requesterRefusal: attemptRequesterRefusal(asked, { connecting: false }),
         turnId,
       };

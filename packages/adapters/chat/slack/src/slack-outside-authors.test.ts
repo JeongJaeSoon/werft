@@ -135,13 +135,12 @@ async function readThread(
       addDirectSources: async () => true,
       readTooMuch: async () => false,
       markInternalRead: unused,
+      markNotesRead: unused,
       withheldAmong: async () => [],
       endedTurns: unused,
       openTasks: unused,
       threadTask: unused,
       unseenTasks: unused,
-      postedReplies: unused,
-      deletedReplyTurns: unused,
       previousTurn: unused,
       earlierReads: unused,
       channelBinding: unused,
@@ -157,7 +156,6 @@ async function readThread(
       slackMembership: async () => "member",
     },
     contexts: { channelSummary: unused, sharing: unused },
-    events: { readEvents: unused },
     sharingOf: unused,
   });
   const answered = await tools.call({

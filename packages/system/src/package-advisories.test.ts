@@ -4,6 +4,7 @@ import {
   packAdvisoryList,
   packageHashes,
   packageVersionKey,
+  packageVersionOrder,
   readAdvisoryList,
   shrunkTooMuch,
   unpackAdvisoryList,
@@ -119,6 +120,104 @@ describe("the advisory list", () => {
     expect(list.fix("npm", "some", "1.2.3")).toEqual({ id: "GHSA-1" });
     expect(list.fix("npm", "some", "1.2.4")).toBeNull();
     expect(list.malicious("npm", "some", "1.2.3")).toBeNull();
+  });
+
+  test("tells a version's vulnerabilities, each with its nearest fix", () => {
+    const fix = (
+      id: string,
+      version: string,
+      affected: string[],
+      severity: "critical" | "high" = "high",
+    ): AdvisoryLine => ({
+      kind: "fix",
+      ecosystem: "npm",
+      name: "some",
+      id,
+      version,
+      flaw: { severity, affected, summary: `About ${id}` },
+    });
+    const list = listOf([
+      fix("GHSA-1", "1.10.0", [">=0.0.0-0 <1.10.0"], "critical"),
+      fix("GHSA-1", "2.0.1", [">=1.0.0 <2.0.1"], "critical"),
+      fix("GHSA-2", "1.4.0", [">=1.3.0 <1.4.0"]),
+      // A line of an older list, and a fix an advisory names below its flaw.
+      {
+        kind: "fix",
+        ecosystem: "npm",
+        name: "some",
+        id: "GHSA-3",
+        version: "9.0.0",
+      },
+      fix("GHSA-4", "1.0.0", ["1.3.5"]),
+    ]);
+    expect(list.vulnerabilities("npm", "some", "1.3.5")).toEqual([
+      {
+        id: "GHSA-1",
+        severity: "critical",
+        summary: "About GHSA-1",
+        fixed: "1.10.0",
+      },
+      {
+        id: "GHSA-2",
+        severity: "high",
+        summary: "About GHSA-2",
+        fixed: "1.4.0",
+      },
+    ]);
+    // Before the fix, and before what it fixes came in.
+    expect(
+      list.vulnerabilities("npm", "some", "1.2.0").map(({ id }) => id),
+    ).toEqual(["GHSA-1"]);
+    expect(list.vulnerabilities("npm", "some", "2.0.1")).toEqual([]);
+    expect(list.vulnerabilities("npm", "other", "1.3.5")).toEqual([]);
+    expect(list.fix("npm", "some", "1.4.0")).toEqual({ id: "GHSA-2" });
+  });
+
+  test("judges a version that is no SemVer, and one by a span that is none", () => {
+    const fix = (name: string, affected: string): AdvisoryLine => ({
+      kind: "fix",
+      ecosystem: "npm",
+      name,
+      id: `GHSA-${name}`,
+      version: "9.0.0",
+      flaw: { severity: "high", affected: [affected], summary: "s" },
+    });
+    const list = listOf([
+      fix("plain", ">=1.0.0 <2.0.0"),
+      fix("odd", ">=1.2.3.4 <3.6.40.1"),
+      bad("npm", "worse", [">=1.2.3.4 <=1.2.3.6"]),
+    ]);
+    const has = (name: string, version: string) =>
+      list.vulnerabilities("npm", name, version).length === 1;
+    expect(["1.2.3.4", "2.0.0.1", "text"].map((v) => has("plain", v))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(["1.2.3", "1.3.0", "3.6.41"].map((v) => has("odd", v))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(
+      ["1.2.3.3", "1.2.3.5", "1.2.3.7"].map(
+        (version) => list.malicious("npm", "worse", version) !== null,
+      ),
+    ).toEqual([false, true, false]);
+  });
+
+  test.each([
+    ["npm", "1.2.3.4", "1.2.3.10"],
+    ["PyPI", "1.9", "1.10"],
+    ["PyPI", "2rc1", "2"],
+    ["PyPI", "2", "2.post1"],
+    ["PyPI", "9", "1!1"],
+    ["Maven", "2.9.10.7", "2.9.10.8"],
+    ["RubyGems", "1.0.0.beta2", "1.0.0.beta10"],
+    ["npm", "1.0.0-rc.1", "1.0.0"],
+  ] as const)("in %s, %s comes before %s", (ecosystem, a, b) => {
+    expect(packageVersionOrder(ecosystem, a, b)).toBeLessThan(0);
+    expect(packageVersionOrder(ecosystem, b, a)).toBeGreaterThan(0);
   });
 
   test("does not read a list that is cut, out of order or not one", () => {

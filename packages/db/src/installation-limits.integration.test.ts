@@ -679,7 +679,13 @@ integration("installation limits on PostgreSQL", () => {
       });
       expect(
         await gateway.nextInput(principalOf(claimed), scopeOf(claimed)),
-      ).toMatchObject({ input: { message: "cleanup" } });
+      ).toMatchObject({
+        input: {
+          message: expect.stringMatching(
+            /workspace_quota_exceeded[\s\S]*cleanup$/,
+          ),
+        },
+      });
       const [stored] = await db
         .select({ state: sessions.admissionState })
         .from(sessions)

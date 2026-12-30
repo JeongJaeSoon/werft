@@ -50,6 +50,7 @@ import {
   type ScheduledWorkTool,
   type SessionCatalog,
   storedRuntimeRuns,
+  talkRecordToolDefinition,
   UNTOLD_TURN_TAKE_MS,
   type UnaskedTurnRetryRequests,
   type UnaskedTurnRetryStart,
@@ -330,7 +331,10 @@ export function createMentionConversationTurns(deps: {
           // In a DM too, where it is refused with what works instead.
           ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
           scheduled_work_tools: [SCHEDULED_WORK_TOOL],
-          handoff_tools: givingToolDefinitions(),
+          handoff_tools: [
+            ...givingToolDefinitions(),
+            ...(issued.place === "dm" ? [talkRecordToolDefinition()] : []),
+          ],
           channel_read_tools: givenChannelReadTools(app),
           ...tasksReadFiles(app),
         },
@@ -553,9 +557,9 @@ export function createWebInputConversationTurns(deps: {
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
         // What it was sent with goes with the task, Slack or none.
         tasks_read_files: true,
-        draft_unclear_tasks: true,
         // Slack lets no one search from the web.
         channel_read_tools: ["read_channel"],
+        handoff_tools: [talkRecordToolDefinition()],
       },
       {
         inputId: request.inputId,

@@ -59,8 +59,9 @@ export async function releaseReservation(
 }
 
 /**
- * Whether the task the link was reserved for has ended with no session, or an
- * emergency stop gave it up. Holds its turn's row, which a give-up takes for
+ * Whether the task the link was reserved for has ended with no session, is
+ * marked not to begin (`markWorkLate`), or was given up by an emergency stop.
+ * Holds its turn's row, which a give-up takes for
  * update before it lets the link go; for its key alone, so an emergency stop,
  * which holds what a start waits for next, marks the turn with no wait.
  */
@@ -73,8 +74,8 @@ export async function linkTaskEnded(
       SELECT opened_by_ts FROM session_links WHERE id = ${linkId}::uuid`),
   );
   const woken = link === undefined ? null : turnOfTaskOpener(link.opened_by_ts);
-  const state = sql`t.task_effect AS effect,
-        t.given_up_at IS NOT NULL AS stopped`;
+  const state = sql`t.task_effect AS effect, (t.given_up_at IS NOT NULL
+        OR t.task_refused IS NOT DISTINCT FROM 'late') AS stopped`;
   const turns = rowsOf<{ effect: string | null; stopped: boolean }>(
     await tx.execute(
       woken !== null

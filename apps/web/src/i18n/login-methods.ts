@@ -11,6 +11,10 @@ export const loginMethodsKo = {
   "loginMethods.password": "비밀번호",
   "loginMethods.passwordClosed":
     "이 설치에서는 비밀번호 로그인이 닫혀 있습니다.",
+  "loginMethods.passwordConfirms":
+    "본인 확인에 씁니다. 이 설치에서는 비밀번호로 로그인할 수 없습니다.",
+  "loginMethods.passwordConfirmsAndEmergency":
+    "본인 확인과 비상 로그인에 씁니다.",
   "loginMethods.providerGone": "삭제된 공급자",
   "loginMethods.state.inUse": "사용 중",
   "loginMethods.state.linked": "연결됨",
@@ -38,6 +42,12 @@ export const loginMethodsKo = {
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 연결하지 않았습니다. 그 서비스에서 로그아웃한 뒤 다시 해 보세요.",
   "loginMethods.confirm.otherAccount":
     "지금 쓰는 계정과 다른 계정으로 다시 로그인해 연결하지 않았습니다. 같은 계정으로 다시 해 보세요.",
+  "loginMethods.passwordFirst": "먼저 비밀번호를 만들어야 합니다",
+  "loginMethods.passwordFirstHint":
+    "대화를 삭제하거나 역할을 넘길 때 본인 확인에 씁니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요.",
+  "loginMethods.passwordLinkDoc": "링크를 만드는 방법",
+  "loginMethods.notSignedInAgain":
+    "{provider}에 다시 로그인하지 않고 돌아왔습니다. {provider}에서 로그아웃한 뒤 다시 해 보세요.",
   "loginMethods.create": "만들기",
   "loginMethods.create.title": "비밀번호 만들기",
   "loginMethods.create.hint":
@@ -82,6 +92,8 @@ export const loginMethodsKo = {
     "이 수단을 끊으면 남은 수단으로만 로그인할 수 있습니다. 남은 수단으로 로그인되는지 먼저 확인하세요.",
   "loginMethods.unlinkConsequence.password":
     "비밀번호가 삭제됩니다. 새 비밀번호는 워크스페이스 오너만 만들 수 있습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
+  "loginMethods.unlinkConsequence.confirms":
+    "해제하면 이 비밀번호로 본인 확인을 할 수 없습니다. Google처럼 언제 로그인했는지 알려 주지 않는 서비스로 로그인한다면, 서버 운영자에게 링크를 받아 비밀번호를 새로 만들 때까지 본인 확인을 다시 할 수 없습니다.",
   "loginMethods.done.unlinked":
     "{name} 로그인을 해제했습니다. 세션 {count}개가 로그아웃됐습니다.",
   "loginMethods.done.linked":
@@ -110,6 +122,10 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.password": "Password",
   "loginMethods.passwordClosed":
     "Password sign-in is closed on this installation.",
+  "loginMethods.passwordConfirms":
+    "Used to confirm it is you. You cannot sign in with a password on this installation.",
+  "loginMethods.passwordConfirmsAndEmergency":
+    "Used to confirm it is you and for the emergency login.",
   "loginMethods.providerGone": "Deleted provider",
   "loginMethods.state.inUse": "In use",
   "loginMethods.state.linked": "Connected",
@@ -136,6 +152,12 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "Your sign-in service does not confirm that you just signed in again, so nothing was connected. Log out of that service, then try again.",
   "loginMethods.confirm.otherAccount":
     "You signed in again with another account than the one you are using, so nothing was connected. Try again with the same account.",
+  "loginMethods.passwordFirst": "Create a password first",
+  "loginMethods.passwordFirstHint":
+    "Used to confirm it is you when you delete a conversation or transfer the role. Ask the server's operator for a link to create one.",
+  "loginMethods.passwordLinkDoc": "How to make the link",
+  "loginMethods.notSignedInAgain":
+    "You came back without signing in to {provider} again. Log out of {provider}, then try again.",
   "loginMethods.create": "Create",
   "loginMethods.create.title": "Create a password",
   "loginMethods.create.hint":
@@ -179,6 +201,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "Once you disconnect this method, you can sign in only with the ones that remain. Check first that you can sign in with one of them.",
   "loginMethods.unlinkConsequence.password":
     "Your password is deleted. Only a workspace owner can create a new one for themselves. Every session signed in with the password is logged out, this one included if it is one of them.",
+  "loginMethods.unlinkConsequence.confirms":
+    "You can no longer confirm it is you with this password. If you sign in with a service that does not say when you signed in, as Google does not, you cannot confirm it is you again until the server's operator gives you a link and you create a new password.",
   "loginMethods.done.unlinked":
     "Disconnected the {name} login. {count} sessions were logged out.",
   "loginMethods.done.linked":
@@ -207,6 +231,10 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.password": "パスワード",
   "loginMethods.passwordClosed":
     "このインストールではパスワードログインは閉じられています。",
+  "loginMethods.passwordConfirms":
+    "本人確認に使います。このインストールではパスワードでログインできません。",
+  "loginMethods.passwordConfirmsAndEmergency":
+    "本人確認と緊急ログインに使います。",
   "loginMethods.providerGone": "削除されたプロバイダー",
   "loginMethods.state.inUse": "使用中",
   "loginMethods.state.linked": "連携済み",
@@ -234,6 +262,12 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "再ログインした直後かどうかをログインサービスが知らせないため、連携しませんでした。そのサービスからログアウトして、もう一度お試しください。",
   "loginMethods.confirm.otherAccount":
     "使用中のアカウントとは別のアカウントで再ログインしたため、連携しませんでした。同じアカウントでやり直してください。",
+  "loginMethods.passwordFirst": "先にパスワードを作成してください",
+  "loginMethods.passwordFirstHint":
+    "会話を削除するときや役割を移すときの本人確認に使います。パスワードを作成するリンクを、サーバーの運用者に依頼してください。",
+  "loginMethods.passwordLinkDoc": "リンクの作成方法",
+  "loginMethods.notSignedInAgain":
+    "{provider} で再ログインせずに戻りました。{provider} からログアウトして、もう一度お試しください。",
   "loginMethods.create": "作成",
   "loginMethods.create.title": "パスワードを作成",
   "loginMethods.create.hint":
@@ -279,6 +313,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "この方法の連携を解除すると、残りの方法でしかログインできません。残りの方法でログインできるか、先に確認してください。",
   "loginMethods.unlinkConsequence.password":
     "パスワードは削除されます。新しいパスワードを作成できるのはワークスペースオーナーだけです。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
+  "loginMethods.unlinkConsequence.confirms":
+    "解除すると、このパスワードでは本人確認ができなくなります。Google のようにいつログインしたかを知らせないサービスでログインしている場合は、サーバーの運用者からリンクを受け取って新しいパスワードを作成するまで、本人確認を再び行うことはできません。",
   "loginMethods.done.unlinked":
     "{name} ログインの連携を解除しました。セッションを {count} 件ログアウトしました。",
   "loginMethods.done.linked":

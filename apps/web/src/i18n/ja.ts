@@ -36,6 +36,7 @@ import { characterJa } from "./character.ts";
 import { commonJa } from "./common.ts";
 import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
+import { dmTalkJa } from "./dm-talk.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
@@ -57,6 +58,7 @@ import { modelsJa } from "./models.ts";
 import { monitoringJa } from "./monitoring.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
+import { packageSecurityJa } from "./package-security.ts";
 import { permissionsJa } from "./permissions.ts";
 import { personalMcpJa } from "./personal-mcp.ts";
 import { preferencesJa } from "./preferences.ts";
@@ -519,6 +521,7 @@ export const ja: Record<MessageKey, string> = {
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,
+  ...dmTalkJa,
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetZeroJa,
@@ -526,6 +529,7 @@ export const ja: Record<MessageKey, string> = {
   ...auditExportJa,
   ...auditLogJa,
   ...auditViewJa,
+  ...packageSecurityJa,
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,

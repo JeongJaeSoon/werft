@@ -143,7 +143,7 @@ describe("WorkerHost park", () => {
     expect(runtime.permissionDecisions).toEqual([
       {
         behavior: "deny",
-        message: "The approval was set aside for a later turn",
+        message: expect.stringContaining("set aside for a later turn"),
         interrupt: true,
       },
     ]);
@@ -216,7 +216,10 @@ describe("WorkerHost park", () => {
     expect(log).toContain("worker.park.unavailable");
     expect(log).not.toContain("worker.turn.parking");
     expect(runtime.permissionDecisions).toEqual([
-      { behavior: "deny", message: "This worker is shutting down" },
+      {
+        behavior: "deny",
+        message: expect.stringContaining("This worker is shutting down"),
+      },
     ]);
     expect(summary.turns[0]?.reason).not.toBe("input_wait_parked");
     expect(gateway.settled.map((settled) => settled.outcome)).toEqual([
@@ -565,7 +568,7 @@ describe("WorkerHost park", () => {
       { behavior: "allow" },
       {
         behavior: "deny",
-        message: "The user denied this request without giving a reason.",
+        message: expect.stringContaining("request_denied"),
       },
     ]);
     expect(gateway.registrations[0]?.request.kind).toBe("permission");
@@ -616,7 +619,7 @@ describe("WorkerHost park", () => {
     expect(runtime.permissionDecisions).toEqual([
       {
         behavior: "deny",
-        message: "The user denied this request without giving a reason.",
+        message: expect.stringContaining("request_denied"),
       },
     ]);
     expect(summary.turns[0]?.status).toBe("completed");

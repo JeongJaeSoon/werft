@@ -33,7 +33,7 @@ describe("slackOutboxChannelRefused", () => {
 });
 
 describe("slackOutboxDmThreadRefused", () => {
-  const dm = { channelId: "D0OWNER", threadTs: "" };
+  const dm = { channelId: "D0OWNER", threadTs: "", body: {} };
 
   test("refuses an answer, a progress message or a report at the top of a DM", () => {
     for (const kind of [
@@ -63,6 +63,13 @@ describe("slackOutboxDmThreadRefused", () => {
     ).toBe(false);
   });
 
+  test("lets a line of the DM's own talk stand at its top", () => {
+    const kind = "conversation_reply";
+    expect(
+      slackOutboxDmThreadRefused({ ...dm, kind, body: { in_talk: true } }),
+    ).toBe(false);
+  });
+
   test("takes any row in a DM thread, and leaves channels alone", () => {
     expect(
       slackOutboxDmThreadRefused({
@@ -73,7 +80,7 @@ describe("slackOutboxDmThreadRefused", () => {
     ).toBe(false);
     for (const channelId of ["C0OPS", "G0PRIVATE"]) {
       expect(
-        slackOutboxDmThreadRefused({ channelId, threadTs: "", kind: "reply" }),
+        slackOutboxDmThreadRefused({ ...dm, channelId, kind: "reply" }),
       ).toBe(false);
     }
   });

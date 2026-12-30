@@ -96,6 +96,16 @@ export function typecheckTargets(root = repoRoot): Target[] {
   return found.sort((a, b) => rank(a) - rank(b));
 }
 
+// `--shard 2/3` takes every third target from the second one, so CI's jobs
+// cover the list between them and no job gets all of the heaviest. Undefined
+// for a value that names no shard.
+export function shardOf(targets: Target[], shard: string | undefined) {
+  if (shard === undefined) return targets;
+  const [, at, of] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard) ?? [];
+  if (!at || !of || +at > +of) return undefined;
+  return targets.filter((_, index) => index % +of === +at - 1);
+}
+
 type Result = {
   name: string;
   exitCode: number | null;
@@ -169,7 +179,7 @@ export async function runAll(
 
 if (import.meta.main) {
   const { values } = parseArgs({
-    options: { jobs: { type: "string" } },
+    options: { jobs: { type: "string" }, shard: { type: "string" } },
     strict: true,
   });
   const jobs = values.jobs === undefined ? defaultJobs() : +values.jobs;
@@ -177,7 +187,11 @@ if (import.meta.main) {
     console.error("--jobs needs a positive integer");
     process.exit(2);
   }
-  const targets = typecheckTargets();
+  const targets = shardOf(typecheckTargets(), values.shard);
+  if (!targets) {
+    console.error("--shard needs <n>/<of>, with n from 1 to of");
+    process.exit(2);
+  }
   console.log(`${targets.length} typecheck targets, ${jobs} at a time`);
   process.exit(await runAll(targets, jobs));
 }

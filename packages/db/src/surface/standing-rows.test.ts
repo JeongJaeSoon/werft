@@ -132,6 +132,7 @@ async function up(
   row: {
     kind?: string;
     channel?: string;
+    thread?: string;
     ofSession?: boolean;
     turn?: number;
     body?: SurfaceOutboxBody | Record<string, unknown>;
@@ -153,7 +154,7 @@ async function up(
       world.installationId,
       row.kind ?? "failure_notice",
       row.channel ?? CHANNEL,
-      row.channel === undefined ? THREAD : "",
+      row.thread ?? (row.channel === undefined ? THREAD : ""),
       row.ofSession === false ? null : sessionId,
       key,
       row.turn ?? null,
@@ -212,17 +213,17 @@ async function routine(state: "on" | "paused" | "ended") {
     state,
   );
 }
-const account = (state: string, expires: string) =>
+const account = (state: string, expires: string, offered = "review,decline") =>
   run(
     `INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id,
        session_id, turn_sequence, requester_user_id, requester_slack_user_id,
        slack_team_id, slack_channel_id, slack_thread_ts, offered, state,
        opened_at, expires_at)
      VALUES ($1, $2, $3, gen_random_uuid(), $4, 1, $5, 'U0ASKER', 'T0ASKING',
-       $6, $7, '{personal}', $8, now() - interval '2 hours',
+       $6, $7, string_to_array($10, ','), $8, now() - interval '2 hours',
        now() + $9::interval)
      ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
-       expires_at = EXCLUDED.expires_at`,
+       expires_at = EXCLUDED.expires_at, offered = EXCLUDED.offered`,
     ASK,
     world.workspaceId,
     agentId,
@@ -232,6 +233,7 @@ const account = (state: string, expires: string) =>
     THREAD,
     state,
     expires,
+    offered,
   );
 
 const wait = (state: "waiting" | "held" | "ended") => () =>
@@ -338,7 +340,7 @@ type Scene = {
   key: () => string;
   row?: () => Parameters<typeof up>[2];
   after: () => Promise<unknown>;
-  comes: "went_on" | "over" | null;
+  comes: "went_on" | "lapsed" | "over" | null;
   /** The end may be taken back. */
   back?: true;
 };
@@ -592,8 +594,28 @@ const SCENES: [string, Scene][] = [
     { ...everyone, after: () => account("dropped", "1 hour"), comes: "over" },
   ],
   [
-    "a person's account awaited, expired",
-    { ...everyone, after: () => account("open", "-1 minute"), comes: "over" },
+    "a person's account awaited, not connected in time",
+    {
+      ...everyone,
+      before: () => account("open", "1 hour", "decline"),
+      after: () => account("open", "-1 minute", "decline"),
+      comes: "over",
+    },
+  ],
+  [
+    "a person's account awaited, whether to use it still unanswered",
+    { ...everyone, after: () => account("open", "-1 minute"), comes: null },
+  ],
+  [
+    "a connection's that no work waits by, a day on",
+    {
+      tells: "tool.reconnect",
+      key: () => `mcp_refused:${sessionId}:1:linear:not_connected`,
+      row: () => ({ turn: 1 }),
+      after: () =>
+        run("UPDATE slack_outbox SET created_at = now() - interval '25 hours'"),
+      comes: "lapsed",
+    },
   ],
   [
     "a wait's, over",
@@ -686,6 +708,64 @@ test.each(SCENES)("%s", async (_, scene) => {
     scene.comes === null ? [] : [scene.back],
   );
   expect(await settledNotices(db)).toEqual([]);
+});
+
+test("one in a DM's own talk goes once the talk goes on, not by a turn in a thread of that DM", async () => {
+  const channel = "D0TALK";
+  const turnIn = async (
+    thread: string | null,
+    { in: at = channel, of: agent = agentId } = {},
+  ) => {
+    const conversation = randomUUID();
+    const topic = randomUUID();
+    await run(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts, floor, slack_placed_at)
+       VALUES ($1, $2, $3, $4, 'dm', 'T0ASKING', $5, $6, $6::text IS NULL,
+         CASE WHEN $6::text IS NULL THEN now() END)`,
+      topic,
+      world.workspaceId,
+      agent,
+      conversation,
+      at,
+      thread,
+    );
+    await run(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, 'm2', 'running', 'user', $5)`,
+      world.workspaceId,
+      agentId,
+      conversation,
+      topic,
+      idOf(asker),
+    );
+  };
+  const inTalk = `failure:${randomUUID()}`;
+  const at = { channel, ofSession: false };
+  await up("turnStalled", inTalk, at);
+  await up("turnStalled", `failure:${randomUUID()}`, {
+    ...at,
+    thread: "900.000300",
+  });
+  await turnIn("900.000200");
+  // Another person's talk with the agent, and another agent's.
+  await turnIn(null, { in: "D0OTHER" });
+  await turnIn(null, { of: randomUUID() });
+  expect(await settledNotices(db)).toEqual([]);
+
+  await turnIn(null);
+  expect(await settledNotices(db)).toMatchObject([
+    { key: inTalk, standing: "went_on" },
+  ]);
+});
+
+test("the card of a push an earlier version asked about comes down though its session waits on a person", async () => {
+  const push = `push:${LINK}:${randomUUID()}`;
+  await up(null, push, { kind: "input_notice" });
+  await up(null, `prompt:${LINK}:${requestId}`, { kind: "input_notice" });
+  expect((await settledNotices(db)).map(({ key }) => key)).toEqual([push]);
 });
 
 test("a redraw Slack never answered is made again, and then no more", async () => {

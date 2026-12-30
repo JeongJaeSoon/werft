@@ -529,11 +529,12 @@ test.each([
     };
     await unused();
     expect(await run("SELECT id FROM slack_outbox")).toEqual([]);
-    // Many times over, and never two at once.
-    for (let n = 0; n < 7; n += 1) {
+    // The first time and after many, and never two at once.
+    for (const tries of [0, 50]) {
+      await run("UPDATE slack_post_removals SET tries = $1", tries);
+      await soon();
       expect(await pass()).toEqual(inChannel(at));
       expect(await pass()).toEqual([]);
-      await soon();
     }
     // Where the post is, and no more.
     const [left, ...others] = await run("SELECT * FROM slack_post_removals");
@@ -553,9 +554,9 @@ test.each([
       "workspace_id",
     ]);
     slackSays = () => {};
-    expect(await pass()).toEqual(inChannel(at));
     await soon();
-    expect(await pass()).toEqual([]);
+    expect(await pass()).toEqual(inChannel(at));
+    expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
   },
 );
 

@@ -1,3 +1,7 @@
+import {
+  agentError,
+  type PlainAgentErrorCode,
+} from "@werft-ai/contracts/agent-error";
 import { CodedError } from "./service-errors.ts";
 
 /**
@@ -26,23 +30,21 @@ export type SessionTools =
  */
 export type SessionToolsGate = (of: SessionPlaceOf) => Promise<SessionTools>;
 
-const OFF_HERE_HINT =
-  "Connected tools (MCP servers, API connections and GitHub, cloning and fetching included) are off here, because this channel is shared with another organization. They work in a direct message with you. When a request needs them, say so in your answer, and never name what is connected.";
-
 /**
  * What the agent is told of a call refused for its channel: that it is off
  * there and where it is on, and nothing of what is connected.
  */
-export const SHARED_TOOLS_HINTS: Record<SharedToolsRefusal, string> = {
-  shared_tools_workspace_off: OFF_HERE_HINT,
-  shared_tools_channel_off: OFF_HERE_HINT,
-  shared_tools_unconfirmed:
-    "Connected tools (MCP servers, API connections and GitHub, cloning and fetching included) are off for now, because Slack did not say whether another organization shares this session's channel. Try again in a moment.",
-};
+export const SHARED_TOOLS_ERRORS = {
+  shared_tools_workspace_off: "SHARED_CHANNEL_TOOLS_OFF",
+  shared_tools_channel_off: "SHARED_CHANNEL_TOOLS_OFF",
+  shared_tools_unconfirmed: "SHARING_UNCONFIRMED",
+} as const satisfies Record<SharedToolsRefusal, PlainAgentErrorCode>;
 
 /** A read made for a session whose channel keeps connected tools off. */
 export class SharedToolsError extends CodedError {
   constructor(readonly refused: SharedToolsRefusal) {
-    super("FORBIDDEN", SHARED_TOOLS_HINTS[refused], { reason: refused });
+    super("FORBIDDEN", agentError(SHARED_TOOLS_ERRORS[refused]).message, {
+      reason: refused,
+    });
   }
 }

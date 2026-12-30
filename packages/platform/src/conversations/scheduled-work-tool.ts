@@ -3,12 +3,19 @@ import {
   type ConversationScheduledWorkToolResponse,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
+  type RoutineRunOutcome,
+  type RoutineRunReason,
   SCHEDULED_WORK_TOOL,
   type ScheduledWorkRefusal,
   type ScheduledWorkToolArgs,
 } from "@werft-ai/contracts";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
-import { localDateTimeAt, resolvedTimeZone } from "../routines/index.ts";
+import {
+  localDateTimeAt,
+  RUN_REASON_WORDS,
+  resolvedTimeZone,
+} from "../routines/index.ts";
 import {
   type PlaceMembers,
   personInPlace,
@@ -21,6 +28,15 @@ import type {
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
 import type { FollowUpAskedBy } from "./ports/follow-up-store.ts";
+
+export type RoutineLastRun = {
+  at: Date;
+  outcome: RoutineRunOutcome;
+  /** Why it did not run through; null when it did, or nothing says. */
+  reason: RoutineRunReason | null;
+  /** How its last turn failed, for a run that failed in its work. */
+  error: AgentError | null;
+};
 
 /** What an agent does at a set time: a routine, or one look back at a thread. */
 export type ScheduledWork = {
@@ -39,6 +55,10 @@ export type ScheduledWork = {
       /** Null when it is paused. */
       nextRunAt: Date | null;
       paused: boolean;
+      /** One of its runs is under way. */
+      running: boolean;
+      /** How its last time came out; null before the first. */
+      last: RoutineLastRun | null;
     }
   | {
       kind: "follow_up";
@@ -100,6 +120,13 @@ function localTime(at: Date, zone: string): string {
   return `${year}-${two(month)}-${two(day)} ${two(hour)}:${two(minute)}`;
 }
 
+function whyOf({ outcome, reason, error }: RoutineLastRun) {
+  if (outcome === "ended") return {};
+  if (reason !== null) return { why: RUN_REASON_WORDS[reason] };
+  if (outcome === "stopped") return { why: "a person stopped it" };
+  return { why: error?.message ?? "the cause is not known" };
+}
+
 const refused = (reason: ScheduledWorkRefusal) =>
   ({ outcome: "refused", reason }) as const;
 
@@ -114,7 +141,10 @@ const refused = (reason: ScheduledWorkRefusal) =>
  * back another person asked for, is left to a button a person presses.
  */
 export function createScheduledWorkTool(deps: {
-  store: Pick<ConversationReadToolStore, "admit" | "markInternalRead">;
+  store: Pick<
+    ConversationReadToolStore,
+    "admit" | "markInternalRead" | "markNotesRead"
+  >;
   /** Whether a turn's requester is in its private channel now. */
   door: PlaceMembers;
   /** Whether another organization shares a channel turn's channel now. */
@@ -246,6 +276,12 @@ export function createScheduledWorkTool(deps: {
       ...(sameClock(timeZone, zone) ? {} : { time_zone: timeZone }),
       next_run_at: nextRunAt && localTime(nextRunAt, timeZone),
       stopped: work.paused,
+      ...(work.running ? { running_now: true } : {}),
+      last_run: work.last && {
+        at: localTime(work.last.at, timeZone),
+        result: work.last.outcome === "ended" ? "finished" : work.last.outcome,
+        ...whyOf(work.last),
+      },
     };
   };
 
@@ -299,7 +335,7 @@ export function createScheduledWorkTool(deps: {
       }
       const { turn } = admitted;
       const { kind, id } = turn.requester;
-      if ((kind !== "user" && kind !== "slack_user") || turn.thread === null) {
+      if (kind !== "user" && kind !== "slack_user") {
         return refused("tool_not_allowed");
       }
       const { workspaceId, agentId, installationId, place } = turn;
@@ -323,6 +359,8 @@ export function createScheduledWorkTool(deps: {
       }
       const { covers, items, unread } = await told(turn, asker);
       if (args.action === "list") {
+        // Some of it was asked for in a DM, by a turn that may have held notes.
+        if (place.kind === "dm") await deps.store.markNotesRead(turn.turnId);
         // Kept before it is handed on: a channel that is shared later hears
         // no more of what was read for its members alone.
         if (

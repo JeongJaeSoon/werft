@@ -2,9 +2,9 @@ import {
   createPostgresAgentPushedBranches,
   createPostgresPushLooks,
   createPostgresPushTargets,
-  createPostgresRetiredPushes,
   createPostgresSessionOutcomes,
   createPostgresSessionPushes,
+  createPostgresToldErrors,
   type Database,
   sessionPushLendRefusal,
 } from "@werft-ai/db";
@@ -13,7 +13,6 @@ import {
   type AuthorizationPolicy,
   createPushLooks,
   createPushSender,
-  createRetiredPushes,
   createSessionPush,
   createSessionPushPolicy,
   createWrittenTextCheck,
@@ -31,10 +30,7 @@ export const wireWrittenTextCheck = (logger: StructuredLogger) =>
 type SenderDeps = Parameters<typeof createPushSender>[0];
 type PolicyDeps = Parameters<typeof createSessionPushPolicy>[0];
 
-/**
- * What takes a session's commits to GitHub: the session's own `git push`,
- * and the end of what an earlier version had left to push.
- */
+/** What takes a session's commits to GitHub: the session's own `git push`. */
 export function wirePushes(
   deps: Pick<SenderDeps, "gate"> &
     Required<Pick<PolicyDeps, "catalog" | "installations">> & {
@@ -70,14 +66,10 @@ export function wirePushes(
     records,
     sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
+    told: createPostgresToldErrors(db),
     logger,
     ...space,
   });
-  const retired = createRetiredPushes({
-    store: createPostgresRetiredPushes(db),
-    gate,
-    logger,
-  }).start();
   const looks = createPostgresPushLooks(db);
   const looking = createPushLooks({
     store: looks,
@@ -93,9 +85,6 @@ export function wirePushes(
     /** The authorizer's listener with a session's `git push` in front. */
     route: (rest: (request: Request) => Promise<Response>) =>
       routeGitPush({ push, grantKey, logger }, rest),
-    loops: [
-      { name: "retired-pushes", close: () => retired.stop() },
-      { name: "push-looks", close: () => looking.stop() },
-    ],
+    loops: [{ name: "push-looks", close: () => looking.stop() }],
   };
 }

@@ -89,17 +89,17 @@ describe("the card a turn's requester alone sees", () => {
     [
       "ko",
       "이 채널에서 내 Linear 계정을 쓸까요?",
-      "웹에서 계정을 연결한 뒤, 이 채널에서 다시 부탁해 주세요.",
+      "웹에서 계정을 연결하면, 이 채널에서 쓸지 여쭤볼게요.",
     ],
     [
       "en",
       "Use your Linear account in this channel?",
-      "Connect it on the web, then ask again in this channel.",
+      "Connect it on the web, and you'll be asked whether to use it in this channel.",
     ],
     [
       "ja",
       "このチャンネルで自分のLinearアカウントを使いますか？",
-      "ウェブでアカウントを連携してから、このチャンネルでもう一度依頼してください。",
+      "ウェブでアカウントを連携すると、このチャンネルで使うかどうかをお聞きします。",
     ],
   ] as const)(
     "calls a code channel a channel (%s)",
@@ -232,6 +232,7 @@ describe("a press of the card, judged against the stored question", () => {
         askId,
         choice,
         serverName: "Linear",
+        channelId: "C0ROOM",
       });
       expect(await result({ value })).toBe("already");
       expect(chosen).toEqual([{ id: askId, choice }]);

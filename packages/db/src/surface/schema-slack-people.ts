@@ -4,6 +4,7 @@ import {
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   pgTable,
@@ -12,6 +13,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { workspaces } from "../schema.ts";
 import { sqlList } from "../schema-shared.ts";
 import { slackInstallations } from "./schema.ts";
 
@@ -45,6 +47,32 @@ export const slackPeopleKinds = pgTable(
       "slack_people_kinds_kind_check",
       sql`${table.kind} IN (${sql.raw(sqlList(SLACK_USER_KIND_VALUES))})`,
     ),
+  ],
+);
+
+/**
+ * Whether Slack last said a linked account is deactivated, and when it last
+ * spoke of it (`seen_at` as above), the same thing again too: an older word
+ * changes nothing. Deactivated on a row that said it already is the same
+ * deactivation, which was acted on once, unless the account was linked since.
+ * Kept past the link and the install.
+ */
+export const slackAccountStates = pgTable(
+  "slack_account_states",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    teamId: text("team_id").notNull(),
+    slackUserId: text("slack_user_id").notNull(),
+    deactivated: boolean().notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_account_states_pk",
+      columns: [table.workspaceId, table.teamId, table.slackUserId],
+    }),
   ],
 );
 

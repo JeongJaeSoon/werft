@@ -49,6 +49,10 @@ export const saveBlockKo = {
     "아직 돌고 있는 프로그램이 있습니다. 필요 없으면 멈춰 달라고 에이전트에게 말하세요.",
   "session.saveBlock.git_limit":
     "저장할 때 git이 쓸 수 있는 메모리나 시간, 크기를 넘었습니다. 필요 없는 아주 큰 파일이나 변경을 지워 달라고 에이전트에게 말하세요.",
+  "session.saveBlock.contents_missing":
+    "저장에 필요한 예전 파일의 내용이 작업 공간에 없고, 이 세션의 저장소에도 없습니다. 그 내용이 있는 원격에서 받거나, 그 내용이 필요한 커밋을 빼 달라고 에이전트에게 말하세요.",
+  "session.saveBlock.repository_unreachable":
+    "저장에 필요한 예전 파일의 내용을 저장소에서 받지 못했습니다. 계속 이러면 워크스페이스 오너에게 이 저장소의 접근 권한과 네트워크를 확인해 달라고 하세요.",
   "session.saveBlock.storage":
     "작업을 저장하는 서버에 올리지 못했습니다. 계속 이러면 Werft를 운영하는 분에게 알려 주세요.",
   "session.saveBlock.unknown":
@@ -92,6 +96,10 @@ export const saveBlockEn = {
     "A program is still running. Ask the agent to stop it if it is not needed.",
   "session.saveBlock.git_limit":
     "Saving took more memory, time or space than git may use. Ask the agent to delete very large files or changes that are not needed.",
+  "session.saveBlock.contents_missing":
+    "Saving needs contents of old files that are neither in the workspace nor in this session's repository. Ask the agent to download them from a remote that has them, or to drop the commits that need them.",
+  "session.saveBlock.repository_unreachable":
+    "The contents of old files that saving needs could not be downloaded from the repository. If this goes on, ask a workspace owner to check the access to this repository and the network.",
   "session.saveBlock.storage":
     "The work could not be uploaded to the server that keeps it. If this goes on, tell the people who run Werft.",
   "session.saveBlock.unknown":
@@ -135,6 +143,10 @@ export const saveBlockJa = {
     "まだ動いているプログラムがあります。不要なら止めるようエージェントに伝えてください。",
   "session.saveBlock.git_limit":
     "保存のときに git が使えるメモリ、時間、サイズを超えました。不要なとても大きいファイルや変更を削除するようエージェントに伝えてください。",
+  "session.saveBlock.contents_missing":
+    "保存に必要な古いファイルの内容が、作業スペースにもこのセッションのリポジトリにもありません。その内容があるリモートから取得するか、その内容が必要なコミットを外すようエージェントに伝えてください。",
+  "session.saveBlock.repository_unreachable":
+    "保存に必要な古いファイルの内容を、リポジトリから取得できませんでした。続くようなら、ワークスペースオーナーにこのリポジトリのアクセス権とネットワークを確認するよう頼んでください。",
   "session.saveBlock.storage":
     "作業を保存するサーバーにアップロードできませんでした。続くようなら、Werft の運用担当者に知らせてください。",
   "session.saveBlock.unknown":

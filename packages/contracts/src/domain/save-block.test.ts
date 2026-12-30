@@ -60,6 +60,7 @@ test("the agent is told of every cause but those it can do nothing about", () =>
   ).toEqual([
     "submodule_remote_silent",
     "submodule_remote_barred",
+    "repository_unreachable",
     "storage",
     "unknown",
   ]);

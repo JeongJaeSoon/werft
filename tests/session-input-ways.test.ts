@@ -11,6 +11,8 @@ const root = join(import.meta.dir, "..");
 
 const JUDGED = "asks keptFromCodeChannel right before it writes";
 
+const DM_WORK = "work of a DM is its person's alone, and none of it is moved";
+
 /** A reason for each time the file writes. */
 const PLACES: Record<string, string[]> = {
   "packages/platform/src/conversations/conversation-routes.ts": [JUDGED],
@@ -18,6 +20,8 @@ const PLACES: Record<string, string[]> = {
   "packages/platform/src/conversations/task-proposal-start.ts": [JUDGED],
   // A routine's run into its thread's work.
   "packages/platform/src/routines/routine-pass.ts": [JUDGED],
+  "packages/platform/src/conversations/web-tasks.ts": [DM_WORK],
+  "packages/platform/src/conversations/dm-moves.ts": [DM_WORK, DM_WORK],
   "packages/adapters/chat/slack/src/slack-session-handler.ts": [
     "createSlackCodeChannelInput is before it",
   ],
@@ -34,6 +38,7 @@ const PLACES: Record<string, string[]> = {
   "packages/platform/src/surface/own-account-work.ts": [
     "a person's own session has no thread to move",
   ],
+  "packages/platform/src/surface/connection-wait-work.ts": [JUDGED],
   "apps/control-host/src/api/routes/sessions/sessions.ts": [
     "a person or a key writes to the session it may see",
   ],
