@@ -1276,6 +1276,8 @@ export const SCHEDULED_WORK_REFUSAL_VALUES = [
   // A run of it is open, or what stops a scheduled one stops this one.
   "running",
   "not_runnable",
+  // What is to be written may rest on what guests are not to read.
+  "holds_update",
   "unavailable",
   "tool_call_limit",
 ] as const;

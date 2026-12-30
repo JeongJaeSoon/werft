@@ -223,7 +223,9 @@ function RoutineCardView({ card }: { readonly card: RoutineCard }) {
           ? t("routineCard.changed")
           : outcome === "over"
             ? t("routineCard.over")
-            : null}
+            : press.data?.unposted
+              ? t("agent.routines.resumedUnposted")
+              : null}
       </Text>
       {card.state === "open" ? (
         <div className="flex flex-wrap items-center gap-3">

@@ -29,6 +29,8 @@ const rig = (
     unreadable?: unknown;
     channel?: string | null;
     refused?: unknown;
+    closed?: boolean;
+    guest?: boolean;
   } = {},
 ) => {
   const card: RoutineCard = {
@@ -46,6 +48,7 @@ const rig = (
     target: null,
     channelId: "C0PLANS",
     threadTs: null,
+    closedToGuests: over.closed ?? false,
     decidedByUserId: null,
     decidedAt: null,
   };
@@ -65,6 +68,7 @@ const rig = (
     readable: async () => {
       if (over.unreadable) throw over.unreadable;
     },
+    isGuest: async () => over.guest ?? false,
     channelNamed: async () =>
       over.channel === null ? null : { name: over.channel ?? "plans" },
   });
@@ -104,6 +108,25 @@ describe("[보안] a place the caller may not read", () => {
       rig({ unreadable: down }).views.list(caller, { topic_id: topicId }),
     ).rejects.toBe(down);
   });
+});
+
+test("[보안] a card of a routine no guest is to know of is neither listed for a guest nor pressed by one", async () => {
+  const seen = async (over: { closed: boolean; guest: boolean }) => {
+    const { card, pressed, views } = rig(over);
+    const { items } = await views.list(caller, { topic_id: topicId });
+    const press = await views
+      .press(caller, card.id, 1)
+      .then(({ outcome }) => outcome)
+      .catch((error: { code: string }) => error.code);
+    return [items.length, press, pressed.length];
+  };
+  expect(await seen({ closed: true, guest: true })).toEqual([
+    0,
+    "NOT_FOUND",
+    0,
+  ]);
+  expect(await seen({ closed: true, guest: false })).toEqual([1, "done", 1]);
+  expect(await seen({ closed: false, guest: true })).toEqual([1, "done", 1]);
 });
 
 test("[보안] a channel the caller may not see is told by neither name nor id", async () => {

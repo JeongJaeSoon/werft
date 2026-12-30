@@ -7,6 +7,7 @@ import {
   type LookAroundSource,
   normalizeSessionTitle,
   type TaskProposalId,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   ClosedTaskProposal,
@@ -14,10 +15,14 @@ import type {
   RoutineCreateInput,
   RoutineDraftSource,
   RoutineProposalStartStore,
+  StartableRoutineProposal,
+  SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { updatesHeld } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agentTeamChanges } from "../schema.ts";
+import { turnToldOfUpdate } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { CREATE_OPERATION, insertRoutine } from "./routine-store.ts";
@@ -113,11 +118,22 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             external_shared: boolean | null;
             external_shared_at: Date | string | null;
             team_changed_at: string | null;
+            state: StartableRoutineProposal["state"];
+            closed_to_guests: boolean;
+            card: {
+              text: string;
+              routine_proposal?: SurfaceRoutineProposalCard;
+              locale?: UserLocale;
+            } | null;
           }
       >(
         await db.execute(sql`
           SELECT p.id, p.workspace_id, p.agent_id, p.turn_id, p.channel_id,
             p.draft,
+            CASE WHEN p.state = 'open' AND p.expires_at <= now()
+              THEN 'expired' ELSE p.state END AS state,
+            ${turnToldOfUpdate(sql`p.turn_id`)} AS closed_to_guests,
+            o.body AS card,
             -- A card in a DM's own talk is pressed as the thread under it.
             coalesce(nullif(o.thread_ts, ''), o.slack_ts) AS card_thread_ts,
             b.external_shared, b.external_shared_at,
@@ -146,6 +162,15 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             : new Date(row.external_shared_at),
         draft: row.draft,
         teamChangedAt: row.team_changed_at,
+        state: row.state,
+        closedToGuests: row.closed_to_guests,
+        card: row.card?.routine_proposal
+          ? {
+              text: row.card.text,
+              draft: row.card.routine_proposal,
+              locale: row.card.locale,
+            }
+          : null,
       };
     },
 
@@ -175,7 +200,16 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           return "team_changed";
         }
         const { draft } = proposal;
+        const told = await updatesHeld(tx, {
+          sessions: [],
+          turns: [proposal.turn_id],
+        });
         const made = {
+          toldUpdates: told.map((update) => ({
+            work_id: update.id,
+            channel_ids: update.channels,
+            told_words: update.words,
+          })),
           id: randomUUID(),
           workspaceId: proposal.workspace_id,
           agentId: proposal.agent_id,

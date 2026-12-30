@@ -24,6 +24,8 @@ export type ToldRoutine = {
   public: boolean;
   madeBy: string | null;
   name: string;
+  /** No guest is to know of it. */
+  closedToGuests: boolean;
   schedule: unknown;
   timeZone: string;
   /** Null when it is paused. */

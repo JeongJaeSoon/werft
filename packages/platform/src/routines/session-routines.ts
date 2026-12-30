@@ -54,7 +54,7 @@ const refused = (reason: ScheduledWorkRefusal) =>
  */
 export function sessionRoutinesPart(deps: {
   cards: Pick<RoutineCards, "offer">;
-  reads: Pick<WorkReadStore, "callingTurn" | "tellOfChannels">;
+  reads: Pick<WorkReadStore, "callingTurn" | "tellOfRoutines">;
   readers: SessionPlaceReaders;
   /** The agent's routines that have not ended. */
   routinesOf(agent: {
@@ -114,7 +114,10 @@ export function sessionRoutinesPart(deps: {
       );
       return {
         covers: "all_the_asker_may_see",
-        items: all.filter((routine) => routine.public || ids.has(routine.id)),
+        items: all.filter(
+          (routine) =>
+            ids.has(routine.id) || (routine.public && !routine.closedToGuests),
+        ),
         unread,
       };
     }
@@ -124,9 +127,11 @@ export function sessionRoutinesPart(deps: {
       rest.length === 0 && first?.kind === "channel" ? first.channelId : null;
     return {
       covers: "public_channels",
+      // A guest may read there, or be let in later.
       items: all.filter(
         (routine) =>
-          routine.public || (here !== null && routine.channelId === here),
+          !routine.closedToGuests &&
+          (routine.public || (here !== null && routine.channelId === here)),
       ),
       unread: false,
     };
@@ -139,12 +144,14 @@ export function sessionRoutinesPart(deps: {
   ): Promise<WerftMcpToolResult> {
     const { workspaceId, agentId, audiences, askers } = turn;
     const channels = items.map(({ channelId }) => channelId);
-    const kept = await deps.reads.tellOfChannels(
-      call,
-      channels.includes(null)
+    const kept = await deps.reads.tellOfRoutines(call, {
+      channels: channels.includes(null)
         ? null
         : [...new Set(channels.filter((channel) => channel !== null))],
-    );
+      closed: items.flatMap(({ closedToGuests, id }) =>
+        closedToGuests ? [id] : [],
+      ),
+    });
     if (!kept) return errorResult(agentError("TURN_OVER"));
     const agent = { workspaceId, agentId };
     const [asker] = askers;

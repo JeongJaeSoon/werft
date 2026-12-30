@@ -23,6 +23,7 @@ const routine = (
   kind: "routine",
   id: id(),
   name,
+  closedToGuests: false,
   channelId,
   public: open,
   madeBy: "Dana",
@@ -54,12 +55,15 @@ function rig(
     kept?: boolean;
     thread?: boolean;
     zone?: string | null;
+    routines?: ToldRoutine[];
     /** Why the console refuses each of them; may do it when absent. */
     refusals?: Record<string, RoutineRequestRefusal>;
   } = {},
 ) {
   const offered: { by: string; request: RoutineRequest }[] = [];
   const told: (readonly string[] | null)[] = [];
+  /** The routines no guest is to know of that it was kept as told of. */
+  const keptClosed: string[] = [];
   const call = { sessionId: id(), attemptId: "att_1", requestId: "r1" };
   const { tools = [] } = sessionRoutinesPart({
     cards: {
@@ -88,13 +92,14 @@ function rig(
               askers: options.askers ?? [ada],
               handed: options.handed ?? false,
             },
-      tellOfChannels: async (_call, channels) => {
+      tellOfRoutines: async (_call, { channels, closed }) => {
         told.push(channels);
+        keptClosed.push(...closed);
         return options.kept ?? true;
       },
     },
     readers: { settle: async () => {} },
-    routinesOf: async () => [here, open, hidden],
+    routinesOf: async () => options.routines ?? [here, open, hidden],
     shownTo: async () => ({
       ids: new Set(options.shown ?? []),
       unread: options.unread ?? false,
@@ -131,7 +136,7 @@ function rig(
       ),
     } as Record<string, unknown> & { names: string[] };
   };
-  return { use, list, offered, told, sessionId: call.sessionId };
+  return { use, list, offered, told, keptClosed, sessionId: call.sessionId };
 }
 
 const CHANGES: [string, object][] = [
@@ -177,6 +182,21 @@ describe("the routines a session is told of", () => {
       may_be_missing: true,
       names: ["Public", "Hidden"],
     });
+  });
+
+  test("[보안] one no guest is to know of: told, and kept as told, only where its person alone reads and the console shows it", async () => {
+    const closed = [
+      { ...here, closedToGuests: true },
+      { ...open, closedToGuests: true },
+    ];
+    for (const audiences of [[inChannel("channel")], [person(ada)]]) {
+      const { list, keptClosed } = rig({ routines: closed, audiences });
+      expect((await list()).names).toEqual([]);
+      expect(keptClosed).toEqual([]);
+    }
+    const alone = rig({ routines: closed, shown: [open.id] });
+    expect((await alone.list()).names).toEqual(["Public"]);
+    expect(alone.keptClosed).toEqual([open.id]);
   });
 
   test("a run nobody asked for is told them, and one that is over is not", async () => {

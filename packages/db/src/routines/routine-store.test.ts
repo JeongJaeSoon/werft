@@ -1432,9 +1432,9 @@ describe("routine store", () => {
       db,
       crypto.randomUUID(),
     );
-    const make = async () => {
+    const make = async (includesDependabotAlerts: boolean) => {
       const made = await store.createAudited(
-        routineInput(world, { updatesRepositoryId }),
+        routineInput(world, { updatesRepositoryId, includesDependabotAlerts }),
         null,
         {
           ...audit(),
@@ -1449,9 +1449,9 @@ describe("routine store", () => {
     const theirs = await store.create(
       routineInput(elsewhere, { updatesRepositoryId }),
     );
-    const first = await make();
+    const first = await make(true);
     const other = await created();
-    const second = await make();
+    const second = await make(false);
     // Another workspace's of the same repository is its own.
     expect(await store.find(elsewhere.workspaceId, theirs.id)).toMatchObject({
       state: "on",
@@ -1463,9 +1463,21 @@ describe("routine store", () => {
         .map(({ id }) => id)
         .sort(),
     ).toEqual([other.id, second.id].sort());
-    expect(
-      (await receiptsOf(first.id)).map(({ operation }) => operation),
-    ).toEqual(["create_routine", "delete_routine"]);
+    // What its channel is told of is on record from the start.
+    const included = (includes_dependabot_alerts: boolean) => ({
+      operation: "create_routine",
+      result: {
+        updates_repository_id: updatesRepositoryId,
+        includes_dependabot_alerts,
+      },
+    });
+    expect([
+      await receiptsOf(first.id),
+      await receiptsOf(second.id),
+    ]).toMatchObject([
+      [included(true), { operation: "delete_routine" }],
+      [included(false)],
+    ]);
 
     const updated = () => db.select().from(schema.packageUpdateSessions);
     for (const [routineId, sessions] of [
@@ -1669,6 +1681,12 @@ describe("routine store", () => {
     const named = await edit({ name: "weekly", revision: 0 });
     await store.pause(routine.id, "person");
     const timed = await edit({ times, revision: 1 });
+    const included = await edit({ includesDependabotAlerts: true });
+    // Left out, it stays.
+    const last = await edit({ name: "last" });
+    expect([included, last]).toMatchObject(
+      Array(2).fill({ routine: { includesDependabotAlerts: true } }),
+    );
     expect(await edit({ name: "late", revision: 1 }, "late")).toBe("moved");
     expect([named, timed]).toMatchObject([
       {
@@ -1683,22 +1701,22 @@ describe("routine store", () => {
       { routine: { name: "weekly", state: "paused", ...times, revision: 2 } },
     ]);
     expect(await store.find(world.workspaceId, routine.id)).toEqual(
-      (timed as { routine: RoutineRecord }).routine,
+      (last as { routine: RoutineRecord }).routine,
     );
     const receipts = await receiptsOf(routine.id);
-    expect(receipts).toHaveLength(2);
-    expect(receipts).toContainEqual({
-      operation: "edit_routine",
-      result: { changed: ["name", "instructions"] },
-    });
-    expect(receipts).toContainEqual({
-      operation: "edit_routine",
-      result: {
+    expect(receipts).toHaveLength(4);
+    for (const result of [
+      { changed: ["includes_dependabot_alerts"] },
+      { changed: ["name", "instructions"] },
+      { changed: ["name"] },
+      {
         changed: ["schedule"],
         before: { schedule: routine.schedule, time_zone: routine.timeZone },
         after: { schedule: times.schedule, time_zone: "UTC" },
       },
-    });
+    ]) {
+      expect(receipts).toContainEqual({ operation: "edit_routine", result });
+    }
   });
 
   test("a run a person starts opens beside the next time, on or paused, once: with one open or a block it is refused with a failed receipt and no run", async () => {

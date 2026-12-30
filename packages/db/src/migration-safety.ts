@@ -328,6 +328,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "provider_refusals",
     "provider_throttles",
     "repository_configs",
+    "repository_dependabot_alerts",
     "repository_docker_notices",
     "repository_lockfiles",
     "retired_catalog_mcp",

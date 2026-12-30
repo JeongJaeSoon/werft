@@ -46,6 +46,8 @@ export type RoutineCard = {
   /** Where the results of its routine go. */
   channelId: string;
   threadTs: string | null;
+  /** No guest is to know of its routine. */
+  closedToGuests: boolean;
   decidedByUserId: string | null;
   decidedAt: Date | null;
 };
@@ -78,6 +80,8 @@ export class RoutineCardMovedError extends CodedError {
 }
 
 export interface RoutineCardStore {
+  /** Whether the turn, or session, was told what a package update says. */
+  holdsUpdate(place: RoutineCardPlace): Promise<boolean>;
   /**
    * Puts the card up where it was asked for. One the place has open for the
    * same routine is changed instead of another going up (`edited`): a further

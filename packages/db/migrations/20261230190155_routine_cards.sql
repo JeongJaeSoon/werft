@@ -19,6 +19,7 @@ CREATE TABLE "routine_cards" (
 	"target" jsonb,
 	"channel_id" text NOT NULL,
 	"thread_ts" text,
+	"closed_to_guests" boolean NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"decided_by_user_id" uuid,
 	"decided_at" timestamp with time zone,

@@ -136,6 +136,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routineProposalStart: "routine_proposal.start",
   /**
+   * [View] on such a card where its words are for members alone: opens the
+   * draft for the presser, with its [Start]. Its value is the same.
+   */
+  routineProposalView: "routine_proposal.view",
+  /**
    * [View the exchange] on the line of work handed to other agents: opens
    * what was said for the presser alone, if they may read it. Its value is a
    * {@link slackHandoffValueSchema}.
@@ -258,6 +263,17 @@ export type McpAskChoice = (typeof MCP_ASK_CHOICES)[number];
 export const slackMcpAskValueSchema = z
   .object({ a: z.uuid(), c: z.enum(MCP_ASK_CHOICES) })
   .strict();
+
+/** The window [View] opens on a routine draft; its submit is the [Start]. */
+export const SLACK_ROUTINE_PROPOSAL_VIEW_CALLBACK = "routine_proposal.window";
+
+/** What that window carries back: the proposal and its card's place. */
+export const slackRoutineProposalViewMetadataSchema = z
+  .object({ p: z.uuid(), c: slackId, m: slackTs, t: slackTs })
+  .strict();
+export type SlackRoutineProposalViewMetadata = z.infer<
+  typeof slackRoutineProposalViewMetadataSchema
+>;
 
 /** What a modal carries back: its request and the card to update. */
 export const slackQuestionViewMetadataSchema = z

@@ -3,6 +3,7 @@ import { createPostgresRoutineCardStore, type Database } from "@werft-ai/db";
 import {
   createRoutineCardViews,
   type DirectMessageReadService,
+  isGuestOf,
   type RoutineCards,
   type SessionService,
   type SessionStartChannels,
@@ -15,8 +16,11 @@ export const consoleRoutineCards = (deps: {
   sessions: Pick<SessionService, "getSession">;
   directMessages: Pick<DirectMessageReadService, "readTopic">;
   startChannels: SessionStartChannels;
+  authorization: Parameters<typeof isGuestOf>[0];
 }) =>
   createRoutineCardViews({
+    isGuest: (caller, agentId) =>
+      isGuestOf(deps.authorization, caller, agentId),
     cards: createPostgresRoutineCardStore(deps.db),
     press: deps.routineCards.press,
     async readable(caller, place) {

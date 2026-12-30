@@ -27,11 +27,23 @@ Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 work
 | **리뷰 승인** | 끔 | 리뷰 승인용 App: `contents: read`, `pull_requests: write` |
 | **PR 병합** | 끔 | 작성용 App: `contents: write`, `pull_requests: read` |
 
+**Dependabot 알림 읽기**는 스위치가 없고, 작성용 App에 `vulnerability_alerts: read`(GitHub 화면의 이름은 **Dependabot alerts**)가 있으면 켜진다. Dependabot이 찾은 취약점을 [패키지 보안](#dependabot-alerts) 화면에 함께 보이는 데만 쓰며, 없어도 다른 기능은 그대로 동작한다.
+
 기능은 두 곳에서 모두 켜야 동작한다. 워크스페이스 전체는 오너가 **앱 연동 > GitHub**에서, 에이전트마다는 에이전트 관리자나 오너가 에이전트의 **GitHub** 화면에서 켜고 끈다. 워크스페이스에서 꺼 둔 기능은 에이전트의 GitHub 화면에서 켤 수 없고, 스위치 옆에 그 까닭과 켜는 곳이 보인다. 끄면 다음 호출부터, 켜면 같은 대화의 다음 말부터 적용되고 세션은 그대로 이어진다. 꺼진 기능은 사람 승인으로 넘어가지 않고 이유 코드(`workflows_off`, `actions_off`, `review_off`, `merge_off`, REST 상한 초과 시 `over_workspace_ceiling`)로 거절된다. 에이전트는 이 에이전트로는 할 수 없다는 것과 켜는 곳을 답하라는 지시를 받는다.
 
 **PR 병합**을 켠 에이전트는 사람이 그 대화에서 부탁한 PR을 병합한다. 다른 사람이나 다른 세션이 연 PR도 된다. GitHub의 ruleset은 우회하지 않는다(`bypass_rules: false`). 병합 방식은 GitHub의 저장소 설정을 따른다. 방식을 말하지 않으면 squash로 하고, squash가 꺼져 있으면 merge commit, 그것도 꺼져 있으면 rebase로 한다. 어느 방식으로 병합했는지는 도구의 답과 receipt에 남는다. [비밀 값 검사](/integrations/github-work#secret-check)의 설정 파일을 바꾸는 PR은 병합하지 않는다.
 
 **PR 병합**이 꺼진 에이전트는 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지도 못한다. 내용만 옮겨 새 commit으로 올리는 것까지 막으려면 그 브랜치를 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
+
+### Dependabot 알림 [#dependabot-alerts]
+
+서버는 Dependabot 알림을 읽어 [패키지 보안의 업데이트 목록](/run-server/self-hosting/explanation/isolation#vulnerable-packages)에 합친다. 콘솔에서 새로 만드는 App에는 이 권한이 들어 있다. 이미 쓰던 App에는 다음과 같이 더한다.
+
+1. 작성용 App의 GitHub 설정에서 **Permissions & events → Repository permissions → Dependabot alerts**를 `Read-only`로 바꾸고 저장한다. 패키지 보안 화면의 **GitHub에서 권한 추가**가 이 화면을 연다.
+2. App을 설치한 조직이나 계정의 오너가 GitHub에서 새 권한을 승인한다. 승인하기 전까지 패키지 보안 화면에 "승인 대기"로 보인다.
+3. 저장소의 **Settings → Advanced Security**에서 Dependabot alerts가 켜져 있는지 본다. 꺼진 저장소에서는 읽을 알림이 없다.
+
+권한은 읽기뿐이다. Werft는 알림을 닫거나 바꾸지 않는다.
 
 ### 기본 브랜치 보호 [#default-branch-protection]
 

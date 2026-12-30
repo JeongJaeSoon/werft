@@ -19,6 +19,7 @@ import {
   type SurfaceRoutineWords,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { updatesHeld } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/index.ts";
 import { expression, releaseOfSession } from "../sessions/index.ts";
@@ -31,6 +32,7 @@ import {
   noticeLocale,
   turnNoticeLocale,
 } from "./notice-locale.ts";
+import { membersOnlyLine } from "./routine-run-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { ms } from "./slack-shared.ts";
 
@@ -61,6 +63,7 @@ type CardRow = {
   target: RoutineCardTarget | null;
   channel_id: string;
   thread_ts: string | null;
+  closed_to_guests: boolean;
   decided_by_user_id: string | null;
   decided_at: Date | string | null;
 };
@@ -83,6 +86,7 @@ const cardOf = (row: CardRow): RoutineCard => ({
   target: row.target,
   channelId: row.channel_id,
   threadTs: row.thread_ts,
+  closedToGuests: row.closed_to_guests,
   decidedByUserId: row.decided_by_user_id,
   decidedAt: row.decided_at === null ? null : new Date(row.decided_at),
 });
@@ -213,6 +217,10 @@ async function post(tx: Database, card: RoutineCard): Promise<void> {
     locale,
     routine_card: shown,
     ...(to.in_talk && { in_talk: true as const }),
+    ...membersOnlyLine({
+      closedToGuests: card.closedToGuests,
+      channelId: to.channel_id,
+    }),
   });
   const drawing = sql`settle_claim_token IS NOT NULL`;
   const written = rowsOf(
@@ -315,6 +323,16 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
   };
 
   return {
+    holdsUpdate: async (place) =>
+      (
+        await updatesHeld(
+          db,
+          "sessionId" in place
+            ? { sessions: [place.sessionId] }
+            : { sessions: [], turns: [place.turnId] },
+        )
+      ).length > 0,
+
     put: (ask) =>
       db.transaction(async (tx) => {
         const { place } = ask;
@@ -354,7 +372,7 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
                 INSERT INTO routine_cards (id, workspace_id, agent_id, act,
                   subject, routine_id, session_id, turn_sequence, topic_id,
                   turn_id, before, revision, changes, target, channel_id,
-                  thread_ts)
+                  thread_ts, closed_to_guests)
                 VALUES (${randomUUID()}::uuid, ${ask.workspaceId}::uuid,
                   ${ask.agentId}::uuid, ${ask.act}, ${subject},
                   ${routine?.id ?? null}::uuid,
@@ -364,7 +382,8 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
                   ${inSession ? null : place.turnId}::uuid,
                   ${kept.before}::jsonb, ${routine?.revision ?? null}::int,
                   ${kept.changes}::jsonb, ${kept.target}::jsonb,
-                  ${kept.channelId}, ${kept.threadTs})
+                  ${kept.channelId}, ${kept.threadTs},
+                  ${routine?.closedToGuests ?? false})
                 RETURNING *`)
             : await tx.execute(sql`
                 UPDATE routine_cards SET act = ${ask.act},

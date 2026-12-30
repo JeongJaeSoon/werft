@@ -307,6 +307,7 @@ describe("createSlackRoutineDigests", () => {
     outsiders?: "present" | "absent" | "unknown";
     now?: Date;
     answer?: string;
+    membersOnly?: boolean;
   }) {
     const rows: SurfaceOutboxEntry[] = [];
     const seen = { handled: [] as Date[], asked: [] as string[][] };
@@ -344,6 +345,7 @@ describe("createSlackRoutineDigests", () => {
                 place: place(),
                 threadTs: TS,
                 answer: over.answer,
+                membersOnly: over.membersOnly ?? false,
               },
             ],
     };
@@ -441,6 +443,20 @@ describe("createSlackRoutineDigests", () => {
         continue_run_id: "run-1",
       },
     });
+  });
+
+  test("[보안] the line about a run kept from guests is for members alone", async () => {
+    for (const membersOnly of [true, false]) {
+      const { rows, pass } = stage({
+        runs: [],
+        answer: "Not done: post it",
+        membersOnly,
+      });
+      await pass(10);
+      expect(rows.map(({ body }) => body.members_only ?? false)).toEqual([
+        membersOnly,
+      ]);
+    }
   });
 
   test("an answer that only speaks of undone work, not in its last line, gets no line", async () => {

@@ -69,13 +69,14 @@ export type SlackHome = {
   } | null>;
   /**
    * `unchanged`: it was so already. `refused` says neither why nor whether
-   * there is such a thing.
+   * there is such a thing. `moved_unposted`: a routine on again whose runs
+   * post nothing in its channel.
    */
   move(
     person: ConfirmedPerson,
     at: HomeAt,
     move: HomeMove,
-  ): Promise<"moved" | "unchanged" | "refused">;
+  ): Promise<"moved" | "moved_unposted" | "unchanged" | "refused">;
   /**
    * Their answer to a question about their account of an MCP server, taken
    * once. `refused`: it takes none, or is no question of theirs.

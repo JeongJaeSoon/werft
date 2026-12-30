@@ -1,5 +1,6 @@
 import {
   type AuthorizationSubject,
+  type ConversationId,
   fitsMessage,
   formatSurfaceRef,
   type LookAroundChannelSkip,
@@ -190,6 +191,10 @@ export function routineRunOutcome(
 /** The first line of every run's input, before the routine's own words. */
 export const ROUTINE_RUN_FIRST_LINE = `This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread. A question, or a call that needs a person's approval, is refused at once here. ${UNATTENDED_WORK_RULE}`;
 
+/** The same for a run that posts nothing in its channel. */
+export const QUIET_ROUTINE_RUN_FIRST_LINE =
+  "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in your last answer. Nothing of this run is posted in Slack: people read it in the console.";
+
 /**
  * What a run's turn starts with: the fixed first line, one line counting the
  * scheduled times that did not run since the last run, when there are any,
@@ -198,8 +203,13 @@ export const ROUTINE_RUN_FIRST_LINE = `This is a scheduled run of a routine. No 
 export function routineRunInput(
   instructions: string,
   skips: readonly RoutineSkipCount[],
+  quiet = false,
 ): string {
-  return runInput([ROUTINE_RUN_FIRST_LINE], instructions, skips);
+  return runInput(
+    [quiet ? QUIET_ROUTINE_RUN_FIRST_LINE : ROUTINE_RUN_FIRST_LINE],
+    instructions,
+    skips,
+  );
 }
 
 /** The first line of every look-around run's input. */
@@ -347,6 +357,8 @@ export type RoutineRunPlace = {
   releaseId: string;
   /** The agent's Slack app as Werft keeps it. */
   slackAppId: string;
+  /** The run says nothing in the channel, and has no thread (`keptOffChannel`). */
+  quiet?: true;
 };
 
 /** The run's line: not written yet, on its way, at `ts`, or never to arrive. */
@@ -746,7 +758,7 @@ export async function runRoutinePass(
     }
   }
 
-  /** A look-around's session: nothing spent before it, its first turn. */
+  /** A session of the run's own: nothing spent before it, its first turn. */
   const noteOpened = async (run: RoutineRunRecord, sessionId: string) => {
     await deps.store.attachRunSession(run.id, {
       sessionId,
@@ -757,11 +769,69 @@ export async function runRoutinePass(
     result.started += 1;
   };
 
+  // A session of the run's own with no thread, keyed by the run, under the
+  // channel's conversation and shared as a message there would be, through the
+  // same session service as any other. False when it did not open: the run
+  // failed, or waits for the next pass, which finds no finding that rests on a
+  // post deleted since.
+  const openAlone = async (
+    { routine, run }: Pick<OpenRoutineRun, "routine" | "run">,
+    place: RoutineRunPlace,
+    parentConversationId: ConversationId,
+    message: string,
+    more: Pick<
+      Parameters<RoutinePassDeps["sessions"]["createSession"]>[1],
+      "closedToGuests" | "readBefore"
+    > = {},
+  ): Promise<boolean> => {
+    const shareScope = shareScopeOf({
+      dm: false,
+      channelKind: place.channelKind,
+    });
+    let sessionId: string;
+    try {
+      ({ session_id: sessionId } = await deps.sessions.createSession(
+        routineRunCaller(
+          routine,
+          place,
+          deps.newRequestId?.() ?? crypto.randomUUID(),
+        ),
+        {
+          idempotencyKey: run.id,
+          body: {
+            agent_release_id: place.releaseId,
+            message,
+            title: routine.name,
+          },
+          ...(shareScope === undefined ? {} : { shareScope }),
+          parentConversationId,
+          ...foundBySearch(routine),
+          ...more,
+        },
+      ));
+    } catch (error) {
+      if (!(error instanceof SessionServiceError)) throw error;
+      if (
+        RETRYABLE_SESSION_CODES.has(error.code) ||
+        error.code === "SOURCE_DELETED"
+      ) {
+        return false;
+      }
+      await fail(
+        run,
+        error.code,
+        error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
+        routine,
+      );
+      return false;
+    }
+    await noteOpened(run, sessionId);
+    return true;
+  };
+
   // A look-around run posts nothing before it has something to propose, so
-  // it has no thread: its session opens on its own, keyed by the run, under
-  // the channel's conversation and shared as a message there would be, through
-  // the same session service as any other. It waits until the channels it
-  // watches were read; with nothing else to look at, one that found nothing
+  // it has no thread: its session opens on its own. It waits until the channels
+  // it watches were read; with nothing else to look at, one that found nothing
   // there is over with no session.
   const startLookAround = async (
     { routine, run }: OpenRoutineRun,
@@ -786,89 +856,55 @@ export async function runRoutinePass(
       result.ended += 1;
       return paused(stopped, run);
     }
-    const shareScope = shareScopeOf({
-      dm: false,
-      channelKind: place.channelKind,
-    });
     const read = await deps.readFor(run.id);
     // Slack holding back leaves the run to the next pass.
     const standings =
       read === null ? [] : await deps.carriedAuthors(routine, read);
     const handed = handedFindings(channels, place.teamId);
-    let sessionId: string;
-    try {
-      ({ session_id: sessionId } = await deps.sessions.createSession(
-        routineRunCaller(
+    const opened = await openAlone(
+      { routine, run },
+      place,
+      parent.id,
+      [
+        lookAroundRunInput(
           routine,
-          place,
-          deps.newRequestId?.() ?? crypto.randomUUID(),
+          await deps.store.skipsBefore(run),
+          handed.channels,
+          handed.leftOut,
         ),
-        {
-          idempotencyKey: run.id,
-          body: {
-            agent_release_id: place.releaseId,
-            message: [
-              lookAroundRunInput(
-                routine,
-                await deps.store.skipsBefore(run),
-                handed.channels,
-                handed.leftOut,
-              ),
-              ...(read?.overflow ? [SESSION_READ_TOO_MUCH] : []),
-            ].join("\n\n"),
-            title: routine.name,
+        ...(read?.overflow ? [SESSION_READ_TOO_MUCH] : []),
+      ].join("\n\n"),
+      {
+        ...(channels.some(
+          ({ channelId }) => channelId !== routine.channelId,
+        ) && {
+          closedToGuests: {
+            channels: channels
+              .filter(({ state }) => state === "read")
+              .map(({ channelId }) => channelId),
           },
-          ...(shareScope === undefined ? {} : { shareScope }),
-          parentConversationId: parent.id,
-          ...foundBySearch(routine),
-          ...(channels.some(
-            ({ channelId }) => channelId !== routine.channelId,
-          ) && {
-            closedToGuests: {
-              channels: channels
-                .filter(({ state }) => state === "read")
-                .map(({ channelId }) => channelId),
-            },
-          }),
-          ...((read !== null || handed.restsOn !== null) && {
-            readBefore: {
-              sources: read ?? { direct: [], inherited: [] },
-              standings,
-              ...(handed.restsOn !== null && { restsOn: handed.restsOn }),
-            } satisfies ReadBefore,
-          }),
-        },
-      ));
-    } catch (error) {
-      if (!(error instanceof SessionServiceError)) throw error;
-      // What waiting may clear is tried again by the next pass, which finds
-      // no finding that rests on a post deleted since.
-      if (
-        RETRYABLE_SESSION_CODES.has(error.code) ||
-        error.code === "SOURCE_DELETED"
-      ) {
-        return;
-      }
-      return fail(
-        run,
-        error.code,
-        error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
-        routine,
-      );
-    }
-    if (handed.leftOut.size > 0) {
+        }),
+        ...((read !== null || handed.restsOn !== null) && {
+          readBefore: {
+            sources: read ?? { direct: [], inherited: [] },
+            standings,
+            ...(handed.restsOn !== null && { restsOn: handed.restsOn }),
+          } satisfies ReadBefore,
+        }),
+      },
+    );
+    if (opened && handed.leftOut.size > 0) {
       deps.logger.info("Look-around findings left out: too many posts", {
         routine_id: routine.id,
         run_id: run.id,
         left_out: [...handed.leftOut.values()].reduce((a, b) => a + b, 0),
       });
     }
-    await noteOpened(run, sessionId);
   };
 
   const start = async (open: OpenRoutineRun) => {
     const { routine, run } = open;
-    if (routine.kind === "look_around") {
+    if (routine.kind === "look_around" || routine.closedToGuests) {
       // A pass that stopped before it noted the session it opened: whatever
       // became of the routine since, the run's work is there.
       const opened = await deps.store.openedSession(run, routine.workspaceId);
@@ -914,6 +950,7 @@ export async function runRoutinePass(
       const input = routineRunInput(
         routine.instructions,
         await deps.store.skipsBefore(run),
+        place.quiet,
       );
       const told = updates.say(
         MESSAGE_MAX_BYTES - Buffer.byteLength(`${input}\n\n`),
@@ -922,6 +959,20 @@ export async function runRoutinePass(
     };
     // No session would take it, now or at the next pass.
     if (!fitsMessage(await message())) return failOpen("message_too_long");
+    if (place.quiet) {
+      await leaveLine();
+      if (now() >= run.scheduledAt + ROUTINE_RUN_GRACE_MS) {
+        return skip(run, "server_down");
+      }
+      const parent = await deps.threads.conversationOf(
+        { dm: false, personUserId: null, channelId: routine.channelId },
+        place.teamId,
+        routine,
+      );
+      if (parent === null) throw new Error("a channel has a conversation");
+      await openAlone(open, place, parent.id, await message());
+      return;
+    }
     const notice = await deps.notice(open, place);
     if (notice === "pending") return;
     if (notice === "lost") return failOpen("notice_lost");

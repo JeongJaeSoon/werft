@@ -180,6 +180,9 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ROUTINE_HANDED: final(
     "Nothing was done: another agent handed over this work, and its routines are not made, changed or stopped from here. The answer to that agent can say what should be.",
   ),
+  ROUTINE_HOLDS_UPDATE: asksRequester(
+    "Nothing was put up: you were told here what a package update says of vulnerable packages, and guests may read this routine. The person can write it on the agent's routines page in the Werft console.",
+  ),
   ROUTINE_NOT_RUN: told("conflict", {
     message:
       "It was not run: what stops a run at its set time stops this one too, such as a budget used up or the agent being paused. Its page in the Werft console says which.",

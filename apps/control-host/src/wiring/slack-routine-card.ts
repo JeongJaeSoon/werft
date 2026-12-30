@@ -29,6 +29,7 @@ const REFUSED: Record<RoutineRequestRefusal, Pressed> = {
   already_stopped: "over",
   already_on: "over",
   nothing_to_change: "over",
+  holds_update: "over",
 };
 
 const UNCONFIRMED: Record<
@@ -69,12 +70,12 @@ export function slackRoutineCardPresser(deps: {
       );
       if (person.kind !== "confirmed") return UNCONFIRMED[person.kind];
       try {
-        const { outcome } = await deps.routineCards.press(
+        const { outcome, unposted } = await deps.routineCards.press(
           consoleCallerOf(person, workspaceId),
           cardId,
           version,
         );
-        return outcome;
+        return unposted ? "done_unposted" : outcome;
       } catch (error) {
         const refused = REFUSED[routineRefusalOf(error)];
         return refused === "no_right" && card.act === "make"

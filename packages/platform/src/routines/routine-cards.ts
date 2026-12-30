@@ -70,6 +70,8 @@ export type RoutineRequestRefusal =
   /** A run of it is open, or none may open now. */
   | "running"
   | "not_runnable"
+  /** It may say what a package update does, where a guest reads it. */
+  | "holds_update"
   | "unavailable";
 
 const asWritten = (schedule: RoutineSchedule) =>
@@ -176,6 +178,7 @@ export function createRoutineCards(deps: {
         });
         const read = readRoutineSchedule(words.schedule, words.timeZone);
         if ("problem" in read) return refused("bad_time");
+        if (await cards.holdsUpdate(place)) return refused("holds_update");
         return await shown({
           workspaceId,
           agentId,
@@ -221,6 +224,13 @@ export function createRoutineCards(deps: {
       if (Object.keys(changes).length === 0) {
         return refused("nothing_to_change");
       }
+      if (
+        (changes.name !== undefined || changes.instructions !== undefined) &&
+        !routine.closedToGuests &&
+        (await cards.holdsUpdate(place))
+      ) {
+        return refused("holds_update");
+      }
       return await shown({ ...card, act: "change", changes });
     } catch (error) {
       return refused(routineRefusalOf(error));
@@ -253,12 +263,15 @@ export function createRoutineCards(deps: {
     }
   }
 
-  /** Has the console do what the card says, as whoever presses it. */
+  /**
+   * Has the console do what the card says, as whoever presses it; what it says
+   * of a routine on again that posts nothing in its channel.
+   */
   async function act(
     caller: Caller,
     card: RoutineCard,
     service: RoutineService,
-  ): Promise<void> {
+  ): Promise<{ unposted?: true | undefined } | undefined> {
     const after = routineCardAfter(card);
     if (card.act === "make") {
       const { target } = card;
@@ -297,8 +310,7 @@ export function createRoutineCards(deps: {
         await service.pause(caller, routineId);
         return;
       case "resume":
-        await service.resume(caller, routineId);
-        return;
+        return service.resume(caller, routineId);
       case "run_now":
         await service.runNow(caller, routineId);
     }
@@ -318,7 +330,11 @@ export function createRoutineCards(deps: {
     caller: Caller,
     cardId: string,
     version: number,
-  ): Promise<{ outcome: RoutineCardPress; card: RoutineCard }> {
+  ): Promise<{
+    outcome: RoutineCardPress;
+    card: RoutineCard;
+    unposted?: true;
+  }> {
     const card = await held(caller.ownerId, cardId);
     const userId = caller.actor?.userId ?? null;
     if (userId === null) throw NOT_FOUND();
@@ -329,8 +345,12 @@ export function createRoutineCards(deps: {
       { card, userId },
     );
     try {
-      await act(caller, card, deps.consoleOver(store));
-      return { outcome: "done", card: await held(caller.ownerId, cardId) };
+      const did = await act(caller, card, deps.consoleOver(store));
+      return {
+        outcome: "done",
+        card: await held(caller.ownerId, cardId),
+        ...(did?.unposted && { unposted: true }),
+      };
     } catch (error) {
       if (error instanceof RoutineCardMovedError) {
         const now = await held(caller.ownerId, cardId);

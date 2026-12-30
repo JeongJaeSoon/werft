@@ -824,6 +824,7 @@ export interface SlackInteractionsStageDeps {
   agents: AgentIdentityStore;
   bindings: SurfaceBindingStore & SurfaceBindingReads;
   sharing: ChannelSharingReadable;
+  guestsIn: ChannelGuestsReadable["guestsIn"];
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
@@ -849,6 +850,7 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
+  const routineProposals = slackRoutineProposalStarter({ ...deps, links });
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -866,7 +868,8 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     routines: slackRoutinePauser({ ...deps, links }),
     docker: slackDockerBlocker({ ...deps, links }),
     addresses: slackAddressAsker({ ...deps, links }),
-    routineProposals: slackRoutineProposalStarter({ ...deps, links }),
+    routineProposals,
+    routineDrafts: routineProposals,
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     routineCards: slackRoutineCardPresser({

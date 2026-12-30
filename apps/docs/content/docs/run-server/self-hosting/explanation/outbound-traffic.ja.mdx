@@ -131,7 +131,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | scheduler | Kubernetes API または Docker socket | クラスターの設定 | 常に |
 | 外向き | api | SSO の OIDC issuer（discovery、key、token） | 通常 `443` | SSO を設定したとき |
 | 外向き | api | `admin.googleapis.com`、`oauth2.googleapis.com`（各アカウントが無効になっているか。読み取りのみ） | `443` | Google ログインサービスの[自動無効化](/run-server/self-hosting/sso#auto-deactivation)を接続したとき。1 時間ごと |
-| 外向き | サーバー | `github.com`、`api.github.com`（App token の発行、アカウント連携、パッケージ token の確認、GitHub ツールと push） | `443` | GitHub App か GitHub token を登録したとき |
+| 外向き | サーバー | `github.com`、`api.github.com`（App token の発行、アカウント連携、パッケージ token の確認、lockfile と Dependabot アラートの読み取り、GitHub ツールと push） | `443` | GitHub App か GitHub token を登録したとき |
 | 外向き | api | `raw.githubusercontent.com`（悪意があると知られているパッケージの一覧。取得するだけで、インストールの情報は送りません。アドレスは [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) で変えます） | `443` | 6 時間ごと。失敗したら 30 分後 |
 | 外向き | api、slack | `slack.com` | `443` | Slack アプリをインストールしたとき |
 | 外向き | api | `files.slack.com` | `443` | 作業が Slack に添付されたファイルを読むとき、または作ったファイルを上げるとき |

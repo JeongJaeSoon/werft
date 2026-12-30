@@ -187,6 +187,21 @@ describe("세션 화면: 루틴 카드", () => {
     expect((await drawn()).textContent).toContain("바꾸기누르기 전에는");
   });
 
+  test("채널에 결과를 올리지 않는 루틴을 다시 켜면 그렇다고 말한다", async () => {
+    const one = card({ act: "resume", after: words });
+    const cards = { now: [one] };
+    shown(cards, () => {
+      const done = { ...one, state: "done" as const, decided_at: AT };
+      cards.now = [done];
+      return json(200, { outcome: "done", card: done, unposted: true });
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
+    expect(
+      await screen.findByText(/이 채널에는 시작과 결과를 올리지 않습니다/),
+    ).toBeTruthy();
+  });
+
   test("[보안] 볼 수 없는 채널은 이름도 ID도 없이 비공개 채널로만 보인다", async () => {
     shown({ now: [card({ channel_id: null, channel_name: null })] });
     const text = (await drawn()).textContent ?? "";

@@ -26,6 +26,7 @@ import {
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { takeWords } from "../conversations/index.ts";
 import {
   createPostgresAgentBudgetStore,
   createPostgresAgentGitHubStore,
@@ -346,6 +347,90 @@ describe("a routine's card", () => {
     expect(await made()).toEqual(before);
     expect((await cards.find(world.workspaceId, card.id))?.state).toBe("open");
   });
+
+  const UPDATE = {
+    work_id: crypto.randomUUID(),
+    channel_ids: ["C1"],
+    told_words: true,
+  };
+
+  test("[보안] of a routine no guest is to know of goes up for members alone, and no other card does", async () => {
+    for (const toldUpdates of [[UPDATE], []]) {
+      const routine = await routineOf({ toldUpdates });
+      const { card } = await offered({
+        act: "stop",
+        place: place(),
+        routineId: routine.id,
+      });
+      const closed = toldUpdates.length > 0;
+      expect(card.closedToGuests).toBe(closed);
+      const { rows } = await client.query<{ alone: boolean | null }>(
+        "SELECT (body -> 'members_only')::boolean AS alone FROM slack_outbox WHERE dedupe_key = $1",
+        [routineCardDedupeKey(card.id)],
+      );
+      expect(rows).toEqual([{ alone: closed || null }]);
+    }
+  });
+
+  test.each(["conversation", "session"])(
+    "[보안] asked for in a %s told of a package update, puts no new words into a routine guests may read, and still changes its times",
+    async (where) => {
+      // Neither the talk nor the work told of has rows of its own here.
+      await client.exec("SET session_replication_role = replica");
+      try {
+        const turnId = crypto.randomUUID();
+        const told =
+          where === "session"
+            ? place()
+            : { topicId: crypto.randomUUID(), turnId };
+        const routine = await routineOf();
+        const closed = await routineOf({ toldUpdates: [UPDATE] });
+        const outcomes = async () => {
+          const offers: RoutineRequest[] = [
+            { ...making(), place: told },
+            ...(
+              [
+                [routine, { name: "weekly" }],
+                [routine, { instructions: "other" }],
+                [routine, { schedule: TEN }],
+                [closed, { name: "weekly" }],
+              ] as const
+            ).map(([{ id }, changes]) => ({
+              act: "change" as const,
+              place: told,
+              routineId: id,
+              changes,
+            })),
+          ];
+          const said: string[] = [];
+          for (const request of offers) {
+            const offer = await service().offer(caller(), request);
+            said.push(
+              offer.outcome === "refused" ? offer.reason : offer.outcome,
+            );
+          }
+          return said;
+        };
+        expect(await outcomes()).toEqual(Array(5).fill("shown"));
+        await takeWords(
+          db,
+          where === "session" ? { sessionId: world.sessionId } : { turnId },
+          { sessions: [], routines: [closed.id] },
+        );
+        expect(await outcomes()).toEqual([
+          "holds_update",
+          "holds_update",
+          "holds_update",
+          "shown",
+          "shown",
+        ]);
+      } finally {
+        await client.exec(`DELETE FROM agent_work_reads;
+          UPDATE sessions SET closed_to_guests = false, told_channel_ids = NULL;
+          SET session_replication_role = origin;`);
+      }
+    },
+  );
 
   test("pressed twice at once, is done once", async () => {
     const routine = await routineOf();

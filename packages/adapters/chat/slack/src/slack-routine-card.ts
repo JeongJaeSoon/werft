@@ -276,6 +276,8 @@ export const slackRoutineCardRowBlocks = ({
 /** What a card's button came to for the person who pressed it. */
 export type RoutineCardPressed =
   | "done"
+  /** On again, and its runs post nothing in its channel. */
+  | "done_unposted"
   | "changed"
   | "over"
   | "unlinked"
@@ -302,7 +304,16 @@ export type RoutineCardPresser = {
   }): Promise<RoutineCardPressed>;
 };
 
+/** After these the card says something else than it did. */
+const REDRAWN: readonly RoutineCardPressed[] = [
+  "done",
+  "done_unposted",
+  "changed",
+  "over",
+];
+
 const TOLD = {
+  done_unposted: "routineResumedUnposted",
   changed: "routineCardChanged",
   over: "routineCardOver",
   unlinked: "routineCardUnlinked",
@@ -368,7 +379,7 @@ export function createRoutineCardPress(
               host.failed(pressed, error);
               return undefined;
             })) ?? "unavailable";
-        if (outcome === "done" || outcome === "changed" || outcome === "over") {
+        if (REDRAWN.includes(outcome)) {
           await host.settle(pressed, payload.message.ts);
         }
         if (outcome !== "done") {

@@ -54,6 +54,7 @@ import {
 } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
+import { slackRoutineProposalBody } from "./slack-routine-proposal.ts";
 import { slackMaskedRow } from "./slack-secret-mask.ts";
 import {
   classifySlackSendResult,
@@ -232,7 +233,12 @@ async function guardedRow(
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
 ) {
-  const row = await checkedAside(() => slackMaskedRow(unmasked));
+  const row = await checkedAside(() =>
+    slackMaskedRow({
+      ...unmasked,
+      body: slackRoutineProposalBody(unmasked.body),
+    }),
+  );
   const { guard: rowGuard, dropped } = slackOutboxGuard({
     ...row,
     conversationScope: row.conversationScope ?? null,

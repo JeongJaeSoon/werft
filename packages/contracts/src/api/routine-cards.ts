@@ -96,6 +96,10 @@ export const pressRoutineCardResponseSchema = z
   .object({
     outcome: z.enum(ROUTINE_CARD_PRESS_VALUES),
     card: routineCardSchema,
+    unposted: z.literal(true).optional().meta({
+      description:
+        "Turned back on, its runs post nothing in its channel as of now: they are read in the console alone. Left out otherwise.",
+    }),
   })
   .strict();
 export type PressRoutineCardResponse = z.infer<

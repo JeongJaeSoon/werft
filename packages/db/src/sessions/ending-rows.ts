@@ -47,7 +47,7 @@ import {
   turns,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { sessionAlias } from "./session-fragments.ts";
 import { silentSince } from "./silent-worker.ts";
@@ -449,50 +449,52 @@ export function createPostgresEndingNoticeStore(
     async list(input) {
       const visible = sessionVisibleTo(db, input.viewer);
       const agentId = agentIdOfRelease(sql`${sessions}.agent_release_id`);
-      const rows = await db
-        .select({
-          id: receiptId,
-          sessionId: sessionEndings.sessionId,
-          as: sessionEndingNotices.askedAs,
-          agentId,
-          agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
-          visible: sql<boolean>`${visible}`,
-          title: sql<
-            string | null
-          >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions", { db, viewer: input.viewer })} END`,
-          endedAt: sessionEndings.createdAt,
-          goneAt: sessionEndings.goneAt,
-          savedAt: sessionEndings.savedAt,
-          work: sessionEndings.work,
-          handedByAgentId: sessions.handedByAgentId,
-          repositoryMode: sessions.repositoryMode,
-          checkpointPendingReason: sessions.checkpointPendingReason,
-          toldAt,
-        })
-        .from(sessionEndingNotices)
-        .innerJoin(sessionEndings, eq(sessionEndings.receiptId, receiptId))
-        .innerJoin(sessions, eq(sessions.id, sessionEndings.sessionId))
-        .where(
-          and(
-            eq(userId, input.userId),
-            isNull(seenAt),
-            eq(sessions.workspaceId, input.workspaceId),
-            sql`NOT ${sessionCleanedUp(sessions.id)}`,
-            sql`(NOT ${tellsSavesFail()} OR ${savesStillFail()})`,
-            sql`(NOT ${tellsHandedUnconfirmed()}
+      const rows = await withoutJit(db, (tx) =>
+        tx
+          .select({
+            id: receiptId,
+            sessionId: sessionEndings.sessionId,
+            as: sessionEndingNotices.askedAs,
+            agentId,
+            agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
+            visible: sql<boolean>`${visible}`,
+            title: sql<
+              string | null
+            >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions", { db, viewer: input.viewer })} END`,
+            endedAt: sessionEndings.createdAt,
+            goneAt: sessionEndings.goneAt,
+            savedAt: sessionEndings.savedAt,
+            work: sessionEndings.work,
+            handedByAgentId: sessions.handedByAgentId,
+            repositoryMode: sessions.repositoryMode,
+            checkpointPendingReason: sessions.checkpointPendingReason,
+            toldAt,
+          })
+          .from(sessionEndingNotices)
+          .innerJoin(sessionEndings, eq(sessionEndings.receiptId, receiptId))
+          .innerJoin(sessions, eq(sessions.id, sessionEndings.sessionId))
+          .where(
+            and(
+              eq(userId, input.userId),
+              isNull(seenAt),
+              eq(sessions.workspaceId, input.workspaceId),
+              sql`NOT ${sessionCleanedUp(sessions.id)}`,
+              sql`(NOT ${tellsSavesFail()} OR ${savesStillFail()})`,
+              sql`(NOT ${tellsHandedUnconfirmed()}
               OR ${silentSince(sessionAlias("sessions"))} IS NOT NULL)`,
-            sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
+              sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
               OR ${parts.messageFailed(notice)})`,
-            noticeRecipientHolds(db, {
-              workspaceId: sql`${sessions.workspaceId}`,
-              agentId: sql`${agentId}`,
-              userId: sql`${userId}`,
-              as: sql`${sessionEndingNotices.askedAs}`,
-            }),
-          ),
-        )
-        .orderBy(asc(toldAt), asc(receiptId))
-        .limit(input.limit);
+              noticeRecipientHolds(db, {
+                workspaceId: sql`${sessions.workspaceId}`,
+                agentId: sql`${agentId}`,
+                userId: sql`${userId}`,
+                as: sql`${sessionEndingNotices.askedAs}`,
+              }),
+            ),
+          )
+          .orderBy(asc(toldAt), asc(receiptId))
+          .limit(input.limit),
+      );
       const named = await agentsNamedInSessions(
         db,
         input.viewer,

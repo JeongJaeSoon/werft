@@ -163,6 +163,7 @@ type RowForReaders = Pick<
 
 const saysToMembers = (body: SurfaceOutboxBody) =>
   body.for_members !== undefined ||
+  body.routine_proposal?.members_only === true ||
   body.foot?.for_members !== undefined ||
   body.facts?.some((fact) => fact.for_members !== undefined) === true ||
   body.routine_proposal?.sources?.some(
@@ -421,7 +422,8 @@ export async function drainSlackOutbox(
       ? input
       : { ...input, row: { ...input.row, body } };
   };
-  // What a look-around says of other channels goes only where, as of this try,
+  // What a look-around says of other channels, and a line about a routine no
+  // guest is to know of, goes only where, as of this try,
   // nobody is a guest or of another organization; null lets it go. A post of a
   // person's own session that they never approved, which an earlier release
   // queued, goes nowhere.
@@ -758,7 +760,9 @@ export async function drainSlackOutbox(
         return (
           (await (input.row.kind === "finish_dm"
             ? finishHeld
-            : channelReadHeld)(input)) ?? deps.delivery.direct(input)
+            : channelReadHeld)(input)) ??
+          (await outsidersHeld(input)) ??
+          deps.delivery.direct(input)
         );
     }
   };

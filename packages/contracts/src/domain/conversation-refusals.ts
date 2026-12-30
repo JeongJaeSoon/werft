@@ -218,6 +218,7 @@ const scheduledWork: Record<ScheduledWorkRefusal, Teller> = {
     agentError("STATE_ALREADY_SO", { fill: { state: "as asked" } }),
   running: () => agentError("STATE_ALREADY_SO", { fill: { state: "running" } }),
   not_runnable: () => agentError("ROUTINE_NOT_RUN"),
+  holds_update: () => agentError("ROUTINE_HOLDS_UPDATE"),
   unavailable: () => agentError("SCHEDULE_NOT_CHANGED"),
 };
 

@@ -34,6 +34,7 @@ import {
 import { sessionCleanupHid } from "./cleanup-hidden.ts";
 import { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
+import { goesOnFromUpdate } from "./update-work.ts";
 
 /** The folders of the agent's memory a turn is handed. */
 export type TurnMemory = {
@@ -72,6 +73,7 @@ export async function conversationMemory(
     preview: false,
     conversation: true,
     taken: "unknown",
+    keptFromGuests: false,
   });
   return read;
 }
@@ -410,14 +412,14 @@ export async function memorySince(
   sessionId: string,
   sequence: number,
   readers: MemoryReaders,
-): Promise<TurnMemory> {
+): Promise<TurnMemory & Pick<SessionTurnMemory, "saving">> {
   const [handed] = await db
     .select({ session: sessions, turn: turns })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
   return handed === undefined
-    ? NO_MEMORY
+    ? { ...NO_MEMORY, saving: null }
     : memoryNow(db, { ...handed, prepended: null, quoted: null }, readers);
 }
 
@@ -483,6 +485,7 @@ export async function memoryNow(
     preview: session.preview,
     conversation: false,
     taken: membersOnly ? "unknown" : await takenIn(tx, turn, personUserId),
+    keptFromGuests: await goesOnFromUpdate(tx, session.id),
   };
   const memory = await heldMemoryOf(tx, agent, reach);
   return {

@@ -1559,6 +1559,7 @@ const proposalStarts = {
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
   channelReads,
+  sharing: slackChannelKinds,
 };
 const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
@@ -1706,7 +1707,6 @@ const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   work: work.deps,
   status: agentStatus.deps,
   gate: github,
-  sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
   agents,
@@ -2008,7 +2008,7 @@ const auth = {
 const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
-  sharing: slackChannelKinds,
+  guestsIn: access.channelGuests.guestsIn,
   githubOAuth,
   startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,

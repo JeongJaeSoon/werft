@@ -68,7 +68,10 @@ export { slackNamedAccount, slackQuestionBefore } from "./slack-post-facts.ts";
 export * from "./slack-post-foot.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";
-export type { TaskProposalStarter } from "./slack-proposal-notice.ts";
+export type {
+  ProposalPress,
+  TaskProposalStarter,
+} from "./slack-proposal-notice.ts";
 export { PROPOSAL_NOTICES } from "./slack-proposal-notice.ts";
 export * from "./slack-publish-notice.ts";
 export {
@@ -88,6 +91,7 @@ export type { WaitRearmer } from "./slack-restart-notice.ts";
 export type { RoutineCardPresser } from "./slack-routine-card.ts";
 export * from "./slack-routine-digest.ts";
 export type { RoutinePauser, RoutinePress } from "./slack-routine-notice.ts";
+export type { RoutineProposalViewer } from "./slack-routine-proposal-window.ts";
 export type { RunContinuer } from "./slack-run-continue.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";

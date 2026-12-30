@@ -210,6 +210,7 @@ describe("a press of its button", () => {
   const { ko } = SLACK_NOTICE_MESSAGES;
 
   test.each([
+    ["done_unposted", ko.routineResumedUnposted, 1],
     ["changed", ko.routineCardChanged, 1],
     ["over", ko.routineCardOver, 1],
     ["no_right", ko.routineCardNoRight, 0],
@@ -219,7 +220,7 @@ describe("a press of its button", () => {
     ["unlinked", ko.routineCardUnlinked, 0],
     [new Error("gone"), ko.routineCardUnavailable, 0],
   ] as const)(
-    "that did nothing (%s) says why to who pressed",
+    "that did nothing, or has more to say (%s), tells who pressed",
     async (outcome, why, redrawn) => {
       const { said, settled } = await pressed(outcome);
       expect(said).toContain(why);

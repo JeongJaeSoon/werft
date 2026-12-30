@@ -39,6 +39,8 @@ export function createRoutineCardViews(deps: {
     caller: Caller,
     place: { sessionId: string } | { topicId: string; agentId: string },
   ): Promise<void>;
+  /** Whether the caller is a guest of the agent's, or cannot be told not to be. */
+  isGuest(caller: Caller, agentId: string): Promise<boolean>;
   /** The channel as the caller may be told it now; null when they may not. */
   channelNamed(
     caller: Caller,
@@ -81,6 +83,14 @@ export function createRoutineCardViews(deps: {
     };
   };
 
+  /** `cards` of one agent without those the caller, a guest, is not to know of. */
+  const seenBy = async (caller: Caller, cards: readonly RoutineCard[]) => {
+    const closed = cards.find(({ closedToGuests }) => closedToGuests);
+    return closed !== undefined && (await deps.isGuest(caller, closed.agentId))
+      ? cards.filter(({ closedToGuests }) => !closedToGuests)
+      : cards;
+  };
+
   const readableCard = (caller: Caller, { place, agentId }: RoutineCard) =>
     deps.readable(
       caller,
@@ -111,7 +121,7 @@ export function createRoutineCardViews(deps: {
           throw error;
         }
       }
-      return { items: await viewsOf(caller, cards) };
+      return { items: await viewsOf(caller, await seenBy(caller, cards)) };
     },
 
     /**
@@ -123,14 +133,20 @@ export function createRoutineCardViews(deps: {
       cardId: string,
       version: number,
     ): Promise<PressRoutineCardResponse> {
-      const card = await deps.cards.find(caller.ownerId, cardId);
-      if (card === null) throw NOT_FOUND();
-      await readableCard(caller, card);
+      const found = await deps.cards.find(caller.ownerId, cardId);
+      if (found === null) throw NOT_FOUND();
+      await readableCard(caller, found);
+      const [card] = await seenBy(caller, [found]);
+      if (card === undefined) throw NOT_FOUND();
       try {
         const pressed = await deps.press(caller, cardId, version);
         const [now] = await viewsOf(caller, [pressed.card]);
         if (now === undefined) throw NOT_FOUND();
-        return { outcome: pressed.outcome, card: now };
+        return {
+          outcome: pressed.outcome,
+          card: now,
+          ...(pressed.unposted && { unposted: true }),
+        };
       } catch (error) {
         // They read the card, so it is no secret that there is one: what they
         // may not see is its routine's agent.

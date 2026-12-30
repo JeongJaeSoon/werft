@@ -55,7 +55,10 @@ import {
 import { sessionAddressesTold } from "./conversations/told-addresses.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
 import { createTalkToldStoreWith } from "./conversations/web-task-drafts.ts";
-import { createWorkReadStoreWith } from "./conversations/work-reads.ts";
+import {
+  createWorkReadStoreWith,
+  takeWords,
+} from "./conversations/work-reads.ts";
 import { storePendingRecords } from "./deletion-records.ts";
 import {
   agentOwnConnections,
@@ -1153,6 +1156,7 @@ export const createPostgresHandoffStore = (
     goesOn: sessionHasOpenWait,
     endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
+    takeWords,
     tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
     tellBudget: returnsBudgetNotices.tellSession,
     conversationTurnRuns,

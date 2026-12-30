@@ -48,11 +48,13 @@ const routine = (
     timeZone?: string;
     running?: boolean;
     last?: RoutineLastRun;
+    closedToGuests?: boolean;
   } = {},
 ): ScheduledWork => ({
   kind: "routine",
   id: id(),
   name,
+  closedToGuests: more.closedToGuests ?? false,
   channelId,
   public: more.public ?? false,
   madeBy: "Dana",
@@ -93,10 +95,13 @@ function rig(
     outsiders?: "absent" | "present" | "unknown";
     inChannel?: boolean;
     marked?: boolean;
+    kept?: boolean;
     zone?: string | null;
   } = {},
 ) {
   const seen = {
+    /** The routines the turn was kept as told of. */
+    kept: [] as string[],
     stopped: [] as string[],
     ran: [] as string[],
     /** The cards that went up. */
@@ -125,6 +130,10 @@ function rig(
         const kind = options.askers ?? "none";
         if (kind === "unread") throw new Error("not read");
         return kind === "members" ? { kind, userIds: [id()] } : { kind };
+      },
+      keepUpdatesTold: async (_turnId, { routineIds = [] }) => {
+        seen.kept.push(...routineIds);
+        return options.kept ?? true;
       },
       markInternalRead: async () => options.marked ?? true,
       markNotesRead: async (turnId) => {
@@ -231,6 +240,59 @@ const hidden = routine("In a private channel", "C0HIDDEN");
 const ALL = [here, open, hidden];
 const names = ({ work }: { work: Record<string, unknown>[] }) =>
   work.map(({ name }) => name);
+
+describe("a routine no guest is to know of", () => {
+  const closed = routine("Members", HERE, {
+    public: true,
+    closedToGuests: true,
+  });
+  const work = [here, closed];
+
+  test("is told in a channel whose readers are known to be members alone, and the turn kept as told of it", async () => {
+    const members = rig(work);
+    expect(names(await members.list())).toEqual(["Here", "Members"]);
+    expect(members.seen.kept).toEqual([closed.id]);
+  });
+
+  test("is not told once the turn is over", async () => {
+    const over = await rig(work, { kept: false }).call({ action: "list" });
+    expect(over).toEqual({ outcome: "not_holder" });
+  });
+
+  test.each(["present", "unknown"] as const)(
+    "is neither told nor stopped in a channel where guests are %s",
+    async (outsiders) => {
+      const mixed = rig(work, { outsiders });
+      expect(names(await mixed.list())).toEqual(["Here"]);
+      expect(mixed.seen.kept).toEqual([]);
+      expect(await mixed.call({ action: "stop", id: closed.id })).toEqual({
+        outcome: "refused",
+        reason: "not_found",
+      });
+      expect(mixed.seen.stopped).toEqual([]);
+    },
+  );
+
+  test("is told in a direct message to whoever is known to be a member, whether or not the console lists it for them", async () => {
+    for (const asker of [
+      { shown: [here.id] },
+      { shown: [here.id, closed.id] },
+      { standing: "unlinked" as const },
+    ]) {
+      const told = rig([{ ...here, public: true }, closed], {
+        place: DM,
+        ...asker,
+      });
+      expect(names(await told.list())).toEqual(["Here", "Members"]);
+      expect(told.seen.kept).toEqual([closed.id]);
+    }
+    const unknown = rig([closed], { place: DM, standing: "unconfirmed" });
+    expect(await unknown.call({ action: "list" })).toEqual({
+      outcome: "refused",
+      reason: "person_unconfirmed",
+    });
+  });
+});
 
 describe("what is told", () => {
   test("a routine and a look back are told with their name, time, channel and maker", async () => {

@@ -5,6 +5,7 @@ import {
 import type { RoutineCardTarget, RoutineWords } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -53,6 +54,8 @@ export const routineCards = pgTable(
     target: jsonb().$type<RoutineCardTarget>(),
     channelId: text("channel_id").notNull(),
     threadTs: text("thread_ts"),
+    // Its routine is one no guest is to know of.
+    closedToGuests: boolean("closed_to_guests").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
