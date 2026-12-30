@@ -4,7 +4,6 @@ import type {
   SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
-import type { GivenDigests } from "@werft-ai/system/web-addresses";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type { McpSeenTools } from "../../extensions/index.ts";
@@ -246,8 +245,6 @@ export type WorkspaceMcpCallRecord = {
   sessionId: string;
   turnId: string | null;
   actor: ReceiptActor | null;
-  /** What goes into the tool, kept in the same transaction or not recorded. */
-  given?: GivenDigests;
   /** Set on the assistant's call of a tool not marked read-only. */
   write?: AllowedWrite;
   result: {

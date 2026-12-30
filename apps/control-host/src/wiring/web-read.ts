@@ -28,7 +28,11 @@ export function wireWebReads(deps: {
   installationHosts: () => Promise<readonly string[] | null>;
   /** The proxies' credential listener; null when none is known. */
   proxy: { host: string; port: number } | null;
-}): { reader: WebPageReader; grants: WebReadGrants } {
+}): {
+  reader: WebPageReader;
+  notAsked: ReturnType<typeof createWebReadService>["notAsked"];
+  grants: WebReadGrants;
+} {
   const { db, logger, installationHosts, proxy } = deps;
   const store = createPostgresWebReadStore(db, deps.secretKey);
   const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
@@ -56,6 +60,7 @@ export function wireWebReads(deps: {
       readsFor: (sessionId) => isAssistantSession(db, sessionId),
       read: service.read,
     },
+    notAsked: service.notAsked,
     grants: { spend: store.spend, hosts: installationHosts },
   };
 }

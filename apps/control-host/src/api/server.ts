@@ -1667,7 +1667,7 @@ const conversationCallStore = createPostgresConversationCalls(db);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const readToolStore = createPostgresConversationReadToolStore(db, secretKey);
+const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const fold = wireTalkFolding(judging, slackLookups.postTexts, judgeEgressUrl);
 const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackLookups,
@@ -1675,7 +1675,7 @@ const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackReads,
   tools,
   ...proposalStarts,
-  store: readToolStore,
+  store: conversationReadToolStore,
   slack: slackBotApi,
   door: slackChannelMembers,
   work: work.deps,
@@ -1692,7 +1692,7 @@ const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
   memory: agentMemory.conversationFolders,
-  earlierReads: readToolStore.earlierReads,
+  earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   ...turnHandOut(db, conversationCallStore, fold),
   everyTurnTools: conversationReads.everyTurnTools,
@@ -1724,11 +1724,12 @@ const workers = createWorkerGateway({
     githubMcpStore,
     { sessions: sessionShares, channelMembers: slackChannelMembers },
     consoleOrigin,
+    webReads.notAsked,
   ),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  ...workerStores(db, logger, tools, secretKey),
+  ...workerStores(db, logger, tools),
   memory: agentMemory,
   ...slackFiles.gateway,
   attribution: {
@@ -1744,7 +1745,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(slackReads, access, authorization, workspaceMcp),
+    ...wireMcpEgress(db, logger, access, authorization, workspaceMcp),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,
   },

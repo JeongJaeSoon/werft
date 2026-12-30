@@ -35,7 +35,6 @@ import {
   createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
-  createPostgresPostedWords,
   createPostgresPostRemovalStore,
   createPostgresRoutinePausedLines,
   createPostgresRoutineRunLines,
@@ -1179,7 +1178,6 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     } = wireSlackOutbound({
       ...slackOutboundDeps(otel, {
         posts: outbox,
-        words: createPostgresPostedWords(db, secretKey, consoleOrigin),
         apiUrl: calling.apiUrl,
         secrets,
         consoleOrigin,

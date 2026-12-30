@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
 import type { AssistantWebAddresses } from "@werft-ai/platform";
-import { givenDigests } from "@werft-ai/system/web-addresses";
 import { createEgressAuthorizer } from "./egress-authorizer.ts";
 
 const bearer = crypto.randomUUID();
@@ -15,14 +14,12 @@ async function asked(
   body: unknown,
   options: {
     keepFound?: (input: Kept) => Promise<void>;
-    authorizeMcpEgress?: (request: unknown) => Promise<unknown>;
-    headers?: Record<string, string>;
   } = {},
 ) {
   const logged: unknown[] = [];
-  const { keepFound, authorizeMcpEgress, headers } = options;
+  const { keepFound } = options;
   const response = await createEgressAuthorizer({
-    gateway: { authorizeMcpEgress } as never,
+    gateway: {} as never,
     logger: createLogger({
       sinks: [{ write: (record) => void logged.push(record) }],
     }),
@@ -32,7 +29,6 @@ async function asked(
     new Request(`http://authorizer.invalid${path}`, {
       method: "POST",
       headers: {
-        ...headers,
         authorization: `Bearer ${bearer}`,
       },
       body: JSON.stringify(body),
@@ -43,11 +39,7 @@ async function asked(
 
 test("what an answer held is kept for the session the grant was for", async () => {
   const kept: Kept[] = [];
-  const report = {
-    source: "search",
-    given: givenDigests({ query: "page" }),
-    found: [PAGE],
-  };
+  const report = { met: [PAGE], ask: ["https://told.example/"] };
   const keepFound = async (input: Kept) => void kept.push(input);
   const ref = Buffer.from(JSON.stringify(SESSION)).toString("base64url");
   for (const charged of [SESSION, { billing_ref: ref }]) {
@@ -69,7 +61,7 @@ test("what an answer held is kept for the session the grant was for", async () =
     `${PAGE}&more=${"1".repeat(4_096)}`,
     { exact: PAGE },
   ]) {
-    const body = { ...SESSION, source: "tool", found: [wrong] };
+    const body = { ...SESSION, met: [], ask: [wrong] };
     const { status } = await asked("/web-addresses", body, { keepFound });
     expect(status).toBe(400);
   }
@@ -79,7 +71,7 @@ test("what an answer held is kept for the session the grant was for", async () =
 test("[보안] a report that cannot be kept fails, and no address is logged", async () => {
   const { status, logged } = await asked(
     "/web-addresses",
-    { ...SESSION, source: "tool", found: [PAGE] },
+    { ...SESSION, met: [], ask: [PAGE] },
     {
       keepFound: async () => {
         throw new Error("the database is away");
@@ -91,32 +83,17 @@ test("[보안] a report that cannot be kept fails, and no address is logged", as
   expect(logged).not.toContain("page.example");
 });
 
-test("a call says what goes into its tool, however much that is", async () => {
-  const given = givenDigests(
-    Array.from({ length: 5_000 }, (_, at) => `value ${at}`),
+test("a report may be long, and any other question stays small", async () => {
+  const ask = Array.from(
+    { length: 5_000 },
+    (_, at) => `https://a.example/${at}`,
   );
-  const questions: unknown[] = [];
-  const ask = (headers = {}) =>
-    asked(
-      "/authorize",
-      {
-        token: crypto.randomUUID(),
-        purpose: "mcp",
-        server: "notes",
-        rpc: { method: "tools/call", tool: "look" },
-        given,
-      },
-      {
-        headers,
-        authorizeMcpEgress: async (request) => {
-          questions.push(request);
-          return { ...SESSION, upstream: {}, notes_addresses: true };
-        },
-      },
-    );
-  expect((await ask({ "x-werft-tool-input": "1" })).status).toBe(200);
-  expect(questions).toMatchObject([{ given }]);
-  // Any other question stays small.
-  expect((await ask()).status).toBe(413);
-  expect(questions).toHaveLength(1);
+  let kept = 0;
+  const keepFound = async (input: Kept) => {
+    kept = [...input.ask].length;
+  };
+  const body = { ...SESSION, met: [], ask };
+  expect((await asked("/web-addresses", body, { keepFound })).status).toBe(200);
+  expect(kept).toBe(5_000);
+  expect((await asked("/authorize", body)).status).toBe(413);
 });

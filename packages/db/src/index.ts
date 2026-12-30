@@ -169,7 +169,6 @@ import {
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
 import { keepingWebAddressKey } from "./sessions/web-address-key.ts";
-import { dropWrittenAddressesOfAssistant } from "./sessions/web-addresses.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -919,12 +918,10 @@ export function createPostgresAgentStore(
       await lockFolder(tx, agent.agentId);
       await agentLaterWork.lock(tx, agent);
     },
-    async end(tx, agent) {
-      const routineIds = await agentLaterWork.end(tx, agent);
-      const memoryFiles = await purgeAgentMemory(tx, deletions, agent);
-      await dropWrittenAddressesOfAssistant(tx, agent.agentId);
-      return { routineIds, memoryFiles };
-    },
+    end: async (tx, agent) => ({
+      routineIds: await agentLaterWork.end(tx, agent),
+      memoryFiles: await purgeAgentMemory(tx, deletions, agent),
+    }),
   });
   return {
     ...store,
@@ -1009,15 +1006,11 @@ export const forgetRestartedNotes = async (db: Database) =>
   (await forgetWaitNotes(db)) + (await forgetFollowUpNotes(db));
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
-export const createPostgresWorkspaceMcpEgressStore = (
-  db: Database,
-  box?: SecretBox,
-) =>
+export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
   createWorkspaceMcpEgressStoreWith(
     db,
     slackSessionPlaceParticipation,
     tellMcpRefusal,
-    box,
   );
 
 /** An API connection's requests. */
@@ -1419,7 +1412,6 @@ export { notDeleted } from "./soft-delete.ts";
 export { endLaterWorkOfDeletedAgents } from "./surface/agent-later-work.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
-export { createPostgresPostedWords } from "./surface/assistant-posts.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";

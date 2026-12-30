@@ -28,7 +28,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { pendingRequests, personRoutineRuns } from "../schema.ts";
 import { shareScopeOf } from "../sessions/index.ts";
-import { sessionMetAddress } from "../sessions/web-addresses.ts";
+import { webAddressKindOf } from "../sessions/web-addresses.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { callGateway } from "../testing/assistant-calls.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
@@ -467,22 +467,17 @@ test("[보안] an address in the instructions is its person's word, in each run'
   const dm = await person({ linked: false });
   const { sessionId } = await opened(dm, { instructions: `Read ${mine}` });
   const met = (address: string, of = dm.userId as string) =>
-    sessionMetAddress(
-      db,
-      world.secretKey,
-      { personId: of, sessionId },
-      address,
-    );
-  expect([await met(mine), await met(near)]).toEqual([true, false]);
+    webAddressKindOf(db, world.secretKey, { personId: of, sessionId }, address);
+  expect([await met(mine), await met(near)]).toEqual(["met", null]);
   const other = await opened(dm);
   expect(
-    await sessionMetAddress(
+    await webAddressKindOf(
       db,
       world.secretKey,
       { personId: dm.userId, sessionId: other.sessionId },
       near,
     ),
-  ).toBe(false);
+  ).toBeNull();
 });
 
 describe("the line of a run", () => {

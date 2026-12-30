@@ -52,7 +52,22 @@ The request appears in the talk and in your inbox. In the inbox, click the row t
 
 ## Read web pages [#web]
 
-The assistant reads web addresses that came up in the talk or in what it found. To have it read another one, write the address in the talk. When you delete the message an address came up in, the assistant no longer reads the address on account of that message. It still reads one that also came up in another message that is there. Its shell does not reach outside; it only works on files and calculates.
+The assistant reads these addresses without asking.
+
+- Addresses you wrote in the talk
+- Addresses it found with a web search
+- Links on a web page it read
+- Addresses a workspace owner allowed
+
+It shows you the whole address and asks before it reads these. When you allow it, it reads the address it showed you once.
+
+- Addresses that came up only in the answer of a connected tool
+- Search results on a site the search named, or whose address holds the search itself
+- Links on a page at an address an owner allowed, or at one it asked you about
+
+It reads no other address. To have it read one, write the address in the talk. It does not read an address with user information in it or one longer than 4,096 characters, even when you write it. While a [routine](#routines) runs, it does not ask. It leaves an address it would have to ask about unread, and says so in the result.
+
+When you delete the message an address came up in, the assistant no longer reads the address on account of that message. It still reads one that also came up in another message that is there. Its shell does not reach outside; it only works on files and calculates.
 
 ## Give it routines [#routines]
 

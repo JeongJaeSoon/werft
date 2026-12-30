@@ -2,6 +2,7 @@ import {
   allowCoversFolder,
   type BootstrapClaimResponse,
   type CheckpointRef,
+  CONFIRMED_WEB_READ_REQUEST_TOOL,
   type PermissionGrant,
   type WorkerScope,
   writesToAgent,
@@ -153,16 +154,18 @@ export class TurnApprovals {
     const own =
       request.kind === "permission" &&
       (request.classifier !== undefined || request.held === true);
-    // What is written to another agent, or by the assistant, is always held
-    // for its person. Their allow of the very call, given while its turn was
-    // parked, is their own answer to it, and the server checks it once more
-    // as it is used.
+    // What is written to another agent, or by the assistant, and an address it
+    // is to read on their allow, is always held for its person. Their allow of
+    // the very call, given while its turn was parked, is their own answer to
+    // it, and the server checks it once more as it is used.
     const grant =
       own &&
       !(
         request.kind === "permission" &&
         request.classifier === undefined &&
-        (request.oneCall === true || writesToAgent(request.tool.name))
+        (request.oneCall === true ||
+          request.tool.name === CONFIRMED_WEB_READ_REQUEST_TOOL ||
+          writesToAgent(request.tool.name))
       )
         ? undefined
         : this.takeGrant(request);

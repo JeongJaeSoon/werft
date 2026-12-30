@@ -23,14 +23,11 @@ import { and, asc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionSentFiles as f, slackOutbox } from "../schema.ts";
 import {
-  assistantsPerson,
   attemptChecksFiles,
   checkpointRevisionOfTurn,
   fromSessions,
   fromTurns,
   handedFilesOf,
-  keepSaid,
-  type WebAddressBox,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached, toldPlaceOf } from "./detached-threads.ts";
@@ -99,8 +96,6 @@ type SentFilesPlace = {
 
 export function createPostgresSentFiles(
   db: Database,
-  /** For what is told of the assistant's files. */
-  box?: WebAddressBox,
 ): FileSender & SentFilesPlace & WorkerSentFilesStore & SentFilesStore {
   /** A file its worker has yet to tell of, of a turn the attempt ran. */
   const unlooked = (turn: SentFilesTurn) =>
@@ -248,19 +243,13 @@ export function createPostgresSentFiles(
             AND t.sequence = ${turn.turn} AND t.attempt_id = ${turn.attemptId}
             AND t.status = 'completed'`),
       );
-      if (ran === undefined) {
-        return { files: [], revision: null, notesAddresses: false };
-      }
+      if (ran === undefined) return { files: [], revision: null };
       const files = await db
         .select({ id: f.id, path: f.path })
         .from(f)
         .where(unlooked(turn))
         .orderBy(asc(f.position));
-      return {
-        files,
-        revision: ran.revision,
-        notesAddresses: (await assistantsPerson(db, turn.sessionId)) !== null,
-      };
+      return { files, revision: ran.revision };
     },
 
     async located(turn, files) {
@@ -284,21 +273,15 @@ export function createPostgresSentFiles(
       });
     },
 
-    async checked(turn, found, addresses) {
+    async checked(turn, found) {
       await db.transaction(async (tx) => {
-        const { sessionId } = turn;
-        const personId = await assistantsPerson(tx, sessionId);
-        if (personId !== null && addresses !== undefined) {
-          await keepSaid(tx, box, { personId, sessionId }, addresses);
-        }
-        const untold = personId !== null && addresses === undefined;
         for (const one of found) {
-          const kept =
-            one.found === "clear" && untold ? "unchecked" : one.found;
           await tx
             .update(f)
             .set(
-              kept === "clear" ? { state: "clear" } : { state: "kept", kept },
+              one.found === "clear"
+                ? { state: "clear" }
+                : { state: "kept", kept: one.found },
             )
             .where(
               and(

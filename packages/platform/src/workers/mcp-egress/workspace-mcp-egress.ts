@@ -511,7 +511,6 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         sessionId: fenced.sessionId,
         turnId: state.turnId,
         actor: state.actor,
-        ...(request.given === undefined ? {} : { given: request.given }),
         result: {
           attempt_id: fenced.attemptId,
           agent_id: state.agentId,
@@ -554,7 +553,6 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     }
     return {
       kind: "granted",
-      ...(reads ? { reads: true as const } : {}),
       upstream: {
         url: `${at.origin}${at.pathname}`,
         // As registered: the proxy would trim a trailing slash from `url`

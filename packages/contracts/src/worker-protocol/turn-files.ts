@@ -69,28 +69,12 @@ export const SENT_FILE_FOUND_VALUES = [
 ] as const;
 export type SentFileFound = (typeof SENT_FILE_FOUND_VALUES)[number];
 
-/** The longest web address a file's check tells of. */
-const SENT_FILE_ADDRESS_CHARS = 4_096;
-
-/** What the addresses one call tells of come to at most; the rest go in calls before it. */
-export const SENT_FILE_ADDRESSES_CHARS_PER_CALL = 32 * 1024;
-
 /**
  * A completed turn's worker asks which files its agent picked, and once more
- * with `found`, what it made of each. Asked to note addresses, it tells of
- * those written in the files too, the last of them with `found`.
+ * with `found`, what it made of each.
  */
 export const sentFilesRequestSchema = workerScopeSchema
   .extend({
-    addresses: z
-      .array(
-        z
-          .string()
-          .regex(/^https:\/\/./)
-          .max(SENT_FILE_ADDRESS_CHARS),
-      )
-      .max(SENT_FILE_ADDRESSES_CHARS_PER_CALL / 8)
-      .optional(),
     found: z
       .array(
         z
@@ -116,8 +100,6 @@ export const sentFilesResponseSchema = z.object({
       sha256: z.string().min(1),
     }),
   ),
-  /** A file here goes out only once its addresses are told. */
-  notes_addresses: z.literal(true).optional(),
 });
 export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;
 

@@ -5,7 +5,6 @@ import {
   agentErrorIdOf,
 } from "@werft-ai/contracts/agent-error";
 import type { McpConfirmReply } from "@werft-ai/system/mcp-confirm";
-import type { GivenDigests } from "@werft-ai/system/web-addresses";
 import type {
   EgressUpstream,
   WorkspaceMcpToolBlocker,
@@ -52,26 +51,16 @@ export type McpEgressRequest = {
    * begun on; absent for one in no session, or from a proxy before the mark.
    */
   sessionAccount?: string;
-  /**
-   * What the call puts into the tool, by digest: asked for in an assistant's
-   * session alone (`EGRESS_TOOL_INPUT_REQUIRED_REASON`).
-   */
-  given?: GivenDigests | undefined;
-  /** With it, `approvalInputHash` of the call as it goes out. */
+  /** Of a tool call, `approvalInputHash` of it as it goes out. */
   inputHash?: string | undefined;
-  /** The proxy says both when asked (it sent `tool-input`). */
+  /** The proxy says it (it sent `tool-input`). */
   toolInput?: boolean;
   /** The proxy's id for the exchange asking, the same while it asks again. */
   exchangeId?: string | undefined;
 };
 
 export type McpEgressDecision =
-  | {
-      kind: "granted";
-      upstream: EgressUpstream;
-      /** The call is to a connected tool its server marked read-only. */
-      reads?: true;
-    }
+  | { kind: "granted"; upstream: EgressUpstream }
   | {
       kind: "refused";
       status: 403;

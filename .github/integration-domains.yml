@@ -826,7 +826,7 @@ domains:
       - tests/permission-results.
       - tests/person-routine-readers.
       - tests/assistant-own-memory.
-      - tests/assistant-written-addresses.
+      - tests/assistant-tool-addresses.
       - tests/personal-result-ways.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.

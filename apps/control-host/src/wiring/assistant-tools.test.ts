@@ -118,6 +118,7 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
       "read_handoffs",
       "read_skill",
       "read_web_page",
+      "read_web_page_confirmed",
       "search_docs",
       "thread_files",
     ],

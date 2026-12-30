@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  SENT_FILE_ADDRESSES_CHARS_PER_CALL,
-  type SentFilesRequest,
-  type SentFilesResponse,
-  type WorkerScope,
+import type {
+  SentFilesRequest,
+  SentFilesResponse,
+  WorkerScope,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { SecretScrubber } from "@werft-ai/system";
@@ -19,8 +18,6 @@ function stage(options: {
   objects?: Record<string, string>;
   fails?: (call: number) => Error | undefined;
   noRoute?: boolean;
-  /** The server notes the addresses in the files. */
-  notes?: boolean;
   checkMs?: number;
   /** The one whose bytes are not those the server names. */
   changed?: string;
@@ -49,7 +46,6 @@ function stage(options: {
                           : hash(objects[key] ?? ""),
                     }))
                   : [],
-              ...(options.notes && { notes_addresses: true as const }),
             };
           },
         },
@@ -115,45 +111,6 @@ describe("the check of the files a turn's agent picked", () => {
       },
     ]);
     expect(JSON.stringify([asked, warned])).not.toContain(VALUE);
-  });
-
-  test("where addresses are noted, tells those in the files, all before the files are clear", async () => {
-    const many = Array.from(
-      { length: SENT_FILE_ADDRESSES_CHARS_PER_CALL / 32 + 1 },
-      (_, at) => `https://example.com/${String(at).padStart(12, "0")}\n`,
-    );
-    const { asked, run } = stage({
-      objects: { "a.csv": many.join("") },
-      notes: true,
-    });
-    await run();
-    const [, first, last, ...more] = asked;
-    expect(more).toEqual([]);
-    expect(first?.found).toBeUndefined();
-    expect(last?.found?.[0]).toEqual({ id: "id-a.csv", found: "clear" });
-    const told = [...(first?.addresses ?? []), ...(last?.addresses ?? [])];
-    // The file's name reads as an address too.
-    expect(told.filter((one) => one.includes("example.com"))).toEqual(
-      many.map((line) => line.trim()),
-    );
-    for (const call of [first, last]) {
-      expect(call?.addresses?.join("").length).toBeLessThanOrEqual(
-        SENT_FILE_ADDRESSES_CHARS_PER_CALL,
-      );
-    }
-  });
-
-  test("where addresses are noted and one call of them fails, no file is told clear", async () => {
-    const { asked, warned, run } = stage({
-      objects: { "a.csv": "a" },
-      notes: true,
-      fails: (call) => (call > 1 ? new Error("cut") : undefined),
-    });
-    await run();
-    expect(asked.slice(1).every((one) => one.addresses !== undefined)).toBe(
-      true,
-    );
-    expect(warned).toHaveLength(1);
   });
 
   test("bytes other than the ones that would go out are unchecked", async () => {

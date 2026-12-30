@@ -4,10 +4,6 @@ import type {
   WebReadServiceDeps,
   WebReadStore,
 } from "@werft-ai/platform";
-import {
-  givenDigests,
-  webAddressDigests,
-} from "@werft-ai/system/web-addresses";
 import { and, desc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 import {
   recordEgressStopRefusal,
@@ -18,6 +14,7 @@ import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns, webReadGrants } from "../schema.ts";
+import { spendAssistantWrite } from "./assistant-writes.ts";
 import { keepOwnRefusal } from "./egress-denials.ts";
 import { findForEntryRules, publicWebReadOf } from "./egress-forward.ts";
 import { egressStopped, lastHandedTurn } from "./egress-turn.ts";
@@ -25,9 +22,9 @@ import { attemptHoldsConditions } from "./fence.ts";
 import type { SignalTelling } from "./signal-windows.ts";
 import type { WebAddressBox } from "./web-address-key.ts";
 import {
-  keepGivenToTool,
-  keepMetAddresses,
-  sessionMetAddress,
+  assistantsPerson,
+  keepWebAddresses,
+  webAddressKindOf,
 } from "./web-addresses.ts";
 
 /** Keeps a refused web read on its session's list, which only it writes. */
@@ -104,7 +101,7 @@ export function createPostgresWebReadStore(
       const reader = await readerOf(db, caller);
       if (reader === null) return { outcome: "stopped" };
       const { personId, workspaceId, agentId, publicWebRead } = reader;
-      const [found, met, [turn]] = await Promise.all([
+      const [found, cameUp, [turn]] = await Promise.all([
         findForEntryRules(db, {
           workspaceId,
           sessionId: caller.sessionId,
@@ -115,7 +112,7 @@ export function createPostgresWebReadStore(
           apiConnections: false,
           publicWebRead,
         }),
-        sessionMetAddress(
+        webAddressKindOf(
           db,
           box,
           { personId, sessionId: caller.sessionId },
@@ -141,29 +138,27 @@ export function createPostgresWebReadStore(
         outcome: "found",
         address: found,
         turnId: turn?.id ?? null,
-        met,
+        cameUp,
       };
     },
 
-    issue: (tokenHash, page, { unmet }) =>
-      db.transaction(async (tx) => {
-        const [session] = await tx
-          .select({ personId: sessions.createdByUserId })
-          .from(sessions)
-          .where(eq(sessions.id, page.sessionId));
-        const personId = session?.personId;
-        if (personId == null) throw new Error("The session has no person");
-        if (unmet) {
-          await keepGivenToTool(
-            tx,
+    async cameUp(caller, address) {
+      const personId = await assistantsPerson(db, caller.sessionId);
+      return personId === null
+        ? null
+        : webAddressKindOf(
+            db,
             box,
-            { personId, sessionId: page.sessionId },
-            givenDigests({
-              address: page.address,
-              values: [...new URL(page.address).searchParams.values()],
-            }),
+            { personId, sessionId: caller.sessionId },
+            address,
           );
-        }
+    },
+
+    spendAllow: (caller, call) =>
+      db.transaction((tx) => spendAssistantWrite(tx, { ...caller, ...call })),
+
+    issue: (tokenHash, page) =>
+      db.transaction(async (tx) => {
         await tx
           .delete(webReadGrants)
           .where(
@@ -195,21 +190,12 @@ export function createPostgresWebReadStore(
       return (await readerOf(db, granted)) === null ? null : granted;
     },
 
-    async keepLinks(caller, addresses, { asked }) {
+    async keepLinks({ sessionId }, addresses, as) {
       if (addresses.length === 0) return;
       await db.transaction(async (tx) => {
-        const [session] = await tx
-          .select({ personId: sessions.createdByUserId })
-          .from(sessions)
-          .where(eq(sessions.id, caller.sessionId));
-        if (session?.personId == null) return;
-        await keepMetAddresses(
-          tx,
-          box,
-          { personId: session.personId, sessionId: caller.sessionId },
-          asked ? "tool" : "page",
-          addresses.map(webAddressDigests),
-        );
+        const personId = await assistantsPerson(tx, sessionId);
+        if (personId === null) return;
+        await keepWebAddresses(tx, box, { personId, sessionId }, as, addresses);
       });
     },
   };

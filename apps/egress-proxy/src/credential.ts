@@ -180,7 +180,7 @@ import { type TellAgent, telling } from "./told-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
-import { createAddressNotes, toolInputOf } from "./web-addresses.ts";
+import { createAddressNotes, toolInputHashOf } from "./web-addresses.ts";
 import { WEB_READ_TIMEOUT_MS, webReadAnswer } from "./web-read.ts";
 
 /**
@@ -1208,8 +1208,6 @@ export function startCredentialProxy(
       let going = request;
       let session =
         route.purpose === "mcp" ? sessionAccountHeaders(request.headers) : {};
-      // An MCP call's message, till the authorizer asks what is in it.
-      let sentIn: Uint8Array | null = null;
       const cut = () => revocation.abort(new Error("egress grant ended"));
       const watchGrant = (grant: EgressGrant) => {
         regrant = later(logger, "regrant", regrantIntervalMs, cut, async () => {
@@ -1220,12 +1218,7 @@ export function startCredentialProxy(
             token,
             route.purpose,
             route.purpose === "mcp" || route.purpose === "packages"
-              ? {
-                  ...question,
-                  given: undefined,
-                  inputHash: undefined,
-                  regrant: true,
-                }
+              ? { ...question, inputHash: undefined, regrant: true }
               : question,
             exchangeId,
             undefined,
@@ -1262,7 +1255,7 @@ export function startCredentialProxy(
           Object.assign(question, { server, part, ...asked });
           if (body !== undefined) {
             whole = Promise.resolve(body);
-            sentIn = body;
+            question.inputHash = toolInputHashOf(server ?? "", body);
           }
         }
         if (route.lfs === "batch") {
@@ -1283,27 +1276,14 @@ export function startCredentialProxy(
         const waitsForBudget = budgetWaitHeader(
           isModelCall(route) && purpose === "provider",
         );
-        const ask = async (
+        const ask = (
           withinMs?: number,
           waits: Record<string, string> = waitsForBudget,
-        ) => {
-          const asked = () =>
-            authorize(token, route.purpose, question, exchangeId, withinMs, {
-              ...line,
-              ...waits,
-            });
-          const answer = await asked();
-          if (
-            answer.kind !== "refused" ||
-            !answer.inputRequired ||
-            sentIn === null
-          ) {
-            return answer;
-          }
-          Object.assign(question, toolInputOf(route.server ?? "", sentIn));
-          sentIn = null;
-          return asked();
-        };
+        ) =>
+          authorize(token, route.purpose, question, exchangeId, withinMs, {
+            ...line,
+            ...waits,
+          });
         const mcpOf = mcpExchanges(token, route);
         const clock = holdClock(ends, (ms) => untilEnded(Bun.sleep(ms), ends));
         const asker = `${purpose} ${token}`;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  CONFIRMED_WEB_READ_REQUEST_TOOL,
   type ControlIntent,
   type PermissionGrant,
   type RuntimeConfig,
@@ -204,6 +205,7 @@ describe("WorkerHost: a call auto mode refused", () => {
   const KEEP = "mcp__notes__keep";
   test.each([
     ["what is written to another agent", CONFIRMED_HAND_OFF_REQUEST_TOOL],
+    ["[보안] a web address to read", CONFIRMED_WEB_READ_REQUEST_TOOL],
     ["[보안] a tool the server says to ask about before each call", KEEP],
   ])(
     "%s is held too, and a person's allow of the very call from its parked turn answers it, once",

@@ -126,39 +126,6 @@ describe("wireSlackOutbound", () => {
   });
 });
 
-test("[보안] what an outbox row shows is kept before it is delivered", async () => {
-  const kept: unknown[] = [];
-  const { delivery } = wireSlackOutbound({
-    apiUrl,
-    posts: {},
-    words: { keepWords: async (row: unknown) => void kept.push(row) },
-    secrets: { get: async () => randomBytes(12).toString("hex") },
-    consoleOrigin: null,
-    logger,
-  } as unknown as SlackOutboundDeps);
-  const row = {
-    kind: "conversation_reply",
-    workspaceId: randomUUID(),
-    channelId: "D0TEST",
-    threadTs: "1700000000.000100",
-    sessionId: null,
-    body: { text: "done" },
-    dedupeKey: "conversation_reply:turn-1",
-  };
-  await delivery.direct({
-    row,
-    attempts: 1,
-    begin: async () => ({ agentName: "Notes", taskTitle: null }),
-  } as unknown as DeliveryInput);
-  expect(kept).toMatchObject([row]);
-  const main = await Bun.file(
-    new URL("../slack/main.ts", import.meta.url),
-  ).text();
-  expect(main).toMatch(
-    /wireSlackOutbound\(\{[^}]*words: createPostgresPostedWords\(db, secretKey, consoleOrigin\)/,
-  );
-});
-
 describe("wireSlackInbound", () => {
   test("a Slack call inside the handler draws one CLIENT span under its event span, carrying no token", async () => {
     const { tracer, spans } = recordingTracer();

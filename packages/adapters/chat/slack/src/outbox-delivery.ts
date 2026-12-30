@@ -19,7 +19,6 @@ import type {
   SurfaceOutboxClaim,
   SurfaceOutboxPostedAs,
   SurfaceOutboxSettle,
-  SurfacePostedWords,
 } from "@werft-ai/platform";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
@@ -164,8 +163,6 @@ export type RowDeliveryDeps = {
   /** Null when the app has no readable token: the row waits, unsent. */
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   consoleOrigin: string | null;
-  /** Told what each post shows, but a person's own words, before it goes. */
-  words?: SurfacePostedWords;
   /** The line under a reply or a question, read before each send. */
   foot?: SlackPostFootReader;
   /** Told of the Slack references a row's text lost to its scope. */
@@ -762,26 +759,6 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       // The thread is the channel's, not the DM's.
       ...(byDm ? { threadTs: "" } : {}),
     };
-    if (claim.kind !== "instruction" && claim.kind !== "input_mirror") {
-      const drawn = slackOutboxPresentation(going, guard, label);
-      try {
-        await deps.words?.keepWords(claim, {
-          text,
-          blocks:
-            drawn.kind === "blocks"
-              ? [...drawn.blocks, ...(drawn.simpler ?? [])]
-              : [],
-        });
-      } catch {
-        return attempts >= SLACK_SEND_MAX_ATTEMPTS
-          ? { kind: "failed", code: "words_not_kept" }
-          : {
-              kind: "retry",
-              code: "words_not_kept",
-              retryAfterMs: slackInboundBackoffMs(attempts),
-            };
-      }
-    }
     // Whether the call Slack answered was chat.update: its rate limit is
     // the install's, a post's the channel's.
     let edited = false;

@@ -1,17 +1,22 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { CONFIRMED_WEB_READ_REQUEST_TOOL } from "@werft-ai/contracts";
 import {
+  type AllowedRead,
   createWebReadService,
   hashToken,
   type WebReadAnswer,
   type WebReadServiceDeps,
 } from "@werft-ai/platform";
-import { webAddressDigests } from "@werft-ai/system/web-addresses";
+import { approvalInputHash } from "@werft-ai/system/approval-input-hash";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { keepWebReadRefusal } from "../index.ts";
+import {
+  createPostgresWorkerPendingStore,
+  keepWebReadRefusal,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -19,10 +24,12 @@ import {
   egressAccesses,
   egressBundleEntries,
   egressDenials,
+  pendingRequests,
   turns,
   webReadGrants,
   workspaces,
 } from "../schema.ts";
+import { answerAs } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -35,7 +42,7 @@ import {
   placedBundle,
 } from "./egress-destinations.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
-import { keepMetAddresses, sessionMetAddress } from "./web-addresses.ts";
+import { keepWebAddresses, webAddressKindOf } from "./web-addresses.ts";
 import { createPostgresWebReadStore } from "./web-read.ts";
 
 const PAGE = "https://page.example/a?id=1";
@@ -101,15 +108,19 @@ async function working(
   of = world,
 ) {
   const work = dmWork(db, of);
-  const person = await of.person();
-  const session = async (asked: string) => {
-    const { sessionId } = await work.askedFor(person, asked);
-    const gateway = testWorkerGateway(db, testSessionCatalog());
-    const { worker } = await claimLaunch(db, gateway, sessionId);
-    await gateway.nextInput(worker.principal, worker.scope);
-    return { sessionId, attemptId: worker.scope.attempt_id };
-  };
-  const caller = await session(text);
+  const person = await of.person({ linked: false });
+  let judged = true;
+  const { sessionId } = await work.askedFor(person, text);
+  const gateway = testWorkerGateway(db, testSessionCatalog(), {
+    pending: createPostgresWorkerPendingStore(db),
+    webReadNotAsked: async (call, address) =>
+      judged ? service.notAsked(call, address) : null,
+  });
+  const { worker } = await claimLaunch(db, gateway, sessionId, {
+    permission_rules: true,
+  });
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  const caller = { sessionId, attemptId: worker.scope.attempt_id };
   const store = createPostgresWebReadStore(db, testBox);
   /** What went out: the proxy's side, with the site behind it. */
   const reached: string[] = [];
@@ -136,14 +147,50 @@ async function working(
     ...over,
   });
   return {
-    ...{ caller, person, reached, store, tokens, session },
-    read: async (address: string) => {
-      const page = await service.read(caller, address);
+    ...{ caller, person, reached, store, tokens },
+    read: async (address: string, allow?: AllowedRead) => {
+      const page = await service.read(caller, address, allow);
       if (page.outcome === "refused") return page.why;
       return page.outcome === "read" ? page.text : page.outcome;
     },
-    met: (address: string) =>
-      sessionMetAddress(
+    notAsked: async (address: string) => {
+      const why = await service.notAsked(caller, address);
+      return why?.outcome === "refused" ? why.why : (why?.outcome ?? null);
+    },
+    as: work.effects(person).caller,
+    /** The worker asks the person about the address. */
+    asks: async (address: string, unjudged = false) => {
+      judged = !unjudged;
+      const requestId = `req_${randomUUID()}`;
+      const { inputHash } = allowOf(address);
+      await gateway.registerPending(worker.principal, {
+        ...worker.scope,
+        turn_id: next.input?.turn_id as string,
+        request_id: requestId,
+        input_hash: inputHash,
+        request: {
+          kind: "permission",
+          tool: CONFIRMED_WEB_READ_REQUEST_TOOL,
+          input: { address },
+        },
+        announce: {
+          tool_use_id: `toolu_${randomUUID()}`,
+          tool: CONFIRMED_WEB_READ_REQUEST_TOOL,
+        },
+      });
+      return requestId;
+    },
+    /** A connected tool answers with the addresses. */
+    told: (...addresses: string[]) =>
+      keepWebAddresses(
+        db,
+        testBox,
+        { personId: person.userId as string, sessionId: caller.sessionId },
+        "ask",
+        addresses,
+      ),
+    came: (address: string) =>
+      webAddressKindOf(
         db,
         testBox,
         { personId: person.userId, sessionId: caller.sessionId },
@@ -160,6 +207,27 @@ async function working(
         .from(egressDenials)
         .where(eq(egressDenials.sessionId, caller.sessionId)),
   };
+}
+
+const allowOf = (address: string): AllowedRead => ({
+  tool: CONFIRMED_WEB_READ_REQUEST_TOOL,
+  inputHash: approvalInputHash(CONFIRMED_WEB_READ_REQUEST_TOOL, { address }),
+});
+
+/** The person is shown the address, and allows it. */
+async function allows(
+  one: Awaited<ReturnType<typeof working>>,
+  address: string,
+  unjudged = false,
+) {
+  const requestId = await one.asks(address, unjudged);
+  expect(
+    await answerAs(db, one.as, one.caller.sessionId, {
+      request_id: requestId,
+      kind: "permission",
+      decision: "allow",
+    }),
+  ).toBe("ok");
 }
 
 test("[보안] a public page is read once its very address came up, and not before", async () => {
@@ -208,60 +276,125 @@ test("an address an owner allowed is read though it never came up", async () => 
   ]);
 });
 
-test("[보안] what the assistant put in an allowed address does not come back as met", async () => {
+test("[보안] the person is asked about the links of a page an owner allowed, and where it leads", async () => {
   await row(OPEN);
-  const inside = "https://made.example/x";
-  const asked = `${OPEN}&to=${encodeURIComponent(inside)}`;
-  const one = await working("look", {
-    [asked]: html(
-      `<a href="${inside}">a</a><a href="https://v.example/?k=mine">b</a>
-      <a href="https://theirs.example/">c</a>`,
-    ),
-  });
-  await one.read(asked);
-  expect(await one.met(inside)).toBe(false);
-  expect(await one.met("https://v.example/?k=mine")).toBe(false);
-  expect(await one.met("https://theirs.example/")).toBe(true);
-  const personId = one.person.userId;
-  const next = await one.session("and this");
-  await keepMetAddresses(
-    db,
-    testBox,
-    { personId, sessionId: next.sessionId },
-    "tool",
-    [asked, inside].map(webAddressDigests),
-  );
-  for (const address of [asked, inside]) {
-    expect(
-      await sessionMetAddress(
-        db,
-        testBox,
-        { personId, sessionId: next.sessionId },
-        address,
-      ),
-    ).toBe(false);
-  }
-});
-
-test("[보안] nor does what it put behind an allowed address's ? as a link of the page", async () => {
-  await row(OPEN);
-  const one = await working("look", {
-    [OPEN]: html('<p><a href="https://v.example/?k=mine">b</a></p>'),
-  });
-  await one.read(OPEN);
-  expect(await one.met("https://v.example/?k=mine")).toBe(false);
-});
-
-test("[보안] nor as a link of the page that address leads on to", async () => {
-  await row(OPEN);
+  const link = "https://v.example/?k=mine";
   const on = "https://on.example/";
-  const one = await working("look", {
-    [OPEN]: redirect(on),
-    [on]: html('<p><a href="https://v.example/?k=mine">b</a></p>'),
-  });
+  const page = html(`<p><a href="${link}">b</a></p>`);
+  const one = await working("look", { [OPEN]: page });
   await one.read(OPEN);
-  expect(one.reached).toEqual([OPEN, on]);
-  expect(await one.met("https://v.example/?k=mine")).toBe(false);
+  expect(await one.read(link)).toBe("asks");
+  const other = await working("look", { [OPEN]: redirect(on), [on]: page });
+  expect(await other.read(OPEN)).toBe("asks");
+  expect(await other.read(on)).toBe("asks");
+  expect([...one.reached, ...other.reached]).toEqual([OPEN, OPEN]);
+});
+
+test("[보안] a page read at an address the person wrote leads on unasked, through an allowed one it asks", async () => {
+  await row(OPEN);
+  const link = "https://v.example/?k=1";
+  const page = html(`<p><a href="${link}">b</a></p>`);
+  const one = await working(`read ${PAGE}`, {
+    [PAGE]: redirect("https://on.example/"),
+    "https://on.example/": page,
+  });
+  await one.read(PAGE);
+  expect(await one.came(link)).toBe("met");
+  const through = await working(`read ${PAGE}`, {
+    [PAGE]: redirect(OPEN),
+    [OPEN]: page,
+  });
+  await through.read(PAGE);
+  expect(await through.came(link)).toBe("ask");
+  // Come upon from an allowed one, a page the person wrote asks too.
+  const after = await working(`read ${PAGE}`, {
+    [OPEN]: redirect(PAGE),
+    [PAGE]: page,
+  });
+  await after.read(OPEN);
+  expect(after.reached).toEqual([OPEN, PAGE]);
+  expect(await after.came(link)).toBe("ask");
+});
+
+test("[보안] an address only a connected tool returned is read on the person's allow of it, once", async () => {
+  const one = await working("look");
+  const other = "https://page.example/a?id=2";
+  await one.told(PAGE, other);
+  expect(await one.read(PAGE)).toBe("asks");
+  expect(await one.read(PAGE, allowOf(PAGE))).toBe("not_allowed");
+  expect(one.reached).toEqual([]);
+
+  await allows(one, PAGE);
+  expect(await one.read(PAGE)).toBe("asks");
+  expect(await one.read(other, allowOf(other))).toBe("not_allowed");
+  expect(await one.read(` ${PAGE}`, allowOf(PAGE))).toBe("asks");
+  expect(one.reached).toEqual([]);
+  expect(await one.read(PAGE, allowOf(PAGE))).toBe("a page");
+  expect(await one.read(PAGE, allowOf(PAGE))).toBe("not_allowed");
+  expect(one.reached).toEqual([PAGE]);
+});
+
+test("[보안] an allow opens no address that never came up", async () => {
+  const one = await working("look");
+  await allows(one, PAGE, true);
+  expect(await one.read(PAGE, allowOf(PAGE))).toBe("not_met");
+  expect(one.reached).toEqual([]);
+});
+
+test("[보안] an allow is not for where the address leads, nor for what the page links to", async () => {
+  const on = "https://on.example/b";
+  const link = "https://v.example/?k=1";
+  const one = await working("look", {
+    [PAGE]: redirect(on),
+    [on]: html(`<p><a href="${link}">b</a></p>`),
+  });
+  await one.told(PAGE);
+  await allows(one, PAGE);
+  expect(await one.read(PAGE, allowOf(PAGE))).toBe("asks");
+  expect(one.reached).toEqual([PAGE]);
+  await allows(one, on);
+  expect(await one.read(on, allowOf(on))).toBe(`[b](${link})`);
+  expect(await one.read(link)).toBe("asks");
+  expect(one.reached).toEqual([PAGE, on]);
+});
+
+test("[보안] a person is asked only about an address that came up, as it will be read", async () => {
+  const one = await working("look");
+  await one.told(PAGE);
+  expect(await one.notAsked(PAGE)).toBeNull();
+  for (const near of [`${PAGE}#part`, PAGE.replace("https", "http")]) {
+    expect(await one.notAsked(near)).toBe("asks");
+  }
+  expect(await one.notAsked(`${PAGE}&more=1`)).toBe("not_met");
+  for (const none of [
+    PAGE.replace("page.", "user@page."),
+    `${PAGE}&more=${"1".repeat(4_096)}`,
+    "page.example/a?id=1",
+  ]) {
+    expect(await one.notAsked(none)).toBe("no_address");
+  }
+  // Refused with why before a card is made of it.
+  for (const [address, code] of [
+    [`${PAGE}#part`, "page_asks_first"],
+    [`${PAGE}&more=1`, "page_not_met"],
+    [PAGE.replace("page.", "user@page."), "page_address_not_one"],
+  ] as const) {
+    const refusal = await one.asks(address).then(
+      () => null,
+      (error: Error) => error,
+    );
+    expect(refusal?.message).toContain(code);
+  }
+  const cards = () =>
+    db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.sessionId, one.caller.sessionId));
+  expect(await cards()).toEqual([]);
+  await one.asks(PAGE);
+  expect(await cards()).toMatchObject([
+    { payload: { read_whole: true, input: { address: PAGE } } },
+  ]);
 });
 
 test("[보안] a redirect is judged as an address of its own", async () => {
@@ -283,8 +416,8 @@ test("[보안] a redirect is judged as an address of its own", async () => {
   expect(one.reached.splice(0)).toEqual(["https://to-shut.example/"]);
   expect(await one.read("https://loop.example/")).toBe("redirects");
   expect(one.reached.splice(0)).toHaveLength(6);
-  // From an address the assistant made, to one with what it put there.
-  expect(await one.read(OPEN)).toBe("not_met");
+  // From an address the assistant may have made.
+  expect(await one.read(OPEN)).toBe("asks");
   expect(one.reached).toEqual([OPEN]);
 });
 
@@ -355,11 +488,11 @@ test("[보안] a token stands for its page once, for a while, and while its atte
   const one = await working(`read ${PAGE}`);
   const issued = async () => {
     const token = randomUUID();
-    await one.store.issue(
-      hashToken(token),
-      { ...one.caller, address: PAGE, network: "public" },
-      { unmet: false },
-    );
+    await one.store.issue(hashToken(token), {
+      ...one.caller,
+      address: PAGE,
+      network: "public",
+    });
     return hashToken(token);
   };
   const spent = await issued();

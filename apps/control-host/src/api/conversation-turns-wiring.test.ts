@@ -5,7 +5,6 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { StructuredLogger } from "@werft-ai/observability";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -107,10 +106,10 @@ test("every Slack read of the api goes through what hears a private channel", ()
 // tools an earlier attempt already used.
 test("the conversation turns are given the read-tool store's earlier reads", () => {
   expect(given("createConversationRuntimeTurns", "earlierReads")).toEqual([
-    "readToolStore.earlierReads",
+    "conversationReadToolStore.earlierReads",
   ]);
-  expect(madeOf("readToolStore")).toEqual([
-    "createPostgresConversationReadToolStore(db, secretKey)",
+  expect(madeOf("conversationReadToolStore")).toEqual([
+    "createPostgresConversationReadToolStore(db)",
   ]);
 });
 
@@ -120,7 +119,7 @@ test("a turn and a session are given how their person asks for a hide", async ()
     "turnHandOut(db, conversationCallStore, fold)",
   );
   expect(spreadInto("createWorkerGateway")).toContain(
-    "workerStores(db, logger, tools, secretKey)",
+    "workerStores(db, logger, tools)",
   );
 
   const hide = { locale: "ja", page: true, mention: true } as const;
@@ -136,14 +135,9 @@ test("a turn and a session are given how their person asks for a hide", async ()
     { boundTurnPermitAtomic: async () => {} },
     () => {},
   );
-  const worker = workerStores(
-    db,
-    new StructuredLogger({ sinks: [] }),
-    () => {
-      throw new Error("a claim asks nothing of connected tools");
-    },
-    testBox,
-  );
+  const worker = workerStores(db, new StructuredLogger({ sinks: [] }), () => {
+    throw new Error("a claim asks nothing of connected tools");
+  });
   const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
   expect(await turn.hideAsk?.(turnId)).toEqual(hide);
   expect(await worker.hideAsk?.(crypto.randomUUID())).toEqual(hide);

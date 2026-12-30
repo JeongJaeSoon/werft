@@ -119,6 +119,7 @@ const TOOL_WAYS: Record<string, string> = {
   read_skill: "reads",
   people_in_thread: "reads",
   read_web_page: "reads",
+  read_web_page_confirmed: "reads",
   thread_files: "reads",
   open_thread_file: "reads",
 };

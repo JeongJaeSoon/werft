@@ -71,6 +71,7 @@ test("a session has only these tools of Werft's own", () => {
     "read_handoffs",
     "read_skill",
     "read_web_page",
+    "read_web_page_confirmed",
     "report_repository_commands",
     "reschedule_routine",
     "search_docs",

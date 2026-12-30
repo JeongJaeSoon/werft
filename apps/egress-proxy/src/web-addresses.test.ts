@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { approvalInputHash } from "@werft-ai/system/approval-input-hash";
-import { givenDigests } from "@werft-ai/system/web-addresses";
 import { startLocalSite } from "@werft-ai/testkit/fakes/local-site";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
+import { mayComeOf } from "./web-addresses.ts";
 
 const bearer = randomBytes(32).toString("base64url");
 const attempt = randomBytes(32).toString("base64url");
@@ -16,27 +16,20 @@ afterEach(() => {
   for (const server of servers.splice(0)) server.stop(true);
 });
 
-type Told = {
-  source: string;
-  given?: ReturnType<typeof givenDigests>;
-  found: string[];
-};
+type Told = { met: string[]; ask: string[] };
 
 /**
  * The proxy before `answer`, with an authorizer that knows an assistant's
- * session, or any other agent's: an API that asks what goes into its tools
- * and marks its answers.
+ * session, whose answers it marks, or any other agent's.
  */
 function before(
   answer: () => Response,
   options: {
     assistant?: boolean;
-    /** Whether the authorizer can keep what goes into a tool. */
-    keeps?: boolean;
     report?: () => Response | Promise<Response>;
   } = {},
 ) {
-  const { assistant = true, keeps = true, report } = options;
+  const { assistant = true, report } = options;
   const asked: Array<Record<string, unknown>> = [];
   const told: Told[] = [];
   const lines: string[] = [];
@@ -65,22 +58,6 @@ function before(
       digest: request.headers.get("x-werft-tool-input"),
       exchange: request.headers.get("x-werft-exchange-id"),
     });
-    // The authorizer takes a long question only under this header.
-    if (body.given && !request.headers.has("x-werft-tool-input")) {
-      return new Response("no", { status: 413 });
-    }
-    const calls = body.rpc?.method === "tools/call";
-    if (assistant && calls && body.given === undefined) {
-      return Response.json(
-        {
-          code: "FORBIDDEN",
-          message: "say what goes in",
-          details: { reason_code: "tool_input_required" },
-        },
-        { status: 403 },
-      );
-    }
-    if (!keeps) return new Response("no", { status: 403 });
     return Response.json({
       session_id: "s",
       attempt_id: "a",
@@ -118,7 +95,6 @@ function before(
     told,
     lines,
     sent: () => sent,
-    found: () => told.flatMap((one) => one.found),
     call: (args?: unknown, more: Record<string, unknown> = {}) =>
       post("/mcp/notes", {
         jsonrpc: "2.0",
@@ -141,6 +117,8 @@ const result = (text: string, more = {}) => ({
   id: 1,
   result: { content: [{ type: "text", text }], ...more },
 });
+const told = (noted: Partial<Told>) =>
+  ({ session_id: "s", attempt_id: "a", met: [], ask: [], ...noted }) as Told;
 const events = (...data: unknown[]) =>
   data.map((one) => `event: message\ndata: ${JSON.stringify(one)}\n\n`);
 /** A stream sent in these pieces. */
@@ -159,42 +137,29 @@ const streamed = (parts: string[], end: "close" | "cut" = "close") =>
     { headers: { "content-type": "text/event-stream" } },
   );
 
-describe("what goes into a tool", () => {
-  test("is told, inside a text too and a value by digest, before the call is let through", async () => {
+describe("a call of a tool", () => {
+  test("is asked for with the digest an allow of it is kept under, and nothing it holds", async () => {
     const proxy = before(() => Response.json(result("ok")));
-    const args = { page: { text: `see ${NOTE} later` }, tags: ["Alpha"] };
-    expect((await proxy.call(args)).status).toBe(200);
-    expect(proxy.asked).toHaveLength(2);
-    expect(proxy.asked[0]?.given).toBeUndefined();
-    const given = proxy.asked[1]?.given as ReturnType<typeof givenDigests>;
-    expect(given.addresses).toEqual([NOTE]);
-    for (const value of givenDigests(args).values) {
-      expect(given.values).toContain(value);
-    }
-    expect(JSON.stringify(given.values)).not.toContain("Alpha");
-    expect(proxy.sent()).toBe(1);
-  });
-
-  test("comes with the digest an allow of that call is kept under, and the one exchange", async () => {
-    const proxy = before(() => Response.json(result("ok")));
-    const digests = async (args: unknown) => {
-      const from = proxy.asked.length;
-      await proxy.call(args);
-      const [first, second] = proxy.asked.slice(from);
-      expect(first?.digest).toBeNull();
-      expect(second?.exchange).toBe(String(first?.exchange));
-      expect(second?.exchange).toMatch(/^[0-9a-f-]{36}$/);
-      return second?.digest;
+    const digestOf = async (args: unknown) => {
+      expect((await proxy.call(args)).status).toBe(200);
+      return proxy.asked.at(-1)?.digest;
     };
     const args = { text: "one", to: "team" };
     const allowed = approvalInputHash("mcp__notes__look", args);
-    expect(await digests(args)).toBe(allowed);
-    expect(await digests({ to: "team", text: "one" })).toBe(allowed);
-    expect(await digests({ to: "team", text: "onE" })).not.toBe(allowed);
-    expect(await digests(undefined)).toBe(
+    expect(await digestOf(args)).toBe(allowed);
+    expect(await digestOf({ to: "team", text: "one" })).toBe(allowed);
+    expect(await digestOf({ to: "team", text: "onE" })).not.toBe(allowed);
+    expect(await digestOf(undefined)).toBe(
       approvalInputHash("mcp__notes__look", {}),
     );
-    expect(JSON.stringify(proxy.asked)).not.toContain("inputHash");
+    expect(proxy.asked).toHaveLength(4);
+    expect(proxy.sent()).toBe(4);
+    for (const { exchange } of proxy.asked) {
+      expect(exchange).toMatch(/^[0-9a-f-]{36}$/);
+    }
+    const said = JSON.stringify(proxy.asked);
+    expect(said).not.toContain("inputHash");
+    expect(said).not.toContain("team");
   });
 
   test("goes nowhere when another reader could find other arguments in it", async () => {
@@ -205,22 +170,13 @@ describe("what goes into a tool", () => {
     expect(proxy.sent()).toBe(0);
   });
 
-  test("goes nowhere when it cannot be told", async () => {
-    const proxy = before(() => Response.json(result("ok")), { keeps: false });
-    const answer = await proxy.call({ text: NOTE });
-    expect(answer.ok).toBe(false);
-    expect(proxy.sent()).toBe(0);
-  });
-
-  test("is not told in any other agent's session", async () => {
+  test("and its answer are not looked into in any other agent's session", async () => {
     const proxy = before(() => Response.json(result(PAGE)), {
       assistant: false,
     });
     expect(await (await proxy.call({ text: NOTE })).json()).toEqual(
       result(PAGE),
     );
-    expect(proxy.asked).toHaveLength(1);
-    expect(JSON.stringify(proxy.asked)).not.toContain("given");
     expect(proxy.told).toEqual([]);
   });
 });
@@ -255,8 +211,7 @@ describe("the addresses a tool answers with", () => {
     const text = await (await proxy.call()).text();
     expect(performance.now()).toBeGreaterThan(toldAt);
     expect(text).toBe(await answer().text());
-    expect(proxy.found()).toEqual([PAGE]);
-    expect(proxy.told[0]?.source).toBe("tool");
+    expect(proxy.told).toEqual([told({ ask: [PAGE] })]);
   });
 
   test("are not told of an error, which may repeat the call", async () => {
@@ -291,10 +246,19 @@ describe("the addresses a tool answers with", () => {
 });
 
 describe("the addresses a web search finds", () => {
-  const found = (content: unknown) => ({
+  const found = (content: unknown, call = "srv_1") => ({
     type: "content_block_start",
     index: 1,
-    content_block: { type: "web_search_tool_result", content },
+    content_block: {
+      type: "web_search_tool_result",
+      tool_use_id: call,
+      content,
+    },
+  });
+  const hit = (url: string, more = {}) => ({
+    type: "web_search_result",
+    url,
+    ...more,
   });
   const text = (said: string) => [
     {
@@ -313,7 +277,12 @@ describe("the addresses a web search finds", () => {
     {
       type: "content_block_start",
       index: 0,
-      content_block: { type: "server_tool_use", name: "web_search", input: {} },
+      content_block: {
+        type: "server_tool_use",
+        id: "srv_1",
+        name: "web_search",
+        input: {},
+      },
     },
     ...[query.slice(0, 5), query.slice(5)].map((part, at) => ({
       type: "content_block_delta",
@@ -326,30 +295,60 @@ describe("the addresses a web search finds", () => {
     { type: "content_block_stop", index: 0 },
   ];
 
-  test("are told with what was searched for, past the meter's own line limit", async () => {
-    const hits = [
-      {
-        type: "web_search_result",
-        url: PAGE,
-        title: NOTE,
-        encrypted_content: "e".repeat(400_000),
-      },
-    ];
+  test("are met, past the meter's own line limit", async () => {
+    const hits = [hit(PAGE, { encrypted_content: "e".repeat(400_000) })];
     const proxy = before(() =>
-      streamed(
-        events(...searched(`about ${NOTE}`), found(hits), ...text(NOTE)),
-      ),
+      streamed(events(...searched("a page"), found(hits), ...text(NOTE))),
     );
     const answer = await (await proxy.ask()).text();
     expect(answer.length).toBeGreaterThan(400_000);
-    expect(proxy.found()).toEqual([PAGE]);
-    expect(proxy.told.map(({ source }) => source)).toEqual([
-      "search",
-      "search",
+    expect(proxy.told).toEqual([told({ met: [PAGE] })]);
+  });
+
+  test("[보안] are asked about when the search may have made them, or is not known", async () => {
+    const made = "https://made.example/?q=quarterly%20numbers";
+    const asks = async (query: string | null, call?: string) => {
+      const proxy = before(() =>
+        streamed(
+          events(
+            ...(query === null ? [] : searched(query)),
+            found([hit(PAGE), hit(made)], call),
+          ),
+        ),
+      );
+      await (await proxy.ask()).text();
+      return proxy.told;
+    };
+    expect(await asks("Quarterly numbers")).toEqual([
+      told({ met: [PAGE], ask: [made] }),
     ]);
-    // What it was asked comes first, and is known before its answer.
-    expect(proxy.told[0]?.given?.addresses).toEqual([NOTE]);
-    expect(proxy.told[0]?.found).toEqual([]);
+    const unknown = [told({ ask: [PAGE, made] })];
+    expect(await asks(null)).toEqual(unknown);
+    expect(await asks("")).toEqual(unknown);
+    expect(await asks("a page", "srv_2")).toEqual(unknown);
+  });
+
+  test("are told of an answer that is one JSON value too", async () => {
+    const proxy = before(() =>
+      Response.json({
+        type: "message",
+        content: [
+          {
+            type: "server_tool_use",
+            id: "srv_1",
+            name: "web_search",
+            input: { query: "a page on note.example" },
+          },
+          {
+            type: "web_search_tool_result",
+            tool_use_id: "srv_1",
+            content: [hit(PAGE), hit(NOTE)],
+          },
+        ],
+      }),
+    );
+    await (await proxy.ask()).text();
+    expect(proxy.told).toEqual([told({ met: [PAGE], ask: [NOTE] })]);
   });
 
   test("and nothing the model says, nor a failed search's", async () => {
@@ -367,10 +366,27 @@ describe("the addresses a web search finds", () => {
 
   test("nor any in another agent's session", async () => {
     const proxy = before(
-      () => streamed(events(found([{ type: "web_search_result", url: PAGE }]))),
+      () => streamed(events(...searched("a page"), found([hit(PAGE)]))),
       { assistant: false },
     );
     expect(await (await proxy.ask()).text()).toContain(PAGE);
     expect(proxy.told).toEqual([]);
   });
+});
+
+test.each([
+  ["how to read a page", PAGE, false],
+  ["docs", "https://docs.example/docs/pay", false],
+  ["what is example of", "https://a.other.org/example?of=1", false],
+  ["quarterly numbers", "https://a.example/?q=quarterly+numbers", true],
+  ["Quarterly, NUMBERS", "https://a.example/?q=quarterlynumbers&p=2", true],
+  ["quarterly numbers", "https://a.example/quarterly", false],
+  ["site:page.example more", PAGE, true],
+  ["about sub.page.example", PAGE, true],
+  ["open https://elsewhere.org", PAGE, true],
+  ["elsewhere.org/some/page", PAGE, true],
+  ["https%3A%2F%2Felsewhere.org", PAGE, true],
+  ["한국.example 소식", "https://xn--3e0b707e.example/", true],
+])("[보안] whether %p may have made %p: %p", (query, address, own) => {
+  expect(mayComeOf(query, address)).toBe(own);
 });

@@ -12,7 +12,11 @@ import {
   forwardHostOf,
   openedAddress,
 } from "./egress-forward-service.ts";
-import type { WebReadCaller, WebReadStore } from "./ports/web-read.ts";
+import type {
+  AllowedRead,
+  WebReadCaller,
+  WebReadStore,
+} from "./ports/web-read.ts";
 import { webPageText } from "./web-page-text.ts";
 
 /** What the egress proxy handed back of one address's answer. */
@@ -53,19 +57,21 @@ const FOLLOWED_REDIRECTS = 5;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 type Judged =
-  | { outcome: "asked"; answer: WebReadAnswer | null; met: boolean }
+  | { outcome: "asked"; answer: WebReadAnswer | null; links: "met" | "ask" }
   | Exclude<WebPageRead, { outcome: "read" | "answered" }>;
 
 /**
  * The assistant's web reads. Every address, a redirect's too, is judged here
  * by what `/forward` judges a session's own connection by, and then read by
  * the egress proxy under a token that stands for that one address. One no
- * owner allowed is open to the assistant only once its session came upon it.
+ * owner allowed is open to the assistant only once its session came upon it,
+ * and one that only a tool's answer held once its person allowed it too.
  */
 export function createWebReadService(deps: WebReadServiceDeps) {
   async function readOne(
     caller: WebReadCaller,
     address: string,
+    allow: AllowedRead | null,
   ): Promise<Judged> {
     const url = new URL(address);
     const host = forwardHostOf(url.hostname.replace(/^\[|\]$/g, ""));
@@ -104,8 +110,15 @@ export function createWebReadService(deps: WebReadServiceDeps) {
       });
       if (!verdict.pass) return refuse(verdict.reason);
     }
-    if (opened.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ && !found.met) {
+    const publicRead = opened.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ;
+    if (publicRead && found.cameUp === null) {
       return { outcome: "refused", why: "not_met" };
+    }
+    if (publicRead && found.cameUp === "ask") {
+      if (allow === null) return { outcome: "asks", address };
+      if (!(await deps.store.spendAllow(caller, allow))) {
+        return { outcome: "refused", why: "not_allowed" };
+      }
     }
     // Untold, no address can be held off the installation's own.
     if ((await deps.installationHosts()) === null) {
@@ -126,29 +139,44 @@ export function createWebReadService(deps: WebReadServiceDeps) {
         : { allowedBy: opened.allowedBy }),
     });
     const token = mint("webReadToken");
-    await deps.store.issue(
-      hashToken(token),
-      { ...caller, address, network: opened.network },
-      { unmet: !found.met },
-    );
+    await deps.store.issue(hashToken(token), {
+      ...caller,
+      address,
+      network: opened.network,
+    });
     const answer = await deps.ask(token);
     // One no proxy asked about would keep its address.
     if (answer === null) await deps.store.spend(hashToken(token));
-    return { outcome: "asked", answer, met: found.met };
+    // The assistant may have made another address of the same host itself.
+    const links = publicRead && found.cameUp === "met" ? "met" : "ask";
+    return { outcome: "asked", answer, links };
   }
 
   return {
-    async read(caller: WebReadCaller, asked: string): Promise<WebPageRead> {
+    /** `allow`: the call is of the tool a person is asked about. */
+    async read(
+      caller: WebReadCaller,
+      asked: string,
+      allow: AllowedRead | null = null,
+    ): Promise<WebPageRead> {
       let address = webAddressOf(asked.trim());
-      // The assistant made an address on the way here itself.
-      let made = false;
+      // What was shown is what is read, to the character.
+      if (allow !== null && address !== null && address !== asked) {
+        return { outcome: "asks", address };
+      }
+      let links: "met" | "ask" = "met";
       for (let followed = 0; followed <= FOLLOWED_REDIRECTS; followed++) {
         if (address === null) return { outcome: "refused", why: "no_address" };
-        const one = await readOne(caller, address);
+        // An allow is for the address it was given, not for where that leads.
+        const one = await readOne(
+          caller,
+          address,
+          followed === 0 ? allow : null,
+        );
         if (one.outcome !== "asked") return one;
         const { answer } = one;
         if (answer === null) return { outcome: "unavailable" };
-        made ||= !one.met;
+        if (one.links === "ask") links = "ask";
         if (REDIRECTS.has(answer.status)) {
           const to = answer.location;
           address =
@@ -156,7 +184,7 @@ export function createWebReadService(deps: WebReadServiceDeps) {
               ? null
               : webAddressOf(URL.parse(to, address)?.href ?? "");
           if (address !== null) {
-            await deps.store.keepLinks(caller, [address], { asked: made });
+            await deps.store.keepLinks(caller, [address], links);
           }
           continue;
         }
@@ -169,12 +197,27 @@ export function createWebReadService(deps: WebReadServiceDeps) {
             : null;
         if (page === null) return { outcome: "refused", why: "no_text" };
         // Only what the model is shown: an address it cannot name is none.
-        await deps.store.keepLinks(caller, [...webAddressesIn(page.text)], {
-          asked: made,
-        });
+        await deps.store.keepLinks(
+          caller,
+          [...webAddressesIn(page.text)],
+          links,
+        );
         return { outcome: "read", address, ...page };
       }
       return { outcome: "refused", why: "redirects" };
+    },
+
+    /** Why a person is not asked to allow this address; null when they are. */
+    async notAsked(
+      caller: WebReadCaller,
+      asked: string,
+    ): Promise<Exclude<WebPageRead, { outcome: "read" }> | null> {
+      const address = webAddressOf(asked);
+      if (address === null) return { outcome: "refused", why: "no_address" };
+      if ((await deps.store.cameUp(caller, address)) === null) {
+        return { outcome: "refused", why: "not_met" };
+      }
+      return address === asked ? null : { outcome: "asks", address };
     },
   };
 }

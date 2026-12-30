@@ -139,9 +139,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   handoff_messages: "written_key -body sources text_authors",
   handoff_wakes: "told",
 
-  // The web addresses the assistant wrote, by digest alone.
-  written_web_addresses: "+digest",
-
   // What they wrote in GitHub, which has it as well.
   agent_pushed_branches: "+branch",
   github_workflow_dispatches: "repository_id agent_release_id workflow +ref",

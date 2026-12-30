@@ -17,7 +17,7 @@ import {
   insertEgressBundleEntries,
   placedBundle,
 } from "../packages/db/src/sessions/egress-destinations.ts";
-import { sessionMetAddress } from "../packages/db/src/sessions/web-addresses.ts";
+import { webAddressKindOf } from "../packages/db/src/sessions/web-addresses.ts";
 import { dmTalkWorld } from "../packages/db/src/testing/dm-talk.ts";
 import { dmWork } from "../packages/db/src/testing/dm-work.ts";
 import { testWorkerGateway } from "../packages/db/src/testing/gateway.ts";
@@ -242,8 +242,8 @@ reached(
       expect(sent[name]).toBeUndefined();
     }
     expect(
-      await sessionMetAddress(db, testBox, assistant, "https://next.test/"),
-    ).toBe(true);
+      await webAddressKindOf(db, testBox, assistant, "https://next.test/"),
+    ).toBe("ask");
     expect(page.logged).not.toContain("secret-word");
   },
 );
@@ -252,7 +252,10 @@ reached("[보안] an ordinary agent's session has no such tool", async () => {
   const page = await reading(agent, at("/a"));
   expect(page.text).toBe("Unknown tool");
   expect(page.tools).toEqual([]);
-  expect((await reading(assistant, at("/a"))).tools).toEqual(["read_web_page"]);
+  expect((await reading(assistant, at("/a"))).tools).toEqual([
+    "read_web_page",
+    "read_web_page_confirmed",
+  ]);
   expect(seen).toHaveLength(1);
 });
 

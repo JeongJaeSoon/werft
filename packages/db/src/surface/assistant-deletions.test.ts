@@ -19,7 +19,6 @@ import {
   storedSourceSet,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { webAddressDigests } from "@werft-ai/system/web-addresses";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -32,9 +31,8 @@ import { createPostgresAssistantRoutineCalls } from "../routines/assistant-routi
 import * as schema from "../schema.ts";
 import { turns, users, webAddresses, webReadGrants } from "../schema.ts";
 import {
-  keepGivenOfSession,
-  keepMetAddresses,
-  sessionMetAddress,
+  keepWebAddresses,
+  webAddressKindOf,
 } from "../sessions/web-addresses.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { callGateway } from "../testing/assistant-calls.ts";
@@ -77,6 +75,7 @@ beforeEach(async () => {
 });
 
 const A = "https://a.example/page?id=1";
+const FOUND = "https://found.example/";
 const WORDS: OwnRoutineWords = {
   name: "Morning",
   instructions: "Say what is new.",
@@ -156,8 +155,10 @@ const place = (sessionId: string) => ({
   personId: dm.userId as string,
   sessionId,
 });
-const met = (sessionId: string, address = A) =>
-  sessionMetAddress(db, testBox, place(sessionId), address);
+const met = async (sessionId: string, address = A) =>
+  (await webAddressKindOf(db, testBox, place(sessionId), address)) !== null;
+const found = (sessionId: string, address = FOUND) =>
+  keepWebAddresses(db, testBox, place(sessionId), "met", [address]);
 const told = async () =>
   (await dm.posted())
     .filter(({ kind }) => kind === "routine_notice")
@@ -414,14 +415,10 @@ describe("a web address", () => {
         .from(webAddresses)
         .where(eq(webAddresses.personId, dm.userId))
     ).map(({ kind }) => kind);
-  const found = (sessionId: string, address: string) =>
-    keepMetAddresses(db, testBox, place(sessionId), "search", [
-      webAddressDigests(address),
-    ]);
 
   test("goes with the only message that had it, for whatever is asked next", async () => {
     const first = await asked(`read ${A}`);
-    await found(first.sessionId, "https://found.example/");
+    await found(first.sessionId, FOUND);
     await db.insert(webReadGrants).values({
       tokenHash: Buffer.from(randomUUID()),
       sessionId: first.sessionId,
@@ -469,15 +466,15 @@ describe("a web address", () => {
   test("goes from a session whose later message is deleted", async () => {
     const { sessionId } = await asked(`read ${A}`);
     const later = await wentOn(sessionId);
-    await found(sessionId, "https://found.example/");
+    await found(sessionId, FOUND);
     await deleted(later.ts);
-    expect(await met(sessionId, "https://found.example/")).toBe(false);
+    expect(await met(sessionId, FOUND)).toBe(false);
     expect(await met(sessionId)).toBe(true);
   });
 
   test("goes from a session whose purge was cut short", async () => {
     const { sessionId, ts } = await asked();
-    await found(sessionId, "https://found.example/");
+    await found(sessionId, FOUND);
     await db.execute(sql`
       UPDATE sessions SET checkpoint_revision = 1
       WHERE id = ${sessionId}::uuid`);
@@ -516,7 +513,7 @@ describe("a web address", () => {
       [],
     );
     const { sessionId } = await asked("look into it");
-    await found(sessionId, "https://found.example/");
+    await found(sessionId, FOUND);
     await db
       .update(turns)
       .set({
@@ -536,23 +533,17 @@ describe("a web address", () => {
       at: new Date(),
     });
     expect(await met(sessionId)).toBe(true);
-    expect(await met(sessionId, "https://found.example/")).toBe(true);
+    expect(await met(sessionId, FOUND)).toBe(true);
   });
 
   test("is not met by a deleted message, or in its session, however late it is kept", async () => {
     const first = await asked(`read ${A}`);
     await deleted(first.ts);
     await keepAskedAddresses(db, testBox, first.turnId, `read ${A}`);
-    await found(first.sessionId, "https://found.example/");
+    await found(first.sessionId, FOUND);
     const second = await asked("and then?");
     expect(await met(second.sessionId)).toBe(false);
-    expect(await met(first.sessionId, "https://found.example/")).toBe(false);
-    // What it gave a tool is kept: that is never read by.
-    await keepGivenOfSession(db, testBox, first.sessionId, {
-      addresses: ["https://given.example/"],
-      values: [],
-    });
-    expect(await kept()).toContain("given");
+    expect(await met(first.sessionId, FOUND)).toBe(false);
   });
 });
 
@@ -619,9 +610,7 @@ describe("what is made before Slack has the message", () => {
 
   test("its addresses, those its session found, and its reads", async () => {
     const first = await unmirrored(`read ${A}`);
-    await keepMetAddresses(db, testBox, place(first.sessionId), "search", [
-      webAddressDigests("https://found.example/"),
-    ]);
+    await found(first.sessionId);
     await db.insert(webReadGrants).values({
       tokenHash: Buffer.from(randomUUID()),
       sessionId: first.sessionId,
@@ -635,7 +624,7 @@ describe("what is made before Slack has the message", () => {
     await deleted(ts);
     const second = await asked("and then?");
     expect(await met(second.sessionId)).toBe(false);
-    expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+    expect(await met(first.sessionId, FOUND)).toBe(false);
     const left = await db
       .select()
       .from(webAddresses)
@@ -702,19 +691,15 @@ describe("a deletion told before the message's place is known", () => {
   });
   test("takes what its session found", async () => {
     const first = await unmirrored(`read ${A}`);
-    await keepMetAddresses(db, testBox, place(first.sessionId), "search", [
-      webAddressDigests("https://found.example/"),
-    ]);
-    const found = await db
+    await found(first.sessionId);
+    const rows = await db
       .select()
       .from(webAddresses)
       .where(eq(webAddresses.sessionId, first.sessionId));
     await early(first.messageId);
-    expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+    expect(await met(first.sessionId, FOUND)).toBe(false);
     // Nor is what it still comes upon kept.
-    await keepMetAddresses(db, testBox, place(first.sessionId), "search", [
-      webAddressDigests("https://found.example/"),
-    ]);
+    await found(first.sessionId);
     expect(
       await db
         .select({ kind: webAddresses.kind })
@@ -722,8 +707,8 @@ describe("a deletion told before the message's place is known", () => {
         .where(eq(webAddresses.sessionId, first.sessionId)),
     ).toEqual([]);
     // Nor read, if one was on its way in meanwhile.
-    await db.insert(webAddresses).values(found);
-    expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+    await db.insert(webAddresses).values(rows);
+    expect(await met(first.sessionId, FOUND)).toBe(false);
   });
 });
 
@@ -824,12 +809,12 @@ describe("a conversation an owner deletes for good", () => {
       await at.draft("untouched");
       await at.draft("untouched too");
       const saved = await at.draft("saved");
-      const found = await store.find(personOf(dm), saved);
-      if (found === null) throw new Error("no draft");
+      const draft = await store.find(personOf(dm), saved);
+      if (draft === null) throw new Error("no draft");
       await store.save(
         personOf(dm),
         saved,
-        { ...found.routine, name: "Mine", nextRunAt: null },
+        { ...draft.routine, name: "Mine", nextRunAt: null },
         auditOf(dm),
       );
       await store.start(
@@ -846,16 +831,14 @@ describe("a conversation an owner deletes for good", () => {
       await beside.draft("of another thread");
       const talk = await topicOf(first.messageId);
       for (const { sessionId } of [first, other]) {
-        await keepMetAddresses(db, testBox, place(sessionId), "search", [
-          webAddressDigests("https://found.example/"),
-        ]);
+        await found(sessionId);
       }
 
       await deletedForGood(first.topicId, first.sessionId);
       expect(await own()).toEqual(["Mine", "of another thread", "started"]);
       expect(await told()).toHaveLength(1);
-      expect(await met(first.sessionId, "https://found.example/")).toBe(false);
-      expect(await met(other.sessionId, "https://found.example/")).toBe(true);
+      expect(await met(first.sessionId, FOUND)).toBe(false);
+      expect(await met(other.sessionId, FOUND)).toBe(true);
       // The message itself is in the talk, which is there yet.
       expect(await met(other.sessionId)).toBe(true);
 

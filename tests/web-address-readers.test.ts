@@ -22,7 +22,7 @@ test("[보안] what an assistant's session met on the web is read in these place
       continue;
     }
     const text = await Bun.file(join(ROOT, file)).text();
-    if (/(\b|_)web_addresses\b|\b(w|writtenW)ebAddresses\b/.test(text)) {
+    if (/(\b|_)web_addresses\b|\bwebAddresses\b/.test(text)) {
       found.push(file);
     }
   }
@@ -32,12 +32,9 @@ test("[보안] what an assistant's session met on the web is read in these place
 // Each keeps or reads digests for the assistant, and throws there without the
 // box that opens their key.
 const KEYED =
-  /\bcreatePostgres(?:SessionUnitOfWork|PendingRequests|WorkspaceMcpEgressStore|AssistantWebAddresses|WebReadStore|SentFiles|WebTaskDrafts|ConversationReadToolStore|AssistantStore)\(\s*[\w.]+,?\s*\)/g;
+  /\bcreatePostgres(?:SessionUnitOfWork|PendingRequests|AssistantWebAddresses|WebReadStore|WebTaskDrafts|AssistantStore)\(\s*[\w.]+,?\s*\)/g;
 const WITHOUT_KEY: Record<string, string> = {
-  "slack/channel-introductions.ts": "reads a channel's posts",
-  "wiring/channel-reading.ts": "asks what a turn may read, twice",
   "wiring/scheduled-work.ts": "finds the assistant",
-  "wiring/sent-files.ts": "posts files already checked",
   "wiring/slack-home.ts": "lists requests, and answers none",
 };
 

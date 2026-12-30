@@ -1,6 +1,7 @@
-import type {
-  ApprovalPlace,
-  RegisterPendingRequest,
+import {
+  type ApprovalPlace,
+  CONFIRMED_WEB_READ_REQUEST_TOOL,
+  type RegisterPendingRequest,
 } from "@werft-ai/contracts";
 import {
   type AgentError,
@@ -10,6 +11,7 @@ import {
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { turnNoApprover } from "../access-control/index.ts";
 import { switchedOff } from "../action/index.ts";
+import { pageUnread } from "../extensions/index.ts";
 import { mcpConfirmToStore } from "./mcp-egress/mcp-confirm.ts";
 import {
   WorkerGatewayError,
@@ -33,13 +35,21 @@ export type RequestJudges = {
     attemptId: string;
     tool: string;
   }) => Promise<AgentError | null>;
+  // Why the assistant's person is not asked to allow a web address; null when
+  // they are. Absent, none of these requests is put to a person.
+  webReadNotAsked?: (
+    call: { sessionId: string; attemptId: string },
+    address: string,
+  ) => Promise<Parameters<typeof pageUnread>[0] | null>;
 };
 
 export const requestJudges = (
   switches: Parameters<typeof switchedOff>[0],
   approvers: Parameters<typeof turnNoApprover>[0],
   consoleOrigin: string | null,
+  webReadNotAsked: NonNullable<RequestJudges["webReadNotAsked"]>,
 ): Required<RequestJudges> => ({
+  webReadNotAsked,
   noApprover: (turn) => turnNoApprover(approvers, turn),
   switchedOff: (call) => switchedOff(switches, call, consoleOrigin),
 });
@@ -53,9 +63,37 @@ export const noApproverRefusal = (scheduled = false) =>
     API_ERROR_DEFINITIONS.NO_APPROVER.status as WorkerGatewayStatus,
     "NO_APPROVER",
     scheduled
-      ? "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send or ask."
+      ? "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send, read or ask."
       : "No one may answer this request where its session was asked, so it is refused without waiting",
   );
+
+/** Throws for a web address the person is not to be asked about. */
+async function refuseUnreadable(
+  judges: RequestJudges,
+  call: { sessionId: string; attemptId: string },
+  request: RegisterPendingRequest["request"],
+): Promise<void> {
+  if (
+    request.kind !== "permission" ||
+    request.tool !== CONFIRMED_WEB_READ_REQUEST_TOOL
+  ) {
+    return;
+  }
+  const { address } = (request.input ?? {}) as { address?: unknown };
+  const unread =
+    typeof address !== "string"
+      ? ({ outcome: "refused", why: "no_address" } as const)
+      : judges.webReadNotAsked === undefined
+        ? ({ outcome: "unavailable" } as const)
+        : await judges.webReadNotAsked(call, address);
+  if (unread === null) return;
+  // As `refusedAsOff`: the model is handed this message.
+  throw new WorkerGatewayError(
+    API_ERROR_DEFINITIONS.BAD_REQUEST.status as WorkerGatewayStatus,
+    "BAD_REQUEST",
+    agentErrorJson(pageUnread(unread)),
+  );
+}
 
 /** What the judges say of one request, as its registration takes it. */
 export async function judgedRequest(
@@ -65,6 +103,7 @@ export async function judgedRequest(
   { sessionId, attemptId }: { sessionId: string; attemptId: string },
   { turn_id: turnId, request }: RegisterPendingRequest,
 ) {
+  await refuseUnreadable(judges, { sessionId, attemptId }, request);
   const asked = request.kind === "permission" ? request.confirm : undefined;
   const confirm =
     asked === undefined || request.kind !== "permission"

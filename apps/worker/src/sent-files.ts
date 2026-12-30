@@ -1,12 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import {
-  SENT_FILE_ADDRESSES_CHARS_PER_CALL,
-  type SentFileFound,
-  type SentFilesRequest,
-  type SentFilesResponse,
-  type WorkerScope,
-} from "@werft-ai/contracts";
+import type { SentFileFound, WorkerScope } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   type CheckpointObjectStore,
@@ -14,7 +8,6 @@ import {
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { SecretScrubber } from "@werft-ai/system";
-import { writtenAddressesIn } from "@werft-ai/system/web-addresses";
 import { type PdfText, scanFile } from "./file-scan.ts";
 
 /** What checking one turn's files may take in all; the rest are unchecked. */
@@ -101,8 +94,7 @@ export const pdfText: PdfText = async (bytes, bounds) => {
  * Checks the files a turn's agent picked to send, once the turn is finalized,
  * and tells the server what it made of each. What is checked is the object the
  * server will send, not the workspace, which a tool may still write to. The
- * server is told of no value, only that one was found, and, where it notes
- * them, the addresses in what was read.
+ * server is told of no value, only that one was found.
  */
 export function sentFileCheck(options: {
   gateway: Pick<WorkerGatewayClient, "sentFiles">;
@@ -113,10 +105,12 @@ export function sentFileCheck(options: {
 }) {
   // A server from before the route has no such file, now or later.
   let known = options.gateway.sentFiles !== undefined;
-  const ask = async (request: SentFilesRequest): Promise<SentFilesResponse> => {
+  const ask = async (
+    request: WorkerScope & { found?: { id: string; found: SentFileFound }[] },
+  ) => {
     for (let left = TRIES - 1; ; left -= 1) {
       try {
-        return (await options.gateway.sentFiles?.(request)) ?? { files: [] };
+        return (await options.gateway.sentFiles?.(request))?.files ?? [];
       } catch (error) {
         if (error instanceof WorkerGatewayRequestError && !error.retryable) {
           if (error.status === 404) known = false;
@@ -135,15 +129,7 @@ export function sentFileCheck(options: {
     try {
       const deadline = performance.now() + (options.checkMs ?? CHECK_MS);
       const found: { id: string; found: SentFileFound }[] = [];
-      const { files, notes_addresses } = await ask(scope);
-      const written = new Set<string>();
-      const finds = (text: string, name?: string) => {
-        if (notes_addresses) {
-          for (const one of writtenAddressesIn([text])) written.add(one);
-        }
-        return scrubber.refuses(text, name);
-      };
-      for (const { id, path, key, sha256 } of files) {
+      for (const { id, path, key, sha256 } of await ask(scope)) {
         const bytes = await options.objects.get(key).catch(() => undefined);
         found.push({
           id,
@@ -154,7 +140,7 @@ export function sentFileCheck(options: {
               : await scanFile(
                   { name: basename(path), bytes },
                   {
-                    finds,
+                    finds: (text, name) => scrubber.refuses(text, name),
                     pdfText: options.pdfText ?? pdfText,
                     deadline,
                     cancelled,
@@ -162,23 +148,7 @@ export function sentFileCheck(options: {
                 ),
         });
       }
-      if (found.length === 0) return;
-      if (!notes_addresses) {
-        await ask({ ...scope, found });
-        return;
-      }
-      let addresses: string[] = [];
-      let chars = 0;
-      for (const address of written) {
-        chars += address.length;
-        if (chars > SENT_FILE_ADDRESSES_CHARS_PER_CALL) {
-          await ask({ ...scope, addresses });
-          addresses = [];
-          chars = address.length;
-        }
-        addresses.push(address);
-      }
-      await ask({ ...scope, found, addresses });
+      if (found.length > 0) await ask({ ...scope, found });
     } catch (error) {
       options.warn("worker.sent_files.not_checked", {
         error_name: error instanceof Error ? error.name : "UnknownError",

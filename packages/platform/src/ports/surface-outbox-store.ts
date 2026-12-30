@@ -1197,14 +1197,6 @@ export interface SurfaceCardSettleStore {
   abandon(fence: SurfaceCardFence, error: string): Promise<boolean>;
 }
 
-/** What a post shows, kept before it goes out: one it fails for is not sent. */
-export interface SurfacePostedWords {
-  keepWords(
-    row: Pick<SurfaceOutboxClaim, "sessionId" | "conversationTurnId">,
-    post: { text: string; blocks: readonly unknown[] },
-  ): Promise<void>;
-}
-
 export interface SurfaceOutboxStore {
   /** Absent in stores without the thread status table. */
   threadStatus?: SurfaceThreadStatusStore;

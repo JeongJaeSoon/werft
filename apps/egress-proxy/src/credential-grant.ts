@@ -276,7 +276,7 @@ export type ExchangeSince = {
  * `redirect_hosts` is the list its redirects are followed to
  * (`registered-redirects`); and that it reads who a grant charges from its
  * `billing_ref` and marks, and hands the ref back as given (`billing-ref`);
- * and that it says by digest what a call puts into its tool when asked
+ * and that it says by digest which call of a tool it asks for
  * (`tool-input`).
  */
 export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects,billing-ref,tool-input`;

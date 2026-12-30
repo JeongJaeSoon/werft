@@ -460,18 +460,24 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "Nothing was handed on: you hand no work to other agents. The person can ask that agent themselves, once told which one to ask and what to ask it.",
   ),
   PAGE_ADDRESS_NOT_ONE: fixable(
-    "The page was not read: this is not the address of a web page.",
+    "The page was not read: this is not the address of a web page, or it is too long or names a user, which no page is read at. Tell the person so when they need it.",
   ),
   PAGE_ANSWERED_NONE: told("outside", {
     message: "The page was not read: its site answered with status {status}.",
     next: ["stop"],
     actor: "service",
   }),
+  PAGE_ASKS_FIRST: fixable(
+    "The page was not read: {address} came from the answer of a connected tool or was led to from a page, so the person is asked before it is read. Call `read_web_page_confirmed` with exactly this address, and they are shown it. In a scheduled run nobody is asked: say in the result that it was not read.",
+  ),
   PAGE_LEADS_ON: final(
     "The page was not read: the address keeps leading to another one.",
   ),
+  PAGE_NOT_ALLOWED: asksRequester(
+    "The page was not read: this person has not allowed this very address. An allow is for one read of the address they were shown. Tell them why it was not read, and that it is read once they write the address in the conversation.",
+  ),
   PAGE_NOT_MET: fixable(
-    "The page was not read: this very address has not come up in this conversation. A web search can bring it up, or the person can give the link.",
+    "The page was not read: this very address has not come up in this conversation. A web search can bring it up. Otherwise tell the person why it was not read, and that it is read once they write the address in the conversation.",
   ),
   PAGE_NOT_OPEN: told("forbidden", {
     message:

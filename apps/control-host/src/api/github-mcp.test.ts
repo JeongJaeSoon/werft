@@ -1527,7 +1527,7 @@ describe("the built-in werft MCP server on stored rows", () => {
           name !== "needs_connection" &&
           name !== WERFT_CODE_CHANNEL_TOOL &&
           // The assistant's alone.
-          name !== "read_web_page" &&
+          !name.startsWith("read_web_page") &&
           !name.endsWith("_routine") &&
           name !== "list_routines",
       ),

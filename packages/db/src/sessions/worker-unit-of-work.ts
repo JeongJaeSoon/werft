@@ -280,7 +280,6 @@ import {
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
-import { keepWrittenAddresses } from "./web-addresses.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import {
   leavesAtBoundary,
@@ -1485,7 +1484,7 @@ export function createPostgresWorkerUnitOfWork(
   options: Parameters<typeof heartbeatLane>[1] & {
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
-    /** For a claim's API connection stand-ins, and the assistant's words. */
+    /** Makes a claim's API connection stand-ins; none without it. */
     secretKey?: SecretBox | null;
     /** `LEAVES_UNSAVED` unless a test says otherwise. */
     leavesUnsaved?: boolean;
@@ -2432,7 +2431,6 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
-          await keepWrittenAddresses(tx, options.secretKey, fence, rows);
           await tellSeatStop(tx, notices, fence, fresh);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);

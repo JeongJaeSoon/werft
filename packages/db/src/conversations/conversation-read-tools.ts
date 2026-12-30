@@ -25,7 +25,6 @@ import {
   storedSourceSet,
   withDirectSources,
 } from "@werft-ai/platform";
-import { textsIn } from "@werft-ai/system/web-addresses";
 import { type SQL, sql } from "drizzle-orm";
 import {
   sessionVisibleTo,
@@ -41,7 +40,6 @@ import {
   sessionCleanedUp,
   shareScopeOf,
   toldSession,
-  type WebAddressBox,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -51,7 +49,6 @@ import {
   threadLinkSession,
   touchSlackPostAuthors,
 } from "../surface/index.ts";
-import { keepAnsweredAddresses } from "./assistant-words.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import {
   lockedDeletedSource,
@@ -198,8 +195,6 @@ const NAMED_READS: readonly string[] = [
  */
 export function createPostgresConversationReadToolStore(
   db: Database,
-  /** For an answer of the assistant's. */
-  box?: WebAddressBox,
 ): ConversationReadToolStore {
   return {
     async toolTurn(turnId) {
@@ -382,11 +377,6 @@ export function createPostgresConversationReadToolStore(
                 SET state = 'voided_by_delete', ended_at = clock_timestamp()
                 WHERE id = ${turnId}::uuid`,
           );
-          // A draft and a brief are shown to the person as an answer is.
-          if (state === "decided") {
-            const { values } = textsIn(decision);
-            await keepAnsweredAddresses(tx, box, turnId, values.join("\n"));
-          }
           // An introduction's tasks are its own row's, beside its words.
           if (state === "decided" && decision.tool === "introduce") {
             await recordIntroductionDrafts(tx, turnId, decision.proposals);

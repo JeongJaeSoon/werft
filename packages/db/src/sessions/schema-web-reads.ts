@@ -1,11 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint,
   bigserial,
   check,
   index,
   pgTable,
-  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -15,26 +13,17 @@ import { sessions, users } from "../schema.ts";
 import { bytea, sqlList } from "../schema-shared.ts";
 
 /**
- * What a row holds the digest of. `met`: an address the session came upon, to
- * the character. The rest is what the assistant wrote itself: an address it
- * put into a tool (`given`) or an answer (`said`), and the host of the first
- * and each value put into a tool.
+ * How a session came upon an address. `met`: it is read as it is. `ask`: the
+ * session's person is asked first.
  */
-export const WEB_ADDRESS_KINDS = [
-  "met",
-  "given",
-  "said",
-  "host",
-  "value",
-] as const;
+export const WEB_ADDRESS_KINDS = ["met", "ask"] as const;
 export type WebAddressKind = (typeof WEB_ADDRESS_KINDS)[number];
 
 /**
- * The web addresses a person's sessions with the assistant met and the ones
- * it wrote, by salted digest alone: a session's, or those of the topic it was
- * opened from. A digest is of what the person or the assistant wrote, so it
- * is shown and logged nowhere, and goes with its session or topic. Of the
- * addresses the assistant wrote, `writtenWebAddresses` keeps the digest.
+ * The web addresses a person's sessions with the assistant came upon, by
+ * keyed digest alone: a session's, or those of the topic it was opened from.
+ * A digest is of what the person wrote or was found for them, so it is shown
+ * and logged nowhere, and goes with its session or topic.
  */
 export const webAddresses = pgTable(
   "web_addresses",
@@ -48,14 +37,12 @@ export const webAddresses = pgTable(
     topicId: uuid("topic_id"),
     /**
      * The topic's turn the address came up in: one row for each, as the
-     * address stays met by the others once the message of one is deleted. A
+     * address stays known by the others once the message of one is deleted. A
      * session needs none, as it does no more work once one of its is.
      */
     conversationTurnId: uuid("conversation_turn_id"),
     kind: text().$type<WebAddressKind>().notNull(),
     digest: bytea().notNull(),
-    /** Of one the assistant wrote, its beginnings: one cut short is still its. */
-    beginnings: bigint({ mode: "bigint" }).array(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -68,9 +55,6 @@ export const webAddresses = pgTable(
       .on(table.topicId, table.kind, table.digest, table.conversationTurnId)
       .where(sql`${table.topicId} IS NOT NULL`),
     index("web_addresses_person_idx").on(table.personId, table.digest),
-    index("web_addresses_beginnings_idx")
-      .using("gin", table.beginnings)
-      .where(sql`${table.beginnings} IS NOT NULL`),
     check(
       "web_addresses_kind_check",
       sql`${table.kind} IN (${sql.raw(sqlList(WEB_ADDRESS_KINDS))})`,
@@ -81,37 +65,6 @@ export const webAddresses = pgTable(
     ),
     check(
       "web_addresses_digest_check",
-      sql`octet_length(${table.digest}) = 32`,
-    ),
-    check(
-      "web_addresses_beginnings_check",
-      sql`(${table.kind} IN ('given', 'said')) = (${table.beginnings} IS NOT NULL)`,
-    ),
-  ],
-);
-
-/**
- * The addresses the assistant wrote (`given`, `said`) in sessions and topics
- * since deleted: whose, and the digests `webAddresses` held. No column may say
- * which session or when. A row goes with its person, or with the assistant.
- */
-export const writtenWebAddresses = pgTable(
-  "written_web_addresses",
-  {
-    personId: uuid("person_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    digest: bytea().notNull(),
-    beginnings: bigint({ mode: "bigint" }).array().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.personId, table.digest] }),
-    index("written_web_addresses_beginnings_idx").using(
-      "gin",
-      table.beginnings,
-    ),
-    check(
-      "written_web_addresses_digest_check",
       sql`octet_length(${table.digest}) = 32`,
     ),
   ],

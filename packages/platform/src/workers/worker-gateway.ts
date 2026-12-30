@@ -51,6 +51,7 @@ import {
   type RuntimeKind,
   sanitizeToolDecision,
   WAITS_FOR_SESSION_REASON,
+  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
@@ -160,7 +161,6 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { assistantToolInput } from "./assistant-tool-input.ts";
 import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -236,7 +236,6 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
-import type { AssistantWebAddresses } from "./ports/web-addresses.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -464,8 +463,6 @@ export function createWorkerGateway(
       WorkspaceMcpEgressDeps,
       "privateUpstream" | "onReceiptError"
     >;
-    /** Absent, the assistant's calls to the built-in tools are not served. */
-    webAddresses?: Pick<AssistantWebAddresses, "keepGiven">;
     onMcpReceiptError?: (error: unknown) => void;
     onAnswerJudgeError?: NonNullable<Parameters<typeof standingAnswers>[4]>;
     // Called when the note on why a model was cut could not be written; the
@@ -1935,7 +1932,6 @@ export function createWorkerGateway(
         token: request.token,
         purpose: "mcp",
       });
-      const keepInput = assistantToolInput(deps.webAddresses, result, request);
       // A built-in server's name is its own: it never goes to a workspace
       // server's decision, and a name neither holds is never granted
       // (`createMcpEgressRoute`).
@@ -1950,12 +1946,11 @@ export function createWorkerGateway(
         throw unanswerable(decision.message, decision.reasonCode);
       }
       if (decision.kind === "refused") throw mcpRefused(decision);
-      await keepInput();
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
         upstream: decision.upstream,
-        ...(result.ofAssistant && decision.reads
+        ...(result.ofAssistant && request.server !== WERFT_MCP_SERVER
           ? { notes_addresses: true as const }
           : {}),
       };

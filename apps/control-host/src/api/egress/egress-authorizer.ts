@@ -60,8 +60,7 @@ import { endedCallOf, recordUsage, usageReportSchema } from "./usage.ts";
 import {
   answerWebAddresses,
   EGRESS_WEB_ADDRESSES_PATH,
-  givenSchema,
-  MAX_DIGESTS_BODY_BYTES,
+  MAX_REPORT_BODY_BYTES,
 } from "./web-addresses.ts";
 import { grantWebRead, webReadRequestSchema } from "./web-read.ts";
 
@@ -114,8 +113,8 @@ export const EGRESS_EXCHANGES_PATH = "/exchanges";
 // where this route answers, and a proxy asks only of a grant that says so.
 export const EGRESS_PRIVATE_DENY_PATH = "/private-deny";
 // A token, a purpose and, for the object store, one S3 request line and its
-// headers; anything bigger is not a request from the proxy, but for one that
-// says by digest what goes into a tool or came out of one.
+// headers; anything bigger is not a request from the proxy, but for a report
+// of what came out of a tool.
 const MAX_BODY_BYTES = 16 * 1024;
 // The proxy waits for this before the worker's request goes anywhere, so a
 // slow database answers 503 rather than holding the engine's call open. Under
@@ -277,7 +276,6 @@ const authorizeRequestSchema = z.union([
         .strict()
         .optional(),
       regrant: z.boolean().default(false),
-      given: givenSchema.optional(),
     })
     .strict(),
 ]);
@@ -364,10 +362,8 @@ export function createEgressAuthorizer(
     const most =
       url.pathname === EGRESS_MCP_TOOL_LISTS_PATH
         ? MAX_TOOL_LIST_BYTES
-        : url.pathname === EGRESS_WEB_ADDRESSES_PATH ||
-            (url.pathname === EGRESS_AUTHORIZER_PATH &&
-              request.headers.has(EGRESS_TOOL_INPUT_HEADER))
-          ? MAX_DIGESTS_BODY_BYTES
+        : url.pathname === EGRESS_WEB_ADDRESSES_PATH
+          ? MAX_REPORT_BODY_BYTES
           : MAX_BODY_BYTES;
     const declared = Number(request.headers.get("content-length") ?? "0");
     if (!Number.isFinite(declared) || declared > most) {

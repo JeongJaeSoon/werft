@@ -6,7 +6,6 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresAgentStore,
   createPostgresConversationStore,
-  createPostgresPostedWords,
   createPostgresRoutineStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
@@ -238,7 +237,6 @@ async function pass() {
   const outbox = createPostgresSlackOutboxStore(db);
   const wired = wireSlackOutbound({
     posts: outbox,
-    words: createPostgresPostedWords(db, null, null),
     apiUrl: "http://slack.invalid/api/",
     fetch: fetchSlack,
     secrets: secrets(),

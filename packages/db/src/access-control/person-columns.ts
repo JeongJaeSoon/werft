@@ -216,5 +216,4 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   workspace_mcp_servers: { created_by_user_id: "team", deleted_by: "record" },
   workspace_permission_policies: { changed_by: "record" },
   workspaces: { primary_owner_user_id: "asked" },
-  written_web_addresses: { person_id: "asked" },
 };

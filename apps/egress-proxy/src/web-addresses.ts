@@ -1,7 +1,6 @@
+import { domainToUnicode } from "node:url";
 import { approvalInputHash } from "@werft-ai/system/approval-input-hash";
 import {
-  type GivenDigests,
-  givenDigests,
   textsIn,
   webAddressesIn,
   webAddressOf,
@@ -36,30 +35,27 @@ function jsonOf(text: string): unknown {
 }
 
 /**
- * What an MCP call, as it is sent, puts into its tool, and the digest an
- * approval of the call is kept under. `body` is as
- * `mcpCallOf` let it through: it has no name another parser could take for
- * the arguments.
+ * The digest an approval of an MCP tool call, as it is sent, is kept under.
+ * `body` is as `mcpCallOf` let it through: it has no name another parser
+ * could take for the arguments. Undefined for any other message.
  */
-export function toolInputOf(
+export function toolInputHashOf(
   server: string,
   body: Uint8Array,
-): { given: GivenDigests; inputHash?: string } {
+): string | undefined {
   const message = jsonOf(new TextDecoder().decode(body));
-  if (!isRecord(message)) return { given: givenDigests(null) };
-  const { jsonrpc: _version, method: _method, params, ...rest } = message;
-  const { name, ...put } = isRecord(params) ? params : {};
-  return {
-    given: givenDigests({ ...rest, put }),
-    inputHash: approvalInputHash(
-      `mcp__${server}__${name}`,
-      put.arguments ?? {},
-    ),
-  };
+  if (!isRecord(message) || message.method !== "tools/call") return undefined;
+  const { name, arguments: put } = isRecord(message.params)
+    ? message.params
+    : {};
+  return approvalInputHash(`mcp__${server}__${name}`, put ?? {});
 }
 
-/** What came up since it was last asked; null for nothing. */
-type Noted = { given: GivenDigests[]; found: Set<string> };
+/**
+ * What came up since it was last asked; null for nothing. The assistant reads
+ * a `met` one as it is, and asks its person about an `ask` one.
+ */
+type Noted = { met: Set<string>; ask: Set<string> };
 type Notes = {
   /** Whether a stream's event is worth parsing: most are a word of text. */
   wants(data: string): boolean;
@@ -68,14 +64,14 @@ type Notes = {
 };
 
 function notesOf(): Pick<Notes, "take"> & Noted {
-  const notes = { given: [] as GivenDigests[], found: new Set<string>() };
+  const notes: Noted = { met: new Set(), ask: new Set() };
   return {
     ...notes,
     take() {
-      if (notes.given.length === 0 && notes.found.size === 0) return null;
-      const noted = { given: [...notes.given], found: new Set(notes.found) };
-      notes.given.length = 0;
-      notes.found.clear();
+      if (notes.met.size === 0 && notes.ask.size === 0) return null;
+      const noted = { met: new Set(notes.met), ask: new Set(notes.ask) };
+      notes.met.clear();
+      notes.ask.clear();
       return noted;
     },
   };
@@ -83,58 +79,100 @@ function notesOf(): Pick<Notes, "take"> & Noted {
 
 /** A tool's answer: every address in it. An error may only repeat the call. */
 function toolNotes(): Notes {
-  const { found, take } = notesOf();
+  const { ask, take } = notesOf();
   return {
     wants: (data) => data.includes("//"),
     read(message) {
       if (!isRecord(message) || !isRecord(message.result)) return;
       if (message.result.isError === true) return;
-      for (const text of textsIn(message.result).values) {
-        for (const address of webAddressesIn(text)) found.add(address);
+      for (const text of textsIn(message.result)) {
+        for (const address of webAddressesIn(text)) ask.add(address);
       }
     },
     take,
   };
 }
 
+const lettersOf = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 /**
- * A model's answer: the address of each web search result, and what the search
- * was asked. Nothing the model says itself, nor a result's own text.
+ * Whether what was searched for may have made the address found: it names the
+ * address's site or a page of any, or stands whole behind the address's `?`.
+ */
+export function mayComeOf(query: string, address: string): boolean {
+  const asked = decoded(query.normalize("NFKC")).toLowerCase();
+  if (/\/\//.test(asked)) return true;
+  for (const named of webAddressesIn(asked, { bare: true })) {
+    const { pathname, search } = new URL(named);
+    if (pathname !== "/" || search !== "") return true;
+  }
+  const { hostname, search } = new URL(address);
+  const site = hostname.replace(/\.$/, "").split(".").slice(-2).join(".");
+  if (asked.includes(site) || asked.includes(domainToUnicode(site))) {
+    return true;
+  }
+  const letters = lettersOf(asked);
+  return lettersOf(decoded(search)).includes(letters) && search !== "";
+}
+
+/**
+ * A model's answer: the address of each web search result, by what the search
+ * was asked. Nothing the model says itself, nor a result's own text. One whose
+ * search is not in the answer is asked about.
  */
 function searchNotes(): Notes {
-  const { given, found, take } = notesOf();
+  const { met, ask, take } = notesOf();
+  /** What each search was asked, by its call. */
+  const queries = new Map<unknown, string>();
   /** The searches still being written, by their block. */
-  const asked = new Map<unknown, string>();
+  const writing = new Map<unknown, { call: unknown; text: string }>();
   const block = (value: unknown, index?: unknown) => {
     if (!isRecord(value)) return;
     if (value.type === "server_tool_use" && value.name === "web_search") {
-      if (index === undefined) given.push(givenDigests(value.input));
-      else asked.set(index, "");
+      const query = textsIn(value.input).join("\n");
+      if (index !== undefined) writing.set(index, { call: value.id, text: "" });
+      if (query !== "") queries.set(value.id, query);
     }
     if (value.type !== "web_search_tool_result") return;
     if (!Array.isArray(value.content)) return;
+    const query = queries.get(value.tool_use_id);
     for (const result of value.content) {
       if (!isRecord(result) || typeof result.url !== "string") continue;
       const address = webAddressOf(result.url);
-      if (address !== null) found.add(address);
+      if (address === null) continue;
+      const own = query === undefined || mayComeOf(query, address);
+      (own ? ask : met).add(address);
     }
   };
   return {
-    wants: (data) => asked.size > 0 || data.includes("web_search"),
+    wants: (data) => writing.size > 0 || data.includes("web_search"),
     read(message) {
       if (!isRecord(message)) return;
       const { content, content_block: started, index } = message;
       if (Array.isArray(content)) for (const one of content) block(one);
       if (message.type === "content_block_start") block(started, index);
-      const before = asked.get(index);
-      if (before === undefined) return;
+      const search = writing.get(index);
+      if (search === undefined) return;
       if (message.type === "content_block_delta" && isRecord(message.delta)) {
         const part = message.delta.partial_json;
-        if (typeof part === "string") asked.set(index, before + part);
+        if (typeof part === "string") search.text += part;
       }
       if (message.type === "content_block_stop") {
-        asked.delete(index);
-        given.push(givenDigests(jsonOf(before) ?? before));
+        writing.delete(index);
+        const query = textsIn(jsonOf(search.text) ?? search.text).join("\n");
+        if (query !== "") queries.set(search.call, query);
       }
     },
     take,
@@ -231,19 +269,12 @@ export function createAddressNotes(options: {
     source: "search" | "tool",
     noted: Noted,
   ): Promise<void> => {
-    const given: GivenDigests = {
-      addresses: noted.given.flatMap(({ addresses }) => addresses),
-      values: noted.given.flatMap(({ values }) => values),
-    };
-    const reportOf = (found: readonly string[]) =>
-      JSON.stringify({
-        ...grant.charged,
-        source,
-        ...(noted.given.length === 0 ? {} : { given }),
-        found,
-      });
-    let body = reportOf([...noted.found]);
-    if (body.length > MAX_REPORT_BYTES) body = reportOf([]);
+    const reportOf = ({ met, ask }: Noted) =>
+      JSON.stringify({ ...grant.charged, met: [...met], ask: [...ask] });
+    let body = reportOf(noted);
+    if (body.length > MAX_REPORT_BYTES) {
+      body = reportOf({ met: new Set(), ask: new Set() });
+    }
     let status: number | null = null;
     for (let tried = 0; tried < TELL_TRIES; tried++) {
       try {

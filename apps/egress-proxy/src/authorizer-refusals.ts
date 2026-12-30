@@ -9,7 +9,6 @@ import {
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
   PROXY_TOKEN_REFUSED,
-  TOOL_INPUT_REQUIRED,
   TURN_STOPPED,
 } from "./credential-constants.ts";
 import { type Said, saidOf } from "./credential-told.ts";
@@ -66,8 +65,6 @@ export type Refused = {
   turnStopped?: true;
   // The MCP session was begun on another account than the call's now.
   sessionMoved?: true;
-  // Asked again with what goes into the tool.
-  inputRequired?: true;
   // The session's agent has the public package registries off.
   packagesOff?: PackagesOff;
   said?: AgentError;
@@ -94,7 +91,6 @@ function refusedFor(
   const says = (code: string) => status === 403 && hasReasonCode(body, code);
   if (says(TURN_STOPPED)) return { turnStopped: true };
   if (says(MCP_SESSION_MOVED)) return { sessionMoved: true };
-  if (says(TOOL_INPUT_REQUIRED)) return { inputRequired: true };
   if (says(PROVIDER_REQUEST_TOO_LARGE)) return { tooLarge: true };
   if (says(PACKAGES_OFF)) return { packagesOff: packagesOffOf(body) };
   return { said: credentialRefused(body) };

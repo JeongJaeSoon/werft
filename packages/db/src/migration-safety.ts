@@ -178,7 +178,6 @@ export const GROWING_TABLES: readonly string[] = [
   "web_task_drafts",
   "worker_credentials",
   "worker_launches",
-  "written_web_addresses",
 ];
 
 // Tables that stay small enough for any DDL, by why they do. A table whose

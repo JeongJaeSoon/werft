@@ -625,8 +625,6 @@ export {
   dropWebAddressesOfTopics,
   dropWebReadsOfSession,
   keepPersonsAddresses,
-  keepSaid,
-  keepSaidAddresses,
 } from "./web-addresses.ts";
 export { keepWebReadRefusal } from "./web-read.ts";
 export { withheldEventPayload } from "./withheld-events.ts";

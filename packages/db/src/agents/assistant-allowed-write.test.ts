@@ -10,7 +10,6 @@ import type { WorkerGateway } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REDACTED } from "@werft-ai/system";
 import { mcpCallSha256, sha256Hex } from "@werft-ai/system/mcp-confirm";
-import { givenDigests } from "@werft-ai/system/web-addresses";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -58,7 +57,6 @@ const write = (
 ) =>
   callTool(gateway, from, {
     tool: "keep",
-    given: givenDigests(input),
     inputHash: hashOf(input),
     exchangeId: randomUUID(),
     ...over,
@@ -122,6 +120,24 @@ test("[보안] a write nobody allowed does not go out, whatever the tool that re
   expect(await callsOut(db, assistant)).toBe(before);
   expect(await write({ text: "one" }, { tool: "look" })).toStartWith("granted");
   expect(await write({ text: "one" }, {}, agent)).toBe("granted");
+});
+
+test("[보안] nor by a proxy that says nothing of what goes into the tool", async () => {
+  await allowed({ text: "old" });
+  const silent = { toolInput: false, inputHash: undefined };
+  for (const tool of ["keep", "look"]) {
+    expect(await write({ text: "old" }, { tool, ...silent })).toContain(
+      "upgrade the proxy",
+    );
+  }
+  expect(await write({ text: "old" })).toStartWith("granted");
+});
+
+test("the addresses in a connected server's answer are told of, and in Werft's own not", async () => {
+  expect(await callTool(gateway, assistant)).toBe("granted, noted");
+  expect(
+    await callTool(gateway, assistant, { server: "werft", tool: "get_status" }),
+  ).toBe("granted");
 });
 
 test("[보안] the card shows all of it and offers no allow for longer", async () => {

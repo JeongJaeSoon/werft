@@ -2,20 +2,14 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SecretBox } from "@werft-ai/platform";
-import {
-  givenDigests,
-  webAddressDigests,
-} from "@werft-ai/system/web-addresses";
+import { webAddressDigest } from "@werft-ai/system/web-addresses";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  createPostgresSessionPurge,
-  rewrapInstallationMasterKey,
-} from "../index.ts";
+import { rewrapInstallationMasterKey } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { secretValues, webAddresses, writtenWebAddresses } from "../schema.ts";
+import { secretValues, webAddresses } from "../schema.ts";
 import {
   createPostgresSecretStore,
   openSecretStamped,
@@ -23,21 +17,16 @@ import {
 } from "../secrets/index.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
-import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import {
   fixtureWebAddressKey,
   newTestBox,
   testBox,
 } from "../testing/web-address-key.ts";
 import { keepWebAddressKey, webAddressDigester } from "./web-address-key.ts";
-import {
-  keepGivenToTool,
-  keepMetAddresses,
-  sessionMetAddress,
-} from "./web-addresses.ts";
+import { keepWebAddresses, webAddressKindOf } from "./web-addresses.ts";
 
 const ASKED = "https://asked.example/a?id=1";
-const MADE = "https://made.example/x?q=mine";
+const TOLD = "https://told.example/x?q=mine";
 
 let client: PGlite;
 let db: Database;
@@ -60,25 +49,9 @@ async function session(asked = `read ${ASKED}`) {
   const place = { personId: dm.userId as string, sessionId };
   return {
     place,
-    given: () =>
-      keepGivenToTool(db, testBox, place, givenDigests({ note: MADE })),
-    /** A tool answers with the address; whether it is met then. */
-    answered: async (address: string, box: SecretBox) => {
-      await keepMetAddresses(db, box, place, "tool", [
-        webAddressDigests(address),
-      ]);
-      return sessionMetAddress(db, box, place, address);
-    },
+    told: (address = TOLD, box: SecretBox = testBox) =>
+      keepWebAddresses(db, box, place, "ask", [address]),
   };
-}
-
-async function purge(sessionId: string) {
-  await seedSessionCleanup(db, {
-    sessionId,
-    workspaceId: world.workspaceId,
-    state: "purging",
-  });
-  await createPostgresSessionPurge(db, "disabled").rows(sessionId);
 }
 
 const keyRow = async () => {
@@ -107,92 +80,52 @@ const keyItself = async () => {
 
 const hexOf = (digest: Uint8Array) => Buffer.from(digest).toString("hex");
 
-test("[보안] whoever reads the rows alone cannot check a guessed address, in a live session's or in what stays", async () => {
+test("[보안] whoever reads the rows alone cannot check a guessed address", async () => {
   const one = await session();
-  await one.given();
-  const live = await db
-    .select({
-      digest: webAddresses.digest,
-      beginnings: webAddresses.beginnings,
-      kind: webAddresses.kind,
-    })
+  await one.told();
+  const rows = await db
+    .select({ digest: webAddresses.digest, kind: webAddresses.kind })
     .from(webAddresses)
     .where(eq(webAddresses.personId, dm.userId));
-  expect(new Set(live.map(({ kind }) => kind))).toEqual(
-    new Set(["met", "given", "host", "value"]),
+  expect(new Set(rows.map(({ kind }) => kind))).toEqual(
+    new Set(["met", "ask"]),
   );
-  await purge(one.place.sessionId);
-  const left = await db
-    .select({
-      digest: writtenWebAddresses.digest,
-      beginnings: writtenWebAddresses.beginnings,
-    })
-    .from(writtenWebAddresses)
-    .where(eq(writtenWebAddresses.personId, dm.userId));
-  expect(left).toHaveLength(1);
-  const kept = [...live, ...left].flatMap(({ digest, beginnings }) => [
-    hexOf(digest).slice(0, 16),
-    ...(beginnings ?? []).map((one) =>
-      BigInt.asUintN(64, one).toString(16).padStart(16, "0"),
-    ),
+  const kept = rows.map(({ digest }) => hexOf(digest));
+  const guessed = [ASKED, TOLD].flatMap((address) => [
+    address,
+    webAddressDigest(address),
   ]);
-
-  const guessed = [ASKED, MADE]
-    .flatMap((address) => {
-      const { exact, letters, host } = webAddressDigests(address);
-      const root = webAddressDigests(new URL("/", address).href).exact;
-      return [
-        exact,
-        host,
-        `host ${root}`,
-        `host ${new URL(address).host}`,
-      ].concat(Array.from(letters, (_, at) => letters.slice(0, at + 1)));
-    })
-    .concat(givenDigests({ note: MADE }).values);
-  const plain = guessed.flatMap((digest) => [
-    Buffer.from(digest, "base64url").toString("hex").slice(0, 16),
-    createHash("sha256").update(digest).digest("hex").slice(0, 16),
-    ...[one.place.personId, one.place.sessionId].map((salt) =>
-      createHash("sha256")
-        .update(`${salt}\n${digest}`)
-        .digest("hex")
-        .slice(0, 16),
+  const salts = [one.place.personId, one.place.sessionId];
+  const plain = guessed.flatMap((guess) => [
+    Buffer.from(guess, "base64url").toString("hex"),
+    ...["", ...salts.map((salt) => `${salt}\n`)].map((salt) =>
+      createHash("sha256").update(`${salt}${guess}`).digest("hex"),
     ),
   ]);
   expect(kept.filter((digest) => plain.includes(digest))).toEqual([]);
   // With the key, the same guesses are found.
   const digester = await webAddressDigester(db, testBox);
-  const keyed = guessed
-    .flatMap((digest) => [
-      digester.ofPerson(one.place, digest),
-      digester.ofSession(one.place.sessionId, digest),
-      ...digester.beginnings(one.place, digest).slice(-1),
-    ])
-    .map((digest) => hexOf(digest).slice(0, 16));
+  const keyed = guessed.map((guess) =>
+    hexOf(digester.ofPerson(one.place, guess)),
+  );
   expect(kept.filter((digest) => keyed.includes(digest))).toEqual(kept);
 });
 
-test("[보안] after a new master key, what the assistant wrote before is still its own words", async () => {
+test("[보안] after a new master key, what came up before is still known for what it was", async () => {
   const live = await session();
-  await live.given();
-  const gone = await session();
-  const inGone = "https://gone.example/y";
-  await keepGivenToTool(db, testBox, gone.place, givenDigests({ inGone }));
-  await purge(gone.place.sessionId);
-  const after = await session("look into it");
-
+  await live.told();
   const next = newTestBox();
   const moved = await rewrapInstallationMasterKey(db, testBox, next);
   expect(moved.stopped).toBeNull();
+  const came = (box: SecretBox, address: string) =>
+    webAddressKindOf(db, box, live.place, address);
   try {
-    expect(await after.answered(MADE, next)).toBe(false);
-    expect(await after.answered(inGone, next)).toBe(false);
-    expect(await after.answered("https://new.example/", next)).toBe(true);
-    expect(await sessionMetAddress(db, next, live.place, ASKED)).toBe(true);
+    expect(await came(next, ASKED)).toBe("met");
+    expect(await came(next, TOLD)).toBe("ask");
+    await live.told("https://new.example/", next);
+    expect(await came(next, "https://new.example/")).toBe("ask");
     // The key before opens it no more.
-    await expect(
-      sessionMetAddress(db, testBox, live.place, ASKED),
-    ).rejects.toThrow("did not open");
+    await expect(came(testBox, ASKED)).rejects.toThrow("did not open");
   } finally {
     await rewrapInstallationMasterKey(db, next, testBox);
   }
@@ -200,7 +133,7 @@ test("[보안] after a new master key, what the assistant wrote before is still 
 
 test("[보안] without the key, or with one that does not open, nothing is met or kept, and none takes its place", async () => {
   const one = await session();
-  await one.given();
+  await one.told();
   const before = await keyRow();
   const key = await keyItself();
   const count = async () =>
@@ -214,9 +147,8 @@ test("[보안] without the key, or with one that does not open, nothing is met o
   const refusals: unknown[] = [];
   const refusedWith = async (box: SecretBox | undefined) => {
     for (const work of [
-      () => sessionMetAddress(db, box, one.place, ASKED),
-      () =>
-        keepMetAddresses(db, box, one.place, "tool", [webAddressDigests(MADE)]),
+      () => webAddressKindOf(db, box, one.place, ASKED),
+      () => keepWebAddresses(db, box, one.place, "ask", [TOLD]),
     ]) {
       const error = await work().then(
         () => null,
@@ -267,22 +199,16 @@ test("[보안] no other secret's reader reads the key, and its row holds it seal
 
 test("[보안] another key makes another digest of the same address", async () => {
   const place = { personId: dm.userId as string };
-  const { exact } = webAddressDigests(ASKED);
-  const digests = async () => {
+  const digest = async () => {
     const digester = await webAddressDigester(db, testBox);
-    return [
-      hexOf(digester.ofPerson(place, exact)),
-      hexOf(digester.ofSession("s", exact)),
-    ];
+    return hexOf(digester.ofPerson(place, webAddressDigest(ASKED)));
   };
-  const first = await digests();
-  expect(await digests()).toEqual(first);
+  const first = await digest();
+  expect(await digest()).toBe(first);
   await db.execute(sql`DELETE FROM web_addresses`);
-  await db.execute(sql`DELETE FROM written_web_addresses`);
   await db
     .delete(secretValues)
     .where(eq(secretValues.purpose, "web_address_key"));
   await fixtureWebAddressKey(db);
-  const second = await digests();
-  expect(second.filter((digest) => first.includes(digest))).toEqual([]);
+  expect(await digest()).not.toBe(first);
 });

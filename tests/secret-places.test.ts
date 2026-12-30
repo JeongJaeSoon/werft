@@ -157,10 +157,6 @@ const PLACES: Readonly<Record<string, Place>> = {
     0,
     "compares a web address the assistant asks to read",
   ),
-  "apps/control-host/src/wiring/workspace-mcp.ts": at(
-    0,
-    "keeps what went into the assistant's tools",
-  ),
   "packages/db/src/sessions/egress-ca.ts": at(
     3,
     "the egress authority's private key",
