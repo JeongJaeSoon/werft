@@ -537,7 +537,16 @@ describe("an agent finds its own work", () => {
     expect(rest.get(stopped)?.addressRequests).toHaveLength(1);
     expect(rest.get(stopped)?.statusOnly).toBeUndefined();
     // Read in detail, its steps are words too.
-    const read = await finder().read(inPublic(), answered);
+    const working = { title: said, answer: "a look", ended: "running" };
+    const id = await work({ ...working, request: "" });
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(eq(schema.turns.sessionId, id));
+    const [listed] = (await search({})).filter((one) => one.id === id);
+    expect(listed?.statusOnly).toBe(true);
+    const read = await finder().read(inPublic(), id);
+    expect(read?.steps).not.toEqual([]);
     expect(read?.statusOnly).toBeUndefined();
   });
 
