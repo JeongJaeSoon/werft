@@ -257,7 +257,6 @@ export function MemoryDocument({
           </Text>
           {changing ? null : (
             <SegmentedControl
-              size="sm"
               aria-label={t("agent.memory.files.view")}
               value={view.as}
               onValueChange={(as) => setView({ as: as as "read" | "source" })}

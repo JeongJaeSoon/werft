@@ -145,7 +145,7 @@ function CopyText({
       size="icon-sm"
       className={cn(
         // Seen while the pointer is over the part, and always where there is none.
-        "size-7 data-copied:text-(--werft-tone-success-fg) [@media(hover:hover)]:not-focus-visible:not-data-copied:opacity-0 [@media(hover:hover)]:group-hover/code:opacity-100",
+        "data-copied:text-(--werft-tone-success-fg) [@media(hover:hover)]:not-focus-visible:not-data-copied:opacity-0 [@media(hover:hover)]:group-hover/code:opacity-100",
         className,
       )}
     />

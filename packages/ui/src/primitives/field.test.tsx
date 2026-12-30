@@ -364,7 +364,7 @@ describe("Field", () => {
     ).toBe(true);
     expect(buttonVariants()).toContain("h-[var(--werft-control-height)]");
     expect(buttonVariants({ size: "sm" })).toContain(
-      "h-[var(--werft-control-height-sm)]",
+      "h-[var(--werft-button-sm-height)]",
     );
   });
 

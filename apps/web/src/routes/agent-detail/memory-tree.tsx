@@ -290,7 +290,6 @@ export function MemoryTree({
       {picked === null ? (
         <div className="flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-1.5">
           <SegmentedControl
-            size="sm"
             aria-label={t("agent.memory.files.shown")}
             value={fresh ? "fresh" : "all"}
             onValueChange={(value) => onFresh(value === "fresh")}

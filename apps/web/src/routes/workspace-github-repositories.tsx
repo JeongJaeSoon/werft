@@ -312,7 +312,6 @@ export function RepositorySheet({
                 </FieldLabel>
                 <NativeSelect
                   id={selectId}
-                  size="sm"
                   value={String(data.installation_id ?? "")}
                   onChange={(event) => {
                     setInstallation(Number(event.target.value));

@@ -70,6 +70,13 @@ describe("one set of sizes on every screen", () => {
         ),
       ]
         .filter((part) => part.checkVisibility() && part.offsetWidth > 1)
+        // Allow, deny and what stands beside them have a size of their own.
+        .filter(
+          (part) =>
+            !part.closest(
+              '[data-slot="request-answers"], [data-window-buttons]',
+            ),
+        )
         .map((part) => {
           const style = getComputedStyle(part);
           // A field's own 44px holds a clear border around the line drawn.
@@ -79,7 +86,7 @@ describe("one set of sizes on every screen", () => {
             (part.matches("input, select") && clear > 1 ? 2 * clear + 2 : 0);
           return [
             part.hasAttribute("data-werft-button")
-              ? `button ${part.dataset.size ?? "default"}`
+              ? `button ${part.dataset.size ?? "default"}${part.dataset.size === "sm" && part.closest("tr, li, [data-slot$='-row']") ? " in a row" : ""}`
               : (part.dataset.slot ?? ""),
             part.matches("[data-werft-button], input, select")
               ? `${height}/${Number.parseFloat(style.fontSize)}`
@@ -88,14 +95,16 @@ describe("one set of sizes on every screen", () => {
         }),
     );
 
-  // A section heading's `sm` buttons stand as high as any; a row's are lower.
+  // An `sm` button stands as high as any other; only a row's are lower.
   test.each([
     [
       390,
       {
         "button default": ["36/15"],
+        "button icon": ["36/15"],
         "button icon-sm": ["32/15"],
-        "button sm": ["32/15", "36/15"],
+        "button sm": ["36/15"],
+        "button sm in a row": ["32/15"],
         input: ["36/16"],
         "native-select": ["36/15"],
         "segmented-control": ["36"],
@@ -108,7 +117,8 @@ describe("one set of sizes on every screen", () => {
       {
         "button default": ["32/14"],
         "button icon-sm": ["28/14"],
-        "button sm": ["28/14", "32/14"],
+        "button sm": ["32/14"],
+        "button sm in a row": ["28/14"],
         input: ["32/14"],
         "native-select": ["32/14"],
         "segmented-control": ["32"],
@@ -121,7 +131,8 @@ describe("one set of sizes on every screen", () => {
       {
         "button default": ["32/14"],
         "button icon-sm": ["28/14"],
-        "button sm": ["28/14", "32/14"],
+        "button sm": ["32/14"],
+        "button sm in a row": ["28/14"],
         input: ["32/14"],
         "native-select": ["32/14"],
         "segmented-control": ["32"],
@@ -138,8 +149,20 @@ describe("one set of sizes on every screen", () => {
         "/members",
         "/sessions",
         "/account",
+        "/agents/new",
+        "/audit-log",
+        // Beside a request's command stands the icon that copies it.
+        "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
+        "/operations/model-calls",
+        "/operations/tools?tool=Read",
+        "/operations/usage",
+        "/settings/workspace/integrations/github?repositories=open",
+        "/settings/workspace/integrations/slack",
+        "/settings/workspace/model-connections?connection=anthropic",
+        "/settings/workspace/monitoring",
         `/agents/${AGENT}?tab=permissions`,
         `/agents/${AGENT}?tab=general`,
+        `/agents/${AGENT}?tab=memory`,
       ].map(async (path) => {
         const page = await open(path, width, { still: true });
         for (const [kind, size] of await drawn(page)) {
@@ -195,6 +218,77 @@ describe("under a finger", () => {
     }
     await page.context().close();
   });
+
+  test.each([390, 820])(
+    "at %i a press anywhere in what is drawn is its own",
+    async (width) => {
+      const taken = await Promise.all(
+        [
+          `/agents/${AGENT}?tab=permissions`,
+          `/agents/${AGENT}?tab=memory`,
+          "/agents/new",
+          "/my-sessions",
+          "/operations/tools",
+          "/settings/workspace/monitoring",
+          "/settings/workspace/network-access",
+          "/settings/workspace/permissions?tab=roles",
+        ].map(async (path) => {
+          const page = await open(path, width, { still: true });
+          const found = await page.evaluate(() => {
+            const CONTROL =
+              "[data-werft-button], [role=checkbox], [role=radio], [role=switch], [data-slot=segmented-control-item]";
+            return [
+              ...document.querySelectorAll<HTMLElement>(`main :is(${CONTROL})`),
+            ].flatMap((part) => {
+              if (!part.checkVisibility() || part.offsetWidth < 3) return [];
+              part.scrollIntoView({ block: "center" });
+              const at = part.getBoundingClientRect();
+              const x = (at.left + at.right) / 2;
+              const y = (at.top + at.bottom) / 2;
+              return [
+                [x, at.top + 1],
+                [x, at.bottom - 1],
+                [at.left + 1, y],
+                [at.right - 1, y],
+              ].flatMap(([left = 0, top = 0]) => {
+                const hit = document
+                  .elementFromPoint(left, top)
+                  ?.closest(`main :is(${CONTROL})`);
+                return hit && hit !== part
+                  ? [`${part.outerHTML.slice(0, 80)} → ${hit.id}`]
+                  : [];
+              });
+            });
+          });
+          await page.context().close();
+          return found.map((one) => `${path} ${one}`);
+        }),
+      );
+      expect(taken.flat()).toEqual([]);
+    },
+  );
+
+  test.each([390, 820])(
+    "at %i the edge of a stacked checkbox changes that one",
+    async (width) => {
+      const page = await open(`/agents/${AGENT}?tab=permissions`, width);
+      const boxes = page.locator("main [role=checkbox]");
+      const states = () =>
+        boxes.evaluateAll((all) =>
+          all.map((one) => one.getAttribute("aria-checked")),
+        );
+      const before = await states();
+      await boxes.first().scrollIntoViewIfNeeded();
+      const at = await box(boxes.first());
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height - 1);
+      expect(await states()).toEqual(
+        before.map((state, index) =>
+          index > 0 ? state : state === "true" ? "false" : "true",
+        ),
+      );
+      await page.context().close();
+    },
+  );
 });
 
 describe("room", () => {

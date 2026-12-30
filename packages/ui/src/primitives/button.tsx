@@ -50,7 +50,8 @@ export const buttonVariants = cva(
       },
       size: {
         default: "h-[var(--werft-control-height)] px-3",
-        sm: "h-[var(--werft-control-height-sm)] px-2",
+        // Lower only inside a row: styles.css says which it stands in.
+        sm: "h-[var(--werft-button-sm-height)] px-[var(--werft-button-sm-padding)]",
         icon: "size-[var(--werft-control-height)]",
         "icon-sm": "size-[var(--werft-control-height-sm)]",
       },

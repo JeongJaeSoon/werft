@@ -193,7 +193,7 @@ function CarryButton({
     size: main ? "default" : "sm",
     className: main
       ? "max-md:w-full"
-      : "h-auto min-h-[var(--werft-control-height-sm)] max-w-full whitespace-normal py-0.5 text-start",
+      : "h-auto min-h-[var(--werft-button-sm-height)] max-w-full whitespace-normal py-0.5 text-start",
   } as const;
   return reason === undefined ? (
     <Button asChild {...look}>

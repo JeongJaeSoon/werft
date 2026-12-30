@@ -794,8 +794,8 @@
     }
   }
 
-  @media (width < 48rem) {
-    /* A choice and its words, one of a list: a thumb apart from the next. */
+  @media (width < 64rem) {
+    /* A choice and its words, one of a list: a finger apart from the next. */
     [data-slot="field"][data-orientation="horizontal"]:has(
         > :is([role="checkbox"], [role="radio"])
       ) {
@@ -983,6 +983,31 @@
   }
 
   /* Controls --------------------------------------------------------------- */
+
+  /*
+   * How high an `sm` button stands is said by where it is: lower inside a row,
+   * as high as any other button outside one, and in a card or a notice inside
+   * a row. A button drawn as text keeps to its line.
+   */
+  :root,
+  :is(
+      [data-slot="card"],
+      [data-slot="alert"],
+      [data-slot="approval-card"],
+      [data-slot="question-card"],
+      [data-slot="chat-list"] > li
+    ) {
+    --werft-button-sm-height: var(--werft-control-height);
+    --werft-button-sm-padding: var(--werft-space-3);
+  }
+  tr,
+  li,
+  [data-slot$="-row"],
+  [data-slot="file-card"],
+  [data-werft-button][data-variant="link"] {
+    --werft-button-sm-height: var(--werft-control-height-sm);
+    --werft-button-sm-padding: var(--werft-space-2);
+  }
 
   /*
    * An input or a select where a finger presses it: 44px tall itself, as it can

@@ -104,7 +104,6 @@ export function CallGraph(props: CallGraphProps): JSX.Element {
           {m.graph}
         </h2>
         <SegmentedControl
-          size="sm"
           aria-label={m.graphShows}
           value={view}
           onValueChange={(value) => onViewChange(value as CallsView)}

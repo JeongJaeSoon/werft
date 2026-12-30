@@ -148,7 +148,7 @@ export function SettingsSection({
             {badge}
           </div>
           {actions ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-2 [&_[data-werft-button][data-size=sm]]:h-[var(--werft-control-height)] [&_[data-werft-button][data-size=sm]]:px-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {actions}
             </div>
           ) : null}
