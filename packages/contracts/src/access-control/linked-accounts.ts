@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { receiptAcceptedResponseSchema } from "../api/receipt.ts";
+import { workspacePathOf } from "../shared/console-menu.ts";
 import {
   receiptIdSchema,
   revisionSchema,
@@ -145,8 +146,7 @@ export const LINK_MESSAGES = {
   githubTaken:
     "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
   githubExists: "이미 연결된 GitHub 계정이 있습니다. 해제한 뒤 다시 연결하세요",
-  githubUnset:
-    "오너가 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+  githubUnset: `오너가 ${workspacePathOf("github").ko}에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다`,
 } as const;
 
 export type LinkedAccountProvider = z.infer<typeof linkedAccountProviderSchema>;

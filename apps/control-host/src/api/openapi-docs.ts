@@ -3,6 +3,7 @@ import {
   CSRF_HEADER_VALUE,
   type SessionScope,
 } from "@werft-ai/contracts";
+import { workspacePathOf } from "@werft-ai/contracts/console-menu";
 
 // Prose the OpenAPI generator (openapi.ts) assembles into the document. Every
 // statement here describes behavior enforced elsewhere; change it with the code.
@@ -299,9 +300,11 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   SLACK_INSTALL_CONFLICT:
     "This Slack app is already installed in that Slack team for another workspace.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an owner to set up Slack in App integrations.",
+    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). " +
+    `Ask an owner to set it up in ${workspacePathOf("slack").en}.`,
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an owner to finish user linking in App integrations > GitHub.",
+    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). " +
+    `Ask an owner to finish user linking in ${workspacePathOf("github").en}.`,
 };
 
 function when(
