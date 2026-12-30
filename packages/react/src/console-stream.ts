@@ -285,6 +285,12 @@ export function useConsoleStream(enabled = true): { live: boolean } {
       },
       onEvent: (event) => {
         if (event.event === "resync") {
+          // Told as a frame of no session: who listens for frames may have
+          // missed some.
+          queryClient.setQueryData(
+            consoleFrameKey(client, "resync"),
+            ++framesDrawn,
+          );
           resync();
           return;
         }
