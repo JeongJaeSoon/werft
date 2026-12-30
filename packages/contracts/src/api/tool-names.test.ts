@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  builtinMcpToolOf,
   isMcpServerWildcard,
   isMcpToolName,
   mcpServerWildcard,
   mcpToolNameSchema,
   mcpToolOfServer,
+  mcpToolParts,
 } from "./tool-names.ts";
 
 describe("the mcp__ name rule", () => {
@@ -74,6 +76,29 @@ describe("the mcp__ name rule", () => {
     expect(mcpToolOfServer("mcp__docs___read", "docs_")).toBe(true);
     expect(mcpToolOfServer("mcp__docs__read", "docs_")).toBe(false);
     expect(mcpToolOfServer("mcp__docs__", "docs")).toBe(false);
+  });
+
+  test("a built-in server's tool is told by the server's whole name", () => {
+    for (const server of ["github", "werft"] as const) {
+      expect(builtinMcpToolOf(server, `mcp__${server}__search`)).toBe("search");
+      for (const other of [`${server}_`, `${server}_x`, "docs"]) {
+        expect(builtinMcpToolOf(server, `mcp__${other}__search`)).toBeNull();
+      }
+    }
+  });
+
+  test.each([
+    ["mcp__werft__post_to_thread", { server: "werft", tool: "post_to_thread" }],
+    ["mcp__werft___send", { server: "werft_", tool: "send" }],
+    ["mcp__github____send", { server: "github_", tool: "_send" }],
+    ["mcp__github_x__send", { server: "github_x", tool: "send" }],
+    ["mcp__docs___read", { server: "docs", tool: "_read" }],
+    ["mcp__docs__", null],
+    ["mcp____read", null],
+    ["mcp__docs", null],
+    ["Read", null],
+  ])("%s is shown by its server and tool", (name, parts) => {
+    expect(mcpToolParts(name)).toEqual(parts);
   });
 
   test("a name past an id ending in _ must leave a tool of its own", () => {

@@ -54,13 +54,14 @@ import {
 import {
   checkOfReceipt,
   connectionFor,
-  DISCONNECTED,
   heldConnection,
   heldServer,
   listedColumns,
   lockedConnection,
+  RECONNECTED,
   signsInWith,
   subjectOfReceipt,
+  takenOut,
   writeReceipt,
 } from "./workspace-mcp-rows.ts";
 import {
@@ -147,15 +148,19 @@ async function holdServersOf(
 
 /**
  * Drops `subject`'s connections, row and secrets, in one workspace or (null)
- * all of them: the agent is deleted or changes its managing team, or the
- * person's access ends. Those to the servers in `except` stay. Their tokens
- * are set aside to be revoked after the commit.
+ * all of them: the agent is deleted or (`agentStays`, which leaves the rows
+ * disconnected with their lists) changes its managing team, or the person's
+ * access ends. Those to the servers in `except` stay. Their tokens are set
+ * aside to be revoked after the commit.
  */
 export async function dropWorkspaceMcpConnectionsOf(
   tx: Database,
   workspaceId: string | null,
   subject: Exclude<WorkspaceMcpSubject, { kind: "workspace" }>,
-  except: ReadonlySet<string> = new Set(),
+  {
+    except,
+    agentStays,
+  }: { except?: ReadonlySet<string>; agentStays?: true } = {},
 ): Promise<number> {
   const ref = workspaceMcpSubjectRef(subject);
   await holdServersOf(
@@ -183,12 +188,13 @@ export async function dropWorkspaceMcpConnectionsOf(
     )
     .orderBy(asc(workspaceMcpConnections.serverId))
     .for("update", { of: workspaceMcpConnections });
-  const held = connected.filter(({ server }) => !except.has(server.id));
+  const held = connected.filter(({ server }) => !except?.has(server.id));
   // All of them first: none is a use of its account that goes on.
-  for (const { server } of held) {
-    await tx
-      .delete(workspaceMcpConnections)
-      .where(connectionOf(server.id, ref));
+  for (const { server, connection } of held) {
+    const row = connectionOf(server.id, ref);
+    await (agentStays
+      ? tx.update(workspaceMcpConnections).set(takenOut(connection)).where(row)
+      : tx.delete(workspaceMcpConnections).where(row));
   }
   for (const { server, connection } of held) {
     await setTokenAside(tx, {
@@ -490,8 +496,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...DISCONNECTED,
-            state: "active",
+            ...RECONNECTED,
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
             generation: sql`${workspaceMcpConnections.generation} + 1`,
@@ -569,7 +574,7 @@ export function createPostgresWorkspaceMcpStore(
           if (own || (row.authKind ?? server.authKind) !== "oauth") continue;
           await tx
             .update(workspaceMcpConnections)
-            .set({ ...DISCONNECTED, generation: row.generation + 1 })
+            .set(takenOut(row))
             .where(connectionOf(server.id, row.subject));
         }
         await writeReceipt(
@@ -825,8 +830,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...DISCONNECTED,
-            state: "active",
+            ...RECONNECTED,
             generation,
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
@@ -892,10 +896,11 @@ export function createPostgresWorkspaceMcpStore(
             revocationId: null,
           };
         }
-        const generation = connection.generation + 1;
+        const out = takenOut(connection);
+        const { generation } = out;
         await tx
           .update(workspaceMcpConnections)
-          .set({ ...DISCONNECTED, generation })
+          .set(out)
           .where(connectionOf(server.id, ref));
         const revocationId = await setTokenAside(tx, {
           server,
@@ -1161,8 +1166,7 @@ export function createPostgresWorkspaceMcpStore(
           await tx
             .update(workspaceMcpConnections)
             .set({
-              ...DISCONNECTED,
-              state: "active",
+              ...RECONNECTED,
               connectedByUserId:
                 bearerToken === null ? null : input.actorUserId,
               connectedAt: DB_NOW,
@@ -1260,7 +1264,7 @@ export function createPostgresWorkspaceMcpStore(
       });
     },
 
-    ...toolListWrites(db),
+    ...toolListWrites(db, writeSystemReceipt),
     ...serviceAccountWrites({
       transaction: (work) => secretTransaction(db, sealed(), work),
       writeSecretInTx,
@@ -1287,7 +1291,11 @@ export function createPostgresWorkspaceMcpStore(
         if (save.result !== null) {
           await tx
             .update(workspaceMcpServers)
-            .set({ toolDefault: input.toolDefault, toolChoices: save.words })
+            .set({
+              toolDefault: input.toolDefault,
+              toolChoices: save.words,
+              toolsOff: save.off,
+            })
             .where(eq(workspaceMcpServers.id, server.id));
           receiptId = await writeSucceededReceipt(tx, input.principal, {
             operation: "set_workspace_mcp_tools",
@@ -1416,16 +1424,14 @@ export function createPostgresWorkspaceMcpStore(
             [...PERSON_PURPOSES, "mcp_bearer_token"],
             row.subject,
           );
-          // The workspace's row stays, disconnected; another subject's goes.
+          // A person's row goes; the others stay, disconnected.
           const where = connectionOf(server.id, row.subject);
-          if (row.subject === SUBJECT) {
-            await tx
-              .update(workspaceMcpConnections)
-              .set({ ...DISCONNECTED, generation: row.generation + 1 })
-              .where(where);
-          } else {
-            await tx.delete(workspaceMcpConnections).where(where);
-          }
+          await (row.subject.startsWith("user:")
+            ? tx.delete(workspaceMcpConnections).where(where)
+            : tx
+                .update(workspaceMcpConnections)
+                .set(takenOut(row))
+                .where(where));
         }
         let receiptId: string | null = null;
         if (before.join() !== after.join()) {
