@@ -164,7 +164,7 @@ export function AppSidebar({
           <AppNavList aria-label={t("nav.label")}>
             <AppNavTitle>{t("menu.workspaceSettings")}</AppNavTitle>
             {settings.map((group) => (
-              <AppNavGroup key={group.label} label={t(group.label)}>
+              <AppNavGroup key={group.label} label={t(group.label)} tight>
                 {group.items.map((item) => (
                   <MenuRow key={item.id} item={item} onNavigate={onNavigate} />
                 ))}

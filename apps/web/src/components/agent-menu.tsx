@@ -151,13 +151,7 @@ export function AgentNavList({
       </div>
       {menu.map((group) =>
         group.label ? (
-          <AppNavGroup
-            key={group.id}
-            label={t(group.label)}
-            // Tighter than the settings' groups: five of them and sixteen
-            // rows fit a laptop's window without scrolling.
-            className="h-7 pt-2 group-data-[collapsed=true]/app-nav:h-1 group-data-[collapsed=true]/app-nav:p-0"
-          >
+          <AppNavGroup key={group.id} label={t(group.label)} tight>
             {group.items.map(row)}
           </AppNavGroup>
         ) : (
