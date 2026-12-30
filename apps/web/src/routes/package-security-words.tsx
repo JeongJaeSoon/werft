@@ -112,7 +112,10 @@ function StateWords({
   return (
     <>
       <StatusText status={dot}>{label}</StatusText>
-      {more ? <span className="text-subtle-foreground"> {more}</span> : null}
+      {more ? " " : null}
+      {more ? (
+        <span className="text-subtle-foreground md:inline-block">{more}</span>
+      ) : null}
     </>
   );
 }

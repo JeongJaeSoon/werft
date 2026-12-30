@@ -69,6 +69,7 @@ const UPDATE = {
   repository_id: "app",
   name: "acme/app",
   state: "none" as const,
+  last_checked_at: null,
   packages: [],
   session: null,
   pull_request: null,

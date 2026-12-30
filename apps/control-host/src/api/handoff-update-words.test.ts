@@ -89,7 +89,7 @@ async function reads(sessionId: SessionId, of = update) {
   await db
     .update(turns)
     .set({ status: "running", attemptId, startedAt: new Date() })
-    .where(eq(turns.id, last?.id ?? ""));
+    .where(eq(turns.id, last?.id ?? 0));
   const kept = await createPostgresWorkReadStore(db).keepForSession(
     { sessionId, attemptId },
     [{ id: of, channels: [], sources: [], staysPrivate: false }],

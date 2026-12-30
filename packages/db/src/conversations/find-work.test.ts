@@ -350,8 +350,12 @@ describe("an agent finds its own work", () => {
     const said =
       "Update the vulnerable packages of acme/app to their fixed versions.";
     const answered = await work({ title: said, answer: "lib is held" });
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(eq(schema.turns.sessionId, answered));
     const [one] = (await search({})).filter(({ id }) => id === answered);
-    expect(one?.statusOnly).toBeUndefined();
+    expect([one?.answer, one?.statusOnly]).toEqual(["lib is held", undefined]);
     // Read in detail, its steps are words too.
     const read = await finder().read(inPublic(), answered);
     expect(read?.statusOnly).toBeUndefined();

@@ -792,6 +792,7 @@ describe("the Dependabot alerts of repositories", () => {
     };
     expect(await save("failed")).toEqual([0, null]);
     expect(await save("read", [found("lib")])).toEqual([1, null]);
+    expect(await save("failed")).toEqual([1, expect.any(Date)]);
     const readAt = new Date("2026-12-28T01:00:00.000Z");
     await db.update(repositoryDependabotAlerts).set({ readAt });
     // However often it fails, what was read stays, and when.

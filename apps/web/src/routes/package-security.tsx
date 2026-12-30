@@ -347,7 +347,9 @@ function PackageList<T>({
                     <TableCell className="text-subtle-foreground">
                       {row.when}
                     </TableCell>
-                    <TableCell>{row.end}</TableCell>
+                    <TableCell className="whitespace-normal md:py-2">
+                      {row.end}
+                    </TableCell>
                   </TableRow>
                 );
               })}

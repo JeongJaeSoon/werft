@@ -15,6 +15,7 @@ import { createTalkRecordTool } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresWorkReadStore } from "../index.ts";
 import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -207,7 +208,7 @@ describe("[보안] whose words close to guests whoever takes them", () => {
   const closes = async (sessionId: string) => {
     const turnId = await plainTurn();
     await toldOf(turnId, sessionId);
-    return (await worksReadBy(db, turnId))?.closed ?? false;
+    return (await worksReadBy(db, turnId)) !== null;
   };
 
   test("a session closed to them for a package update, or for no channel, and no other", async () => {
@@ -261,7 +262,6 @@ test("[보안] a list of titles and states closes what is made of it, and is no 
     sources: [],
     staysPrivate: false,
   };
-  const { createPostgresWorkReadStore } = await import("../index.ts");
   const reads = createPostgresWorkReadStore(db);
   await reads.keepForTurn(told, [{ ...list, statusOnly: true }]);
   const wordsOf = async (turnId: ConversationTurnId) => {
