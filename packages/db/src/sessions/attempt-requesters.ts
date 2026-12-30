@@ -166,7 +166,20 @@ async function outsideRoutineOf(
   return { id: asker.id, by: kind === "guest" ? "guest" : "unconfirmed" };
 }
 
-/** The same of a stored turn, by its row's id. */
+/** Whether a turn is, or goes on from, a run of a routine a member wrote. */
+export async function isMemberRoutineTurn(
+  db: Database,
+  workspaceId: string | null,
+  turn: AskedTurn,
+): Promise<boolean> {
+  return (
+    workspaceId !== null &&
+    askerOf(turn).kind === "routine" &&
+    (await outsideRoutineOf(db, workspaceId, turn)) === null
+  );
+}
+
+/** `outsideRoutineOf` of a stored turn, by its row's id. */
 export async function outsideRoutineOfTurn(
   db: Database,
   workspaceId: string,

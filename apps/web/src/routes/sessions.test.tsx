@@ -4620,6 +4620,88 @@ describe("a turn its worker's lost lease cut off", () => {
     expect(screen.queryByRole("button", CONTINUE)).toBeNull();
   });
 
+  const noticeCard = async () =>
+    (await screen.findByText(GONE, { selector: "p" })).closest(
+      "[data-slot='request-notice']",
+    ) as HTMLElement;
+
+  test("a turn a member's routine opened is gone on from like a person's", async () => {
+    render(() => [
+      {
+        ...lost,
+        created_by: null,
+        routine: { id: OTHER_ID, name: "아침 요약" },
+        continue_refused: null,
+      },
+    ]);
+    expect(within(await card()).getByText(CUT_WHY)).toBeTruthy();
+  });
+
+  test.each([
+    ["writer_unnamed", "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다."],
+    ["source_edited", "원래 글이 바뀌어 이어서 할 수 없습니다."],
+    ["source_deleted", "원래 글이 삭제되어 이어서 할 수 없습니다."],
+    ["context_restarted", "이 세션은 새로 시작해서"],
+    ["agent_budget_zero", "에이전트의 월 예산이 없어"],
+    ["agent_deleted", "에이전트가 삭제되어"],
+    ["emergency_stopped", "긴급 정지 중이라"],
+    ["requester_inactive", "비활성화"],
+    ["checkpoint_unavailable", "저장"],
+    ["one_of_a_newer_server", "이어서 할 수 없습니다."],
+  ])(
+    "a turn nobody can go on from for %s says why in the button's place",
+    async (why, words) => {
+      render(() => [{ ...lost, continue_refused: why }]);
+      const said = await noticeCard();
+      expect(said.textContent).toContain(words);
+      expect(within(said).queryAllByRole("button")).toHaveLength(0);
+      expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+    },
+  );
+
+  test.each([
+    ["en", "The original message was deleted, so it can't be continued."],
+    ["ja", "元のメッセージが削除されたため、続きから進めることはできません。"],
+  ] as const)(
+    "%s: the reason is in the reader's language",
+    async (locale, words) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, resting),
+          [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+            json(200, { answerable: true, items: [] }),
+          [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+            json(200, {
+              items: [{ ...lost, continue_refused: "source_deleted" }],
+              next_cursor: null,
+            }),
+        },
+        locale,
+      );
+      expect(await screen.findByText(words, { exact: false })).toBeTruthy();
+    },
+  );
+
+  test("whoever may not use the agent is told so in the button's place", async () => {
+    render(() => [{ ...lost, continue_refused: null }], undefined, {
+      ...resting,
+      agent: null,
+      agent_hidden: true,
+    } as SessionDetail);
+    expect((await noticeCard()).textContent).toContain(
+      "이 에이전트를 쓸 수 있는 사람만 이어서 할 수 있습니다.",
+    );
+    expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+  });
+
+  test("work another agent gave is not offered to be gone on from", async () => {
+    render(() => [{ ...lost, continue_refused: "handed_work" }]);
+    expect(await screen.findByText(CUT)).toBeTruthy();
+    expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+  });
+
   test.each([
     ["source_edited", "원래 글이 바뀌어 이어서 할 수 없습니다."],
     ["writer_unnamed", "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다."],

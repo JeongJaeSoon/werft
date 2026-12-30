@@ -370,6 +370,11 @@ export const turnSummarySchema = z.object({
     description:
       "What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field.",
   }),
+  // A string where it is read: a client older than a new value still reads the turn.
+  continue_refused: z.string().min(1).nullable().optional().meta({
+    description:
+      "Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field.",
+  }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -386,6 +391,18 @@ export type PostSessionMessageResponse = z.infer<
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
 export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
 export type TurnNotice = z.infer<typeof turnNoticeSchema>;
+/** Why the console cannot go on from a cut-off turn, whoever asks. */
+export type ContinueRefusal =
+  | "writer_unnamed"
+  | "source_edited"
+  | "source_deleted"
+  | "context_restarted"
+  | "agent_budget_zero"
+  | "agent_deleted"
+  | "emergency_stopped"
+  | "requester_inactive"
+  | "checkpoint_unavailable"
+  | "handed_work";
 /**
  * One server a turn used another account than the person's own on, or none,
  * as that person is told of it.

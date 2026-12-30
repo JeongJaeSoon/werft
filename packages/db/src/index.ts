@@ -116,6 +116,7 @@ import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } fr
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
+import { withContinueRefused } from "./sessions/continue-refused.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
 import {
@@ -737,6 +738,10 @@ export const createPostgresSessionReader = (
     ]) {
       found = await read(db, sessionId, found);
     }
+    found = await withContinueRefused(db, sessionId, found, {
+      held: emergencyStopHolds,
+      sources,
+    });
     const seen = await withoutUnseenWords(db, sessionId, found, readBy);
     const messages = seen.map(({ message }) => message);
     const named = await agentsNamedIn(db, sessionId, messages, readBy);

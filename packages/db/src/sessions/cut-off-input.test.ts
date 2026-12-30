@@ -22,6 +22,7 @@ import {
   createPostgresWorkerUnitOfWork,
   createPostgresSessionUnitOfWork as createSurfaceSessionUnitOfWork,
 } from "../index.ts";
+import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import {
   recordBudgetAccountRefusal,
   recordSessionLimitRefusal,
@@ -42,7 +43,7 @@ import {
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { withoutLastTurn } from "../testing/last-turn.ts";
 import { launchSession } from "../testing/launches.ts";
-import { person } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
@@ -1095,9 +1096,214 @@ describe("a cut-off input whose message was edited", () => {
     });
   }
 
-  test("on the web a turn that names no one is not gone on from", async () => {
-    const { sessionId } = await cutOffFromPlace();
-    expect(await continueOf(sessionId, 1, "web")).toBe("writer_unnamed");
-    expect(await continueOf(sessionId, 1)).toBe("accepted");
+  describe("what a turn is read with is what a press on the web comes to", () => {
+    type Cut = Awaited<ReturnType<typeof cutOffFromPlace>>;
+    const first = (
+      { sessionId }: Cut,
+      set: Partial<typeof turns.$inferInsert>,
+    ) =>
+      db
+        .update(turns)
+        .set(set)
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+    const ofRoutine = (cut: Cut, kind: "member" | "guest" | "unknown") =>
+      first(cut, {
+        actorId: null,
+        requesterKind: "routine",
+        requesterId: crypto.randomUUID(),
+        requesterAuth: { method: "routine", slack_user_kind: kind } as never,
+      });
+    const session = (
+      { sessionId }: Cut,
+      set: Partial<typeof sessions.$inferInsert>,
+    ) => db.update(sessions).set(set).where(eq(sessions.id, sessionId));
+    const agent = (
+      { workspaceId }: Cut,
+      set: Partial<typeof agents.$inferInsert>,
+    ) => db.update(agents).set(set).where(eq(agents.workspaceId, workspaceId));
+    const byPerson = (cut: Cut) =>
+      first(cut, { actorId: idOf(asker), requesterKind: "user" });
+
+    const CASES: [
+      name: string,
+      arrange: (cut: Cut) => Promise<unknown>,
+      refused: string | null,
+      onWeb: string,
+      inSlack: string,
+    ][] = [
+      ["a person's", byPerson, null, "accepted", "accepted"],
+      [
+        "a member's routine's",
+        (cut) => ofRoutine(cut, "member"),
+        null,
+        "accepted",
+        "accepted",
+      ],
+      [
+        "a routine's whose writer is a guest",
+        (cut) => ofRoutine(cut, "guest"),
+        "writer_unnamed",
+        "writer_unnamed",
+        "accepted",
+      ],
+      [
+        "a routine's whose writer is not known",
+        (cut) => ofRoutine(cut, "unknown"),
+        "writer_unnamed",
+        "writer_unnamed",
+        "accepted",
+      ],
+      [
+        "one that names no one",
+        async () => {},
+        "writer_unnamed",
+        "writer_unnamed",
+        "accepted",
+      ],
+      [
+        "one whose message was edited",
+        async (cut) => {
+          await byPerson(cut);
+          await markEdited(cut.workspaceId);
+        },
+        "source_edited",
+        "source_edited",
+        "source_edited",
+      ],
+      [
+        "one that carries a message deleted since",
+        async (cut) => {
+          await byPerson(cut);
+          await first(cut, {
+            sources: { direct: [], inherited: [PLACE] } as never,
+          });
+          await markDeleted(cut.workspaceId);
+        },
+        "source_deleted",
+        "source_deleted",
+        "source_deleted",
+      ],
+      [
+        "of a session started over",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { contextRestartRequestedAt: new Date() });
+        },
+        "context_restarted",
+        "superseded",
+        "superseded",
+      ],
+      [
+        "of an agent with a budget of 0",
+        async (cut) => {
+          await byPerson(cut);
+          const [row] = await db
+            .select({ id: agents.id })
+            .from(agents)
+            .where(eq(agents.workspaceId, cut.workspaceId));
+          if (!row) throw new Error("no agent");
+          await saveBudgetLimit(
+            db,
+            cut.workspaceId,
+            { kind: "agent", agentId: row.id },
+            { costUsd: 0 },
+          );
+        },
+        "agent_budget_zero",
+        "agent_budget_zero",
+        "agent_budget_zero",
+      ],
+      [
+        "of a deleted agent",
+        async (cut) => {
+          await byPerson(cut);
+          await agent(cut, { status: "archived" });
+        },
+        "agent_deleted",
+        "agent_deleted",
+        "agent_deleted",
+      ],
+      [
+        "of an agent under an emergency stop",
+        async (cut) => {
+          await byPerson(cut);
+          await agent(cut, {
+            status: "paused",
+            emergencyStoppedAt: new Date(),
+            emergencyStoppedBy: idOf(asker),
+            emergencyStopReason: "stop",
+          });
+        },
+        "emergency_stopped",
+        "emergency_stopped",
+        "emergency_stopped",
+      ],
+      [
+        "of a session whose requester was deactivated",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { takeoverRequiredAt: new Date() });
+        },
+        "requester_inactive",
+        "awaiting_takeover",
+        "awaiting_takeover",
+      ],
+      [
+        "of a session that cannot be saved",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { checkpointPendingReason: "of a newer release" });
+        },
+        "checkpoint_unavailable",
+        "checkpoint_unavailable",
+        "checkpoint_unavailable",
+      ],
+      [
+        "of a session that does another agent's work",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { handedByAgentId: crypto.randomUUID() });
+        },
+        "handed_work",
+        "handed_work",
+        "handed_work",
+      ],
+    ];
+    test.each(CASES)("%s", async (_name, arrange, refused, onWeb, inSlack) => {
+      const cut = await cutOffFromPlace();
+      await arrange(cut);
+      expect((await publicTurn(cut.sessionId, "1"))?.continue_refused).toBe(
+        refused as never,
+      );
+      expect(await continueOf(cut.sessionId, 1, "web")).toBe(onWeb as never);
+      // Taken once already, the same press answers again.
+      expect(await continueOf(cut.sessionId, 1, "slack")).toBe(
+        (onWeb === "accepted" ? "replayed" : inSlack) as never,
+      );
+    });
+
+    test("one a later turn goes on from, or whose own message was deleted, is read with nothing to press", async () => {
+      const behind = await cutOffFromPlace();
+      await byPerson(behind);
+      await send(behind.sessionId, "second input", asker);
+      const deleted = await cutOffFromPlace();
+      await byPerson(deleted);
+      await markDeleted(deleted.workspaceId);
+      for (const { sessionId } of [behind, deleted]) {
+        const read = await publicTurn(sessionId, "1");
+        expect(read && "continue_refused" in read).toBe(false);
+      }
+    });
+
+    test("the turn that goes on from a routine's is the presser's", async () => {
+      const cut = await cutOffFromPlace();
+      await ofRoutine(cut, "member");
+      expect(await continueOf(cut.sessionId, 1, "web")).toBe("accepted");
+      expect(await publicTurn(cut.sessionId, "2")).toMatchObject({
+        message: "first input",
+        created_by: { user_id: idOf(asker) },
+        requester: { kind: "user", id: idOf(asker) },
+      });
+    });
   });
 });

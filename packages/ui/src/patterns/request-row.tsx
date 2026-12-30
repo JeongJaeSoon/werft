@@ -214,7 +214,7 @@ export type RequestNoticeProps = Omit<ComponentProps<"article">, "title"> & {
   /** Said over the title when the reader alone is shown it. */
   readonly onlyYou?: ReactNode;
   /** The one thing to press: a `RequestAnswer`, or a link drawn as one. */
-  readonly answer: ReactNode;
+  readonly answer?: ReactNode;
   /** What to know of it, small, under the title. */
   readonly children?: ReactNode;
 };
@@ -263,7 +263,9 @@ export function RequestNotice({
             ) : null}
           </div>
         </div>
-        <div className="min-w-23 flex-none @max-[35rem]:w-full">{answer}</div>
+        {answer ? (
+          <div className="min-w-23 flex-none @max-[35rem]:w-full">{answer}</div>
+        ) : null}
       </div>
     </article>
   );
