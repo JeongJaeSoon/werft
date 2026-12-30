@@ -4646,7 +4646,7 @@ export interface paths {
         put?: never;
         /**
          * Create an agent and its first card version
-         * @description Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `settings_save.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace owner may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an owner sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an owner names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active team manager answers 409 LAST_AGENT_MANAGER (`details.agent_ids` empty, `details.reason_code` `team_without_manager`): its managers would manage the agent, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace owner, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
+         * @description Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `settings_save.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace owner may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an owner sets one (`PUT /v1/agents/{id}/budget-limit`). It starts with no memory of its own or of any other agent, and reads and writes memory unless `memory_access` says otherwise. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an owner names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active team manager answers 409 LAST_AGENT_MANAGER (`details.agent_ids` empty, `details.reason_code` `team_without_manager`): its managers would manage the agent, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace owner, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7424,7 +7424,7 @@ export interface paths {
         };
         /**
          * The agent's memory setting and the workspace's ceiling
-         * @description `memory_access` is the agent's own setting (`off` by default, `read_only` or `read_write`), `workspace_ceiling` the workspace's ceiling over every agent's (`read_write` by default). A turn gets no more than the lower of the two, and each turn is then judged by where it is asked. The setting may sit above the ceiling when the ceiling was lowered after it was saved: it is left as it was, and comes back into force when the ceiling is raised again. Owners and the agent's managers, signed in; API keys are refused. It changes nothing.
+         * @description `memory_access` is the agent's own setting (`off`, `read_only` or `read_write`, which a new agent starts with unless it was made with another; one made by an earlier release keeps what it had), `workspace_ceiling` the workspace's ceiling over every agent's (`read_write` by default). A turn gets no more than the lower of the two, and each turn is then judged by where it is asked. The setting may sit above the ceiling when the ceiling was lowered after it was saved: it is left as it was, and comes back into force when the ceiling is raised again. Owners and the agent's managers, signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -13094,6 +13094,11 @@ export interface components {
             activate?: boolean;
             /** @description USD a month, to six decimals. Only a workspace owner may send it. Left out, it is 0. */
             monthly_budget_usd?: number;
+            /**
+             * @description Its memory setting. Left out, it is `read_write`. A turn takes the lower of this and the workspace's ceiling, so one above the ceiling is kept and not refused.
+             * @enum {string}
+             */
+            memory_access?: "off" | "read_only" | "read_write";
         };
         UpdateAgentRequest: {
             name?: string;

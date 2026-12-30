@@ -31,9 +31,11 @@ import {
   AlertActions,
   AlertDescription,
   Button,
+  Checkbox,
   ConfirmDialog,
   DisabledReason,
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldLabel,
@@ -144,6 +146,7 @@ type Steps = {
     description?: string;
     managing_team_id?: string;
     character?: AgentCharacter;
+    memory?: boolean;
   };
   job: {
     flow: string;
@@ -152,6 +155,8 @@ type Steps = {
     description?: string;
     managing_team_id?: string;
     character?: AgentCharacter;
+    /** Whether it starts with its memory on. */
+    memory?: boolean;
     card?: unknown;
     /** The agent's instructions as typed; the card sent carries them. */
     instructions?: string;
@@ -229,6 +234,7 @@ interface SavedDraft {
   readonly managingTeamId: string | null;
   readonly managingTeamName: string;
   readonly character: AgentCharacter | undefined;
+  readonly memory: boolean;
   readonly card: CardDraft;
   readonly instructions: string;
   readonly connectionId: string | null;
@@ -278,6 +284,7 @@ function readDraft(flow: string): SavedDraft | null {
           ? draft.managingTeamName
           : "",
       character: characterIn(draft.character),
+      memory: draft.memory !== false,
       card: cardDraftOf(draft.card) ?? EMPTY_DRAFT,
       instructions:
         typeof draft.instructions === "string" ? draft.instructions : "",
@@ -373,6 +380,9 @@ export function NewAgentFlow({
   const [character, setCharacter] = useState(
     characterIn(restored.character) ?? saved?.character,
   );
+  const [memory, setMemory] = useState(
+    (restored.memory ?? saved?.memory) !== false,
+  );
   // The first entry holds no context until written, so coming back to it
   // would start a new flow, apart from the draft this one saved.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, on arrival
@@ -445,7 +455,7 @@ export function NewAgentFlow({
     identityInput.name !== kept.name ||
     identityInput.slug !== kept.slug ||
     identityInput.description !== kept.description ||
-    (saved === null && team !== "") ||
+    (saved === null && (team !== "" || !memory)) ||
     !sameCharacter(character, kept.character) ||
     budgetUsdOf(budget) !== kept.budgetUsd ||
     instructions !== kept.instructions ||
@@ -541,6 +551,7 @@ export function NewAgentFlow({
               card: toApiCard(sent),
               // Refused from anyone who may not set it, even at 0.
               ...(setsBudget ? { monthly_budget_usd: budgetUsd } : {}),
+              ...(memory ? {} : { memory_access: "off" as const }),
               ...unpublished,
             },
           }),
@@ -569,6 +580,7 @@ export function NewAgentFlow({
       managingTeamId: detail.agent.managing_team_id,
       managingTeamName: detail.agent.managing_team_name,
       character: detail.agent.character,
+      memory,
       card: { ...input, judgmentModel: input.judgmentModel ?? "" },
       instructions,
       connectionId: connection,
@@ -672,10 +684,13 @@ export function NewAgentFlow({
               onTeamChange={setTeam}
               character={character}
               onCharacterChange={setCharacter}
+              memory={memory}
+              onMemoryChange={setMemory}
               onNext={(values) =>
                 history.push("job", {
                   ...values,
                   managing_team_id: team,
+                  memory,
                   ...(character ? { character } : {}),
                 })
               }
@@ -893,6 +908,8 @@ function NameStep({
   onTeamChange,
   character,
   onCharacterChange,
+  memory,
+  onMemoryChange,
   onNext,
 }: {
   readonly form: StepForm<typeof agentIdentityStep>;
@@ -904,6 +921,8 @@ function NameStep({
   readonly onTeamChange: (teamId: string) => void;
   readonly character: AgentCharacter | undefined;
   readonly onCharacterChange: (character: AgentCharacter) => void;
+  readonly memory: boolean;
+  readonly onMemoryChange: (memory: boolean) => void;
   readonly onNext: (values: Omit<Steps["job"], "flow">) => void;
 }) {
   const { t } = useI18n();
@@ -1039,6 +1058,19 @@ function NameStep({
         character={character}
         onChange={onCharacterChange}
       />
+      <Field orientation="horizontal">
+        <Checkbox
+          checked={memory}
+          disabled={locked}
+          onCheckedChange={(checked) => onMemoryChange(checked === true)}
+        />
+        <FieldContent>
+          <FieldLabel>{t("agents.flow.memory")}</FieldLabel>
+          <FieldDescription>
+            {t(locked ? "agents.flow.memoryLocked" : "agents.flow.memoryHint")}
+          </FieldDescription>
+        </FieldContent>
+      </Field>
       <Alerts lines={formAlerts(errors, ["name", "slug", "description"])} />
       <StepFooter
         next="name"

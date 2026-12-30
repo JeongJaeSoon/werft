@@ -729,6 +729,7 @@ export function createPostgresAgentStore(
             ...(await newCharacter(tx, input, agentId)),
             managingTeamId: input.managingTeam.id.toLowerCase(),
             packagesEnabled,
+            memoryAccess: input.memoryAccess ?? "read_write",
             conversationShadowAwaitsInvite: true,
             createdBy: input.createdBy,
           })
@@ -781,6 +782,7 @@ export function createPostgresAgentStore(
             managing_team_id: input.managingTeam.id.toLowerCase(),
             monthly_budget_usd: budgetUsd,
             packages_enabled: packagesEnabled,
+            memory_access: input.memoryAccess ?? "read_write",
             default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },
