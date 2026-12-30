@@ -1225,6 +1225,7 @@ export function SessionDetail({
           session={detail}
           title={title}
           received={received}
+          routineSchedule={routineSchedule}
           firstMessage={
             // Work handed over reads as its request, first in the chat.
             first === undefined || handedOver

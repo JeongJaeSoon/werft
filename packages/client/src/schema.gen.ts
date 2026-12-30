@@ -19790,6 +19790,7 @@ export interface components {
             usage?: {
                 pinned_repository_count: number;
                 agent_count: number;
+                agent_count_exact?: boolean;
                 active_session_count: number;
                 user_link: boolean;
             } | null;

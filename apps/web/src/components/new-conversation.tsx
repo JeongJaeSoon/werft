@@ -291,7 +291,13 @@ export function NewConversation({
         >
           <DialogHeader className="text-left">
             <DialogTitle>{name}</DialogTitle>
-            <DialogDescription>{t("shell.start.lead")}</DialogDescription>
+            <DialogDescription>
+              {t(
+                agents.length === 1
+                  ? "shell.start.leadChosen"
+                  : "shell.start.lead",
+              )}
+            </DialogDescription>
           </DialogHeader>
           {/* A fieldset is as wide as its longest line unless told otherwise. */}
           <FieldSet className="min-w-0">
