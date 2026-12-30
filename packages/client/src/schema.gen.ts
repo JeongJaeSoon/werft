@@ -3315,7 +3315,7 @@ export interface paths {
         };
         /**
          * What changed in the sessions you see (SSE)
-         * @description Streams, as Server-Sent Events, how the sessions of your workspace that you see stand right after they change, so a screen can show it before its next read. A `sessions` frame lists each changed session with its status and the ids of the requests a person can still answer in it; a session you do not see (as GET /v1/sessions decides it at that moment) is never in it. The first change after a quiet spell is sent at once; the changes that follow within the next second are sent together when it ends. A `resync` frame means some changes may have gone untold: read what the screen shows again. Frames can be lost, so they only hurry a screen along: keep reading on a clock of your own. The stream sends a `: connected` comment as soon as it opens and a comment keepalive every 15 seconds, and stays open until the client disconnects, the credential is revoked, or the server starts shutting down; then reconnect after backoff. No stream is refused for how many are open, and these streams are counted apart from the session event streams. Reading changes nothing.
+         * @description Streams, as Server-Sent Events, how the sessions of your workspace that you see stand right after they change, so a screen can show it before its next read. A `sessions` frame lists each changed session with its status and the ids of the requests a person can still answer in it; a session you do not see (as GET /v1/sessions decides it at that moment) is never in it. The first change after a quiet spell is sent at once; the changes that follow within the next second are sent together when it ends. A `talk` frame means that your own DM with the agent of `agent_id` changed: read GET /v1/agents/{id}/dm/talk again; no one else's DM is told of. A `resync` frame means some changes may have gone untold: read what the screen shows again. Frames can be lost, so they only hurry a screen along: keep reading on a clock of your own. The stream sends a `: connected` comment as soon as it opens and a comment keepalive every 15 seconds, and stays open until the client disconnects, the credential is revoked, or the server starts shutting down; then reconnect after backoff. No stream is refused for how many are open, and these streams are counted apart from the session event streams. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -3865,7 +3865,7 @@ export interface paths {
          *
          *     The session then rests until a person sends a message; one stopped with an API key goes on with the next message of the same key too. The stopped turn never runs again by itself, though its worker is lost or the server restarts. Input no person sent starts no turn of its own, whether it came before the interrupt or after: its turn ends `cancelled` (`terminal_reason: taken_along`) and its receipt `failed`, and its text goes to the agent as material with the next message. Work the session handed to other agents and still under way ends with it; an answer that had come back is kept as such input, and the model is told which work was not finished. What a person had queued goes on at once. An interrupt by someone who may not control the session stops that turn alone, and the session does not rest: only a wait that turn set, and the answer to work it handed on, stay until they, whoever asked for the turn, or someone who may control the session sends a message. A routine's runs are not held, and end no rest.
          *
-         *     Accepted while the turn runs: the receipt settles when the turn ends, with a result of `{turn_id, terminal, no_op}`. A new request for a turn that has already ended answers `receipt_status: succeeded` at once, and its receipt says `no_op: true` with the terminal the turn reached on its own: the interrupt did nothing. An interrupt accepted while the turn ran is `no_op: true` too when the turn got to another terminal first; when the turn's outcome is unknown, so is the receipt (`status: unknown`, `no_op: false`). A replayed Idempotency-Key answers the receipt's current status instead.
+         *     Accepted while the turn runs: the receipt settles when the turn ends, with a result of `{turn_id, terminal, no_op}`. A new request for a turn that has already ended answers `receipt_status: succeeded` at once, and its receipt says `no_op: true` with the terminal the turn reached on its own: the interrupt did nothing. While work that turn left running goes on (`background_work` on the session's detail), the interrupt stops that work instead, on the same terms: its receipt is `accepted`, and settles with `no_op: false` once none of it runs, or as `unknown` when that was not seen in time; the session keeps its context. An interrupt accepted while the turn ran is `no_op: true` too when the turn got to another terminal first; when the turn's outcome is unknown, so is the receipt (`status: unknown`, `no_op: false`). A replayed Idempotency-Key answers the receipt's current status instead.
          *
          *     **Scope:** `sessions:control` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -6744,7 +6744,7 @@ export interface paths {
         };
         /**
          * The caller's own DM with the agent as one talk
-         * @description What stands in the signed-in person's own DM with the agent itself, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. An item's `kind` is `message`, `answer` or `request`. A `message` has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `threads`: the threads it went to, the first first, each with who put it there (`placed_by`: `agent` or `person`; null where the message itself began the thread), empty for one answered in the DM. A message written inside a thread is not here; a conversation from before the DM was one talk is here as its first message, whose thread it is. An `answer` is what a thread's work answered a message of the DM with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; both name the thread's `topic_id`, the `session_id` and the `turn_id` in it, and what was asked inside the thread is only there. An answer's `text` is null when it has none or when what it answers was deleted in Slack. The work of a session the caller may not read is left out. `topic_id` is the talk that new messages go on, null until the first one: POST /v1/agents/{id}/dm/messages with `topic_id` null writes there. `in_slack` links the DM in Slack once it is known there. `hidden_topics`, `open`, `dm_enabled` and `rollout_on` are as in GET /v1/agents/{id}/dm/messages. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
+         * @description What stands in the signed-in person's own DM with the agent itself, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. An item's `kind` is `message`, `answer` or `request`. A `message` has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `threads`: the threads it went to, the first first, each with who put it there (`placed_by`: `agent` or `person`; null where the message itself began the thread), empty for one answered in the DM. A message written inside a thread is not here; a conversation from before the DM was one talk is here as its first message, whose thread it is. An `answer` is what a thread's work answered a message of the DM with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; both name the thread's `topic_id`, the `session_id` and the `turn_id` in it, and what was asked inside the thread is only there. What the work says on its own after that turn ended, as of a job left in the background, is an `answer` of the same turn with an `id` of its own. An answer's `text` is null when it has none or when what it answers was deleted in Slack. The work of a session the caller may not read is left out. `topic_id` is the talk that new messages go on, null until the first one: POST /v1/agents/{id}/dm/messages with `topic_id` null writes there. `in_slack` links the DM in Slack once it is known there. `hidden_topics`, `open`, `dm_enabled` and `rollout_on` are as in GET /v1/agents/{id}/dm/messages. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -14021,6 +14021,11 @@ export interface components {
             } | null;
             /** @description The requests GET /v1/sessions/{id}/pending-requests lists, counted in the same read as status, parked sessions included: status reads needs_input exactly when this is above zero and the session would otherwise read running or, parked, idle. */
             pending_request_count: number;
+            /** @description What still runs in the background after the session's last turn `turn_id` ended, while no turn is open: POST /v1/sessions/{id}/interrupt with that turn stops it. `stopping` while its worker is told to; false again once that has taken two minutes. Null when nothing runs. Absent from a server older than the field, whose interrupt does not stop it. */
+            background_work?: {
+                turn_id: string;
+                stopping: boolean;
+            } | null;
             attention: ({
                 /** @constant */
                 code: "PAUSE_BLOCKED";
@@ -15134,6 +15139,13 @@ export interface components {
                     /** @description The requests of the session a person can still answer now, as GET /v1/sessions/{id}/pending-requests lists them; empty when none. */
                     open_request_ids: string[];
                 }[];
+            };
+        } | {
+            /** @constant */
+            event: "talk";
+            data: {
+                /** Format: uuid */
+                agent_id: string;
             };
         } | {
             /** @constant */
@@ -57625,7 +57637,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The interrupt is stored (`accepted`), or the turn had already ended (`succeeded`, `no_op: true` on the receipt). */
+            /** @description The interrupt is stored (`accepted`), or the turn had already ended with nothing left running (`succeeded`, `no_op: true` on the receipt). */
             202: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

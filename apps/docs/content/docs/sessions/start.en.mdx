@@ -15,6 +15,8 @@ A session is a conversation that runs on an agent's current settings, the ones s
 
 You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Responsible team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
 
+Find agents, sessions and screens by name with the search in the sidebar or ⌘K (Ctrl K on Windows and Linux). On a phone, a tab line at the bottom replaces the sidebar, and the owner screens and **My account** are under **More**.
+
 ## Start on a large repository [#large-repository]
 
 When GitHub says a repository is 200 MB or larger, a new session starts with its commit history and current files only. The contents of old files are downloaded from the repository when one of the agent's commands reads them. The first answer comes sooner by that much. Werft decides from the size, so there is nothing to set.
@@ -43,7 +45,7 @@ From the top, the web console's session screen has the way back to **My sessions
 
 What you can do to the session is in the header. **Pause** (**Resume** for a paused session) is a button of its own, and the menu (⋯) has [**Start over**](#restart), [**Continue in a new session**](#carry-on), **End session**, and **Ask to hide**. An owner's menu also has **Hide conversation** and [**Emergency stop**](#session-emergency-stop) under a line. Only what you can do is shown.
 
-While the agent works and the message box is empty, the button in the box is **Stop this work**. It stops the running turn and leaves the session open. Once you type, it becomes **Send**.
+While the agent works and the message box is empty, the button in the box is **Stop this work**. It stops the running turn and leaves the session open. If background work is still running after a turn ends, the button stays with "Work is running in the background." and stops only that work. The conversation keeps its context, so you can go on. Once you type, it becomes **Send**.
 
 When a session that was cut off goes on from its last checkpoint, a small line above the message box says from when it goes on and what is gone. If something could not be confirmed, that is named too, with a **Check on GitHub** link for a push. There is no button to choose: send a message and it goes on. The conversation keeps a line such as "Went on from the save at 14:02".
 

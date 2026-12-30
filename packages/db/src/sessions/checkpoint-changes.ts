@@ -6,9 +6,13 @@ import {
   transcriptWarnBytes,
   type WorkerFence,
 } from "@werft-ai/platform";
-import { and, eq, gt, gte, lt } from "drizzle-orm";
+import { and, desc, eq, gt, gte, lt } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { checkpointFileChanges, checkpoints } from "../schema.ts";
+import {
+  achievementJudgments,
+  checkpointFileChanges,
+  checkpoints,
+} from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
@@ -40,6 +44,49 @@ export function parentRevisionOf(
     base <= session.contextResetCheckpointRevision
     ? CHECKPOINT_ROOT_PARENT
     : base;
+}
+
+/**
+ * Whether this checkpoint's out/ list is new evidence: it differs from the
+ * parent revision's, path by path, or the session's latest judgment could not
+ * read out/ and gave up.
+ */
+export async function outputsAreEvidence(
+  tx: Database,
+  sessionId: string,
+  parentRevision: number | null,
+  digest: string | null,
+): Promise<boolean> {
+  const [parent] =
+    parentRevision === null
+      ? []
+      : await tx
+          .select({
+            digest: checkpoints.outputsDigest,
+            recorded: checkpoints.outputsRecorded,
+          })
+          .from(checkpoints)
+          .where(
+            and(
+              eq(checkpoints.sessionId, sessionId),
+              eq(checkpoints.revision, parentRevision),
+            ),
+          );
+  // A parent that recorded no list is read as differing.
+  if (parent !== undefined && !parent.recorded) return true;
+  if ((parent?.digest ?? null) !== digest) return true;
+  const [latest] = await tx
+    .select({
+      status: achievementJudgments.status,
+      errorCode: achievementJudgments.errorCode,
+    })
+    .from(achievementJudgments)
+    .where(eq(achievementJudgments.sessionId, sessionId))
+    .orderBy(desc(achievementJudgments.createdAt))
+    .limit(1);
+  return (
+    latest?.status === "failed" && latest.errorCode === "outputs_unavailable"
+  );
 }
 
 /**

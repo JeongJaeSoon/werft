@@ -203,7 +203,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 リファレンス: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
-未開始ターンには `409 TURN_NOT_STARTED`、終了済みターンには変更なしの成功（`no_op: true`）が返ります。
+未開始ターンには `409 TURN_NOT_STARTED`、終了済みターンには変更なしの成功（`no_op: true`）が返ります。終了した最後のターンがバックグラウンド作業を残している場合（セッション詳細の `background_work`）は、その作業を停止します。
 
 ## 一時停止と再開 [#pause-resume]
 

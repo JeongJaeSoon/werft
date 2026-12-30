@@ -233,6 +233,7 @@ export {
   endFollowUpsOfClosed,
   holdFollowUpsOfStop,
 } from "./stopped-follow-ups.ts";
+export { tellTalksOfSource, tellTalksOfTopics } from "./talk-notices.ts";
 export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,

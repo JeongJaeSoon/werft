@@ -224,6 +224,7 @@ import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpEgressDeps,
 } from "./mcp-egress/workspace-mcp-egress.ts";
+import { readAgainIn, tellsToGo } from "./next-input-wire.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -2412,7 +2413,7 @@ export function createWorkerGateway(
       const due = () => stop.aborted || now().getTime() >= deadline;
       const ask = async (budget: SessionBudget) =>
         work.nextInputPending({ fence, budget });
-      let unread = false; // the last fenced read's `handoverUnread`
+      let again: number | undefined; // `readAgainIn` of the last fenced read
       // The first read is fenced, as is every read a poll answers on. A
       // waiting poll asks in between, unlocked, whether it would say anything
       // new: the session row was otherwise locked 4×/s per idle worker.
@@ -2423,7 +2424,8 @@ export function createWorkerGateway(
         const notified = deps.wakeup?.wait(fence.sessionId, woken);
         try {
           const budget = await budgetNow();
-          const pending = first || unread || due() || (await ask(budget));
+          const pending =
+            first || again !== undefined || due() || (await ask(budget));
           if (pending) {
             // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
@@ -2445,14 +2447,12 @@ export function createWorkerGateway(
                 : { skillCalling: deps.skillCalling }),
             });
             if (result.outcome !== "ok") rejected(result);
-            unread = result.handoverUnread === true;
+            again = readAgainIn(result, first, shortPollIntervalMs);
             // No new input comes to a draining attempt or a session over
             // budget, and a worker that is to go is told at once: it ends now.
             if (
               result.input ||
-              (result.draining ??
-                result.stopBackground ??
-                result.leaveUnsaved) === true ||
+              (again === undefined && tellsToGo(result)) ||
               result.blocked !== undefined ||
               due()
             ) {
@@ -2498,11 +2498,11 @@ export function createWorkerGateway(
           // checkpoint owed), or a seat handover's launch row was held: that
           // can lift without a word to this session, so it is read as often as
           // before. A poll waits long only while the queue's head is nothing.
-          const held = unread || (first ? await ask(budget) : pending);
+          const held = first && !again ? await ask(budget) : pending;
           // Not past the caller's deadline: a 1 ms wait costs no poll interval.
           const nap = sleep(
             Math.min(
-              held ? shortPollIntervalMs : pollIntervalMs(),
+              again ?? (held ? shortPollIntervalMs : pollIntervalMs()),
               deadline - now().getTime(),
             ),
             woken,

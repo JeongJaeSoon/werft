@@ -125,7 +125,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // before an idle exit, by command name (stoppedBackgroundCommands), with
   // `reason: "seat_handover"` when it was stopped early for a waiting person,
   // `"worker_change"` when it was so that a new worker takes the next turn,
-  // `"turn_interrupted"` when it went with a turn that was interrupted.
+  // `"turn_interrupted"` when it went with a turn that was interrupted. The
+  // control plane stores STOPPED_BY_PERSON_FIELD beside a wrong reason.
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
@@ -565,6 +566,10 @@ export const consoleEventSchema = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("sessions"),
     data: z.object({ items: z.array(consoleSessionChangeSchema).min(1) }),
+  }),
+  z.object({
+    event: z.literal("talk"),
+    data: z.object({ agent_id: z.uuid() }),
   }),
   z.object({ event: z.literal("resync"), data: z.object({}) }),
 ]);

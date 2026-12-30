@@ -1326,7 +1326,10 @@ export function SessionComposer({
   }, []);
   const noticeRef = useRef<HTMLOutputElement>(null);
   const control = useSessionControl(session.id);
-  const turnId = session.current_turn_id;
+  // With no turn open, what the last one left running is what stops.
+  const background =
+    session.current_turn_id === null ? session.background_work : null;
+  const turnId = session.current_turn_id ?? background?.turn_id ?? null;
   const stop =
     session.admission_state === "active" &&
     turnId !== null &&
@@ -1334,14 +1337,20 @@ export function SessionComposer({
     unavailable?.interrupt === undefined
       ? {
           label: t("session.control.interrupt"),
-          pending: control.isPending,
+          pending: control.isPending || background?.stopping === true,
           onStop: () => {
             setNotice(null);
             control.mutate(
               { action: "interrupt", body: { target_turn_id: turnId } },
               {
+                // How the background work goes has a line of its own.
                 onSuccess: () =>
-                  setNotice({ kind: "notice", text: t(stopSentKey(session)) }),
+                  background
+                    ? undefined
+                    : setNotice({
+                        kind: "notice",
+                        text: t(stopSentKey(session)),
+                      }),
                 onError: (error) =>
                   setNotice({ kind: "error", text: refused(error) }),
               },
@@ -1472,7 +1481,16 @@ export function SessionComposer({
             ? { kind: "notice", text: t("session.wait.queued") }
             : waitsAfterDrain
               ? { kind: "notice", text: t("session.composer.drained") }
-              : null)
+              : background
+                ? {
+                    kind: "notice",
+                    text: t(
+                      background.stopping
+                        ? "session.background.stopping"
+                        : "session.background.running",
+                    ),
+                  }
+                : null)
         }
         className="not-empty:mt-2"
       />

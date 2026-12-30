@@ -24,6 +24,7 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { controlIntents, receipts, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { stillTold } from "./background-stop.ts";
 import {
   type ControlResultEvent,
   logControlResult,
@@ -145,7 +146,8 @@ function stableReasonCode(reason: string | null, outcome: string): string {
  * unknown rather than left accepted, as a terminate is past its deadline. By
  * then the reconciler has asked for the execution to go; if nothing confirms
  * that, nothing else would ever answer. The intent stays open, so the turn's
- * terminal, whenever it is written, still settles the receipt.
+ * terminal, whenever it is written, still settles the receipt. A stop of what
+ * an ended turn left running has as long as its worker is told of it.
  */
 export async function expireOverdueInterrupts(
   db: Database,
@@ -168,6 +170,7 @@ export async function expireOverdueInterrupts(
             eq(controlIntents.kind, INTERRUPT),
             isNull(controlIntents.settledAt),
             lte(controlIntents.issuedAt, fromDbNow(-input.deadlineMs)),
+            sql`NOT (${stillTold(db)})`,
           ),
         ),
     ),
