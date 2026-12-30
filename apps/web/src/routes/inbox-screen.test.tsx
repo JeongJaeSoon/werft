@@ -1631,7 +1631,8 @@ describe("answering", () => {
     expect(document.activeElement === pressed).toBe(true);
     release();
     await waitFor(() => expect(names()).toEqual(["요청 1", "요청 3"]));
-    expect(focused()).toBe("요청 3");
+    // The row leaves in one commit and an effect after it moves the keyboard.
+    await waitFor(() => expect(focused()).toBe("요청 3"));
     await user.click(allowIn("요청 3"));
     expect(posts()).toBe(1);
     await cameUp();
