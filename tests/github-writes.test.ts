@@ -47,6 +47,7 @@ function services(authorization: AuthorizationPolicy) {
       attribution: past,
       consoleOrigin: "https://console.example.com",
       logger: past,
+      work: past,
     }),
     work: createGitHubWorkService({
       authorization,

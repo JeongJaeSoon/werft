@@ -306,6 +306,15 @@ function goneFrom(wait: Wait): "thread" | "pull" | null {
   return onPullRequest(wait) ? "pull" : null;
 }
 
+const GONE_END = {
+  thread: "waits.end.place_gone.thread",
+  pull: "waits.end.place_gone.pull",
+} as const;
+const GONE_NEXT = {
+  thread: "waits.next.place_gone.thread",
+  pull: "waits.next.place_gone.pull",
+} as const;
+
 /** When the session looks again; null for a wait that is for no time. */
 const dueOf = (wait: Wait, locale: Locale): string | null =>
   wait.target.due_at
@@ -324,7 +333,7 @@ export function waitWhen(t: Translate, locale: Locale, wait: Wait): string {
   }
   const gone = goneFrom(wait);
   const reason = gone
-    ? (`waits.end.place_gone.${gone}` as const)
+    ? GONE_END[gone]
     : wait.end_reason && labelOf(END_LABEL, wait.end_reason);
   return [dayOf(wait.ended_at, locale), ...(reason ? [t(reason)] : [])].join(
     " · ",
@@ -508,7 +517,7 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
       : step === "expired"
         ? expiredKey(wait)
         : gone
-          ? (`waits.next.place_gone.${gone}` as const)
+          ? GONE_NEXT[gone]
           : step && labelOf(NEXT_LABEL, step));
   return (
     key &&

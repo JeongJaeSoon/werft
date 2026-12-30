@@ -94,7 +94,7 @@ import {
   askedLanguage,
 } from "../packages/platform/src/surface/asked-language.ts";
 import { EARLIER_POSTS_LABEL } from "../packages/platform/src/surface/own-account-work.ts";
-import { waitTurnInput } from "../packages/platform/src/waits/wait-pass.ts";
+import { followedTurnInput } from "../packages/platform/src/waits/followed-turn.ts";
 import { textLanguage } from "../packages/system/src/index.ts";
 import {
   git,
@@ -1081,22 +1081,19 @@ function asGiven({
   }
   if (review !== undefined) {
     const language = askedLanguage(asks);
-    const woken = waitTurnInput(
-      {
-        repositoryId: REPOSITORY.id,
-        note: null,
-        unasked: true,
-        createdAt: new Date(),
-      },
-      {
-        kind: "pr_review",
-        facts: {
-          pull_request_number: PULL_REQUEST,
-          review_id: REVIEW,
-          review_state: review.state,
-          author: REVIEWER.login,
+    const woken = followedTurnInput(
+      { repositoryId: REPOSITORY.id, note: null, createdAt: new Date() },
+      [
+        {
+          kind: "pr_review",
+          facts: {
+            pull_request_number: PULL_REQUEST,
+            review_id: REVIEW,
+            review_state: review.state,
+            author: REVIEWER.login,
+          },
         },
-      },
+      ],
     );
     return language === null || languageUnsaid
       ? woken

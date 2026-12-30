@@ -1,5 +1,6 @@
 import type { GitHubPullRequestSignal } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { workSignalled } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -44,11 +45,7 @@ export function signalWork(
         ORDER BY w.id
         FOR UPDATE OF w`),
     );
-    const works = rowsOf<{ id: string }>(
-      await tx.execute(sql`
-        UPDATE github_work k SET signalled_at = clock_timestamp()
-        WHERE ${its} RETURNING k.id`),
-    );
+    const works = await workSignalled(tx, its);
     if (waits.length > 0) {
       // Not one being read, whose lease this would end. A wait the agent
       // armed itself does not say whether it is, but by how soon it is due.
@@ -63,6 +60,6 @@ export function signalWork(
                 AND k.ended_at IS NULL AND ${READING})
             ELSE w.next_check_at > now() + interval '2 minutes' END`);
     }
-    return works.length;
+    return works;
   });
 }

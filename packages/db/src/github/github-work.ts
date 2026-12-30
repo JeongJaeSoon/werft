@@ -173,17 +173,20 @@ export async function updateWork(
   change: Partial<
     Pick<
       GitHubWorkRow,
-      | "armAt"
-      | "readingSince"
-      | "readAt"
-      | "repliesOffAt"
-      | "ciTellAt"
-      | "signalledAt"
+      "armAt" | "readingSince" | "readAt" | "repliesOffAt" | "ciTellAt"
     >
   >,
 ): Promise<void> {
   await tx.update(githubWork).set(change).where(eq(githubWork.id, id));
 }
+
+/** GitHub told of `its` work, a condition on `k`; returns how many it is. */
+export const workSignalled = async (tx: Database, its: SQL): Promise<number> =>
+  rowsOf(
+    await tx.execute(sql`
+      UPDATE github_work k SET signalled_at = clock_timestamp()
+      WHERE ${its} RETURNING k.id`),
+  ).length;
 
 /** The wait was armed, by whichever path came first. */
 export const workArmed = (tx: Database, of: WorkedPullRequest) =>

@@ -27,6 +27,7 @@ export {
   webhookTells,
   workArmed,
   workOwnerOf,
+  workSignalled,
   worksToArm,
 } from "./github-work.ts";
 export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
