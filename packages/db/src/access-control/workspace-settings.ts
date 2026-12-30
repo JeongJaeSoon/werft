@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
@@ -23,7 +22,7 @@ import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { changedValues, writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
@@ -221,14 +220,7 @@ function saveOf<Setting extends Record<string, unknown>>(
         operation,
         resource: { kind: "workspace", id: workspaceId },
         workspaceId,
-        result: Object.fromEntries(
-          Object.keys(setting)
-            .filter((name) => !isDeepStrictEqual(before[name], setting[name]))
-            .flatMap((name) => [
-              [`${name}_before`, before[name]],
-              [`${name}_after`, setting[name]],
-            ]),
-        ),
+        result: changedValues(before, setting),
       });
       return { setting, receiptId };
     });
