@@ -157,6 +157,8 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.token": "token",
   "workspaceMcp.register.tokenHint":
     "저장하면 다시 보이지 않고 끝 네 자리만 보입니다. 에이전트는 이 token을 발급한 계정으로 동작합니다.",
+  "workspaceMcp.tokenCharacters":
+    "이 칸에는 공백과 한글을 넣을 수 없습니다. 앞뒤에 딸려 온 공백이 없는지 확인하세요.",
   "workspaceMcp.register.noneHint":
     "인증 없이 부를 수 있는 공개 서버에만 고르세요. 저장하는 자격이 없고, 에이전트의 호출에 Authorization 헤더도 다른 자격도 보내지 않습니다.",
   "workspaceMcp.register.submit": "등록",
@@ -566,6 +568,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.token": "Token",
   "workspaceMcp.register.tokenHint":
     "Not shown again once saved; only its last four characters are. Agents run as the account that issued it.",
+  "workspaceMcp.tokenCharacters":
+    "A token has no spaces and no accented or non-English letters. Check for a space before or after it.",
   "workspaceMcp.register.noneHint":
     "Choose this only for a public server that takes no credential. Nothing is stored, and agents' calls send no Authorization header and no other credential.",
   "workspaceMcp.register.submit": "Register",
@@ -983,6 +987,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.token": "token",
   "workspaceMcp.register.tokenHint":
     "保存後は再表示されず、末尾 4 文字だけが見えます。エージェントはこの token を発行したアカウントで動作します。",
+  "workspaceMcp.tokenCharacters":
+    "この欄に空白や日本語は入れられません。前後に空白が付いていないか確認してください。",
   "workspaceMcp.register.noneHint":
     "資格情報なしで呼び出せる公開サーバーにだけ選んでください。何も保存されず、エージェントの呼び出しには Authorization ヘッダーもほかの資格情報も送りません。",
   "workspaceMcp.register.submit": "登録",

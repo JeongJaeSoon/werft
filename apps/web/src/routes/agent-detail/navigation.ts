@@ -102,7 +102,15 @@ export interface AgentSearch {
   readonly judgment_reason?: JudgmentReason;
   /** The same list, narrowed to what became of the judgments. */
   readonly judgment_answer?: JudgmentAnswer;
+  /** The MCP server the MCP page opens at. */
+  readonly server?: string;
 }
+
+/** The MCP server a link opens a page at, by its name. */
+export const mcpServerSearch = ({
+  server,
+}: Record<string, unknown>): Pick<AgentSearch, "server"> =>
+  server === undefined ? {} : { server: String(server) };
 
 export function agentSearch(search: Record<string, unknown>): AgentSearch {
   const tab = AGENT_TABS.find(
@@ -116,6 +124,7 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
     ...(search.judge === "all" ? { judge: "all" as const } : {}),
     ...(judgment_reason ? { judgment_reason } : {}),
     ...(judgment_answer ? { judgment_answer } : {}),
+    ...(tab === "mcp" ? mcpServerSearch(search) : {}),
   };
 }
 
