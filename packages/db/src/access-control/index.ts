@@ -1,4 +1,8 @@
 export {
+  type AccessEndsParts,
+  createPostgresAccessEnds,
+} from "./access-ends.ts";
+export {
   actorMayManage,
   managingTeamAllowed,
 } from "./agent-admins.ts";
@@ -72,6 +76,9 @@ export {
   readAgentStanding,
   relationColumns,
 } from "./locked-relations.ts";
+export { createPostgresLoginDirectoryStore } from "./login-directories.ts";
+export { createPostgresLoginDirectoryAdminStore } from "./login-directory-admin.ts";
+export { providerSecrets } from "./login-providers.ts";
 export {
   lockTeamsForRule,
   teamHasManager,

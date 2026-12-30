@@ -8,12 +8,18 @@ import { memberships, passwordResets } from "../schema.ts";
 export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
   (SELECT u.disabled_at FROM users u WHERE u.id = "memberships"."user_id"))`;
 
+/** What `blocked_at` takes with it as a block ends. */
+export const BLOCK_OFF = {
+  blockedAt: null,
+  blockedVia: null,
+  endedByProviderId: null,
+};
+
 /** A membership turned on again. When it was last cut off is kept. */
 export const MEMBERSHIP_ON = {
   disabledAt: null,
   disabledVia: null,
-  blockedAt: null,
-  blockedVia: null,
+  ...BLOCK_OFF,
 };
 
 /**

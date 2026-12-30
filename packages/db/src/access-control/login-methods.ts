@@ -33,11 +33,7 @@ import {
   userWorkspaceReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
-import {
-  inviteSenderManages,
-  isPrimaryOwner,
-  lockedRole,
-} from "./people-locks.ts";
+import { inviteStands, isPrimaryOwner, lockedRole } from "./people-locks.ts";
 import { loginMethodChanges } from "./primary-owner.ts";
 import { deletePhotoFrom } from "./profiles.ts";
 import {
@@ -455,6 +451,7 @@ async function inviteForSignUp(
       id: invites.id,
       workspaceId: invites.workspaceId,
       invitedBy: invites.invitedBy,
+      email: invites.email,
       acceptedAt: invites.acceptedAt,
       revokedAt: invites.revokedAt,
       live: sql<boolean>`${invites.expiresAt} > ${DB_NOW}`,
@@ -463,11 +460,7 @@ async function inviteForSignUp(
     .where(eq(invites.tokenHash, tokenHash));
   if (!row) return { outcome: "unknown" };
   if (row.acceptedAt !== null) return { outcome: "used" };
-  if (
-    row.revokedAt !== null ||
-    !row.live ||
-    !(await inviteSenderManages(db, row))
-  ) {
+  if (row.revokedAt !== null || !row.live || !(await inviteStands(db, row))) {
     return { outcome: "expired" };
   }
   return { outcome: "pending", inviteId: row.id };

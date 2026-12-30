@@ -61,6 +61,14 @@ export const memberNoticeRecipient = sql`
      AND la.external_user_id ~ '^[UW][A-Z0-9]+$') AS linked_id`;
 type Recipient = { member: boolean; linked_id: string | null };
 
+/** The kinds that go only to who is an owner as they are sent. */
+const TO_OWNERS: ReadonlySet<string> = new Set<MemberNotice["kind"]>([
+  "admin_added",
+  "member_access_ended",
+  "company_accounts_off",
+  "company_accounts_unread",
+]);
+
 const HIDE_ASK = "conversation_hide_asked" satisfies MemberNotice["kind"];
 const DELETION =
   "conversation_deletion_scheduled" satisfies MemberNotice["kind"];
@@ -173,6 +181,9 @@ async function queueNotice(
       userId: input.userId,
       slackUserId: to.linked_id,
       createdAt: DB_NOW,
+      ...(input.delayMs !== undefined && {
+        nextAttemptAt: fromDbNow(input.delayMs),
+      }),
       ...(skip === null
         ? { status: "pending", facts: input.facts }
         : {
@@ -500,8 +511,7 @@ export function createPostgresMemberNoticeStore(
           const skip =
             unreachable(row) ??
             // For who is an owner as it is sent, not as it was queued.
-            ((row.notice.kind === "admin_added" ||
-              row.notice.kind === "member_access_ended") &&
+            (TO_OWNERS.has(row.notice.kind) &&
             !relationHolds("workspace", row.role, "owner")
               ? "not_an_admin"
               : null) ??

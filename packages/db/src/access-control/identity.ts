@@ -58,6 +58,7 @@ import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { companyAccountOff } from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
@@ -1267,7 +1268,11 @@ export async function signInWithExternalIdentity(
             .orderBy(asc(workspaces.createdAt), asc(workspaces.id))
             .limit(1)
         : [];
-      if (!workspace || !jitRole) {
+      if (
+        !workspace ||
+        !jitRole ||
+        (await companyAccountOff(tx, { address: email }))
+      ) {
         return { outcome: "rejected" };
       }
       admission = {

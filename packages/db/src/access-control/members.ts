@@ -59,6 +59,7 @@ import {
   stopRequesterTurns,
 } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
+import { companyAccountOff } from "./company-accounts.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import {
@@ -67,7 +68,7 @@ import {
   lockLoginSettings,
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import { DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
+import { BLOCK_OFF, DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
 import {
   isPrimaryOwner,
   leftWithoutAdmin,
@@ -163,7 +164,9 @@ export async function holdForAccess(
       membershipDisabledAt: memberships.disabledAt,
       userDisabledAt: users.disabledAt,
       blockedAt: memberships.blockedAt,
+      disabledVia: memberships.disabledVia,
       blockedVia: memberships.blockedVia,
+      endedByProviderId: memberships.endedByProviderId,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -334,12 +337,15 @@ export async function releaseSessionsOf(
   return { disabled: false as const, sessionsReleased: released.length };
 }
 
+/** What ended someone's access, and which provider where one did. */
+export type AccessEnder = { via: AccessEndedBy; providerId: string | null };
+
 /** A membership turned off; off, it is not blocked besides. */
-export const offVia = (via: AccessEndedBy) => ({
+export const offVia = ({ via, providerId }: AccessEnder) => ({
+  ...BLOCK_OFF,
   disabledAt: DB_NOW,
   disabledVia: via,
-  blockedAt: null,
-  blockedVia: null,
+  endedByProviderId: providerId,
 });
 
 /** What a cut ended, as its receipt keeps it. */
@@ -463,6 +469,9 @@ async function setAccess(
     if ((current !== null) === disabled) {
       return { outcome: "unchanged", member: memberRecord(target) };
     }
+    if (!disabled && (await companyAccountOff(tx, { userId }))) {
+      return { outcome: "company_account_off" };
+    }
     // No membership comes back on that the sign-in of whoever alone has a
     // password's would land on in place of the owner's one.
     if (
@@ -493,7 +502,11 @@ async function setAccess(
     if (scope === "membership") {
       await tx
         .update(memberships)
-        .set(disabled ? offVia("manager") : MEMBERSHIP_ON)
+        .set(
+          disabled
+            ? offVia({ via: "manager", providerId: null })
+            : MEMBERSHIP_ON,
+        )
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
@@ -604,9 +617,12 @@ function unblock(
         ? { outcome: "self_protected" }
         : { outcome: "unchanged", member: memberRecord(target) };
     }
+    if (await companyAccountOff(tx, { userId })) {
+      return { outcome: "company_account_off" };
+    }
     await tx
       .update(memberships)
-      .set({ blockedAt: null, blockedVia: null })
+      .set(BLOCK_OFF)
       .where(
         and(
           eq(memberships.workspaceId, workspaceId),

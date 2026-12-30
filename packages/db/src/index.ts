@@ -12,7 +12,6 @@ import type {
   SessionReader,
   TurnRecord,
 } from "@werft-ai/platform";
-import { createPostgresAccessEnds as createAccessEndsWith } from "./access-control/access-ends.ts";
 import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "./access-control/managing-team-change.ts";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import {
@@ -137,7 +136,6 @@ import {
   settleEstimatedIn,
 } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
-import { insertSystemReceipt } from "./sessions/index.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { withMessageFiles } from "./sessions/message-files.ts";
 import { createOverviewStoreWith } from "./sessions/overview-reads.ts";
@@ -170,6 +168,7 @@ import {
   sessionPlaceChannelsOf,
   sessionToolsPlaceOf,
 } from "./sessions/workspace-mcp-egress.ts";
+import { accessEndsStores } from "./surface/access-ends-stores.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
@@ -183,10 +182,7 @@ import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
-import {
-  endDepartedAsks,
-  hasDepartedLeftovers,
-} from "./surface/departed-asks.ts";
+import { endDepartedAsks } from "./surface/departed-asks.ts";
 import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
@@ -196,7 +192,6 @@ import {
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
-import { tellOwnersOfAccess } from "./surface/member-access-notices.ts";
 import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
@@ -209,10 +204,6 @@ import { slackSessionInputParticipation } from "./surface/session-input-particip
 import { sessionProgressOf } from "./surface/session-progress.ts";
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
-import {
-  hearAccounts,
-  recordAccountStates,
-} from "./surface/slack-account-states.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
 import { withSentFiles, withUnsentFiles } from "./surface/slack-sent-files.ts";
@@ -824,17 +815,8 @@ export const createPostgresMemberStore = (db: Database): MemberStore => ({
   confirmTokenRevoked: (input) => confirmTokenRevoked(db, input),
 });
 
-/** What ends access as a manager's button does, with nobody pressing it. */
-export const createPostgresAccessEnds = (db: Database) =>
-  createAccessEndsWith(db, {
-    surface: departedTurnsSurface,
-    onAccessCut,
-    writeReceipt: insertSystemReceipt,
-    tellOwners: tellOwnersOfAccess,
-    hearAccounts,
-    recordAccountStates,
-    hasLeftovers: hasDepartedLeftovers,
-  });
+export const { createPostgresAccessEnds, createPostgresLoginDirectoryStore } =
+  accessEndsStores(departedTurnsSurface, onAccessCut);
 
 /** Interrupt active turns whose requesters may no longer submit input. */
 export const interruptRevokedTurns = (db: Database, workspaceId?: string) =>
@@ -967,6 +949,7 @@ export const createPostgresManagingTeamStore = (db: Database) =>
     },
   });
 
+export { createPostgresLoginDirectoryAdminStore } from "./surface/access-ends-stores.ts";
 export { createPostgresAccountAskPassStore } from "./surface/account-ask-pass.ts";
 export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
 

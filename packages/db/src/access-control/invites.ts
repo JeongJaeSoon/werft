@@ -60,13 +60,14 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
+import { companyAccountOff, companyAccountsOff } from "./company-accounts.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
 import { MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
-  inviteSenderManages,
+  inviteStands,
   isPrimaryOwner,
   leftWithoutAdmin,
   lockInviteParties,
@@ -176,6 +177,9 @@ async function createInvite(
       )
       .limit(1);
     if (member) return { outcome: "already_member" };
+    if (await companyAccountOff(tx, { address: input.email })) {
+      return { outcome: "company_account_off" };
+    }
     const replaced = await tx
       .update(invites)
       .set({ revokedAt: DB_NOW })
@@ -266,7 +270,7 @@ async function peekInvite(
   if (!row) return { outcome: "unknown" };
   const status = statusOf(row.invite, await dbNow(db));
   if (status === "accepted") return { outcome: "used" };
-  if (status !== "pending" || !(await inviteSenderManages(db, row.invite))) {
+  if (status !== "pending" || !(await inviteStands(db, row.invite))) {
     return { outcome: "expired" };
   }
   return {
@@ -707,6 +711,9 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
           blockedAt: memberships.blockedAt,
+          endedByProvider: sql<string | null>`(
+            SELECT p.display_name FROM login_providers p
+            WHERE p.id = ${memberships.endedByProviderId})`,
           revocations: sql<
             (Omit<
               MemberRowRecord["tokenRevocations"][number],
@@ -740,16 +747,19 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
-      const [administered, teams, activity, [counted]] = await Promise.all([
-        assignedAgents(db, workspaceId, userIds),
-        teamsOf(db, workspaceId, userIds),
-        lastActivity(db, userIds),
-        db
-          .select({ total: count() })
-          .from(memberships)
-          .innerJoin(users, eq(users.id, memberships.userId))
-          .where(matching),
-      ]);
+      const [administered, teams, activity, off, [counted]] = await Promise.all(
+        [
+          assignedAgents(db, workspaceId, userIds),
+          teamsOf(db, workspaceId, userIds),
+          lastActivity(db, userIds),
+          companyAccountsOff(db, userIds),
+          db
+            .select({ total: count() })
+            .from(memberships)
+            .innerJoin(users, eq(users.id, memberships.userId))
+            .where(matching),
+        ],
+      );
       return {
         items: page.map(
           ({
@@ -758,12 +768,15 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             userDisabledAt,
             primaryOwner,
             blockedAt,
+            endedByProvider,
             revocations,
             ...row
           }) => ({
             ...memberRecord(row),
             primaryOwner,
             blockedAt,
+            endedByProvider,
+            offAtProvider: off.get(row.userId) ?? null,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             assignedAgents: administered.get(row.userId) ?? [],

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type LoginProvider,
   type LoginProviderAdminStore,
+  type LoginProviderAudit,
   type LoginProviderEndpoints,
   type LoginProviderRecord,
   type LoginProviderSecretSlot,
@@ -15,6 +16,8 @@ import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
+  loginDirectories,
+  loginDirectoryPeople,
   loginMethods,
   loginProviders,
   memberships,
@@ -33,6 +36,7 @@ import {
 } from "../secrets/index.ts";
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
+import { forgetDirectoryWord } from "./directory-news.ts";
 import { verifiedEmailJoinOf } from "./identity.ts";
 import {
   lockLoginSettings,
@@ -47,6 +51,8 @@ import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 export const LOGIN_CLIENT_SECRET_PURPOSE = "login_client_secret";
 /** A replacement for a provider that is on, until a test sign-in passes. */
 export const LOGIN_CLIENT_SECRET_NEXT_PURPOSE = "login_client_secret_next";
+/** Of a Google administrator's consent to read the company's accounts. */
+export const DIRECTORY_REFRESH_TOKEN_PURPOSE = "login_directory_refresh_token";
 
 const PURPOSE_OF = {
   current: LOGIN_CLIENT_SECRET_PURPOSE,
@@ -58,7 +64,7 @@ export const loginProviderSecretOwner = (id: string) =>
 
 type Row = typeof loginProviders.$inferSelect;
 
-function providerOf(row: Row): LoginProvider {
+export function providerOf(row: Row): LoginProvider {
   return {
     id: row.id,
     displayName: row.displayName,
@@ -158,8 +164,55 @@ function recordFrom(
   };
 }
 
+/** The secrets kept of a provider, for the server's own calls to it. */
+export const providerSecrets = (db: Database, box: SecretBox) => ({
+  /** Null when none is stored or the stored one does not open. */
+  async open(
+    id: string,
+    purpose:
+      | typeof LOGIN_CLIENT_SECRET_PURPOSE
+      | typeof DIRECTORY_REFRESH_TOKEN_PURPOSE,
+  ): Promise<string | null> {
+    const workspaceId = await secretOwnerWorkspace(db);
+    if (workspaceId === null) return null;
+    const ref = secretOwnerRef(loginProviderSecretOwner(id));
+    const opened = await box.withKeysAtHand((keys) =>
+      openSecretsOf(db, keys, workspaceId, purpose, [ref]),
+    );
+    return opened.get(ref) ?? null;
+  },
+  /** Runs `write`, which stores the refresh token with what it writes besides. */
+  storingRefreshToken: <T>(
+    input: {
+      providerId: string;
+      refreshToken: string;
+      audit: LoginProviderAudit;
+    },
+    write: (tx: Database, store: () => Promise<unknown>) => Promise<T>,
+  ): Promise<T> =>
+    secretTransaction(db, box, (tx, keys) =>
+      write(tx, () =>
+        writeSecretInTx(
+          tx,
+          keys,
+          {
+            workspaceId: input.audit.workspaceId,
+            owner: loginProviderSecretOwner(input.providerId),
+            purpose: DIRECTORY_REFRESH_TOKEN_PURPOSE,
+          },
+          input.refreshToken,
+          input.audit.userId,
+        ),
+      ),
+    ),
+});
+export type ProviderSecrets = ReturnType<typeof providerSecrets>;
+
 /** The provider row under the lock every change to it takes. */
-async function lockedProvider(tx: Database, id: string): Promise<Row | null> {
+export async function lockedProvider(
+  tx: Database,
+  id: string,
+): Promise<Row | null> {
   const [row] = await tx
     .select()
     .from(loginProviders)
@@ -181,6 +234,24 @@ const endpointColumns = (endpoints: LoginProviderEndpoints) => ({
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
+
+/** Stops following the provider; false when it was not. Changes nobody's access. */
+export async function unfollow(tx: Database, id: string): Promise<boolean> {
+  const workspaceId = await secretOwnerWorkspace(tx);
+  if (workspaceId !== null) {
+    await deleteSecretInTx(tx, {
+      workspaceId,
+      owner: loginProviderSecretOwner(id),
+      purpose: DIRECTORY_REFRESH_TOKEN_PURPOSE,
+    });
+  }
+  await forgetDirectoryWord(tx, id);
+  const followed = await tx
+    .delete(loginDirectories)
+    .where(eq(loginDirectories.providerId, id))
+    .returning({ id: loginDirectories.providerId });
+  return followed.length > 0;
+}
 
 /**
  * Turns the provider off and ends every live session one of its login
@@ -207,6 +278,8 @@ async function turnOff(
     .where(and(eq(loginProviders.id, id), notDeleted(loginProviders)))
     .returning();
   if (!row) return null;
+  // Ahead of the sessions, as a member's disable takes the two.
+  await forgetDirectoryWord(tx, id);
   const revoked = await tx
     .update(webSessions)
     .set({ revokedAt: DB_NOW })
@@ -266,23 +339,12 @@ export function createPostgresLoginProviderStore(
         .from(loginProviders)
         .where(and(eq(loginProviders.id, id), notDeleted(loginProviders)));
       if (!row) return null;
-      const workspaceId = await secretOwnerWorkspace(db);
-      const ownerRef = secretOwnerRef(loginProviderSecretOwner(row.id));
-      const opened =
-        workspaceId === null
-          ? null
-          : await box.withKeysAtHand((keys) =>
-              openSecretsOf(
-                db,
-                keys,
-                workspaceId,
-                LOGIN_CLIENT_SECRET_PURPOSE,
-                [ownerRef],
-              ),
-            );
       return {
         provider: providerOf(row),
-        clientSecret: opened?.get(ownerRef) ?? null,
+        clientSecret: await providerSecrets(db, box).open(
+          row.id,
+          LOGIN_CLIENT_SECRET_PURPOSE,
+        ),
       };
     },
   };
@@ -866,6 +928,10 @@ export function createPostgresLoginProviderAdminStore(
           await deleteSecretInTx(tx, slotOf(workspaceId, row.id, "current"));
           await deleteSecretInTx(tx, slotOf(workspaceId, row.id, "next"));
         }
+        await unfollow(tx, row.id);
+        await tx
+          .delete(loginDirectoryPeople)
+          .where(eq(loginDirectoryPeople.providerId, row.id));
         await tx
           .update(loginProviders)
           .set(deletedBy(input.audit.userId))
