@@ -943,6 +943,55 @@ describe("Claude SDK adapter options", () => {
     expect(data).toEqual([{ ...results[0], not_run: true }, results[1]]);
   });
 
+  test("the calls a refusal's interrupt cancels before they start are published not_run with it", async () => {
+    const ledger = new TurnLedger("s1");
+    ledger.queued("a");
+    // One answer asked for four tools: the first ran and failed, a person is
+    // asked of the second and the third, and the fourth waits its turn.
+    ledger.toolStarting("toolu_failed");
+    ledger.toolSettled("toolu_failed");
+    for (const id of ["toolu_denied", "toolu_asking"]) {
+      ledger.toolStarting(id);
+      ledger.permissionStarting(id);
+    }
+    const results = [
+      "toolu_failed",
+      "toolu_denied",
+      "toolu_asking",
+      "toolu_waiting",
+    ].map((tool_use_id) => ({
+      type: "tool_result",
+      tool_use_id,
+      content: "error",
+      is_error: true,
+    }));
+    const sdkQuery = {
+      interrupt: async () => undefined,
+      async *[Symbol.asyncIterator]() {
+        yield { type: "user", message: { content: results } };
+      },
+    };
+    const run = new ClaudeSdkRun(
+      "refused",
+      new InputStream(),
+      sdkQuery as never,
+      new AbortController(),
+      ResumedHistory.empty(),
+      ledger,
+    );
+    ledger.permissionSettled("toolu_denied");
+    ledger.toolRefused("toolu_denied");
+    await run.interrupt();
+    const data = [];
+    for await (const frame of run.events()) {
+      data.push(...frame.events.map((item) => item.data));
+    }
+    expect(data).toEqual([
+      ...results.slice(0, 1),
+      ...results.slice(1).map((result) => ({ ...result, not_run: true })),
+    ]);
+  });
+
   describe("a trusted platform tool", () => {
     const OPEN = "mcp__github__open_pull_request";
     const REVIEW = "mcp__github__submit_review";
