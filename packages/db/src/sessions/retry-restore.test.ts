@@ -37,13 +37,22 @@ beforeAll(async () => {
   lifecycle = await sessionLifecycle(await migratedPGlite());
 });
 
-/** What the session detail offers and what the decision then answers. */
+/** What the console shows of the session detail, and what the decision then answers. */
 async function retried(tx: Database, session: LifecycleSession) {
   const row = await lifecycle.rowOf(tx, session.sessionId);
-  const offered = await availableActions(tx, row, 0, null);
+  const detail = await availableActions(
+    tx,
+    row,
+    0,
+    await continuesFromSave(tx, row),
+  );
   const { observed } = await lifecycle.fire(tx, "retry_restore", session);
   return {
-    offered: offered.available_actions?.includes("retry_restore"),
+    // The console draws no button of a session either of these speaks for.
+    offered:
+      detail.available_actions?.includes("retry_restore") === true &&
+      detail.continues_from_save === null &&
+      detail.stopped_before_answer === null,
     refused: observed?.refused,
   };
 }
