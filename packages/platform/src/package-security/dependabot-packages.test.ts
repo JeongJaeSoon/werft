@@ -93,7 +93,7 @@ describe("beside what sessions took", () => {
   test("a package both found is there once, an alert of a range too", () => {
     for (const requirement of ["= 2.3.0", "^2.0.0"]) {
       expect(joined(alert({ requirement, pullRequest: OPEN }))).toEqual([
-        { ...TAKEN, taken: true, alerted: true, pullRequest: OPEN },
+        { ...TAKEN, alerted: true, pullRequest: OPEN },
       ]);
     }
   });
@@ -103,17 +103,17 @@ describe("beside what sessions took", () => {
       joined(
         alert({ requirement: "^2.0.0", pullRequest: OPEN }),
         alert({ requirement: "= 2.1.0" }),
-      ).map(({ version, taken, pullRequest }) => [version, taken, pullRequest]),
+      ).map(({ version, pullRequest }) => [version, pullRequest]),
     ).toEqual([
-      ["2.3.0", true, OPEN],
-      ["2.1.0", false, OPEN],
+      ["2.3.0", OPEN],
+      ["2.1.0", OPEN],
     ]);
   });
 
   test("what only Dependabot found is there as well", () => {
     expect(joined(alert({ name: "other" }))).toMatchObject([
-      { name: "lib", taken: true, alerted: false },
-      { name: "other", taken: false, alerted: true },
+      { name: "lib", alerted: false },
+      { name: "other", alerted: true },
     ]);
   });
 });

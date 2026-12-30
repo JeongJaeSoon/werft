@@ -68,12 +68,10 @@ export function updateViewOf(row: RepositoryUpdateRow): RepositoryUpdateView {
     repository_id: row.repositoryId,
     name: row.name,
     state,
-    packages: packages.map(
-      ({ taken: _taken, alerted: _alerted, pullRequest, ...one }) => ({
-        ...one,
-        pull_request: pullRequest,
-      }),
-    ),
+    packages: packages.map(({ alerted: _, pullRequest, ...one }) => ({
+      ...one,
+      pull_request: pullRequest,
+    })),
     session: session && {
       session_id: session.sessionId,
       title: session.title,

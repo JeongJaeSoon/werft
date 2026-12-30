@@ -74,10 +74,8 @@ export function dependabotPackages(
   return [...found.values()];
 }
 
-/** A package to update, by which of the two found it. */
+/** A package to update, whichever of the two found it. */
 export type PackageToUpdate = VulnerablePackage & {
-  /** Sessions took it and the lockfiles still hold it. */
-  taken: boolean;
   /** Dependabot alerts of it. */
   alerted: boolean;
   /** Dependabot's open pull request for it: nothing else is to update it. */
@@ -114,7 +112,6 @@ export function withAlerts(
   for (const one of taken) {
     add(packageKey(one.registry, one.name, one.version), {
       ...one,
-      taken: true,
       alerted: false,
       pullRequest: null,
     });
@@ -126,7 +123,7 @@ export function withAlerts(
     const { registry, name, version } = alert;
     const known = exact ? undefined : byName.get(packageKey(registry, name));
     for (const key of known ?? [packageKey(registry, name, version)]) {
-      add(key, { ...alert, taken: false, alerted: true });
+      add(key, { ...alert, alerted: true });
     }
   }
   return [...found.values()];
