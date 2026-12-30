@@ -2,6 +2,7 @@ import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   slackMessageUrl,
+  waitHeldForWordsText,
   waitNoticeText,
 } from "@werft-ai/contracts";
 import type {
@@ -184,26 +185,39 @@ async function drawChoice(
     if (wait === null) return null;
     const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
     if (wait.endReason === null) {
-      // As it was posted, unless an emergency stop holds the wait: it says so
-      // until the wait goes on, over its [Turn off] all the while.
-      const { stopped } = wait;
+      // As it was posted, unless a stop holds the wait: it says so until the
+      // wait goes on, over its [Turn off] all the while.
       const edited =
-        claim.rendered === "waitStopped" || claim.uncertain || claim.inherited;
-      if (!stopped && !edited) return "keep";
-      const text = stopped
-        ? waitNoticeText(locale, wait, {
-            is: "held",
-            reason: "emergency_stopped",
-          })
-        : claim.body.text;
+        claim.rendered === "waitStopped" ||
+        claim.rendered === "waitForWords" ||
+        claim.uncertain ||
+        claim.inherited;
+      const [rendered, text] = wait.stopped
+        ? ([
+            "waitStopped",
+            waitNoticeText(locale, wait, {
+              is: "held",
+              reason: "emergency_stopped",
+            }),
+          ] as const)
+        : wait.heldForWords && wait.dueAt !== undefined
+          ? ([
+              "waitForWords",
+              waitHeldForWordsText(locale, wait.dueAt),
+            ] as const)
+          : (["open", claim.body.text] as const);
+      if (rendered === "open" && !edited) return "keep";
       return {
-        rendered: stopped ? "waitStopped" : "open",
+        rendered,
         text,
         blocks: slackWaitArmedBlocks({
           locale,
           waitId: claim.body.wait_id,
           said:
-            slackWerftSaid(stopped ? "wait.held" : "wait.armed", text) ?? [],
+            slackWerftSaid(
+              rendered === "open" ? "wait.armed" : "wait.held",
+              text,
+            ) ?? [],
         }),
       };
     }
