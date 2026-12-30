@@ -37,6 +37,8 @@ export type CaptureRefused = Refusal & {
    * `maxStagedBytes`. Fixed by removing files, never by trying again.
    */
   overLimit?: true;
+  /** Set with it when a light bundle that builds on none came out too large. */
+  measured?: true;
 };
 
 /** A bare reason is one with no words for people: its cause is unknown. */

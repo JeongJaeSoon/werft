@@ -60,12 +60,9 @@ import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
-import { promisorRemotes } from "./promisor-remotes.ts";
-import {
-  fetchObjects,
-  RemoteBaseRefused,
-  type RepositoryAccess,
-} from "./remote-base.ts";
+import { contentsRefusal, MissingContents } from "./missing-contents.ts";
+import { mayLackContents } from "./promisor-remotes.ts";
+import { RemoteBaseRefused, type RepositoryAccess } from "./remote-base.ts";
 import { untrackedPaths } from "./untracked-paths.ts";
 import {
   check,
@@ -354,21 +351,19 @@ const SNAPSHOT_IDENTITY = {
  * history rewritten under it), or over what the chain has left of the byte
  * limit — the bundle stands alone instead.
  *
- * A workspace cloned without the contents of old files is captured when
- * `origin` says how to reach the repository they are in. Those the bundle has
- * to hold are downloaded into the scratch repository, and the capture fails
- * when they cannot be. Such a workspace has no whole bundle, which would
- * need all of them.
+ * Contents of old files that the workspace was cloned without and the bundle
+ * has to hold are downloaded from `origin` into the scratch repository
+ * (`MissingContents`), and the capture fails when they cannot be.
  *
  * A workspace whose state this cannot represent exactly is refused, never
- * approximated: an unborn HEAD, a shallow clone, a partial clone of any other
- * remote, sparse checkout, a split index, unmerged paths, entries marked
- * assume-unchanged or skip-worktree (their disk content is not what `add -u`
- * stages), a tracked submodule the session added or changed something in, a
- * tracked path that is now a special file, and untracked nested repositories.
- * An untracked link is left out unfollowed, wherever it points, and named in
- * `ignored`; a special file (a FIFO, say), which git does not list, unnamed.
- * Ignored files are not captured at all — build output and dependencies, but also an
+ * approximated: an unborn HEAD, a shallow clone, sparse checkout,
+ * a split index, unmerged paths, entries marked assume-unchanged or
+ * skip-worktree (their disk content is not what `add -u` stages), a tracked
+ * submodule the session added or changed something in, a tracked path that
+ * is now a special file, and untracked nested repositories. An untracked
+ * link is left out unfollowed, wherever it points, and named in `ignored`;
+ * a special file (a FIFO, say), which git does not list, unnamed. Ignored
+ * files are not captured at all — build output and dependencies, but also an
  * ignored `.env`; a resumed session starts without them.
  *
  * Git reads the repository's metadata as the engine left it, links
@@ -394,8 +389,18 @@ type WorkspaceCaptureInput = {
   /** HEAD of the checkpoint it went on from, whose submodules are not new. */
   restored?: string | undefined;
   submodules?: SubmoduleRemotes;
-  /** The way to the session's own repository, `origin` in the workspace. */
+  /** The way to the repository the claim gave the session. */
   origin?: RepositoryAccess;
+  /**
+   * Answer a bundle that needs contents the workspace lacks as one over the
+   * limit, where the caller has another way that does without them.
+   */
+  withoutDownload?: boolean;
+  /**
+   * Set where a save is only judged: contents are downloaded as one would
+   * need them, and nothing is measured, read for its line endings or written.
+   */
+  judging?: boolean;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -466,6 +471,8 @@ export async function captureWorkspace(
   input: WorkspaceCaptureInput,
 ): Promise<WorkspaceCaptureResult> {
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
+  // Judged once: what changes meanwhile is the save's to find.
+  if (input.judging === true) return captureWorkspaceOnce(input);
   if (input.markNewFiles === true) {
     const marked = await markNewFiles(input.root, input.signal, limits);
     if (marked !== undefined) return { status: "refused", reason: marked };
@@ -588,7 +595,6 @@ async function captureWorkspaceOnce(
 ): Promise<WorkspaceCaptureResult> {
   const { root, signal } = input;
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
-  const tooLarge = (reason: string) => refused(reason, true);
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
   if (scratch === undefined) return refused(NO_REPOSITORY);
@@ -621,9 +627,23 @@ async function captureWorkspaceOnce(
     );
     if ("status" in early) return early;
     const { headCommit, submodules } = early;
-    // Set where contents may be missing here, and are origin's.
-    const missingFrom =
-      (await promisorRemotes(workspace)).length > 0 ? input.origin : undefined;
+    const { judging = false } = input;
+    // Set where the workspace may have been cloned without some contents.
+    const contents = (await mayLackContents(gitDirectory))
+      ? new MissingContents(
+          input.origin,
+          repository,
+          (args, stdin) => run(args, { GIT_DIR: repository }, stdin),
+          signal,
+          { judging, maxBytes: gitLimits.fileSizeBytes },
+        )
+      : undefined;
+    // False where they are wanted and not to be downloaded.
+    const hasAll = async (missing: readonly string[] = []) => {
+      if (missing.length > 0 && input.withoutDownload === true) return false;
+      await contents?.download(missing);
+      return true;
+    };
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
       "init scratch",
@@ -655,7 +675,7 @@ async function captureWorkspaceOnce(
     // write-tree leaves intent-to-add entries out, as a restore expects.
     // It may name contents that were never downloaded, after a `git read-tree`
     // of an old commit: those are downloaded with the rest of the bundle's.
-    const missingOk = missingFrom === undefined ? [] : ["--missing-ok"];
+    const missingOk = contents === undefined ? [] : ["--missing-ok"];
     const indexTree = input.writeIndex
       ? (
           await required(stage(["write-tree", ...missingOk]), "write-tree")
@@ -671,13 +691,15 @@ async function captureWorkspaceOnce(
       ...(filled.length === 0 ? [] : ["--", ":/"]),
       ...filled.map((path) => `:(top,exclude,literal)${path}`),
     ]);
-    if (added.code === 0) {
+    if (added.code === 0 && !judging) {
       added = await stage(["add", "--renormalize", "--", ":/"]);
     }
     if (added.code !== 0) {
       return refused(`the working tree cannot be staged: ${lastLine(added)}`);
     }
-    const endings = await lineEndingProblem((args) => runBytes(args, staging));
+    const endings = judging
+      ? undefined
+      : await lineEndingProblem((args) => runBytes(args, staging));
     if (endings !== undefined) return refused(endings);
     // `ident` collapses `$Id: <blob> $` as it stages, and a checkout expands
     // it to the new blob's id: a changed file would come back with other
@@ -731,7 +753,9 @@ async function captureWorkspaceOnce(
 
     // Bytes, decoded strictly: a lossy decode turns an untracked `a\xff`
     // into `a\ufffd`, which may be another file entirely — an ignored one.
-    const paths = await untrackedPaths(runBytes, root, index, limits);
+    const paths = judging
+      ? []
+      : await untrackedPaths(runBytes, root, index, limits);
     if (!Array.isArray(paths)) return paths;
 
     const ignored = await ignoredPaths(
@@ -804,6 +828,10 @@ async function captureWorkspaceOnce(
       negatives: readonly string[],
       maxBytes: number,
     ) => {
+      const missing = await contents?.inHistory(names, negatives);
+      if (!(await hasAll(missing))) return undefined;
+      // One onto a chain is written, as only its header says whether it fits.
+      if (judging && negatives.length === 0) return UNWRITTEN;
       await rm(input.bundlePath, { force: true });
       try {
         const created = await runGitBytes(
@@ -844,6 +872,7 @@ async function captureWorkspaceOnce(
       const digest = await digestFile(input.bundlePath);
       return digest.bytes > maxBytes ? undefined : digest;
     };
+    let measured = false as boolean;
     // The pack is written by `pack-objects` under a header of our own, since
     // `bundle create` would thin it against the remote's objects.
     const lightOnto = async (
@@ -852,6 +881,9 @@ async function captureWorkspaceOnce(
       chain: readonly string[],
       maxBytes: number,
     ) => {
+      // Before the listing, which reads the folders of each new commit.
+      const lacked = await contents?.inHistory(names, [...remote, ...chain]);
+      if (!(await hasAll(lacked))) return undefined;
       const listing = await lightObjects(
         (args) => required(bundling(args), args[0] ?? "git"),
         {
@@ -865,23 +897,13 @@ async function captureWorkspaceOnce(
         },
       );
       if (listing === undefined) return undefined;
-      if (missingFrom !== undefined) {
-        const found = await required(
-          run(
-            ["cat-file", "--batch-check"],
-            { GIT_DIR: repository },
-            `${listing.objects.join("\n")}\n`,
-          ),
-          "cat-file",
-        );
-        const missing = found
-          .split("\n")
-          .filter((line) => line.endsWith(" missing"))
-          .map((line) => line.slice(0, 40));
-        if (missing.length > 0) {
-          await fetchObjects(missingFrom, repository, missing, signal);
-        }
-      }
+      const missing = await contents?.among(listing.objects);
+      if (!(await hasAll(missing))) return undefined;
+      // One that meets nothing of the remote's holds all it needs.
+      const light = listing.needs.length > 0 && {
+        light: { carried: listing.carried, needs: listing.needs },
+      };
+      if (judging) return { ...UNWRITTEN, ...light };
       const tips = (
         await required(bundling(["rev-parse", ...names]), "rev-parse")
       )
@@ -892,6 +914,7 @@ async function captureWorkspaceOnce(
         names.map((name, at) => [name, tips[at] as string]),
       );
       let packed: Awaited<ReturnType<typeof runGitBytes>>;
+      measured ||= chain.length === 0;
       try {
         packed = await runGitBytes(
           ["pack-objects", "--stdout", "--delta-base-offset"],
@@ -922,15 +945,7 @@ async function captureWorkspaceOnce(
         Buffer.concat([Buffer.from(header), packed.stdout]),
       );
       const digest = await digestFile(input.bundlePath);
-      return digest.bytes > maxBytes
-        ? undefined
-        : {
-            ...digest,
-            // One that meets nothing of the remote's holds all it needs.
-            ...(listing.needs.length > 0 && {
-              light: { carried: listing.carried, needs: listing.needs },
-            }),
-          };
+      return digest.bytes > maxBytes ? undefined : { ...digest, ...light };
     };
     const direct = async () => {
       for (const [name, oid] of refs) {
@@ -1006,6 +1021,8 @@ async function captureWorkspaceOnce(
         ? bundleOnto(names, negatives, maxBytes)
         : lightOnto(names, covered, chain, maxBytes));
       if (digest === undefined) return undefined;
+      const incremental = chain.length > 0;
+      if (digest.bytes === 0) return { ...digest, incremental, tips: [] };
       const offer = await gitBundleOffersFrom(
         createReadStream(input.bundlePath),
         gitCommit,
@@ -1016,7 +1033,7 @@ async function captureWorkspaceOnce(
         ),
       );
       return offer.status === "offers"
-        ? { ...digest, incremental: chain.length > 0, tips: [...offer.tips] }
+        ? { ...digest, incremental, tips: [...offer.tips] }
         : undefined;
     };
     const needed = [...(input.remoteBase?.needs ?? [])];
@@ -1035,8 +1052,6 @@ async function captureWorkspaceOnce(
           : undefined;
       if (chained !== undefined) return chained;
       if (remote.length > 0) return incremental([], limits.maxBundleBytes);
-      // A whole one would need every old content of a large repository.
-      if (missingFrom !== undefined) return undefined;
       await direct();
       const digest = await bundleOnto(
         refs.map(([name]) => name),
@@ -1058,9 +1073,8 @@ async function captureWorkspaceOnce(
       built = await build();
     }
     if (built === undefined) {
-      return tooLarge(
-        `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
-      );
+      const reason = `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`;
+      return { ...refused(reason, true), ...(measured && { measured }) };
     }
 
     const untracked: UntrackedCapture[] = [];
@@ -1193,7 +1207,9 @@ async function captureWorkspaceOnce(
     ) {
       return refused(because("git_limit", error.message));
     }
-    if (error instanceof RemoteBaseRefused) return refused(error.message);
+    if (error instanceof RemoteBaseRefused) {
+      return refused(contentsRefusal(error));
+    }
     throw error;
   } finally {
     await rm(scratch, { force: true, recursive: true });
@@ -1206,6 +1222,8 @@ type Written = {
   sha256: string;
   light?: { carried: string[]; needs: string[] };
 };
+/** Stands for a bundle that is not written, where a save is only judged. */
+const UNWRITTEN: Written = { bytes: 0, sha256: "" };
 
 type CaptureGit = (
   args: string[],
@@ -1243,7 +1261,7 @@ function captureGit(
 
 type BeforeStaging = Pick<
   WorkspaceCaptureInput,
-  "instructions" | "began" | "restored" | "submodules" | "origin"
+  "instructions" | "began" | "restored" | "submodules"
 >;
 
 /**
@@ -1259,13 +1277,7 @@ async function beforeStaging(
   index: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-  {
-    instructions: pin,
-    began = [],
-    restored,
-    submodules,
-    origin,
-  }: BeforeStaging,
+  { instructions: pin, began = [], restored, submodules }: BeforeStaging,
 ): Promise<
   | { headCommit: string; submodules: LeftSubmodules | undefined }
   | CaptureRefused
@@ -1283,14 +1295,10 @@ async function beforeStaging(
   if (copied !== undefined) return refused(copied);
   const indexed = (args: string[]) =>
     runBytes(args, { ...env, GIT_INDEX_FILE: index });
-  const problem = await unrepresentable(
-    async (args) => {
-      const result = await indexed(args);
-      return { ...result, stdout: new TextDecoder().decode(result.stdout) };
-    },
-    gitDirectory,
-    origin === undefined ? [] : ["origin"],
-  );
+  const problem = await unrepresentable(async (args) => {
+    const result = await indexed(args);
+    return { ...result, stdout: new TextDecoder().decode(result.stdout) };
+  }, gitDirectory);
   if (problem !== undefined) return refused(problem);
   const staged = await trackedSizes(indexed, root, limits, signal);
   if (staged !== undefined) return refused(staged);

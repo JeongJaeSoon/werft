@@ -9,11 +9,12 @@ import {
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  BootstrapClaimResponse,
-  CheckpointRef,
-  CheckpointRequest,
-  WorkspaceDescriptor,
+import {
+  type BootstrapClaimResponse,
+  type CheckpointRef,
+  type CheckpointRequest,
+  saveBlockLine,
+  type WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import type {
   CheckpointManifest,
@@ -161,7 +162,11 @@ class Worker {
       override async requestCheckpoint(request: CheckpointRequest) {
         const response = await super.requestCheckpoint(request);
         return response.status === "ready"
-          ? { ...response, leave_out_remote: true as const }
+          ? {
+              ...response,
+              leave_out_remote: true as const,
+              takes_cause: true as const,
+            }
           : response;
       }
 
@@ -246,6 +251,12 @@ class Worker {
 
   refusal = () => this.#port.workspaceRefused();
 
+  /** The kind of cause the server was last told a save failed for. */
+  told() {
+    const last = this.#gateway.checkpointRequests.at(-1)?.preparation;
+    return last?.status === "rejected" ? last.cause?.kind : undefined;
+  }
+
   async save(): Promise<Saved> {
     const claim = this.#claim;
     const ref = await this.#port.capture(ready, {
@@ -323,14 +334,60 @@ const state = async () => ({
   history: await inWorkspace("log", "-p", "--all", "--format=%H %s"),
 });
 
-/** Someone else pushes two versions of a file, and the session merges them. */
-async function pullTwoVersions() {
+/** Someone else pushes two versions of a file to `branch` of `to`. */
+async function pushTwoVersions(to = origin, branch = "main") {
   for (const version of ["fourth", "fifth"]) {
     await commit(other, { "changed.txt": `${version} version\n` });
   }
-  await git(other, "push", "--quiet", origin, "main");
-  await inWorkspace("fetch", "--quiet", "origin");
-  await inWorkspace("merge", "--quiet", "--no-edit", "origin/main");
+  await git(other, "push", "--quiet", to, `main:${branch}`);
+}
+
+/** The session merges them, and asks not to download what it does not read. */
+async function pullTwoVersions(branch = "main") {
+  await pushTwoVersions(origin, branch);
+  await inWorkspace("fetch", "--quiet", "--filter=blob:none", "origin");
+  await inWorkspace("merge", "--quiet", "--no-edit", `origin/${branch}`);
+}
+
+/** A copy of the repository at another address, which the session may name. */
+async function fork() {
+  const path = join(server.root, "fork.git");
+  await git(scratch, "clone", "--quiet", "--bare", origin, path);
+  await git(path, "config", "uploadpack.allowFilter", "true");
+  await git(path, "config", "uploadpack.allowAnySHA1InWant", "true");
+  return { path, url: `${server.origin}/fork.git` };
+}
+
+const downloadAll = () =>
+  Bun.spawn(["sh", "-c", DOWNLOAD_OLD_CONTENTS], {
+    cwd: workspace,
+    stderr: "ignore",
+  }).exited;
+
+/** `first` says beforehand that it can be saved, and what it saves opens. */
+async function savedAndOpened(first: Worker) {
+  expect(await first.refusal()).toBeUndefined();
+  const saved = await first.save();
+  await downloadAll();
+  const kept = async () => ({
+    head: await inWorkspace("rev-parse", "HEAD"),
+    diff: await inWorkspace("diff", "HEAD"),
+    files: await inWorkspace("ls-files", "--stage"),
+    commits: await inWorkspace("log", "--format=%H %s", "HEAD"),
+  });
+  const before = await kept();
+  await next(saved);
+  expect(await kept()).toEqual(before);
+  expect(await missing()).toEqual([]);
+  await inWorkspace("fsck", "--full");
+  return saved;
+}
+
+/** `first` is refused with `reason`, as it says beforehand. */
+async function refusedAsSaid(first: Worker, reason: RegExp, kind: string) {
+  expect(await first.refusal()).toMatch(reason);
+  await expect(first.save()).rejects.toThrow(reason);
+  expect(first.told() as string).toBe(kind);
 }
 
 /** The remote's history starts over, without what it had. */
@@ -359,18 +416,27 @@ describe("a repository cloned without old contents", () => {
     // The session's rules refuse `git -c`.
     expect(DOWNLOAD_OLD_CONTENTS).not.toContain("git -");
     await prepare(true);
-    const download = () =>
-      Bun.spawn(["sh", "-c", DOWNLOAD_OLD_CONTENTS], { cwd: workspace }).exited;
     status = 503;
-    expect(await download()).not.toBe(0);
+    expect(await downloadAll()).not.toBe(0);
 
     status = undefined;
     const before = server.requests.length;
-    expect(await download()).toBe(0);
+    expect(await downloadAll()).toBe(0);
     expect(await missing()).toEqual([]);
     expect(
       server.requests.slice(before).filter(({ method }) => method === "POST"),
     ).toHaveLength(1);
+  });
+
+  test("lacks nothing of what it fetches later, also once it downloaded an old version", async () => {
+    await prepare(true);
+    await inWorkspace("show", "HEAD~2:changed.txt");
+    expect(await missing()).toHaveLength(3);
+
+    await pushTwoVersions();
+    await inWorkspace("pull", "--quiet");
+
+    expect(await missing()).toHaveLength(3);
   });
 
   test("is a whole clone unless the claim asks", async () => {
@@ -459,6 +525,164 @@ describe("a session in a repository cloned without old contents", () => {
     expect(await state()).toEqual(before);
   });
 
+  test.each<[string, () => Promise<unknown>]>([
+    ["is renamed", () => inWorkspace("remote", "rename", "origin", "up")],
+    [
+      "is renamed and a fork takes its name",
+      async () => {
+        await inWorkspace("remote", "rename", "origin", "up");
+        await inWorkspace("remote", "add", "origin", (await fork()).url);
+        await inWorkspace("fetch", "--quiet", "origin");
+      },
+    ],
+    [
+      "is renamed once all contents were downloaded",
+      async () => {
+        await downloadAll();
+        await inWorkspace("remote", "rename", "origin", "up");
+      },
+    ],
+    [
+      "is removed after a pull",
+      async () => {
+        await pullTwoVersions();
+        await inWorkspace("remote", "remove", "origin");
+      },
+    ],
+    [
+      "is removed after a pull and added again",
+      async () => {
+        await pullTwoVersions();
+        await inWorkspace("remote", "remove", "origin");
+        const url = `${server.origin}/origin.git`;
+        await inWorkspace("remote", "add", "origin", url);
+        await inWorkspace("fetch", "--quiet", "origin");
+      },
+    ],
+    [
+      "is pointed at a fork whose commits are pulled",
+      async () => {
+        const { path, url } = await fork();
+        await inWorkspace("show", "HEAD~2:changed.txt");
+        await pushTwoVersions(path);
+        await inWorkspace("remote", "set-url", "origin", url);
+        await inWorkspace("pull", "--quiet");
+      },
+    ],
+    [
+      "is one of several said to have contents",
+      () => inWorkspace("config", "remote.elsewhere.promisor", "true"),
+    ],
+    [
+      "was fetched from without its folders",
+      async () => {
+        await pushTwoVersions();
+        await inWorkspace("fetch", "--quiet", "--filter=tree:0", "origin");
+        await inWorkspace("branch", "later", "origin/main");
+      },
+    ],
+  ])("is saved where its remote %s", async (_name, change) => {
+    const first = await new Worker().start();
+    await change();
+    await commit(workspace, { "local.txt": "committed, not pushed\n" });
+
+    await savedAndOpened(first);
+  });
+
+  test("asks the repository it was given, wherever its remotes point", async () => {
+    const first = await new Worker().start();
+    await pullTwoVersions();
+    const { url } = await fork();
+    await inWorkspace("remote", "set-url", "origin", url);
+    const before = server.requests.length;
+
+    expect(await first.refusal()).toBeUndefined();
+    await first.save();
+
+    const asked = server.requests.slice(before).map(({ path }) => path);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.filter((path) => !path.startsWith("/origin.git/"))).toEqual(
+      [],
+    );
+  });
+
+  test("is refused, with the reason, where only another remote has what it lacks", async () => {
+    const first = await new Worker().start();
+    const { path, url } = await fork();
+    await pushTwoVersions(path);
+    await inWorkspace("remote", "add", "fork", url);
+    await inWorkspace("fetch", "--quiet", "--filter=blob:none", "fork");
+    await inWorkspace("merge", "--quiet", "fork/main");
+
+    await refusedAsSaid(first, /not our ref/, "contents_missing");
+
+    // What the agent is told to do about it.
+    expect(saveBlockLine({ kind: "contents_missing", path: null })).toContain(
+      "`git fetch --refetch --no-filter`",
+    );
+    await inWorkspace("fetch", "--quiet", "--refetch", "--no-filter", "fork");
+    await savedAndOpened(first);
+  });
+
+  test("needs nothing again that its last save already holds", async () => {
+    const first = await new Worker().start();
+    await pullTwoVersions();
+    await first.save();
+    await startRemoteOver();
+    await commit(workspace, { "local.txt": "committed, not pushed\n" });
+
+    expect(await first.refusal()).toBeUndefined();
+    await first.save();
+  });
+
+  describe("whose first worker died before a save", () => {
+    /** Another worker on the volume it left, the branch gone with `gone`. */
+    async function another(gone: boolean, maxBundleBytes?: number) {
+      await new Worker().start();
+      await commit(workspace, { "local.txt": "committed, not pushed\n" });
+      if (gone) {
+        await git(other, "push", "--quiet", origin, "main:release");
+        await git(origin, "symbolic-ref", "HEAD", "refs/heads/release");
+        await git(origin, "branch", "-D", "main");
+      }
+      return await new Worker(undefined, maxBundleBytes).start();
+    }
+
+    test("is saved whole once the branch is gone, with what it lacks", async () => {
+      const second = await another(true);
+      await pullTwoVersions("release");
+      expect(await missing()).toHaveLength(1);
+
+      const saved = await savedAndOpened(second);
+      expect(saved.manifest.workspace.remoteBase).toBeUndefined();
+    });
+
+    test("is told of the repository and not of its size while that does not answer", async () => {
+      const second = await another(true);
+      await pullTwoVersions("release");
+
+      status = 503;
+      await refusedAsSaid(
+        second,
+        /returned error: 503/,
+        "repository_unreachable",
+      );
+    });
+
+    test("is told it is too large only where it is", async () => {
+      const second = await another(true, 100);
+      await expect(second.save()).rejects.toThrow("over the 100 bytes");
+    });
+
+    test("leaves the old contents to the repository while the branch is there", async () => {
+      const second = await another(false);
+      await pullTwoVersions();
+
+      const saved = await savedAndOpened(second);
+      expect(saved.manifest.workspace.remoteBase).toBeDefined();
+    });
+  });
+
   test.each([
     ["does not answer", 503, "error"],
     ["turns the session away", 403, "refused"],
@@ -476,6 +700,8 @@ describe("a session in a repository cloned without old contents", () => {
       await failed.toThrow(
         new RegExp(`"category":"${category}".*returned error: ${answer}`),
       );
+      expect(first.told() as string).toBe("repository_unreachable");
+      expect(await first.refusal()).toContain(`returned error: ${answer}`);
 
       status = undefined;
       await next(saved);
@@ -492,9 +718,7 @@ describe("a session in a repository cloned without old contents", () => {
     await pullTwoVersions();
     await startRemoteOver();
 
-    await expect(first.save()).rejects.toThrow(
-      /"category":"refused".*not our ref/,
-    );
+    await refusedAsSaid(first, /not our ref/, "contents_missing");
   });
 
   test("goes on where the remote lost the commit it was cloned at", async () => {
@@ -518,24 +742,11 @@ describe("a session in a repository cloned without old contents", () => {
   test("is told it is too large to save, as any other session is", async () => {
     const first = await new Worker(undefined, 100).start();
     await commit(workspace, { "local.txt": "committed, not pushed\n" });
+    const before = server.requests.length;
 
     await expect(first.save()).rejects.toThrow("over the 100 bytes");
-  });
-
-  test("is not saved when it lacks contents of another remote", async () => {
-    const first = await new Worker().start();
-    await inWorkspace("config", "remote.elsewhere.promisor", "true");
-
-    expect(await first.refusal()).toBe("the workspace is a partial clone");
-    await expect(first.save()).rejects.toThrow("partial clone");
-  });
-
-  test("is not saved when contents are missing that no remote is said to have", async () => {
-    const first = await new Worker().start();
-    await pullTwoVersions();
-    await inWorkspace("config", "--unset", "remote.origin.promisor");
-
-    await expect(first.save()).rejects.toThrow("pack-objects failed");
+    // Nor are the old contents of a large repository downloaded to say so.
+    expect(server.requests).toHaveLength(before);
   });
 });
 
@@ -551,8 +762,9 @@ test("a kept checkout is brought up to date and lacks nothing after", async () =
   );
 });
 
-test("a sealed volume still knows where its old contents are", async () => {
+test("a sealed volume still knows where its old contents are, whatever its remote was called", async () => {
   await prepare(true);
+  await inWorkspace("remote", "rename", "origin", "up");
   const nonce = "ab".repeat(32);
   await writeFile(stampPath(workspace), nonce);
   const { repository } = descriptor();

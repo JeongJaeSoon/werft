@@ -49,7 +49,7 @@ import {
   writeLocalExcludes,
 } from "./local-workspace.ts";
 import { messageOf } from "./message-of.ts";
-import { promisorRemotes } from "./promisor-remotes.ts";
+import { askOriginForMissing, mayLackContents } from "./promisor-remotes.ts";
 import {
   childOf,
   entriesIn,
@@ -888,6 +888,11 @@ export class GitWorkspace implements WorkspacePreparer {
         "remote set-url",
       );
     }
+    if (contentsOnDemand) {
+      await askOriginForMissing((args) =>
+        check(git(args, { cwd: staging }), "config"),
+      );
+    }
     const stagedGit = join(staging, ".git");
     for (const { name, raw, path } of await entriesIn(staging)) {
       if (name === ".git") continue;
@@ -926,7 +931,7 @@ export class GitWorkspace implements WorkspacePreparer {
     );
     // The mirror is whole, so a checkout cloned without old contents takes
     // them from it: git here has no way to origin to download them later.
-    const incomplete = (await promisorRemotes(git)).length > 0;
+    const incomplete = await mayLackContents(join(this.root, ".git"));
     await check(
       git([
         "fetch",

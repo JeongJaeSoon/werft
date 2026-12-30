@@ -2680,14 +2680,26 @@ describe("captureOntoChain", () => {
     ]);
   });
 
+  // For a workspace cloned without old contents, which a light one can do
+  // without where a whole one can not.
+  const withoutDownload = true;
+
+  test("downloads no old contents for a whole chain where the light bundle itself was too large", async () => {
+    const measured = { ...tooLarge, measured: true as const };
+    expect(await asked(chain, [measured, tooLarge])).toEqual([
+      { remoteBase: { commits: ["c"] } },
+      { base, withoutDownload },
+    ]);
+  });
+
   test("goes on with the whole chain while the session may have pushed the commits", async () => {
     expect(
       await asked(chain, [captured(false, true)], { unsure: "main" }),
-    ).toEqual([{ base }]);
+    ).toEqual([{ base, withoutDownload }]);
   });
 
   test("leaves them to the remote, named, only where a whole bundle is too large", async () => {
-    const light = [{ base }, { remoteBase: told }];
+    const light = [{ base, withoutDownload }, { remoteBase: told }];
     expect(
       await asked(chain, [tooLarge, captured(true, false)], { unsure: "main" }),
     ).toEqual(light);
@@ -2698,19 +2710,23 @@ describe("captureOntoChain", () => {
         unsure: "main",
         fits: () => false,
       }),
-    ).toEqual([{ base }, {}, { remoteBase: told }]);
+    ).toEqual([
+      { base, withoutDownload },
+      { withoutDownload },
+      { remoteBase: told },
+    ]);
     expect(
       await asked(chain, [...bundles], {
         unsure: "main",
         fits: ({ bundle }) => !bundle.incremental,
       }),
-    ).toEqual([{ base }, {}]);
+    ).toEqual([{ base, withoutDownload }, { withoutDownload }]);
     const refused: WorkspaceCaptureResult = {
       status: "refused",
       reason: "a submodule",
     };
     expect(await asked(chain, [refused], { unsure: "main" })).toEqual([
-      { base },
+      { base, withoutDownload },
     ]);
   });
 
