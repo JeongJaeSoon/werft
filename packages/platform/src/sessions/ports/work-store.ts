@@ -95,6 +95,8 @@ export interface WorkReadStore {
   callingTurn(call: { sessionId: string; attemptId: string }): Promise<{
     workspaceId: string;
     agentId: string;
+    /** The turn's place among its session's. */
+    sequence: number;
     audiences: MemoryAudience[];
     /** Those of them who read it anywhere but in the session itself. */
     elsewhere: MemoryAudience[];
@@ -117,5 +119,13 @@ export interface WorkReadStore {
   keepForSession(
     call: { sessionId: string; attemptId: string },
     works: readonly ToldWork[],
+  ): Promise<boolean>;
+  /**
+   * Keeps that the same turn's session is told what is known in `channels`
+   * alone, null when which is not known; false once the turn has ended.
+   */
+  tellOfChannels(
+    call: { sessionId: string; attemptId: string },
+    channels: readonly string[] | null,
   ): Promise<boolean>;
 }

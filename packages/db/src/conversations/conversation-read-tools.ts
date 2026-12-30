@@ -706,6 +706,21 @@ export function createPostgresConversationReadToolStore(
       }));
     },
 
+    async beganHere({ turn, sessionId, viewer, askers }) {
+      const s = sessionAlias("sessions");
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 ${fromSessions("sessions")}
+          WHERE ${s}.id = ${sessionId}::uuid
+            AND ${s}.workspace_id = ${turn.workspaceId}::uuid
+            AND ${s}.parent_conversation_id = ${turn.conversationId}::uuid
+            AND ${turn.place.kind === "dm" ? privateSession(s) : sql`NOT ${leftItsThread(s)}`}
+            AND ${seenByAll(db, s, viewer, askers)}
+            AND NOT ${sessionCleanedUp(sql`${s}.id`)}`),
+      );
+      return rows.length > 0;
+    },
+
     async threadTask({ turn, viewer, askers }) {
       const sessionId = await threadSessionOf(db, turn);
       if (sessionId === null) return null;

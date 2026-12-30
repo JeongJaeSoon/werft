@@ -19,7 +19,10 @@ import type {
   RepositoryReadLocation,
   RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
-import type { EveryTurnToolName } from "../../extensions/index.ts";
+import type {
+  EveryTurnToolName,
+  STOP_WORK_TOOL,
+} from "../../extensions/index.ts";
 import type { GivingToolName } from "../../handoffs/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
@@ -212,6 +215,7 @@ export interface ConversationReadToolStore {
         | typeof FOLLOW_UP_TOOL
         | typeof CONVERSATION_WAIT_TOOL
         | typeof SCHEDULED_WORK_TOOL
+        | typeof STOP_WORK_TOOL
         | GivingToolName
         | typeof TALK_RECORD_TOOL;
       now: Date;
@@ -328,6 +332,16 @@ export interface ConversationReadToolStore {
     askers?: readonly SessionViewer[];
     limit: number;
   }): Promise<ConversationOpenTask[]>;
+  /**
+   * Whether the session began in the turn's conversation, ended or not, and
+   * `viewer` sees it as openTasks judges it.
+   */
+  beganHere(input: {
+    turn: ConversationToolTurn;
+    sessionId: string;
+    viewer: SessionViewer | null;
+    askers?: readonly SessionViewer[];
+  }): Promise<boolean>;
   /**
    * The task of the turn's own topic thread, ended or not, that `viewer`
    * sees as openTasks judges it: the session of the thread's link of the

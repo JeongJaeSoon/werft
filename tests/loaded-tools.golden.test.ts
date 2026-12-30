@@ -7,12 +7,14 @@ import {
   conversationDecisionTools,
   conversationRepositoryReadTools,
   GITHUB_MCP_FIXED_TOOLS,
-  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import {
   givingToolDefinitions,
   handoffPart,
+  personTurnToolDefinitions,
+  sessionRoutinesPart,
+  sessionStopWorkPart,
   WERFT_MCP_INSTRUCTIONS,
 } from "@werft-ai/platform";
 import { werftMcpParts } from "../apps/control-host/src/api/routes/extensions/builtin/werft-mcp.ts";
@@ -43,6 +45,8 @@ function workSession(): Row {
   const werft = [
     ...werftMcpParts({ version: "test" }, NO_STORES),
     handoffPart(NO_STORES),
+    sessionRoutinesPart(NO_STORES),
+    sessionStopWorkPart(NO_STORES),
   ].flatMap((part) => (part.tools ?? []).map(({ name }) => name));
   return {
     whole: [],
@@ -89,8 +93,7 @@ const called = (place: "channel" | "dm") =>
       ),
     ],
     wait_tools: [CONVERSATION_WAIT_TOOL],
-    scheduled_work_tools: [SCHEDULED_WORK_TOOL],
-    handoff_tools: givingToolDefinitions(),
+    handoff_tools: [...givingToolDefinitions(), ...personTurnToolDefinitions()],
     channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
     tasks_read_files: true,
   });
@@ -119,6 +122,7 @@ const PLACES: Record<string, () => Row> = {
     conversation({
       decision_tools: [...WEB_INPUT_TURN_DECISIONS],
       channel_read_tools: ["read_channel"],
+      handoff_tools: personTurnToolDefinitions(),
       tasks_read_files: true,
       draft_unclear_tasks: true,
     }),

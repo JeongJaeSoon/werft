@@ -182,6 +182,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { saidWorkParts, wireWorkStops } from "../wiring/said-work.ts";
 import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { wireSignIn } from "../wiring/sign-in.ts";
@@ -1609,6 +1610,7 @@ const agentStatus = wireAgentStatus({
   objectStoreUrl,
   minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
 });
+const workStops = wireWorkStops({ db, authorization, interrupts });
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
@@ -1619,7 +1621,21 @@ const werftMcpServerParts = werftMcpParts(
     slackChannelKinds,
     slackFiles.tool,
   ),
-).concat(handoffs.tools, work.part, agentStatus.parts);
+).concat(
+  handoffs.tools,
+  work.part,
+  agentStatus.parts,
+  saidWorkParts({
+    ...slackReads,
+    ...slackLookups,
+    ...asked,
+    slack: slackBotApi,
+    channelMembers: slackChannelMembers,
+    cards: routineCards,
+    handoffs: handoffs.store,
+    stops: workStops,
+  }),
+);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
@@ -1694,7 +1710,8 @@ const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   catalog,
   channels: channelReads,
   agents,
-  identities: slackIdentityStore,
+  routineCards,
+  workStops,
 });
 const agentMemory = startAgentMemory(db, deletionRecords, sessionPlace, logger);
 const conversationTurns = createConversationRuntimeTurns({

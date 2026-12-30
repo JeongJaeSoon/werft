@@ -284,6 +284,7 @@ describe("what an agent was told of its other work", () => {
       elsewhere: [],
       askers: [asker],
       handed: false,
+      sequence: 1,
     });
     const routine = await running(
       {},

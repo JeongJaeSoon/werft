@@ -1,0 +1,267 @@
+import { describe, expect, test } from "bun:test";
+import type { MemoryAudience } from "../memory/index.ts";
+import type { RoutineRequest, RoutineRequestRefusal } from "./routine-cards.ts";
+import { sessionRoutinesPart } from "./session-routines.ts";
+import type { ToldRoutine } from "./told-routines.ts";
+
+const id = () => crypto.randomUUID();
+const [ada, ben] = [id(), id()];
+const HERE = "C0HERE";
+const person = (userId: string): MemoryAudience => ({
+  kind: "person",
+  userId,
+  teamId: null,
+});
+const inChannel = (kind: "channel" | "workspace" | "shared_channel") =>
+  ({ kind, teamId: "T1", channelId: HERE }) as MemoryAudience;
+
+const routine = (
+  name: string,
+  channelId: string,
+  open = false,
+): ToldRoutine => ({
+  kind: "routine",
+  id: id(),
+  name,
+  channelId,
+  public: open,
+  madeBy: "Dana",
+  schedule: { kind: "daily", time: "09:00" },
+  timeZone: "Asia/Seoul",
+  nextRunAt: new Date("2026-12-27T00:00:00.000Z"),
+  paused: false,
+  running: false,
+  last: null,
+});
+const here = routine("Here", HERE);
+const open = routine("Public", "C0OPEN", true);
+const hidden = routine("Hidden", "C0HIDDEN");
+
+const DRAFT = {
+  name: "Weekly check",
+  instructions: "Check the open pull requests and say which wait.",
+  schedule: { kind: "weekly", days: [1], time: "09:00" },
+};
+
+function rig(
+  options: {
+    audiences?: MemoryAudience[];
+    askers?: string[];
+    handed?: boolean;
+    over?: boolean;
+    shown?: string[];
+    unread?: boolean;
+    kept?: boolean;
+    thread?: boolean;
+    zone?: string | null;
+    /** Why the console refuses each of them; may do it when absent. */
+    refusals?: Record<string, RoutineRequestRefusal>;
+  } = {},
+) {
+  const offered: { by: string; request: RoutineRequest }[] = [];
+  const told: (readonly string[] | null)[] = [];
+  const call = { sessionId: id(), attemptId: "att_1", requestId: "r1" };
+  const { tools = [] } = sessionRoutinesPart({
+    cards: {
+      offer: async (caller, request) => {
+        const by = caller.actor?.userId ?? "";
+        const reason = options.refusals?.[by];
+        if (reason !== undefined) return { outcome: "refused", reason };
+        offered.push({ by, request });
+        return {
+          outcome: "shown",
+          edited: false,
+          card: { act: request.act } as never,
+        };
+      },
+    },
+    reads: {
+      callingTurn: async () =>
+        options.over
+          ? null
+          : {
+              workspaceId: id(),
+              agentId: id(),
+              sequence: 3,
+              audiences: options.audiences ?? [person(ada)],
+              elsewhere: [],
+              askers: options.askers ?? [ada],
+              handed: options.handed ?? false,
+            },
+      tellOfChannels: async (_call, channels) => {
+        told.push(channels);
+        return options.kept ?? true;
+      },
+    },
+    readers: { settle: async () => {} },
+    routinesOf: async () => [here, open, hidden],
+    shownTo: async () => ({
+      ids: new Set(options.shown ?? []),
+      unread: options.unread ?? false,
+    }),
+    threadOf: async () =>
+      (options.thread ?? true)
+        ? { bindingId: "b1", channelId: HERE, threadTs: "1.2" }
+        : null,
+    channelName: async (_person, channelId) =>
+      channelId === HERE ? "deploys" : null,
+    timeZoneOf: async () =>
+      options.zone === undefined ? "Asia/Seoul" : options.zone,
+    callerOf: (workspaceId, userId) =>
+      ({ ownerId: workspaceId, actor: { userId } }) as never,
+    consoleOrigin: "https://werft.example",
+    now: () => new Date("2026-12-26T00:00:00.000Z"),
+  });
+  const use = async (name: string, args: object) => {
+    const answer = await tools
+      .find((tool) => tool.name === name)
+      ?.call(args, call);
+    const [text = "{}"] = answer?.content.map((one) => one.text) ?? [];
+    const said = JSON.parse(text) as Record<string, unknown>;
+    return answer?.isError
+      ? { refused: (said.error as { code: string }).code }
+      : said;
+  };
+  const list = async () => {
+    const answer = await use("scheduled_work", { action: "list" });
+    return {
+      ...answer,
+      names: ((answer.routines ?? []) as { name: string }[]).map(
+        ({ name }) => name,
+      ),
+    } as Record<string, unknown> & { names: string[] };
+  };
+  return { use, list, offered, told, sessionId: call.sessionId };
+}
+
+const CHANGES: [string, object][] = [
+  [
+    "scheduled_work",
+    { action: "change", id: open.id, changes: { name: "Else" } },
+  ],
+  ["scheduled_work", { action: "stop", id: open.id }],
+  ["scheduled_work", { action: "resume", id: open.id }],
+  ["scheduled_work", { action: "run_now", id: open.id }],
+  ["propose_routine", DRAFT],
+];
+
+describe("the routines a session is told of", () => {
+  test("[보안] a private channel's session: its own and public ones, whatever its person sees elsewhere", async () => {
+    const { list, told } = rig({
+      audiences: [inChannel("channel")],
+      shown: [hidden.id],
+    });
+    const answer = await list();
+    expect([answer.covers, answer.names]).toEqual([
+      "public_channels",
+      ["Here", "Public"],
+    ]);
+    expect(told).toEqual([[HERE, "C0OPEN"]]);
+    expect(JSON.stringify(answer)).not.toContain("C0OPEN");
+  });
+
+  test("[보안] a session read by more than one channel's people: public ones alone", async () => {
+    for (const audiences of [
+      [inChannel("channel"), person(ben)],
+      [inChannel("workspace")],
+      [person(ada), person(ben)],
+    ]) {
+      expect((await rig({ audiences }).list()).names).toEqual(["Public"]);
+    }
+  });
+
+  test("one only its person reads: what the console shows them, and that some may be missing", async () => {
+    const answer = await rig({ shown: [hidden.id], unread: true }).list();
+    expect(answer).toMatchObject({
+      covers: "all_the_asker_may_see",
+      may_be_missing: true,
+      names: ["Public", "Hidden"],
+    });
+  });
+
+  test("a run nobody asked for is told them, and one that is over is not", async () => {
+    expect((await rig({ askers: [] }).list()).names).toEqual(["Public"]);
+    for (const over of [{ over: true }, { kept: false }]) {
+      expect(await rig(over).use("scheduled_work", { action: "list" })).toEqual(
+        { refused: "turn_over" },
+      );
+    }
+  });
+});
+
+describe("[보안] a change asked for in a session", () => {
+  test.each(CHANGES)(
+    "%s %p is a card, and nothing else",
+    async (name, args) => {
+      const { use, offered, sessionId } = rig();
+      expect(await use(name, args)).toMatchObject({ state: "card_shown" });
+      expect(offered).toMatchObject([
+        { by: ada, request: { place: { sessionId, turnSequence: 3 } } },
+      ]);
+    },
+  );
+
+  test.each([
+    ["a run nobody asked for", { askers: [] }, "no_person_asked"],
+    ["work it was handed", { handed: true }, "routine_handed"],
+    [
+      "a place outsiders read",
+      { audiences: [inChannel("shared_channel")] },
+      "schedule_not_told_here",
+    ],
+    ["a turn that is over", { over: true }, "turn_over"],
+  ])("%s has none", async (_name, options, refused) => {
+    for (const [name, args] of CHANGES) {
+      const { use, offered } = rig(options);
+      expect(await use(name, args)).toEqual({ refused });
+      expect(offered).toEqual([]);
+    }
+  });
+
+  test("goes up for whichever of those who asked may do it, else says why not", async () => {
+    const refusals = { [ada]: "no_right" as const };
+    const one = rig({ askers: [ada, ben], refusals });
+    await one.use("scheduled_work", { action: "stop", id: open.id });
+    expect(one.offered.map(({ by }) => by)).toEqual([ben]);
+    const none = rig({ refusals });
+    expect(
+      await none.use("scheduled_work", { action: "stop", id: open.id }),
+    ).toEqual({ refused: "schedule_not_theirs" });
+  });
+
+  test("a routine it is not told of is answered as one there is not", async () => {
+    const { use, offered } = rig();
+    const answers = await Promise.all(
+      [hidden.id, id()].map((one) =>
+        use("scheduled_work", { action: "stop", id: one }),
+      ),
+    );
+    expect(answers[0]).toEqual(answers[1] as never);
+    expect(offered).toEqual([]);
+  });
+});
+
+describe("a routine drafted in a session", () => {
+  test("has its results in the session's thread, or in its channel when they say so, on their clock", async () => {
+    const { use, offered } = rig();
+    await use("propose_routine", DRAFT);
+    await use("propose_routine", {
+      ...DRAFT,
+      results_in: "channel",
+      time_zone: "Asia/Tokyo",
+    });
+    expect(offered.map(({ request }) => request)).toMatchObject([
+      { act: "make", threadTs: "1.2", words: { timeZone: "Asia/Seoul" } },
+      { act: "make", threadTs: null, words: { timeZone: "Asia/Tokyo" } },
+    ]);
+  });
+
+  test("is none where there is no channel, or no zone to run it on", async () => {
+    expect(await rig({ thread: false }).use("propose_routine", DRAFT)).toEqual({
+      refused: "routine_no_channel",
+    });
+    expect(await rig({ zone: null }).use("propose_routine", DRAFT)).toEqual({
+      refused: "schedule_unclear",
+    });
+  });
+});

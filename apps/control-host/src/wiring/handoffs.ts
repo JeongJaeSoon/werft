@@ -115,6 +115,7 @@ export function wireHandoffs(
   const { agents, answerTtlMs, controls, logger, place, sessions } = deps;
   const store = handoffStore(db, logger);
   return {
+    store,
     tools: handoffPart({ store, agents, place }),
     reader: createPostgresHandoffReader(db),
     pass: createHandoffPass({

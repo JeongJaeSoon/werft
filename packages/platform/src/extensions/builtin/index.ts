@@ -14,7 +14,12 @@ export type {
   WerftMcpTool,
   WerftMcpToolResult,
 } from "./part.ts";
-export { errorResult, toolInputSchema, werftTool } from "./part.ts";
+export {
+  errorResult,
+  jsonResult,
+  toolInputSchema,
+  werftTool,
+} from "./part.ts";
 export { type AddressAskTurn, addressAskPart } from "./parts/address-ask.ts";
 export {
   type CodeChannelAsker,
@@ -51,9 +56,17 @@ export {
   progressPart,
 } from "./parts/progress.ts";
 export {
+  proposeRoutineTool,
+  type RoutineProposalArgs,
+} from "./parts/propose-routine.ts";
+export {
   type RepositoryCommandStore,
   repositoryCommandsPart,
 } from "./parts/repository-commands.ts";
+export {
+  type ScheduledWorkArgs,
+  scheduledWorkTool,
+} from "./parts/scheduled-work.ts";
 export {
   type FileSender,
   sendFilesPart,
@@ -64,6 +77,7 @@ export {
   statusTool,
   WERFT_STATUS_TOOL,
 } from "./parts/status.ts";
+export { STOP_WORK_TOOL, stopWorkTool } from "./parts/stop-work.ts";
 export {
   type ThreadFileLister,
   threadFilesPart,

@@ -101,7 +101,8 @@ export const routineRefusalOf = (error: unknown): RoutineRequestRefusal => {
  * What an agent does to a routine for a person who asked in words. A card
  * goes up only for someone the console would let do it, and whoever presses
  * it is judged there again, by the console's own rules and through its own
- * calls: neither the card nor who asked for it gives anyone a right.
+ * calls: neither the card nor who asked for it gives anyone a right. Ask only
+ * of a routine the place was told of: why it is refused says that it is there.
  */
 export function createRoutineCards(deps: {
   cards: RoutineCardStore;
@@ -129,8 +130,16 @@ export function createRoutineCards(deps: {
     ) {
       return record.state === "on" ? record : "already_stopped";
     }
-    const { routine } = await deps.console.get(caller, routineId, { limit: 1 });
-    const { allowed, state } = routine;
+    const got = await deps.console
+      .get(caller, routineId, { limit: 1 })
+      .catch((error: unknown) => {
+        // They were told of it where they asked: what they may not see is its
+        // agent.
+        if (routineRefusalOf(error) === "not_found") return null;
+        throw error;
+      });
+    if (got === null) return "no_right";
+    const { allowed, state } = got.routine;
     const can = act === "stop" ? "pause" : act === "resume" ? act : "edit";
     if (allowed?.[can] !== true) {
       return can !== "pause" && allowed?.outside_channel?.includes(can)

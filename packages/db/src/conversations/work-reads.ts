@@ -87,6 +87,19 @@ export async function worksReadBy(
   return rows.length === 0 ? null : { channels: channelsOf(rows) };
 }
 
+const tell = (
+  tx: Database,
+  call: Parameters<typeof tellRunningSession>[1],
+  told: Parameters<typeof tellRunningSession>[2],
+) =>
+  tellRunningSession(tx, call, told, async (id) => {
+    const [row] = await tx
+      .select({ channelId: conversations.channelId })
+      .from(conversations)
+      .where(eq(conversations.id, id as ConversationId));
+    return row?.channelId ?? null;
+  });
+
 /** `WorkReadStore`, by the Slack channels `readers` knows the members of. */
 export function createWorkReadStoreWith(
   db: Database,
@@ -154,6 +167,7 @@ export function createWorkReadStoreWith(
       return {
         workspaceId,
         agentId,
+        sequence: turn.sequence,
         audiences: outside ? [{ kind: "unknown" }, ...audiences] : audiences,
         elsewhere,
         askers,
@@ -191,21 +205,10 @@ export function createWorkReadStoreWith(
 
     keepForSession(call, works) {
       return db.transaction(async (tx) => {
-        const turnRowId = await tellRunningSession(
-          tx,
-          call,
-          {
-            channels: channelsOf(works),
-            staysPrivate: works.some(({ staysPrivate }) => staysPrivate),
-          },
-          async (id) => {
-            const [row] = await tx
-              .select({ channelId: conversations.channelId })
-              .from(conversations)
-              .where(eq(conversations.id, id as ConversationId));
-            return row?.channelId ?? null;
-          },
-        );
+        const turnRowId = await tell(tx, call, {
+          channels: channelsOf(works),
+          staysPrivate: works.some(({ staysPrivate }) => staysPrivate),
+        });
         if (turnRowId === null) return false;
         const { sessionId } = call;
         await keep(tx, { sessionId }, works);
@@ -221,5 +224,11 @@ export function createWorkReadStoreWith(
         return true;
       });
     },
+
+    tellOfChannels: (call, channels) =>
+      db.transaction(
+        async (tx) =>
+          (await tell(tx, call, { channels, staysPrivate: false })) !== null,
+      ),
   };
 }

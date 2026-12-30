@@ -14,12 +14,28 @@ export {
   type LookAroundTargetChange,
   lookAroundTargetKey,
 } from "./look-around-targets.ts";
+export type { RoutineCards } from "./routine-cards.ts";
 export { RUN_REASON_WORDS } from "./routine-reasons.ts";
 export {
   nextRunAt,
   readRoutineSchedule,
   routineCounts,
 } from "./routine-schedule.ts";
+export {
+  COVERS_READ_SO,
+  cardUp,
+  DONE_NOW,
+  listZone,
+  localTime,
+  ROUTINES_READ_SO,
+  type RoutineLastRun,
+  type RoutinesCovered,
+  routineChangesOf,
+  routinePages,
+  type ToldRoutine,
+  toldChannelNames,
+  toldRoutine,
+} from "./told-routines.ts";
 export {
   clockNote,
   instantOf,
