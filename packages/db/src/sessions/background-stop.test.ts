@@ -178,7 +178,7 @@ test("a waiting worker is told at once, and the stop is one only when the work i
   expect(await polls(worker)).toEqual(NOTHING);
 });
 
-test("the session's open screens hear when work runs behind the turn and when it no longer does", async () => {
+test("the session's waiting worker and open screens hear when work runs behind the turn, is to stop, and no longer runs", async () => {
   const worker = await running();
   await finalizeTurn(gateway, worker, worker.turnId, null);
   let heard = 0;
@@ -188,8 +188,10 @@ test("the session's open screens hear when work runs behind the turn and when it
   await cannotSave(worker, "background_writer");
   await cannotSave(worker, "background_writer");
   expect(heard).toBe(1);
-  await cannotSave(worker, "publish_failed");
+  await stops(worker);
   expect(heard).toBe(2);
+  await cannotSave(worker, "publish_failed");
+  expect(heard).toBe(3);
   await stop();
 });
 

@@ -19,6 +19,7 @@ const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
 // After the DOM: loaded before it, the query library takes this for a server
 // and reads nothing again on its own.
 const { focusManager, onlineManager } = await import("@tanstack/react-query");
+const { READ_ONCE_MORE_MS } = await import("@werft-ai/core");
 const { CONSOLE_COVER_MS } = await import("@werft-ai/react");
 const { DM_FAILED_REFETCH_MS, DM_REFETCH_MS } = await import("./dm-state.ts");
 
@@ -840,7 +841,7 @@ describe("화면을 연 채로", () => {
       summary: workAgent(AGENT.name, { waiting }).summary,
     });
     let listed = agent(1);
-    renderAt(`/dm/${AGENT.id}`, {
+    const { api } = renderAt(`/dm/${AGENT.id}`, {
       ...talkServer([said("매출을 정리해 주세요", 1, work)], threads),
       "GET /v1/agents": () => json(200, { items: [listed], next_cursor: null }),
     });
@@ -850,6 +851,14 @@ describe("화면을 연 채로", () => {
         .querySelector("[data-slot=status-text][data-state]")
         ?.getAttribute("data-state");
     await waitFor(() => expect(head()).toBe("wait"));
+    // Past the one time the list is read again soon after it opened.
+    await waitFor(
+      () =>
+        expect(
+          api.calls.filter(({ path }) => path === "/v1/agents"),
+        ).toHaveLength(2),
+      { timeout: READ_ONCE_MORE_MS * 2 },
+    );
     listed = agent(0);
     threads[0] = { ...work, group: "resting" };
     await waitFor(() => expect(head()).toBe("idle"), WAIT);
