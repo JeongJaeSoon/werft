@@ -3,6 +3,7 @@ import { seenMcpTools } from "./remote.ts";
 import {
   mcpToolListChanges,
   mcpToolsOffAfter,
+  mcpToolsOffFor,
   unreadMcpTools,
 } from "./tool-changes.ts";
 
@@ -12,6 +13,7 @@ const marks = (list: Marks) => new Map(Object.entries(list));
 const offAfter = (over: {
   before: Marks | null;
   now: Marks;
+  workspace?: Marks;
   others?: Record<string, (boolean | null)[]>;
   toolDefault?: string;
   choices?: Record<string, string>;
@@ -20,6 +22,7 @@ const offAfter = (over: {
   mcpToolsOffAfter({
     before: over.before && marks(over.before),
     now: marks(over.now),
+    workspace: marks(over.workspace ?? {}),
     others: new Map(
       Object.entries(over.others ?? {}).map(([name, of]) => [
         name,
@@ -29,7 +32,7 @@ const offAfter = (over: {
     toolDefault: over.toolDefault ?? "read_only",
     choices: over.choices ?? {},
     off: over.off ?? {},
-  });
+  }).off;
 
 test("a list is told apart by name and mark, and one whose marks were not kept by name alone", () => {
   expect(
@@ -63,10 +66,18 @@ describe("what a read leaves off", () => {
     expect(offAfter({ before: {}, now, choices })).toEqual({ again: "new" });
   });
 
-  test("one another account of the workspace is listed goes by the rules that stand", () => {
-    const now = { shared: true, mine: true };
-    const others = { shared: [true] };
-    expect(offAfter({ before: {}, now, others })).toEqual({ mine: "new" });
+  test("one the workspace's own list has goes by the rules that stand; one another agent's alone has does once an owner allowed it", () => {
+    const now = { common: true, theirs: true, mine: true };
+    const list = {
+      before: {},
+      now,
+      workspace: { common: true },
+      others: { common: [true], theirs: [true] },
+    };
+    expect(offAfter(list)).toEqual({ mine: "new", theirs: "new" });
+    expect(offAfter({ ...list, choices: { theirs: "allow" } })).toEqual({
+      mine: "new",
+    });
   });
 
   test("where only reading tools go through, a mark that changed turns off either way", () => {
@@ -90,14 +101,21 @@ describe("what a read leaves off", () => {
     ).toEqual({});
   });
 
-  test("a tool that is off stays off however the list is read next, until it is gone from all of them", () => {
-    const off = { found: "new", edits: "now_writes", theirs: "new" } as const;
+  test("a tool that is off stays off however the list is read next, and in no list at all", () => {
+    const off = { edits: "now_writes", found: "new", theirs: "new" } as const;
     const list = { found: true, edits: false };
-    const others = { theirs: [true] };
     for (const before of [list, null]) {
-      expect(offAfter({ before, now: list, others, off })).toEqual(off);
+      expect(offAfter({ before, now: list, off })).toEqual(off);
     }
-    expect(offAfter({ before: list, now: {}, off })).toEqual({});
+    expect(offAfter({ before: list, now: {}, off })).toEqual(off);
+  });
+
+  test("for one account, what stayed on for it is not off, and its own are", () => {
+    const off = { common: "new", kept: "new" } as const;
+    expect(mcpToolsOffFor(off, null)).toEqual(off);
+    expect(
+      mcpToolsOffFor(off, { on: ["kept"], off: { mine: "now_writes" } }),
+    ).toEqual({ common: "new", mine: "now_writes" });
   });
 });
 

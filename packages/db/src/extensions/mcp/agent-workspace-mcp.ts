@@ -11,6 +11,7 @@ import {
   blockedWorkspaceMcpTools,
   chooseMcpAccount,
   type McpAccountPlace,
+  mcpToolsOffFor,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
@@ -527,7 +528,11 @@ async function listOf(
   const leftOut = new Map(
     ride.leftOut.map((server) => [server.id, server.reason]),
   );
-  return rows.map((row) => ({
+  const offForAgent = rows.map((row) => ({
+    ...row,
+    toolsOff: mcpToolsOffFor(row.toolsOff, agentTools.get(row.id) ?? null),
+  }));
+  return offForAgent.map((row) => ({
     ...(leftOut.has(row.id) ? { sessionLeftOut: leftOut.get(row.id) } : {}),
     serverId: row.id,
     name: row.name,

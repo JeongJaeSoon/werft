@@ -294,6 +294,20 @@ export const workspaceMcpServerSchema = z
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
+    unlisted_tools_off: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1),
+            reason: mcpToolOffReasonSchema,
+          })
+          .strict(),
+      )
+      .optional()
+      .meta({
+        description:
+          "Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none.",
+      }),
     /**
      * Absent when a save drops none, and from a release before it, which says
      * nothing of what its save drops.

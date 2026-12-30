@@ -70,10 +70,11 @@ export type StatusConnections = {
     name: string;
     state: "connected" | "sign_in_needed" | "left_out";
     /**
-     * The names of its new or changed tools that stay off until a workspace
-     * owner turns them on. Nothing else of a tool is the server's to say here.
+     * Its new or changed tools that stay off until a workspace owner turns
+     * them on, by name alone: nothing else of a tool is the server's to say
+     * here. `agentMcpToolsShown` says who is told of which.
      */
-    toolsOff: readonly string[];
+    toolsOff: readonly { name: string; agentAccountOnly: boolean }[];
   }[];
   skills: readonly { name: string; scope: string }[];
   /** The engine tools the release allows. */

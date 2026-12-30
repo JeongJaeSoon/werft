@@ -2,6 +2,7 @@ import { type McpToolsUnread, mcpPartsOf } from "@werft-ai/contracts";
 import {
   type McpToolMarks,
   type McpToolsOff,
+  mcpToolsOffFor,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
   toolListIsWhole,
@@ -153,7 +154,7 @@ export function listedTo<Row extends ListColumns>(
     toolsHintsReadAt: readAt,
     toolsReadAt: readAt,
     toolsIncomplete: list?.incomplete ?? null,
-    toolsOff: { ...row.toolsOff, ...list?.off },
+    toolsOff: mcpToolsOffFor(row.toolsOff, list),
   };
 }
 
@@ -161,14 +162,22 @@ export function listedTo<Row extends ListColumns>(
  * The tools each server lists to agents' own connections (`agentSubject`'s
  * alone when given) and not to the workspace's, by server id. One is marked
  * read-only when every connection it is listed to marks it. `whole` when each
- * of those connections stands and its list was read to the end.
+ * of those connections stands and its list was read to the end. `on` is what
+ * is on for `agentSubject` though off for others.
  */
 export async function agentOnlyToolsOf(
   db: Database,
   servers: readonly { id: string; tools: readonly { name: string }[] }[],
   agentSubject?: string,
 ): Promise<
-  Map<string, { tools: WorkspaceMcpHeldToolList["tools"]; whole: boolean }>
+  Map<
+    string,
+    {
+      tools: WorkspaceMcpHeldToolList["tools"];
+      whole: boolean;
+      on: readonly string[];
+    }
+  >
 > {
   const { serverId, subject, state, generation, toolList } =
     workspaceMcpConnections;
@@ -195,10 +204,12 @@ export async function agentOnlyToolsOf(
       const shared = new Set(server.tools.map(({ name }) => name));
       const own = new Map<string, WorkspaceMcpHeldToolList["tools"][number]>();
       let whole = true;
+      let on: readonly string[] = [];
       for (const connection of connections) {
         if (connection.serverId !== server.id) continue;
         if (connection.state === "none") continue;
         const list = heldToolListOf(connection);
+        if (agentSubject !== undefined) on = list?.on ?? [];
         whole &&= connection.state === "active" && list?.incomplete === null;
         for (const tool of list?.tools ?? []) {
           if (shared.has(tool.name)) continue;
@@ -209,7 +220,7 @@ export async function agentOnlyToolsOf(
           });
         }
       }
-      return [server.id, { tools: [...own.values()], whole }];
+      return [server.id, { tools: [...own.values()], whole, on }];
     }),
   );
 }
@@ -231,9 +242,11 @@ export async function toolRulesSave(
   >,
 ) {
   const agents = (await agentOnlyToolsOf(tx, [server])).get(server.id);
-  const listed = new Set(
-    [...server.tools, ...(agents?.tools ?? [])].map((tool) => tool.name),
-  );
+  // One that is off may be in a list no owner sees, and still take a word.
+  const listed = new Set([
+    ...[...server.tools, ...(agents?.tools ?? [])].map((tool) => tool.name),
+    ...Object.keys(server.toolsOff),
+  ]);
   const { stale, words, dropped } = savedToolWords({
     listed,
     whole: toolListIsWhole(server, connection) && agents?.whole === true,

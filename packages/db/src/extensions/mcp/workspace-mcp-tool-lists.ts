@@ -1,19 +1,30 @@
 import { isDeepStrictEqual } from "node:util";
-import type { AgentId } from "@werft-ai/contracts";
+import type { AgentId, McpToolOffReason } from "@werft-ai/contracts";
 import {
   anyMcpToolChange,
   type McpToolListChanges,
   type McpToolsOff,
   mcpToolListChanges,
   mcpToolsOffAfter,
+  mcpToolsOffFor,
   type Principal,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
+  type WorkspaceMcpHeldToolList,
   type WorkspaceMcpListedTools,
   type WorkspaceMcpStore,
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, like, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  isNotNull,
+  like,
+  ne,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../../queries.ts";
 import { workspaceMcpConnections, workspaceMcpServers } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
@@ -70,6 +81,67 @@ async function otherLists(
     }
   }
   return marks;
+}
+
+/** `list` with `off` and `on` in place of its own, each left out when empty. */
+function withMarks(
+  { off: _off, on: _on, ...list }: WorkspaceMcpHeldToolList,
+  { off, on }: { off: McpToolsOff; on: readonly string[] },
+): WorkspaceMcpHeldToolList {
+  return {
+    ...list,
+    ...(Object.keys(off).length > 0 ? { off } : {}),
+    ...(on.length > 0 ? { on } : {}),
+  };
+}
+
+/**
+ * Keeps a tool `found` newly off in a shared list on for each other account
+ * it was already on for, connected now or not, and takes that away of one
+ * found to write.
+ */
+async function keepOnElsewhere(
+  tx: Database,
+  server: ServerRow,
+  subject: string,
+  found: ReadonlyMap<string, McpToolOffReason>,
+): Promise<void> {
+  const marked = [...found].filter(
+    ([name, reason]) =>
+      reason === "now_writes" || !Object.hasOwn(server.toolsOff, name),
+  );
+  if (marked.length === 0) return;
+  const others = await tx
+    .select()
+    .from(workspaceMcpConnections)
+    .where(
+      and(
+        eq(workspaceMcpConnections.serverId, server.id),
+        notInArray(workspaceMcpConnections.subject, [SUBJECT, subject]),
+        isNotNull(workspaceMcpConnections.toolList),
+      ),
+    )
+    .orderBy(asc(workspaceMcpConnections.subject))
+    .for("update");
+  for (const { subject: other, toolList } of others) {
+    if (toolList === null) continue;
+    const marks = listToolMarks(toolList);
+    const { off = {}, on: before = [] } = toolList;
+    const stays = marked.flatMap(([name, reason]) =>
+      marks.has(name) &&
+      !Object.hasOwn(off, name) &&
+      (reason === "new" || (reason === "now_reads" && marks.get(name) === true))
+        ? [name]
+        : [],
+    );
+    const names = new Set(marked.map(([name]) => name));
+    const on = [...before.filter((name) => !names.has(name)), ...stays];
+    if (isDeepStrictEqual(on, before)) continue;
+    await tx
+      .update(workspaceMcpConnections)
+      .set({ toolList: withMarks(toolList, { off, on }) })
+      .where(connectionOf(server.id, other));
+  }
 }
 
 /** What a read's receipt says; of a person's own list, only how many. */
@@ -154,32 +226,43 @@ async function storeList(
   const before = wholeListOf(server, connection);
   const now = listToolMarks(listed);
   const personal = subject.kind === "user";
-  const wasOff: McpToolsOff = personal
-    ? (connection.toolList?.off ?? {})
-    : server.toolsOff;
-  const after = mcpToolsOffAfter({
+  const own = connection.toolList?.off ?? {};
+  const { off: after, found } = mcpToolsOffAfter({
     before,
     now,
+    workspace: ref === SUBJECT ? null : serverToolMarks(server),
     others: await otherLists(tx, server, ref),
     toolDefault: server.toolDefault,
     choices: server.toolChoices,
-    off: wasOff,
+    off: personal ? own : server.toolsOff,
   });
-  const off = personal
-    ? Object.fromEntries(
-        Object.entries(after).filter(([name]) => now.has(name)),
-      )
-    : after;
+  const marks = {
+    // One off for everyone needs no mark of the person's: an owner turns it on.
+    off: personal
+      ? Object.fromEntries(
+          Object.entries(after).filter(
+            ([name]) =>
+              now.has(name) &&
+              (Object.hasOwn(own, name) ||
+                !Object.hasOwn(server.toolsOff, name)),
+          ),
+        )
+      : {},
+    on: (connection.toolList?.on ?? []).filter(
+      (name) => now.has(name) && !found.has(name),
+    ),
+  };
   if (!personal) {
+    await keepOnElsewhere(tx, server, ref, found);
     await tx
       .update(workspaceMcpServers)
       .set({
         ...(ref === SUBJECT ? listedColumns(listed) : {}),
-        toolsOff: off,
+        toolsOff: after,
         // An allow given for the tool as it was goes with it.
         toolChoices: Object.fromEntries(
           Object.entries(server.toolChoices).filter(
-            ([name]) => !Object.hasOwn(off, name),
+            ([name]) => !Object.hasOwn(after, name),
           ),
         ),
       })
@@ -193,22 +276,26 @@ async function storeList(
       ...(ref === SUBJECT
         ? {}
         : {
-            toolList: {
-              tools: tools.map(({ name, description, readOnly }) => ({
-                name,
-                description,
-                readOnly,
-              })),
-              ...(personal && Object.keys(off).length > 0 ? { off } : {}),
-              skipped,
-              unlistable,
-              incomplete,
-              generation,
-              readAt: readAt.toISOString(),
-            },
+            toolList: withMarks(
+              {
+                tools: tools.map(({ name, description, readOnly }) => ({
+                  name,
+                  description,
+                  readOnly,
+                })),
+                skipped,
+                unlistable,
+                incomplete,
+                generation,
+                readAt: readAt.toISOString(),
+              },
+              marks,
+            ),
           }),
     })
     .where(connectionOf(server.id, ref));
+  const wasOff = mcpToolsOffFor(server.toolsOff, connection.toolList);
+  const off = mcpToolsOffFor(personal ? server.toolsOff : after, marks);
   return {
     changes: before === null ? null : mcpToolListChanges(before, now),
     turnedOff: Object.keys(off).filter((name) => wasOff[name] !== off[name]),
@@ -299,15 +386,9 @@ export const toolListWrites = (
         }
         delete off[name];
       }
-      const { off: _before, ...kept } = list;
       await tx
         .update(workspaceMcpConnections)
-        .set({
-          toolList: {
-            ...kept,
-            ...(Object.keys(off).length > 0 ? { off } : {}),
-          },
-        })
+        .set({ toolList: withMarks(list, { off, on: list.on ?? [] }) })
         .where(connectionOf(server.id, ref));
       await writeReceipt(
         tx,

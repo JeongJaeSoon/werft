@@ -66760,6 +66760,32 @@
               "additionalProperties": false
             }
           },
+          "unlisted_tools_off": {
+            "description": "Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "now_writes",
+                    "now_reads"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
           "tool_allows_dropped": {
             "description": "The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none.",
             "type": "array",
@@ -67395,6 +67421,32 @@
                       "read_only",
                       "choice",
                       "allowed"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "unlisted_tools_off": {
+                  "description": "Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "new",
+                          "now_writes",
+                          "now_reads"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "reason"
                     ],
                     "additionalProperties": false
                   }

@@ -684,6 +684,38 @@ describe("워크스페이스 MCP 서버의 바뀐 도구", () => {
     );
   });
 
+  test("a tool that is off and in no list now stands in the table, for an owner to turn on or block", async () => {
+    const listed = server({
+      unlisted_tools_off: [{ name: "gone_since", reason: "new" }],
+    });
+    const { api } = renderAt(PAGE, {
+      ...routes([listed]),
+      [`PUT ${TOOLS}`]: () =>
+        json(200, { server: server(), receipt_id: RECEIPT_ID }),
+    });
+    const { row, connection, user } = await opened();
+    const cells = within(row).getByText("gone_since").closest("tr");
+    expect(cells?.textContent).toContain("지금 목록에 없음");
+    expect(cells?.textContent).toContain("—");
+    expect(connection.textContent).not.toContain("꺼져 있는 도구");
+    const choice = within(row).getByLabelText(
+      "gone_since 오너 값",
+    ) as HTMLSelectElement;
+    expect(choice.selectedOptions[0]?.textContent).toBe("꺼짐");
+    await user.selectOptions(choice, "block");
+    await user.click(
+      within(row).getByRole("button", { name: "wiki 도구 권한 저장" }),
+    );
+    await waitFor(() =>
+      expect(
+        api.calls.find((call) => call.method === "PUT")?.body,
+      ).toMatchObject({
+        tool_choices: { gone_since: "block" },
+        expected_tool_choices: {},
+      }),
+    );
+  });
+
   test("a new tool the rules already let through is named, not said to be off", async () => {
     const { off: _off, ...listed } = offTool("look", "new");
     const read = server({ tools: [search, { ...listed, allowed: true }] });

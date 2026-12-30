@@ -31,6 +31,15 @@ export type AgentWorkspaceMcpServerRow = {
   sessionLeftOut?: WorkspaceMcpLeftOutReason | undefined;
 };
 
+/**
+ * The tools someone may be told of, wherever they are told: one only the
+ * agent's own account is listed is for whoever manages the agent.
+ */
+export const agentMcpToolsShown = <Tool extends { agentAccountOnly: boolean }>(
+  tools: readonly Tool[],
+  manages: boolean,
+): Tool[] => tools.filter((tool) => manages || !tool.agentAccountOnly);
+
 export type PutAgentWorkspaceMcpToolsResult =
   | { outcome: "saved"; receiptId: string | null }
   | { outcome: "tool_unknown"; tool: string }

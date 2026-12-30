@@ -148,15 +148,19 @@ async function holdServersOf(
 
 /**
  * Drops `subject`'s connections, row and secrets, in one workspace or (null)
- * all of them: the agent is deleted or changes its managing team, or the
- * person's access ends. Those to the servers in `except` stay. Their tokens
- * are set aside to be revoked after the commit.
+ * all of them: the agent is deleted or (`agentStays`, which leaves the rows
+ * disconnected with their lists) changes its managing team, or the person's
+ * access ends. Those to the servers in `except` stay. Their tokens are set
+ * aside to be revoked after the commit.
  */
 export async function dropWorkspaceMcpConnectionsOf(
   tx: Database,
   workspaceId: string | null,
   subject: Exclude<WorkspaceMcpSubject, { kind: "workspace" }>,
-  except: ReadonlySet<string> = new Set(),
+  {
+    except,
+    agentStays,
+  }: { except?: ReadonlySet<string>; agentStays?: true } = {},
 ): Promise<number> {
   const ref = workspaceMcpSubjectRef(subject);
   await holdServersOf(
@@ -184,12 +188,13 @@ export async function dropWorkspaceMcpConnectionsOf(
     )
     .orderBy(asc(workspaceMcpConnections.serverId))
     .for("update", { of: workspaceMcpConnections });
-  const held = connected.filter(({ server }) => !except.has(server.id));
+  const held = connected.filter(({ server }) => !except?.has(server.id));
   // All of them first: none is a use of its account that goes on.
-  for (const { server } of held) {
-    await tx
-      .delete(workspaceMcpConnections)
-      .where(connectionOf(server.id, ref));
+  for (const { server, connection } of held) {
+    const row = connectionOf(server.id, ref);
+    await (agentStays
+      ? tx.update(workspaceMcpConnections).set(takenOut(connection)).where(row)
+      : tx.delete(workspaceMcpConnections).where(row));
   }
   for (const { server, connection } of held) {
     await setTokenAside(tx, {
@@ -1419,16 +1424,14 @@ export function createPostgresWorkspaceMcpStore(
             [...PERSON_PURPOSES, "mcp_bearer_token"],
             row.subject,
           );
-          // The workspace's row stays, disconnected; another subject's goes.
+          // A person's row goes; the others stay, disconnected.
           const where = connectionOf(server.id, row.subject);
-          if (row.subject === SUBJECT) {
-            await tx
-              .update(workspaceMcpConnections)
-              .set(takenOut(row))
-              .where(where);
-          } else {
-            await tx.delete(workspaceMcpConnections).where(where);
-          }
+          await (row.subject.startsWith("user:")
+            ? tx.delete(workspaceMcpConnections).where(where)
+            : tx
+                .update(workspaceMcpConnections)
+                .set(takenOut(row))
+                .where(where));
         }
         let receiptId: string | null = null;
         if (before.join() !== after.join()) {

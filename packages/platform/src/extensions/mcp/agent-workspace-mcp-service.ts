@@ -20,9 +20,10 @@ import {
   SessionServiceError,
   wouldAllow,
 } from "../../access-control/index.ts";
-import type {
-  AgentWorkspaceMcpServerRow,
-  AgentWorkspaceMcpStore,
+import {
+  type AgentWorkspaceMcpServerRow,
+  type AgentWorkspaceMcpStore,
+  agentMcpToolsShown,
 } from "../ports/agent-workspace-mcp-store.ts";
 import type {
   WorkspaceMcpServerRecord,
@@ -184,12 +185,10 @@ export function createAgentWorkspaceMcpService(deps: {
             connection.account === null && connection.toolsUnread === null,
         )) ||
       (await manages());
-    const rows = seesAll
-      ? all
-      : all.map((row) => ({
-          ...row,
-          tools: row.tools.filter((tool) => !tool.agentAccountOnly),
-        }));
+    const rows = all.map((row) => ({
+      ...row,
+      tools: agentMcpToolsShown(row.tools, seesAll),
+    }));
     return listOf(rows, records, seesAll);
   }
 

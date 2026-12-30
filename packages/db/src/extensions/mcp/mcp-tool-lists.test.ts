@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, UserId } from "@werft-ai/contracts";
 import {
+  agentMcpToolsShown,
   type Caller,
   createAgentWorkspaceMcpService,
   createAuthorizationPolicy,
@@ -29,7 +30,6 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../../schema.ts";
-import { sessionStatusReads } from "../../sessions/status-reads.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import {
   fixtureTeam,
@@ -41,6 +41,7 @@ import {
   activateRelease,
   makeFixtureRelease,
 } from "../../testing/spec-pins.ts";
+import { cutAgentOwnConnections } from "../api-connections/agent-own-connections.ts";
 import { NO_CREDENTIAL_ROUTES } from "../api-connections/requests.ts";
 import { createPostgresWerftStatusStore } from "../builtin/status.ts";
 import { createPostgresAgentWorkspaceMcpStore } from "./agent-workspace-mcp.ts";
@@ -726,7 +727,7 @@ describe("the tools a server lists to each account", () => {
       expect((await shared.refresh())?.added).toEqual(["look", "create"]);
       expect(await callable(at, agents)).toEqual([...first]);
       expect(await offOnTab()).toEqual([]);
-      expect(await offInSettings()).toEqual([]);
+      expect(await offInSettings()).toEqual(["look", "create"]);
 
       agents.list(...now, read("later"));
       expect((await agents.refresh())?.added).toEqual(["later"]);
@@ -818,6 +819,54 @@ describe("the tools a server lists to each account", () => {
     expect(JSON.stringify(saved).match(/tools_off/g)).toHaveLength(1);
   });
 
+  const standingOf = (at: World) =>
+    createPostgresWerftStatusStore(db, {
+      routesOf: async () => NO_CREDENTIAL_ROUTES,
+      minReleaseAgeDays: async () => 7,
+      waits: async () => [],
+      // Not what connections are read from.
+      session: {} as Parameters<
+        typeof createPostgresWerftStatusStore
+      >[1]["session"],
+    }).connections({
+      workspaceId: at.ws,
+      agentId: at.agentId,
+      sessionId: null,
+      topicId: randomUUID(),
+      alone: null,
+      outsiders: false,
+      opens: true,
+    });
+
+  test("the tools off an agent is told of are those its tab shows, to its managers and to others", async () => {
+    const at = await world();
+    const published = { workspaceId: at.ws, agentId: at.agentId };
+    await activateRelease(db, await makeFixtureRelease(db, published));
+    const plain = await person(db, at.ws, "member");
+    await joinFixtureTeam(db, at.ws, idOf(plain), "member");
+    const common = await PLACES.workspace(at);
+    common.list(read("search"), read("look"));
+    await common.refresh();
+    const own = await PLACES.agent(at);
+    own.list(read("search"), read("report"));
+    await own.refresh();
+
+    const [server] = (await standingOf(at))?.mcpServers ?? [];
+    for (const [caller, manages, names] of [
+      [at.admin, true, ["look", "report"]],
+      [plain, false, ["look"]],
+    ] as const) {
+      const tab = (await at.agentTab.list(caller, at.agentId)).items[0];
+      const shown = tab?.tools.flatMap(({ name, off }) => (off ? [name] : []));
+      expect(shown).toEqual([...names]);
+      expect(
+        agentMcpToolsShown(server?.toolsOff ?? [], manages).map(
+          ({ name }) => name,
+        ),
+      ).toEqual([...names]);
+    }
+  });
+
   test("an agent is told its own tools that are off by name alone, with nothing else the server wrote", async () => {
     const at = await world();
     const published = { workspaceId: at.ws, agentId: at.agentId };
@@ -837,22 +886,11 @@ describe("the tools a server lists to each account", () => {
     await own.refresh();
 
     const told = async () => {
-      const found = await createPostgresWerftStatusStore(db, {
-        routesOf: async () => NO_CREDENTIAL_ROUTES,
-        minReleaseAgeDays: async () => 7,
-        waits: async () => [],
-        session: sessionStatusReads(db),
-      }).connections({
-        workspaceId: at.ws,
-        agentId: at.agentId,
-        sessionId: null,
-        topicId: randomUUID(),
-        alone: null,
-        outsiders: false,
-        opens: true,
-      });
+      const found = await standingOf(at);
       expect(JSON.stringify(found)).not.toContain(mark);
-      return found?.mcpServers.map(({ toolsOff }) => toolsOff);
+      return found?.mcpServers.map(({ toolsOff }) =>
+        toolsOff.map(({ name }) => name),
+      );
     };
     expect(await told()).toEqual([["create", "look"]]);
 
@@ -933,6 +971,203 @@ describe("the tools a server lists to each account", () => {
     await rule(at, "read_only", { look: "allow" });
     expect(await callable(at, own)).toEqual(["search", "look"]);
   });
+
+  const settingsOf = async (at: World) =>
+    (await at.service.list(at.admin)).items[0];
+  const anotherAgent = async (at: World): Promise<World> => ({
+    ...at,
+    agentId: await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: at.ws,
+      managingTeamId: await fixtureTeam(db, at.ws),
+      slug: `agent-${randomUUID().slice(0, 8)}`,
+      name: "another",
+    }),
+  });
+  /** What takes an agent's connection away, or its sign-in. */
+  const GONE = {
+    "was disconnected": (at: World) =>
+      at.service.disconnectAgent(at.admin, at.agentId, at.server.id),
+    "was given a credential the server refuses": (at: World) =>
+      at.service.putAgentBearerToken(at.admin, at.agentId, at.server.id, {
+        token: fresh(),
+      }),
+    "moved to another managing team": (at: World) =>
+      db.transaction((tx) =>
+        cutAgentOwnConnections(
+          tx as unknown as Database,
+          { workspaceId: at.ws, agentId: at.agentId },
+          { secretIds: new Set(), serverIds: new Set() },
+        ),
+      ),
+    async "was of a layer the server stopped taking"(at: World) {
+      const layers = async (
+        connection_layers: ("workspace" | "agent" | "user")[],
+        expected_connection_layers: typeof connection_layers,
+      ) =>
+        at.service.putConnectionLayers(at.admin, at.server.id, {
+          connection_layers,
+          expected_connection_layers,
+          acknowledge_disconnects: true,
+        });
+      await layers(["workspace", "user"], ["workspace", "agent", "user"]);
+      await layers(["workspace", "agent", "user"], ["workspace", "user"]);
+    },
+  };
+
+  for (const [how, goes] of Object.entries(GONE)) {
+    test(`a tool off stays off, and one listed since is off, for an agent whose connection ${how}, until an owner turns it on`, async () => {
+      const at = await world();
+      await rule(at, "allow_all");
+      const common = await PLACES.workspace(at);
+      const own = await PLACES.agent(at);
+      own.list(read("search"), write("wipe"));
+      await own.refresh();
+      expect(await callable(at, own)).toEqual(["search"]);
+
+      await goes(at);
+      // Every other account is read meanwhile, and none is listed it.
+      await common.refresh();
+      await PLACES.agent(await anotherAgent(at));
+      await own.reconnect(read("search"), write("wipe"), write("later"));
+      expect(await callable(at, own)).toEqual(["search"]);
+
+      await rule(at, "allow_all", { wipe: "allow" });
+      expect(await callable(at, own)).toEqual(["search", "wipe"]);
+    });
+  }
+
+  test("a tool off that leaves the workspace's list stays off for a person still listed it, and an owner may turn it on there", async () => {
+    const at = await world();
+    await rule(at, "allow_all");
+    const common = await PLACES.workspace(at);
+    const own = await PLACES.person(at);
+    const now = [read("search"), write("wipe")];
+    common.list(...now);
+    await common.refresh();
+    own.list(...now);
+    await own.refresh();
+    common.list(read("search"));
+    await common.refresh();
+    expect(await callable(at, own)).toEqual(["search"]);
+
+    const settings = await settingsOf(at);
+    expect(settings?.tools.map(({ name }) => name)).toEqual(["search"]);
+    expect(settings?.unlisted_tools_off).toEqual([
+      { name: "wipe", reason: "new" },
+    ]);
+    await rule(at, "allow_all", { wipe: "allow" });
+    expect(await callable(at, own)).toEqual(["search", "wipe"]);
+    expect((await settingsOf(at))?.unlisted_tools_off).toBeUndefined();
+  });
+
+  const EXISTING = {
+    workspace: PLACES.workspace,
+    person: PLACES.person,
+    "another agent": async (at: World) => PLACES.agent(await anotherAgent(at)),
+  };
+  for (const [place, connected] of Object.entries(EXISTING)) {
+    for (const byDefault of ["allow_all", "read_only"] as const) {
+      test(`${byDefault}: what an agent is listed on its first connection goes by the default for it alone, and is off on the ${place}'s connection`, async () => {
+        const at = await world();
+        await rule(at, byDefault);
+        const before = await connected(at);
+        const now = [read("search"), read("look"), write("wipe")];
+        const first =
+          byDefault === "allow_all"
+            ? ["search", "look", "wipe"]
+            : ["search", "look"];
+        const own = await PLACES.agent(at, now);
+        expect(await callable(at, own)).toEqual(first);
+
+        before.list(...now);
+        await before.refresh();
+        expect(await callable(at, before)).toEqual(["search"]);
+        await own.refresh();
+        expect(await callable(at, own)).toEqual(first);
+
+        await rule(at, byDefault, { look: "allow", wipe: "allow" });
+        if (place === "person") {
+          await at.service.turnOnPersonalTools(at.ada, at.server.id, {
+            tools: ["look", "wipe"],
+          });
+        }
+        for (const one of [before, own]) {
+          expect(await callable(at, one)).toEqual(["search", "look", "wipe"]);
+        }
+      });
+    }
+
+    test(`a tool that turned to reading is off on the ${place}'s connection, though an agent was first listed it as one that reads`, async () => {
+      const at = await world();
+      const before = await connected(at);
+      await db
+        .update(workspaceMcpServers)
+        .set({ toolsReadAt: null })
+        .where(eq(workspaceMcpServers.id, at.server.id));
+      await db
+        .update(workspaceMcpConnections)
+        .set({ toolList: null })
+        .where(eq(workspaceMcpConnections.serverId, at.server.id));
+      before.list(read("search"), write("wipe"));
+      await before.refresh();
+      const now = [read("search"), read("wipe")];
+      const own = await PLACES.agent(at, now);
+      expect(await callable(at, own)).toEqual(["search", "wipe"]);
+
+      before.list(...now);
+      await before.refresh();
+      expect(await callable(at, before)).toEqual(["search"]);
+      expect(await callable(at, own)).toEqual(["search", "wipe"]);
+    });
+  }
+
+  for (const place of ["agent", "person"] as const) {
+    test(`a tool already on for the ${place} stays on there when the workspace's connection is first listed it, until its own list changes`, async () => {
+      const at = await world();
+      const common = await PLACES.workspace(at);
+      const own = await PLACES[place](at);
+      // Read first with these, as a connection from before was.
+      await db
+        .update(workspaceMcpConnections)
+        .set({ toolList: null })
+        .where(eq(workspaceMcpConnections.subject, own.subject));
+      const now = [read("search"), read("look"), read("peek")];
+      own.list(...now);
+      await own.refresh();
+      const all = ["search", "look", "peek"];
+      expect(await callable(at, own)).toEqual(all);
+
+      common.list(...now);
+      await common.refresh();
+      expect(await callable(at, common)).toEqual(["search"]);
+      expect(await callable(at, own)).toEqual(all);
+      await own.refresh();
+      expect(await callable(at, own)).toEqual(all);
+      if (place === "agent") {
+        const tab = (await at.agentTab.list(at.admin, at.agentId)).items[0];
+        expect(tab?.tools.map(({ off }) => off)).toEqual([
+          undefined,
+          undefined,
+          undefined,
+        ]);
+        expect(tab?.tools.every((tool) => tool.workspace_allowed)).toBe(true);
+      } else {
+        const [mine] = (await at.service.listPersonal(at.ada)).items;
+        expect(mine?.tools_off).toBeUndefined();
+      }
+
+      own.list(read("search"), read("look"));
+      await own.refresh();
+      own.list(...now);
+      await own.refresh();
+      expect(await callable(at, own)).toEqual(["search", "look"]);
+      // One that writes now is off wherever it was on.
+      common.list(read("search"), write("look"));
+      await common.refresh();
+      expect(await callable(at, own)).toEqual(["search"]);
+    });
+  }
 
   for (const [byDefault, was, after] of [
     ["allow_all", ["search", "create"], ["search", "create"]],

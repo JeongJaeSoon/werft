@@ -39,30 +39,44 @@ export const anyMcpToolChange = (changes: McpToolListChanges): boolean =>
  *
  * - one the account was not listed before is off, whatever the server's
  *   default. Not on the account's first read (`before` null), which goes by
- *   the default, nor one another account's list has: the workspace's rules
- *   already stand for that one.
+ *   the default, nor one the rules already stand for: the workspace's own
+ *   list has it, or an owner allowed it and a shared list has it.
  * - where only reading tools go through, one that now writes is off even if an
  *   owner allowed it as one that reads, and one that now reads stays off.
  *
- * `off` is what was off until now; a tool stays so until someone gives a word
- * for it. One an owner blocked needs no such mark.
+ * `off` is what was off until now. All of it stays, in this list or not: a
+ * list is no proof that no account has the tool, so only a person's word for
+ * it takes the mark away. One an owner blocked needs no such mark.
+ *
+ * `found` is what this read alone turns off, marked before or not.
  */
 export function mcpToolsOffAfter(input: {
   before: McpToolMarks | null;
   now: McpToolMarks;
-  /** The marks of a tool in the lists of other accounts the same rules hold for. */
+  /** The workspace's own list; null where that is the one read. */
+  workspace: McpToolMarks | null;
+  /** A tool's marks in every other shared list, the workspace's among them. */
   others: ReadonlyMap<string, ReadonlySet<boolean | null>>;
   toolDefault: string;
   choices: Readonly<Record<string, string>>;
   off: McpToolsOff;
-}): Record<string, McpToolOffReason> {
-  const { before, others, choices } = input;
+}): {
+  off: Record<string, McpToolOffReason>;
+  found: Map<string, McpToolOffReason>;
+} {
+  const { before, workspace, others, choices } = input;
   const readOnlyServer = input.toolDefault !== "allow_all";
+  const inWorkspace = (name: string) => {
+    const mark = workspace?.get(name);
+    return mark === undefined ? undefined : new Set([mark]);
+  };
   const reasonOf = (
     name: string,
     mark: boolean | null,
   ): McpToolOffReason | null => {
-    const elsewhere = others.get(name);
+    const elsewhere = Object.hasOwn(choices, name)
+      ? others.get(name)
+      : inWorkspace(name);
     if (before !== null && !before.has(name) && elsewhere === undefined) {
       return "new";
     }
@@ -80,19 +94,37 @@ export function mcpToolsOffAfter(input: {
       ? "now_reads"
       : null;
   };
-  const entries = [...input.now].flatMap(([name, mark]) => {
-    if (Object.hasOwn(choices, name) && choices[name] !== "allow") return [];
-    const held = Object.hasOwn(input.off, name) ? input.off[name] : undefined;
-    const reason =
-      held === "new" ? held : (reasonOf(name, mark) ?? held ?? null);
-    return reason === null ? [] : [[name, reason] as const];
-  });
-  // Off for an account whose list still has it.
-  for (const [name, reason] of Object.entries(input.off)) {
-    if (!input.now.has(name) && others.has(name)) entries.push([name, reason]);
-  }
-  return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)));
+  const found = new Map(
+    [...input.now].flatMap(([name, mark]) => {
+      if (Object.hasOwn(choices, name) && choices[name] !== "allow") return [];
+      const reason = reasonOf(name, mark);
+      return reason === null ? [] : [[name, reason] as const];
+    }),
+  );
+  const held = Object.entries(input.off).filter(
+    ([name, reason]) => reason === "new" || !found.has(name),
+  );
+  return {
+    off: Object.fromEntries(
+      [...new Map([...found, ...held])].sort(([a], [b]) => (a < b ? -1 : 1)),
+    ),
+    found,
+  };
 }
+
+/**
+ * What is off for the account `list` was read with: what is off in the shared
+ * lists, but for what stayed on for it alone, and what is off in its own.
+ */
+export const mcpToolsOffFor = (
+  shared: McpToolsOff,
+  list: { off?: McpToolsOff; on?: readonly string[] } | null,
+): McpToolsOff => ({
+  ...Object.fromEntries(
+    Object.entries(shared).filter(([name]) => !list?.on?.includes(name)),
+  ),
+  ...list?.off,
+});
 
 /** A tool list as a session was last given it, by the part of the server. */
 export type McpSeenTools = {

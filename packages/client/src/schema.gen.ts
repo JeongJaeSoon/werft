@@ -24424,6 +24424,12 @@ export interface components {
                 /** @constant */
                 agent_account_only?: true;
             }[];
+            /** @description Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none. */
+            unlisted_tools_off?: {
+                name: string;
+                /** @enum {string} */
+                reason: "new" | "now_writes" | "now_reads";
+            }[];
             /** @description The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none. */
             tool_allows_dropped?: string[];
             tools_skipped: number;
@@ -24539,6 +24545,12 @@ export interface components {
                     off?: "new" | "now_writes" | "now_reads";
                     /** @constant */
                     agent_account_only?: true;
+                }[];
+                /** @description Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none. */
+                unlisted_tools_off?: {
+                    name: string;
+                    /** @enum {string} */
+                    reason: "new" | "now_writes" | "now_reads";
                 }[];
                 /** @description The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none. */
                 tool_allows_dropped?: string[];

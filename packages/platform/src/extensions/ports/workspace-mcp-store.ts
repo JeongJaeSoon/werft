@@ -234,6 +234,11 @@ export type WorkspaceMcpHeldToolList = Omit<
 > & {
   /** A person's own that are off, beside the server's; absent for none. */
   off?: McpToolsOff;
+  /**
+   * The tools on for this account though the server's `toolsOff` names them:
+   * they already were when another account was first listed them, or changed.
+   */
+  on?: readonly string[];
   generation: number;
   /** ISO 8601. */
   readAt: string;
@@ -332,8 +337,9 @@ export type WorkspaceMcpServerRecord = {
   /** An owner's `allow` or `block` by tool name. */
   toolChoices: Record<string, string>;
   /**
-   * The tools of the workspace's and the agents' lists that are off until an
-   * owner gives a word for them. None has one in `toolChoices`.
+   * The tools found new or changed in the workspace's or an agent's list, off
+   * until an owner gives a word for them, whichever list has them by now.
+   * None has one in `toolChoices`.
    */
   toolsOff: McpToolsOff;
   /** Whether an agent created from now on starts with the server on. */

@@ -384,9 +384,9 @@ function mcpServersOf(
             ? "connected"
             : "left_out",
         // One blocked for the agent stays so once it is turned on.
-        toolsOff: tools.flatMap((tool) =>
-          tool.off === undefined || tool.agentBlocked ? [] : [tool.name],
-        ),
+        toolsOff: tools
+          .filter((tool) => tool.off !== undefined && !tool.agentBlocked)
+          .map(({ name, agentAccountOnly }) => ({ name, agentAccountOnly })),
       };
     });
 }

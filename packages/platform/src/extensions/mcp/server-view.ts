@@ -19,7 +19,11 @@ import {
 } from "../ports/workspace-mcp-store.ts";
 import { iconView } from "./server-icon.ts";
 import { whyNoSessionCarries } from "./session-extension-order.ts";
-import type { McpToolListChanges, McpToolsOff } from "./tool-changes.ts";
+import {
+  type McpToolListChanges,
+  type McpToolsOff,
+  mcpToolsOffFor,
+} from "./tool-changes.ts";
 
 /** The account a connection is of, where the server said. */
 export const accountView = ({
@@ -182,6 +186,7 @@ export function workspaceMcpServerViewOf(
         agent_account_only: true as const,
       })),
     ],
+    ...unlistedOffView(record),
     ...droppedAllowsView(record),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
@@ -211,6 +216,18 @@ export function workspaceMcpServerViewOf(
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
   };
+}
+
+function unlistedOffView(
+  record: WorkspaceMcpServerRecord,
+): Pick<WorkspaceMcpServer, "unlisted_tools_off"> {
+  const listed = new Set(
+    [...record.tools, ...record.agentTools].map((tool) => tool.name),
+  );
+  const off = Object.entries(record.toolsOff)
+    .filter(([name]) => !listed.has(name))
+    .map(([name, reason]) => ({ name, reason }));
+  return off.length === 0 ? {} : { unlisted_tools_off: off };
 }
 
 function droppedAllowsView(
@@ -249,13 +266,9 @@ export function ownToolsOff(
   >,
   list: WorkspaceMcpHeldToolList | null,
 ): { name: string; reason: McpToolOffReason; canTurnOn: boolean }[] {
-  const own = list?.off ?? {};
+  const off = mcpToolsOffFor(record.toolsOff, list);
   return (list?.tools ?? []).flatMap(({ name, readOnly }) => {
-    const mine = Object.hasOwn(own, name) ? own[name] : undefined;
-    const theirs = Object.hasOwn(record.toolsOff, name)
-      ? record.toolsOff[name]
-      : undefined;
-    const reason = mine ?? theirs;
+    const reason = Object.hasOwn(off, name) ? off[name] : undefined;
     if (reason === undefined) return [];
     const rules = workspaceMcpToolRulesOf({
       ...record,
