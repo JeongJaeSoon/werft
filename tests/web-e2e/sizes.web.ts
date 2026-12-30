@@ -481,7 +481,7 @@ describe("room", () => {
     ["/sessions", 1023, false],
     ["/sessions", 390, true],
     ["/agents", 768, true],
-    ["/members/teams", 390, true],
+    ["/teams", 390, true],
   ])(
     "%s at %i: rows only where the columns do not fit",
     async (path, width, rows) => {

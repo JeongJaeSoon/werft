@@ -159,7 +159,10 @@ describe("모델 연결", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "연결 추가" }));
     const dialog = await screen.findByRole("dialog");
-    await user.selectOptions(within(dialog).getByLabelText("종류"), "litellm");
+    await user.selectOptions(
+      within(dialog).getByLabelText("연결 방식"),
+      "litellm",
+    );
     await user.type(within(dialog).getByLabelText("id"), "proxy");
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     const endpoint =
@@ -204,7 +207,7 @@ describe("모델 연결", () => {
     const dialog = await screen.findByRole("dialog");
     const endpoint =
       within(dialog).getByLabelText<HTMLInputElement>("엔드포인트");
-    const kind = within(dialog).getByLabelText("종류");
+    const kind = within(dialog).getByLabelText("연결 방식");
     expect(endpoint.value).toBe(OFFICIAL);
     expect(endpoint.required).toBe(false);
 
@@ -340,7 +343,10 @@ describe("모델 연결", () => {
     // Anthropic takes an API key only.
     expect(within(dialog).queryByLabelText("인증 방식") === null).toBe(true);
     await user.type(within(dialog).getByLabelText("id"), "litellm-proxy");
-    await user.selectOptions(within(dialog).getByLabelText("종류"), "litellm");
+    await user.selectOptions(
+      within(dialog).getByLabelText("연결 방식"),
+      "litellm",
+    );
     const endpoint = within(dialog).getByLabelText("엔드포인트");
     await user.type(endpoint, "https://api.anthropic.com");
     expect(within(dialog).queryByRole("status") === null).toBe(true);
@@ -523,7 +529,7 @@ describe("모델 연결", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "연결 추가" }));
     const dialog = await screen.findByRole("dialog");
-    const kind = within(dialog).getByLabelText<HTMLSelectElement>("종류");
+    const kind = within(dialog).getByLabelText<HTMLSelectElement>("연결 방식");
     // The judge's kind is set up on the achievement rules screen.
     expect([...kind.options].map((option) => option.value)).toEqual([
       "anthropic",
@@ -660,7 +666,7 @@ describe("모델 연결", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "연결 추가" }));
     const dialog = await screen.findByRole("dialog");
-    const kind = within(dialog).getByLabelText<HTMLSelectElement>("종류");
+    const kind = within(dialog).getByLabelText<HTMLSelectElement>("연결 방식");
     for (const value of [...kind.options].map((option) => option.value)) {
       await user.selectOptions(kind, value);
       const fields = [
@@ -1243,7 +1249,7 @@ describe("모델 연결", () => {
           .map((header) => header.textContent),
       ).toEqual([
         "이름",
-        "제공 회사",
+        "모델 회사",
         "주소",
         "키",
         "모델 수",

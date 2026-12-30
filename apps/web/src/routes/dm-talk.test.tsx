@@ -354,7 +354,9 @@ describe("나와 에이전트의 대화", () => {
         ),
     });
     await feed();
-    const field = screen.getByRole("textbox", { name: "에이전트에게 보낼 글" });
+    const field = screen.getByRole("textbox", {
+      name: "에이전트에게 보낼 메시지",
+    });
     fireEvent.change(field, { target: { value: "그건 어떻게 됐어요?" } });
     fireEvent.submit(field.closest("form") as HTMLFormElement);
     await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(""));

@@ -117,14 +117,14 @@ describe("[보안] the workspace's secrets", () => {
     expect(
       report?.querySelector("[data-slot=table-summary]")?.textContent,
     ).toBe(
-      "report.example.com · 읽기만 · 마지막 사용 없음 · 값을 바꾼 때 12월 2일 · 정서윤",
+      "report.example.com · 읽기만 · 마지막 사용 없음 · 변경일 12월 2일 · 정서윤",
     );
   });
 
   for (const [locale, label] of [
-    ["ko", "값을 바꾼 때"],
-    ["en", "Value changed"],
-    ["ja", "値の変更"],
+    ["ko", "변경일"],
+    ["en", "Updated"],
+    ["ja", "更新日"],
   ] as const)
     test(`${locale}: the list and the change window say it is the value that changed`, async () => {
       renderAt(
@@ -167,8 +167,8 @@ describe("[보안] the workspace's secrets", () => {
         "저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다.",
       );
       if (header !== null) {
-        await user.selectOptions(field("붙이는 자리"), "header");
-        await user.type(field("요청 머리 이름"), header);
+        await user.selectOptions(field("넣는 위치"), "header");
+        await user.type(field("헤더 이름"), header);
       }
       await save();
       expect(await rows()).toHaveLength(1);
@@ -231,8 +231,8 @@ describe("[보안] the workspace's secrets", () => {
     await user.type(field("주소"), "http://api.example.com");
     await save();
     expect(field("주소").getAttribute("aria-invalid")).toBe("true");
-    await user.selectOptions(field("붙이는 자리"), "header");
-    await user.type(field("요청 머리 이름"), "X Api Key");
+    await user.selectOptions(field("넣는 위치"), "header");
+    await user.type(field("헤더 이름"), "X Api Key");
     await save();
     expect(dialog.textContent).toContain(
       "요청 머리 이름을 적으세요. 예: X-Api-Key",
@@ -308,7 +308,9 @@ describe("[보안] the workspace's secrets", () => {
       [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
     });
     const { user, dialog, field, save } = await openAdd();
-    const group = within(dialog).getByRole("radiogroup", { name: "붙는 요청" });
+    const group = within(dialog).getByRole("radiogroup", {
+      name: "사용되는 요청",
+    });
     const radio = (name: string) => within(group).getByRole("radio", { name });
     expect(radio("읽기만").getAttribute("aria-checked")).toBe("true");
     expect(group.textContent).toContain(
@@ -415,7 +417,7 @@ describe("[보안] the workspace's secrets", () => {
       ]),
     );
     await rows();
-    expect(screen.queryByText("붙는 요청")).toBeNull();
+    expect(screen.queryByText("사용되는 요청")).toBeNull();
     const { user, dialog } = await openChange("SENTRY_TOKEN");
     expect(within(dialog).queryByRole("radio")).toBeNull();
     const save = within(dialog).getByRole("button", { name: "새 값 저장" });
@@ -584,7 +586,7 @@ describe("[보안] the workspace's secrets", () => {
         }),
       ]),
     );
-    expect((await rows())[1]?.textContent).toContain("안 씀");
+    expect((await rows())[1]?.textContent).toContain("미사용");
     expect(await said("GITHUB_KEY")).toEqual([
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트가 없습니다.",
@@ -741,7 +743,7 @@ describe("[보안] the requests that used the workspace's secrets", () => {
       [`GET ${WORKSPACE_LOG}`]: log,
     });
     const totals = await screen.findByRole("table", {
-      name: "볼 수 없는 세션의 요청",
+      name: "비공개 세션의 요청",
     });
     expect(
       within(totals)
@@ -757,13 +759,13 @@ describe("[보안] the requests that used the workspace's secrets", () => {
     const user = await setupUser();
     const pick = (label: string, value: string) =>
       user.selectOptions(screen.getByLabelText(label), value);
-    await pick("붙은 값의 자리로 거르기", "workspace");
-    await pick("비밀 값으로 거르기", seen.connection_id as string);
-    await screen.findByRole("table", { name: "볼 수 없는 세션의 요청" });
-    await pick("요청한 사람으로 거르기", "user-1");
+    await pick("저장 위치 필터", "workspace");
+    await pick("비밀 값 필터", seen.connection_id as string);
+    await screen.findByRole("table", { name: "비공개 세션의 요청" });
+    await pick("요청한 사람 필터", "user-1");
     await waitFor(() =>
       expect(
-        screen.queryByRole("table", { name: "볼 수 없는 세션의 요청" }),
+        screen.queryByRole("table", { name: "비공개 세션의 요청" }),
       ).toBeNull(),
     );
     const query = `connection_id=${seen.connection_id}&key_level=workspace&requester_id=user-1`;
@@ -806,7 +808,7 @@ describe("[보안] the requests that used the workspace's secrets", () => {
     expect(screen.queryByRole("link", { name: "CSV 내려받기" })).toBeNull();
     await waitFor(() =>
       expect(
-        within(screen.getByLabelText("비밀 값으로 거르기"))
+        within(screen.getByLabelText("비밀 값 필터"))
           .getAllByRole("option")
           .map((option) => option.textContent)
           .sort(),

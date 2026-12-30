@@ -65,7 +65,7 @@ describe("에이전트 루틴 쪽", () => {
       within(list)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["루틴", "상태", "종류", "일정", "보고하는 곳", "다음"]);
+    ).toEqual(["루틴", "상태", "종류", "일정", "보고 채널", "다음"]);
     const [first, second] = (await bodyRows(list, 2)) as [
       HTMLElement,
       HTMLElement,
@@ -108,7 +108,7 @@ describe("에이전트 루틴 쪽", () => {
         listed([routine({ state: "ended", next_run_at: null })], 0, 0),
     });
     const [row] = (await bodyRows(await table(), 1)) as [HTMLElement];
-    expect(stateOf(row)).toEqual({ text: "끝남", dot: "idle" });
+    expect(stateOf(row)).toEqual({ text: "완료", dot: "idle" });
   });
 
   test("on a phone a row keeps its name with the state and schedule under it, and drops the other cells", async () => {
@@ -402,7 +402,7 @@ describe("에이전트 루틴 쪽", () => {
     });
     const form = within(dialog);
     await user.type(form.getByLabelText("이름"), "새 정리");
-    await user.type(form.getByLabelText("할 일"), "어제 일을 정리해 줘.");
+    await user.type(form.getByLabelText("작업 내용"), "어제 일을 정리해 줘.");
     await waitFor(() =>
       expect(
         form.getAllByRole("option").map((option) => option.textContent),
@@ -421,8 +421,8 @@ describe("에이전트 루틴 쪽", () => {
       await form.findByText("이 에이전트에 켜진 루틴 41개, 하루 예상 1번"),
     ).toBeDefined();
     await user.selectOptions(form.getByLabelText("반복"), "every_hours");
-    await user.clear(form.getByLabelText("몇 시간마다"));
-    await user.type(form.getByLabelText("몇 시간마다"), "8");
+    await user.clear(form.getByLabelText("실행 간격(시간)"));
+    await user.type(form.getByLabelText("실행 간격(시간)"), "8");
     expect(
       await form.findByText("이 에이전트에 켜진 루틴 41개, 하루 예상 3번"),
     ).toBeDefined();
@@ -466,7 +466,7 @@ describe("에이전트 루틴 쪽", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "새 루틴" }));
     const form = within(await screen.findByRole("dialog"));
-    const tokens = form.getByLabelText("한 회차 최대 토큰");
+    const tokens = form.getByLabelText("회차당 최대 토큰");
     const help = (tokens.getAttribute("aria-describedby") ?? "")
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent);
@@ -478,7 +478,7 @@ describe("에이전트 루틴 쪽", () => {
     expect(form.getByText("할 일을 넣으세요.")).toBeDefined();
     expect(form.getByText("채널을 고르세요.")).toBeDefined();
     await user.type(form.getByLabelText("이름"), "정리");
-    await user.type(form.getByLabelText("할 일"), "정리해 줘.");
+    await user.type(form.getByLabelText("작업 내용"), "정리해 줘.");
     await waitFor(() =>
       expect(form.getAllByRole("option").length).toBeGreaterThan(6),
     );
@@ -524,7 +524,7 @@ describe("에이전트 루틴 쪽", () => {
       await user.click(field);
       await user.paste(text);
     };
-    await fill("할 일", "정리해 줘.");
+    await fill("작업 내용", "정리해 줘.");
     await waitFor(() =>
       expect(form.getAllByRole("option").length).toBeGreaterThan(6),
     );
@@ -544,12 +544,12 @@ describe("에이전트 루틴 쪽", () => {
     }
     await fill("이름", "가".repeat(SESSION_TITLE_MAX_GRAPHEMES));
     const tokensLine = `${Number.MAX_SAFE_INTEGER.toLocaleString("ko")} 이하의 정수를 넣으세요.`;
-    await fill("한 회차 최대 토큰", String(Number.MAX_SAFE_INTEGER + 1));
+    await fill("회차당 최대 토큰", String(Number.MAX_SAFE_INTEGER + 1));
     await user.click(start);
     expect(form.getByText(tokensLine)).toBeDefined();
     expect(form.queryByText(nameLine)).toBeNull();
     expect(posts().length).toBe(0);
-    await fill("한 회차 최대 토큰", String(Number.MAX_SAFE_INTEGER));
+    await fill("회차당 최대 토큰", String(Number.MAX_SAFE_INTEGER));
     await user.click(start);
     await waitFor(() => expect(posts().length).toBe(1));
     expect(posts()[0]?.body).toMatchObject({
@@ -588,7 +588,7 @@ describe("에이전트 루틴 쪽", () => {
     const form = within(await screen.findByRole("dialog"));
     for (const [label, text] of [
       ["이름", name],
-      ["할 일", "정리해 줘."],
+      ["작업 내용", "정리해 줘."],
     ] as const) {
       await user.click(form.getByLabelText(label));
       await user.paste(text);
@@ -638,7 +638,7 @@ describe("에이전트 루틴 쪽", () => {
       await user.click(await screen.findByRole("button", { name: "새 루틴" }));
       const form = within(await screen.findByRole("dialog"));
       await user.type(form.getByLabelText("이름"), "한 번");
-      await user.type(form.getByLabelText("할 일"), "한 번 해 줘.");
+      await user.type(form.getByLabelText("작업 내용"), "한 번 해 줘.");
       await waitFor(() =>
         expect(form.getAllByRole("option").length).toBeGreaterThan(6),
       );

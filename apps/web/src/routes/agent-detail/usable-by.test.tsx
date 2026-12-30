@@ -75,7 +75,7 @@ async function confirmSave(user: User) {
 /** Chooses the team and confirms the save. */
 async function saveTeamOnly() {
   const user = await setupUser();
-  await user.click(await choice("고른 팀만"));
+  await user.click(await choice("선택한 팀만"));
   await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
   await confirmSave(user);
 }
@@ -108,7 +108,7 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     await screen.findByRole("heading", { name: "담당 팀" });
-    expect(screen.queryByRole("button", { name: "고른 팀만" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "선택한 팀만" })).toBeNull();
     expect(api.calls.filter((call) => call.path === USAGE)).toEqual([]);
   });
 
@@ -145,17 +145,17 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
       await screen.findByRole("heading", { name: "담당 팀과 에이전트 멤버" }),
     );
     await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
-    expect(screen.queryByRole("button", { name: "고른 팀만" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "선택한 팀만" })).toBeNull();
     await user.click(
       within(section).getByRole("button", { name: "다시 시도" }),
     );
-    expect(await choice("고른 팀만")).toBeDefined();
+    expect(await choice("선택한 팀만")).toBeDefined();
   });
 
   test("고른 팀만인데 팀이 없으면 저장할 수 없다", async () => {
     renderAt(TAB, routes());
     const user = await setupUser();
-    await user.click(await choice("고른 팀만"));
+    await user.click(await choice("선택한 팀만"));
     await screen.findByRole("checkbox", { name: TEAM.name });
     expect(save().hasAttribute("disabled")).toBe(true);
   });
@@ -223,7 +223,7 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
       ),
     );
     const user = await setupUser();
-    await user.click(await choice("고른 팀만"));
+    await user.click(await choice("선택한 팀만"));
     await services.queryClient.invalidateQueries();
     expect(reads).toBe(2);
     await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
@@ -259,7 +259,7 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
       "GET /v1/teams": () => json(200, { items: [], next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await choice("고른 팀만"));
+    await user.click(await choice("선택한 팀만"));
     await screen.findByText("고를 수 있는 팀이 없습니다.");
   });
 
@@ -273,7 +273,7 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
           : json(200, { items: [TEAM], next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await choice("고른 팀만"));
+    await user.click(await choice("선택한 팀만"));
     const section = usageSection(
       await screen.findByRole("heading", { name: "담당 팀과 에이전트 멤버" }),
     );
@@ -344,7 +344,7 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
       "GET /v1/teams": () => json(200, { items: teams, next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await choice("고른 팀만"));
+    await user.click(await choice("선택한 팀만"));
     await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
     await user.click(
       await screen.findByRole("checkbox", { name: SECOND.name }),

@@ -921,7 +921,7 @@ describe("한 대화와 삭제", () => {
         .getByRole("link", { name: /^링크를 만드는 방법/ })
         .getAttribute("href"),
     ).toContain("/ko/run-server/self-hosting/recover/#2-");
-    screen.getByText("없어지는 것");
+    screen.getByText("삭제되는 항목");
     for (const name of ["이유", "본인 확인"])
       expect(screen.queryByRole("heading", { name }) === null).toBe(true);
     expect(screen.queryByRole("radio") === null).toBe(true);

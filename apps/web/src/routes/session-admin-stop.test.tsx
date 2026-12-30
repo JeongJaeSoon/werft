@@ -304,7 +304,7 @@ describe("세션 상세: 오너가 종료한 세션", () => {
     const alert = notice.closest('[role="status"]') as HTMLElement;
     expect(alert.textContent).toContain("오너 종료 · ");
     const fresh = await within(alert).findByRole("button", {
-      name: "이 에이전트와 새 세션",
+      name: "새 세션",
     });
     // White with a pen, as the design draws the way on beside a stop.
     expect(fresh.classList.contains("bg-card")).toBe(true);

@@ -1273,8 +1273,8 @@ describe("워크스페이스 설정", () => {
     ).toBeNull();
     expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull();
     expect(
-      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Slack"]);
+      screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+    ).toEqual([]);
     const user = await setupUser();
     await user.click(within(start).getByRole("button", { name: "토큰 등록" }));
     const list = start.querySelector("[data-slot=steps]");
@@ -1498,7 +1498,6 @@ describe("워크스페이스 설정", () => {
       "Slack 채널 읽기",
       "공개 채널 검색",
       "다른 조직과 함께 쓰는 채널",
-      "Slack",
     ]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
@@ -1546,27 +1545,22 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("일반에는 기본 정보, 에이전트 기억, 위험 구역만 있고, 구역 목록이 같은 순서로 그 구역들을 가리킨다", async () => {
+  test("일반에는 기본 정보, 기억, 위험 구역만 있고, 구역이 넷보다 적어 목차가 없다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`GET /v1/workspaces/${WORKSPACE_ID}/memory-ceiling`]: () =>
         json(200, { access_ceiling: "read_write" }),
     });
-    await screen.findByRole("group", { name: "기억을 어디까지 쓰나" });
-    const sections = ["기본 정보", "에이전트 기억", "위험 구역"];
+    await screen.findByRole("group", { name: "기억 사용 범위" });
+    const sections = ["기본 정보", "기억", "위험 구역"];
     expect(
       within(screen.getByRole("main"))
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual(sections);
-    const links = within(
-      screen.getByRole("navigation", { name: "이 쪽의 구역" }),
-    ).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(sections);
-    for (const link of links) {
-      const target = link.getAttribute("href")?.slice(1) ?? "";
-      expect(document.getElementById(target)?.tagName).toBe("SECTION");
-    }
+    expect(screen.queryByRole("navigation", { name: "목차" }) === null).toBe(
+      true,
+    );
   });
 
   test("끝에 /가 붙은 주소에서도 설정 내비가 지금 페이지를 가리킨다", async () => {

@@ -650,7 +650,7 @@ describe("공급자 계정으로 가입", () => {
       screen.queryAllByRole("button", { name: "네, 계정이 있습니다" }).length +
       screen.queryAllByLabelText("비밀번호").length +
       screen.queryAllByText("또는").length;
-    const TITLE = "로그인 공급자의 계정으로 가입";
+    const TITLE = "로그인 서비스의 계정으로 가입";
     const headings = () =>
       screen.queryAllByRole("heading", { level: 2, name: TITLE }).length;
     // The heading has the keyboard, and what is read after it is the reason.
@@ -1019,7 +1019,7 @@ describe("공급자 가입의 콜백", () => {
         apiError(409, "LOGIN_LINK_REQUIRED", "An account exists"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 오너에게 요청하세요.",
+      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 방법으로 로그인한 뒤 내 계정 > 로그인 방법에서 연결하세요. 그 방법으로 로그인할 수 없으면 오너에게 요청하세요.",
     );
     expect(
       screen

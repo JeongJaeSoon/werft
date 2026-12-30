@@ -191,7 +191,6 @@ const SCREENS = [
   "/",
   "/inbox",
   "/members",
-  "/members/teams",
   "/members/invites",
   "/teams",
   "/sessions",

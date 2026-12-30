@@ -110,7 +110,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     expect(section?.id).toBe("slack-apps");
     expect(section?.contains(table)).toBe(true);
     expect(
-      screen.getByRole("heading", { level: 1, name: "앱 연동" }),
+      screen.getByRole("heading", { level: 1, name: "Slack" }),
     ).toBeTruthy();
 
     const installed = within(rows[0] as HTMLElement);
@@ -224,7 +224,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  test("설정 메뉴에는 연동 한 항목만 있고 옛 두 항목과 앱 목록 항목은 없다", async () => {
+  test("설정 메뉴에는 Slack 한 항목만 있고 옛 두 항목과 앱 목록 항목은 없다", async () => {
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () => json(200, { items: [] }),
@@ -232,7 +232,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     await screen.findByText("이 콘솔이 만든 Slack 앱이 아직 없습니다.");
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     expect(
-      within(nav).getByRole("link", { name: "앱 연동" }).getAttribute("href"),
+      within(nav).getByRole("link", { name: "Slack" }).getAttribute("href"),
     ).toBe("/settings/workspace/integrations/slack");
     expect(
       within(nav).queryByRole("link", { name: "Slack 연결 설정" }),
@@ -275,7 +275,6 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual([
-      "Slack",
       "Slack 채널 읽기",
       "공개 채널 검색",
       "다른 조직과 함께 쓰는 채널",

@@ -132,7 +132,7 @@ describe("스킬 라이브러리 목록", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(skill(), gitSkill()),
     });
-    const table = await screen.findByRole("table", { name: "스킬 라이브러리" });
+    const table = await screen.findByRole("table", { name: "스킬" });
     const beside = (name: string) =>
       within(table).getByRole("link", { name }).nextElementSibling?.textContent;
     await within(table).findByRole("link", { name: "triage" });
@@ -169,15 +169,15 @@ describe("스킬 라이브러리 목록", () => {
         skill({ name: "older-api" }),
       ),
     });
-    const table = await screen.findByRole("table", { name: "스킬 라이브러리" });
+    const table = await screen.findByRole("table", { name: "스킬" });
     expect(
       (await within(table).findAllByRole("columnheader")).map(
         (head) => head.textContent,
       ),
     ).toEqual([
       "이름",
-      "최근 버전",
-      "쓰는 에이전트",
+      "최신 버전",
+      "사용 에이전트",
       "승인 대기",
       "워크스페이스 지정",
     ]);
@@ -197,7 +197,7 @@ describe("스킬 라이브러리 목록", () => {
       ...listed(skill({ name: "busy", agents: using("가", "나", "다") })),
     });
     const section = (
-      await screen.findByRole("heading", { name: "쓰는 에이전트" })
+      await screen.findByRole("heading", { name: "사용 에이전트" })
     ).closest("section") as HTMLElement;
     expect(
       within(section)
@@ -255,14 +255,14 @@ describe("승인 대기 표시", () => {
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
       await within(nav).findByRole("link", {
-        name: "스킬 라이브러리 승인 대기 2개",
+        name: "스킬 승인 대기 2개",
       }),
     ).toBeDefined();
   });
 
   test("관리자의 홈 할 일에 승인 대기가 보이고 라이브러리로 간다", async () => {
     renderAt("/", { ...settledAdmin, ...pendingList });
-    const todo = await screen.findByRole("region", { name: "볼 일" });
+    const todo = await screen.findByRole("region", { name: "할 일" });
     expect(
       within(todo)
         .getByRole("link", { name: /스킬 승인 대기 2개/ })
@@ -279,7 +279,7 @@ describe("승인 대기 표시", () => {
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(rail).findByRole("link", { name: "에이전트 관리" });
-    await screen.findByRole("region", { name: "볼 일" });
+    await screen.findByRole("region", { name: "할 일" });
     expect(screen.queryByText(/스킬 승인 대기/)).toBe(null);
     expect(screen.queryByText(/승인 대기 2개/)).toBe(null);
     expect(
@@ -544,7 +544,7 @@ describe("승인 대기 화면", () => {
           json(200, flagged),
       },
     );
-    const checks = await screen.findByRole("list", { name: "고정 규칙 검사" });
+    const checks = await screen.findByRole("list", { name: "규칙 검사" });
     expect(screen.getByText("규칙 2개에 걸렸습니다.")).toBeDefined();
     const [large, url] = within(checks).getAllByRole(
       "listitem",
@@ -582,7 +582,7 @@ describe("승인 대기 화면", () => {
       },
     );
     expect(await screen.findByText("걸린 규칙이 없습니다.")).toBeDefined();
-    expect(screen.queryByRole("list", { name: "고정 규칙 검사" })).toBe(null);
+    expect(screen.queryByRole("list", { name: "규칙 검사" })).toBe(null);
   });
 
   test("scripts/ 파일이 먼저 보이고 그 바뀐 줄이 추가·삭제로 보인다", async () => {

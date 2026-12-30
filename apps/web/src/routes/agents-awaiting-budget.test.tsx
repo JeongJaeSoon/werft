@@ -91,7 +91,7 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
     // A screen reader hears the narrowed count, as it does for a search.
     expect(document.querySelector("output")?.textContent).toBe("1개 표시");
 
-    await user.click(screen.getByRole("button", { name: "맡은 에이전트 1" }));
+    await user.click(screen.getByRole("button", { name: "내 담당 1" }));
     await waitFor(() => expect(names()).toEqual(["정산 도우미"]));
   });
 

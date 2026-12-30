@@ -270,7 +270,7 @@ describe("멤버 화면", () => {
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
       // The ⋯ column has no visible title, only one a screen reader reads.
-    ).toEqual(["이름", "상태", "이메일", "팀", "콘솔 마지막 접속", "관리"]);
+    ).toEqual(["이름", "상태", "이메일", "팀", "마지막 접속", "관리"]);
     const headers = within(region).getAllByRole("columnheader");
     expect(headers.at(-1)?.querySelector(".sr-only")?.textContent).toBe("관리");
     const mateRow = rowOf("Mate");
@@ -411,11 +411,11 @@ describe("멤버 화면", () => {
     ).toEqual(["Gone 관리"]);
     expect(
       within(goneRow)
-        .getByRole("link", { name: "얼린 세션" })
+        .getByRole("link", { name: "동결된 세션" })
         .getAttribute("href"),
     ).toBe(`/members/${GONE_ID}/frozen`);
     expect(
-      within(rowOf("Mate")).queryByRole("link", { name: "얼린 세션" }),
+      within(rowOf("Mate")).queryByRole("link", { name: "동결된 세션" }),
     ).toBeNull();
     const user = await setupUser();
     await user.click(within(goneRow).getByText("Gone"));
@@ -1877,12 +1877,10 @@ describe("멤버 · 팀 탭", () => {
     });
     expect(tabsOf().map(([, ...rest]) => rest)).toEqual([
       ["/members", "page"],
-      ["/members/teams", null],
       ["/members/invites", null],
     ]);
     expect(tabsOf().map(([text]) => text)).toEqual([
       "멤버",
-      "팀",
       invites.textContent,
     ]);
     // An invite is a row of its own tab, not of this table.
@@ -2030,9 +2028,10 @@ describe("페이지 머리의 버튼", () => {
     expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
   });
 
-  test("팀 탭은 머리 끝에 '팀 만들기'를 두고, 탭 아래에 구역 제목이 없다", async () => {
-    renderAt("/members/teams", {
+  test("팀 화면은 머리 끝에 '팀 만들기'를 두고, 그 아래에 구역 제목이 없다", async () => {
+    renderAt("/teams", {
       "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/teams": () => json(200, { items: [], next_cursor: null }),
     });
     const create = await screen.findByRole("button", { name: "팀 만들기" });

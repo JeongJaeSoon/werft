@@ -70,11 +70,11 @@ describe("루틴 한 줄의 쪽", () => {
     expect(
       [...facts.querySelectorAll("dt")].map((label) => label.textContent),
     ).toEqual([
-      "할 일",
+      "작업 내용",
       "일정",
-      "보고하는 곳",
+      "보고 채널",
       "만든 사람",
-      "한 회차 최대 토큰",
+      "회차당 최대 토큰",
     ]);
     expect(facts.textContent).toContain("평일 09:00 (Asia/Seoul)");
     expect(facts.textContent).toContain("2,000,000");
@@ -200,7 +200,7 @@ describe("루틴 한 줄의 쪽", () => {
         .map((header) => header.textContent),
     ).toEqual(["정해진 시각", "결과", "세션", "비용"]);
     const rows = await bodyRows(runs, 7);
-    expect(rows[0]?.textContent).toContain("끝남");
+    expect(rows[0]?.textContent).toContain("완료");
     expect(
       rows.slice(0, 3).map((row) => row.lastElementChild?.textContent),
     ).toEqual(["$0.42", "—", "—"]);
@@ -301,7 +301,7 @@ describe("루틴 한 줄의 쪽", () => {
       false,
       false,
     ]);
-    expect(rows.map((row) => row.textContent?.includes("도는 중"))).toEqual([
+    expect(rows.map((row) => row.textContent?.includes("실행 중"))).toEqual([
       true,
       true,
       true,
@@ -378,7 +378,7 @@ describe("루틴 한 줄의 쪽", () => {
     const facts = document.querySelector("dl") as HTMLElement;
     expect(facts.querySelector("[data-slot=status-text]")).toBeNull();
     expect(facts.textContent).toContain(
-      "멈춘 까닭회차가 이어서 돌지 못해 스스로 멈췄습니다.",
+      "멈춘 이유회차가 이어서 돌지 못해 스스로 멈췄습니다.",
     );
   });
 
@@ -412,7 +412,7 @@ describe("루틴 한 줄의 쪽", () => {
       expect(await screen.findByText(why)).toBeDefined();
       await user.click(screen.getByRole("button", { name: "할 일 확인하기" }));
       const dialog = await screen.findByRole("dialog");
-      const box = within(dialog).getByRole("textbox", { name: "할 일" });
+      const box = within(dialog).getByRole("textbox", { name: "작업 내용" });
       expect((box as HTMLTextAreaElement).value).toBe(line.instructions ?? "");
       await user.click(within(dialog).getByRole("button", { name: "저장" }));
       await waitFor(() => expect(screen.queryByText(why)).toBeNull());
@@ -472,7 +472,7 @@ describe("루틴 한 줄의 쪽", () => {
       await screen.findByRole("button", { name: "할 일 확인하기" }),
     );
     const dialog = await screen.findByRole("dialog");
-    const box = within(dialog).getByRole("textbox", { name: "할 일" });
+    const box = within(dialog).getByRole("textbox", { name: "작업 내용" });
     await user.type(box, " 짧게.");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect((await screen.findByRole("alert")).textContent).not.toBe("");
@@ -529,7 +529,7 @@ describe("루틴 한 줄의 쪽", () => {
           ],
         }),
     });
-    const label = await screen.findByText("볼 곳");
+    const label = await screen.findByText("확인 대상");
     const places = label.nextElementSibling as HTMLElement;
     await waitFor(() =>
       expect(
@@ -548,7 +548,7 @@ describe("루틴 한 줄의 쪽", () => {
     const task = routine();
     renderAt(detailAt(task.id), page(task));
     await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByText("볼 곳")).toBeNull();
+    expect(screen.queryByText("확인 대상")).toBeNull();
   });
 
   test("a look-around with no place chosen yet says so, and still offers its channels", async () => {
@@ -558,7 +558,7 @@ describe("루틴 한 줄의 쪽", () => {
       allowed: { ...EVERYTHING, set_channels: true },
     });
     renderAt(detailAt(look.id), page(look));
-    const label = await screen.findByText("볼 곳");
+    const label = await screen.findByText("확인 대상");
     expect(label.nextElementSibling?.textContent).toBe(
       "아직 고른 곳이 없습니다. 볼 채널을 고르면 다음 실행부터 봅니다.",
     );
@@ -925,15 +925,15 @@ describe("멈춤, 다시 켜기, 삭제", () => {
 
 describe("끝난 한 번짜리", () => {
   for (const [locale, state, line] of [
-    ["ko", "끝남", "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요."],
+    ["ko", "완료", "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요."],
     [
       "en",
-      "Ended",
+      "Finished",
       "This one-time run is over. To run it again, make a new one.",
     ],
     [
       "ja",
-      "終了",
+      "完了",
       "1回だけの実行は終わりました。もう一度実行するには、新しく作成してください。",
     ],
   ] as const) {
@@ -1030,10 +1030,10 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
         "제안 1건 · 만료됨 1",
         "채널에 올라가지 못한 제안 1건",
       ],
-      ["run", "도는 중"],
+      ["run", "실행 중"],
       ["idle", "바뀐 게 없어 열지 않음"],
       ["idle", "볼 곳이 없어 열지 않음"],
-      ["done", "끝남"],
+      ["done", "완료"],
     ]);
   });
 
@@ -1220,10 +1220,10 @@ describe("둘러보기가 보는 채널", () => {
     const line = watcher([SUPPORT, "C0DEPLOY"]);
     renderAt(detailAt(line.id), { ...page(line), ...slack() });
     await waitFor(() =>
-      expect(factOf("볼 곳")).toBe("Slack 채널 #support, #deploys"),
+      expect(factOf("확인 대상")).toBe("Slack 채널 #support, #deploys"),
     );
     await waitFor(() =>
-      expect(factOf("보고하는 곳")).toBe(
+      expect(factOf("보고 채널")).toBe(
         "홈 채널 #deploys그 채널 사람의 수신함다른 채널을 보는 둘러보기는 홈 채널에 제안합니다",
       ),
     );
@@ -1235,35 +1235,28 @@ describe("둘러보기가 보는 채널", () => {
       ...page(line),
       ...slack([{ ...BINDING, home: false }]),
     });
-    await waitFor(() => expect(factOf("보고하는 곳")).toBe("홈 채널이 없음"));
+    await waitFor(() => expect(factOf("보고 채널")).toBe("홈 채널이 없음"));
   });
 
   test("one that watches its own channel alone reports there", async () => {
     const own = watcher(["C0DEPLOY"]);
     renderAt(detailAt(own.id), { ...page(own), ...slack() });
     await waitFor(() =>
-      expect(factOf("보고하는 곳")).toBe(
-        "#deploys 맨 위, 그 채널 사람의 수신함",
-      ),
+      expect(factOf("보고 채널")).toBe("#deploys 맨 위, 그 채널 사람의 수신함"),
     );
   });
 
   test.each([
-    [
-      "ko",
-      "보고하는 곳",
-      "Slack 채널 맨 위, 그 채널 사람의 수신함",
-      "회차 기록",
-    ],
+    ["ko", "보고 채널", "Slack 채널 맨 위, 그 채널 사람의 수신함", "회차 기록"],
     [
       "en",
-      "Reports to",
+      "Report channel",
       "The top of Slack channel, the inbox of that channel's people",
       "Runs",
     ],
     [
       "ja",
-      "報告先",
+      "報告チャンネル",
       "Slackチャンネル の先頭、そのチャンネルの人の受信トレイ",
       "実行記録",
     ],
@@ -1464,14 +1457,16 @@ describe("둘러보기가 보는 채널", () => {
       true,
     );
     await waitFor(() =>
-      expect(factOf("보고하는 곳")).toStartWith("홈 채널 #home"),
+      expect(factOf("보고 채널")).toStartWith("홈 채널 #home"),
     );
   });
 
   test("the agent's channels are not asked for where nothing of them is shown", async () => {
     const line = watcher(["C0DEPLOY"], { allowed: EVERYTHING });
     const { api } = renderAt(detailAt(line.id), { ...page(line), ...slack() });
-    await waitFor(() => expect(factOf("볼 곳")).toBe("Slack 채널 #deploys"));
+    await waitFor(() =>
+      expect(factOf("확인 대상")).toBe("Slack 채널 #deploys"),
+    );
     expect(api.calls.map((call) => call.path)).not.toContain(
       `/v1/agents/${AGENT_ID}/slack-bindings`,
     );
@@ -1682,8 +1677,10 @@ describe("둘러보기가 보는 채널", () => {
       [`PUT ${PUT}`]: () =>
         json(200, { routine: line, receipt_id: null, refused: [] }),
     });
-    await waitFor(() => expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널"));
-    expect(factOf("보고하는 곳")).toStartWith("홈 채널 비공개 채널");
+    await waitFor(() =>
+      expect(factOf("확인 대상")).toBe("Slack 채널 비공개 채널"),
+    );
+    expect(factOf("보고 채널")).toStartWith("홈 채널 비공개 채널");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
@@ -1724,7 +1721,9 @@ describe("둘러보기의 열린 제안", () => {
   const listing = (items: unknown[], next_cursor: string | null = null) =>
     json(200, { items, next_cursor });
   const section = async () =>
-    (await screen.findByRole("region", { name: "열린 제안" })) as HTMLElement;
+    (await screen.findByRole("region", {
+      name: "대기 중인 제안",
+    })) as HTMLElement;
   const rowOf = async (text: string) =>
     (await within(await section()).findByText(text)).closest(
       "li",
@@ -1778,7 +1777,7 @@ describe("둘러보기의 열린 제안", () => {
     ]);
     // What a server that does not know the question lists is not taken for one.
     expect(
-      screen.queryByRole("region", { name: "올리지 못한 제안" }) === null,
+      screen.queryByRole("region", { name: "게시 실패한 제안" }) === null,
     ).toBe(true);
   });
 
@@ -1847,9 +1846,9 @@ describe("둘러보기의 열린 제안", () => {
         ...both([], [proposal({ looked_at: LOOKED, unposted_reason: reason })]),
       });
       const list = await screen.findByRole("region", {
-        name: "올리지 못한 제안",
+        name: "게시 실패한 제안",
       });
-      expect(list.textContent).toMatch(/^올리지 못한 제안\s*1/);
+      expect(list.textContent).toMatch(/^게시 실패한 제안\s*1/);
       expect(list.textContent).toContain("둘 다 올려 봅니다.");
       expect(list.textContent).toContain("본 곳: #support");
       expect(list.textContent).toContain(why);
@@ -1858,9 +1857,9 @@ describe("둘러보기의 열린 제안", () => {
       expect(links.map((link) => link.getAttribute("href"))).toEqual(
         homeLink ? [`/agents/${AGENT_ID}?tab=slack#slack-channels`] : [],
       );
-      expect(screen.queryByRole("region", { name: "열린 제안" }) === null).toBe(
-        true,
-      );
+      expect(
+        screen.queryByRole("region", { name: "대기 중인 제안" }) === null,
+      ).toBe(true);
     });
   }
 
@@ -1877,7 +1876,9 @@ describe("둘러보기의 열린 제안", () => {
       await waitFor(() =>
         expect(api.calls.some((call) => call.path === PROPOSALS)).toBe(asks),
       );
-      expect(screen.queryByRole("region", { name: "열린 제안" })).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "대기 중인 제안" }),
+      ).toBeNull();
     });
   }
 

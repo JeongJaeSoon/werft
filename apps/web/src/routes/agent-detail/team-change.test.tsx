@@ -113,7 +113,7 @@ async function choosing() {
     within(dialog).getByLabelText("담당 팀으로 정할 팀"),
     TO.id,
   );
-  await within(dialog).findByText("멈추는 것");
+  await within(dialog).findByText("중단되는 항목");
   return { user, dialog };
 }
 
@@ -154,7 +154,7 @@ describe("담당 팀을 바꾸는 확인 창", () => {
       "결제 팀 4명과 오너가 관리합니다",
       "따로 지정한 팀 1개, API 키 1개를 뺍니다",
       "재무의 사람은 더 쓸 수 없습니다",
-      "결제 팀의 사람이 새로 보는 것",
+      "결제 팀에 새로 공개되는 항목",
       "설정, 지침, 스킬, 변경 이력, 기억 5개",
       "재무만 보던 세션은 열리지 않습니다",
     ]) {
@@ -262,7 +262,7 @@ describe("새 담당 팀이 확인할 것", () => {
       }),
     );
     const section = await screen.findByRole("region", {
-      name: "결제 팀의 사람이 확인할 것",
+      name: "결제 팀에서 확인할 항목",
     });
     for (const line of [
       "끊긴 연결 4개",
@@ -317,7 +317,7 @@ describe("새 담당 팀이 확인할 것", () => {
     await user.click(await screen.findByRole("button", { name: "계속 쓰기" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: "결제 팀의 사람이 확인할 것" }),
+        screen.queryByRole("region", { name: "결제 팀에서 확인할 항목" }),
       ).toBeNull(),
     );
     expect(posts()).toEqual([{ part: "api_keys", keep: true, changed_at: AT }]);
@@ -336,7 +336,7 @@ describe("새 담당 팀이 확인할 것", () => {
       await screen.findByRole("button", { name: "API 키 보기" }),
     );
     expect(
-      await screen.findByRole("heading", { name: "에이전트 키" }),
+      await screen.findByRole("heading", { name: "에이전트 API 키" }),
     ).toBeDefined();
     expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
   });

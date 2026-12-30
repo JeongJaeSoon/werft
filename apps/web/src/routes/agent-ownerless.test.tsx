@@ -41,7 +41,7 @@ describe("관리자 없는 에이전트: 목록", () => {
     const { api } = renderAt("/agents", { ...meAs(me()), ...routes });
     // The sidebar's badge has the same words.
     const main = within(await screen.findByRole("main"));
-    const alert = await main.findByText("관리자가 없는 에이전트 1개");
+    const alert = await main.findByText("관리자 없는 에이전트 1개");
     expect(
       within(
         alert.closest("[role=alert], [data-slot=alert]") as HTMLElement,
@@ -74,13 +74,13 @@ describe("관리자 없는 에이전트: 목록", () => {
       expect(screen.queryByRole("link", { name: "결제 봇" })).toBeNull(),
     );
     expect(screen.getByRole("link", { name: "주인 없는 봇" })).toBeDefined();
-    expect(main.queryByText("관리자가 없는 에이전트 1개")).toBeNull();
+    expect(main.queryByText("관리자 없는 에이전트 1개")).toBeNull();
   });
 
   test("관리자가 아닌 멤버에게는 알림이 없다", async () => {
     renderAt("/agents", { ...meAs(memberMe()), ...routes });
     await screen.findByRole("link", { name: "주인 없는 봇" });
-    expect(screen.queryByText("관리자가 없는 에이전트 1개")).toBeNull();
+    expect(screen.queryByText("관리자 없는 에이전트 1개")).toBeNull();
   });
 });
 

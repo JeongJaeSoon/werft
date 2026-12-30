@@ -335,24 +335,25 @@ describe("데모 픽스처", () => {
   });
 
   // The demo signs in as an owner; the sidebar shows 멤버 only for
-  // member.manage, and its 팀 tab lists teams only for team.manage.
-  test("로그인 응답만으로 멤버 메뉴와 멤버·팀 탭이 보인다", async () => {
+  // member.manage, and its invites only to them.
+  test("로그인 응답만으로 멤버와 팀 메뉴, 초대 탭이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
     renderAt("/members", { "GET /v1/auth/me": () => json(200, me) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
-      await within(nav).findByRole("link", { name: "멤버·팀" }),
+      await within(nav).findByRole("link", { name: "멤버" }),
     ).toBeDefined();
+    expect(within(nav).getByRole("link", { name: "팀" })).toBeDefined();
     const tabs = await screen.findByRole("navigation", { name: "멤버 보기" });
     expect(within(tabs).getByRole("link", { name: "멤버" })).toBeDefined();
-    expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
+    expect(within(tabs).getByRole("link", { name: "초대" })).toBeDefined();
   });
 
   test("수신함에서 처음 고른 요청의 상세 칸에 대화 맥락 두 줄과 세션 링크가 보인다", async () => {
     const { api } = renderAt("/inbox", demoRoutes());
     const context = await screen.findByRole(
       "region",
-      { name: "대화 맥락" },
+      { name: "이전 대화" },
       { timeout: 10000 },
     );
     await untilQuiet(api.calls);

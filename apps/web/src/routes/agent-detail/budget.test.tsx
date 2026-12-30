@@ -319,7 +319,7 @@ describe("에이전트 월 예산", () => {
       rows.map(
         (row) => row.querySelector("label, span.font-medium")?.textContent,
       ),
-    ).toEqual(["이번 달 쓴 예산", AMOUNT]);
+    ).toEqual(["이번 달 사용한 예산", AMOUNT]);
     expect(rows[0]?.textContent).toContain("$405.00 / $500.00");
     expect(rows[0]?.textContent).toContain("81%");
     expect(amountField(box).value).toBe("500.00");
@@ -333,19 +333,19 @@ describe("에이전트 월 예산", () => {
       [
         { billed: 12, converted: 30, inWorkspace: true },
         "$42.00",
-        "청구된 비용 $12.00 · 환산한 비용 $30.00",
+        "청구 비용 $12.00 · 환산 비용 $30.00",
       ],
       [
         { billed: 12, inWorkspace: true },
         "$12.00",
-        "청구된 비용 $12.00 · 환산한 비용 $0.00",
+        "청구 비용 $12.00 · 환산 비용 $0.00",
       ],
       [{ billed: 12, inWorkspace: false }, "$12.00", null],
       // An older API does not say, so this agent's own cost decides.
       [
         { billed: 12, converted: 30 },
         "$42.00",
-        "청구된 비용 $12.00 · 환산한 비용 $30.00",
+        "청구 비용 $12.00 · 환산 비용 $30.00",
       ],
       [{ billed: 12 }, "$12.00", null],
     ] as const) {
@@ -356,7 +356,7 @@ describe("에이전트 월 예산", () => {
       const { textContent } = await section();
       expect(textContent).toContain(`${spent} / $100.00`);
       if (split === null) {
-        expect(textContent).not.toContain("청구된 비용");
+        expect(textContent).not.toContain("청구 비용");
         expect(textContent).not.toContain(CONVERTED_NOTE);
       } else {
         expect(textContent).toContain(split);

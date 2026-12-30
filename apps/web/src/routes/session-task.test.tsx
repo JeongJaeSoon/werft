@@ -94,7 +94,7 @@ describe("a task's closing rules and closed reason", () => {
         },
       },
     });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    const box = await screen.findByRole("region", { name: "종료 조건" });
     expect(box.textContent).toContain(
       "마지막 활동 기준으로 12월 13일 15:00쯤 작업 공간을 내려 둡니다.",
     );
@@ -125,7 +125,7 @@ describe("a task's closing rules and closed reason", () => {
         estimated_close_rule: "quiet_after_limit",
       },
     });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    const box = await screen.findByRole("region", { name: "종료 조건" });
     expect(box.textContent).toContain(
       "상한에 닿아서, 활동 없이 7일이 지나면 작업 공간을 내려 둡니다.",
     );
@@ -137,7 +137,7 @@ describe("a task's closing rules and closed reason", () => {
       admission_state: "recovery_required",
       task: { ...open, turns: 40, limits_reached: true },
     });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    const box = await screen.findByRole("region", { name: "종료 조건" });
     expect(box.textContent).toContain(
       "마지막 활동 기준으로 12월 13일 15:00쯤 닫힙니다.",
     );
@@ -162,7 +162,7 @@ describe("a task's closing rules and closed reason", () => {
           limits_reached: true,
         },
       });
-      const box = await screen.findByRole("region", { name: "닫는 조건" });
+      const box = await screen.findByRole("region", { name: "종료 조건" });
       expect(box.textContent).toContain(
         "활동 없이 3일이 지나면 작업 공간을 내려 둡니다.",
       );
@@ -178,7 +178,7 @@ describe("a task's closing rules and closed reason", () => {
     await screen.findByRole("heading", {
       name: new RegExp(`^${SESSION_ID.slice(0, 8)}`),
     });
-    expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "종료 조건" })).toBeNull();
     expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
   });
 
@@ -187,7 +187,7 @@ describe("a task's closing rules and closed reason", () => {
       admission_state: "recovery_required",
       task: { ...open, estimated_close_at: null, estimated_close_rule: null },
     });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    const box = await screen.findByRole("region", { name: "종료 조건" });
     expect(box.textContent).not.toContain("쯤");
     expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
   });
@@ -197,7 +197,7 @@ describe("a task's closing rules and closed reason", () => {
       admission_state: "active",
       task: { ...open, estimated_close_at: null, estimated_close_rule: null },
     });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    const box = await screen.findByRole("region", { name: "종료 조건" });
     expect(box.textContent).not.toContain("쯤");
     expect(box.textContent).toContain(
       "활동 없이 14일이 지나면 작업 공간을 내려 둡니다.",
@@ -258,7 +258,7 @@ describe("a task's closing rules and closed reason", () => {
         [line, byLine].filter((part) => part !== null).join(" ") || null,
       );
       expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
-      expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "종료 조건" })).toBeNull();
     },
   );
 
@@ -415,7 +415,7 @@ describe("a task's closing rules and closed reason", () => {
       await screen.findByRole("heading", {
         name: new RegExp(`^${SESSION_ID.slice(0, 8)}`),
       });
-      expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "종료 조건" })).toBeNull();
       expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
     }
   });

@@ -65,7 +65,7 @@ const rotations = (calls: readonly Call[]) =>
 const reads = (calls: readonly Call[]) =>
   calls.filter((call) => call.method === "GET" && call.path === READ).length;
 
-const TITLE = "암호화된 연결 검사 인증서";
+const TITLE = "TLS 검사 인증서";
 const section = async () =>
   (await screen.findByRole("heading", { name: TITLE })).closest(
     "section",

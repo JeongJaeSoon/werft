@@ -154,10 +154,10 @@ const routine = (
   paused_reason,
 });
 
-const region = () => screen.findByRole("region", { name: "볼 일" });
+const region = () => screen.findByRole("region", { name: "할 일" });
 /** Each row: whether it stopped or waits, what it says, and where it leads. */
 const rowsOf = (todo: HTMLElement) =>
-  within(within(todo).getByRole("list", { name: "볼 일" }))
+  within(within(todo).getByRole("list", { name: "할 일" }))
     .getAllByRole("listitem")
     .map((row) => {
       const [title, note] = [...(row.querySelector("a")?.children ?? [])];
@@ -168,7 +168,7 @@ const rowsOf = (todo: HTMLElement) =>
       ];
     });
 const rows = async () => {
-  await screen.findByRole("list", { name: "볼 일" });
+  await screen.findByRole("list", { name: "할 일" });
   return rowsOf(await region());
 };
 const nothing = async () =>
@@ -597,19 +597,19 @@ describe("a model connection", () => {
   test.each([
     [
       "ko",
-      "볼 일",
+      "할 일",
       "멈춤 저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
       "3시간 전부터 쓸 수 없습니다.",
     ],
     [
       "en",
-      "Needs attention",
+      "To do",
       "Stopped The AWS KMS key that opens stored credentials cannot be used",
       "First seen 3 hr ago.",
     ],
     [
       "ja",
-      "要確認",
+      "やること",
       "停止 保存した認証情報を開く AWS KMS のキーを使えません",
       "3 時間前から使えません。",
     ],
@@ -772,7 +772,7 @@ describe("the reader's own accounts and keys", () => {
       ...agentAdmin(),
       ...apiKeys({ ...expiringKey, name: null }),
     });
-    expect((await rows())[0]?.[1]).toMatch(/^에이전트 키 /);
+    expect((await rows())[0]?.[1]).toMatch(/^에이전트 API 키 /);
     expect(
       api.calls.some(
         (call) => call.path === "/v1/agents" && call.search.includes("ids="),
@@ -834,7 +834,7 @@ describe("what an agent's Slack tab asks", () => {
       "GET /v1/agents": listed(["managing_channel_unset"]),
     });
     expect((await rows())[0]?.[2]).toBe(
-      `/members/teams/${agentServer().detail().agent.managing_team_id}`,
+      `/teams/${agentServer().detail().agent.managing_team_id}`,
     );
   });
 
@@ -914,7 +914,7 @@ describe("a list that is not whole", () => {
       expect(api.calls.some((call) => call.path === "/v1/overview")).toBe(true),
     );
     await Bun.sleep(50);
-    expect(screen.queryByRole("region", { name: "볼 일" }) === null).toBe(true);
+    expect(screen.queryByRole("region", { name: "할 일" }) === null).toBe(true);
   });
 
   test.each([

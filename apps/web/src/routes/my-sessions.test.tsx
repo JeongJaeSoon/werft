@@ -93,7 +93,10 @@ const five = () => [
   session("답을 기다림", "needs_input", { cost_usd: "1.25" }),
   session("일하는 중", "running", { cost_usd: "0.50" }),
   session("줄 서 있음", "queued", { cost_usd: "0" }),
-  session("끝낸 일", "idle", { admission_state: "closed", cost_usd: "2.00" }),
+  session("끝낸 일", "idle", {
+    admission_state: "closed",
+    cost_usd: "2.00",
+  }),
   session("멈춘 일", "stopped", {
     admission_state: "stopped",
     cost_usd: "0.25",
@@ -171,11 +174,11 @@ describe("my sessions (/my-sessions)", () => {
       ).toEqual([true, false]),
     );
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: /지켜보는 일\s*2/ }));
+    await user.click(screen.getByRole("tab", { name: /추적 중인 작업\s*2/ }));
     await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
     expect(document.querySelector("[data-slot=my-session-panel]")).toBeNull();
     const list = within(
-      screen.getByRole("region", { name: "지켜보는 일" }),
+      screen.getByRole("region", { name: "추적 중인 작업" }),
     ).getAllByRole("listitem");
     expect(list).toHaveLength(2);
     expect(list[0]?.textContent).toContain("PR #491 · CI가 끝나면");
@@ -205,7 +208,7 @@ describe("my sessions (/my-sessions)", () => {
       });
       await waitFor(() =>
         expect(seen.at(-1)).toBe(
-          "전체 5,답변 대기 1,진행 중 2,끝남 2,지켜보는 일 1",
+          "전체 5,답변 대기 1,진행 중 2,끝남 2,추적 중인 작업 1",
         ),
       );
     } finally {
@@ -230,7 +233,7 @@ describe("my sessions (/my-sessions)", () => {
     });
     const user = await setupUser();
     const section = within(
-      await screen.findByRole("region", { name: "지켜보는 일" }),
+      await screen.findByRole("region", { name: "추적 중인 작업" }),
     );
     await user.click(await section.findByRole("button", { name: /자세히/ }));
     expect(section.getByText("아직 들어온 것이 없습니다.")).toBeTruthy();
@@ -262,7 +265,7 @@ describe("my sessions (/my-sessions)", () => {
       "warn",
     );
     const section = within(
-      await screen.findByRole("region", { name: "지켜보는 일" }),
+      await screen.findByRole("region", { name: "추적 중인 작업" }),
     );
     await (await setupUser()).click(
       await section.findByRole("button", { name: "자세히: 알 수 없음" }),
