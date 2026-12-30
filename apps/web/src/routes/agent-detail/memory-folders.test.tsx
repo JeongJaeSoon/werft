@@ -14,6 +14,8 @@ const { act, fireEvent, renderAt, screen, waitFor, within } =
 
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const FILES = `/v1/agents/${AGENT_ID}/memory/files`;
+/** What the server says of the text it answered with, sent back with a change. */
+const DIGEST = crypto.randomUUID();
 const AGO = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString();
 
@@ -124,6 +126,7 @@ function world(
             ) ?? one),
             folder_id: holder?.id ?? crypto.randomUUID(),
             body: BODY,
+            text_sha256: DIGEST,
             changes: [],
           });
         },
@@ -416,8 +419,8 @@ describe("기억 파일 고치기와 일부 삭제", () => {
     await user.click(doc.getByRole("button", { name: "저장" }));
     await screen.findByText("저장했습니다. 새 세션부터 이 내용을 읽습니다.");
     expect(calls(api, "PUT", PATH)).toEqual([
-      { revision: 2, body: typed },
-      { revision: 5, body: typed },
+      { revision: 2, text_sha256: DIGEST, body: typed },
+      { revision: 5, text_sha256: DIGEST, body: typed },
     ]);
   });
 
@@ -561,8 +564,8 @@ describe("기억 파일 고치기와 일부 삭제", () => {
     await user.click(doc.getByRole("button", { name: "고른 줄 삭제 (4)" }));
     await screen.findByText("“결제사 응답 다시 보내기” 파일을 삭제했습니다.");
     expect(calls(api, "POST", `${PATH}/delete-lines`)).toEqual([
-      { revision: 2, lines: [10, 12, 13] },
-      { revision: 3, lines: [5, 9, 10, 12] },
+      { revision: 2, text_sha256: DIGEST, lines: [10, 12, 13] },
+      { revision: 3, text_sha256: DIGEST, lines: [5, 9, 10, 12] },
     ]);
     await article("12월 장애의 원인");
   });

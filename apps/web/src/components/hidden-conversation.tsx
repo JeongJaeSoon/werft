@@ -58,10 +58,11 @@ export interface HiddenConversationNews {
   /** Its deletion was just booked. */
   readonly booked?: true;
   readonly restored?: true;
-  /** Why signing in again did not book the deletion asked for `reason`. */
+  /** Why signing in again did not book the deletion, and what was chosen for it. */
   readonly refused?: {
     readonly key: MessageKey;
     readonly reason: ConversationDeleteReason;
+    readonly memory: boolean;
   };
 }
 
@@ -124,7 +125,6 @@ const ONE = {
   "hiddenConversations.stopsAsk": "hiddenConversations.stopsAsk.one",
   "hiddenConversations.opened": "hiddenConversations.opened.one",
   "hiddenConversations.madeUnseen": "hiddenConversations.madeUnseen.one",
-  "hiddenConversations.memory": "hiddenConversations.memory.one",
   "hiddenConversations.left": "hiddenConversations.left.one",
   "hiddenConversations.pulls": "hiddenConversations.pulls.one",
   "hiddenConversations.lostSessions": "hiddenConversations.lostSessions.one",
@@ -351,21 +351,6 @@ export function SlackThreadButton({ url }: { readonly url: string }) {
   );
 }
 
-export function AgentMemoryButton({ agentId }: { readonly agentId: string }) {
-  const { t } = useI18n();
-  return (
-    <Button asChild variant="outline" size="sm">
-      <Link
-        to="/agents/$id"
-        params={{ id: agentId }}
-        search={{ tab: "memory" }}
-      >
-        {t("hiddenConversations.memoryOpen")}
-      </Link>
-    </Button>
-  );
-}
-
 /**
  * What neither hiding nor deleting the conversation here reaches, a row each;
  * null where there is nothing. `left` counts the copies not hidden with it.
@@ -375,8 +360,7 @@ export function staysRows(
   conversation: HidingConversationView,
   left = 0,
 ): readonly ReactNode[] {
-  const { place, agent_id: agentId, pull_request_urls: pulls } = conversation;
-  const memories = conversation.memory_file_count;
+  const { place, pull_request_urls: pulls } = conversation;
   const unseen = conversation.routine_count - conversation.routines.length;
   return [
     place.thread_url ? (
@@ -385,14 +369,6 @@ export function staysRows(
         title={t("hiddenConversations.slack")}
         description={t("hiddenConversations.slackHint")}
         actions={<SlackThreadButton url={place.thread_url} />}
-      />
-    ) : null,
-    memories > 0 ? (
-      <SettingRow
-        key="memory"
-        title={counted(t, "hiddenConversations.memory", memories)}
-        description={t("hiddenConversations.memoryHint")}
-        actions={agentId ? <AgentMemoryButton agentId={agentId} /> : undefined}
       />
     ) : null,
     left > 0 ? (

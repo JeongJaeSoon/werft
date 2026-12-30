@@ -47,6 +47,7 @@ import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { MemoryAside } from "./memory-aside.tsx";
 import {
+  asRead,
   type Folder,
   type MemoryFile,
   type MemoryText,
@@ -520,12 +521,16 @@ function EditText({
     field.focus();
     field.setSelectionRange(at, at);
   }, [ready, line]);
-  const save = useMutation<unknown, ApiError, { text: string; from: number }>({
-    mutationFn: ({ text: body, from }) =>
+  const save = useMutation<
+    unknown,
+    ApiError,
+    { text: string; over: MemoryText }
+  >({
+    mutationFn: ({ text: body, over }) =>
       unwrap(
         client.PUT("/v1/agents/{id}/memory/files/{document_id}", {
           params: { path: { id: agentId, document_id: file.document_id } },
-          body: { revision: from, body },
+          body: { ...asRead(over), body },
         }),
       ),
     onSuccess: async () => {
@@ -551,7 +556,7 @@ function EditText({
         const lost =
           headLines(over.body) > 0 && text !== "" && headLines(text) === 0;
         setBadHead(lost);
-        if (!lost) save.mutate({ text, from: over.revision });
+        if (!lost) save.mutate({ text, over });
       }}
     >
       <Textarea
@@ -638,7 +643,7 @@ function CutLines({
   const cut = useMutation<
     DeleteMemoryFileLinesResponse,
     ApiError,
-    { readonly revision: number; readonly lines: number[] }
+    ReturnType<typeof asRead> & { readonly lines: number[] }
   >({
     mutationFn: (body) =>
       unwrap(
@@ -668,7 +673,7 @@ function CutLines({
       <Skeleton lines={4} label={t("agent.memory.files.bodyLoading")} />
     );
   }
-  const { body, revision } = over;
+  const { body } = over;
   const above = headLines(body);
   const pieces = markdownPieces(withoutFrontMatter(body));
   const lines = pieces.flatMap(({ from, to }, at) =>
@@ -743,7 +748,7 @@ function CutLines({
           type="button"
           variant="destructive"
           disabled={lines.length === 0 || cut.isPending || changed}
-          onClick={() => cut.mutate({ revision, lines })}
+          onClick={() => cut.mutate({ ...asRead(over), lines })}
         >
           {picked.size > 0
             ? t("agent.memory.files.cutGoCount", { count: picked.size })

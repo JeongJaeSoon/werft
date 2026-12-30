@@ -204,7 +204,7 @@ describe("what a notice says", () => {
         facts: { ...HAD, restored_by: "owner" },
       },
       "ko",
-      "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 오너가 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
+      "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 오너가 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. 이 대화에서 적거나 고친 기억도 함께 숨겼습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
     ],
     [
       {
@@ -212,7 +212,7 @@ describe("what a notice says", () => {
         facts: { ...HAD, place: "web", restored_by: "primary_owner" },
       },
       "en",
-      "An owner hid one of your conversations\nAn owner hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If you need it back, give the primary owner the session ID.",
+      "An owner hid one of your conversations\nAn owner hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. The memory written or edited in it was hidden too. If you need it back, give the primary owner the session ID.",
     ],
     [
       { kind: "conversation_hide_refused", facts: { ...HAD, place: "dm" } },
@@ -246,6 +246,14 @@ describe("what a notice says", () => {
       SCHEDULED,
       "ko",
       "대화 삭제가 예약됐습니다\nPark 님이 대화 삭제를 예약했습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보가 들어감. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 취소할 수 있습니다.",
+    ],
+    [
+      {
+        ...SCHEDULED,
+        facts: { ...SCHEDULED.facts, memory: true },
+      } as MemberNotice,
+      "ko",
+      "대화 삭제가 예약됐습니다\nPark 님이 대화 삭제를 예약했습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보가 들어감. 이 대화에서 적거나 고친 기억도 함께 삭제합니다. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 취소할 수 있습니다.",
     ],
     [
       SCHEDULED,

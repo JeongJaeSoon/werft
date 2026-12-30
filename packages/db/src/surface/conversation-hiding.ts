@@ -763,6 +763,7 @@ export function createPostgresConversationHiding(
               bookerId: userId,
               reason,
               after,
+              memory,
               place: placeOfHidden(workspaceId, row),
               found: await readHidden(tx, { ...act, all: true }, row),
             });

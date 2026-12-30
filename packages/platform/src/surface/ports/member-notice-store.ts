@@ -72,6 +72,8 @@ export type MemberNotice =
         requester_name: string | null;
         reason: ConversationDeleteReason;
         delete_after: string;
+        /** What it wrote in memory is deleted with it. */
+        memory?: true;
       };
     }
   /**

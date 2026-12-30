@@ -21,11 +21,14 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  Checkbox,
   Code,
+  cn,
   DangerZone,
   DangerZoneRow,
   DisabledReason,
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldLabel,
@@ -36,6 +39,7 @@ import {
   PageBreadcrumb,
   PageBreadcrumbLink,
   RowList,
+  RowListItem,
   Section,
   SettingRow,
   Text,
@@ -330,6 +334,19 @@ function Detail({ row, conversation, names }: Shown) {
                       label: t("hiddenConversations.bookedWhy"),
                       value: t(DELETE_REASON[row.delete_reason]),
                     },
+                    // Absent from a server that knows of no such choice.
+                    ...(typeof row.delete_memory === "boolean"
+                      ? [
+                          {
+                            label: t("hiddenConversations.memoryBooked"),
+                            value: t(
+                              row.delete_memory
+                                ? "hiddenConversations.memoryBookedOn"
+                                : "hiddenConversations.memoryBookedOff",
+                            ),
+                          },
+                        ]
+                      : []),
                   ]
                 : []),
             ]}
@@ -377,6 +394,12 @@ function Detail({ row, conversation, names }: Shown) {
                   description={<SessionLine id={copy.id} />}
                 />
               ))}
+              {readable ? (
+                <SettingRow
+                  title={t("hiddenConversations.memoryToo")}
+                  description={t("hiddenConversations.memoryTooHint")}
+                />
+              ) : null}
             </RowList>
           </Section>
         ) : null}
@@ -452,6 +475,57 @@ export function DeleteConversationScreen() {
   );
 }
 
+/**
+ * Whether what it wrote in memory goes with it. Asked of every conversation in
+ * the same words, whether it wrote any or not.
+ */
+function Memory({
+  deleted,
+  onChange,
+  primary,
+}: {
+  readonly deleted: boolean;
+  readonly onChange: (deleted: boolean) => void;
+  readonly primary: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("hiddenConversations.memory")}>
+      <RowList variant="joined">
+        <RowListItem className="relative">
+          <Field orientation="horizontal">
+            <Checkbox
+              checked={deleted}
+              onCheckedChange={(checked) => onChange(checked === true)}
+            />
+            <FieldContent>
+              {/* Its label takes a click anywhere in the row. */}
+              <FieldLabel className="after:absolute after:inset-0">
+                {t("hiddenConversations.memoryDelete")}
+              </FieldLabel>
+              <FieldDescription
+                aria-live="polite"
+                className={cn(
+                  "text-description",
+                  !deleted && "text-(color:--werft-color-status-dot-wait)",
+                )}
+              >
+                {t(
+                  deleted
+                    ? primary
+                      ? "hiddenConversations.memoryDeleteOnOwner"
+                      : "hiddenConversations.memoryDeleteOn"
+                    : "hiddenConversations.memoryDeleteOff",
+                )}
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        </RowListItem>
+      </RowList>
+    </Section>
+  );
+}
+
 function Deletion({ row, conversation, names }: Shown) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -467,6 +541,7 @@ function Deletion({ row, conversation, names }: Shown) {
   const [reason, setReason] = useState<ConversationDeleteReason | null>(
     refused?.reason ?? null,
   );
+  const [memory, setMemory] = useState(refused?.memory ?? true);
   const [wrong, setWrong] = useState<MessageKey | null>(null);
   const { methods, byPassword, provider, needsPassword } = useIdentityProof();
   // Before leaving for a provider known not to say when a person signed in,
@@ -487,13 +562,14 @@ function Deletion({ row, conversation, names }: Shown) {
                 hidden_id: row.id,
                 reason: picked,
                 session_count: sessions.length,
+                delete_memory: memory,
               },
             },
           }),
         );
         keepDeletionFlow(
           new URL(authorization_url).searchParams.get("state") ?? "",
-          { hiddenId: row.id, reason: picked },
+          { hiddenId: row.id, reason: picked, memory },
         );
         return authorization_url;
       }),
@@ -510,7 +586,11 @@ function Deletion({ row, conversation, names }: Shown) {
       unwrap(
         client.POST("/v1/workspace/hidden-conversations/{id}/deletion", {
           params: { path: { id: row.id } },
-          body: { ...body, session_count: sessions.length },
+          body: {
+            ...body,
+            session_count: sessions.length,
+            delete_memory: memory,
+          },
         }),
       ),
     // Read again, it is no longer one to delete: this screen gives way to its own.
@@ -673,6 +753,9 @@ function Deletion({ row, conversation, names }: Shown) {
             )}
           </RowList>
         </Section>
+        {mayGoOn ? (
+          <Memory deleted={memory} onChange={setMemory} primary={primary} />
+        ) : null}
         <div className="flex flex-col gap-3">
           <Stays
             rows={[
@@ -681,8 +764,8 @@ function Deletion({ row, conversation, names }: Shown) {
                 : [
                     <SettingRow
                       key="unseen"
-                      title={t("hiddenConversations.staysUnseen")}
-                      description={t("hiddenConversations.staysUnseenDelete")}
+                      title={t("hiddenConversations.slack")}
+                      description={t("hiddenConversations.staysUnseenHint")}
                     />,
                   ]),
               // Always said: a copy may be one the owner cannot see.
