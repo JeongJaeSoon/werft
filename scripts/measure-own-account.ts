@@ -414,6 +414,7 @@ export function werftServer(scene: Scene, seen: Seen) {
     guidePart(CONTEXT),
     ownAccountPart({
       needs: {
+        inSlack: async () => !attached,
         inChannelThread: async () => !attached,
         servers: async () => {
           seen.needs.push(null);

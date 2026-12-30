@@ -48,6 +48,7 @@ import {
   createPostgresAccountAskPassStore,
 } from "./account-ask-pass.ts";
 import {
+  absentConnectionsLine,
   createPostgresAccountNeedStore,
   noteAccountNeed,
 } from "./account-needs.ts";
@@ -1247,6 +1248,89 @@ describe("work that stopped for want of an account", () => {
     ]);
     await connect();
     expect(await needs().unconnected(of)).toEqual(["calendar"]);
+  });
+
+  /** The turn as it is before an engine is handed it. */
+  const inLine = (of: Session) =>
+    run(
+      `WITH next AS (UPDATE turns SET status = 'queued', attempt_id = NULL
+         WHERE session_id = $1 RETURNING session_id, id)
+       INSERT INTO queue_messages (session_id, turn_id, kind, payload)
+       SELECT session_id, id, 'message', '{}' FROM next`,
+      [of.sessionId],
+    );
+  const toldAhead = (of: Session) =>
+    absentConnectionsLine(
+      db,
+      { sessionId: of.sessionId, sequence: 1 },
+      of.attemptId,
+    );
+  const THEIRS = "not connected to the account of the person asking";
+  const SHARED = "no account is connected for you";
+
+  test.each([
+    ["never connected", null],
+    ["that ended before it", "needs_reauth"],
+  ])(
+    "a turn in a direct message is handed the name of a server of their own %s, and the tool for it is there before it",
+    async (_name, state) => {
+      const of = await directSession();
+      await inLine(of);
+      await connect(CALENDAR);
+      if (state !== null) await connect(LINEAR, state);
+      expect(await needs().inSlack(of.sessionId)).toBe(true);
+      const line = await toldAhead(of);
+      expect(line).toContain(`- linear: ${THEIRS}`);
+      expect(line).toContain("mcp__werft__needs_connection");
+      expect(line).not.toContain("calendar");
+      expect(line).not.toContain(SHARED);
+      await run("DELETE FROM workspace_mcp_connections");
+      await connect(CALENDAR);
+      await connect(LINEAR);
+      expect(await toldAhead(of)).toBeNull();
+    },
+  );
+
+  test("a turn is handed the name of a server whose agent's account was never connected, in a direct message and in a channel", async () => {
+    const direct = await directSession();
+    await roleOf("owner");
+    await takes("{agent}");
+    await inLine(direct);
+    expect(await toldAhead(direct)).toContain(`- calendar, linear: ${SHARED}`);
+    await run("DELETE FROM session_links");
+    const inRoom = await threadSession();
+    await agentAccountIn();
+    await inLine(inRoom);
+    expect(await toldAhead(inRoom)).toContain(`- calendar, linear: ${SHARED}`);
+  });
+
+  test("what a turn in a channel is handed is the same whoever has connected", async () => {
+    const of = await threadSession();
+    await inLine(of);
+    const before = await toldAhead(of);
+    expect(before).toContain("- calendar, linear: used in this channel only");
+    expect(before).toContain("mcp__werft__needs_own_account");
+    await connect();
+    await connect(CALENDAR, "active", `user:${JUN}`);
+    expect(await toldAhead(of)).toBe(before);
+  });
+
+  test("in a direct message it is not told that another has connected", async () => {
+    const of = await directSession();
+    await inLine(of);
+    const before = await toldAhead(of);
+    await connect(LINEAR, "active", `user:${JUN}`);
+    expect(await toldAhead(of)).toBe(before);
+  });
+
+  test("no server is named to a turn whose channel another organization reads", async () => {
+    const of = await threadSession();
+    await takes("{agent,user}");
+    await inLine(of);
+    expect(await toldAhead(of)).toContain("linear");
+    await run("UPDATE surface_bindings SET external_shared = true");
+    expect(await toldAhead(of)).toBeNull();
+    expect(await needs().unconnected(of)).toEqual([]);
   });
 
   test("one whose agent's account only another session would use is not waited for", async () => {

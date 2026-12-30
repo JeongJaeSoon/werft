@@ -172,6 +172,7 @@ import {
   sessionPlaceChannelsOf,
   sessionToolsPlaceOf,
 } from "./sessions/workspace-mcp-egress.ts";
+import { absentConnectionsLine } from "./surface/account-needs.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
@@ -879,6 +880,7 @@ const workerSources = {
   ...slackSessionPlaceParticipation,
   ...threadPostsParticipation,
   stoppedHandoffs: stoppedHandoffsLine,
+  absentConnections: absentConnectionsLine,
   askedLanguage: askedLanguageLine,
   ...routineCutTurnRequester,
   ...slackAskerKind,
