@@ -271,7 +271,7 @@ test("the typecheck jobs share out every target, and a reusing push asks for eac
     join(import.meta.dir, "../.github/scripts/ci-reuse.sh"),
     "utf8",
   );
-  expect(reuse.match(/^need job_passed "typecheck .*$/gm)).toEqual(
+  expect([...(reuse.match(/^need job_passed "typecheck .*$/gm) ?? [])]).toEqual(
     shards.map(
       (at) => `need job_passed "typecheck (shard ${at}/${shards.length})"`,
     ),
