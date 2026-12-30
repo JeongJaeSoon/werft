@@ -36,6 +36,7 @@ import { dmWork, NOTHING_READ } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresDmMoveStore } from "./dm-moves.ts";
+import { judgedTurnsOf } from "./withheld-files.ts";
 
 let client: PGlite;
 let db: Database;
@@ -833,6 +834,87 @@ describe("moving a message of the talk", () => {
         move(dm, post.messageId, null, to, { post: { state: "deleted" } }),
       ),
     ).toBe("message_unreadable");
+  });
+});
+
+describe("[보안] a thread's files go with the messages they came of", () => {
+  /** A message of the Slack DM, put in the thread by its person. */
+  async function putIn(dm: Dm, topicId: ConversationTopicId) {
+    const post = await dm.writeInSlack("");
+    await dm.decided(post.turnId, "what?");
+    await move(dm, post.messageId, null, { kind: "thread", topic_id: topicId });
+    return post;
+  }
+  /** The turns whose files and tool records go once the post is deleted. */
+  async function goneWith(dm: Dm, sessionId: string, { ts }: { ts: string }) {
+    const at = [world.workspaceId, dm.place.teamId, dm.place.channelId, ts];
+    await client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+         deleted_at) VALUES ($1, $2, $3, $4, now())`,
+      at,
+    );
+    const { all, turns } = await judgedTurnsOf(db, sessionId);
+    await client.query(
+      `DELETE FROM deleted_sources WHERE workspace_id = $1 AND team_id = $2
+         AND channel_id = $3 AND ts = $4`,
+      at,
+    );
+    return all ?? [...turns].sort();
+  }
+
+  test.each([
+    {
+      told: "the message was told of the other's work",
+      first: "the other",
+      ofOther: [2, 3, 4],
+      ofMessage: [3, 4],
+    },
+    {
+      told: "the other was told of the message's work",
+      first: "the message",
+      ofOther: [3, 4],
+      ofMessage: [2, 3, 4],
+    },
+  ])("after a move, where $told", async ({ first, ofOther, ofMessage }) => {
+    const dm = await world.person();
+    const { sessionId, topicId } = await work.askedFor(dm, "write the notes");
+    const two = [await putIn(dm, topicId), await putIn(dm, topicId)] as const;
+    const [message, other] =
+      first === "the message" ? two : ([two[1], two[0]] as const);
+    for (const turn of [1, 2, 3]) await work.ended(sessionId, turn, "done");
+    await client.query(
+      `UPDATE turns SET delivery_started_at = now(),
+           quoted_after = CASE WHEN sequence = 3 THEN 1 END,
+           quoted_through = CASE WHEN sequence = 3 THEN 2 END
+         WHERE session_id = $1`,
+      [sessionId],
+    );
+    await move(dm, message.messageId, topicId, { kind: "talk" });
+    await work.saidInThread(dm, sessionId, "something else");
+    expect(await turnsOf(sessionId)).toHaveLength(5);
+
+    expect(await goneWith(dm, sessionId, other)).toEqual(ofOther);
+    expect(await goneWith(dm, sessionId, message)).toEqual(ofMessage);
+    expect(await goneWith(dm, sessionId, { ts: world.nextTs() })).toEqual([]);
+  });
+
+  test("in the thread one was moved to, and all of one that it began", async () => {
+    const dm = await world.person();
+    const notes = await work.askedFor(dm, "write the notes");
+    const report = await work.askedFor(dm, "write the report");
+    const post = await putIn(dm, notes.topicId);
+    await move(dm, post.messageId, notes.topicId, {
+      kind: "thread",
+      topic_id: report.topicId,
+    });
+    await work.saidInThread(dm, report.sessionId, "something else");
+    expect(await goneWith(dm, report.sessionId, post)).toEqual([2]);
+
+    const { topic_id } = await move(dm, post.messageId, report.topicId, {
+      kind: "new_thread",
+    });
+    const { session } = (await threadOf(dm, topic_id)) ?? {};
+    expect(await goneWith(dm, session?.id ?? "", post)).toBe("session_request");
   });
 });
 

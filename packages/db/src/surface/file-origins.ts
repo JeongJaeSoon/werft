@@ -42,8 +42,8 @@ export type TurnLink = {
   prepended: number | null;
   /**
    * The other turns it follows, its own message aside: the one it goes on
-   * from, and those whose requests it was told, cut off before it or set
-   * aside for it.
+   * from, those whose requests it was told, cut off before it or set aside for
+   * it, and those whose work it undoes.
    */
   told: readonly number[];
   /** The unsaved work it was told of: the turns after `after` to `through`. */
@@ -147,6 +147,8 @@ type TurnRow = Omit<SessionRequests["turns"][number], "told"> & {
   parts: readonly number[];
   /** The message it was taken with. */
   post: Place | null;
+  /** The turn of the message it undoes, which its person took out. */
+  undoes: number | null;
 };
 
 const turnRowsOf = async (db: Database, sessionId: string) =>
@@ -157,6 +159,7 @@ const turnRowsOf = async (db: Database, sessionId: string) =>
         CASE WHEN t.prepended_turn < t.sequence THEN t.prepended_turn END
           AS cut, t.prepend_skip_reason AS skipped, ${goesOnFrom} AS parts,
         ${postOfTurn} AS post,
+        (t.requester_auth ->> 'undoes')::int AS undoes,
         ${quotable} AS quotable,
         CASE WHEN t.quoted_after IS NOT NULL THEN jsonb_build_object(
             'after', t.quoted_after, 'through', t.quoted_through)
@@ -266,7 +269,7 @@ async function turnsOf(
       follows(turn, giver);
     }
   }
-  return rows.map((row) => ({
+  const turns = rows.map((row) => ({
     ...row,
     told: [
       ...row.parts,
@@ -274,7 +277,21 @@ async function turnsOf(
       ...(others.get(row.sequence) ?? []),
     ],
   }));
+  // In order: a message may have come of one undone before it.
+  for (const [index, turn] of turns.entries()) {
+    if (turn.undoes !== null) {
+      turn.told.push(...cameOfTurn(turns.slice(0, index), turn.undoes));
+    }
+  }
+  return turns;
 }
+
+/** The turn and those that go on with it or were told of it, of `turns`. */
+const cameOfTurn = (turns: readonly TurnLink[], sequence: number) =>
+  turnsOfDeleted(
+    turns.map((turn) => ({ ...turn, known: true })),
+    new Set([sequence]),
+  );
 
 const originsOf = async (db: Database, sessionId: string) =>
   rowsOf<Origin>(
