@@ -467,6 +467,11 @@ export const githubSettingsConnectionSchema = z
     /** What the App asks for, as last read; null before a read. */
     permissions: githubAppPermissionsSchema.nullable(),
     /**
+     * The webhook events the App subscribes to, as GitHub gave them on this
+     * read; null when it did not answer. Absent from older servers.
+     */
+    events: z.array(z.string()).nullable().optional(),
+    /**
      * `ok` when GitHub took the App's key on this read, `rejected` when it
      * refused it, `unknown` when GitHub did not answer or was not asked
      * because the stored key does not open on this server.

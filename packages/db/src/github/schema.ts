@@ -73,8 +73,6 @@ export const githubApps = pgTable(
     role: text().$type<GitHubAppRole>().notNull().default("author"),
     /** `GET /app`'s permissions as last read; null until the first read. */
     permissions: jsonb().$type<Record<string, string>>(),
-    /** The events it subscribes to, read beside them; null until then. */
-    events: jsonb().$type<string[]>(),
     permissionsCheckedAt: timestamp("permissions_checked_at", {
       withTimezone: true,
     }),

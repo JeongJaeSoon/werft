@@ -1,11 +1,10 @@
 -- migrate:no-transaction
--- Which session a pull request is the work of, and the events a GitHub App
--- subscribes to. The CHECK allows more than before, so rows there pass and an
--- older image's writes do too: it is added NOT VALID, dropped first in the
--- same statement so no write lands between, then validated in a statement of
--- its own. The ALTERs would queue writers behind them while they wait on
--- another session's lock, so that wait ends. Every statement may run again
--- after a failure part way.
+-- Which session a pull request is the work of. The CHECK allows more than
+-- before, so rows there pass and an older image's writes do too: it is added
+-- NOT VALID, dropped first in the same statement so no write lands between,
+-- then validated in a statement of its own. The ALTER would queue writers
+-- behind it while it waits on another session's lock, so that wait ends.
+-- Every statement may run again after a failure part way.
 SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "github_work" (
 	"id" uuid PRIMARY KEY NOT NULL,
@@ -45,7 +44,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "github_work_agent_uniq" ON "github_work" USIN
 CREATE INDEX IF NOT EXISTS "github_work_session_idx" ON "github_work" USING btree ("session_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "github_work_arm_idx" ON "github_work" USING btree ("arm_at") WHERE "github_work"."arm_at" IS NOT NULL AND "github_work"."ended_at" IS NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "github_work_tell_idx" ON "github_work" USING btree ("ci_tell_at") WHERE "github_work"."ci_tell_at" IS NOT NULL;--> statement-breakpoint
-ALTER TABLE "github_apps" ADD COLUMN IF NOT EXISTS "events" jsonb;--> statement-breakpoint
 ALTER TABLE "inbound_events" DROP CONSTRAINT IF EXISTS "inbound_events_reason_check", ADD CONSTRAINT "inbound_events_reason_check" CHECK (CASE "inbound_events"."state"
         WHEN 'dropped' THEN "inbound_events"."reason" IS NOT NULL AND "inbound_events"."reason" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone','needs_person','nothing_to_do','not_own_commit','fix_limit')
         WHEN 'failed' THEN "inbound_events"."reason" IS NOT NULL AND char_length("inbound_events"."reason") BETWEEN 1 AND 64

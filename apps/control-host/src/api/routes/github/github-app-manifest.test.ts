@@ -314,7 +314,8 @@ describe("making the author GitHub App from a manifest", () => {
         pull_requests: "write",
         metadata: "read",
         workflows: "write",
-        checks: "read",
+        checks: "write",
+        issues: "write",
         actions: "read",
       },
       default_events: [],
@@ -322,7 +323,7 @@ describe("making the author GitHub App from a manifest", () => {
     });
   });
 
-  test("with a public webhook URL the manifest asks GitHub for pushes there", async () => {
+  test("with a public webhook URL the manifest asks GitHub for pushes and what is new on pull requests there", async () => {
     memory.clear();
     const hooked = appWith(memory, {
       webhookUrl: "https://werft.example.com/v1/github/webhook",
@@ -334,7 +335,15 @@ describe("making the author GitHub App from a manifest", () => {
       url: "https://werft.example.com/v1/github/webhook",
       active: true,
     });
-    expect(manifest.default_events).toEqual(["push"]);
+    expect(manifest.default_events).toEqual([
+      "push",
+      "check_suite",
+      "issue_comment",
+      "issues",
+      "pull_request",
+      "pull_request_review",
+      "pull_request_review_comment",
+    ]);
   });
 
   test("a new App with a webhook secret is handed on to follow the saved address", async () => {
@@ -420,7 +429,8 @@ describe("making the author GitHub App from a manifest", () => {
       metadata: "read",
       actions: "write",
       workflows: "write",
-      checks: "read",
+      checks: "write",
+      issues: "write",
     });
   });
 

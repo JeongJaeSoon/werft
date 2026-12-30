@@ -1070,6 +1070,7 @@ export function createGitHubAppDirectory(
           name: data.name,
           htmlUrl: data.html_url,
           permissions: permissionsOf(data.permissions),
+          events: Array.isArray(data.events) ? data.events : null,
           owner: ownerOf(data.owner),
           clientId:
             typeof data.client_id === "string" && data.client_id !== ""
