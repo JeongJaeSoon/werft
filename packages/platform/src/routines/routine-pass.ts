@@ -1,8 +1,10 @@
 import {
   type AuthorizationSubject,
+  fitsMessage,
   formatSurfaceRef,
   type LookAroundChannelSkip,
   type LookAroundSource,
+  MESSAGE_MAX_BYTES,
   type RoutineRunOutcome,
   type RoutineRunReason,
   type RoutineSkipReason,
@@ -29,6 +31,7 @@ import {
   threadWorkTarget,
 } from "../conversations/index.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
+import type { PackageUpdates } from "../package-security/index.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
@@ -96,6 +99,7 @@ export type RoutineRunBlock = Extract<
   | "provider_refused"
   | "channel_shared"
   | "sharing_unconfirmed"
+  | "channel_guests"
   | "source_unreadable"
   | "unchanged"
 >;
@@ -361,6 +365,7 @@ export type RoutinePassDeps = {
   >;
   /** A look-around routine's places as they are now. */
   watched: LookAroundWatch;
+  packageUpdates: PackageUpdates;
   /** The channels a look-around run watches as read; null while one still is. */
   channels: LookAroundChannelReads;
   /** What the turns that read a run's channels read; null for nothing. */
@@ -493,6 +498,19 @@ export function routineRunCaller(
     subject,
     requestId,
   };
+}
+
+/**
+ * What a run of the routine is told of the packages it updates, "" for a
+ * routine that updates none; or why none of its runs opens.
+ */
+export async function packagesToUpdate(
+  packageUpdates: PackageUpdates,
+  { updatesRepositoryId, ...routine }: RoutineRecord,
+): ReturnType<PackageUpdates> {
+  return updatesRepositoryId === null
+    ? { block: null, say: () => "" }
+    : packageUpdates({ ...routine, updatesRepositoryId });
 }
 
 export type RoutinePassResult = {
@@ -645,10 +663,14 @@ export async function runRoutinePass(
         read.block === null && routine.kind === "look_around"
           ? await lookAroundBlock(routine)
           : null;
+      const updates =
+        read.block === null
+          ? await packagesToUpdate(deps.packageUpdates, routine)
+          : null;
       const block =
         gone || maker === "unseen"
           ? "place_unreachable"
-          : (read.block ?? look?.block ?? null);
+          : (read.block ?? look?.block ?? updates?.block ?? null);
       const claim = await deps.store.claim(
         (claimed) => ({
           ...routineRunDecision(claimed, block),
@@ -802,10 +824,13 @@ export async function runRoutinePass(
   const start = async (open: OpenRoutineRun) => {
     const { routine, run } = open;
     // A try still waiting in its line leaves it with the run.
-    const failOpen = async (why: string, reason?: RoutineSkipReason) => {
+    const leaveLine = async () => {
       const last = await deps.turns.latest(run.id);
       if (last?.state === "running")
         await deps.turns.close(last.turnId, "stale");
+    };
+    const failOpen = async (why: string, reason?: RoutineSkipReason) => {
+      await leaveLine();
       return fail(run, why, reason);
     };
     // Stopped or deleted since the run opened. A person may start a paused
@@ -821,17 +846,37 @@ export async function runRoutinePass(
     ) {
       return skip(run, read.block);
     }
+    if (read.block === "channel_guests") {
+      await leaveLine();
+      return skip(run, read.block);
+    }
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     if (routine.kind === "look_around") return startLookAround(open, place);
+    const updates = await packagesToUpdate(deps.packageUpdates, routine);
+    // Updated, or taken up by someone, since the run opened.
+    if (updates.block !== null) {
+      await leaveLine();
+      return skip(run, updates.block);
+    }
+    const message = async () => {
+      const input = routineRunInput(
+        routine.instructions,
+        await deps.store.skipsBefore(run),
+      );
+      const told = updates.say(
+        MESSAGE_MAX_BYTES - Buffer.byteLength(`${input}\n\n`),
+      );
+      return told === "" ? input : `${input}\n\n${told}`;
+    };
+    // No session would take it, now or at the next pass.
+    if (!fitsMessage(await message())) return failOpen("message_too_long");
     const notice = await deps.notice(open, place);
     if (notice === "pending") return;
     if (notice === "lost") return failOpen("notice_lost");
     // A channel's run works under its line; a thread's, in its thread.
     const threadId = routine.threadTs ?? notice.ts;
     const surfaceRef = formatSurfaceRef(routine.channelId, threadId);
-    const message = async () =>
-      routineRunInput(routine.instructions, await deps.store.skipsBefore(run));
     const channel = {
       dm: false,
       personUserId: null,
@@ -1032,6 +1077,9 @@ export async function runRoutinePass(
         title: routine.name,
         shareScope: shareScopeOf({ dm: false, channelKind: place.channelKind }),
         parent: parent === null ? null : { conversationId: parent.id },
+        ...(routine.updatesRepositoryId !== null && {
+          repositoryId: routine.updatesRepositoryId,
+        }),
       }),
     });
     // What waiting may clear, or another's message opening the link's

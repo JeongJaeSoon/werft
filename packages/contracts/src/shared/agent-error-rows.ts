@@ -533,7 +533,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   ),
   PACKAGE_MALICIOUS: told("forbidden", {
     message:
-      "Werft did not download {package}: it is known to be malicious ({advisory}). {other}.",
+      "Werft did not download {package}: it is known to be malicious ({advisory}). {other}. A workspace owner can review it in Werft's Package security.",
     next: ["fix_call"],
     actor: "werft",
   }),

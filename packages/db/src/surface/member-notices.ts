@@ -64,6 +64,7 @@ type Recipient = { member: boolean; linked_id: string | null };
 /** The kinds that go only to who is an owner as they are sent. */
 const TO_OWNERS: ReadonlySet<string> = new Set<MemberNotice["kind"]>([
   "admin_added",
+  "malicious_package_found",
   "member_access_ended",
   "company_accounts_off",
   "company_accounts_unread",

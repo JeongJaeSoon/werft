@@ -135,9 +135,12 @@ function asked() {
               },
               readBlob: async () => lockfile(name),
               history: {
-                files: async (commit) => [
-                  { path: "package-lock.json", sha: commit, size: 100 },
-                ],
+                files: async (commit) => ({
+                  files: [
+                    { path: "package-lock.json", sha: commit, size: 100 },
+                  ],
+                  whole: true,
+                }),
                 async headBefore(_branch, before) {
                   days.push(before);
                   return { commitSha: "before" };

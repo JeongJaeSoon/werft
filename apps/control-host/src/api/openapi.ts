@@ -743,6 +743,10 @@ import {
   listFollowUpsResponseSchema,
 } from "@werft-ai/contracts/follow-ups-api";
 import {
+  packageAlertParamsSchema,
+  packageAllowanceParamsSchema,
+} from "@werft-ai/contracts/package-security";
+import {
   listTaskProposalsQuerySchema,
   listTaskProposalsResponseSchema,
   skipTaskProposalParamsSchema,
@@ -772,6 +776,11 @@ import {
   MODEL_CALL_RESPONSE_COMPONENTS,
   MODEL_CALL_ROUTE_DECLARATIONS,
 } from "./openapi-model-calls.ts";
+import {
+  PACKAGE_SECURITY_REQUEST_COMPONENTS,
+  PACKAGE_SECURITY_RESPONSE_COMPONENTS,
+  PACKAGE_SECURITY_ROUTE_DECLARATIONS,
+} from "./openapi-package-security.ts";
 
 const OPENAPI_VERSION = "0.1.0-alpha";
 
@@ -843,6 +852,7 @@ const requestComponents = {
   UsageToolsQuery: usageToolsQuerySchema,
   UsageToolCallsQuery: usageToolCallsQuerySchema,
   ...MODEL_CALL_REQUEST_COMPONENTS,
+  ...PACKAGE_SECURITY_REQUEST_COMPONENTS,
   PostSessionMessageRequest: postSessionMessageRequestSchema,
   ListTurnsQuery: listTurnsQuerySchema,
   ListSessionCheckpointsQuery: listSessionCheckpointsQuerySchema,
@@ -1221,6 +1231,7 @@ const responseComponents = {
   UsageToolsResponse: usageToolsResponseSchema,
   UsageToolCallsResponse: usageToolCallsResponseSchema,
   ...MODEL_CALL_RESPONSE_COMPONENTS,
+  ...PACKAGE_SECURITY_RESPONSE_COMPONENTS,
   SessionUsageResponse: sessionUsageResponseSchema,
   ListSessionOutputsResponse: listSessionOutputsResponseSchema,
   UploadFileResponse: uploadFileResponseSchema,
@@ -1806,6 +1817,7 @@ const EXAMPLE_ROUTINE = {
   run_token_max: 200000,
   kind: "task",
   sources: null,
+  updates_repository_id: null,
   state: "on",
   paused_reason: null,
   next_run_at: "2026-12-15T00:00:00.000Z",
@@ -13444,7 +13456,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Make a routine: the agent's task on a schedule in a channel",
     description:
-      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
+      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `updates_repository_id` makes a `task` one that keeps that repository's packages updated, for the workspace's owners alone: each run is told which packages to update and opens one pull request, no session it works in has a tool that merges, and a time with nothing to update or with an update under way is skipped as `unchanged`. It takes the place of the workspace's present one for the repository, which is deleted. It is made in a channel, not a thread, and is no look-around (400 `updates_not_task`), for a repository the agent's GitHub settings turn on (400 `repository_not_on`), and in a channel only the workspace's own people are in (400 `channel_guests`, also when Slack could not say so): while a guest or someone of another organization is in it later, its runs are skipped as `channel_guests`, which does not count toward the skips in a row that pause a routine. A run is told the most serious packages first, as many as one message holds, and how many more there are. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
     auth: "session",
     body: "CreateRoutineRequest",
     requestExample: {
@@ -17490,6 +17502,7 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 404, 503],
   },
   ...MODEL_CALL_ROUTE_DECLARATIONS,
+  ...PACKAGE_SECURITY_ROUTE_DECLARATIONS,
 ] as const satisfies readonly RouteDeclaration[];
 
 export const OPENAPI_COMPONENT_SCHEMAS: Record<ComponentName, z.ZodType> = {
@@ -17806,6 +17819,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
   if (path.startsWith("/v1/workspace/session-cleanups/"))
     return restoreSessionCleanupParamsSchema;
+  if (path.startsWith("/v1/workspace/package-security/allowances/"))
+    return packageAllowanceParamsSchema;
+  if (path.startsWith("/v1/workspace/package-security/alerts/"))
+    return packageAlertParamsSchema;
   if (path.includes("/hidden-conversations/{id}"))
     return hiddenConversationParamsSchema;
   if (path.includes("/conversation-hide-requests/{id}"))

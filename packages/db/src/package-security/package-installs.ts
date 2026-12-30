@@ -12,11 +12,17 @@ import { packageVersions, sessionPackageVersions } from "./schema.ts";
 export async function recordPackageInstalls(
   db: Database,
   report: { tokenHash: Uint8Array; packages: readonly PackageInstall[] },
-): Promise<{ outcome: "recorded" | "invalid_token" }> {
+): Promise<
+  { outcome: "recorded"; sessionId: string } | { outcome: "invalid_token" }
+> {
   const session = await sessionOfPackagesToken(db, report.tokenHash, {
     ended: "taken",
   });
   if (session === null) return { outcome: "invalid_token" };
+  const recorded = {
+    outcome: "recorded",
+    sessionId: session.sessionId,
+  } as const;
   // In one order for every report, so two of them never wait on each other;
   // and one row a version, as a statement may not touch a row twice.
   const installs = [
@@ -34,7 +40,7 @@ export async function recordPackageInstalls(
       version: taken.version,
       early: taken.early,
     }));
-  if (installs.length === 0) return { outcome: "recorded" };
+  if (installs.length === 0) return recorded;
   const { registry, name, version, lastInstalledAt } = packageVersions;
   await db.transaction(async (tx) => {
     await tx
@@ -52,5 +58,5 @@ export async function recordPackageInstalls(
       )
       .onConflictDoNothing();
   });
-  return { outcome: "recorded" };
+  return recorded;
 }

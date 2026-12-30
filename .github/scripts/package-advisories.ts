@@ -22,6 +22,7 @@ import {
   packAdvisoryList,
   packageNameKey,
   packageVersionKey,
+  packageVersionOrder,
   shrunkTooMuch,
   unpackAdvisoryList,
   writeAdvisoryList,
@@ -91,6 +92,7 @@ type OsvEvent = {
 };
 export type OsvAdvisory = {
   id: string;
+  summary?: string;
   withdrawn?: string;
   affected?: Array<{
     package?: { ecosystem?: string; name?: string };
@@ -142,10 +144,32 @@ export function linesOf(
       .filter((range) => range.type !== "GIT")
       .flatMap((range) => spansOf(range.events ?? []));
     if (!malicious) {
-      for (const { before } of spans) {
-        if (before !== undefined) {
-          lines.push({ ...about, kind: "fix", version: key(before) });
-        }
+      for (const span of spans) {
+        if (span.before === undefined) continue;
+        const [from, before] = [key(span.from), key(span.before)];
+        lines.push({
+          ...about,
+          kind: "fix",
+          version: before,
+          flaw: {
+            severity:
+              advisory.database_specific?.severity === "CRITICAL"
+                ? "critical"
+                : "high",
+            affected: hasVersionSpans(ecosystem)
+              ? [`>=${span.from === "0" ? "0.0.0-0" : from} <${before}`]
+              : [...new Set(versions.map(key))].filter(
+                  (version) =>
+                    (span.from === "0" ||
+                      packageVersionOrder(ecosystem, version, from) >= 0) &&
+                    packageVersionOrder(ecosystem, version, before) < 0,
+                ),
+            summary: (advisory.summary ?? "")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 200),
+          },
+        });
       }
       continue;
     }

@@ -17,6 +17,7 @@ export {
   causeOfTurn,
   isLookAroundRoutine,
   routineOfTurn,
+  sessionNeverMerges,
   sessionReadsOnly,
   type TurnCause,
   turnCarriesRoutine,

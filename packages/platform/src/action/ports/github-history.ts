@@ -29,10 +29,12 @@ export type GitHubCommitPullRequest = {
  */
 export interface GitHubHistoryReads {
   /**
-   * Every file under a commit, links and submodules left out. Of a very
-   * large tree GitHub leaves some out.
+   * The files under a commit, links and submodules left out. Of a very large
+   * tree GitHub leaves some out, and then they are not `whole`.
    */
-  files(commitSha: string): Promise<GitHubTreeFile[]>;
+  files(
+    commitSha: string,
+  ): Promise<{ files: GitHubTreeFile[]; whole: boolean }>;
   /**
    * The commit the branch was on at least `days` ago. "unmoved" when that is
    * the one it is on, and null when GitHub does not say: it was made since,

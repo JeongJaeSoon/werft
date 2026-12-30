@@ -3,6 +3,7 @@ export * from "./agent-identities.ts";
 export * from "./agent-usage.ts";
 export * from "./api-keys.ts";
 export * from "./audit-log.ts";
+export * from "./audit-log-export.ts";
 export * from "./audit-log-requests.ts";
 export * from "./auth.ts";
 export * from "./authorization.ts";

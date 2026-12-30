@@ -67,6 +67,7 @@ import type {
   MessageFileService,
   ModelCallService,
   OverviewService,
+  PackageSecurityService,
   PendingRequestService,
   PullRequestService,
   RoutineService,
@@ -173,6 +174,7 @@ import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerPackageSecurityRoutes } from "./routes/package-security/package-security.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -281,6 +283,7 @@ function apiApp() {
         {} as SessionService,
       );
       registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
+      registerPackageSecurityRoutes(router, {} as PackageSecurityService);
       registerExecutionRevocationRoutes(
         router,
         {} as ExecutionRevocationAdminService,

@@ -3424,6 +3424,34 @@ describe("WorkerGateway", () => {
     });
   });
 
+  test("a heartbeat answer says what is wrong with a package the session added, and what fixes it", async () => {
+    const { instance } = gateway({
+      heartbeatAtomic: async (input) => ({
+        outcome: "ok",
+        leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+        leaseRemainingMs: 30_000,
+        authRevision: 7,
+        controlPending: false,
+        packageNotices: [
+          {
+            name: "foo-utils",
+            version: "1.0.6",
+            severity: "high",
+            advisoryId: "GHSA-xxxx-xxxx-xxxx",
+            fixed: "1.0.8",
+          },
+        ],
+      }),
+    });
+    const beat = await instance.heartbeat(BEARER, {
+      ...scope,
+      attempt_state: "running",
+    });
+    expect(beat.notes).toEqual([
+      "foo-utils 1.0.6, added in this session, has a known high vulnerability (GHSA-xxxx-xxxx-xxxx). It is fixed in 1.0.8, which can be installed now.",
+    ]);
+  });
+
   test("a heartbeat answer no longer carries auth_revision", async () => {
     const { instance } = gateway({
       heartbeatAtomic: async (input) => ({

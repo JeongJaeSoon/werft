@@ -10,7 +10,8 @@ import type { Reply } from "../credential-replies.ts";
 import { packageUnchecked } from "../credential-told.ts";
 import type { ProxyLogger } from "../logger.ts";
 import type { Told } from "../told-report.ts";
-import type { DefaultBranchVersions } from "./default-branch.ts";
+import type { PackageAllowanceReader } from "./allowances.ts";
+import type { DefaultBranchReader } from "./default-branch.ts";
 import {
   createPackageJudge,
   type EarlyWay,
@@ -81,7 +82,10 @@ export type PackageSession = {
   onInstalled(install: Unowned<PackageInstall>): void;
   /** Settled once the versions left out of a listing are kept as told. */
   onWithheld(told: readonly Told[]): Promise<void>;
-  defaultBranch(): Promise<DefaultBranchVersions | null>;
+  defaultBranch(): ReturnType<DefaultBranchReader> | undefined;
+  allowances(
+    read: "listing" | "download",
+  ): ReturnType<PackageAllowanceReader> | undefined;
   /** Another registry of the route, asked for as the request's own was. */
   registryAt(registry: string, path: string): Promise<RegistryAt | null>;
 };
@@ -168,7 +172,7 @@ export function createPackageReads(
   }
 
   /** The exchange of one request; its answer already when it has one. */
-  function begin({
+  async function begin({
     registry,
     path,
     request,
@@ -182,7 +186,7 @@ export function createPackageReads(
     days: number | undefined;
     fields: Readonly<Record<string, unknown>>;
     session: PackageSession;
-  }): PackageExchange | Response | null {
+  }): Promise<PackageExchange | Response | null> {
     if (!AGED_REGISTRIES.has(registry)) return null;
     const wait: Wait =
       days === undefined || days === 0
@@ -233,7 +237,7 @@ export function createPackageReads(
                 ),
                 "packages",
               )
-            : judging(gem, about);
+            : await judging(gem, about);
         if (!(exchange instanceof Response)) {
           return exchange.answer(response, headers, own, signal);
         }
@@ -278,7 +282,7 @@ export function createPackageReads(
       signal,
     );
 
-  function judging(
+  async function judging(
     read: AgedRead,
     {
       registry,
@@ -295,13 +299,17 @@ export function createPackageReads(
       fields: Readonly<Record<string, unknown>>;
       session: PackageSession;
     },
-  ): PackageExchange | Response {
+  ): Promise<PackageExchange | Response> {
     const { origin } = new URL(request.url);
     const judge = createPackageJudge({
       advisories: options.advisories?.() ?? null,
       registry: read.registry,
       name: read.name,
       wait,
+      allowances: async () =>
+        (await session.allowances(
+          read.kind === "listing" ? "listing" : "download",
+        )) ?? [],
       defaultBranch: session.defaultBranch,
       hashesOf:
         read.registry === "go"
@@ -323,7 +331,7 @@ export function createPackageReads(
           : undefined,
     });
     const asked = "version" in read ? (read.version ?? undefined) : undefined;
-    const bad = judge.malicious(asked);
+    const bad = (await judge.malicious())(asked);
     if (bad !== null) return refuse(judge, asked, bad, fields, session);
 
     const get = request.method === "GET";
@@ -431,6 +439,8 @@ export function createPackageReads(
     fields: Readonly<Record<string, unknown>>,
     session: PackageSession,
     note = "",
+    // Whether the registry could not be asked when it was published.
+    unread = false,
   ): Response {
     const about = { registry, package: name, version: version ?? "*" };
     if (why.kind === "malicious") {
@@ -447,6 +457,10 @@ export function createPackageReads(
         ...fields,
         ...about,
       });
+      if (wait !== null && !unread) {
+        const minReleaseAgeDays = wait.days;
+        session.onRefused({ ...about, publishedAt: null, minReleaseAgeDays });
+      }
       return reply(
         // PyPI's index was read, and gives this file no time.
         registry === "pypi" ? 403 : 502,
@@ -492,6 +506,7 @@ export function createPackageReads(
     const stored = timeOf(response.headers.get("last-modified"));
     const { wait } = judge;
     let release: Release | null | undefined = { at: stored };
+    let unread = false;
     if (read.registry === "pypi") {
       release = await pypiFile(context, path);
       if (release === null) return { refused: unusable(context, false) };
@@ -521,6 +536,7 @@ export function createPackageReads(
       release = releaseTimes.get(read.registry, read.name, version);
       if (release === undefined) {
         const found = await releasesOf(context, version);
+        unread = found === null;
         if (found !== null) {
           releaseTimes.remember(read.registry, read.name, found);
         }
@@ -530,7 +546,9 @@ export function createPackageReads(
     const verdict = await judge.verdict(version, release);
     return verdict.kind === "take"
       ? { refused: null, early: verdict.early }
-      : { refused: refuse(judge, version, verdict, fields, session) };
+      : {
+          refused: refuse(judge, version, verdict, fields, session, "", unread),
+        };
   }
 
   /** What the registry says of a package's versions, or for Go of one. */
@@ -734,8 +752,9 @@ export function createPackageReads(
     }
     releaseTimes.remember("go", read.name, releases);
     const held = await judge.withheld(releases);
+    const malicious = await judge.malicious();
     for (const version of versions) {
-      const bad = judge.malicious(version);
+      const bad = malicious(version);
       if (bad !== null) held.set(version, bad);
     }
     await tellWithheld(context, held);
@@ -844,8 +863,9 @@ export function createPackageReads(
     const contentType = response.headers.get("content-type");
     if (!isPypiJson(contentType)) {
       if (judge.wait === null) {
+        const malicious = await judge.malicious();
         return pypiAnswer(response, headers, request, fields, (html) =>
-          judges ? withoutMaliciousLinks(html, judge.malicious) : html,
+          judges ? withoutMaliciousLinks(html, malicious) : html,
         );
       }
       await response.body?.cancel();

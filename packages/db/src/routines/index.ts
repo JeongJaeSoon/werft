@@ -25,6 +25,7 @@ export {
   lockRoutinesOfChannel,
   pauseRoutinesOfChannel,
 } from "./shared-channel-routines.ts";
+export { updatesRoutine } from "./updates-routine.ts";
 
 export async function readStartingRoutines(
   db: Database,

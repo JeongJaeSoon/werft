@@ -586,6 +586,13 @@ export const RECEIPT_OPERATION_VALUES = [
   // Slack never archived the code channel of a deleted conversation, which
   // stays as it is: the row's id and Slack's code. One it did leaves none.
   "archive_deleted_code_channel",
+  // A refused package version an owner let in, with why it was refused and
+  // until when it is let in, and that taken back before it ran out.
+  "allow_package",
+  "end_package_allowance",
+  // An owner's word that what a malicious version could have read was
+  // replaced: the version and its advisory.
+  "resolve_package_alert",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

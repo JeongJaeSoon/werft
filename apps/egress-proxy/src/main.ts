@@ -44,6 +44,7 @@ import {
   openFileLimitAtStart,
 } from "./open-files.ts";
 import { startAdvisorySource } from "./package-security/advisory-source.ts";
+import { createPackageAllowanceReader } from "./package-security/allowances.ts";
 import { createDefaultBranchReader } from "./package-security/default-branch.ts";
 import { createPackageHoldReporter } from "./package-security/package-hold-report.ts";
 import { createPackageInstallReporter } from "./package-security/package-install-report.ts";
@@ -297,6 +298,7 @@ async function packageSecurity(authorizer: {
     routes: {
       packageAdvisories: advisories.current,
       defaultBranchVersions: createDefaultBranchReader(authorizer),
+      packageAllowances: createPackageAllowanceReader(authorizer),
       reportPackageHold: holds,
       reportPackageInstall: createPackageInstallReporter(authorizer),
     },
