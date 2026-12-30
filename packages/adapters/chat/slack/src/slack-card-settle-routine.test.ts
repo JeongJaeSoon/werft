@@ -243,3 +243,45 @@ describe("a paused routine's line in the card settle pass", () => {
     expect(said).not.toContain("<!date^");
   });
 });
+
+describe("the card of a change asked for in words, in the card settle pass", () => {
+  const { id, name, instructions, schedule, time_zone } = CARD;
+  const words = { name, instructions, schedule, time_zone };
+  const settled = async (done?: boolean) => {
+    const calls = await settle(
+      {
+        ...claimOf(),
+        dedupeKey: `routine_card:${id}`,
+        kind: "routine_card",
+        body: {
+          text: WORDS,
+          locale: "ko",
+          routine_card: {
+            id,
+            act: "change",
+            version: 2,
+            before: words,
+            after: { ...words, name: "Evening report" },
+            channel_id: null,
+            in_thread: true,
+            ...(done && { done: { by: null } }),
+          },
+        },
+      },
+      {},
+    );
+    return { said: JSON.stringify(calls[0]), mark: calls.at(-1) };
+  };
+
+  test("is drawn as its row has it now, and once done with no button", async () => {
+    const open = await settled();
+    expect(open.said).toContain("Evening report");
+    expect(open.said).toContain('"type":"actions"');
+    expect(open.mark).toEqual(["finish", "card:2:open"]);
+
+    const done = await settled(true);
+    expect(done.said).toContain("Evening report");
+    expect(done.said).not.toContain('"type":"actions"');
+    expect(done.mark).toEqual(["finish", "card:2:done"]);
+  });
+});
