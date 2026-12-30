@@ -54,6 +54,7 @@ import type {
   SessionBudget,
 } from "../../limits/index.ts";
 import type { MemoryFolderDirectory } from "../../memory/index.ts";
+import type { PackageNotice } from "../../package-security/ports/package-records.ts";
 
 // The identity every post-claim write is fenced on. The storage adapter puts
 // these values in the WHERE clause of each write; a row that no longer
@@ -618,6 +619,8 @@ export type HeartbeatResult =
       // A hint read with the beat: something waits for the worker's
       // pendingControl poll, or its session is draining.
       controlPending: boolean;
+      /** The vulnerable versions its session added that its agent is told of. */
+      packageNotices?: PackageNotice[];
     }
   | { outcome: "token_refused"; refusal: TokenRefusal }
   | FenceRejection;

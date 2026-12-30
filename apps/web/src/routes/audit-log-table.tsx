@@ -349,6 +349,7 @@ function Detail({
   const item = (label: MessageKey, value: ReactNode) =>
     value ? [{ id: label, label: t(label), value }] : [];
   const category = row.justification_category;
+  const refused = row.package;
   // Of a push that person did not make, and no refusal.
   const saidByPerson = row.reason_code === "said_by_person";
   return (
@@ -410,6 +411,20 @@ function Detail({
                 {code(row.reason_code)}
               </>
             ) : null,
+          ),
+          ...item(
+            "auditLog.why",
+            refused &&
+              knownCodeLabel(t, "auditLog.packageRefusal", refused.reason),
+          ),
+          ...item(
+            "auditLog.package",
+            refused &&
+              code(
+                refused.version === "*"
+                  ? refused.name
+                  : `${refused.name}@${refused.version}`,
+              ),
           ),
           ...item("auditLog.server", row.mcp?.server),
           ...item("auditLog.tool", row.mcp?.tool && code(row.mcp.tool)),

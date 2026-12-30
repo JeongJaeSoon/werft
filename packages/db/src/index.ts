@@ -1426,6 +1426,7 @@ export * from "./surface/mcp-connection-impact.ts";
 export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
 export { createPostgresHideAskReader } from "./surface/notice-locale.ts";
+export * from "./surface/package-stores.ts";
 export { createPostgresPostRemovalStore } from "./surface/post-removals.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";

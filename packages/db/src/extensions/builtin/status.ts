@@ -18,6 +18,7 @@ import { readAgentBudget } from "../../agents/index.ts";
 import {
   githubPolicyColumns,
   githubPolicyOfRow,
+  sessionNeverMerges,
   workspaceFeatureCeiling,
 } from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
@@ -282,6 +283,7 @@ async function connectionsOf(
     servers,
     repositories,
     skills,
+    neverMerges,
   ] = await Promise.all([
     githubAppInstalled(db, workspaceId),
     workspaceFeatureCeiling(db, workspaceId),
@@ -293,6 +295,9 @@ async function connectionsOf(
     row.inSession
       ? skillsOf(row.extensions)
       : skillsNow(db, workspaceId, agentId),
+    row.inSession &&
+      ask.sessionId !== null &&
+      sessionNeverMerges(db, ask.sessionId),
   ]);
   // Off now, or off as the session started: both close it.
   const agentEnabled =
@@ -311,7 +316,7 @@ async function connectionsOf(
       repositories,
       approveReviews: switchOf("review"),
       runWorkflows: switchOf("actions"),
-      mergePullRequests: switchOf("merge"),
+      mergePullRequests: neverMerges ? "never_here" : switchOf("merge"),
     },
     slack: { app: slackApp || identity, identity, channels },
     mcpServers: mcpServersOf(

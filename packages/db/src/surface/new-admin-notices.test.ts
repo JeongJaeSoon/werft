@@ -540,6 +540,29 @@ describe("a new owner's notice goes only to people who are owners when it is sen
   });
 });
 
+test("a malicious package's notice goes to no one who is a member by then", async () => {
+  await ownApp();
+  const park = await someone("Park", "owner");
+  const lee = await someone("Lee", "owner");
+  const kim = await someone("Kim", "member");
+  await changeRole(park, kim, "owner");
+  await createPostgresMemberNoticeStore(db).collect(50);
+  await db
+    .update(slackMemberNotices)
+    .set({ kind: "malicious_package_found" })
+    .where(eq(slackMemberNotices.userId, lee.id));
+  await db
+    .update(memberships)
+    .set({ role: "member" })
+    .where(eq(memberships.userId, lee.id));
+  expect((await inSlack()).map(([to]) => to)).toEqual(["Kim"]);
+  const [kept] = await db
+    .select({ errorCode: slackMemberNotices.errorCode })
+    .from(slackMemberNotices)
+    .where(eq(slackMemberNotices.userId, lee.id));
+  expect(kept).toEqual({ errorCode: "not_an_admin" });
+});
+
 test("another workspace's owners are told nothing", async () => {
   const park = await someone("Park", "owner");
   const kim = await someone("Kim", "member");

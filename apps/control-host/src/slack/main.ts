@@ -158,6 +158,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { wirePackageUpdates } from "../wiring/package-updates.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
@@ -784,8 +785,8 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers, codeChannels } =
-    slackSessionServices(deps);
+  const services = slackSessionServices(deps);
+  const { authorization, controls, sessions, channelMembers } = services;
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
@@ -817,10 +818,12 @@ export function slackRoutineRuns(deps: {
         secretKey: deps.secretKey,
         slack: botApi,
       }),
+      guestsIn: services.channelGuests.guestsIn,
     }),
+    packageUpdates: wirePackageUpdates(db),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     ...createPostgresRoutineRunLines(db, deps.outbox),
-    codeChannels: codeChannels.gate,
+    codeChannels: services.codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),

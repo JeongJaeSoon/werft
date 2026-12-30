@@ -34,6 +34,7 @@ const state: GitHubMcpSessionState = {
     agent_id: "agent-1",
   },
   readsOnly: false,
+  neverMerges: false,
   requesterRefusal: null,
   turnId: "7",
 };

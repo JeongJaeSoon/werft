@@ -5,6 +5,7 @@ import {
   type DefaultBranchVersion,
   EARLY_PACKAGE_WAYS,
   hashToken,
+  type PackageAllowance,
   type PackageHoldReport,
   type PackageInstall,
   type PackedAdvisoryList,
@@ -25,6 +26,8 @@ export const PACKAGE_SECURITY_PATHS = {
   advisories: "/package-advisories",
   /** The versions the session's default branches already hold. */
   defaultBranch: "/default-branch-versions",
+  /** The refused versions an owner of the session's workspace let in. */
+  allowances: "/package-allowances",
 } as const;
 
 /** The most versions one report names; the proxy splits a longer one. */
@@ -42,7 +45,7 @@ const holdSchema = z.union([
     .object({
       token,
       ...version,
-      published_at: z.iso.datetime(),
+      published_at: z.iso.datetime().nullable(),
       min_release_age_days: z.number().int().min(1).max(3650),
     })
     .strict(),
@@ -84,6 +87,7 @@ export type PackageSecurityDeps = {
   defaultBranchVersions(
     tokenHash: Uint8Array,
   ): Promise<readonly DefaultBranchVersion[] | null>;
+  allowances(tokenHash: Uint8Array): Promise<readonly PackageAllowance[]>;
   /** Told of each download of a known-malicious version kept as refused. */
   blocked(): void;
   logger: StructuredLogger;
@@ -141,7 +145,8 @@ export function routePackageSecurity(
       ...("advisory_id" in body
         ? { advisoryId: body.advisory_id }
         : {
-            publishedAt: new Date(body.published_at),
+            publishedAt:
+              body.published_at === null ? null : new Date(body.published_at),
             minReleaseAgeDays: body.min_release_age_days,
           }),
     });
@@ -200,6 +205,14 @@ export function routePackageSecurity(
     });
   }
 
+  async function allowances(request: Request): Promise<Response> {
+    const read = await bodyOf(request, tokenSchema, 4096);
+    if ("refusal" in read) return read.refusal;
+    return Response.json({
+      allowances: await deps.allowances(hashToken(read.body.token)),
+    });
+  }
+
   const routes = new Map<
     string,
     { method: string; answer: (request: Request) => Promise<Response> }
@@ -211,6 +224,7 @@ export function routePackageSecurity(
       PACKAGE_SECURITY_PATHS.defaultBranch,
       { method: "POST", answer: defaultBranch },
     ],
+    [PACKAGE_SECURITY_PATHS.allowances, { method: "POST", answer: allowances }],
   ]);
 
   return async (request) => {

@@ -16,6 +16,8 @@ export const SKIP_WORDS = {
     "another organization shared the channel, or was invited to it, and runs there are not allowed",
   sharing_unconfirmed:
     "Slack could not say whether another organization shared the channel",
+  channel_guests:
+    "the channel had a guest or someone of another organization, or whether it did could not be told",
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the agent's budget took no more of its own work",
   budget_zero: "the agent had no budget",

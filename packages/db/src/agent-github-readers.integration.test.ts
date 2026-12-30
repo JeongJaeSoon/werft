@@ -1170,6 +1170,7 @@ integration("the readers of an agent's GitHub settings", () => {
         },
       });
       const mcp = await sessionGitHubMcpOf(db, {
+        id: null,
         agentReleaseId: release.releaseId,
         githubPolicySource: "release",
       });
