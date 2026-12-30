@@ -30,6 +30,7 @@ import { createPostgresAssistantRoutineCalls } from "../routines/assistant-routi
 import * as schema from "../schema.ts";
 import { turns, users, webAddresses, webReadGrants } from "../schema.ts";
 import {
+  keepGivenOfSession,
   keepMetAddresses,
   sessionMetAddress,
 } from "../sessions/web-addresses.ts";
@@ -40,6 +41,7 @@ import { dmWork } from "../testing/dm-work.ts";
 import { personRoutines } from "../testing/person-routines.ts";
 import { claimLaunch } from "../testing/sessions.ts";
 import { testBox } from "../testing/web-address-key.ts";
+import { requestsBehind } from "./file-origins.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
 let client: PGlite;
@@ -199,6 +201,14 @@ describe("a routine's draft", () => {
     const second = await asked("change it");
     const then = await working(second.sessionId);
     await then.in(1);
+    // Nor was it told of the first.
+    await db
+      .update(turns)
+      .set({ talkBefore: null })
+      .where(eq(turns.sessionId, second.sessionId));
+    expect(await requestsBehind(db, second.sessionId, 1)).toEqual([
+      `${dm.place.teamId}/${dm.place.channelId}/${second.ts}`,
+    ]);
     await then.draft("second", id);
     expect(await own()).toEqual(["second"]);
     await deleted(first.ts);
@@ -333,11 +343,12 @@ describe("a routine's draft", () => {
     expect(await told()).toEqual([]);
   });
 
-  test("has the deletion of its message recorded, though its session is purged", async () => {
+  /** A draft whose message nothing else says anything of any more. */
+  async function draftAlone() {
     const { sessionId, ts } = await asked();
     const at = await working(sessionId);
     await at.in(1);
-    await at.draft("Morning");
+    const id = await at.draft("Morning");
     await db.execute(sql`
       UPDATE turns SET sources = NULL, slack_message = NULL
       WHERE session_id = ${sessionId}::uuid`);
@@ -350,10 +361,35 @@ describe("a routine's draft", () => {
       WHERE slack_channel_id = ${dm.channelId}`);
     await db.execute(sql`
       DELETE FROM slack_outbox WHERE channel_id = ${dm.channelId}`);
+    return { ts, id };
+  }
+
+  test("has the deletion of its message recorded, though its session is purged", async () => {
+    const { ts } = await draftAlone();
     const bucket = deletionBucket();
     await deleted(ts, bucket.store);
     expect(await own()).toEqual([]);
     expect(await bucket.store.list()).toHaveLength(1);
+  });
+
+  test("has none recorded once it is started, nor for another workspace", async () => {
+    const { ts, id } = await draftAlone();
+    const bucket = deletionBucket();
+    await createPostgresSlackSourceMarkStore(db, bucket.store).markDeleted({
+      workspaceId: (await dmTalkWorld(db)).workspaceId,
+      ...dm.place,
+      ts,
+      at: new Date(),
+    });
+    expect(await bucket.store.list()).toEqual([]);
+    await routines.store.start(
+      routines.personOf(dm),
+      id,
+      { revision: 0, nextRunAt: Date.now() + 86_400_000 },
+      routines.auditOf(dm),
+    );
+    await deleted(ts, bucket.store);
+    expect(await bucket.store.list()).toEqual([]);
   });
 });
 
@@ -401,6 +437,51 @@ describe("a web address", () => {
         .from(webReadGrants)
         .where(eq(webReadGrants.sessionId, first.sessionId)),
     ).toEqual([]);
+  });
+
+  test("goes with a message only its turn names", async () => {
+    const { turnId, ts } = await asked(`read ${A}`);
+    await db.execute(sql`
+      UPDATE conversation_inputs
+      SET slack_ts = NULL, slack_channel_id = NULL, slack_team_id = NULL
+      WHERE slack_channel_id = ${dm.channelId} AND slack_ts = ${ts}`);
+    await db
+      .update(schema.conversationTurns)
+      .set({
+        sources: storedSourceSet({
+          direct: [{ inputId: null, place: { ...dm.place, ts } }],
+          inherited: [],
+          overflow: false,
+        }),
+      })
+      .where(eq(schema.conversationTurns.id, turnId));
+    await deleted(ts);
+    expect(await kept()).toEqual([]);
+  });
+
+  test("goes from a session whose later message is deleted", async () => {
+    const { sessionId } = await asked(`read ${A}`);
+    const later = await wentOn(sessionId);
+    await found(sessionId, "https://found.example/");
+    await deleted(later.ts);
+    expect(await met(sessionId, "https://found.example/")).toBe(false);
+    expect(await met(sessionId)).toBe(true);
+  });
+
+  test("goes from a session whose purge was cut short", async () => {
+    const { sessionId, ts } = await asked();
+    await found(sessionId, "https://found.example/");
+    await db.execute(sql`
+      UPDATE sessions SET checkpoint_revision = 1
+      WHERE id = ${sessionId}::uuid`);
+    await db.execute(sql`
+      INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+        last_used_at, notified_at, slack_notice, notice_settled_at,
+        delete_after, deleted_at, purge_after, purge_claimed_at)
+      VALUES (${sessionId}::uuid, 'purging', gen_random_uuid(), 30, now(),
+        now(), 'sent', now(), now(), now(), now(), now())`);
+    await deleted(ts);
+    expect(await kept()).toEqual([]);
   });
 
   test("stays met by another message that has it, until that one is deleted", async () => {
@@ -459,5 +540,11 @@ describe("a web address", () => {
     const second = await asked("and then?");
     expect(await met(second.sessionId)).toBe(false);
     expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+    // What it gave a tool is kept: that is never read by.
+    await keepGivenOfSession(db, testBox, first.sessionId, {
+      addresses: [webAddressDigests("https://given.example/")],
+      values: [],
+    });
+    expect(await kept()).toContain("given");
   });
 });

@@ -1,11 +1,12 @@
 import type { AuthorizationPolicy } from "../access-control/index.ts";
 import {
+  addressReaderOf,
   findWorkTool,
   type WerftMcpCall,
   type WerftMcpPart,
   type WorkFinder,
 } from "../extensions/index.ts";
-import type { MemoryAudience } from "../memory/index.ts";
+import { type MemoryAudience, soleReaderOf } from "../memory/index.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type {
@@ -54,6 +55,22 @@ export async function personViewer(
 export const outsidersRead = (audiences: readonly MemoryAudience[]) =>
   audiences.some(({ kind }) => kind === "shared_channel" || kind === "unknown");
 
+/** Who asked, when they alone read what is said there; null otherwise. */
+export function aloneThere(
+  audiences: readonly MemoryAudience[],
+  askers: readonly string[],
+): string | null {
+  const [asker, ...others] = new Set(askers.map((id) => id.toLowerCase()));
+  return asker !== undefined &&
+    others.length === 0 &&
+    audiences.length > 0 &&
+    audiences.every(
+      (audience) => soleReaderOf(audience)?.toLowerCase() === asker,
+    )
+    ? asker
+    : null;
+}
+
 /**
  * `find_work` in a session: what everyone who reads the session's answers,
  * and whoever asked for its running turn, may see. A run no person asked for
@@ -63,7 +80,7 @@ export function findWorkPart(deps: {
   finder: AgentWorkFinder;
   reads: Pick<WorkReadStore, "callingTurn" | "keepForSession">;
   readers: SessionPlaceReaders;
-  authorization: PrivateChannelReader;
+  authorization: AuthorizationPolicy;
 }): WerftMcpPart {
   return {
     tools: [
@@ -73,7 +90,7 @@ export function findWorkPart(deps: {
           await deps.readers.settle({ sessionId: call.sessionId });
           const turn = await deps.reads.callingTurn(call);
           if (turn === null) return null;
-          const { workspaceId, agentId, audiences, askers } = turn;
+          const { workspaceId, agentId, audiences, askers, handed } = turn;
           if (outsidersRead(audiences)) {
             return { readers: "outsiders", here: null };
           }
@@ -90,6 +107,13 @@ export function findWorkPart(deps: {
               ),
               except: call.sessionId,
               handsOnFrom: null,
+              addressReader: await addressReaderOf(
+                deps.authorization,
+                { workspaceId, agentId },
+                // The agent that handed the work on reads its answers too.
+                handed ? null : aloneThere(audiences, askers),
+                call.requestId,
+              ),
             },
           };
         },

@@ -8,6 +8,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { conversationSessionSourceParticipation } from "../../conversations/session-source-participation.ts";
+import { sessionAddressesTold } from "../../conversations/told-addresses.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
@@ -46,7 +47,10 @@ const store = () =>
     routesOf: async () => NO_CREDENTIAL_ROUTES,
     minReleaseAgeDays: async () => 7,
     waits: (ask) => openWaitsOf(db, ask),
-    session: sessionStatusReads(db, conversationSessionSourceParticipation),
+    session: {
+      ...sessionStatusReads(db, conversationSessionSourceParticipation),
+      addressesTold: sessionAddressesTold(db),
+    },
   });
 
 /** A session under way, and `get_status` asked in it. */

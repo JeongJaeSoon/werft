@@ -1,13 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readAgentError } from "@werft-ai/contracts/agent-error";
 import type { MemoryAudience } from "../memory/index.ts";
-import { findWorkPart } from "./find-work-part.ts";
+import { aloneThere, findWorkPart } from "./find-work-part.ts";
 import type { WorkPlace } from "./ports/work-store.ts";
-import {
-  aloneThere,
-  assistantThere,
-  sessionStatusPart,
-} from "./status-part.ts";
+import { assistantThere, sessionStatusPart } from "./status-part.ts";
 
 // What the two tools of a session take its running turn for: who asks, and
 // who reads the answer.
@@ -76,12 +72,35 @@ describe("find_work in a session", () => {
             conversationIds: [],
             pending: false,
           }),
+          authorize: async ({ action }: { action: string }) => ({
+            outcome: action === "egress_request.create" ? "allow" : "deny",
+          }),
         } as never,
       }),
       {},
     );
     return { answer, places };
   }
+
+  test("[보안] the addresses refused are for the one person who asked and alone reads, and for nobody in work handed on", async () => {
+    const readerOf = async (turn: Partial<Turn>) =>
+      (await found(turn)).places[0]?.addressReader;
+    const ofAssistant = (userId: string): Partial<Turn> => ({
+      audiences: [{ kind: "assistant", userId }],
+    });
+    for (const turn of [{}, ofAssistant(asker)]) {
+      expect(await readerOf(turn)).toEqual({ userId: asker, manages: true });
+    }
+    for (const turn of [
+      ofAssistant(other),
+      { askers: [] },
+      { askers: [asker, other] },
+      { audiences: [person(asker), { kind: "workspace" } as MemoryAudience] },
+      { handed: true },
+    ]) {
+      expect(await readerOf(turn)).toBeNull();
+    }
+  });
 
   test("is looked for as all who asked and read see it, past the session itself", async () => {
     const { places } = await found({ askers: [asker, other] });

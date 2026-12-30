@@ -16,6 +16,7 @@ import type {
   StatusSwitch,
   WerftStatusStore,
 } from "../../ports/status-store.ts";
+import { asTold, NETWORK_CODE } from "../named-address.ts";
 import {
   errorResult,
   type WerftMcpTool,
@@ -23,10 +24,12 @@ import {
   werftTool,
 } from "../part.ts";
 import {
+  addressReaderOf,
   personHolds,
   personSubject,
   unlessUndecided,
 } from "../person-holds.ts";
+import { addressRequestView } from "./find-work.ts";
 
 export const WERFT_STATUS_TOOL = "get_status";
 
@@ -185,10 +188,13 @@ const listed = <T>(name: string, items: readonly T[]) => ({
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-const stoppedView = ({ error, at, still }: StatusStopped) => ({
+const stoppedView = ({ error, at, still, request }: StatusStopped) => ({
   ...error,
   at: at.toISOString(),
   still,
+  ...(request === undefined
+    ? {}
+    : { address_request_now: addressRequestView(request) }),
 });
 
 const switchView = (
@@ -401,9 +407,6 @@ const PACKAGE_CODES = new Set([
   "release_too_new",
   "github_package_refused",
 ]);
-/** What stopped a connection or a request to an address. */
-const NETWORK_CODE =
-  /^(address|request|connection|local_certificate|graphql|answer_held)_/;
 
 const addressView = (entry: StatusAddress) => ({
   address: `${entry.host}:${entry.port}`,
@@ -453,6 +456,12 @@ export type StatusToolDeps<Call> = {
    * for a call whose turn is over.
    */
   askOf(call: Call): Promise<StatusAsk | null>;
+  /**
+   * Keeps that the call's turn read these stored sources, before it is given
+   * what rests on them; false for a turn that can read no more. Absent where
+   * the turn has them already, as a session's has those of its own turns.
+   */
+  keepRead?(call: Call, sources: readonly unknown[]): Promise<boolean>;
   version: string;
   /** Where the screens it names are; null when no console is known. */
   consoleOrigin: string | null;
@@ -752,30 +761,56 @@ export function statusTool<Call extends { requestId: string }>(
     async call({ about, error }, call: Call) {
       const ask = await deps.askOf(call);
       if (ask === null) return errorResult(agentError("TURN_OVER"));
+      const sources: unknown[] = [];
+      const answer = async (value: Record<string, unknown>) =>
+        sources.length === 0 ||
+        deps.keepRead === undefined ||
+        (await deps.keepRead(call, sources))
+          ? answered(value)
+          : errorResult(agentError("TURN_OVER"));
+      /** Each with its address only where that may be told. */
+      const asToldHere = async (stopped: readonly StatusStopped[]) => {
+        const told =
+          ask.opens && stopped.some(({ names }) => names !== undefined)
+            ? await store.addressesTold(
+                ask,
+                await addressReaderOf(
+                  authorization,
+                  ask,
+                  ask.alone,
+                  call.requestId,
+                ),
+              )
+            : new Map<string, unknown>();
+        return stopped.map((one) => {
+          const as = asTold(one, told);
+          sources.push(...as.sources);
+          return as.stopped;
+        });
+      };
       if (error !== undefined) {
-        const stopped =
+        const found =
           ask.outsiders || !ask.opens
             ? null
             : await store.stoppedOf(ask, error);
-        return stopped === null
+        const [stopped] = found === null ? [] : await asToldHere([found]);
+        return stopped === undefined
           ? errorResult(
               agentError("NOT_FOUND", {
                 fill: { what: `error with the id ${error}` },
               }),
             )
-          : answered({ error: stoppedView(stopped) });
+          : answer({ error: stoppedView(stopped) });
       }
       const judge = judgeOf(authorization, ask, call.requestId);
       let read: Promise<StatusStopped[]> | undefined;
       const lately = () => {
-        read ??= store.stopped(ask);
+        read ??= store.stopped(ask).then(asToldHere);
         return read;
       };
       if (about !== undefined) {
         const told = await tellOne(about, ask, judge, lately);
-        return told === null
-          ? NO_AGENT()
-          : answered({ about, ...told.section });
+        return told === null ? NO_AGENT() : answer({ about, ...told.section });
       }
       const all = await Promise.all(
         STATUS_ABOUT_VALUES.map(
@@ -791,7 +826,7 @@ export function statusTool<Call extends { requestId: string }>(
         ask.outsiders || !ask.opens
           ? []
           : (await lately()).filter(({ still }) => still !== false);
-      return answered({
+      return answer({
         // Before the line of `secrets`: behind that name, the ids are hidden as
         // values of it in what a person reads of the session.
         attention: [

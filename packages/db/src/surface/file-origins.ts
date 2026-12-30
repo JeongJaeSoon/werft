@@ -13,6 +13,7 @@ import {
   handedAlong,
   leftUnsaved,
   quotable,
+  wordsAfterStop,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -44,7 +45,7 @@ export type TurnLink = {
   /**
    * The other turns it follows, its own message aside: the one it goes on
    * from, those whose requests it was told, cut off before it or set aside for
-   * it, and those whose work it undoes.
+   * it, those stopped before it was asked for, and those whose work it undoes.
    */
   told: readonly number[];
   /** The unsaved work it was told of: the turns after `after` to `through`. */
@@ -269,6 +270,9 @@ async function turnsOf(
   }
   for (const { input, turn } of await handedAlong(db, sessionId)) {
     follows(turn, input);
+  }
+  for (const { stopped, word } of await wordsAfterStop(db, sessionId)) {
+    follows(word, stopped);
   }
   for (const { turn, giver } of await toldOfReturns(db, sessionId)) {
     const of = bySequence.get(giver);

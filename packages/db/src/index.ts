@@ -54,6 +54,7 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { sessionAddressesTold } from "./conversations/told-addresses.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
 import { createTalkToldStoreWith } from "./conversations/web-task-drafts.ts";
 import { createWorkReadStoreWith } from "./conversations/work-reads.ts";
@@ -626,17 +627,15 @@ const continuationSources = {
 };
 
 /** The acceptance of a session's input: a parked turn it wakes keeps its sources. */
-export const createPostgresSessionUnitOfWork = (
-  db: Database,
-  box?: SecretBox,
-) =>
-  createSessionUnitOfWorkWith(
+export function createPostgresSessionUnitOfWork(db: Database, box?: SecretBox) {
+  return createSessionUnitOfWorkWith(
     db,
     slackSessionInputParticipation,
     continuationSources,
     handedSessions,
     box,
   );
+}
 /**
  * The acceptance alone, for an installation no surface takes part in. A
  * refusal still tells the thread, which writes nothing where none is.
@@ -1239,16 +1238,17 @@ export const createPostgresSessionPurge = (
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database, box?: SecretBox) =>
-  createPendingRequestsWith(db, pendingSources, box);
-const pendingSources = {
-  ...continuationSources,
-  ...stopsWork,
-  withheldTurns: judgedTurnsOf,
-};
+  createPendingRequestsWith(
+    db,
+    { ...continuationSources, ...stopsWork, withheldTurns: judgedTurnsOf },
+    box,
+  );
 
 /** What `get_status` reads of a session. */
-export const sessionStatusReads = (db: Database) =>
-  sessionStatusReadsWith(db, sessionSources);
+export const sessionStatusReads = (db: Database) => ({
+  ...sessionStatusReadsWith(db, sessionSources),
+  addressesTold: sessionAddressesTold(db),
+});
 
 /** A session's checkpoints, which name no file that nobody is given. */
 export const createCheckpointHistorySource = (db: Database) =>

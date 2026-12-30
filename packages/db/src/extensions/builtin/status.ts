@@ -5,6 +5,9 @@ import {
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import {
+  type AddressReader,
+  type AddressRequest,
+  namedAddressOf,
   ownToolsOff,
   type StatusAddress,
   type StatusApproval,
@@ -64,6 +67,15 @@ export type WerftStatusReads = {
       sessionId: string,
       hosts: readonly string[],
     ): Promise<ReadonlyMap<string, number>>;
+    /** What became of the agent's requests for the addresses refused there. */
+    addressRequests(
+      sessionId: string,
+      agent: { workspaceId: string; agentId: string },
+    ): Promise<AddressRequest[]>;
+    addressesTold(
+      session: { workspaceId: string; sessionId: string },
+      reader: AddressReader | null,
+    ): Promise<ReadonlyMap<string, unknown>>;
     openApprovals(sessionId: string): Promise<StatusApproval[]>;
     standing(sessionId: string): Promise<StatusSession | null>;
     addresses(agent: {
@@ -97,15 +109,21 @@ export function createPostgresWerftStatusStore(
     return row;
   };
 
-  /** Whether the agent's requests to each host refused in the session go through now. */
-  async function hostsOpened(
+  /**
+   * Whether the agent's requests to each host refused in the session go
+   * through now, and what became of one to allow it.
+   */
+  async function hostsNow(
     { workspaceId, agentId }: StatusAsk,
     sessionId: string,
     hosts: readonly string[],
-  ): Promise<ReadonlyMap<string, boolean>> {
+  ): Promise<
+    ReadonlyMap<string, { opened: boolean; request?: AddressRequest }>
+  > {
     if (hosts.length === 0) return new Map();
-    const [ports, routes] = await Promise.all([
+    const [ports, requests, routes] = await Promise.all([
       session.deniedPorts(sessionId, hosts),
+      session.addressRequests(sessionId, { workspaceId, agentId }),
       routesOf(workspaceId),
     ]);
     const places = [...new Set(hosts)].map((host) => ({
@@ -119,10 +137,19 @@ export function createPostgresWerftStatusStore(
     });
     return new Map(
       await Promise.all(
-        places.map(
-          async (address) =>
-            [address.host, await judge.opened({ agentId, address })] as const,
-        ),
+        places.map(async (address) => {
+          const { host, port } = address;
+          const request = requests.find(
+            (one) => one.address === `${host}:${port}`,
+          );
+          return [
+            host,
+            {
+              opened: await judge.opened({ agentId, address }),
+              ...(request && { request }),
+            },
+          ] as const;
+        }),
       ),
     );
   }
@@ -132,22 +159,22 @@ export function createPostgresWerftStatusStore(
     sessionId: string,
     told: readonly Told[],
   ): Promise<StatusStopped[]> {
-    const opened = await hostsOpened(
+    const hostOf = ({ error, names }: Told) =>
+      error.code === "address_not_allowed" ? names[0] : undefined;
+    const now = await hostsNow(
       ask,
       sessionId,
-      told.flatMap(({ error, names }) =>
-        error.code === "address_not_allowed" ? names.slice(0, 1) : [],
-      ),
+      told.flatMap((one) => hostOf(one) ?? []),
     );
     const packages = told.some(({ error }) => error.code === "packages_off")
       ? (await agentRow(ask))?.packages
       : undefined;
-    const unless = (now: boolean | undefined) =>
-      now === undefined ? ("unknown" as const) : !now;
+    const unless = (open: boolean | undefined) =>
+      open === undefined ? ("unknown" as const) : !open;
     const stillOf = ({ error, names }: Told): StatusStopped["still"] => {
       switch (error.code) {
         case "address_not_allowed":
-          return unless(opened.get(names[0] ?? ""));
+          return unless(now.get(names[0] ?? "")?.opened);
         case "address_reserved":
           return true;
         case "packages_off":
@@ -160,11 +187,17 @@ export function createPostgresWerftStatusStore(
           return "unknown";
       }
     };
-    return told.map((one) => ({
-      error: one.error,
-      at: one.at,
-      still: stillOf(one),
-    }));
+    return told.map((one) => {
+      const request = now.get(hostOf(one) ?? "")?.request;
+      const names = namedAddressOf(one.error, one.names);
+      return {
+        error: one.error,
+        at: one.at,
+        still: stillOf(one),
+        ...(names && { names }),
+        ...(request && { request }),
+      };
+    });
   }
 
   return {
@@ -185,6 +218,11 @@ export function createPostgresWerftStatusStore(
       const [stopped] = await judged(ask, sessionId, [told]);
       return stopped ?? null;
     },
+
+    addressesTold: async ({ workspaceId, sessionId }, reader) =>
+      sessionId === null
+        ? new Map()
+        : session.addressesTold({ workspaceId, sessionId }, reader),
 
     async packages(ask) {
       const [agent, days] = await Promise.all([

@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { TaskProposalId } from "@werft-ai/contracts";
+import {
+  type TaskProposalId,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
 import {
   createWorkFinder,
   type StoredWork,
+  sourceSetOf,
   type WorkPlace,
   type WorkQuery,
 } from "@werft-ai/platform";
@@ -47,7 +51,7 @@ describe("an agent finds its own work", () => {
   type Work = {
     title?: string;
     request?: string;
-    answer?: string;
+    answer?: string | undefined;
     /** The status of its last turn. */
     ended?: string;
     errorCode?: string;
@@ -92,6 +96,8 @@ describe("an agent finds its own work", () => {
         sessionId: id,
         sequence: 1,
         message: request,
+        requesterKind: "user",
+        requesterId: asker,
         status: ended,
         errorCode: errorCode ?? null,
         attemptId,
@@ -107,14 +113,16 @@ describe("an agent finds its own work", () => {
         turnId: turn?.id,
         attemptId,
         type: "assistant",
-        payload: {},
+        payload: { type: "assistant" },
         neutral: { text },
         ...over,
       });
       await db.insert(schema.events).values([
         said("first a look around"),
         said(answer),
-        said("from a subagent", { payload: { parent_tool_use_id: "t1" } }),
+        said("from a subagent", {
+          payload: { type: "assistant", parent_tool_use_id: "t1" },
+        }),
         said("after the turn", {
           neutral: { text: "after the turn", after_turn: 1 },
         }),
@@ -132,6 +140,50 @@ describe("an agent finds its own work", () => {
       deletedAt: new Date(),
     } as never);
 
+  const lastTurn = async (sessionId: string) =>
+    (
+      await client.query<{ id: number }>(
+        "SELECT id FROM turns WHERE session_id = $1 ORDER BY sequence DESC LIMIT 1",
+        [sessionId],
+      )
+    ).rows[0]?.id ?? null;
+
+  /** Its last turn was refused `host`, and someone asked to have it allowed. */
+  async function refused(
+    sessionId: string,
+    host: string,
+    {
+      ofAgent = agentId,
+      decidedAt = null as Date | null,
+      turnKnown = true,
+    } = {},
+  ) {
+    const requestId = randomUUID();
+    await client.query(
+      "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port) VALUES (gen_random_uuid(), $1, $2, $3, $4, 443)",
+      [
+        sessionId,
+        randomUUID(),
+        turnKnown ? await lastTurn(sessionId) : null,
+        host,
+      ],
+    );
+    await client.query(
+      "INSERT INTO egress_allow_requests (id, workspace_id, host, port, state, decided_at) VALUES ($1, $2, $3, 443, $4, $5)",
+      [
+        requestId,
+        ws,
+        host,
+        decidedAt === null ? "open" : "returned",
+        decidedAt?.toISOString() ?? null,
+      ],
+    );
+    await client.query(
+      "INSERT INTO egress_allow_request_agents (request_id, workspace_id, agent_id, first_denied_at, last_denied_at, recorded_denied_turns) VALUES ($1, $2, $3, now(), now(), 1)",
+      [requestId, ws, ofAgent],
+    );
+  }
+
   const finder = () =>
     createWorkFinder({
       store: createPostgresWorkStore(db),
@@ -146,6 +198,7 @@ describe("an agent finds its own work", () => {
     viewers: [],
     except: null,
     handsOnFrom: null,
+    addressReader: null,
   });
   const inDm = (): WorkPlace => ({
     ...inPublic(),
@@ -159,6 +212,7 @@ describe("an agent finds its own work", () => {
         privateChannels: [channels.get(PRIVATE) as string],
       },
     ],
+    addressReader: { userId: asker, manages: false },
   });
 
   /** The same person's, in their conversation with the assistant. */
@@ -244,23 +298,31 @@ describe("an agent finds its own work", () => {
   });
 
   test("how it stands, and why it did not finish", async () => {
-    const [failed, going, paused, done, waits] = [
+    const paused = {
+      admissionState: "paused",
+      pauseReason: "emergency_stopped",
+    } as const;
+    const [failed, going, cut, held, done, pausedSince, lostSince] = [
       await work({ ended: "failed", errorCode: "BUDGET_EXCEEDED" }),
       await work({ session: { status: "running" }, ended: "running" }),
-      await work({ session: { admissionState: "paused" } }),
+      await work({ session: paused, ended: "interrupted" }),
+      await work({ session: { ...paused, status: "queued" }, ended: "queued" }),
       await work(),
-      await work({
-        session: { admissionState: "paused", pauseReason: "awaiting_input" },
-      }),
+      // Held only after it had answered.
+      await work({ session: paused }),
+      await work({ session: { admissionState: "recovery_required" } }),
     ];
     const found = new Map(
       (await search({})).map((one) => [one.id, [one.state, one.reason]]),
     );
     expect(found.get(failed)).toEqual(["failed", "budget_exceeded"]);
     expect(found.get(going)).toEqual(["in_progress", null]);
-    expect(found.get(paused)?.[0]).toBe("stopped");
-    expect(found.get(done)).toEqual(["finished", null]);
-    expect(found.get(waits)).toEqual(["in_progress", null]);
+    for (const id of [cut, held]) {
+      expect(found.get(id)).toEqual(["stopped", "emergency_stopped"]);
+    }
+    for (const id of [done, pausedSince, lostSince]) {
+      expect(found.get(id)).toEqual(["finished", null]);
+    }
     const states = await search({ states: ["failed"] });
     expect(states.map(({ id }) => id)).toContain(failed);
     expect(new Set(states.map(({ state }) => state))).toEqual(
@@ -321,13 +383,111 @@ describe("an agent finds its own work", () => {
       answer: mark,
       session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
     });
+    await refused(id, "told.example.com");
     // Nor does what it is not told of show in what a word finds.
     expect(await search({ words: [mark] })).toEqual([]);
     const listed = (await search({})).find((one) => one.id === id);
-    expect(listed).toMatchObject({ title: null, request: null, answer: null });
+    expect(listed).toMatchObject({
+      title: null,
+      request: null,
+      answer: null,
+      addressRequests: [],
+    });
     for (const alone of [inDm(), withAssistant()]) {
-      expect(titles(await search({ words: [mark] }, alone))).toEqual([mark]);
+      expect(await search({ words: [mark] }, alone)).toMatchObject([
+        {
+          title: mark,
+          addressRequests: [
+            { address: "told.example.com:443", state: "waiting" },
+          ],
+        },
+      ]);
     }
+  });
+
+  test("[보안] of the requests for its addresses, none of another agent and none decided before it was refused", async () => {
+    const id = await work();
+    await refused(id, "own.example.com");
+    await refused(id, "others.example.com", { ofAgent: randomUUID() });
+    await refused(id, "before.example.com", {
+      decidedAt: new Date("2025-01-01T00:00:00Z"),
+    });
+    const listed = (await search({}, inDm())).find((one) => one.id === id);
+    expect(listed?.addressRequests).toEqual([
+      { address: "own.example.com:443", state: "waiting", decidedAt: null },
+    ]);
+  });
+
+  test("[보안] an address is told to whoever asked for the turn it was refused in, to a manager, and to no one else, who is told how its request stands", async () => {
+    const other = idOf(await person(db, ws, "member"));
+    // Whoever asked and is no longer of the company.
+    const gone = randomUUID();
+    const id = await work();
+    await refused(id, "first.example.com");
+    for (const [n, requesterId] of [other, gone].entries()) {
+      await db.insert(schema.turns).values({
+        sessionId: id,
+        sequence: n + 2,
+        message: "and then?",
+        status: "completed",
+        attemptId: `att_${randomUUID()}`,
+        requesterKind: "user",
+        requesterId,
+      } as never);
+      await refused(id, `later-${n}.example.com`);
+    }
+    await refused(id, "unknown.example.com", { turnKnown: false });
+    const [first, second, third] = [
+      "first.example.com:443",
+      "later-0.example.com:443",
+      "later-1.example.com:443",
+    ];
+    for (const [addressReader, expected] of [
+      [{ userId: asker, manages: false }, [first, null, null, null]],
+      [{ userId: other, manages: false }, [null, second, null, null]],
+      [{ userId: gone, manages: false }, [null, null, null, null]],
+      [{ userId: other, manages: true }, [first, second, third, null]],
+      [null, [null, null, null, null]],
+    ] as const) {
+      const place = { ...inDm(), addressReader };
+      const listed = (await search({}, place)).find((one) => one.id === id);
+      const read = await finder().read(place, id);
+      for (const one of [listed, read]) {
+        expect(one?.addressRequests).toEqual(
+          expected.map((address) => ({
+            address,
+            state: "waiting",
+            decidedAt: null,
+          })),
+        );
+      }
+    }
+  });
+
+  test("[보안] of the works in one list, each one's addresses to whoever asked for that work", async () => {
+    const other = idOf(await person(db, ws, "member"));
+    // Each refused in a turn of the same number.
+    const theirs = await work();
+    const mine = await work();
+    await db
+      .update(schema.turns)
+      .set({ requesterId: other })
+      .where(eq(schema.turns.sessionId, theirs));
+    await refused(theirs, "theirs.example.com");
+    await refused(mine, "mine.example.com");
+    const told = async (userId: string) => {
+      const works = await search(
+        {},
+        { ...inDm(), addressReader: { userId, manages: false } },
+      );
+      return [theirs, mine].map((id) =>
+        works
+          .find((one) => one.id === id)
+          ?.addressRequests.map(({ address }) => address),
+      );
+    };
+    expect(await told(asker)).toEqual([[null], ["mine.example.com:443"]]);
+    expect(await told(other)).toEqual([["theirs.example.com:443"], [null]]);
   });
 
   test("[보안] a work stays its person's as its session does, or where the memory a private one was handed is not known", async () => {
@@ -372,13 +532,64 @@ describe("an agent finds its own work", () => {
     ).toEqual(expected);
   });
 
+  const keyOf = (ts: string) => ({ team_id: TEAM, channel_id: PUBLIC, ts });
+  /** A source set as a turn stores it. */
+  const sourcesOf = (
+    direct: string[],
+    inherited: string[] = [],
+    over: { overflow?: true } = {},
+  ) => ({
+    direct: direct.map(keyOf),
+    inherited: inherited.map(keyOf),
+    ...over,
+  });
+  let posts = 0;
+  const nextTs = () => `1700000001.${String(++posts).padStart(6, "0")}`;
+
+  /** A work that answered its first request, and then another. */
+  async function answeredTwice(over: Work = {}, sources: unknown = null) {
+    const id = await work({ answer: "It is 5 minutes.", ...over });
+    const attemptId = `att_${randomUUID()}`;
+    const [turn] = await db
+      .insert(schema.turns)
+      .values({
+        sessionId: id,
+        sequence: 2,
+        message: "and the other?",
+        status: "completed",
+        attemptId,
+        sources,
+      } as never)
+      .returning({ id: schema.turns.id });
+    await db.insert(schema.events).values({
+      sessionId: id,
+      turnId: turn?.id,
+      attemptId,
+      type: "assistant",
+      payload: { type: "assistant" },
+      neutral: { text: "I could not look that up." },
+    } as never);
+    return id;
+  }
+
+  /** The posts listed as the sources of what is told of a work. */
+  const listed = (sources: readonly unknown[] = []) =>
+    [
+      ...new Set(
+        sources.flatMap((stored) => {
+          const { direct, inherited } = sourceSetOf(stored);
+          return [...direct, ...inherited].map(({ place }) => place?.ts);
+        }),
+      ),
+    ].sort();
+
   test("not by a message that was deleted since", async () => {
     const mark = `gone${randomUUID().slice(0, 8)}`;
     const ts = "1700000000.000100";
     const id = await work({
       request: mark,
       answer: mark,
-      sources: { direct: [{ team_id: TEAM, channel_id: PUBLIC, ts }] },
+      sources: sourcesOf([ts]),
     });
     expect(await search({ words: [mark] })).toHaveLength(1);
     await deleted(ts);
@@ -387,6 +598,253 @@ describe("an agent finds its own work", () => {
       request: null,
       answer: null,
     });
+  });
+
+  test("[보안] each text while every post it rests on stands, those before its turn too, and with all of them as its sources", async () => {
+    const made = { titleSource: "derived" } as const;
+    /** What is told of a work whose turns rest on `asked`, `before`, `after`. */
+    const told = async (
+      gone: "asked" | "before" | "after" | null,
+      { title = made as object, overflow = {} } = {},
+    ) => {
+      const ts = { asked: nextTs(), before: nextTs(), after: nextTs() };
+      const id = await answeredTwice(
+        { sources: sourcesOf([ts.asked], [ts.before]), session: title },
+        sourcesOf([ts.after], [ts.before, ts.asked], overflow),
+      );
+      const other = await work();
+      if (gone !== null) await deleted(ts[gone]);
+      const works = await search({});
+      expect(works.map((one) => one.id)).toContain(other);
+      const one = works.find((each) => each.id === id);
+      const read = await finder().read(inPublic(), id);
+      const names = Object.entries(ts);
+      const namesOf = (sources: readonly unknown[] | undefined) =>
+        listed(sources).map(
+          (post) => names.find(([, each]) => each === post)?.[0],
+        );
+      // Read whole, it is told with its steps and theirs.
+      expect(namesOf(read?.sources)).toEqual(namesOf(one?.sources));
+      return {
+        shown: [
+          ...(one?.title == null ? [] : ["title"]),
+          ...(one?.request == null ? [] : ["request"]),
+          ...(one?.firstAnswer == null ? [] : ["first answer"]),
+          ...(one?.answer == null ? [] : ["answer"]),
+        ],
+        steps: read?.steps.map((step) => step.text ?? null),
+        sources: namesOf(one?.sources),
+      };
+    };
+    const FIRST = ["title", "request", "first answer"];
+    const stepsOf = (first: boolean, last: boolean) => [
+      ...[
+        "first a look around",
+        "It is 5 minutes.",
+        "from a subagent",
+        "after the turn",
+      ].map((text) => (first ? text : null)),
+      last ? "I could not look that up." : null,
+    ];
+    expect(await told(null)).toEqual({
+      shown: [...FIRST, "answer"],
+      steps: stepsOf(true, true),
+      sources: ["asked", "before", "after"],
+    });
+    const onlyFirst = {
+      shown: FIRST,
+      steps: stepsOf(true, false),
+      sources: ["asked", "before"],
+    };
+    expect(await told("after")).toEqual(onlyFirst);
+    // Past its list, a deleted post would not be seen.
+    expect(await told(null, { overflow: { overflow: true } })).toEqual(
+      onlyFirst,
+    );
+    for (const gone of ["asked", "before"] as const) {
+      const none = { steps: stepsOf(false, false), sources: [] };
+      expect(await told(gone)).toEqual({ shown: [], ...none });
+      // A title a person gave rests on no post.
+      expect(await told(gone, { title: {} })).toEqual({
+        shown: ["title"],
+        ...none,
+      });
+    }
+  });
+
+  test("the answer to its first request too, when it answered another after it", async () => {
+    const ts = "1700000000.000300";
+    const sources = sourcesOf([ts]);
+    const once = await work({ answer: "It is 5 minutes." });
+    const twice = await answeredTwice();
+    const toldElsewhere = await answeredTwice({
+      session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
+    });
+    const gone = await answeredTwice({ sources });
+    const answers = async () =>
+      new Map(
+        (await search({})).map((one) => [
+          one.id,
+          [one.firstAnswer, one.answer],
+        ]),
+      );
+    const both = ["It is 5 minutes.", "I could not look that up."];
+    const before = await answers();
+    expect(before.get(once)).toEqual([null, "It is 5 minutes."]);
+    expect(before.get(twice)).toEqual(both);
+    expect(before.get(gone)).toEqual(both);
+    expect(before.get(toldElsewhere)).toEqual([null, null]);
+    await deleted(ts);
+    expect((await answers()).get(gone)).toEqual([null, both[1] as string]);
+  });
+
+  test("[보안] an address with the posts the turn it was refused in rests on as its sources, and none once one was deleted or they are not all known", async () => {
+    const place = {
+      ...inDm(),
+      addressReader: { userId: asker, manages: true },
+    };
+    const told = async (gone: "after" | "before" | null, overflow = {}) => {
+      const ts = { before: nextTs(), after: nextTs() };
+      const id = await work();
+      // It ended with no answer, and another was asked for after it.
+      await db.insert(schema.turns).values(
+        [2, 3].map((sequence) => ({
+          sessionId: id,
+          sequence,
+          message: "read it",
+          status: sequence === 2 ? "failed" : "completed",
+          attemptId: `att_${randomUUID()}`,
+          sources:
+            sequence === 2
+              ? sourcesOf([ts.after], [ts.before], overflow)
+              : null,
+        })) as never,
+      );
+      await client.query(
+        "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port) SELECT gen_random_uuid(), session_id, attempt_id, id, 'rests.example.com', 443 FROM turns WHERE session_id = $1 AND sequence = 2",
+        [id],
+      );
+      if (gone !== null) await deleted(ts[gone]);
+      const one = await finder().read(place, id);
+      return [
+        one?.addressRequests.map(({ address, state }) => [address, state]),
+        listed(one?.sources).length,
+      ];
+    };
+    // One request for it stands, whichever work was refused it.
+    await refused(await work(), "rests.example.com");
+    expect(await told(null)).toEqual([
+      [["rests.example.com:443", "waiting"]],
+      2,
+    ]);
+    const withheld = [[[null, "waiting"]], 0];
+    expect(await told("after")).toEqual(withheld);
+    expect(await told("before")).toEqual(withheld);
+    expect(await told(null, { overflow: true })).toEqual(withheld);
+  });
+
+  test("[보안] the first request's answer is that of the last turn at work on it, with that turn's sources", async () => {
+    const ts = nextTs();
+    const id = await work({ ended: "interrupted" });
+    const says = async (sequence: number, text: string, over = {}) => {
+      const attemptId = `att_${randomUUID()}`;
+      const [turn] = await db
+        .insert(schema.turns)
+        .values({
+          sessionId: id,
+          sequence,
+          message: "go on",
+          status: "completed",
+          attemptId,
+          ...over,
+        } as never)
+        .returning({ id: schema.turns.id });
+      await db.insert(schema.events).values({
+        sessionId: id,
+        turnId: turn?.id,
+        attemptId,
+        type: "assistant",
+        payload: { type: "assistant" },
+        neutral: { text },
+      } as never);
+    };
+    const answers = async () => {
+      // As listed: read whole, it is told with its steps and theirs.
+      const one = (await search({})).find((each) => each.id === id);
+      return [one?.firstAnswer, one?.answer, listed(one?.sources)];
+    };
+    await says(2, "It is 5 minutes.", {
+      askedSequence: 1,
+      sources: sourcesOf([ts]),
+    });
+    expect(await answers()).toEqual([null, "It is 5 minutes.", [ts]]);
+    await says(3, "I could not look that up.");
+    const both = ["It is 5 minutes.", "I could not look that up.", [ts]];
+    expect(await answers()).toEqual(both);
+    // Neither one that asked more, nor one at work on what came after it.
+    await says(4, "The other is 9.", { askedSequence: 3 });
+    expect(await answers()).toEqual([both[0], "The other is 9.", [ts]]);
+    await deleted(ts);
+    expect(await answers()).toEqual([null, "The other is 9.", []]);
+  });
+
+  test("[보안] an answer that was not posted, the first or the last, while every post it rests on stands", async () => {
+    const [stands, goes] = [nextTs(), nextTs()];
+    const kept = async (ts: string, asksAgain: boolean) => {
+      const over = { ended: "interrupted", sources: sourcesOf([ts]) };
+      const id = asksAgain
+        ? await answeredTwice({ ...over, answer: undefined })
+        : await work(over);
+      await db.insert(schema.sessionShares).values({
+        sessionId: id,
+        ownerId: ws,
+        workspaceId: ws,
+        scope: "private",
+      });
+      await client.query(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, settled_reason)
+         SELECT $1, session_id, id, 'att', 'permission', $3::jsonb, 'h', now(), 'request_denied'
+         FROM turns WHERE session_id = $2 AND sequence = 1`,
+        [
+          randomUUID(),
+          id,
+          JSON.stringify({
+            kind: "permission",
+            tool: THREAD_POST_REQUEST_TOOL,
+            input: { text: `kept ${ts}` },
+          }),
+        ],
+      );
+      return id;
+    };
+    const ids = [
+      await kept(stands, true),
+      await kept(goes, true),
+      await kept(stands, false),
+      await kept(goes, false),
+    ];
+    const told = async () => {
+      const answers = [];
+      for (const id of ids) {
+        const one = await finder().read(inDm(), id);
+        answers.push([one?.firstAnswer, one?.answer]);
+      }
+      return answers;
+    };
+    const second = "I could not look that up.";
+    expect(await told()).toEqual([
+      [`kept ${stands}`, second],
+      [`kept ${goes}`, second],
+      [null, `kept ${stands}`],
+      [null, `kept ${goes}`],
+    ]);
+    await deleted(goes);
+    expect(await told()).toEqual([
+      [`kept ${stands}`, second],
+      [null, second],
+      [null, `kept ${stands}`],
+      [null, null],
+    ]);
   });
 
   test("a long answer kept in parts is found and told whole", async () => {
@@ -436,6 +894,17 @@ describe("an agent finds its own work", () => {
     await deleted(ts);
     expect(await search({ words: [mark] })).toEqual([]);
     expect(await finder().read(inPublic(), id)).toMatchObject({ answer: null });
+    // Nor is it told as the first one, with another after it.
+    await db.insert(schema.turns).values({
+      sessionId: id,
+      sequence: 2,
+      message: "and the other?",
+      status: "completed",
+      attemptId: `att_${randomUUID()}`,
+    } as never);
+    expect(await finder().read(inPublic(), id)).toMatchObject({
+      firstAnswer: null,
+    });
   });
 
   test("[보안] none an owner hid, by its words or its id", async () => {
@@ -640,6 +1109,30 @@ describe("an agent finds its own work", () => {
       });
       expect(await search({ words: [mark] })).toEqual([]);
       expect(await search({ words: [mark] }, inDm())).toHaveLength(1);
+    });
+
+    test("[보안] is told with the posts it came from as its sources, and by none of its words once one was deleted", async () => {
+      const mark = `idea${randomUUID().slice(0, 8)}`;
+      const id = await proposal(mark, PUBLIC, {
+        state: "expired",
+        endedAt: new Date(),
+      });
+      const read = async () => {
+        const found = await finder().read(inPublic(), id);
+        return [found?.title, listed(found?.sources)];
+      };
+      expect(await read()).toEqual([mark, []]);
+      const from = [nextTs(), nextTs()] as const;
+      for (const ts of from) {
+        await client.query(
+          "INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id, channel_id, ts) VALUES ($1, $2, $3, $4, $5)",
+          [id, ws, TEAM, PUBLIC, ts],
+        );
+      }
+      expect(await read()).toEqual([mark, [...from]]);
+      await deleted(from[1]);
+      expect(await read()).toEqual([null, []]);
+      expect(await search({ words: [mark] })).toEqual([]);
     });
 
     test("[보안] stays its person's where it was made in their DM", async () => {

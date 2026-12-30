@@ -79,8 +79,18 @@ const PROCESSES = 3;
 
 type Entry = IntegrationJob & Services & { readsTree: string[] };
 
+// A selection reads the declaration several times over, and a guard selects
+// once for each path a domain reaches. No reader writes into what it gets.
+const documents = new Map<string, unknown>();
+const parse = (declaration: string) => {
+  if (!documents.has(declaration)) {
+    documents.set(declaration, Bun.YAML.parse(declaration));
+  }
+  return documents.get(declaration);
+};
+
 function readEntries(declaration: string): Entry[] {
-  const parsed = Bun.YAML.parse(declaration) as {
+  const parsed = parse(declaration) as {
     domains?: Record<string, unknown>[];
   } | null;
   const entries = parsed?.domains;
@@ -176,7 +186,7 @@ export type AlwaysWith = { name: string; when: string[]; files: string[] };
 
 /** The declaration's `always_with` groups, in order. */
 export function alwaysWith(declaration: string): AlwaysWith[] {
-  const parsed = Bun.YAML.parse(declaration) as {
+  const parsed = parse(declaration) as {
     always_with?: unknown;
   } | null;
   const groups = parsed?.always_with ?? [];
@@ -358,7 +368,7 @@ export type Selection = {
  */
 export function selectDomains(declaration: string, paths: string[]): Selection {
   if (paths.length === 0) throw new Error("no changed paths to select by");
-  const parsed = Bun.YAML.parse(declaration) as {
+  const parsed = parse(declaration) as {
     shared?: unknown;
     domains?: Record<string, unknown>[];
   } | null;

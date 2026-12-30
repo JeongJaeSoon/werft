@@ -7,8 +7,12 @@ import {
   test,
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { ADDRESS_ASK_TOOL, type WorkspaceRole } from "@werft-ai/contracts";
-import { readAgentError } from "@werft-ai/contracts/agent-error";
+import {
+  ADDRESS_ASK_TOOL,
+  egressDeniedText,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+import { agentError, readAgentError } from "@werft-ai/contracts/agent-error";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresAccessEnds,
@@ -16,7 +20,9 @@ import {
   createPostgresEgressAllowRequestStore,
   createPostgresLinkedAccountStore,
   createPostgresMemberStore,
+  createPostgresSessionReader,
   createPostgresSlackOutboxStore,
+  createPostgresWorkStore,
   type Database,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
@@ -28,11 +34,16 @@ import {
   makeFixtureRelease,
   releaseAgent,
 } from "@werft-ai/db/testing/spec-pins";
-import type { AuthorizationPolicy, Caller } from "@werft-ai/platform";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  createWorkFinder,
+  WERFT_STATUS_TOOL,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
-import { wireAgentStatus } from "./agent-status.ts";
+import { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
 import { slackAddressAsker } from "./slack-address-ask.ts";
 
 // The card that offers to ask for an address the session was refused, over
@@ -122,19 +133,26 @@ type Asked = {
   by?: { kind: string; id: string };
   channel?: string | null;
   handed?: boolean;
+  share?: "workspace" | "private";
 };
 
 /** A session whose running turn `who` asked, in the room unless told not to. */
 async function asked(
   who: Who,
-  { by, channel = ROOM, handed = false }: Asked = {},
+  { by, channel = ROOM, handed = false, share = "workspace" }: Asked = {},
 ) {
   const sessionId = crypto.randomUUID();
   const attemptId = `att_${sessionId}`;
   await run(
-    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id)
-     VALUES ($1, $2::text, $2::uuid, 'none', $3)`,
-    [sessionId, ws, release],
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id, created_by_user_id)
+     VALUES ($1, $2::text, $2::uuid, 'none', $3, $4)`,
+    [
+      sessionId,
+      ws,
+      release,
+      // A session others read is nobody's own here.
+      share === "private" ? idOf(people[who]) : null,
+    ],
   );
   if (handed) {
     await db.insert(schema.agentHandoffs).values({
@@ -153,8 +171,8 @@ async function asked(
     } as never);
   }
   await run(
-    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2::text, $2::uuid, 'workspace')",
-    [sessionId, ws],
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2::text, $2::uuid, $3)",
+    [sessionId, ws, share],
   );
   await run(
     "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 0, 0, 0, 'running', now() + interval '1 hour')",
@@ -163,7 +181,7 @@ async function asked(
   if (channel !== null) {
     await run(
       `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id)
-       VALUES (gen_random_uuid(), $1::uuid, $1::text, $2, $3, (SELECT id FROM surface_bindings LIMIT 1), $4, $5, '1700.1', '1700.1', $6, $7)`,
+       VALUES (gen_random_uuid(), $1::uuid, $1::text, $2, $3, (SELECT id FROM surface_bindings ORDER BY external_surface_id = $5 DESC LIMIT 1), $4, $5, '1700.1', '1700.1', $6, $7)`,
       [ws, sessionId, installation, sessionId, channel, agentId, release],
     );
   }
@@ -194,31 +212,47 @@ const refuse = (of: Call, host = HOST, port = 443) =>
 
 const WHY = "It reads the release notes from there.";
 
-async function offer(of: Call, input: Record<string, unknown> = {}) {
-  const { parts } = wireAgentStatus({
+async function callTool(
+  of: Call,
+  toolName: string,
+  input: Record<string, unknown>,
+) {
+  const asked = {
     db,
     consoleOrigin: "https://werft.example",
     readers: { settle: async () => {} },
     authorization,
+  };
+  const { parts } = wireAgentStatus({
+    ...asked,
     version: "test",
     objectStoreUrl: null,
     minReleaseAgeDays: async () => 7,
   });
-  const tool = parts
+  const { part } = wireWorkFinding({
+    ...asked,
+    events: createPostgresSessionReader(db),
+  });
+  const tool = [...parts, part]
     .flatMap((part) => part.tools ?? [])
-    .find(({ name }) => name === ADDRESS_ASK_TOOL);
+    .find(({ name }) => name === toolName);
   if (tool === undefined) throw new Error("no such tool");
-  const result = await tool.call({ host: HOST, why: WHY, ...input }, {
+  const result = await tool.call(input, {
     sessionId: of.sessionId,
     attemptId: of.attemptId,
     requestId: crypto.randomUUID(),
   } as never);
   const [content] = result.content as { text: string }[];
-  const text = content?.text ?? "";
-  return {
-    said: JSON.parse(text) as Record<string, unknown>,
-    code: readAgentError(JSON.parse(text).error)?.code ?? null,
-  };
+  return JSON.parse(content?.text ?? "") as Record<string, unknown>;
+}
+
+async function offer(of: Call, input: Record<string, unknown> = {}) {
+  const said = await callTool(of, ADDRESS_ASK_TOOL, {
+    host: HOST,
+    why: WHY,
+    ...input,
+  });
+  return { said, code: readAgentError(said.error)?.code ?? null };
 }
 
 const cards = async () =>
@@ -508,6 +542,97 @@ describe("offering the card", () => {
     expect(await cards()).toHaveLength(2);
   });
 
+  test("[보안] how the request stands is told of the work wherever it is asked about, and never who decided it or why", async () => {
+    const call = await asked("owner");
+    await refuse(call);
+    const conversationId = crypto.randomUUID();
+    await run(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
+      [conversationId, ws, agentId, TEAM, ROOM],
+    );
+    await run("UPDATE sessions SET parent_conversation_id = $1 WHERE id = $2", [
+      conversationId,
+      call.sessionId,
+    ]);
+    await db.insert(schema.toldErrors).values({
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      digest: crypto.getRandomValues(new Uint8Array(32)),
+      error: agentError("ADDRESS_NOT_ALLOWED", { fill: { host: HOST } }),
+      names: [HOST],
+    } as never);
+    const owner = idOf(people.owner);
+    const finder = createWorkFinder({
+      store: createPostgresWorkStore(db),
+      events: createPostgresSessionReader(db),
+      consoleOrigin: null,
+    });
+    const stands = async () => {
+      const found = [];
+      for (const audience of [
+        { kind: "person", userId: owner, teamId: null },
+        { kind: "workspace", slackTeamId: TEAM, channelId: ROOM },
+      ] as const) {
+        const work = await finder.read(
+          {
+            workspaceId: ws,
+            agentId,
+            audiences: [audience],
+            viewers: [
+              {
+                userId: owner,
+                apiKeyId: null,
+                agentIds: [agentId],
+                privateChannels: [],
+              },
+            ],
+            except: null,
+            handsOnFrom: null,
+            addressReader:
+              audience.kind === "person"
+                ? { userId: owner, manages: true }
+                : null,
+          },
+          call.sessionId,
+        );
+        found.push(work?.addressRequests);
+      }
+      const status = await callTool(call, WERFT_STATUS_TOOL, {
+        about: "network",
+      });
+      expect(JSON.stringify([found, status])).not.toContain("not for work");
+      const [here] = status.refused_here as Record<string, unknown>[];
+      expect(found[1]).toEqual(
+        found[0]?.map((one) => ({ ...one, address: null })),
+      );
+      return [
+        found[0]?.map(({ address, state }) => [address, state]),
+        (here?.address_request_now as { state: string } | undefined)?.state,
+      ];
+    };
+    const address = `${HOST}:443`;
+    expect(await stands()).toEqual([[], undefined]);
+    await press("owner");
+    expect(await stands()).toEqual([[[address, "waiting"]], "waiting"]);
+    const [open] = (
+      await run<{ id: string }>("SELECT id FROM egress_allow_requests")
+    ).rows;
+    await createPostgresEgressAllowRequestStore(db).return({
+      workspaceId: ws,
+      principal: people.owner,
+      actorUserId: owner,
+      viewer: { userId: owner, apiKeyId: null, agentIds: [] },
+      id: open?.id,
+      reason: "not for work",
+    } as never);
+    expect(await stands()).toEqual([[[address, "turned_down"]], "turned_down"]);
+    // Turned down before this work was first refused it: not about this work.
+    await run(
+      "UPDATE egress_allow_requests SET decided_at = decided_at - interval '1 minute'",
+    );
+    expect(await stands()).toEqual([[], undefined]);
+  });
+
   test("a request taken back is offered again with a card of its own", async () => {
     const call = await asked("owner");
     await refuse(call);
@@ -567,6 +692,267 @@ describe("offering the card", () => {
     const { said } = await offer(call, { why: `It needs\n\nthis: ${secret}` });
     expect(said.why).toStartWith("It needs this: ");
     expect(JSON.stringify([said, await cards()])).not.toContain(secret);
+  });
+});
+
+describe("[보안] naming an address refused", () => {
+  const ADDRESS = `${HOST}:443`;
+  const ELSEWHERE = "C0ELSE";
+
+  beforeAll(async () => {
+    await run(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, external_shared, external_shared_at)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'public_channel', 'on', '{}', 'summary', false, now())`,
+      [ws, agentId, installation, ELSEWHERE],
+    );
+    await run(
+      "INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at) VALUES ($1, $2, $3, now())",
+      [installation, ELSEWHERE, WHO.map(slackIdOf)],
+    );
+    // Published, so everyone in the company may use it.
+    await run("UPDATE agents SET active_release_id = $1 WHERE id = $2", [
+      release,
+      agentId,
+    ]);
+    await run(
+      "UPDATE agent_usage SET scope = 'workspace' WHERE agent_id = $1",
+      [agentId],
+    );
+    for (const channel of [ROOM, ELSEWHERE]) {
+      await run(
+        "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES (gen_random_uuid(), $1, $2, 'channel', $3, $4) ON CONFLICT DO NOTHING",
+        [ws, agentId, TEAM, channel],
+      );
+    }
+  });
+
+  /** `asked`, in a thread of the channel's own conversation. */
+  async function threaded(who: Who, over: Asked = {}) {
+    const call = await asked(who, over);
+    const { channel = ROOM } = over;
+    await run(
+      "UPDATE sessions SET parent_conversation_id = (SELECT id FROM conversations WHERE channel_id = $1) WHERE id = $2",
+      [channel, call.sessionId],
+    );
+    return call;
+  }
+
+  /** A call refused the address, and what its agent was told of that. */
+  async function stopped(who: Who, over: Asked = {}) {
+    const call = await threaded(who, over);
+    await refuse(call);
+    await db.insert(schema.toldErrors).values({
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      digest: crypto.getRandomValues(new Uint8Array(32)),
+      error: agentError("ADDRESS_NOT_ALLOWED", { fill: { host: HOST } }),
+      names: [HOST],
+    } as never);
+    return call;
+  }
+
+  /** A line of an answer posted in the call's thread, saying it was refused. */
+  const line = (
+    { sessionId }: Call,
+    {
+      turn = 1,
+      status = "sent",
+      ts = "1700.9",
+      tells = "egressDenied",
+      text = egressDeniedText("en", [{ host: HOST, port: 443 }]),
+    } = {},
+  ) =>
+    run(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, body, dedupe_key, status, slack_ts, sources_turn)
+       VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3, 'reply', $4, '1700.1', $5, $6::jsonb, gen_random_uuid()::text, $7, $8, $9)`,
+      [
+        ws,
+        agentId,
+        installation,
+        ROOM,
+        sessionId,
+        JSON.stringify({ text: "Done.", facts: [{ tells, text }] }),
+        status,
+        ts,
+        turn,
+      ],
+    );
+
+  /** Whether `get_status` names it to the call: in every answer, or in none. */
+  async function named(call: Call) {
+    const { id } = await onlyTold(call);
+    const all = await Promise.all(
+      [{ about: "network" }, { about: "session" }, {}, { error: id }].map(
+        (about) => callTool(call, WERFT_STATUS_TOOL, about),
+      ),
+    );
+    const names = all.map((one) => JSON.stringify(one).includes(HOST));
+    expect(new Set(names).size).toBe(1);
+    return names[0];
+  }
+  const onlyTold = async ({ sessionId }: Call) => {
+    const { rows } = await run<{ id: string }>(
+      "SELECT 'e_' || left(id::text, 8) AS id FROM told_errors WHERE session_id = $1",
+      [sessionId],
+    );
+    return { id: rows[0]?.id };
+  };
+
+  test("in its thread, once a line all who read it see names it", async () => {
+    const call = await stopped("owner");
+    expect(await named(call)).toBe(false);
+    for (const other of [
+      { status: "pending" },
+      { turn: 2 },
+      { tells: "addressesUnopened" },
+      { text: egressDeniedText("en", [{ host: HOST, port: 8443 }]) },
+      { text: "An address was refused." },
+    ]) {
+      await line(call, other);
+      expect(await named(call)).toBe(false);
+    }
+    // Shown to whoever asked alone.
+    await run(
+      "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, slack_user_id, session_id, body, dedupe_key, status, slack_ts, sources_turn) SELECT gen_random_uuid(), workspace_id, agent_id, slack_app_id, installation_id, 'notice', channel_id, thread_ts, $2, session_id, $3::jsonb, gen_random_uuid()::text, 'sent', '1700.8', 1 FROM slack_outbox WHERE session_id = $1 LIMIT 1",
+      [
+        call.sessionId,
+        slackIdOf("owner"),
+        JSON.stringify({
+          text: "x",
+          facts: [
+            {
+              tells: "egressDenied",
+              text: egressDeniedText("en", [{ host: HOST, port: 443 }]),
+            },
+          ],
+        }),
+      ],
+    );
+    expect(await named(call)).toBe(false);
+    await line(call, { ts: "1700.95" });
+    expect(await named(call)).toBe(true);
+    const { refused_here: here } = await callTool(call, WERFT_STATUS_TOOL, {
+      about: "network",
+    });
+    expect(JSON.stringify(here)).not.toMatch(/https?:\/\/api\.example\.com/);
+    await db.insert(schema.deletedSources).values({
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: ROOM,
+      ts: "1700.95",
+      deletedAt: new Date(),
+    });
+    expect(await named(call)).toBe(false);
+  });
+
+  test("not once a message its turn rests on was deleted", async () => {
+    const call = await stopped("owner", { channel: null, share: "private" });
+    expect(await named(call)).toBe(true);
+    const post = { team_id: TEAM, channel_id: ROOM, ts: "1600.5" };
+    await run("UPDATE turns SET sources = $1::jsonb WHERE session_id = $2", [
+      JSON.stringify({ direct: [], inherited: [post] }),
+      call.sessionId,
+    ]);
+    expect(await named(call)).toBe(true);
+    await db.insert(schema.deletedSources).values({
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: ROOM,
+      ts: post.ts,
+      deletedAt: new Date(),
+    });
+    expect(await named(call)).toBe(false);
+  });
+
+  test("one not reached, while the messages of the turn it was told in stand", async () => {
+    const call = await threaded("owner", { channel: null, share: "private" });
+    const post = { team_id: TEAM, channel_id: ROOM, ts: "1600.6" };
+    // The attempt went on with another turn after the one it was told in.
+    await run(
+      "UPDATE turns SET sequence = 2, delivery_started_at = now() WHERE session_id = $1",
+      [call.sessionId],
+    );
+    await run(
+      `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, delivery_started_at, sources)
+       VALUES ($1, 1, 'read it', 'completed', $2, 'user', $3, now() - interval '2 minutes', $4::jsonb)`,
+      [
+        call.sessionId,
+        call.attemptId,
+        idOf(people.owner),
+        JSON.stringify({ direct: [post], inherited: [] }),
+      ],
+    );
+    await db.insert(schema.toldErrors).values({
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      digest: crypto.getRandomValues(new Uint8Array(32)),
+      error: agentError("ADDRESS_NOT_CONNECTED", { fill: { host: HOST } }),
+      names: [HOST],
+      at: new Date(Date.now() - 60_000),
+    } as never);
+    expect(await named(call)).toBe(true);
+    await db.insert(schema.deletedSources).values({
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: ROOM,
+      ts: post.ts,
+      deletedAt: new Date(),
+    });
+    expect(await named(call)).toBe(false);
+  });
+
+  test("alone with whoever asked for it or manages the agent, and in no channel, how its request stands told all the same", async () => {
+    const work = await stopped("member");
+    await press("owner");
+    const finds = async (call: Call) => {
+      const { work: found } = (await callTool(call, "find_work", {
+        id: work.sessionId,
+      })) as { work: { address_requests_now?: object[] } | null };
+      return found?.address_requests_now;
+    };
+    const alone = { channel: null, share: "private" } as const;
+    const state = { state: "waiting" };
+    for (const [who, over, expected] of [
+      ["member", alone, { address: ADDRESS, ...state }],
+      ["teammate", alone, state],
+      ["manager", alone, { address: ADDRESS, ...state }],
+      ["owner", alone, { address: ADDRESS, ...state }],
+      ["member", {}, state],
+      ["owner", {}, state],
+      ["owner", { channel: ELSEWHERE }, state],
+      // The agent that handed the work on reads its answers too.
+      ["owner", { ...alone, handed: true }, state],
+    ] as const) {
+      const found = await finds(await threaded(who, over));
+      expect([who, over, found]).toEqual([who, over, [expected]]);
+    }
+    for (const [who, over, expected] of [
+      ["member", alone, true],
+      ["owner", alone, true],
+      ["owner", { channel: ELSEWHERE }, false],
+      ["owner", { ...alone, handed: true }, false],
+    ] as const) {
+      expect(await named(await stopped(who, over))).toBe(expected);
+    }
+  });
+
+  test("nowhere someone from outside reads, whatever its thread says", async () => {
+    const work = await stopped("owner");
+    await line(work);
+    expect(await named(work)).toBe(true);
+    await run(
+      "UPDATE surface_bindings SET external_shared = true WHERE external_surface_id = $1",
+      [ROOM],
+    );
+    try {
+      expect(await named(work)).toBe(false);
+      const found = await callTool(await threaded("owner"), "find_work", {
+        id: work.sessionId,
+      });
+      expect(JSON.stringify(found)).not.toContain(HOST);
+    } finally {
+      await run("UPDATE surface_bindings SET external_shared = false");
+    }
   });
 });
 
