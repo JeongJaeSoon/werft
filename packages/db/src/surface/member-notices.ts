@@ -134,17 +134,27 @@ async function noticeTo(db: Database, workspaceId: string, userId: SQL) {
   return to;
 }
 
-/** Whether a notice to the primary owner would go out, as things are now. */
-export async function noticesReachPrimaryOwner(
+/** Whether a notice to the person would go out, as things are now. */
+export const noticeReaches = (
   db: Database,
   workspaceId: string,
-): Promise<boolean> {
-  const to = await noticeTo(
+  userId: string,
+): Promise<boolean> => reaches(db, workspaceId, sql`${userId}::uuid`);
+
+/** `noticeReaches` of the primary owner. */
+export const noticesReachPrimaryOwner = (
+  db: Database,
+  workspaceId: string,
+): Promise<boolean> =>
+  reaches(
     db,
     workspaceId,
     sql`(SELECT w.primary_owner_user_id FROM workspaces w
       WHERE w.id = ${workspaceId}::uuid)`,
   );
+
+async function reaches(db: Database, workspaceId: string, userId: SQL) {
+  const to = await noticeTo(db, workspaceId, userId);
   return to !== undefined && unreachable(to) === null;
 }
 

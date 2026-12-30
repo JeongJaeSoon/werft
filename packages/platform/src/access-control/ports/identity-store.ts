@@ -131,6 +131,8 @@ export type TransferPrimaryOwnerResult = {
     | "not_primary_owner"
     | ReauthRefusal
     | "not_live_admin"
+    /** An owner took a new company account for theirs that has yet to sign in. */
+    | "new_account_unused"
     | "no_password";
 };
 
@@ -200,9 +202,12 @@ export type ExternalSignInInput = {
   provider: { id: string; configRevision: number };
   issuer: string;
   subject: string;
+  /** The account's id at the provider where it is not the subject (`accountIdOf`). */
+  accountId?: string | null;
   /**
    * Normalized. Null when the provider gave none: then only an account
-   * already linked to (issuer, subject) signs in.
+   * already linked to (issuer, subject) signs in, or one an owner took for a
+   * member's.
    */
   email: string | null;
   displayName: string;
@@ -237,12 +242,13 @@ export type ExternalSignInInput = {
  * address the provider verified, so it may say an account exists that this
  * provider account cannot be linked to; `rejected` must not. `verified_email`:
  * no link yet, and the account with the address the provider verified was
- * linked to it now.
+ * linked to it now. `company_account`: the same of the member an owner took
+ * the account for, by its id in the provider's list.
  */
 export type ExternalSignInResult =
   | {
       outcome: "signed_in";
-      via: "linked" | "verified_email" | "invite" | "jit";
+      via: "linked" | "company_account" | "verified_email" | "invite" | "jit";
       userId: string;
       workspaceId: string;
       role: MembershipRole;
@@ -458,6 +464,10 @@ export type MemberRowRecord = MemberRecord & {
   endedByProvider: string | null;
   /** The provider that says their account with it is off, by name. */
   offAtProvider: string | null;
+  /** Enabling them takes a new account at a provider for theirs. */
+  newCompanyAccount: boolean;
+  /** The provider that may not show that it is them who signs in, by name. */
+  unsureAtProvider: string | null;
   /** What `token_revocations` of the list says, for a disabled member. */
   tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];

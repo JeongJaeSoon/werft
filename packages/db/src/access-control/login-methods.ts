@@ -22,6 +22,7 @@ import {
   webSessions,
 } from "../schema.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
+import { signedIn } from "./company-accounts.ts";
 import { lockSubjectAndProvider, signUpWithInvite } from "./identity.ts";
 import {
   confirmsPerson,
@@ -108,6 +109,7 @@ async function linkLoginMethod(
         ),
       );
     if (sameIssuer) return { outcome: "issuer_linked" };
+    await signedIn(tx, { ...input, as: "new" });
     await tx.insert(loginMethods).values({
       id: input.newLoginMethodId,
       userId: input.userId,

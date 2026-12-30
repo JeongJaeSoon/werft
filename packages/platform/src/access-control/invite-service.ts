@@ -216,6 +216,8 @@ export function createInviteService(deps: {
           company_account: {
             ended_by: row.endedByProvider,
             off_at: row.offAtProvider,
+            new_account: row.newCompanyAccount,
+            unsure_at: row.unsureAtProvider,
           },
           token_revocations: row.tokenRevocations,
           assigned_agents: row.assignedAgents,

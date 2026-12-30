@@ -69,6 +69,7 @@ export function registerMemberRoutes(
         context.get("caller"),
         params.user_id,
         body.reason ?? null,
+        body.new_company_account ?? false,
       );
       return jsonWithSchema(context, setAccessResponseSchema, {
         member: change.member,

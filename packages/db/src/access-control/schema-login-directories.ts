@@ -93,6 +93,19 @@ export const loginDirectoryPeople = pgTable(
     active: boolean(),
     /** The `active` that was last acted on: another one is news. */
     acted: boolean(),
+    /**
+     * The addresses the member's account had as it went off, or its name where
+     * it had none. Cleared once it is on with the same ones, or an owner turned
+     * the member on: left on an account that is on, it came back as another.
+     */
+    offAs: text("off_as").array(),
+    /**
+     * Set as an owner takes the account for the member's: its first sign-in is
+     * theirs in place of those before. By `address` or by the account's id, and
+     * by `id` only once one of those before was used. Null when there is none
+     * to come.
+     */
+    awaitsBy: text("awaits_by").$type<"address" | "id">(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -117,6 +130,10 @@ export const loginDirectoryPeople = pgTable(
       "login_directory_people_deleted_check",
       sql`${table.deletedAt} IS NULL OR ${table.active} IS NOT TRUE`,
     ),
+    check(
+      "login_directory_people_awaits_check",
+      sql`${table.awaitsBy} IN ('address', 'id')`,
+    ),
   ],
 );
 
@@ -129,5 +146,7 @@ export const heldAddressNotices = pgTable("held_address_notices", {
   // changes that person's access takes after the person.
   userId: uuid("user_id").primaryKey(),
   address: text().notNull(),
+  /** What they were told of it, as `HeldAs` names it. */
+  toldAs: text("told_as").notNull(),
   toldAt: timestamp("told_at", { withTimezone: true }).notNull(),
 });

@@ -24,7 +24,10 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { account, directory } from "@werft-ai/db/testing/login-directory";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
+import { allowFor } from "@werft-ai/db/testing/member-manage-allow";
+import { acting } from "@werft-ai/db/testing/people";
 import {
   createAuthorizationPolicy,
   createConversationHidingService,
@@ -1382,6 +1385,50 @@ describe("while password sign-in is closed", () => {
     }
   });
 });
+
+describe("to somebody who came back with a new company account", () => {
+  test("the role goes to them once they signed in with it", async () => {
+    const heir = { sub: "back-at-a", email: "back@example.com" };
+    const next = await joinAtA(heir);
+    const by = {
+      kind: "user",
+      id: sam.id,
+      ownerId: workspaceId,
+      actor: { userId: sam.id },
+    } as unknown as Parameters<typeof directory>[2];
+    const followed = await directory(db, KEY, by, "scim");
+    const listed = (externalId: string) =>
+      followed.add(account({ externalId, userName: heir.email }));
+    await followed.store.removePerson(followed.providerId, await listed("e-1"));
+    await listed("e-2");
+    const actor = acting(by);
+    const back = await schema.createPostgresMemberStore(db).setAccess({
+      decision: allowFor(actor),
+      actor,
+      userId: next.id,
+      scope: "membership",
+      disabled: false,
+      newCompanyAccount: true,
+      reason: null,
+      receiptId: randomUUID(),
+    });
+    expect(back.outcome).toBe("changed");
+    await db
+      .update(schema.memberships)
+      .set({ role: "owner" })
+      .where(eq(schema.memberships.userId, next.id));
+    const finish = await answered(await start(sam.session, next.id), a, {
+      ...SAM_AT_A,
+      auth_time: nowSeconds(),
+    });
+    expect(await expectNothingMoved(() => finish([sam.session]))).toEqual({
+      status: 409,
+      code: "REVISION_CONFLICT",
+      reason: "new_account_unused",
+    });
+  });
+});
+
 describe("deleting a hidden conversation after signing in again", () => {
   const hidden = async () => {
     const id = randomUUID();

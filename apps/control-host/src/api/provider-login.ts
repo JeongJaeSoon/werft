@@ -9,11 +9,12 @@ import {
   LOGIN_FLOW_TTL_MINUTES,
   REAUTH_REASONS,
 } from "@werft-ai/contracts";
-import type {
-  LoginProvider,
-  LoginProviderAdminStore,
-  LoginProviderEntryPreview,
-  LoginProviderStore,
+import {
+  accountIdOf,
+  type LoginProvider,
+  type LoginProviderAdminStore,
+  type LoginProviderEntryPreview,
+  type LoginProviderStore,
 } from "@werft-ai/platform";
 import { type Admission, admit, ownsAddress } from "./oidc/admission.ts";
 import {
@@ -84,6 +85,7 @@ function entryOf(
 ): LoginProviderTestEntry {
   if (admission === null) return "domain_not_allowed";
   if (known === "linked") return "signs_in";
+  if (known === "theirs") return "links";
   // Past a connection, only an address the provider vouches for decides
   // anything: without one no account is named, no invite found, nobody joins.
   if (known === "refused" || !admission.ownsEmail) return "refused";
@@ -604,6 +606,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
       const known = await admin.previewEntry({
         issuer: identity.issuer,
         subject: identity.subject,
+        accountId: accountIdOf(identity.issuer, identity.claims),
         email: identity.email,
       });
       const recorded = await admin.recordTest({

@@ -55,6 +55,21 @@ export type MemberNotice =
         held: string[];
         /** The same of accounts that are off: nobody was changed. */
         held_off: string[];
+        /**
+         * Members whose account was given another id and is theirs no more, by
+         * their address here: those who are in, and those who are not.
+         */
+        unlinked: string[];
+        unlinked_off: string[];
+        /** The primary owner's address, for `held` and the two above. */
+        primary_owner: string[];
+        /**
+         * Members, by their address here, who stay as they are: their account
+         * is on again with another address than it went off with.
+         */
+        renamed: string[];
+        /** Addresses whose own account signs in by another id than before. */
+        sign_in_changed: string[];
         /** The pending invites that ended with those disabled. */
         invites: number;
         /** The agents left with no active manager. */

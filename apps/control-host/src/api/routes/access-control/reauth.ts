@@ -170,6 +170,13 @@ export async function runReauthAction(
             undefined,
             { reason_code: outcome },
           );
+        case "new_account_unused":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "They came back with a new company account and have yet to sign in with it; the role can move to them after that",
+            undefined,
+            { reason_code: outcome },
+          );
         case "not_live_admin":
           throw new SessionServiceError(
             "REVISION_CONFLICT",

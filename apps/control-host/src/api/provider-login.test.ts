@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
@@ -936,6 +936,13 @@ describe("provider test sign-in", () => {
         entry: "signs_in",
       },
       {
+        // Nor of an account an owner took for a member's.
+        provider: { requireVerifiedEmail: false },
+        known: "theirs",
+        claims: silent,
+        entry: "links",
+      },
+      {
         provider: { allowedDomains: ["elsewhere.example"], jitRole: "member" },
         known: "none",
         claims: alice,
@@ -950,6 +957,55 @@ describe("provider test sign-in", () => {
       // The connection passed whoever the account is.
       expect(recorded, entry).toHaveLength(1);
     }
+  });
+});
+
+describe("the account's id beside its subject", () => {
+  const entra = `https://login.microsoftonline.com/${randomUUID()}/v2.0`;
+  test.each([
+    ["Entra ID", entra, true],
+    ["another service", null, false],
+  ])("a test asks by it at %s", async (_at, issuer, asks) => {
+    const { admin } = adminOf(issuer === null ? {} : { issuer });
+    const row = providerFor({
+      enabled: false,
+      ...(issuer !== null && { issuer }),
+    });
+    const asked: unknown[] = [];
+    const login = createProviderLogin({
+      providers: storeOf([row], CLIENT_SECRET),
+      admin: {
+        ...admin,
+        previewEntry: async ({ accountId }) => {
+          asked.push(accountId);
+          return "none";
+        },
+      },
+      consoleOrigin: CONSOLE_ORIGIN,
+      flowKey: FLOW_KEY,
+    });
+    const started = await login.startTest({
+      providerId: PROVIDER_ID,
+      userId: OWNER.userId,
+      sessionId: OWNER.sessionId,
+    });
+    const oid = randomUUID();
+    const back = await idp.authorize(started.authorizationUrl, {
+      ...alice,
+      oid,
+      ...(issuer !== null && { iss: issuer }),
+    });
+    await login.finishTest({
+      cookieValue: started.cookieValue,
+      providerId: PROVIDER_ID,
+      code: back.code,
+      state: back.state,
+      responseIssuer: undefined,
+      owner: OWNER,
+      receiptId: RECEIPT_ID,
+      requestId: REQUEST_ID,
+    });
+    expect(asked).toEqual([asks ? oid : null]);
   });
 });
 
@@ -1139,6 +1195,19 @@ describe("provider sign-in routes", () => {
       jitRole: null,
       ownsEmail: true,
     });
+  });
+
+  test("a sign-in at Entra ID passes the account's id down, and another service's does not", async () => {
+    const issuer = `https://login.microsoftonline.com/${randomUUID()}/v2.0`;
+    const oid = randomUUID();
+    const entra = harness({ provider: { issuer } });
+    expect((await entra.signIn({ ...alice, iss: issuer, oid })).status).toBe(
+      200,
+    );
+    expect(entra.calls[0]?.accountId).toBe(oid);
+    const other = harness();
+    await other.signIn({ ...alice, oid });
+    expect(other.calls[0]?.accountId).toBeNull();
   });
 
   test("JIT passes the member role down; a nameless account is named by its address", async () => {

@@ -143,6 +143,8 @@ const MEMBER_ROW: MemberRowRecord = {
   blockedAt: null,
   endedByProvider: null,
   offAtProvider: null,
+  newCompanyAccount: false,
+  unsureAtProvider: null,
   tokenRevocations: [],
   assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
@@ -212,12 +214,12 @@ function app(
             service.listFrozenSessions(asPerson(caller)),
           disableMember: (caller, id, reason) =>
             service.disableMember(asPerson(caller), id, reason),
-          enableMember: (caller, id, reason) =>
-            service.enableMember(asPerson(caller), id, reason),
+          enableMember: (caller, ...asked) =>
+            service.enableMember(asPerson(caller), ...asked),
           disableUser: (caller, id, reason) =>
             service.disableUser(asPerson(caller), id, reason),
-          enableUser: (caller, id, reason) =>
-            service.enableUser(asPerson(caller), id, reason),
+          enableUser: (caller, ...asked) =>
+            service.enableUser(asPerson(caller), ...asked),
           getDeparture: (caller, id) =>
             service.getDeparture(asPerson(caller), id),
           unblockMember: (caller, id) =>
@@ -392,7 +394,12 @@ describe("GET /v1/members", () => {
             unblock: { allowed: false, reason: "unchanged" },
           },
           blocked_at: null,
-          company_account: { ended_by: null, off_at: null },
+          company_account: {
+            ended_by: null,
+            off_at: null,
+            new_account: false,
+            unsure_at: null,
+          },
           token_revocations: [],
           assigned_agents: [
             {
@@ -921,6 +928,27 @@ describe.each([
       const last = await post(answering({ outcome: "last_owner" }));
       expect(last.status).toBe(409);
       expect((await errorOf(last)).code).toBe("LAST_OWNER");
+    });
+  }
+  if (!disabled) {
+    test("what the owner was told of a new company account goes with it, none when not said, and a refusal says it changed", async () => {
+      const asked: unknown[] = [];
+      const api = app(
+        store({
+          setAccess: async (input) => {
+            asked.push(input.newCompanyAccount);
+            return { outcome: "company_account_changed" };
+          },
+        }),
+      );
+      const refused = await post(api, {});
+      expect(refused.status).toBe(409);
+      expect(await errorOf(refused)).toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "company_account_changed" },
+      });
+      await post(api, { new_company_account: true });
+      expect(asked).toEqual([false, true]);
     });
   }
   if (!disabled && scope === "membership") {

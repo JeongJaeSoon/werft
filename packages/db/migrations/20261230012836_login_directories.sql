@@ -1,6 +1,7 @@
 CREATE TABLE "held_address_notices" (
 	"user_id" uuid PRIMARY KEY NOT NULL,
 	"address" text NOT NULL,
+	"told_as" text NOT NULL,
 	"told_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
@@ -33,10 +34,13 @@ CREATE TABLE "login_directory_people" (
 	"user_id" uuid,
 	"active" boolean,
 	"acted" boolean,
+	"off_as" text[],
+	"awaits_by" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"deleted_at" timestamp with time zone,
-	CONSTRAINT "login_directory_people_deleted_check" CHECK ("login_directory_people"."deleted_at" IS NULL OR "login_directory_people"."active" IS NOT TRUE)
+	CONSTRAINT "login_directory_people_deleted_check" CHECK ("login_directory_people"."deleted_at" IS NULL OR "login_directory_people"."active" IS NOT TRUE),
+	CONSTRAINT "login_directory_people_awaits_check" CHECK ("login_directory_people"."awaits_by" IN ('address', 'id'))
 );
 --> statement-breakpoint
 ALTER TABLE "memberships" ADD COLUMN "ended_by_provider_id" uuid;--> statement-breakpoint

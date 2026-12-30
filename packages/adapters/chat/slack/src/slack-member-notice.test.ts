@@ -91,6 +91,25 @@ const FOUND: MemberNotice = {
   facts: { name: "foo-utils", version: "1.0.6" },
 };
 const TAKEN: MemberNotice = { ...FOUND, kind: "malicious_package_taken" };
+const NO_ACCOUNTS: Extract<
+  MemberNotice,
+  { kind: "company_accounts_off" }
+>["facts"] = {
+  provider_id: "p-1",
+  provider_name: "Hanbit SSO",
+  disabled: [],
+  blocked: [],
+  unmatched: [],
+  held: [],
+  held_off: [],
+  unlinked: [],
+  unlinked_off: [],
+  primary_owner: [],
+  renamed: [],
+  sign_in_changed: [],
+  invites: 0,
+  agents: [],
+};
 
 const message = (
   notice: MemberNotice,
@@ -477,13 +496,8 @@ describe("what a notice says", () => {
 
   test("the owners are told whom the company turned off, and where to undo it", () => {
     const facts = {
-      provider_id: "p-1",
-      provider_name: "Hanbit SSO",
+      ...NO_ACCOUNTS,
       disabled: ["Kim", "Lee"],
-      blocked: [] as string[],
-      unmatched: [] as string[],
-      held: [] as string[],
-      held_off: [] as string[],
       invites: 1,
       agents: ["Docs"],
     };
@@ -505,29 +519,78 @@ describe("what a notice says", () => {
     expect(of({ disabled: many }, "en")).toContain("P9 and 2 more.");
   });
 
+  const toldOf = (
+    as: readonly (keyof typeof NO_ACCOUNTS)[],
+    locale: "ko" | "en" | "ja",
+  ) =>
+    message(
+      {
+        kind: "company_accounts_off",
+        facts: {
+          ...NO_ACCOUNTS,
+          ...Object.fromEntries(
+            as.map((one) => [one, ["kim@example.invalid"]]),
+          ),
+        },
+      },
+      locale,
+    ).text;
+
+  test("each way an account came apart from its member says what to do about that one", () => {
+    const title = (as: keyof typeof NO_ACCOUNTS, locale: "ko" | "en" | "ja") =>
+      toldOf([as], locale).split("\n")[0];
+    expect(title("unlinked", "ko")).toBe(
+      "회사 계정과 연결이 끊긴 멤버가 있습니다",
+    );
+    expect(title("unlinked_off", "en")).toBe(
+      "Members are no longer linked to their company accounts",
+    );
+    for (const as of ["primary_owner", "sign_in_changed"] as const) {
+      expect(title(as, "ja")).toBe(
+        "メンバーに対応付けていない会社のアカウントがあります",
+      );
+    }
+    const says = {
+      unlinked: [
+        "멤버 화면에서 비활성화한 뒤 다시 활성화하세요",
+        "then disable and re-enable them on the members screen",
+        "いったん無効化してから再有効化してください",
+      ],
+      unlinked_off: [
+        "멤버 화면에서 다시 활성화하세요",
+        "then re-enable them on the members screen",
+        "メンバー画面で再有効化してください",
+      ],
+      primary_owner: [
+        "프라이머리 오너를 넘긴 뒤 직접 비활성화하세요",
+        "hand the role over to another owner, then disable them yourself",
+        "引き継いでから、無効化してください",
+      ],
+      sign_in_changed: [
+        "내 계정의 로그인 수단에서 앞의 Hanbit SSO 연결을 해제하고 다시 연결하세요",
+        "disconnect Hanbit SSO under Sign-in methods in My account",
+        "アカウント画面のログイン方法で以前の Hanbit SSO の連携を解除してから",
+      ],
+      renamed: [
+        "같은 사람이면 멤버 화면에서 다시 활성화하세요",
+        "For the same person, re-enable them on the members screen",
+        "同じ人の場合は、メンバー画面で再有効化してください",
+      ],
+    } as const;
+    for (const [as, words] of Object.entries(says)) {
+      for (const [at, locale] of (["ko", "en", "ja"] as const).entries()) {
+        const text = toldOf([as as keyof typeof says], locale);
+        expect(text).toContain(words[at] ?? "");
+        expect(text).toContain("kim@example.invalid");
+      }
+    }
+  });
+
   test("an account that is no one member's is told in other words when one member has its email than when several do", () => {
     const of = (
       as: "unmatched" | "held" | "held_off",
       locale: "ko" | "en" | "ja",
-    ) =>
-      message(
-        {
-          kind: "company_accounts_off",
-          facts: {
-            provider_id: "p-1",
-            provider_name: "Hanbit SSO",
-            disabled: [],
-            blocked: [],
-            unmatched: [],
-            held: [],
-            held_off: [],
-            invites: 0,
-            agents: [],
-            [as]: ["kim@example.invalid"],
-          },
-        },
-        locale,
-      ).text;
+    ) => toldOf([as], locale);
     expect(of("unmatched", "ko")).toBe(
       "누구의 계정인지 정하지 못했습니다\n여러 멤버의 이메일이 한 Hanbit SSO 계정에 함께 등록되어 있어 누구의 계정인지 정하지 못했습니다: kim@example.invalid. 이 계정이 비활성화되어도 Werft에서는 아무도 비활성화하지 않습니다. 회사를 떠난 사람은 멤버 화면에서 직접 비활성화하세요.",
     );

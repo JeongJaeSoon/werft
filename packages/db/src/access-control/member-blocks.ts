@@ -32,6 +32,12 @@ export const MEMBERSHIP_ON = {
 };
 
 /**
+ * Turned on again with a company account behind it, by the company's word or
+ * as an owner takes a new one for theirs: whatever their role was, a member.
+ */
+export const BACK_AS_MEMBER = { ...MEMBERSHIP_ON, role: "member" };
+
+/**
  * Ends the person's open password link, if any. Ask with their user row
  * locked, for share at least: whoever makes one takes it for update.
  */

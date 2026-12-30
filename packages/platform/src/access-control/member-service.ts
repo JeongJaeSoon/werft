@@ -1,4 +1,5 @@
 import {
+  COMPANY_ACCOUNT_CHANGED,
   FROZEN_SESSION_LIST_LIMIT,
   type ListDepartedRequesterSessionsResponse,
   type ListFrozenSessionsResponse,
@@ -31,6 +32,13 @@ const REFUSALS = {
   emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
   company_account_off: COMPANY_ACCOUNT,
+  company_account_changed: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "Whether a new company account is taken for theirs is not as the request says; read the member again",
+      undefined,
+      { reason_code: COMPANY_ACCOUNT_CHANGED },
+    ),
   elsewhere: () =>
     new SessionServiceError(
       "FORBIDDEN",
@@ -86,6 +94,7 @@ export function createMemberService(deps: {
       userId: string;
       disabled: boolean;
       reason: string | null;
+      newCompanyAccount: boolean;
     },
   ): Promise<AccessChange> {
     const receiptId = newId();
@@ -98,6 +107,7 @@ export function createMemberService(deps: {
       scope: input.scope,
       disabled: input.disabled,
       reason: input.reason,
+      ...(!input.disabled && { newCompanyAccount: input.newCompanyAccount }),
       receiptId,
     });
     const done = accepted(result);
@@ -112,8 +122,13 @@ export function createMemberService(deps: {
 
   const access =
     (scope: AccessScope, disabled: boolean) =>
-    (caller: Caller, userId: string, reason: string | null = null) =>
-      setAccess(caller, { scope, userId, disabled, reason });
+    (
+      caller: Caller,
+      userId: string,
+      reason: string | null = null,
+      newCompanyAccount = false,
+    ) =>
+      setAccess(caller, { scope, userId, disabled, reason, newCompanyAccount });
 
   return {
     disableMember: access("membership", true),

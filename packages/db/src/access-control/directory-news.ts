@@ -26,9 +26,11 @@ import {
   companyAccountOff,
   directoryActs,
   listedAsAnother,
+  onAsAnother,
 } from "./company-accounts.ts";
-import { MEMBERSHIP_ON } from "./member-blocks.ts";
+import { BACK_AS_MEMBER, BLOCK_OFF } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
+import { isPrimaryOwner } from "./people-locks.ts";
 
 // What a provider says of an account is kept first (`active`), and acted on
 // after: `acted` is the word that was, so one that failed is taken up again.
@@ -46,26 +48,42 @@ export type DirectoryNewsParts = AccessEndsParts & {
     as: "unmatched" | "held_off",
   ): Promise<void>;
   /**
-   * Tells the owners of an account whose address stays with somebody else's;
-   * false when there was no way to.
+   * Tells the owners of an account that was not taken for the member's who has
+   * the address. False when no owner could be told.
    */
   tellOwnersOfHeldAddress(
     tx: Database,
     news: { workspaceId: string; providerId: string; account: string },
+    as: HeldAs | "primary_owner",
   ): Promise<boolean>;
 };
 
 /**
- * Tells the owners that another account has a member's address, once until the
- * member is let back in, however often it is tried.
+ * How an account and a member came apart: another one has their address
+ * (`held`), theirs was given another id while they are in or not (`unlinked`,
+ * `unlinked_off`), theirs went off and is on again with another address
+ * (`renamed`), or the same one signs in by another id (`sign_in_changed`).
+ */
+export type HeldAs =
+  | "held"
+  | "unlinked"
+  | "unlinked_off"
+  | "renamed"
+  | "sign_in_changed";
+
+/**
+ * Tells the owners that an account is not taken for a member's, once until the
+ * member is let back in or theirs is linked again, however often it is tried.
  */
 export async function tellOfHeldAddress(
   tx: Database,
   userId: string,
   news: { workspaceId: string; providerId: string; account: string },
+  as: HeldAs,
   parts: Pick<DirectoryNewsParts, "tellOwnersOfHeldAddress">,
 ): Promise<void> {
-  const said = { address: news.account, toldAt: DB_NOW };
+  const said = { address: news.account, toldAs: as, toldAt: DB_NOW };
+  const { toldAs } = heldAddressNotices;
   // Of two at once, one waits here and then finds it told.
   const first = await tx
     .insert(heldAddressNotices)
@@ -73,12 +91,76 @@ export async function tellOfHeldAddress(
     .onConflictDoUpdate({
       target: heldAddressNotices.userId,
       set: said,
-      setWhere: ne(heldAddressNotices.address, news.account),
+      // Told again only where there is another thing to do than they were told.
+      setWhere: sql`${heldAddressNotices.address} <> ${news.account} OR ${
+        as === "sign_in_changed"
+          ? sql`false`
+          : as === "renamed"
+            ? ne(toldAs, as)
+            : eq(toldAs, "sign_in_changed")
+      }`,
     })
     .returning({ userId: heldAddressNotices.userId });
-  if (first.length > 0 && !(await parts.tellOwnersOfHeldAddress(tx, news))) {
-    await addressSettled(tx, userId);
-  }
+  if (first.length === 0) return;
+  // Turning somebody off and on is not for the primary owner.
+  const primary =
+    as !== "sign_in_changed" &&
+    as !== "renamed" &&
+    (await isPrimaryOwner(tx, userId, null));
+  const told = await parts.tellOwnersOfHeldAddress(
+    tx,
+    news,
+    primary ? "primary_owner" : as,
+  );
+  if (!told) await addressSettled(tx, userId);
+}
+
+/** Tells the owners that the member's account was given another id. */
+export async function tellOfUnlinked(
+  tx: Database,
+  userId: string,
+  providerId: string,
+  parts: DirectoryNewsParts,
+): Promise<void> {
+  // Whatever they were told before was of an account that was still theirs.
+  await addressSettled(tx, userId);
+  const as = (await isIn(tx, userId)) ? "unlinked" : "unlinked_off";
+  await tellOfMember(tx, userId, providerId, as, parts);
+}
+
+/** `tellOfHeldAddress` by the address the member has here. */
+async function tellOfMember(
+  tx: Database,
+  userId: string,
+  providerId: string,
+  as: HeldAs,
+  parts: DirectoryNewsParts,
+): Promise<void> {
+  const workspaceId = await parts.ownerWorkspace(tx);
+  const [member] = await tx
+    .select({ account: users.email })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (workspaceId === null || !member) return;
+  const news = { workspaceId, providerId, ...member };
+  await tellOfHeldAddress(tx, userId, news, as, parts);
+}
+
+type Named = Pick<Row, "addresses" | "userName">;
+
+/** What an account is known by: its addresses, or its name when it has none. */
+const namesOf = ({ addresses, userName }: Named): string[] =>
+  addresses.length > 0 ? addresses : [userName.toLowerCase()];
+
+/** `offAs` once the account is on: null where it is on as what it went off as. */
+export function stillOffAs(
+  offAs: string[] | null,
+  account: Named,
+): string[] | null {
+  const now = new Set(namesOf(account));
+  return offAs?.length === now.size && offAs.every((name) => now.has(name))
+    ? null
+    : offAs;
 }
 
 /** Whether they are a member who is neither disabled nor blocked. */
@@ -242,7 +324,7 @@ async function link(
         : await listedAsAnother(tx, row, userId);
     if (!another) {
       // An account they had, deleted at the provider since, is theirs no more.
-      await tx
+      const before = await tx
         .update(loginDirectoryPeople)
         .set({ userId: null, acted: sql`${loginDirectoryPeople.active}` })
         .where(
@@ -250,10 +332,20 @@ async function link(
             eq(loginDirectoryPeople.providerId, row.providerId),
             eq(loginDirectoryPeople.userId, userId),
           ),
-        );
+        )
+        .returning({ offAs: loginDirectoryPeople.offAs });
+      // Theirs is back: that it comes apart again is news.
+      if (before.length > 0) await addressSettled(tx, userId);
+      // Deleted and made anew, it went off as the one before did.
+      const offAs =
+        before.find((one) => one.offAs !== null)?.offAs ?? namesOf(row);
       await tx
         .update(loginDirectoryPeople)
-        .set({ userId })
+        .set({
+          userId,
+          offAs: row.active ? stillOffAs(offAs, row) : offAs,
+          awaitsBy: null,
+        })
         .where(eq(loginDirectoryPeople.id, row.id));
       return userId;
     }
@@ -269,11 +361,13 @@ async function link(
       await parts.tellOwnersOfUnmatched(tx, news, "unmatched");
     } else if (!row.active) {
       // Asks them to turn the member off, who may be already.
-      if (await isIn(tx, userId)) {
+      if (await isPrimaryOwner(tx, userId, null)) {
+        await parts.tellOwnersOfHeldAddress(tx, news, "primary_owner");
+      } else if (await isIn(tx, userId)) {
         await parts.tellOwnersOfUnmatched(tx, news, "held_off");
       }
     } else if (by === "address") {
-      await tellOfHeldAddress(tx, userId, news, parts);
+      await tellOfHeldAddress(tx, userId, news, "held", parts);
     }
   }
   await actedOn(tx, row);
@@ -304,13 +398,16 @@ async function act(
       : target.disabledVia) === LINKS
   ) {
     const elsewhere = await companyAccountOff(tx, { userId: person.userId });
+    const renamed = await onAsAnother(tx, person.userId);
     if (elsewhere !== null) {
       await handEndTo(tx, person, elsewhere.id);
+    } else if (renamed !== null) {
+      await tellOfMember(tx, person.userId, renamed, "renamed", parts);
     } else {
       const disabled = target.membershipDisabledAt !== null;
       await tx
         .update(memberships)
-        .set({ ...MEMBERSHIP_ON, ...(disabled && { role: "member" }) })
+        .set(disabled ? BACK_AS_MEMBER : BLOCK_OFF)
         .where(
           and(
             eq(memberships.workspaceId, person.workspaceId),

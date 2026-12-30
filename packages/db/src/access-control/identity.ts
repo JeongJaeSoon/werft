@@ -55,10 +55,17 @@ import {
 } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
 import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
-import { notDeleted } from "../soft-delete.ts";
+import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { signsInAsAnother, workspaceToJoin } from "./company-accounts.ts";
+import {
+  accountToJoin,
+  joinsByAddress,
+  signedIn,
+  signsInAsAnother,
+  waysIn,
+  workspaceToJoin,
+} from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
@@ -85,6 +92,7 @@ import {
   lockInviteParties,
   namePrimaryOwner,
 } from "./people-locks.ts";
+import { deletePhotoFrom } from "./profiles.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
@@ -946,15 +954,10 @@ export async function verifiedEmailJoinOf(
   const [sameIssuer] = await db
     .select({ id: loginMethods.id })
     .from(loginMethods)
-    .where(
-      and(
-        eq(loginMethods.userId, userId),
-        eq(loginMethods.kind, "oidc"),
-        eq(loginMethods.issuer, issuer),
-        notDeleted(loginMethods),
-      ),
-    );
-  return sameIssuer ? "link_required" : membership;
+    .where(waysIn(userId, issuer));
+  return sameIssuer && !(await joinsByAddress(db, { userId, issuer }))
+    ? "link_required"
+    : membership;
 }
 
 type VerifiedEmailLink =
@@ -986,14 +989,7 @@ type VerifiedEmailLink =
  */
 async function linkByVerifiedEmail(
   tx: Database,
-  input: Pick<
-    ExternalSignInInput,
-    "issuer" | "subject" | "newLoginMethodId" | "receiptId" | "requestId"
-  > & {
-    vouchedEmail: string;
-    providerId: string;
-    session: Omit<WebSessionInput, "userId" | "loginMethodId">;
-  },
+  input: LinkInput & { vouchedEmail: string },
 ): Promise<VerifiedEmailLink> {
   const [user] = await tx
     .select({ id: users.id, disabledAt: users.disabledAt })
@@ -1006,17 +1002,105 @@ async function linkByVerifiedEmail(
   if (await signsInAsAnother(tx, signsIn)) return { outcome: "address_held" };
   const membership = await verifiedEmailJoinOf(tx, user.id, input.issuer);
   if (typeof membership === "string") return { outcome: membership };
+  return linkAndSignIn(tx, input, {
+    userId: user.id,
+    membership,
+    via: "verified_email",
+    emailAtLink: input.vouchedEmail,
+  });
+}
+
+type LinkInput = Pick<
+  ExternalSignInInput,
+  | "issuer"
+  | "subject"
+  | "accountId"
+  | "newLoginMethodId"
+  | "receiptId"
+  | "requestId"
+> & {
+  providerId: string;
+  session: Omit<WebSessionInput, "userId" | "loginMethodId">;
+};
+
+/**
+ * Signs a new account in, by the id the provider's list has for it, as the
+ * member an owner took it for. No word on its address is asked for. Null where
+ * it is nobody's (`accountToJoin`). Locks the user as `linkByVerifiedEmail`.
+ */
+async function linkByCompanyAccount(tx: Database, input: LinkInput) {
+  const userId = await accountToJoin(tx, input);
+  if (userId === null) return null;
+  const [user] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  const membership = user ? await landingOf(tx, user.id) : null;
+  // Asked again under the lock: another sign-in may have come first.
+  if (!membership || (await accountToJoin(tx, input)) !== userId) return null;
+  return linkAndSignIn(tx, input, {
+    userId,
+    membership,
+    via: "company_account",
+    emailAtLink: null,
+  });
+}
+
+/**
+ * Links the account to the person, whose row is locked, unconfirmed, and signs
+ * them in. What they signed in with at the provider before, which is only left
+ * where this one takes its place, ends with its sessions.
+ */
+async function linkAndSignIn(
+  tx: Database,
+  input: LinkInput,
+  {
+    userId,
+    membership,
+    via,
+    emailAtLink,
+  }: {
+    userId: string;
+    membership: LiveMembership;
+    via: "verified_email" | "company_account";
+    emailAtLink: string | null;
+  },
+) {
+  const replaced = await tx
+    .update(loginMethods)
+    .set(deletedBy(userId))
+    .where(waysIn(userId, input.issuer))
+    .returning({ id: loginMethods.id });
+  if (replaced.length > 0) {
+    const revoked = await tx
+      .update(webSessions)
+      .set({ revokedAt: DB_NOW })
+      .where(
+        and(
+          inArray(
+            webSessions.loginMethodId,
+            replaced.map(({ id }) => id),
+          ),
+          isNull(webSessions.revokedAt),
+        ),
+      )
+      .returning({ id: webSessions.id });
+    await wakeRevokedWebSessions(tx, revoked);
+    for (const { id } of replaced) await deletePhotoFrom(tx, id);
+  }
+  await signedIn(tx, { ...input, userId, as: "new" });
   await tx.insert(loginMethods).values({
     id: input.newLoginMethodId,
-    userId: user.id,
+    userId,
     kind: "oidc",
     issuer: input.issuer,
     subject: input.subject,
-    emailAtLink: input.vouchedEmail,
+    emailAtLink,
     lastLoginAt: DB_NOW,
     confirmed: false,
   });
-  // The receipt a link from a session writes, marked as made by address.
+  // The receipt a link from a session writes, marked as made by neither.
   await receiptWrites.insertRequestReceipt(tx, {
     id: input.receiptId,
     ownerId: membership.workspaceId,
@@ -1031,22 +1115,25 @@ async function linkByVerifiedEmail(
       login_method_id: input.newLoginMethodId,
       provider_id: input.providerId,
       issuer: input.issuer,
-      via: "verified_email",
+      via,
+      ...(replaced.length > 0 && {
+        replaced_login_method_ids: replaced.map(({ id }) => id),
+      }),
     },
     actor: {
-      principal: { kind: "user", id: user.id },
-      actor_user_id: user.id,
+      principal: { kind: "user", id: userId },
+      actor_user_id: userId,
       agent_id: null,
     },
   });
   const { expiresAt } = await insertWebSession(tx, {
     ...input.session,
-    userId: user.id,
+    userId,
     loginMethodId: input.newLoginMethodId,
   });
   return {
-    outcome: "signed_in",
-    userId: user.id,
+    outcome: "signed_in" as const,
+    userId,
     ...membership,
     expiresAt,
   };
@@ -1125,8 +1212,9 @@ async function insertInviteTaken(
 
 /**
  * The first-entry rules for an external login, first match wins: a linked
- * (issuer, subject) signs in as its user; otherwise an address the provider
- * vouches for that already has an account is linked to it
+ * (issuer, subject) signs in as its user; otherwise a new account an owner took
+ * for a member's is linked to them (linkByCompanyAccount), or an address the
+ * provider vouches for that already has an account to that one
  * (linkByVerifiedEmail), and only an address with no account may be admitted by
  * a live invite or by JIT. Concurrent first logins of one external account
  * are serialised by the advisory lock, so the second one finds the link the
@@ -1176,6 +1264,7 @@ export async function signInWithExternalIdentity(
       if (!stillLinked) {
         return { outcome: "rejected" };
       }
+      await signedIn(tx, { ...input, userId: linked.userId, as: "before" });
       const { expiresAt } = await insertWebSession(tx, {
         ...input.session,
         userId: linked.userId,
@@ -1189,6 +1278,9 @@ export async function signInWithExternalIdentity(
         expiresAt,
       };
     }
+    const providerId = input.provider.id;
+    const known = await linkByCompanyAccount(tx, { ...input, providerId });
+    if (known) return { ...known, via: "company_account" };
     // Past this point everything is decided by the address.
     const email = input.email;
     if (email === null) {
@@ -1212,7 +1304,7 @@ export async function signInWithExternalIdentity(
       const joined = await linkByVerifiedEmail(tx, {
         ...input,
         vouchedEmail: email,
-        providerId: input.provider.id,
+        providerId,
       });
       if (joined.outcome !== "signed_in") {
         // The account was read before its row lock; one removed meanwhile

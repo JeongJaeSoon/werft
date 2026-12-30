@@ -64,6 +64,7 @@ import {
   addressStays,
   companyAccountOff,
   companyAccountsOff,
+  newAccountsOf,
 } from "./company-accounts.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
@@ -756,19 +757,22 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
-      const [administered, teams, activity, off, [counted]] = await Promise.all(
-        [
+      const disabled = page.flatMap((row) =>
+        (row.membershipDisabledAt ?? row.userDisabledAt) ? [row.userId] : [],
+      );
+      const [administered, teams, activity, off, anew, [counted]] =
+        await Promise.all([
           assignedAgents(db, workspaceId, userIds),
           teamsOf(db, workspaceId, userIds),
           lastActivity(db, userIds),
           companyAccountsOff(db, userIds),
+          newAccountsOf(db, disabled),
           db
             .select({ total: count() })
             .from(memberships)
             .innerJoin(users, eq(users.id, memberships.userId))
             .where(matching),
-        ],
-      );
+        ]);
       return {
         items: page.map(
           ({
@@ -786,6 +790,8 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             blockedAt,
             endedByProvider,
             offAtProvider: off.get(row.userId) ?? null,
+            newCompanyAccount: anew.has(row.userId),
+            unsureAtProvider: anew.get(row.userId)?.unsureAt ?? null,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             assignedAgents: administered.get(row.userId) ?? [],

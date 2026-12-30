@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { signInWithExternalIdentity } from "./access-control/identity.ts";
 import { lockedProvider, unfollow } from "./access-control/login-providers.ts";
+import { findPgError } from "./control-shared.ts";
 import { createPostgresMemberStore } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -55,18 +56,42 @@ integration("a followed provider's accounts", () => {
     await database.drop();
   }, 60_000);
 
-  /** Until another connection waits for a lock. */
-  async function somebodyWaits() {
+  /** Until so many other connections wait for a lock. */
+  async function somebodyWaits(many = 1) {
     for (let tries = 0; tries < 400; tries += 1) {
       const waiting = rowsOf<{ pid: number }>(
         await db.execute(sql`
           SELECT pid FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock'`),
       );
-      if (waiting.length > 0) return;
+      if (waiting.length >= many) return;
       await Bun.sleep(25);
     }
     throw new Error("nobody waited");
+  }
+
+  const enable = (who: Caller, scope: "membership" | "account") =>
+    createPostgresMemberStore(db).setAccess({
+      decision: allowFor(acting(admin)),
+      actor: acting(admin),
+      userId: idOf(who),
+      scope,
+      disabled: false,
+      reason: null,
+      receiptId: randomUUID(),
+    });
+
+  /** Ends it; the one PostgreSQL stopped for the other's sake goes `again`. */
+  const orAgain = (first: Promise<unknown>, again: () => Promise<unknown>) =>
+    first.catch(async (error) => {
+      if (!findPgError(error, "40P01")) throw error;
+      return { again };
+    });
+  async function bothEnd(...both: ReturnType<typeof orAgain>[]) {
+    for (const ended of await Promise.all(both)) {
+      const { again } = (ended ?? {}) as { again?: () => Promise<unknown> };
+      await again?.();
+    }
   }
 
   test("what it says is acted on after whoever stops following it, and changes nobody", async () => {
@@ -106,15 +131,7 @@ integration("a followed provider's accounts", () => {
       await add(account({ externalId: "e-1", userName: email })),
     );
     await add(account({ externalId: "e-2", userName: email }));
-    await createPostgresMemberStore(db).setAccess({
-      decision: allowFor(acting(admin)),
-      actor: acting(admin),
-      userId: idOf(who),
-      scope: "membership",
-      disabled: false,
-      reason: null,
-      receiptId: randomUUID(),
-    });
+    await enable(who, "membership");
     const signIn = async (subject: string) =>
       (
         await signInWithExternalIdentity(db, {
@@ -144,6 +161,83 @@ integration("a followed provider's accounts", () => {
       ).outcome;
     const both = await Promise.all([signIn("s-1"), signIn("s-2")]);
     expect(both.sort()).toEqual(["address_held", "signed_in"]);
+  }, 60_000);
+
+  test("an account listed anew as an owner turns the member on is theirs in the end", async () => {
+    const { store, providerId, add, says } = await directory(
+      db,
+      key,
+      admin,
+      "scim",
+    );
+    const who = await person(db, w.workspaceId, "member");
+    const email = addressOf(who);
+    const said = account({ externalId: "e-1", userName: email });
+    const old = await add(said);
+    await store.removePerson(providerId, old);
+    // Taken first by whoever takes the member's accounts in order.
+    await db.execute(sql`
+      UPDATE login_directory_people
+      SET id = '00000000-0000-4000-8000-000000000001' WHERE id = ${old}::uuid`);
+    const both: ReturnType<typeof orAgain>[] = [];
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`login-email:${email}`}))`,
+      );
+      both.push(orAgain(add(said), () => store.actOnNews()));
+      await somebodyWaits(1);
+      const on = () => enable(who, "membership");
+      both.push(orAgain(on(), on));
+      await somebodyWaits(2);
+    });
+    await bothEnd(...both);
+    expect(await accessOf(db, who)).toBe("in");
+    const { people } = await store.listPeople({
+      providerId,
+      filter: null,
+      offset: 0,
+      limit: 10,
+    });
+    expect(people).toHaveLength(1);
+    await says(people[0]?.id ?? "", false);
+    expect(await accessOf(db, who)).toBe("disabled:login_provider");
+  }, 60_000);
+
+  test("an account given another id as an owner turns the person's own on: both hold in the end", async () => {
+    const { store, providerId, add } = await directory(db, key, admin, "scim");
+    const who = await person(db, w.workspaceId, "member");
+    const email = addressOf(who);
+    const id = await add(account({ externalId: "e-1", userName: email }));
+    await db.execute(
+      sql`UPDATE users SET disabled_at = now() WHERE id = ${idOf(who)}::uuid`,
+    );
+    await db.execute(sql`
+      CREATE FUNCTION slow_keep() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN PERFORM pg_sleep(2); RETURN NEW; END $$`);
+    await db.execute(sql`
+      CREATE TRIGGER slow_keep BEFORE INSERT ON login_directory_people
+      FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL)
+      EXECUTE FUNCTION slow_keep()`);
+    try {
+      const change = () =>
+        store.changePerson(providerId, id, () =>
+          account({ externalId: "e-2", userName: email }),
+        );
+      const on = () => enable(who, "account");
+      const changed = orAgain(change(), change);
+      await Bun.sleep(500);
+      await bothEnd(changed, orAgain(on(), on));
+    } finally {
+      await db.execute(sql`DROP TRIGGER slow_keep ON login_directory_people`);
+      await db.execute(sql`DROP FUNCTION slow_keep()`);
+    }
+    expect((await store.findPerson(providerId, id))?.externalId).toBe("e-2");
+    const [user] = rowsOf<{ off: boolean }>(
+      await db.execute(sql`
+        SELECT disabled_at IS NOT NULL AS off FROM users
+        WHERE id = ${idOf(who)}::uuid`),
+    );
+    expect(user).toEqual({ off: false });
   }, 60_000);
 
   test("two checks at once are taken one after the other", async () => {

@@ -36,7 +36,7 @@ import {
 } from "../secrets/index.ts";
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
-import { signsInAsAnother } from "./company-accounts.ts";
+import { accountToJoin, signsInAsAnother } from "./company-accounts.ts";
 import { forgetDirectoryWord } from "./directory-news.ts";
 import { verifiedEmailJoinOf } from "./identity.ts";
 import {
@@ -971,6 +971,8 @@ export function createPostgresLoginProviderAdminStore(
           .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)));
         return user && (await landingOf(db, user.id)) ? "linked" : "refused";
       }
+      const member = await accountToJoin(db, input);
+      if (member !== null && (await landingOf(db, member))) return "theirs";
       if (input.email === null) return "none";
       const [account] = await db
         .select({ id: users.id, disabledAt: users.disabledAt })

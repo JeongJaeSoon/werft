@@ -4360,7 +4360,7 @@ export interface paths {
         put?: never;
         /**
          * Enable a disabled member again
-         * @description Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
+         * @description Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`), `new_company_account` that is not as the member list says now (`company_account_changed`). Whose company account is a new one comes back as a member. Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4470,7 +4470,7 @@ export interface paths {
         put?: never;
         /**
          * Lift an account suspension
-         * @description The same rules as suspending. Revoked web sessions and personal keys stay revoked. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).
+         * @description The same rules as suspending. Revoked web sessions and personal keys stay revoked. What a followed sign-in provider says of their account refuses it, and has them come back as a member, as it does with a disabled member. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -12097,6 +12097,8 @@ export interface components {
         SetAccessRequest: {
             /** @description At most 1024 bytes of UTF-8 */
             reason?: string;
+            /** @description Enabling only: `company_account.new_account` of the member list, as whoever enables them saw it. False when left out. When it is not so any more, nobody is enabled: 409 REVISION_CONFLICT, `details.reason_code: company_account_changed`. */
+            new_company_account?: boolean;
         };
         ProviderLoginCallbackRequest: {
             /** Format: uuid */
@@ -16607,6 +16609,10 @@ export interface components {
                     ended_by: string | null;
                     /** @description The sign-in provider, by name, that says their account with it is off now: until it turns them on, they cannot be enabled here. Null when none does. */
                     off_at: string | null;
+                    /** @description Whether enabling the disabled member takes a new account, which a sign-in provider's list has with their address, for theirs. They come back as a member then, whatever their role was, and sign in with the new account. */
+                    new_account: boolean;
+                    /** @description With `new_account`: the sign-in provider, by name, that may not show at a sign-in that it is the same person, so they may not be able to sign in with the new account. Null when none. */
+                    unsure_at: string | null;
                 };
                 /** @description Of a disabled member: the tokens of their own connections that are not known to be revoked at the service. Absent from a server older than the field. */
                 token_revocations?: {
@@ -31671,7 +31677,7 @@ export interface operations {
             /**
              * @description - `LOGIN_LINK_REQUIRED`: The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.
              *     - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), came back with a new company account and has yet to sign in with it (`new_account_unused`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).
              *     - `REQUEST_STALE`: The request was made against state that has since moved on. A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or the person is shown another number of sessions with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden, or not in the person's list.
              */
             409: {
@@ -32150,7 +32156,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The other person is not an active owner of this workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The other person is not an active owner of this workspace (`details.reason_code: not_eligible`), came back with a new company account and has yet to sign in with it (`new_account_unused`), or has no password while password sign-in is closed (`no_password`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -60630,7 +60636,10 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `ACCOUNT_DISABLED`: The account is suspended. Lift the suspension before changing the role or enabling the membership. */
+            /**
+             * @description - `ACCOUNT_DISABLED`: The account is suspended. Lift the suspension before changing the role or enabling the membership.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -60640,7 +60649,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "ACCOUNT_DISABLED";
+                            code?: "ACCOUNT_DISABLED" | "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -61262,6 +61271,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };

@@ -44,6 +44,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   ASSIGNABLE_ACTIONS,
   type AuthorizationPolicy,
+  accountIdOf,
   callerFor,
   passwordClosedTo as closedToPassword,
   guestUse,
@@ -928,6 +929,7 @@ export function registerPublicAuthRoutes(
         },
         issuer: identity.issuer,
         subject: identity.subject,
+        accountId: accountIdOf(identity.issuer, identity.claims),
         email: identity.email,
         displayName: displayNameFor(identity),
         jitRole: admission.jitRole,

@@ -68,7 +68,12 @@ import {
   lockLoginSettings,
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import { BLOCK_OFF, DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
+import {
+  BACK_AS_MEMBER,
+  BLOCK_OFF,
+  DEPARTED_AT,
+  MEMBERSHIP_ON,
+} from "./member-blocks.ts";
 import {
   isPrimaryOwner,
   leftWithoutAdmin,
@@ -496,29 +501,39 @@ async function setAccess(
       return { outcome: "emergency_login" };
     }
     // Last of what may refuse, as it writes whose account it takes them for.
-    if (!disabled && !(await letBackIn(tx, userId, actor.userId))) {
-      return { outcome: "company_account_off" };
+    const back = disabled
+      ? null
+      : await letBackIn(tx, userId, actor.userId, input.newCompanyAccount);
+    if (back === "off") return { outcome: "company_account_off" };
+    if (back === "not_as_expected") {
+      return { outcome: "company_account_changed" };
     }
+    // With a new account of the company's they come back as they do by its word.
+    const asMember = back === "new_account";
 
+    const theirs = and(
+      eq(memberships.workspaceId, workspaceId),
+      eq(memberships.userId, userId),
+    );
     if (scope === "membership") {
       await tx
         .update(memberships)
         .set(
           disabled
             ? offVia({ via: "manager", providerId: null })
-            : MEMBERSHIP_ON,
+            : asMember
+              ? BACK_AS_MEMBER
+              : MEMBERSHIP_ON,
         )
-        .where(
-          and(
-            eq(memberships.workspaceId, workspaceId),
-            eq(memberships.userId, userId),
-          ),
-        );
+        .where(theirs);
     } else {
       await tx
         .update(users)
         .set({ disabledAt: disabled ? DB_NOW : null })
         .where(eq(users.id, userId));
+      if (asMember) {
+        await tx.update(memberships).set({ role: "member" }).where(theirs);
+      }
     }
     // A disable is never refused for the agents it leaves with no manager; it
     // names them instead, those of this workspace.
@@ -565,6 +580,7 @@ async function setAccess(
         : {
             reason: input.reason,
             sessions_released: effects.sessionsReleased,
+            ...(asMember && { role: "member", previous_role: target.role }),
           },
     });
     return {
@@ -618,7 +634,7 @@ function unblock(
         ? { outcome: "self_protected" }
         : { outcome: "unchanged", member: memberRecord(target) };
     }
-    if (!(await letBackIn(tx, userId, actor.userId))) {
+    if ((await letBackIn(tx, userId, actor.userId)) === "off") {
       return { outcome: "company_account_off" };
     }
     await tx

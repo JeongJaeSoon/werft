@@ -42,6 +42,8 @@ export type SetAccessResult =
   | { outcome: "elsewhere" }
   /** Enabling: a sign-in provider says their account with it is off. */
   | { outcome: "company_account_off" }
+  /** Enabling: `newCompanyAccount` is not so, or no longer. */
+  | { outcome: "company_account_changed" }
   // What `memberVerdict` refuses.
   | { outcome: "self_protected" | "account_disabled" }
   | { outcome: "actor_inactive" };
@@ -142,6 +144,12 @@ export interface MemberStore {
     scope: AccessScope;
     disabled: boolean;
     reason: string | null;
+    /**
+     * Enabling: whether the manager was told that a new company account is
+     * taken for theirs, with which they come back as a member. Not checked
+     * when left out.
+     */
+    newCompanyAccount?: boolean;
     receiptId: string;
   }): Promise<SetAccessResult>;
   /** What a disable would leave the team to see to; null for no member. */

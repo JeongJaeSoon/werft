@@ -60,6 +60,7 @@ export {
   uuidIn,
 } from "./conversation-visibility.ts";
 export { departedPastKeeping, holdPastKeeping } from "./departed-traces.ts";
+export type { HeldAs } from "./directory-news.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
 export { handedScope } from "./handed-scope.ts";

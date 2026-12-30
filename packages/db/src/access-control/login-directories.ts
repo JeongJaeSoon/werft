@@ -22,7 +22,9 @@ import {
   countUnasked,
   type DirectoryNewsParts,
   isIn,
+  stillOffAs,
   tellOfHeldAddress,
+  tellOfUnlinked,
 } from "./directory-news.ts";
 import {
   DIRECTORY_REFRESH_TOKEN_PURPOSE,
@@ -56,6 +58,12 @@ const personOf = (row: Row): DirectoryPerson => ({
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
+
+/** `offAs` of an account that goes off, or stays so: as it was until then. */
+const OFF_AS = sql`coalesce(${loginDirectoryPeople.offAs},
+  CASE WHEN cardinality(${loginDirectoryPeople.addresses}) > 0
+    THEN ${loginDirectoryPeople.addresses}
+    ELSE ARRAY[lower(${loginDirectoryPeople.userName})] END)`;
 
 const listed = (providerId: string, more?: SQL) =>
   and(
@@ -205,12 +213,14 @@ export function createPostgresLoginDirectoryStore(
         const known = row.externalId ?? row.formerExternalId;
         const renumbered =
           said.externalId !== null && said.externalId !== known;
-        const given = renumbered && (await isGivenAway(tx, row, known));
+        const given =
+          renumbered && (await isGivenAway(tx, row, known)) ? row.userId : null;
         const [written] = await tx
           .update(loginDirectoryPeople)
           .set({
             ...columnsOf(said),
             formerExternalId: said.externalId === null ? known : null,
+            offAs: said.active ? stillOffAs(row.offAs, said) : OFF_AS,
             // Whose it is under the new id is looked at as of a new account.
             ...((given || row.userId === null) && renumbered
               ? { userId: null, acted: null }
@@ -218,7 +228,11 @@ export function createPostgresLoginDirectoryStore(
           })
           .where(where)
           .returning();
-        if (given) await keepAsDeleted(tx, row, known);
+        if (given) {
+          await keepAsDeleted(tx, row, known);
+          // Here, as the account may no longer have any address of theirs.
+          await tellOfUnlinked(tx, given, providerId, parts);
+        }
         return written;
       }),
 
@@ -226,7 +240,12 @@ export function createPostgresLoginDirectoryStore(
       const removed = await change(providerId, async (tx) => {
         const [row] = await tx
           .update(loginDirectoryPeople)
-          .set({ active: false, deletedAt: DB_NOW, updatedAt: DB_NOW })
+          .set({
+            active: false,
+            offAs: OFF_AS,
+            deletedAt: DB_NOW,
+            updatedAt: DB_NOW,
+          })
           .where(listed(providerId, eq(loginDirectoryPeople.id, id)))
           .returning();
         return row;
@@ -369,14 +388,16 @@ export function createPostgresLoginDirectoryStore(
         .where(eq(users.email, address));
       if (workspaceId === null || !provider || !holder) return;
       const { userId } = holder;
-      // Named is the provider that says so, not the one they came by.
-      const providerId =
-        (await addressGivenAway(db, { address, userId })) ?? provider.id;
+      // Named is the provider that says so, not the one they came by. None
+      // does of an account that is theirs and signs in by another id.
+      const by = await addressGivenAway(db, { address, userId });
+      const providerId = by ?? provider.id;
       await db.transaction((tx) =>
         tellOfHeldAddress(
           tx,
           userId,
           { workspaceId, providerId, account: address },
+          by === null ? "sign_in_changed" : "held",
           parts,
         ),
       );
@@ -437,6 +458,9 @@ async function keepGoogleAccounts(
   await tx.execute(sql`
     UPDATE login_directory_people p
     SET addresses = said.addresses, active = said.active,
+        off_as = CASE WHEN NOT said.active THEN coalesce(p.off_as, p.addresses)
+          WHEN p.off_as <@ said.addresses AND p.off_as @> said.addresses
+          THEN NULL ELSE p.off_as END,
         company_id = ${companyId},
         deleted_at = CASE WHEN said.deleted
           THEN coalesce(p.deleted_at, clock_timestamp()) END,

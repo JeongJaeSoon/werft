@@ -505,6 +505,12 @@ export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
  */
 export const COMPANY_ACCOUNT_OFF = "company_account_off";
 
+/**
+ * `details.reason_code` where enabling a member would take a new company
+ * account for theirs and the request did not say so, or the other way round.
+ */
+export const COMPANY_ACCOUNT_CHANGED = "company_account_changed";
+
 export const memberViewSchema = z
   .object({
     user_id: userIdSchema,
@@ -611,6 +617,14 @@ export const memberRowSchema = memberViewSchema
         off_at: z.string().nullable().meta({
           description:
             "The sign-in provider, by name, that says their account with it is off now: until it turns them on, they cannot be enabled here. Null when none does.",
+        }),
+        new_account: z.boolean().meta({
+          description:
+            "Whether enabling the disabled member takes a new account, which a sign-in provider's list has with their address, for theirs. They come back as a member then, whatever their role was, and sign in with the new account.",
+        }),
+        unsure_at: z.string().nullable().meta({
+          description:
+            "With `new_account`: the sign-in provider, by name, that may not show at a sign-in that it is the same person, so they may not be able to sign in with the new account. Null when none.",
         }),
       })
       .strict()
@@ -765,6 +779,10 @@ export const setAccessRequestSchema = z
         description: `At most ${ACCESS_REASON_MAX_BYTES} bytes of UTF-8`,
       })
       .optional(),
+    new_company_account: z.boolean().optional().meta({
+      description:
+        "Enabling only: `company_account.new_account` of the member list, as whoever enables them saw it. False when left out. When it is not so any more, nobody is enabled: 409 REVISION_CONFLICT, `details.reason_code: company_account_changed`.",
+    }),
   })
   .strict();
 
