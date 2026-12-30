@@ -37,7 +37,9 @@ export const namedPersonSchema = z
     }),
   })
   .strict();
-export type NamedPerson = z.infer<typeof namedPersonSchema>;
+export type NamedPerson = z.infer<typeof namedPersonSchema> & {
+  nickname: string;
+};
 
 /** The people an answer's rows name; one of no membership here has no entry. */
 export const namedPeopleSchema = z.array(namedPersonSchema).optional().meta({
