@@ -18,6 +18,7 @@ import {
   goOnFromSave,
   type SavedPoint,
   savedPointOf,
+  type WentOnSaid,
   waitingAtSave,
   wentOnBefore,
   wentOnOfTurn,
@@ -182,27 +183,33 @@ export async function messageGoesOnFromSave(
  */
 export const turnGoesOnColumns = () => ({
   startedOver: startedOverOfTurn,
-  wentOnMs: wentOnOfTurn,
+  wentOn: wentOnOfTurn,
   cutTurnRetry: cutTurnRetryOf,
 });
 
 /** A row of `turnGoesOnColumns` with what it says, and nothing for the rest. */
 export function withHowItGoesOn<Rest>({
   startedOver,
-  wentOnMs,
+  wentOn,
   cutTurnRetry,
   ...rest
 }: Rest & {
   startedOver: boolean | null;
-  wentOnMs: number | null;
+  wentOn: WentOnSaid | null;
   cutTurnRetry: "again" | "gave_up" | null;
 }) {
+  const savedAt =
+    wentOn === null || wentOn.savedMs === null
+      ? null
+      : new Date(wentOn.savedMs);
   return {
     ...rest,
     ...(startedOver !== null && {
       startedOver: { outsideUnknown: startedOver },
     }),
-    ...(wentOnMs !== null && { wentOnFrom: new Date(Number(wentOnMs)) }),
+    ...(wentOn?.stopped
+      ? { stoppedUnsaved: { savedAt } }
+      : savedAt !== null && { wentOnFrom: savedAt }),
     ...(cutTurnRetry !== null && { cutTurnRetry }),
   };
 }
@@ -260,7 +267,7 @@ export async function continuesFromSave(
     session.id,
     session.unsavedTurnSequence + 1,
   );
-  if (next === null) return null;
+  if (!next?.savedAt) return null;
   const [out] = await db
     .select({ id: turns.id })
     .from(turns)

@@ -1505,6 +1505,59 @@ describe("a call that a stop cut", async () => {
     },
   );
 
+  const emergency = {
+    ...stopped("emergency_stopped"),
+    status: "failed" as const,
+  };
+
+  test("is stopped too when an emergency stop ended its turn, which one of another turn or one with a result is not", () => {
+    const events = [
+      call("a"),
+      result("a", false),
+      call("b"),
+      result("b"),
+      call("c"),
+      call("d"),
+      frame("use-e", "2", "1", {
+        event: "tool_use",
+        data: {
+          type: "assistant",
+          tool_call: { id: "e", name: "Bash", input: {} },
+        },
+      }),
+    ];
+    const next = {
+      ...turn("2", "Go on", null),
+      status: "running" as const,
+    };
+    expect(outcomes(events, [emergency, next])).toEqual([
+      "ended",
+      "failed",
+      "stopped",
+      "stopped",
+      "ended",
+    ]);
+    expect(outcomes([call("a")], [stopped("execution_gone")])).toEqual([
+      "ended",
+    ]);
+  });
+
+  test.each([
+    ["ko", "멈춤"],
+    ["en", "Stopped"],
+    ["ja", "停止"],
+  ] as const)(
+    "says so in words in %s after an emergency stop, which leaves it no result",
+    (locale, word) => {
+      const view = show(locale, [call("a")], { turns: [emergency] });
+      expect(group(view)).toEndWith(word);
+      expect(rows(view)).toEqual([
+        { text: expect.stringMatching(new RegExp(`${word}$`)), red: false },
+      ]);
+      view.unmount();
+    },
+  );
+
   test.each([
     [
       "what it says it is for",

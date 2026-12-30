@@ -38,6 +38,7 @@ import { hasRestorePoint } from "./pause-policy.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
 import { type CutOffBehind, readCutOffBehind } from "./put-first.ts";
 import { personWaitsOnTurn } from "./queue-keys.ts";
+import { byEmergencyStop } from "./saved-point.ts";
 import { type StoppedBy, turnStoppedBy } from "./session-rest.ts";
 import {
   lostWakeupLine,
@@ -124,6 +125,17 @@ export function unsavedWorkLine(everSaved: boolean): string {
  */
 export const WENT_ON_LINE =
   "This session goes on from its last save: the conversation and the workspace folder are back as they were at that save, and the files changed after it are gone. No request made after that save is run again by itself. What was done outside the workspace since (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.";
+
+/**
+ * The same of a session an emergency stop cut off before that work was saved,
+ * with why.
+ */
+export function stoppedUnsavedLine(everSaved: boolean): string {
+  const stop = "An emergency stop cut this session off";
+  return everSaved
+    ? `${stop} before the work after its last save was saved. ${WENT_ON_LINE}`
+    : `${stop} before any of its work was saved: the conversation starts over. The workspace folder may still hold files and branches from that work, so check what is there first. No request made before the stop is run again by itself. What was done outside the workspace (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.`;
+}
 
 /** Before the list of what that cut-off work was doing outside. */
 export const UNCONFIRMED_LINE =
@@ -504,8 +516,19 @@ async function unsavedWork(
     if ("text" in read) requests.push(read.text);
   }
   const cut = await cutOffWork(tx, turn.sessionId, unsaved);
+  const [stop] = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM session_endings se JOIN turns gone ON gone.id = se.turn_id
+      WHERE se.session_id = ${turn.sessionId}::uuid
+        AND gone.sequence = ${unsaved.turn} AND ${byEmergencyStop("se")}
+      LIMIT 1`),
+  );
   const line = [
-    cut === null ? unsavedWorkLine(unsaved.everSaved) : WENT_ON_LINE,
+    stop !== undefined
+      ? stoppedUnsavedLine(unsaved.everSaved)
+      : cut === null
+        ? unsavedWorkLine(unsaved.everSaved)
+        : WENT_ON_LINE,
     ...(cut === null || cut.done.length === 0
       ? []
       : [CONFIRMED_LINE, ...cut.done.map((item) => `- ${item}`)]),

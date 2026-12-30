@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   checkpointBlockReasonSchema,
   type SaveBlock,
+  TURN_EMERGENCY_STOPPED_REASON,
   UNSAVED_WORK_DROPPED_SUBTYPE,
   type UnsavedLeftFor,
 } from "@werft-ai/contracts";
@@ -15,7 +16,16 @@ import {
   storedPendingReasonHoldsWork,
   UNSAVED_RULES,
 } from "@werft-ai/platform";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -33,6 +43,7 @@ import {
 } from "./context-gap.ts";
 import { pushKeepsWork, savesStillFail } from "./ending-rows.ts";
 import type { Fenced, SessionRow } from "./fence.ts";
+import { hasRestorePoint } from "./pause-policy.ts";
 import { saveBlockOfRow, saveCauseTold } from "./save-block-row.ts";
 import { savedAtOf, UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { askersOf } from "./session-endings.ts";
@@ -43,7 +54,7 @@ import {
   mayLeaveUnsaved,
   stayedSinceLastTurn,
 } from "./slot-room.ts";
-import { leftUnknown } from "./status-sets.ts";
+import { leftUnknown, notBeforeInput } from "./status-sets.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
 /** What stands in the way of these does not end by itself. */
@@ -349,6 +360,88 @@ export async function leaveUnsaved(
     checkpointPendingCause: null,
     checkpointPendingAttemptId: null,
     ...UNSAVED_TOLD_CLEARED,
+  };
+}
+
+/**
+ * The same for a session an emergency stop cut off, which waits for no save:
+ * the last turn a worker was handed is given up where a turn that ended is
+ * not in the last save, and where there is no save at all. The stop's own
+ * update writes `set` with the rest, and `tell` puts it on the stream after
+ * it; the thread hears of it under the next answer, since no post goes out
+ * while the stop holds. Null, and nothing written, for a session that is
+ * saved or that `failsToSave` leaves to a person. Called with the session row
+ * held, once the stop has ended its running turns.
+ */
+export async function leaveUnsavedAtStop(
+  tx: Database,
+  session: SessionRow,
+  now: Date,
+): Promise<{
+  set: Partial<typeof sessions.$inferInsert>;
+  tell(): Promise<void>;
+} | null> {
+  if (
+    session.contextRestartRequestedAt !== null ||
+    storedPendingReasonHoldsWork(session.checkpointPendingReason)
+  ) {
+    return null;
+  }
+  const saved = hasRestorePoint(session);
+  if (saved && !contextGap(session, await contextCoverage(tx, session))) {
+    return null;
+  }
+  const [last] = await tx
+    .select({ id: turns.id, sequence: turns.sequence })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, session.id),
+        isNotNull(turns.deliveryStartedAt),
+        ne(turns.status, "cancelled"),
+        notBeforeInput,
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  const settled = Math.max(
+    session.unsavedTurnSequence ?? 0,
+    session.contextResetTurnSequence ?? 0,
+  );
+  if (last === undefined || last.sequence <= settled) return null;
+  const savedAt = await savedAtOf(tx, session);
+  await tx.insert(sessionEndings).values({
+    receiptId: randomUUID(),
+    sessionId: session.id,
+    turnId: last.id,
+    openPushIds: [],
+    savedAt,
+    continuedAt: now,
+    nextLookAt: null,
+    createdAt: now,
+  });
+  return {
+    set: {
+      unsavedTurnSequence: last.sequence,
+      checkpointPendingReason: null,
+      checkpointPendingCause: null,
+      checkpointPendingAttemptId: null,
+      ...UNSAVED_TOLD_CLEARED,
+    },
+    tell: () =>
+      recordEvent(tx, {
+        sessionId: session.id,
+        type: "system",
+        payload: {
+          type: "system",
+          subtype: UNSAVED_WORK_DROPPED_SUBTYPE,
+          saved_at: savedAt?.toISOString() ?? null,
+          left_for: TURN_EMERGENCY_STOPPED_REASON,
+          repository: hasRepository(session),
+        },
+        turnRowId: null,
+        now,
+      }),
   };
 }
 
