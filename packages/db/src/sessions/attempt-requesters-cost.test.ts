@@ -131,17 +131,16 @@ describe("whoever counted before counts still", () => {
         visit(cause + 1, true);
       }
       if (!delivered) return;
+      // The input of a turn taken up again is that of the one that took it up,
+      // so it counts where that one does, however far back.
+      let counts = true;
       for (let at = sequence; ; ) {
         const { prepended = null, skipped = null } = made[at - 1] ?? {};
         if (prepended === null || prepended >= at) return;
         if (skipped === TURN_EMERGENCY_STOPPED_REASON) return;
-        if (skipped === null || skipped === "left_trace")
-          visit(prepended, false);
-        if (
-          at === sequence &&
-          ["continuation", "retry"].includes(skipped ?? "")
-        )
-          visit(prepended, true);
+        const again = skipped === "continuation" || skipped === "retry";
+        if (!again) counts = skipped === null || skipped === "left_trace";
+        if (counts) visit(prepended, again && at === sequence);
         at = prepended;
       }
     };
@@ -169,6 +168,86 @@ describe("whoever counted before counts still", () => {
     skipped: fc.constantFrom(null, ...PREPEND_SKIP_REASONS),
   });
 
+  /** Writes `made` as the session's turns and holds the statement to the model. */
+  const check = async (
+    made: readonly Made[],
+    sequence: number,
+    prepended: number | null,
+  ) => {
+    const { sessionId } = world;
+    const session = {
+      none: undefined,
+      here: sessionId,
+      HERE: sessionId.toUpperCase(),
+      elsewhere: randomUUID(),
+    };
+    await db.execute(sql`DELETE FROM turns WHERE session_id = ${sessionId}`);
+    await db.insert(schema.turns).values(
+      made.map(({ kind, method, from, prepended, skipped }, index) => ({
+        sessionId,
+        sequence: index + 1,
+        message: "hi",
+        status: "completed",
+        requesterKind: kind,
+        requesterId: randomUUID(),
+        requesterAuth: {
+          method,
+          ...(from && {
+            carried_from: {
+              turn: from.turn,
+              session_id: session[from.at as keyof typeof session],
+            },
+          }),
+        },
+        prependedTurn: prepended,
+        prependSkipReason: prepended === null ? null : skipped,
+      })) as (typeof schema.turns.$inferInsert)[],
+    );
+    const counted = await turnRequestersOf(db, {
+      sessionId,
+      sequence,
+      prepended,
+    });
+    const named = [sequence, prepended ?? sequence];
+    const before = await countedBefore(named);
+    const now = counted.map((turn) => turn.sequence);
+    expect(now).toEqual(carriedBy(made, named));
+    expect(now).toEqual(expect.arrayContaining(before));
+    return { now, before };
+  };
+
+  test("counts the input a turn took up again, when that turn is handed on", async () => {
+    const plain = {
+      kind: "user",
+      method: undefined,
+      from: null,
+      prepended: null,
+      skipped: null,
+    };
+    const { now } = await check(
+      [
+        plain,
+        plain,
+        plain,
+        { ...plain, prepended: 1, skipped: "continuation" },
+        plain,
+        plain,
+        { ...plain, skipped: "emergency_stopped" },
+        {
+          ...plain,
+          method: "follow_up",
+          from: { turn: "1\n", at: "HERE" },
+          prepended: 5,
+          skipped: "retry",
+        },
+        { ...plain, prepended: 4, skipped: "left_trace" },
+      ],
+      12,
+      9,
+    );
+    expect(now).toEqual([1, 4, 9]);
+  });
+
   test("for any turns, however they carry one another", async () => {
     let carried = 0;
     await assertProperty(
@@ -177,47 +256,7 @@ describe("whoever counted before counts still", () => {
         fc.integer({ min: 1, max: LAST }),
         fc.option(fc.integer({ min: 1, max: LAST })),
         async (made, sequence, prepended) => {
-          const { sessionId } = world;
-          const session = {
-            none: undefined,
-            here: sessionId,
-            HERE: sessionId.toUpperCase(),
-            elsewhere: randomUUID(),
-          };
-          await db.execute(
-            sql`DELETE FROM turns WHERE session_id = ${sessionId}`,
-          );
-          await db.insert(schema.turns).values(
-            made.map(({ kind, method, from, prepended, skipped }, index) => ({
-              sessionId,
-              sequence: index + 1,
-              message: "hi",
-              status: "completed",
-              requesterKind: kind,
-              requesterId: randomUUID(),
-              requesterAuth: {
-                method,
-                ...(from && {
-                  carried_from: {
-                    turn: from.turn,
-                    session_id: session[from.at as keyof typeof session],
-                  },
-                }),
-              },
-              prependedTurn: prepended,
-              prependSkipReason: prepended === null ? null : skipped,
-            })) as (typeof schema.turns.$inferInsert)[],
-          );
-          const counted = await turnRequestersOf(db, {
-            sessionId,
-            sequence,
-            prepended,
-          });
-          const named = [sequence, prepended ?? sequence];
-          const before = await countedBefore(named);
-          const now = counted.map((turn) => turn.sequence);
-          expect(now).toEqual(carriedBy(made, named));
-          expect(now).toEqual(expect.arrayContaining(before));
+          const { before } = await check(made, sequence, prepended);
           if (before.length > 2) carried += 1;
         },
       ),
