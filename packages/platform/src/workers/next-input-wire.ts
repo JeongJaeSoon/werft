@@ -1,5 +1,6 @@
 import {
   type NextInputResponse,
+  TURN_INTERRUPT_REASON,
   WORKER_CHANGE_REASON,
 } from "@werft-ai/contracts";
 import type { NextInputResult } from "./ports/worker-unit-of-work.ts";
@@ -11,7 +12,12 @@ import type { NextInputResult } from "./ports/worker-unit-of-work.ts";
 export function stopsOnWire(
   result: Pick<
     Extract<NextInputResult, { outcome: "ok" }>,
-    "blocked" | "draining" | "leaveUnsaved" | "stopBackground" | "workerChange"
+    | "blocked"
+    | "draining"
+    | "leaveUnsaved"
+    | "stopBackground"
+    | "stoppedByPerson"
+    | "workerChange"
   >,
 ): Pick<
   NextInputResponse,
@@ -28,9 +34,11 @@ export function stopsOnWire(
         ? { draining: true }
         : {}),
     ...(result.stopBackground ? { stop_background: true } : {}),
-    ...(result.workerChange
-      ? { stop_background_for: WORKER_CHANGE_REASON }
-      : {}),
+    ...(result.stoppedByPerson
+      ? { stop_background_for: TURN_INTERRUPT_REASON }
+      : result.workerChange
+        ? { stop_background_for: WORKER_CHANGE_REASON }
+        : {}),
     ...(result.leaveUnsaved ? { leave_unsaved: true } : {}),
   };
 }

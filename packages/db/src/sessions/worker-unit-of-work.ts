@@ -142,6 +142,11 @@ import {
   turnEndedLastBy,
   turnWroteEvents,
 } from "./attempt-stream.ts";
+import {
+  backgroundStopAsked,
+  REFUSED_WHEN_QUIET,
+  settleBackgroundStops,
+} from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { turnEnded } from "./budget-ended.ts";
 import {
@@ -2052,6 +2057,17 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         if (await pauseForTokens(tx, sources, fenced, input, now)) return none;
+        // Ahead of a turn in line too: that one waits for the save, or for the
+        // next worker.
+        if (
+          !draining &&
+          !modelGone &&
+          !overBudget &&
+          head?.turn.attemptId !== fence.attemptId &&
+          (await backgroundStopAsked(tx, fence.attemptId))
+        ) {
+          return { ...none, stopBackground: true, stoppedByPerson: true };
+        }
         // A seat handover asked of this launch: told on a poll that hands
         // out nothing, taken back for a turn. A worker already going goes.
         const handover =
@@ -2271,7 +2287,8 @@ export function createPostgresWorkerUnitOfWork(
         (row.attempt.model !== null &&
           row.attempt.model !== row.session.model) ||
         budgetExceeded(row.session, input.budget) ||
-        row.headDeliverable === true
+        row.headDeliverable === true ||
+        (await backgroundStopAsked(db, fence.attemptId))
       );
     },
 
@@ -2590,6 +2607,10 @@ export function createPostgresWorkerUnitOfWork(
             };
           }
           checkpointRevision = advanced.revision;
+          await settleBackgroundStops(tx, sources, {
+            attemptId: fence.attemptId,
+            at: now,
+          });
         }
 
         const ended = await turnEnded(tx, input, fenced.session, turn.id);
@@ -2883,6 +2904,10 @@ export function createPostgresWorkerUnitOfWork(
             currentRevision: advanced.currentRevision,
           };
         }
+        await settleBackgroundStops(tx, sources, {
+          attemptId: fence.attemptId,
+          at: now,
+        });
         // The session's durability changed with no turn event to say so.
         await notifyAfterCommit(tx, "session_events", fence.sessionId);
         return {
@@ -2924,6 +2949,16 @@ export function createPostgresWorkerUnitOfWork(
             await recordPendingReason(tx, notices, fenced, refused),
             "session pending reason",
           );
+          if (REFUSED_WHEN_QUIET.includes(pendingReason)) {
+            await settleBackgroundStops(tx, sources, {
+              attemptId: fence.attemptId,
+              at: input.now,
+            });
+          }
+          // Whether work runs behind the turn changed, with no event of it.
+          if (pendingReason !== fenced.session.checkpointPendingReason) {
+            await notifyAfterCommit(tx, "session_events", fence.sessionId);
+          }
         }
         return {
           outcome: "ok",
@@ -3252,6 +3287,12 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
+      if (session.checkpointPendingAttemptId !== null) {
+        await settleBackgroundStops(tx, sources, {
+          attemptId: session.checkpointPendingAttemptId,
+          at: now,
+        });
+      }
       const lost = await failLostWorkerTurns(tx, {
         session,
         now,

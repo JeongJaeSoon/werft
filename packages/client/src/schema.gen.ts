@@ -3843,7 +3843,7 @@ export interface paths {
          *
          *     The session then rests until a person sends a message; one stopped with an API key goes on with the next message of the same key too. The stopped turn never runs again by itself, though its worker is lost or the server restarts. Input no person sent starts no turn of its own, whether it came before the interrupt or after: its turn ends `cancelled` (`terminal_reason: taken_along`) and its receipt `failed`, and its text goes to the agent as material with the next message. Work the session handed to other agents and still under way ends with it; an answer that had come back is kept as such input, and the model is told which work was not finished. What a person had queued goes on at once. An interrupt by someone who may not control the session stops that turn alone, and the session does not rest: only a wait that turn set, and the answer to work it handed on, stay until they, whoever asked for the turn, or someone who may control the session sends a message. A routine's runs are not held, and end no rest.
          *
-         *     Accepted while the turn runs: the receipt settles when the turn ends, with a result of `{turn_id, terminal, no_op}`. A new request for a turn that has already ended answers `receipt_status: succeeded` at once, and its receipt says `no_op: true` with the terminal the turn reached on its own: the interrupt did nothing. An interrupt accepted while the turn ran is `no_op: true` too when the turn got to another terminal first; when the turn's outcome is unknown, so is the receipt (`status: unknown`, `no_op: false`). A replayed Idempotency-Key answers the receipt's current status instead.
+         *     Accepted while the turn runs: the receipt settles when the turn ends, with a result of `{turn_id, terminal, no_op}`. A new request for a turn that has already ended answers `receipt_status: succeeded` at once, and its receipt says `no_op: true` with the terminal the turn reached on its own: the interrupt did nothing. While work that turn left running goes on (`background_work` on the session's detail), the interrupt stops that work instead, on the same terms: its receipt is `accepted`, and settles with `no_op: false` once none of it runs, or as `unknown` when that was not seen in time; the session keeps its context. An interrupt accepted while the turn ran is `no_op: true` too when the turn got to another terminal first; when the turn's outcome is unknown, so is the receipt (`status: unknown`, `no_op: false`). A replayed Idempotency-Key answers the receipt's current status instead.
          *
          *     **Scope:** `sessions:control` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -13922,6 +13922,11 @@ export interface components {
             } | null;
             /** @description The requests GET /v1/sessions/{id}/pending-requests lists, counted in the same read as status, parked sessions included: status reads needs_input exactly when this is above zero and the session would otherwise read running or, parked, idle. */
             pending_request_count: number;
+            /** @description What still runs in the background after the session's last turn `turn_id` ended, while no turn is open: POST /v1/sessions/{id}/interrupt with that turn stops it. `stopping` while its worker is told to; false again once that has taken two minutes. Null when nothing runs. Absent from a server older than the field, whose interrupt does not stop it. */
+            background_work?: {
+                turn_id: string;
+                stopping: boolean;
+            } | null;
             attention: ({
                 /** @constant */
                 code: "PAUSE_BLOCKED";
@@ -57296,7 +57301,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The interrupt is stored (`accepted`), or the turn had already ended (`succeeded`, `no_op: true` on the receipt). */
+            /** @description The interrupt is stored (`accepted`), or the turn had already ended with nothing left running (`succeeded`, `no_op: true` on the receipt). */
             202: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

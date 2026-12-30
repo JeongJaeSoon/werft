@@ -59,16 +59,14 @@ describe("nextInputResponseSchema stop_background_for", () => {
     ...extra,
   });
 
-  test("carries what the stop is for", () => {
-    expect(
-      nextInputResponseSchema.parse(
-        stop({ stop_background_for: "worker_change" }),
-      ),
-    ).toMatchObject({
-      stop_background: true,
-      stop_background_for: "worker_change",
-    });
-  });
+  test.each(["worker_change", "turn_interrupted"])(
+    "carries what the stop is for: %s",
+    (stop_background_for) => {
+      expect(
+        nextInputResponseSchema.parse(stop({ stop_background_for })),
+      ).toMatchObject({ stop_background: true, stop_background_for });
+    },
+  );
 
   test("a worker still stops for a reason it does not know, and one from before the field for any", () => {
     for (const stop_background_for of ["something_new", 7, null]) {

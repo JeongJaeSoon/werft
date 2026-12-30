@@ -1,0 +1,283 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type CheckpointBlockReason,
+  webSessionIdSchema,
+} from "@werft-ai/contracts";
+import type { Caller, WorkerFence, WorkerGateway } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import {
+  createPostgresSessionReader,
+  createPostgresTurnInterrupts,
+  createPostgresWorkerUnitOfWork,
+  expireOverdueInterrupts,
+} from "../index.ts";
+import * as schema from "../schema.ts";
+import { controlIntents } from "../schema.ts";
+import { finalizeTurn, testWorkerGateway } from "../testing/gateway.ts";
+import { newWorkspaceAdmin, person } from "../testing/people.ts";
+import {
+  type Running,
+  sessionAtWork,
+  type Worker,
+} from "../testing/session-at-work.ts";
+import { receiptRow, sendInput } from "../testing/sessions.ts";
+import { sampleAppSessionCatalog } from "../testing/spec-pins.ts";
+
+// A turn that ended with work still running behind it, and a person who stops
+// that work: from the press until the worker runs none of it.
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+let owner: Caller;
+let gateway: WorkerGateway;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+}, 60_000);
+
+afterAll(() => client.close());
+
+beforeEach(async () => {
+  const { actor, ...admin } = await newWorkspaceAdmin(db);
+  if (!actor) throw new Error("no owner");
+  const webSessionId = webSessionIdSchema.parse(randomUUID());
+  owner = { ...admin, actor: { ...actor, webSessionId } };
+  gateway = testWorkerGateway(db, sampleAppSessionCatalog());
+});
+
+const { goes, noOneSends, running, setAside } = sessionAtWork(() => ({
+  db,
+  gateway,
+  owner,
+}));
+
+const work = () => createPostgresWorkerUnitOfWork(db);
+const fenceOf = ({ scope }: Worker): WorkerFence => ({
+  sessionId: scope.session_id,
+  attemptId: scope.attempt_id,
+  leaseEpoch: scope.lease_epoch,
+  executionGeneration: scope.execution_generation,
+  authRevision: scope.auth_revision,
+});
+
+const cannotSave = (worker: Worker, pendingReason: CheckpointBlockReason) =>
+  work().checkpointStateAtomic({
+    fence: fenceOf(worker),
+    now: new Date(),
+    pendingReason,
+  });
+const saves = (worker: Running) =>
+  work().commitCheckpointAtomic({
+    fence: fenceOf(worker),
+    now: new Date(),
+    turnId: worker.turnId,
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `manifests/${worker.sessionId}/0`,
+      manifest_sha256: "c".repeat(64),
+    },
+  });
+
+/** Its turn ended, and left work running. */
+async function leftRunning(): Promise<Running> {
+  const worker = await running();
+  await finalizeTurn(gateway, worker, worker.turnId, null);
+  await cannotSave(worker, "background_writer");
+  return worker;
+}
+
+async function stops(
+  worker: Running,
+  principal = owner,
+  as: { ofRestart?: true; ofMessage?: true } = {},
+) {
+  const result = await createPostgresTurnInterrupts(db).interruptAtomic({
+    ...as,
+    principal,
+    sessionId: worker.sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    targetTurnId: worker.turnId,
+  });
+  if (result.outcome !== "accepted") throw new Error(result.outcome);
+  return result.response;
+}
+
+const shown = async ({ sessionId }: Worker) =>
+  (await createPostgresSessionReader(db).getSession(owner.ownerId, sessionId))
+    ?.background_work;
+const polls = async (worker: Worker) => {
+  const { input, stop_background, stop_background_for } =
+    await gateway.nextInput(worker.principal, worker.scope);
+  return { input: input?.message, stop_background, stop_background_for };
+};
+const settled = async (receiptId: string) => {
+  const { status, result } = await receiptRow(db, receiptId);
+  return { status, result };
+};
+/** The stops were asked for this long ago. */
+const askedAgo = (ms: number) =>
+  db
+    .update(controlIntents)
+    .set({ issuedAt: new Date(Date.now() - ms) })
+    .where(eq(controlIntents.kind, "interrupt"));
+
+const TOLD = {
+  input: undefined,
+  stop_background: true,
+  stop_background_for: "turn_interrupted",
+} as const;
+const NOTHING = {
+  input: undefined,
+  stop_background: undefined,
+  stop_background_for: undefined,
+};
+const STOPPED = {
+  status: "succeeded" as const,
+  result: { turn_id: "1", terminal: "completed", no_op: false },
+};
+
+test("a waiting worker is told at once, and the stop is one only when the work is seen to have ended", async () => {
+  const worker = await leftRunning();
+  const pending = () =>
+    work().nextInputPending({
+      fence: fenceOf(worker),
+      budget: { costUsd: 1_000, tokens: null },
+    });
+  expect(await shown(worker)).toEqual({ turn_id: "1", stopping: false });
+  expect(await pending()).toBe(false);
+  expect(await polls(worker)).toEqual(NOTHING);
+
+  const { receipt_id, receipt_status } = await stops(worker);
+  expect(receipt_status).toBe("accepted");
+  expect(await pending()).toBe(true);
+  expect(await polls(worker)).toEqual(TOLD);
+  // Not stopped yet, whatever it was told.
+  await cannotSave(worker, "background_writer");
+  expect(await shown(worker)).toEqual({ turn_id: "1", stopping: true });
+  expect(await settled(receipt_id)).toEqual({
+    status: "accepted",
+    result: null,
+  });
+
+  await saves(worker);
+  expect(await settled(receipt_id)).toEqual(STOPPED);
+  expect(await shown(worker)).toBeNull();
+  expect(await polls(worker)).toEqual(NOTHING);
+});
+
+test("the session's open screens hear when work runs behind the turn and when it no longer does", async () => {
+  const worker = await running();
+  await finalizeTurn(gateway, worker, worker.turnId, null);
+  let heard = 0;
+  const stop = await client.listen("session_events", (payload) => {
+    if (payload === worker.sessionId) heard += 1;
+  });
+  await cannotSave(worker, "background_writer");
+  await cannotSave(worker, "background_writer");
+  expect(heard).toBe(1);
+  await cannotSave(worker, "publish_failed");
+  expect(heard).toBe(2);
+  await stop();
+});
+
+test.each([{ ofRestart: true }, { ofMessage: true }] as const)(
+  "a stop that is a step of something else (%p) leaves the work alone",
+  async (as) => {
+    const worker = await leftRunning();
+    expect((await stops(worker, owner, as)).receipt_status).toBe("succeeded");
+    expect(await shown(worker)).toEqual({ turn_id: "1", stopping: false });
+  },
+);
+
+test("after it only a person's word takes the session on", async () => {
+  const worker = await leftRunning();
+  await stops(worker);
+  await saves(worker);
+  await noOneSends(worker.sessionId, "the build finished");
+  expect(await setAside(worker.sessionId)).toEqual(["the build finished"]);
+  expect((await polls(worker)).input).toBeUndefined();
+  await sendInput(db, owner, worker.sessionId, "go on");
+  expect((await polls(worker)).input).toContain("go on");
+});
+
+test.each([
+  [
+    "a save that failed for another reason",
+    (worker: Running) => cannotSave(worker, "publish_failed"),
+  ],
+  ["its worker's exit", (worker: Running) => goes["with no word"](worker)],
+])("the work is known to have ended by %s too", async (_by, ends) => {
+  const worker = await leftRunning();
+  const { receipt_id } = await stops(worker);
+  await ends(worker);
+  expect(await settled(receipt_id)).toEqual(STOPPED);
+  expect(await shown(worker)).toBeNull();
+});
+
+test("pressed twice, both are answered; pressed once it has ended, it did nothing", async () => {
+  const worker = await leftRunning();
+  const pressed = [await stops(worker), await stops(worker)];
+  await saves(worker);
+  for (const { receipt_id } of pressed) {
+    expect(await settled(receipt_id)).toEqual(STOPPED);
+  }
+  const { receipt_id, receipt_status } = await stops(worker);
+  expect(receipt_status).toBe("succeeded");
+  expect((await settled(receipt_id)).result).toMatchObject({ no_op: true });
+  expect(await polls(worker)).toEqual(NOTHING);
+});
+
+test("what a person says meanwhile waits for the stop, and no longer than two minutes", async () => {
+  const worker = await leftRunning();
+  await stops(worker);
+  await sendInput(db, owner, worker.sessionId, "go on");
+  expect(await polls(worker)).toEqual(TOLD);
+  await askedAgo(121_000);
+  expect((await polls(worker)).input).toContain("go on");
+});
+
+test("work that goes on is shown as running again, and its end later is no stop", async () => {
+  const worker = await leftRunning();
+  const { receipt_id } = await stops(worker);
+  await askedAgo(600_000);
+  expect(await polls(worker)).toEqual(NOTHING);
+  expect(await shown(worker)).toEqual({ turn_id: "1", stopping: false });
+  await expireOverdueInterrupts(db, {
+    now: new Date(),
+    deadlineMs: 500_000,
+    limit: 10,
+  });
+  await saves(worker);
+  expect(await settled(receipt_id)).toEqual({
+    status: "unknown",
+    result: null,
+  });
+});
+
+describe("who may stop it", () => {
+  test.each([
+    ["a turn at work", () => running()],
+    ["what it left running", () => leftRunning()],
+  ])(
+    "someone who does not see the session does not stop %s",
+    async (_of, at) => {
+      const worker = await at();
+      const stranger = await person(db, owner.ownerId, "member");
+      await expect(stops(worker, stranger)).rejects.toThrow("not_found");
+      expect(await polls(worker)).toMatchObject({ stop_background: undefined });
+    },
+  );
+});

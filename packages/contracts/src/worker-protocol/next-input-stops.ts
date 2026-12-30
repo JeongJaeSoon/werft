@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { WORKER_CHANGE_REASON } from "../api/neutral-event.ts";
+import {
+  TURN_INTERRUPT_REASON,
+  WORKER_CHANGE_REASON,
+} from "../api/neutral-event.ts";
 import { timestampSchema, turnIdSchema } from "../shared/ids.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 
@@ -14,7 +17,7 @@ export const nextInputStops = {
   stop_background: z.literal(true).optional(),
   // A value this worker does not know changes only the words of the stop.
   stop_background_for: z
-    .literal(WORKER_CHANGE_REASON)
+    .enum([WORKER_CHANGE_REASON, TURN_INTERRUPT_REASON])
     .optional()
     .catch(undefined),
   // Capture once more and go even when that fails too, naming the turn on the
