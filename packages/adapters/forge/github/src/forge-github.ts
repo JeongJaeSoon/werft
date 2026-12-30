@@ -43,7 +43,6 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
-import { dependabotAlertsOf } from "./dependabot-alerts.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
@@ -702,7 +701,6 @@ export function createGitHubConnection(
       },
       ...itemReadsOf(reads),
       ...mergeReadsOf(reads),
-      ...dependabotAlertsOf(reads),
       ...ciReadsOf({
         ...reads,
         client,
