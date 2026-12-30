@@ -118,7 +118,7 @@ export function DiskQuotaNotice() {
           : t("limits.noDiskQuota")}{" "}
         <Link
           underline="always"
-          href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-xfs/`}
+          href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-storage/`}
           target="_blank"
           newTabLabel={t("shell.docsNewTab")}
         >

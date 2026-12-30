@@ -889,7 +889,7 @@ describe("the note for an installation without a disk quota", () => {
             .getByRole("link", { name: /준비하는 법/ })
             .getAttribute("href"),
         ).toBe(
-          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-xfs/",
+          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-storage/",
         );
         expect(within(note).queryByRole("button") === null).toBe(true);
       });
