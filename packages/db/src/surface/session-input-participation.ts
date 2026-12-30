@@ -251,6 +251,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
             workspaceId,
             from?.origin?.part,
           ),
+          ownMessageLength: from?.origin?.part.ownMessageLength,
         },
       };
     },

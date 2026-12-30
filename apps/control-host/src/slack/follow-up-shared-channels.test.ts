@@ -119,6 +119,8 @@ describe("[보안] a reminder in a channel another organization shares", () => {
     const heard = await due();
     expect(await pass()).toMatchObject({ queued: 1, dropped: 0 });
     await w.runNext(REPLY);
+    await w.endings();
+    await w.outboxSent();
     await pass();
     expect(await endOf(heard)).toEqual({ state: "woken", end_reason: null });
     await heardLongAgo();

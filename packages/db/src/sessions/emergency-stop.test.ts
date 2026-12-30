@@ -84,7 +84,11 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { issueTurnPermit } from "../testing/turn-permit.ts";
-import { CONTINUED_TRACE_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
+import {
+  CONTINUED_TRACE_LINE,
+  NEW_WORKER_LINE,
+  stoppedUnsavedLine,
+} from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import {
@@ -684,7 +688,9 @@ describe("going on after an emergency stop", () => {
     expect(continued.outcome).toBe("accepted");
     const input = await delivered(back);
     // Its worker held no token, so what it did outside is not known.
-    expect(input.message).toBe(`${CONTINUED_TRACE_LINE}\n\nfirst input`);
+    expect(input.message).toBe(
+      `${stoppedUnsavedLine(true)}\n\n${CONTINUED_TRACE_LINE}\n\nfirst input`,
+    );
   });
 
   test("the next message is not given the stopped turn's input, and the skip is recorded", async () => {
@@ -693,7 +699,7 @@ describe("going on after an emergency stop", () => {
     const sent = await send(s, { message: "second input" });
     expect(sent.outcome).toBe("accepted");
     const { queued_at: queuedAt, ...first } = await delivered(worker);
-    expect(first.message).toBe("second input");
+    expect(first.message).toBe(`${stoppedUnsavedLine(true)}\n\nsecond input`);
     // Only the first hand-out says when the turn was queued.
     expect(queuedAt).toBeDefined();
     expect(await delivered(worker)).toEqual(first);
@@ -722,7 +728,9 @@ describe("going on after an emergency stop", () => {
     expect((await send(s, { message: "third input" })).outcome).toBe(
       "accepted",
     );
-    expect((await delivered(worker)).message).toBe("third input");
+    expect((await delivered(worker)).message).toBe(
+      `${stoppedUnsavedLine(true)}\n\nthird input`,
+    );
     const [third] = await db
       .select({
         prepended: turns.prependedTurn,

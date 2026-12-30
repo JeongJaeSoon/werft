@@ -24,7 +24,7 @@ import {
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   stoppedWithTurn,
-  type UnsavedLeftFor,
+  type UnsavedFor,
   unrestoredPathsOf,
   unsavedWorkOf,
   WORKSPACE_STARTED_OVER_SUBTYPE,
@@ -135,6 +135,10 @@ export type TurnEventMessageKey =
   | "session.event.unsavedWorkDropped.serverStopped.neverSaved"
   | "session.event.unsavedWorkDropped.serverStopped.noRepository"
   | "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository"
+  | "session.event.unsavedWorkDropped.emergencyStopped"
+  | "session.event.unsavedWorkDropped.emergencyStopped.neverSaved"
+  | "session.event.unsavedWorkDropped.emergencyStopped.noRepository"
+  | "session.event.unsavedWorkDropped.emergencyStopped.neverSaved.noRepository"
   | "session.event.continuedFromSave"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
@@ -322,8 +326,20 @@ const UNSAVED_WORK_KEYS = {
         "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository",
     },
   },
+  emergency_stopped: {
+    repository: {
+      saved: "session.event.unsavedWorkDropped.emergencyStopped",
+      neverSaved:
+        "session.event.unsavedWorkDropped.emergencyStopped.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.emergencyStopped.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.emergencyStopped.neverSaved.noRepository",
+    },
+  },
 } as const satisfies Record<
-  UnsavedLeftFor,
+  UnsavedFor,
   Record<
     "repository" | "noRepository",
     Record<"saved" | "neverSaved", TurnEventMessageKey>

@@ -18,6 +18,7 @@ import {
   type SettledRequest,
   stashLeftOutOf,
   stoppedBackgroundCommands,
+  TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   type UnconfirmedWork,
@@ -246,11 +247,11 @@ export type ChatItem =
        */
       readonly notRun?: true;
       /**
-       * A person stopped the turn while the call ran, which cut it: not a
-       * failure, and no word on how far it got.
+       * A person stopped the turn while the call ran, or an emergency stop
+       * did, which cut it: not a failure, and no word on how far it got.
        */
       readonly stopped?: true;
-      /** When its result came. */
+      /** When its result came, or an emergency stop ended its turn. */
       readonly endedAt?: string;
     }
   | {
@@ -412,6 +413,7 @@ export function chatItems(
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
+  const toolTurns = new Map<number, string | null>();
   const lastReplies = new Map<string, number>();
   const stepsBack = new Set<string>();
   // By attempt: the line of its newest wakeup still set, and whether its
@@ -717,6 +719,7 @@ export function chatItems(
       }
       if (call !== null && !tools.has(call.id)) {
         tools.set(call.id, items.length);
+        toolTurns.set(items.length, frame.turnId);
         items.push({
           kind: "tool",
           id: `tool:${call.id}`,
@@ -746,6 +749,7 @@ export function chatItems(
     }
     if (call !== null && !tools.has(call.id)) {
       tools.set(call.id, items.length);
+      toolTurns.set(items.length, frame.turnId);
       items.push({
         kind: "tool",
         id: `tool:${call.id}`,
@@ -809,6 +813,20 @@ export function chatItems(
         id: `quota:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
       });
+    }
+    if (turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON) {
+      // Its worker went at once, so no result of what still ran ever comes.
+      for (const [index, of] of toolTurns) {
+        const call = items[index];
+        if (of !== turn.turn_id || call?.kind !== "tool" || call.result) {
+          continue;
+        }
+        items[index] = {
+          ...call,
+          endedAt: turn.ended_at ?? turn.created_at,
+          stopped: true,
+        };
+      }
     }
     if (isCutOffTurnReason(turn.terminal_reason)) {
       items.push({

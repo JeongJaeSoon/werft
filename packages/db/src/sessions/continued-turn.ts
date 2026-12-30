@@ -22,11 +22,15 @@ export async function continuedTurn(
   >,
   input: { sequence: number; onWeb: boolean },
 ): Promise<
-  | { message: string }
+  | { message: string; ownMessageLength: number | null }
   | { outcome: "not_found" | "superseded" | "writer_unnamed" }
 > {
   const [lost] = await tx
-    .select({ message: turns.message, actorId: turns.actorId })
+    .select({
+      message: turns.message,
+      ownMessageLength: turns.ownMessageLength,
+      actorId: turns.actorId,
+    })
     .from(turns)
     .where(
       and(
@@ -59,7 +63,7 @@ export async function continuedTurn(
   if (input.onWeb && lost.actorId === null) {
     return { outcome: "writer_unnamed" };
   }
-  return { message: lost.message };
+  return { message: lost.message, ownMessageLength: lost.ownMessageLength };
 }
 
 /** The turn a continuation queued was cancelled before it ran. */

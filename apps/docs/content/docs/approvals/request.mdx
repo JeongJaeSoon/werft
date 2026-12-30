@@ -5,7 +5,7 @@ description: "세션이 GitHub로 push한 기록을 읽고 영수증(receipt)으
 
 HTTP API 개발자가 세션이 어느 브랜치에 무엇을 push했는지 읽고, 영수증(`receipt`)으로 push와 제어 명령의 실행 결과를 끝까지 추적하는 방법을 설명한다.
 
-push는 에이전트가 세션 안에서 `git push`로 한다. API에는 push를 시키는 경로가 없으며, 필요하면 [메시지](/messages/send)로 에이전트에게 부탁한다. 서버가 무엇을 검사하고 언제 거절하는지는 [GitHub 연동](/integrations/github#git-push)에 있다.
+push는 에이전트가 세션 안에서 `git push`로 한다. API에는 push를 시키는 경로가 없으며, 필요하면 [메시지](/reference/api-guide#messages)로 에이전트에게 부탁한다. 서버가 무엇을 검사하고 언제 거절하는지는 [GitHub 연동](/integrations/github#git-push)에 있다.
 
 ## 1. push 기록 읽기
 
@@ -57,4 +57,4 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 ## 다음 단계
 
 - [GitHub 연동](/integrations/github): push된 브랜치로 PR 열기와 코멘트 달기
-- [세션 닫기와 결과물 받기](/sessions/close): 세션 종료와 `out/` 결과물 내려받기
+- [세션 닫기와 결과물 받기](/sessions/lifecycle#close): 세션 종료와 `out/` 결과물 내려받기

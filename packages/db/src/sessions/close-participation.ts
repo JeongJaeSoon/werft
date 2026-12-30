@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import type { ClosedWorkParticipation } from "./handed-participation.ts";
 
 /**
  * Which of a session's threads its activity is read through: its open ones,
@@ -13,7 +14,7 @@ export type ThreadScope = "open" | "any";
  * sessions row the close names `s`, so it reads in the close's own
  * statement.
  */
-export type SessionCloseParticipation = {
+export type SessionCloseParticipation = ClosedWorkParticipation & {
   /**
    * When something came into the session's threads of `threads` that keeps
    * it alive, one value per kind (null when none came); none for a surface
@@ -44,6 +45,7 @@ export type SessionCloseParticipation = {
 
 /** For an installation no surface takes part in: no thread, no hand-off. */
 export const closeWithoutSurface: SessionCloseParticipation = {
+  async workClosed() {},
   threadActivityAt() {
     return [];
   },
@@ -69,7 +71,8 @@ export function refuseCloseWithoutSurface(
   close: SessionCloseParticipation,
 ): void {
   if (
-    typeof close?.threadActivityAt !== "function" ||
+    typeof close?.workClosed !== "function" ||
+    typeof close.threadActivityAt !== "function" ||
     typeof close.keepsUnansweredInput !== "function" ||
     typeof close.hasOpenWait !== "function" ||
     typeof close.isLookedBackAt !== "function" ||
