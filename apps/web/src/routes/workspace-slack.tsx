@@ -107,7 +107,7 @@ function useConfigToken() {
 }
 
 /**
- * App integrations > Slack, laid out like App integrations > GitHub: one Slack
+ * The workspace's Slack, laid out like its GitHub: one Slack
  * card, the app-making token and then the apps it made, and the channel reading
  * settings. Until a token works and no app exists, nothing else can take
  * effect, so only the card's start is shown.

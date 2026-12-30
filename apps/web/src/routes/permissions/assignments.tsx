@@ -202,6 +202,7 @@ export function Assignments({
             )
           ) : (
             <EntryTable
+              framed={false}
               label={t("permissions.assignments")}
               heads={[
                 { name: t("permissions.target"), ratio: 2 },

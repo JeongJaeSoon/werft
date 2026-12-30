@@ -146,7 +146,7 @@ export function RosterScreen() {
           onRetry={() => void agents.refetch()}
         />
       ) : (
-        <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:1rem]">
           <LinkTabs aria-label={t("roster.tabs")}>
             <RosterTabLink
               tab="all"

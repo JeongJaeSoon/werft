@@ -61,7 +61,11 @@ import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
+import {
+  TAB_ROW,
+  TABS_ALONE,
+  useActiveTabInView,
+} from "../components/tab-row.ts";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { StopSessionById } from "./session-emergency-stop.tsx";
@@ -269,6 +273,7 @@ export function SessionTabs({
   const trigger = "group-data-[variant=line]/tabs-list:h-9.25";
   return (
     <Tabs
+      className={TABS_ALONE}
       value={value}
       // The arrows only move between the tabs: the last ones are other screens.
       activationMode="manual"
@@ -395,14 +400,13 @@ export function SessionsScreen() {
       }
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:1rem]">
           <SessionTabs
             value={tab}
             counts={counts.data}
             onPick={(next) => go(withSessionsFilter(address, { status: next }))}
           />
-          {/* 24px under the tabs from md; below it the column's own 16. */}
-          <FilterBar className="md:mt-2">
+          <FilterBar>
             <SearchInput
               ref={search}
               type="search"

@@ -265,6 +265,7 @@ export function LinkedAccounts() {
         loading || (accounts.isError && servers.isError) ? null : (
           <Button
             type="button"
+            variant="outline"
             onClick={(event) => {
               setOutcome(null);
               setOpener(event.currentTarget);

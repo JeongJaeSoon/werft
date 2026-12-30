@@ -305,7 +305,7 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("워크스페이스 오너는 쓴 예산과 금액 칸 하나, 절 안의 [저장]을 보고, 토큰 예산은 없다", async () => {
+  test("워크스페이스 오너는 쓴 예산과 금액 칸 하나, 제목 줄의 [저장]을 보고, 토큰 예산은 없다", async () => {
     const limit = { cost_usd: 500 };
     renderAt(
       CARD,
@@ -324,7 +324,8 @@ describe("에이전트 월 예산", () => {
     expect(rows[0]?.textContent).toContain("81%");
     expect(amountField(box).value).toBe("500.00");
     expect(box.textContent).not.toContain("토큰");
-    expect(within(box).getByRole("button", { name: "저장" })).toBeDefined();
+    const save = screen.getByRole("button", { name: "저장" });
+    expect(save.closest("[data-slot=page-header]") !== null).toBe(true);
   });
 
   test("워크스페이스에 환산한 비용이 있으면 이 에이전트에 없어도 청구된 비용과 나눠 보이고 무엇인지 설명한다", async () => {
@@ -412,22 +413,17 @@ describe("에이전트 월 예산", () => {
     const box = await section();
     await within(box).findByText("$500.00");
     expect(within(box).queryAllByRole("textbox")).toEqual([]);
-    expect(within(box).queryByRole("button", { name: "저장" }) === null).toBe(
-      true,
-    );
+    expect(screen.queryByRole("button", { name: "저장" }) === null).toBe(true);
   });
 
-  test("[저장]은 금액 칸과 한 줄에 있고,저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
+  test("저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
     const user = await setupUser();
     const { api } = renderAt(
       CARD,
       budgetServer({ limit: { cost_usd: 100 } }).routes,
     );
     const box = await section();
-    const save = await within(box).findByRole("button", { name: "저장" });
-    expect(
-      save.closest('[data-slot="setting-row"]')?.contains(amountField(box)),
-    ).toBe(true);
+    const save = await screen.findByRole("button", { name: "저장" });
     expect(save.getAttribute("aria-disabled")).toBe("true");
     expect(box.textContent).not.toContain("저장하지 않은");
     await user.clear(amountField(box));
@@ -467,7 +463,7 @@ describe("에이전트 월 예산", () => {
     expect(field.value).toBe("0.00");
     await user.clear(field);
     await user.type(field, "25.5");
-    await user.click(within(box).getByRole("button", { name: "저장" }));
+    await user.click(screen.getByRole("button", { name: "저장" }));
     expect(await said("notice")).toBe(
       "월 예산을 저장했습니다. 변경 기록(영수증)을 남겼습니다.",
     );
@@ -499,7 +495,7 @@ describe("에이전트 월 예산", () => {
       const field = amountField(box);
       await user.clear(field);
       await user.type(field, "$0");
-      await user.click(within(box).getByRole("button", { name: "저장" }));
+      await user.click(screen.getByRole("button", { name: "저장" }));
       return screen.findByRole("dialog", {
         name: "결제 담당의 월 예산을 $0으로 바꿀까요?",
       });
@@ -548,7 +544,7 @@ describe("에이전트 월 예산", () => {
     expect(field.getAttribute("aria-invalid")).toBeNull();
     expect(described()).toContain("0이면 누가 불러도 움직이지 않습니다.");
     await user.clear(field);
-    await user.click(within(box).getByRole("button", { name: "저장" }));
+    await user.click(screen.getByRole("button", { name: "저장" }));
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(described()).toContain(reason);
     expect((await refusalNote()).textContent).toBe(reason);
@@ -574,9 +570,9 @@ describe("에이전트 월 예산", () => {
     const field = amountField(box);
     await user.clear(field);
     await user.type(field, "25.5");
-    await user.click(within(box).getByRole("button", { name: "저장" }));
+    await user.click(screen.getByRole("button", { name: "저장" }));
     await user.type(field, "{Enter}");
-    await user.click(within(box).getByRole("button", { name: "저장하는 중…" }));
+    await user.click(screen.getByRole("button", { name: "저장하는 중…" }));
     release();
     await said("notice");
     expect(budgetCalls(api, "PUT").length).toBe(1);
@@ -591,7 +587,7 @@ describe("에이전트 월 예산", () => {
     server.elsewhere({ cost_usd: 90 });
     await user.clear(field);
     await user.type(field, "70");
-    await user.click(within(box).getByRole("button", { name: "저장" }));
+    await user.click(screen.getByRole("button", { name: "저장" }));
     expect(await said("error")).toBe(
       "다른 곳에서 바뀌었습니다. 새 값을 불러왔습니다.",
     );
@@ -614,7 +610,7 @@ describe("에이전트 월 예산", () => {
     await services.queryClient.invalidateQueries();
     await waitFor(() => expect(box.textContent).toContain("/ $90.00"));
     expect(field.value).toBe("70");
-    await user.click(within(box).getByRole("button", { name: "저장" }));
+    await user.click(screen.getByRole("button", { name: "저장" }));
     await said("error");
     expect(budgetCalls(api, "PUT").map((c) => c.body)).toEqual([
       { cost_usd: 70, expected_revision: "1" },

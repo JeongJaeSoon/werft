@@ -72,7 +72,7 @@ describe("today", () => {
     await waitFor(() =>
       expect(linksOf(today)).toEqual([
         ["완료한 작업1,041사람에게 묻지 않고 988", "/sessions?pick=finished"],
-        ["바로 답한 메시지212", "/sessions?pick=replies"],
+        ["바로 답변한 메시지212", "/sessions?pick=replies"],
         ["실패7", "/sessions?pick=failed"],
         ["진행 중9실행 자리 4 / 10", "/sessions?status=running"],
       ]),
@@ -323,7 +323,7 @@ describe("an agent manager's overview", () => {
         "완료한 작업1,041사람에게 묻지 않고 988",
         "/sessions?pick=finished&relation=assigned",
       ],
-      ["바로 답한 메시지212", "/sessions?pick=replies"],
+      ["바로 답변한 메시지212", "/sessions?pick=replies"],
       ["실패7", "/sessions?pick=failed&relation=assigned"],
       ["진행 중9", "/sessions?status=running&relation=assigned"],
     ]);

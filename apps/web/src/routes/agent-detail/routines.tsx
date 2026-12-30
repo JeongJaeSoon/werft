@@ -17,6 +17,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  PageHeadPart,
   Skeleton,
   type StatusDotStatus,
   StatusText,
@@ -269,17 +270,15 @@ export function RoutinesTab({
   }
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Text variant="sub" className="min-w-0">
-          {t("agent.routines.intro")}
-        </Text>
-        {manages ? (
+      <Text variant="sub">{t("agent.routines.intro")}</Text>
+      {manages ? (
+        <PageHeadPart at="actions">
           <Button type="button" onClick={() => setCreating(true)}>
             <Plus aria-hidden="true" />
             {t("agent.routines.create")}
           </Button>
-        ) : null}
-      </div>
+        </PageHeadPart>
+      ) : null}
       <DoneNotice>{notice}</DoneNotice>
       {list.isPending ? (
         <Skeleton lines={2} label={t("agent.routines.loading")} />

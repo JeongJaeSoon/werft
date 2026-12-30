@@ -231,7 +231,7 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
         <EmptyState framed size="sm" title={t("accessLog.empty")} />
       ) : (
         <ListFrame list={listed}>
-          <TableContainer label={title} framed>
+          <TableContainer label={title}>
             <Table aria-label={title} stackOnPhone>
               <TableHeader>
                 <TableRow>

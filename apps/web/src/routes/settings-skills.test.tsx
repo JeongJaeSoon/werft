@@ -1000,7 +1000,7 @@ describe("에이전트의 스킬 쪽의 스킬 추가", () => {
     failing = false;
     await user.click(retry);
     expect(
-      await within(section).findByRole("button", { name: "스킬 추가" }),
+      await screen.findByRole("button", { name: "스킬 추가" }),
     ).toBeDefined();
   }, 20000);
 

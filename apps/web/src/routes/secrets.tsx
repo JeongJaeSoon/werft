@@ -38,7 +38,7 @@ export const secretsSearch = ({
   tab: tab === "requests" ? tab : undefined,
 });
 
-/** Settings > Connections and tools > Secrets: the workspace owners'. */
+/** The workspace's secrets: the workspace owners'. */
 export function SecretsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
@@ -78,7 +78,7 @@ function Secrets() {
       title={t("menu.secrets")}
       description={t("secrets.workspace.description")}
       // On both tabs: under the title on a phone, it holds the tabs' place.
-      actions={listed.isSuccess ? addButton("default") : null}
+      actions={listed.isSuccess ? addButton : null}
     >
       <OutcomeLine outcome={outcome} live />
       <Tabs
@@ -90,7 +90,7 @@ function Secrets() {
             search: secretsSearch({ tab: next }),
           });
         }}
-        className="gap-[var(--werft-space-section)]"
+        className="gap-(--werft-space-tab-gap)"
       >
         <TabsList
           variant="line"

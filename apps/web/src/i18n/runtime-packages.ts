@@ -1,6 +1,5 @@
 /**
- * Settings > System > Session rules > Installed software. The image reports
- * names and versions only: what a tool is for (`use.<name>`) is written here.
+ * What is installed where sessions run. The image reports names and versions only: what a tool is for (`use.<name>`) is written here.
  * "Image" alone would read as a picture, so the one sessions run on is always
  * the worker image.
  */

@@ -650,7 +650,7 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
         <ul
           ref={rows}
           aria-label={t("home.todo.title")}
-          className="m-0 list-none border-t p-0"
+          className="m-0 list-none p-0"
         >
           {shown.map((todo) => (
             <li key={todo.id} className="border-b">

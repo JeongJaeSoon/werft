@@ -335,6 +335,7 @@ export function LoginProvidersScreen() {
                   <Withheld reason={withheld} label={t("loginProviders.add")}>
                     <Button
                       type="button"
+                      variant="outline"
                       size="sm"
                       disabled={withheld !== undefined}
                       onClick={(event) => {

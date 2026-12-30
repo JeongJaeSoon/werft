@@ -206,6 +206,13 @@
       background-image: none;
     }
   }
+  /* A line parts two rows of a list: none under the last one, whichever element
+     of the row draws it. */
+  :is(ul, ol):not([data-slot]) > li:last-child:is(.border-b),
+  :is(ul, ol):not([data-slot]) > li:last-child > .border-b:last-child {
+    border-bottom-width: 0;
+  }
+
   /*
    * A phone's top line says the page's title (`data-phone-titled` around the
    * page): the h1 stays for screen readers, what else the head says stays in

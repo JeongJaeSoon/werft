@@ -1,5 +1,5 @@
 /**
- * Settings > Monitoring. `{key}` is the destination's credential as
+ * `{key}` is the destination's credential as
  * `monitoring.key.*` names it.
  */
 export const monitoringKo = {

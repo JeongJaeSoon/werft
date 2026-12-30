@@ -116,7 +116,7 @@ function PageTabs({
           resetScroll: false,
         })
       }
-      className="min-w-0 gap-(--werft-space-block)"
+      className="min-w-0 gap-(--werft-space-tab-gap)"
     >
       <TabsList ref={row} variant="line" aria-label={label} className={TAB_ROW}>
         {tabs.map((tab) => (

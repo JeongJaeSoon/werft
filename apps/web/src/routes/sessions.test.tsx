@@ -484,7 +484,7 @@ describe("sessions screen without the approval inbox", () => {
   });
 
   // Layout the DOM cannot measure, so the classes that make it are named.
-  test("the tabs and the search keep the classes that place them", async () => {
+  test("the tabs keep the classes that place them", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
@@ -507,10 +507,6 @@ describe("sessions screen without the approval inbox", () => {
     expect(classes(within(tabs).getAllByRole("tab")[0])).toContain(
       `${line}h-9.25`,
     );
-    const bar = screen
-      .getByRole("searchbox", { name: "제목이나 ID로 찾기" })
-      .closest("[data-slot=filter-bar]");
-    expect(classes(bar)).toContain("md:mt-2");
   });
 });
 

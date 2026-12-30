@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n/i18n.tsx";
 import { SECTIONS } from "../workspace-settings.tsx";
 
 /**
- * An integration tab's page (GitHub, Slack) with the list of its sections
+ * A connection's page (GitHub, Slack) with the list of its sections
  * beside it: a link jumps to its section and marks it current.
  */
 export function SectionNavLayout({

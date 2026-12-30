@@ -96,7 +96,7 @@ import { shownVersion } from "./agent-detail/versions.tsx";
 
 // Sections 32px apart.
 const PANEL =
-  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)]";
+  "@container flex flex-col gap-8 max-md:pt-2 [--werft-stack-gap:var(--werft-space-8)]";
 
 /** The section that says a page's title in other words. */
 const SECTION_SAID: Partial<Record<AgentTab, MessageKey>> = {

@@ -1,5 +1,5 @@
 /**
- * Settings > System > Session rules. The words of each row are in
+ * The session rules of the workspace's settings. The words of each row are in
  * execution-limits-rows.ts and those of the isolation checks in
  * isolation-checks.ts, spread here so the page reads as one set.
  */

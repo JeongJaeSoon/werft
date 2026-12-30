@@ -95,7 +95,7 @@ type Feature = keyof Settings["features"];
 type AllowEntry = Settings["actions_allow"][number];
 type Receipt = components["schemas"]["Receipt"];
 
-// The workspace's App integrations > GitHub order (GitHub with the repositories
+// The order of the workspace's GitHub page (GitHub with the repositories
 // under it, features), then what only an agent has: its receipts and the
 // danger zone.
 const SECTION = {

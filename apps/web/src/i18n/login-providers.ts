@@ -1,6 +1,5 @@
 /**
- * Settings > Organization > Login: the sign-in providers the owner sets up, and
- * what a test sign-in says when the provider sends the browser back.
+ * The sign-in settings: the providers the owner sets up, and what a test sign-in says when the provider sends the browser back.
  */
 export const loginProvidersKo = {
   "loginProviders.detailTitle": "로그인 서비스",

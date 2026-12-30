@@ -216,6 +216,23 @@ describe("my sessions (/my-sessions)", () => {
     }
   });
 
+  test("the place of the follow-ups is held until they are read, and goes where there are none", async () => {
+    const read = Promise.withResolvers<void>();
+    const answer = watchServer([]);
+    renderAt("/my-sessions", {
+      ...server(five()).routes,
+      "GET /v1/watches": async (request) => {
+        await read.promise;
+        return answer(request);
+      },
+    });
+    await table();
+    const held = () => screen.queryByText("지켜보는 일을 불러오는 중");
+    expect(held() === null).toBe(false);
+    read.resolve();
+    await waitFor(() => expect(held() === null).toBe(true));
+  });
+
   test("the follow-ups section lists open ones, folds the ended, and an opened wait says what came in", async () => {
     renderAt("/my-sessions?tab=watching", {
       ...server(five()).routes,

@@ -192,6 +192,7 @@ export function ModelConnections() {
           actions={
             <Button
               type="button"
+              variant="outline"
               size="sm"
               onClick={() => {
                 setOutcome(null);

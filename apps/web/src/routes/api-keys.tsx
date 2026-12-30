@@ -351,7 +351,7 @@ function KeysSection({ kind }: { readonly kind: KeyKind }) {
             </TextLink>
           ) : null}
           <ReasonButton
-            className={buttonVariants()}
+            className={buttonVariants({ variant: "outline" })}
             reason={reason}
             onClick={() => void navigate({ to: screen.create })}
           >

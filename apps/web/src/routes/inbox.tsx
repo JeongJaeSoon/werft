@@ -75,6 +75,7 @@ import {
   StoppedWait,
   useSeen,
 } from "../components/stopped-wait.tsx";
+import { TABS_ALONE } from "../components/tab-row.ts";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useOpened } from "../components/window-steps.tsx";
@@ -704,9 +705,10 @@ function Inbox() {
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
       >
-        <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:1rem]">
           {read.data === undefined ? null : (
             <Tabs
+              className={TABS_ALONE}
               value={tab}
               onValueChange={(value) => goToTab(value as InboxTab)}
             >

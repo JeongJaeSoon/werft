@@ -712,7 +712,7 @@ function AddMembersDialog({ team }: { readonly team: TeamDetail }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button">
+        <Button type="button" variant="outline">
           <Plus aria-hidden="true" />
           {t("teams.addOpen")}
         </Button>

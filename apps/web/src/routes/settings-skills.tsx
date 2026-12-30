@@ -121,7 +121,6 @@ function Library() {
             </Button>
             <Button
               type="button"
-              variant="outline"
               onClick={(event) => {
                 setOutcome(null);
                 setOpener(event.currentTarget);
@@ -174,7 +173,7 @@ function SkillTable({
   if (skills.data.items.length === 0)
     return <EmptyState framed title={t("skills.empty")} />;
   return (
-    <TableContainer label={t("menu.skills")} framed>
+    <TableContainer label={t("menu.skills")}>
       <Table aria-label={t("menu.skills")} stackOnPhone>
         <TableHeader>
           <TableRow>

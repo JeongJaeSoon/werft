@@ -20,6 +20,7 @@ import {
   MoreLink,
   NativeSelect,
   NativeSelectOption,
+  PageHeadPart,
   RowMenu,
   RowMenuItem,
   SettingsSection,
@@ -227,7 +228,7 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
       {items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentSkills.empty")} />
       ) : (
-        <TableContainer label={title} framed>
+        <TableContainer label={title}>
           <Table stackOnPhone={true} aria-label={title}>
             <TableHeader>
               <TableRow>
@@ -492,21 +493,21 @@ function AddSkill({
   const chosen = versions.find(({ id }) => id === version) ?? versions[0];
   return (
     <>
-      <Button
-        ref={opener}
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          onOpen();
-          add.reset();
-          setName("");
-          setOpen(true);
-        }}
-      >
-        <Plus aria-hidden="true" />
-        {t("agentSkills.add")}
-      </Button>
+      <PageHeadPart at="actions">
+        <Button
+          ref={opener}
+          type="button"
+          onClick={() => {
+            onOpen();
+            add.reset();
+            setName("");
+            setOpen(true);
+          }}
+        >
+          <Plus aria-hidden="true" />
+          {t("agentSkills.add")}
+        </Button>
+      </PageHeadPart>
       <FormDialog
         open={open}
         onOpenChange={setOpen}

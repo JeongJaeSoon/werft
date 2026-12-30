@@ -1,4 +1,3 @@
-// Settings > System > Export and import settings.
 export const settingsTransferKo = {
   "settingsTransfer.export": "내보내기",
   "settingsTransfer.download": "설정 파일 받기",

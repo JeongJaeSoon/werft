@@ -38,7 +38,7 @@ import {
 } from "./shared.ts";
 
 /**
- * The tab's Slack card, as on App integrations > Slack: the mark, then this
+ * The page's Slack card, as on the workspace's: the mark, then this
  * agent's state, bot, home channel and one-to-one conversations at a glance,
  * then what stops it from working.
  */

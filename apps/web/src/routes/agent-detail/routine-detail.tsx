@@ -1220,7 +1220,7 @@ function RunTable({
     cost: t("agent.routines.run.column.cost"),
   };
   return (
-    <TableContainer label={t("agent.routines.runs")}>
+    <TableContainer label={t("agent.routines.runs")} framed>
       <Table aria-label={t("agent.routines.runs")} stackOnPhone>
         <TableHeader>
           <TableRow>

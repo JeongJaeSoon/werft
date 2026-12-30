@@ -164,7 +164,7 @@ function Cleanups() {
   const number = new Intl.NumberFormat(locale);
 
   return (
-    <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
+    <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
       <SessionTabs
         value="cleanups"
         counts={sessions.data}

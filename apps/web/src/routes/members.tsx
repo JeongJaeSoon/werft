@@ -169,7 +169,7 @@ function MembersPage() {
       description={manages ? undefined : t("members.withheld")}
       actions={path === "/members" || onInvites ? <InviteButton /> : undefined}
     >
-      <div className="flex flex-col gap-[var(--werft-space-block)]">
+      <div className="flex flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
         {/* Nothing to choose between for who may not manage members. */}
         {manages ? (
           <LinkTabs aria-label={t("members.tabs")}>

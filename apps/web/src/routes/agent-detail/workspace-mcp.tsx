@@ -243,7 +243,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
       {items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentWorkspaceMcp.empty")} />
       ) : (
-        <TableContainer label={title} framed>
+        <TableContainer label={title}>
           <Table aria-label={title} stackOnPhone>
             <TableHeader>
               <TableRow>

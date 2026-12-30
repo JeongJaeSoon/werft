@@ -99,7 +99,7 @@ export function HomeAgents({
         </MoreLink>
       }
     >
-      <TableContainer label={title}>
+      <TableContainer label={title} framed>
         <Table stackOnPhone aria-label={title}>
           <TableHeader>
             <TableRow>

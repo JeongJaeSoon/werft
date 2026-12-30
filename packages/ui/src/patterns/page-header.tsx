@@ -235,7 +235,7 @@ export function PageHeader({
                 data-slot="page-icon"
                 aria-hidden="true"
                 className={cn(
-                  "grid size-8 flex-none place-items-center max-md:hidden",
+                  "grid size-8 flex-none place-items-center max-md:in-data-[phone-titled]:hidden",
                   !icon &&
                     "rounded-control bg-(--werft-color-tile) text-(--werft-color-tile-foreground) [&_svg]:size-4.5",
                 )}

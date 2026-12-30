@@ -241,7 +241,7 @@ export function SettingsHistory({
           description={t("agent.settingsHistory.emptyBody")}
         />
       ) : (
-        <TableContainer label={t("menu.history")} framed>
+        <TableContainer label={t("menu.history")}>
           <Table aria-label={t("menu.history")} stackOnPhone>
             <TableHeader>
               <TableRow>

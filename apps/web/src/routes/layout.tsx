@@ -81,6 +81,7 @@ import {
 import { useSavedLocale } from "../i18n/saved-locale.ts";
 import {
   isSettingsPath,
+  listedScreenAt,
   type NavGroup,
   type NavItem,
   navItemFor,
@@ -376,8 +377,10 @@ const MORE_ICONS: Readonly<Record<string, ScreenIcon>> = {
 function usePageIcon(pathname: string): ReactNode {
   const { client } = useWerft();
   const tab = useAgentTab();
-  const agentId = (AGENT_PATH.exec(pathname) ??
-    ROUTINE_PATH.exec(pathname))?.[1];
+  const ofRow = ONE_PAGE_ITEMS.test(pathname);
+  const agentId = ofRow
+    ? undefined
+    : (AGENT_PATH.exec(pathname) ?? ROUTINE_PATH.exec(pathname))?.[1];
   // Read from the cache the screen fills.
   const read = useQuery({
     ...agentQuery(client, agentId === "new" ? "" : (agentId ?? "")),
@@ -393,7 +396,9 @@ function usePageIcon(pathname: string): ReactNode {
     return read.data && !read.isError ? (
       <AgentFace agent={read.data.agent} />
     ) : null;
-  const screen = isAccountPath(pathname) ? "account" : screenAt(pathname);
+  const screen = isAccountPath(pathname)
+    ? "account"
+    : (ofRow ? listedScreenAt : screenAt)(pathname);
   const Icon =
     agentId && agentId !== "new"
       ? agentTabIcon(tab)
@@ -638,7 +643,7 @@ function ShellPhoneHeader({
         head.sub ? (
           <>
             {head.title}
-            <span className="ml-3font-normal text-description text-muted-foreground">
+            <span className="ml-3 font-normal text-description text-muted-foreground">
               {head.sub}
             </span>
           </>

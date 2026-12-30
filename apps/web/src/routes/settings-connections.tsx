@@ -5,7 +5,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { ModelConnections } from "./model-connections.tsx";
 
 /**
- * Settings > System > AI models. This is the only place agents' connections
+ * The workspace's AI models: the only place agents' connections
  * and the models they may name are managed; the achievement judge's connection
  * is set up on the achievement rules screen.
  */

@@ -94,11 +94,11 @@ export function PhoneNavExamples(): JSX.Element {
             <PhoneMenuRow
               asChild={true}
               lead={<PhoneMenuTile icon={<Users />} />}
-              title="멤버·팀"
-              description="사람, 팀, 초대"
+              title="멤버"
+              description="멤버 목록과 초대"
               chevron={true}
             >
-              <a href="#members">멤버·팀</a>
+              <a href="#members">멤버</a>
             </PhoneMenuRow>
           </li>
           <li>
