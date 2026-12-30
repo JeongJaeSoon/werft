@@ -331,7 +331,7 @@ describe("공급자 콜백", () => {
     const cases: [Response, string][] = [
       [
         apiError(401, "UNAUTHORIZED", "Sign-in was not accepted"),
-        "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요.",
+        "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.",
       ],
       [
         // No flow cookie, or not the test's session: started elsewhere.
@@ -341,11 +341,17 @@ describe("공급자 콜백", () => {
         `로그인을 시작한 주소와 돌아온 주소가 다릅니다 — 이 주소(${window.location.origin})에서 처음부터 다시 시작하세요.`,
       ],
       [
+        apiError(401, "UNAUTHORIZED", "Sign-in was not accepted", false, {
+          reason_code: "ask_owner",
+        }),
+        "이 계정으로 로그인하지 못했습니다 — 워크스페이스 오너에게 물어보세요.",
+      ],
+      [
         // Any other reason code is not taken for one.
         apiError(401, "UNAUTHORIZED", "Sign-in was not accepted", false, {
           reason_code: "state_mismatch",
         }),
-        "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요.",
+        "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.",
       ],
       [
         apiError(403, "FORBIDDEN", "This account's domain is not allowed here"),

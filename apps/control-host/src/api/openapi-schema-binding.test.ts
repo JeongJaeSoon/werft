@@ -37,6 +37,7 @@ const KNOWN_MISMATCHES: readonly string[] = [];
 const UNCHECKED_HANDLERS: readonly string[] = [
   "cancelConversationDeletion",
   "deleteLoginProvider",
+  "disconnectLoginDirectory",
   "downloadSessionFile",
   "downloadSessionOutput",
   "endPackageAllowance",

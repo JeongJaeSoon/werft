@@ -139,6 +139,21 @@ describe("invite service", () => {
     expect(asked?.decision.request.action).toBe("member.manage");
   });
 
+  test("an invite to an address that stays with somebody's account says whose it is, to whoever manages the members", async () => {
+    const s = service({
+      createInvite: async () => ({ outcome: "address_stays", name: "Kim" }),
+    });
+    await expect(
+      EVERY_ENTRY.issueInvite(s, user(ADMIN, "owner")),
+    ).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "address_stays", member_name: "Kim" },
+    });
+    await expect(
+      EVERY_ENTRY.issueInvite(s, user(MEMBER, "member")),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
   test("each write's rule outcomes are its refusals; the rest leave the allow", () => {
     const table = <O extends string>(of: (o: O) => unknown, outcomes: O[]) =>
       Object.fromEntries(outcomes.map((o) => [o, of(o)]));
@@ -287,6 +302,12 @@ describe("invite service", () => {
                   accountDisabled: false,
                   primaryOwner: true,
                   blockedAt: new Date("2026-10-12T00:00:00.000Z"),
+                  endedByProvider: null,
+                  offAtProvider: "Hanbit SSO",
+                  newCompanyAccount: true,
+                  unlinkedFromProvider: "Hanbit SSO",
+                  toConnect: true,
+                  wayBackIn: "none",
                   tokenRevocations: [REVOCATION],
                   assignedAgents: [],
                   teams: [],
@@ -316,8 +337,16 @@ describe("invite service", () => {
           token_revocations: [REVOCATION],
           actions: expect.objectContaining({
             disable: { allowed: false, reason: "primary_owner" },
-            unblock: { allowed: true },
+            unblock: { allowed: false, reason: "company_account_off" },
           }),
+          company_account: {
+            ended_by: null,
+            off_at: "Hanbit SSO",
+            new_account: true,
+            unlinked_from: "Hanbit SSO",
+            to_connect: true,
+            way_in: "none",
+          },
         }),
       ],
       next_cursor: "next",

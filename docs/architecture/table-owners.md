@@ -26,8 +26,11 @@
 | `authz_decisions` | `access-control` | Musterrolle |
 | `bootstrap_token_uses` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `credential_bindings` | `access-control` | Musterrolle |
+| `held_address_notices` | `access-control` | Musterrolle. 회사의 다른 계정이 쓰는 이메일이 이 멤버에게 남아 있다고 오너들에게 알린 것. 알림을 보냈는지와 상관없이, 멤버가 다시 활성화될 때까지 한 번만 알리려고 둔다 |
 | `invites` | `access-control` | Musterrolle |
 | `linked_accounts` | `access-control` | Musterrolle |
+| `login_directories` | `access-control` | Musterrolle. 로그인 서비스의 계정 상태를 따르는 연결 하나. SCIM은 토큰의 해시를, Google은 다음에 확인할 때와 끊긴 까닭을 둔다. 행이 없으면 따르지 않는다 |
+| `login_directory_people` | `access-control` | Musterrolle. 로그인 서비스가 알려 준 계정의 명단이고, 멤버의 명단이 아니다. 서비스가 말한 상태(`active`)와 이미 반영한 상태(`acted`)가 다르면 아직 반영할 것이 있다. 연결을 꺼도 id는 남는다(`access-control/login-directories.ts`) |
 | `login_methods` | `access-control` | Musterrolle |
 | `login_providers` | `access-control` | Musterrolle |
 | `login_settings` | `access-control` | Musterrolle |
@@ -38,6 +41,7 @@
 | `session_share_targets` | `access-control` | Musterrolle |
 | `session_shares` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
+| `unlinked_members` | `access-control` | Musterrolle. 로그인 서비스의 계정과 이어져 있다가 연결이 끊긴 멤버. 서비스가 그 계정을 꺼도 멤버가 꺼지지 않는다고 멤버 목록에 보이고, `address_held`이면 어느 로그인 서비스의 계정과도 이메일로 잇지 않고 본인이 연결한 계정만 잇는다. `address_held`인 줄은 다시 이어지거나 서비스를 삭제해도 남고(`unlinked_at`만 비운다), 아닌 줄은 다시 이어지면 지운다 |
 | `user_photos` | `access-control` | Musterrolle. 로그인한 바깥 계정이 준 사람의 사진. 사람마다 하나이고, 그 계정의 연결을 끊으면 지운다 |
 | `users` | `access-control` | Musterrolle |
 | `view_marks` | `access-control` | Musterrolle |

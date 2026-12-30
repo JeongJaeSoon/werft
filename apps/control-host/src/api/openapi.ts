@@ -128,8 +128,12 @@ import {
   createApiKeyResponseSchema,
   createEgressAllowRequestResponseSchema,
   createEgressAllowRequestSchema,
+  confirmDirectoryRequestSchema,
+  createDirectoryTokenResponseSchema,
   createEgressDestinationRequestSchema,
   createInviteRequestSchema,
+  finishDirectoryConnectRequestSchema,
+  SCIM_BASE_PATH,
   createInviteResponseSchema,
   createLoginProviderRequestSchema,
   createRoutineRequestSchema,
@@ -356,6 +360,7 @@ import {
   listUsableAgentsResponseSchema,
   listWorkspaceEgressLogQuerySchema,
   listWorkspaceSlackAppsResponseSchema,
+  loginDirectoryResponseSchema,
   loginMethodsResponseSchema,
   loginProviderParamsSchema,
   loginProviderResponseSchema,
@@ -912,6 +917,8 @@ const requestComponents = {
   CreateLoginProviderRequest: createLoginProviderRequestSchema,
   SetLoginJoinRequest: setLoginJoinRequestSchema,
   UpdateLoginProviderRequest: updateLoginProviderRequestSchema,
+  FinishDirectoryConnectRequest: finishDirectoryConnectRequestSchema,
+  ConfirmDirectoryRequest: confirmDirectoryRequestSchema,
   UpdateLoginSettingsRequest: updateLoginSettingsRequestSchema,
   UpdateCredentialLifetimesRequest: updateCredentialLifetimesRequestSchema,
   UpdateSlackSettingsRequest: updateSlackSettingsRequestSchema,
@@ -1123,6 +1130,8 @@ const responseComponents = {
   ProviderLoginCallbackResponse: providerLoginCallbackResponseSchema,
   ListLoginProvidersResponse: listLoginProvidersResponseSchema,
   LoginProviderResponse: loginProviderResponseSchema,
+  LoginDirectoryResponse: loginDirectoryResponseSchema,
+  CreateDirectoryTokenResponse: createDirectoryTokenResponseSchema,
   DiscoverLoginProviderResponse: discoverLoginProviderResponseSchema,
   DisableLoginProviderResponse: disableLoginProviderResponseSchema,
   LoginSettingsResponse: loginSettingsResponseSchema,
@@ -2702,6 +2711,30 @@ const LOGIN_PROVIDER_EXAMPLE = {
   created_at: "2026-10-18T09:00:00Z",
   updated_at: "2026-10-18T09:12:00Z",
 } as const;
+const LOGIN_DIRECTORY_EXAMPLE = {
+  kind: "scim",
+  scim_url: `https://console.example.com${SCIM_BASE_PATH}/${LOGIN_PROVIDER_EXAMPLE.id}`,
+  directory: {
+    state: "on",
+    connected_at: "2026-10-18T09:20:00Z",
+    account_email: null,
+    heard_at: "2026-10-18T10:02:00Z",
+    broken: null,
+    to_confirm: [],
+  },
+  to_connect: [],
+};
+const GOOGLE_DIRECTORY_EXAMPLE = {
+  kind: "google",
+  scim_url: null,
+  directory: {
+    ...LOGIN_DIRECTORY_EXAMPLE.directory,
+    state: "confirm",
+    account_email: "admin@example.com",
+    to_confirm: [{ user_id: EXAMPLE_USER_ID, display_name: "Dana" }],
+  },
+  to_connect: [],
+};
 const SETTINGS_LIST =
   "The database's rows, disabled ones included, by id. A credential is shown as `stored` with its `last4`; never a value. `state`: `needs_value` (stored, no value yet), `unresolved` (the credential did not resolve on the replica that answered), `disabled`, else `active`. Changes nothing.";
 const SETTINGS_CREATE =
@@ -5280,6 +5313,150 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT:
         "The provider is on (`details.reason_code: provider_enabled`).",
     },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/login-providers/{id}/directory",
+    operationId: "getLoginDirectory",
+    tag: "Auth",
+    summary: "Whether people turned off at a sign-in provider are turned off here",
+    description: `${LOGIN_PROVIDER_MANAGERS} \`kind\` says how the provider is followed: \`scim\`, it calls \`scim_url\` with its token; \`google\`, this server reads the company's accounts every hour with an administrator's consent. \`directory\` is null until one is set up, and nobody is turned off by the provider then.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "LoginDirectoryResponse",
+      description: "How the provider is followed, and what was last heard.",
+      example: LOGIN_DIRECTORY_EXAMPLE,
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/scim-token",
+    operationId: "createLoginDirectoryToken",
+    tag: "Auth",
+    summary: "Follow a sign-in provider over SCIM, or give it a new token",
+    description: `${LOGIN_PROVIDER_MANAGERS} Give the provider \`scim_url\` as the base URL and \`token\` as the bearer token. The token does not expire and is in this response only; a token made before stops working at once. The provider keeps its own list of accounts there: an account it turns off or deletes turns the member off here, and one it turns on again brings back a member turned off this way.`,
+    auth: "session",
+    success: {
+      status: 201,
+      schema: "CreateDirectoryTokenResponse",
+      description: "The token, this once, and how the provider is followed.",
+      example: { ...LOGIN_DIRECTORY_EXAMPLE, token: "wdt_…" },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      BAD_REQUEST: "Also for a Google provider, which is not followed so.",
+      REVISION_CONFLICT:
+        "The provider is off (`details.reason_code: provider_off`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/google/start",
+    operationId: "startLoginDirectoryConnect",
+    tag: "Auth",
+    summary: "Ask a Google administrator's consent to read account states",
+    description: `${LOGIN_PROVIDER_MANAGERS} Sets a flow cookie and answers Google's URL to open. It asks for \`admin.directory.user.readonly\` beside who the administrator is; signing in asks for nothing more than before. The browser comes back to the provider's redirect URI, and what it brings goes to \`POST …/directory/google/finish\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartProviderLoginResponse",
+      description:
+        "Send the browser to `authorization_url`; the response sets the flow cookie.",
+      example: {
+        authorization_url:
+          "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=example&state=example",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      BAD_REQUEST: "Also for a provider that is not Google.",
+      REVISION_CONFLICT:
+        "The provider is off (`details.reason_code: provider_off`).",
+      BACKEND_UNAVAILABLE:
+        "Also when `CONSOLE_ORIGIN` is not set or the client secret does not open.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/google/finish",
+    operationId: "finishLoginDirectoryConnect",
+    tag: "Auth",
+    summary: "Follow Google with the consent it came back with",
+    description: `${LOGIN_PROVIDER_MANAGERS} Only from the session that started it. The first check runs at once: \`state\` is \`checking\` until it has read every account. Members it finds off already are listed under \`confirm\`, and nobody is turned off until \`POST …/directory/confirm\`. Connecting again keeps what was agreed before.`,
+    auth: "session",
+    body: "FinishDirectoryConnectRequest",
+    requestExample: { state: "example", code: "example" },
+    success: {
+      status: 200,
+      schema: "LoginDirectoryResponse",
+      description: "Google is followed.",
+      example: {
+        ...GOOGLE_DIRECTORY_EXAMPLE,
+        directory: {
+          ...GOOGLE_DIRECTORY_EXAMPLE.directory,
+          state: "checking",
+          heard_at: null,
+          to_confirm: [],
+        },
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Nothing was connected. `details.reason_code`: `provider_off`; `consent_not_proven`, this session did not start it, it ran out or Google refused the code; `permission_missing`, the consent left the permission out; `consent_not_lasting`, Google gave no lasting consent; `not_an_administrator`, the account may not read the company's accounts; `admin_api_off`, the Admin SDK API is off in the client's Google Cloud project.",
+      BACKEND_UNAVAILABLE: "Also when Google did not answer.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/confirm",
+    operationId: "confirmLoginDirectory",
+    tag: "Auth",
+    summary: "Turn off the members a first check found off already",
+    description: `${LOGIN_PROVIDER_MANAGERS} Send everyone listed in \`to_confirm\`. They are turned off, and from then on whoever Google turns off is turned off without asking.`,
+    auth: "session",
+    body: "ConfirmDirectoryRequest",
+    requestExample: { user_ids: [EXAMPLE_USER_ID] },
+    success: {
+      status: 200,
+      schema: "LoginDirectoryResponse",
+      description: "The provider is followed from now on.",
+      example: {
+        ...GOOGLE_DIRECTORY_EXAMPLE,
+        directory: {
+          ...GOOGLE_DIRECTORY_EXAMPLE.directory,
+          state: "on",
+          to_confirm: [],
+        },
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Nobody was turned off. Somebody else is off by now or the first check has not ended (`details.reason_code: directory_people_changed`): read them again. Or the provider is off (`provider_off`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/login-providers/{id}/directory",
+    operationId: "disconnectLoginDirectory",
+    tag: "Auth",
+    summary: "Stop following a sign-in provider's accounts",
+    description: `${LOGIN_PROVIDER_MANAGERS} Its token or Google's consent is deleted here. Nobody's access changes: who is off stays off, and an owner can turn them on again.`,
+    auth: "session",
+    success: { status: 204, description: "The provider is not followed." },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -9101,11 +9278,13 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 409, 413, 503],
     errorCodes: {
       403: ["FORBIDDEN"],
-      409: ["ALREADY_EXISTS"],
+      409: ["ALREADY_EXISTS", "REVISION_CONFLICT"],
     },
     errorNotes: {
       ALREADY_EXISTS:
         'The address belongs to a member of the workspace; `details` is `{ field: "email", reason_code: "already_member" }`.',
+      REVISION_CONFLICT:
+        "A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off` when their account there is off, or `address_stays` when the address stays with an account here and the provider gives it to another account now, with whose it is in `details.member_name`.",
     },
     idempotent: false,
   },
@@ -9273,14 +9452,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Enable a disabled member again",
     description:
-      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
+      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
       403: ["FORBIDDEN", "SELF_PROTECTED"],
-      409: ["ACCOUNT_DISABLED"],
+      409: ["ACCOUNT_DISABLED", "REVISION_CONFLICT"],
     },
     idempotent: false,
   },
@@ -9381,12 +9560,12 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Lift an account suspension",
     description:
-      "The same rules as suspending. Revoked web sessions and personal keys stay revoked. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).",
+      "The same rules as suspending. Revoked web sessions and personal keys stay revoked. What a followed sign-in provider says of their account refuses it, and has them come back as a member, as it does with a disabled member. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
-    errors: [400, 401, 403, 404, 413, 503],
-    errorCodes: { 403: ["FORBIDDEN"] },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 403: ["FORBIDDEN"], 409: ["REVISION_CONFLICT"] },
     idempotent: false,
   },
   {
