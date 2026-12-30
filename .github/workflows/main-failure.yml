@@ -7,6 +7,10 @@ name: main failure
 # and closes it once each of those jobs has passed on main again. NetworkPolicy
 # and the daily suite runs get separate issues.
 #
+# It also reads the scheduled runs of the workflows that keep no issue of their
+# own, into one more issue. It cannot watch itself. A new scheduled workflow
+# is added here or keeps its own issue: tests/ci-concurrency.test.ts holds that.
+#
 # The daily suite runs are read on a clock instead. daily-suites.yml starts them
 # with GITHUB_TOKEN, and GitHub starts no workflow for an event that token
 # caused, workflow_dispatch and repository_dispatch aside: the end of such a run
@@ -18,7 +22,14 @@ name: main failure
 # made at once into one issue.
 on:
   workflow_run:
-    workflows: [CI, Images, K8s NetworkPolicy]
+    workflows:
+      - CI
+      - Images
+      - K8s NetworkPolicy
+      - property daily
+      - Worker compatibility
+      - Package retention (dry run)
+      - main push run
     types: [completed]
     branches: [main]
   schedule:
@@ -30,14 +41,15 @@ permissions:
 
 jobs:
   report:
-    # Main's push runs and the scheduled NetworkPolicy runs, the green ones too:
+    # Main's push runs and the scheduled runs named here, the green ones too:
     # they clear what failed before. A person's cancel or a job timeout leaves a
     # CI push run `cancelled`, and a job may have failed before that: such a run
     # is read too, and reported only for a job that failed before the
     # cancellation, not for the gates it fails.
     if: >-
       (github.event.workflow_run.event == 'push'
-        || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))
+        || (github.event.workflow_run.event == 'schedule'
+          && contains(fromJSON('["K8s NetworkPolicy","property daily","Worker compatibility","Package retention (dry run)","main push run"]'), github.event.workflow_run.name)))
       && contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 5

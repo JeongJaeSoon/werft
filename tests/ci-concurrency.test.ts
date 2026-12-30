@@ -657,12 +657,43 @@ describe("ci.yml main push group", () => {
     expect(runs("workflow_dispatch", "K8s NetworkPolicy", "failure")).toBe(
       false,
     );
-    const trigger = (
-      workflows.find((w) => w.file === "main-failure.yml")?.workflow as {
-        on?: { workflow_run?: { workflows?: string[] } };
-      }
-    ).on?.workflow_run?.workflows;
-    expect(trigger).toEqual(["CI", "Images", "K8s NetworkPolicy"]);
+  });
+
+  // A scheduled run is watched by nobody, so its failure has to reach an issue:
+  // by a job of its own, or through main-failure.yml.
+  test("every scheduled workflow opens an issue when it fails", () => {
+    const failure = workflows.find((w) => w.file === "main-failure.yml")
+      ?.workflow as unknown as Workflow & {
+      on: { workflow_run: { workflows: string[] } };
+    };
+    const read = (name: string) =>
+      failure.on.workflow_run.workflows.includes(name) &&
+      Boolean(
+        evaluate(failure.jobs.report?.if ?? "", {
+          github: {
+            event: {
+              workflow_run: {
+                event: "schedule",
+                name,
+                conclusion: "failure",
+              },
+            },
+          },
+        }),
+      );
+    const silent = workflows.filter(
+      ({ file, workflow }) =>
+        "schedule" in workflow.on &&
+        // It cannot read its own runs.
+        file !== "main-failure.yml" &&
+        // Its own job's result: a script that only reports what it found says
+        // nothing when it dies.
+        !/^(?!\s*#).*upsert-ci-issue\.sh "\$(RESULT|result)"/m.test(
+          readFileSync(join(dir, file), "utf8"),
+        ) &&
+        !read((workflow as unknown as { name: string }).name),
+    );
+    expect(silent.map(({ file }) => file)).toEqual([]);
   });
 });
 
