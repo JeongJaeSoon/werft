@@ -419,6 +419,7 @@ export {
   takenOut,
   takesSetAside,
   undoing,
+  wordsAfterStop,
 } from "./session-rest.ts";
 export {
   idleSince,
