@@ -130,8 +130,8 @@ function RefusedAddress({
       : denialReasons(t, [reason]);
   const request = standingOf(line);
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-      <div className="flex min-w-0 grow basis-64 flex-col gap-0.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 grow basis-44 flex-col gap-0.5">
         <code className="wrap-anywhere font-mono text-control">
           {addressOf(host, port)}
         </code>
