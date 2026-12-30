@@ -19,6 +19,7 @@ import { wireConsoleRoutines, wireRoutineCards } from "./console-routines.ts";
 import { consoleScheduledWork } from "./scheduled-work.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import { slackHome } from "./slack-home.ts";
+import { slackRoutineCardPresser } from "./slack-routine-card.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 
 /**
@@ -105,7 +106,26 @@ function wired() {
     links: schema.createPostgresLinkedAccountStore(db),
     bindings: schema.createPostgresSurfaceBindingStore(db),
   };
+  const routineCards = wireRoutineCards(
+    db,
+    wireConsoleRoutines({
+      ...slack,
+      threads: { find: async () => "found" },
+      channelSharing: { sharingOf: async () => "internal" },
+      channelGuests: { guestsIn: async () => "absent" } as never,
+      slackBindings: {} as never,
+      appStore: {
+        findForAgent: async () => ({ id: stage.slackAppId }) as never,
+      },
+      catalog: {} as never,
+    }),
+  );
   return {
+    cardPresser: slackRoutineCardPresser({
+      ...slack,
+      routineCards,
+      botTokenOf: async () => randomUUID(),
+    }),
     home: slackHome({
       ...deps,
       // No session is stopped here.
@@ -118,20 +138,7 @@ function wired() {
       wireScheduledWorkTool({
         ...slack,
         followUps,
-        routineCards: wireRoutineCards(
-          db,
-          wireConsoleRoutines({
-            ...slack,
-            threads: { find: async () => "found" },
-            channelSharing: { sharingOf: async () => "internal" },
-            channelGuests: { guestsIn: async () => "absent" } as never,
-            slackBindings: {} as never,
-            appStore: {
-              findForAgent: async () => ({ id: stage.slackAppId }) as never,
-            },
-            catalog: {} as never,
-          }),
-        ),
+        routineCards,
         store: {
           admit: async () => ({ outcome: "admitted", turn }),
           askersOf: schema.createPostgresConversationReadToolStore(db).askersOf,
@@ -499,6 +506,13 @@ describe("[보안] what each person may ask of a routine in words", () => {
   const REFUSED = { refused: "schedule_not_theirs" };
   const UNLINKED = { refused: "account_not_linked" };
   const edits = { changes: { name: "Morning notes" } };
+  // One list holds what fits: the rest of the file reads its own.
+  afterAll(async () => {
+    await client.exec(
+      `SET session_replication_role = replica; DELETE FROM routine_cards;
+       DELETE FROM routines; SET session_replication_role = DEFAULT`,
+    );
+  });
 
   test.each([
     ["admin", "card_shown", "started"],
@@ -536,6 +550,41 @@ describe("[보안] what each person may ask of a routine in words", () => {
     },
     30_000,
   );
+
+  test("a card is pressed as whoever presses it, not as who asked for it: nobody else's press changes the routine, and it stays up", async () => {
+    const id = await routine();
+    await used(people.admin, { action: "change", id, ...edits });
+    const { rows } = await client.query<{ id: string; version: number }>(
+      "SELECT id, version FROM routine_cards WHERE routine_id = $1",
+      [id],
+    );
+    const [card] = rows;
+    if (card === undefined) throw new Error("no card");
+    const pressAs = (who: Who) =>
+      wired().cardPresser.press({
+        ...at(people[who]),
+        cardId: card.id,
+        version: card.version,
+      });
+    for (const [who, outcome] of [
+      ["team", "no_right"],
+      ["other", "no_right"],
+      ["guest", "unavailable"],
+      ["unlinked", "unlinked"],
+    ] as const) {
+      expect([who, await pressAs(who)]).toEqual([who, outcome]);
+    }
+    expect(await cardsOf(id)).toEqual([{ act: "change", pressed: false }]);
+    expect(await pressAs("manager")).toBe("done");
+    expect(await pressAs("admin")).toBe("over");
+    const saved = await client.query(
+      "SELECT name, instructions_by_user_id FROM routines WHERE id = $1",
+      [id],
+    );
+    expect(saved.rows).toEqual([
+      { name: "Morning notes", instructions_by_user_id: people.manager.userId },
+    ]);
+  }, 30_000);
 
   test("on the web, where they are signed in, a person is who they are, in their own talk alone", async () => {
     const id = await routine();

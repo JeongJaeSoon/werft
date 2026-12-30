@@ -210,6 +210,21 @@ describe("what an agent was told of its other work", () => {
     expect(await channelsOf(own.sessionId)).toEqual([true, null]);
   });
 
+  test("[보안] so does one told of what an agent does at set times in other channels", async () => {
+    const own = await running({
+      parentConversationId: conversationId,
+    } as never);
+    expect(await store().tellOfChannels(own, [OWN])).toBe(true);
+    expect(await channelsOf(own.sessionId)).toEqual([false, null]);
+    expect(await store().tellOfChannels(own, [OWN, "C1"])).toBe(true);
+    expect(await channelsOf(own.sessionId)).toEqual([true, ["C1"]]);
+    // A run that is over is told nothing.
+    expect(
+      await store().tellOfChannels({ ...own, attemptId: randomUUID() }, ["C2"]),
+    ).toBe(false);
+    expect(await channelsOf(own.sessionId)).toEqual([true, ["C1"]]);
+  });
+
   test("[보안] a session told of work that stays its person's stays theirs too", async () => {
     const stays = async (sessionId: string) => {
       const [row] = await db
