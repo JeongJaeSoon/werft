@@ -275,8 +275,10 @@ const runsFor = (t: SQL) => sql`CASE
  * A stop is what a person or a key asked for. An interrupt of theirs has its
  * idempotency key, which none of the platform's own has: not a denied call's,
  * nor that of a right taken back, a person who left, a source deleted or a
- * channel archived. A stop in a thread also takes back what waits for an
- * answer; one that nobody asked for is a channel archived.
+ * channel archived. A stop in a thread names the turn at work before it
+ * interrupts it: that turn is stopped from then, however it ends short of
+ * done, and whether the interrupt comes or not. It also takes back what waits
+ * for an answer. One that nobody asked for is a channel archived.
  */
 export async function wordsAfterStop(
   db: Database,
@@ -287,7 +289,7 @@ export async function wordsAfterStop(
   return rowsOf(
     await db.execute(sql`
       WITH RECURSIVE stop (stopped, held_at, held_by) AS (
-        SELECT w.sequence, coalesce(half.created_at, r.created_at), r.actor
+        SELECT w.sequence, r.created_at, r.actor
         FROM sessions s
         JOIN idempotency_keys k ON k.principal = s.owner_id
           AND k.operation = 'interrupt' AND k.resource = s.id::text
@@ -303,6 +305,13 @@ export async function wordsAfterStop(
             OR EXISTS (SELECT 1 FROM pending_requests pr
               WHERE pr.session_id = s.id AND pr.turn_id = w.id
                 AND pr.settled_at = r.created_at))
+        UNION ALL
+        SELECT w.sequence, st.created_at, st.held_by
+        FROM session_stops st
+        JOIN turns w ON w.session_id = st.session_id
+          AND w.sequence::text = st.running_turn_id
+        WHERE st.session_id = ${id} AND st.taken_out IS NULL
+          AND st.asked_by IS NOT NULL AND w.status <> 'completed'
         UNION ALL
         SELECT w.sequence, st.created_at, st.held_by
         FROM session_stops st
@@ -337,7 +346,7 @@ export async function wordsAfterStop(
         JOIN word ON word.sequence = t.sequence
         WHERE ${spoken(t, d)}
           AND NOT EXISTS (SELECT 1 FROM session_stops over
-            WHERE over.session_id = ${id}
+            WHERE over.session_id = ${id} AND over.through_turn IS NOT NULL
               AND over.through_turn >= d.stopped
               AND over.through_turn < t.sequence)) said
       WHERE taken_on IS NOT TRUE`),

@@ -565,6 +565,106 @@ test("[보안] a word that came between the two halves of a stop in Slack goes o
   expect(await at.gone()).toEqual([2, 3]);
 });
 
+/** A member who may stop the turn at work, and not control the session. */
+const memberOf = async ({ stage: { workspaceId, agentId } }: AtWork) => {
+  const scope = "workspace" as const;
+  await db
+    .insert(schema.agentUsage)
+    .values({ agentId, workspaceId, scope })
+    .onConflictDoUpdate({ target: schema.agentUsage.agentId, set: { scope } });
+  return person(db, workspaceId, "member");
+};
+
+describe("a stop in Slack that named the turn at work", () => {
+  test.each([
+    ["lost with its worker", (at: AtWork) => at.loses()],
+    [
+      "failed",
+      (at: AtWork) => at.ends(2, { status: "failed", reason: "model_error" }),
+    ],
+    [
+      "out of time",
+      (at: AtWork) =>
+        at.ends(2, { status: "interrupted", reason: "turn_timeout" }),
+    ],
+    ["left waiting for an answer", (at: AtWork) => waits(at)],
+  ])(
+    "[보안] is one, though that was %s before the interrupt came",
+    async (_, ended) => {
+      const at = await atWork();
+      const key = randomUUID();
+      await at.cancels({}, key);
+      await ended(at);
+      await at.interrupts(2, key);
+      await at.says("go on");
+      expect(await at.gone()).toEqual([2, 3]);
+    },
+  );
+
+  test("[보안] is one, though the interrupt never came", async () => {
+    const at = await atWork();
+    await at.cancels();
+    await at.loses();
+    await at.says("go on");
+    expect(await at.gone()).toEqual([2, 3]);
+  });
+
+  test("[보안] is one of a person's who may stop no more than that turn", async () => {
+    const at = await atWork();
+    await at.cancels({ principal: await memberOf(at) });
+    await at.loses();
+    await at.says("go on");
+    expect(await at.gone()).toEqual([2, 3]);
+  });
+
+  test("is none where that turn was done all the same", async () => {
+    const at = await atWork();
+    await at.cancels();
+    await at.ends(2);
+    await at.says("something else");
+    expect(await at.gone()).toEqual([2]);
+  });
+});
+
+test.each([
+  ["starting over", () => ({ restart: true as const })],
+  ["taking the message out", () => ({ turn: "2" })],
+  [
+    "a code channel archived",
+    (at: AtWork) => ({
+      principal: { ownerId: at.stage.workspaceId } as Caller,
+      archived: { bySlackUserId: null },
+    }),
+  ],
+])(
+  "%s is no stop where the turn it named was lost before an interrupt came",
+  async (_, how) => {
+    const at = await atWork();
+    await at.cancels(how(at));
+    await at.loses();
+    await at.says("something else");
+    expect(await at.gone()).toEqual([2]);
+  },
+);
+
+test("an interrupt of a turn that had failed is no stop of it, though another's request lapsed with it", async () => {
+  const at = await atWork();
+  await at.ends(2, { status: "failed", reason: "model_error" });
+  await at.says("and the chart");
+  await at.takes(3);
+  const running = { ...at.running, turnId: "3" };
+  const asked = await at.scene.asks(running);
+  await at.scene.parks(running, asked);
+  const { pendingRequests } = schema;
+  await db
+    .update(pendingRequests)
+    .set({ expiresAt: sql`now() - interval '1 second'` })
+    .where(eq(pendingRequests.requestId, asked));
+  await at.stops.web(2);
+  await at.says("something else");
+  expect(await at.gone()).toEqual([2]);
+});
+
 /** What the platform interrupts a turn for, as each of its own ways asks. */
 test.each([
   ["a denied call", TURN_REQUEST_DENIED_REASON, true],
@@ -657,19 +757,7 @@ test.each([
   ["another message", (at: AtWork) => at.cancels({ turn: "3" })],
   [
     "a member's own input",
-    async (at: AtWork) => {
-      const { workspaceId, agentId } = at.stage;
-      const member = await person(db, workspaceId, "member");
-      const scope = "workspace" as const;
-      await db
-        .insert(schema.agentUsage)
-        .values({ agentId, workspaceId, scope })
-        .onConflictDoUpdate({
-          target: schema.agentUsage.agentId,
-          set: { scope },
-        });
-      await at.cancels({ principal: member });
-    },
+    async (at: AtWork) => at.cancels({ principal: await memberOf(at) }),
   ],
 ])(
   "a stop of %s is none of the work that waits: denied later, it leaves the next word a new request",
