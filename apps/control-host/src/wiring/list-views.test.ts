@@ -52,6 +52,8 @@ const PLACES = [
   "web_team",
   "handed_open",
   "handed_closed",
+  "talk_thread",
+  "package_updates",
 ] as const;
 type Place = (typeof PLACES)[number];
 
@@ -165,6 +167,42 @@ beforeAll(async () => {
         createdByUserId: insider,
       });
     }
+    // The work of a thread of the starter's own talk with the agent.
+    const talk = at("talk_thread");
+    await db
+      .update(schema.conversations)
+      .set({
+        kind: "dm",
+        teamId: null,
+        channelId: null,
+        personUserId: starter,
+      })
+      .where(eq(schema.conversations.id, talk.conversationId));
+    await db
+      .update(schema.turns)
+      .set({ requesterId: starter })
+      .where(eq(schema.turns.sessionId, talk.sessionId));
+    await db
+      .update(schema.sessionShares)
+      .set({ scope: "private" })
+      .where(eq(schema.sessionShares.sessionId, talk.sessionId));
+    await db.insert(schema.conversationTopics).values(
+      [
+        { floor: true, sessionId: null },
+        { floor: false, sessionId: talk.sessionId },
+      ].map((topic) => ({
+        id: randomUUID(),
+        workspaceId,
+        agentId: talk.agentId,
+        conversationId: talk.conversationId,
+        conversationKind: "dm" as const,
+        ...topic,
+      })),
+    );
+    await db.insert(schema.packageUpdateSessions).values({
+      sessionId: at("package_updates").sessionId,
+      repositoryId: "app",
+    });
   });
 
   const keyOf = async (kind: "personal" | "agent", agentId?: string) => {
@@ -277,16 +315,17 @@ const LISTS = {
 };
 
 const SESSIONS = {
-  owner: "everyones_channel public_channel own_people_channel web handed_open",
+  owner:
+    "everyones_channel public_channel own_people_channel web handed_open package_updates",
   other_owner: "public_channel own_people_channel web",
   starter:
-    "everyones_channel public_channel own_people_channel web web_private web_people web_team handed_open",
+    "everyones_channel public_channel own_people_channel web web_private web_people web_team handed_open talk_thread package_updates",
   insider:
-    "everyones_channel closed_channel public_channel own_people_channel web handed_open handed_closed",
+    "everyones_channel closed_channel public_channel own_people_channel web handed_open handed_closed package_updates",
   absent: "web",
   unlinked: "public_channel own_people_channel web",
-  outsider: "everyones_channel public_channel web_team",
-  named: "everyones_channel public_channel web_people",
+  outsider: "everyones_channel public_channel web_team package_updates",
+  named: "everyones_channel public_channel web_people package_updates",
   guest: "",
   insiders_key: "public_channel own_people_channel web",
   agents_key: "FORBIDDEN",
@@ -297,11 +336,12 @@ const SEEN: Record<keyof typeof LISTS, Record<string, string>> = {
   told: { ...SESSIONS, agents_key: "web" },
   requests: {
     owner:
-      "everyones_channel public_channel own_people_channel web web_people web_team",
+      "everyones_channel public_channel own_people_channel web web_people web_team package_updates",
     other_owner: "public_channel own_people_channel",
-    starter: "everyones_channel public_channel own_people_channel web_private",
+    starter:
+      "everyones_channel public_channel own_people_channel web_private talk_thread package_updates",
     insider:
-      "everyones_channel closed_channel public_channel own_people_channel handed_open handed_closed",
+      "everyones_channel closed_channel public_channel own_people_channel handed_open handed_closed package_updates",
     absent: "",
     unlinked: "public_channel own_people_channel",
     outsider: "",
