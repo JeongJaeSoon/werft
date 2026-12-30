@@ -99,7 +99,7 @@
 
 ## 숨긴 대화를 삭제할 때
 
-오너가 예약한 삭제는 스레드나 DM 주제 하나를 지웁니다([`conversation-deletion.ts`](../../packages/db/src/surface/conversation-deletion.ts)). 앞의 표에서 "남김"인 `conversation_turns`도 이때는 행째 지우고, 세션은 정리와 같은 길로 비웁니다. 감사, 비용, 모델 호출의 행은 남고 `receipts`의 글만 비웁니다. 열마다 무엇이 남는지는 [`words-at-deletion.ts`](../../packages/db/src/testing/words-at-deletion.ts)가 정하고 시험이 지킵니다. 글을 담는 새 열은 거기에도 적습니다. 둘러보기 제안과 그 발송 줄은 채널 기록을 지울 때와 같은 함수(`deleteLookAroundProposals`)가 지웁니다.
+오너가 예약한 삭제는 스레드나 DM 주제 하나를 지웁니다([`conversation-deletion.ts`](../../packages/db/src/surface/conversation-deletion.ts)). 앞의 표에서 "남김"인 `conversation_turns`도 이때는 행째 지우고, 세션은 정리와 같은 길로 비웁니다. 메시지가 많아도 끝나도록 한 번에 1,000줄씩 나누어 지우고, 한 회차가 30초를 넘으면 다음 회차가 이어서 지웁니다. 어느 글이 그 스레드의 것인지는 메시지가 알려 주므로 판단 기록을 다 지운 뒤에 메시지를 지웁니다. 감사, 비용, 모델 호출의 행은 남고 `receipts`의 글만 비웁니다. 열마다 무엇이 남는지는 [`words-at-deletion.ts`](../../packages/db/src/testing/words-at-deletion.ts)가 정하고 시험이 지킵니다. 글을 담는 새 열은 거기에도 적습니다. 둘러보기 제안과 그 발송 줄은 채널 기록을 지울 때와 같은 함수(`deleteLookAroundProposals`)가 지웁니다.
 
 ## 새 기록을 더하는 법
 
