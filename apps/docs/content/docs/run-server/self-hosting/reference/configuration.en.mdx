@@ -63,7 +63,7 @@ Owners configure these under **Settings > System > Session rules**. Values apply
 | Setting (key / legacy env) | Default | Range / unit | When exceeded or blocked |
 | --- | --- | --- | --- |
 | Wait for a person's answer (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`s | Expires unanswered non-parked requests |
-| Stop when nothing happens for (`turn_stall_after_sec`) | `1800` | `60`–`604800`s | Ends turn as `failed(turn_stalled)` if silent, unless a running tool is [still working](/sessions/lifecycle) |
+| Stop when nothing happens for (`turn_stall_after_sec`) | `1800` | `60`–`604800`s | Ends turn as `failed(turn_stalled)` if silent, unless a running tool is [still working](/sessions/lifecycle#turn-states) |
 | Model request retries (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10` | Ends turn as `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
 | Free the seat when idle after (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`s | Exits idle worker and releases slot |
 | Most one session may cost (`SESSION_COST_LIMIT_USD`) | `25` | `> 0` to `1000000` USD | `BUDGET_EXCEEDED`, holds new turns and releases slot |

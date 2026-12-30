@@ -104,12 +104,8 @@ export const guides: MenuEntry[] = [
     pages: [
       "getting-started/quickstart",
       "run-server/dev-server",
-      "reference",
       "reference/api-guide",
-      "messages/send",
-      "messages/streaming",
       "sessions/lifecycle",
-      "sessions/close",
       "api-keys",
       "ui/package",
       "reference/http-api",

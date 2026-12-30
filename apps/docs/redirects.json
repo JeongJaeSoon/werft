@@ -14,7 +14,7 @@
         "a-separate-key-for-approvals",
         "承認用のキーを分けて使う"
       ],
-      "/reference#common-rules": [
+      "/reference/api-guide#common-rules": [
         "오류",
         "errors",
         "エラー",
@@ -40,11 +40,14 @@
     "anchors": {
       "/getting-started/quickstart#create-a-client": ["client-options"],
       "/api-keys": ["separate-approval-key"],
-      "/reference#common-rules": ["errors", "retries-and-idempotency-key"]
+      "/reference/api-guide#common-rules": [
+        "errors",
+        "retries-and-idempotency-key"
+      ]
     }
   },
   "/reference/examples": "/reference/api-guide",
-  "/messages/attachments": "/messages/send#attachments",
+  "/messages/attachments": "/reference/api-guide#attachments",
   "/observability": {
     "to": "/run-server/self-hosting/observability",
     "anchors": {
@@ -1488,13 +1491,50 @@
         "멈추는-때",
         "when-it-stops",
         "止まるとき"
+      ],
+      "/sessions/waiting-and-resume#requests": [
+        "1-대기-중인-요청-확인하기",
+        "1-inspect-pending-requests",
+        "1-待機中リクエストを確認する"
+      ],
+      "/reference/api-guide#answers": [
+        "2-권한-요청에-답하기",
+        "2-answer-a-permission-request",
+        "2-権限リクエストに回答する",
+        "3-질문에-답하기",
+        "3-answer-a-question",
+        "3-質問に回答する"
+      ],
+      "/sessions/lifecycle#pause-resume": [
+        "4-pause-resume-restart",
+        "4-pause-resume-and-restart",
+        "4-pauseresumerestart",
+        "일시-정지-pause",
+        "pause-pause",
+        "一時停止pause",
+        "재개-resume",
+        "resume-resume",
+        "再開resume"
+      ],
+      "/sessions/start#restart": [
+        "새로-시작-restart",
+        "start-over-restart",
+        "新しく始めるrestart"
+      ],
+      "/sessions/lifecycle#heavy-token-use": [
+        "토큰-대량-사용으로-자동-일시-정지된-세션",
+        "sessions-auto-paused-for-heavy-token-use",
+        "大量トークン使用で自動一時停止したセッション"
       ]
     }
   },
   "/sessions/lifecycle": {
     "anchors": {
       "/autonomy/waiting-and-handoffs#follow-ups": ["follow-ups"],
-      "/autonomy/waiting-and-handoffs#reminder-ends": ["reminder-ends"]
+      "/autonomy/waiting-and-handoffs#reminder-ends": ["reminder-ends"],
+      "/sessions/start#console-screen": ["console-screen"],
+      "/sessions/start#overview": ["overview"],
+      "/sessions/start#conversation-log": ["conversation-log"]
     }
   },
   "/agents/network-access": {
@@ -1590,6 +1630,103 @@
         "built-in-werft-mcp-server",
         "組み込み-werft-mcp-サーバー"
       ]
+    }
+  },
+  "/reference": {
+    "to": "/reference/api-guide#common-rules",
+    "anchors": {
+      "/reference/api-guide#common-rules": ["common-rules"],
+      "/reference/api-guide": [
+        "문서-바로가기",
+        "where-to-go-next",
+        "リファレンス一覧"
+      ]
+    }
+  },
+  "/messages/send": {
+    "to": "/reference/api-guide#messages",
+    "anchors": {
+      "/reference/api-guide#messages": [
+        "1-후속-메시지-보내기",
+        "1-send-a-follow-up-message",
+        "1-後続メッセージを送る",
+        "2-턴-결과-확인하기",
+        "2-check-the-turn-result",
+        "2-ターン結果を確認する",
+        "보낼-수-없을-때",
+        "when-a-message-is-rejected",
+        "送信できないとき"
+      ],
+      "/reference/api-guide#attachments": [
+        "attachments",
+        "api로-붙이기",
+        "attach-with-the-api",
+        "api-で付ける",
+        "글의-길이",
+        "message-length",
+        "文章の長さ"
+      ],
+      "/reference/api-guide": ["다음-단계", "next-steps", "次のステップ"]
+    }
+  },
+  "/messages/streaming": {
+    "to": "/reference/api-guide#streaming",
+    "anchors": {
+      "/reference/api-guide#streaming": [
+        "1-이벤트-스트림-구독하기",
+        "1-subscribe-to-the-event-stream",
+        "1-イベントストリームを購読する",
+        "2-텍스트와-도구-결과-추출하기",
+        "2-extract-text-and-tool-results",
+        "2-テキストとツール結果を抽出する",
+        "3-끊긴-뒤-last-event-id로-이어-받기",
+        "3-reconnect-with-last-event-id",
+        "3-切断後に-last-event-id-で再開する"
+      ],
+      "/reference/api-guide": ["다음-단계", "next-steps", "次のステップ"]
+    }
+  },
+  "/sessions/close": {
+    "to": "/sessions/lifecycle#close",
+    "anchors": {
+      "/sessions/lifecycle#close-command": ["close"],
+      "/sessions/lifecycle#terminate": ["terminate"],
+      "/sessions/start#unconfirmed-work": [
+        "바깥에-하던-일의-결과",
+        "what-was-under-way-outside",
+        "外で進めていた作業の結果"
+      ],
+      "/sessions/lifecycle#recovery-decision": [
+        "복구-결정",
+        "recovery-decision",
+        "復旧判断"
+      ],
+      "/sessions/start#dormant": [
+        "오래-쉬는-작업",
+        "dormant-tasks",
+        "長時間休止中の作業"
+      ],
+      "/sessions/lifecycle#close": ["다음-단계", "next-steps", "次のステップ"]
+    }
+  },
+  "/sessions/start": {
+    "anchors": {
+      "/reference/api-guide": [
+        "api로-세션-만들기",
+        "create-via-api",
+        "api-でセッションを作る",
+        "idempotency-key",
+        "오류",
+        "errors",
+        "エラー"
+      ],
+      "/reference/api-guide#preview": ["미리보기", "preview", "プレビュー"],
+      "/sessions/lifecycle#list": [
+        "목록과-상세-보기",
+        "list-and-inspect-sessions",
+        "一覧と詳細の確認"
+      ],
+      "/sessions/lifecycle#rename": ["제목", "title", "タイトル"]
     }
   }
 }
