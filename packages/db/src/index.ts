@@ -53,6 +53,7 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { sessionAddressesTold } from "./conversations/told-addresses.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
 import { createTalkToldStoreWith } from "./conversations/web-task-drafts.ts";
 import { createWorkReadStoreWith } from "./conversations/work-reads.ts";
@@ -440,6 +441,7 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./monitoring/index.ts";
+export { oneRead } from "./one-read.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,
@@ -1234,8 +1236,10 @@ export const createPostgresPendingRequests = (db: Database) =>
   });
 
 /** What `get_status` reads of a session. */
-export const sessionStatusReads = (db: Database) =>
-  sessionStatusReadsWith(db, sessionSources);
+export const sessionStatusReads = (db: Database) => ({
+  ...sessionStatusReadsWith(db, sessionSources),
+  addressesTold: sessionAddressesTold(db),
+});
 
 /** A session's checkpoints, which name no file that nobody is given. */
 export const createCheckpointHistorySource = (db: Database) =>
@@ -1360,6 +1364,7 @@ export type {
   ArchivedObjectSource,
   ArchiveObjectStore,
 } from "./sessions/archive-objects.ts";
+export { LOST_VERSION } from "./sessions/archive-objects.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";

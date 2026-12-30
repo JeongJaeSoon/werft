@@ -70,6 +70,7 @@ import {
   type SessionToolsGate,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
+  type SurfaceBindingReads,
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
@@ -237,12 +238,14 @@ export function wireSlackChannelMembers(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   store: ChannelMemberStore;
+  storeForOneRead?: () => ChannelMemberStore;
   checks?: SurfaceMemberCheckStore;
   logger: StructuredLogger;
   storageUnavailable?: (error: unknown) => boolean;
 }): SlackChannelMembers {
   return createSlackChannelMembers({
     store: deps.store,
+    ...(deps.storeForOneRead && { storeForOneRead: deps.storeForOneRead }),
     ...(deps.checks === undefined ? {} : { checks: deps.checks }),
     ...(deps.storageUnavailable === undefined
       ? {}
@@ -818,7 +821,7 @@ export interface SlackInteractionsStageDeps {
   answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
-  bindings: SurfaceBindingStore;
+  bindings: SurfaceBindingStore & SurfaceBindingReads;
   sharing: ChannelSharingReadable;
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */

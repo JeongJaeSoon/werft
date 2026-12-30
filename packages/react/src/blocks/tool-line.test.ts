@@ -5,6 +5,7 @@ describe("a tool call's line", () => {
   test.each([
     ["mcp__helpdesk__get_ticket", "helpdesk · get_ticket"],
     ["mcp__deep_wiki__read_wiki_structure", "deep_wiki · read_wiki_structure"],
+    ["mcp__werft___send", "werft_ · send"],
     ["Read", "Read"],
     ["mcp__lonely", "mcp__lonely"],
   ])("%s reads as %s", (name, label) => {

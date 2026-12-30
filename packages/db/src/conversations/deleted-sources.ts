@@ -1,4 +1,5 @@
 import {
+  type SessionViewer,
   type SourceKey,
   type SourcePlace,
   sourceSetOf,
@@ -508,6 +509,49 @@ export function directSourceDeletedAt(sources: SQL, workspaceId: SQL): SQL {
       AND d.channel_id = ci.slack_channel_id
       AND d.ts = ci.slack_ts) AS deleted)`;
 }
+
+/** directSourceDeletedAt over every source the set lists, inherited ones too. */
+export const sourceDeletedAt = (sources: SQL, workspaceId: SQL): SQL =>
+  directSourceDeletedAt(
+    sql`jsonb_build_object('direct', coalesce(${sources} -> 'direct', '[]'::jsonb)
+      || coalesce(${sources} -> 'inherited', '[]'::jsonb))`,
+    workspaceId,
+  );
+
+/**
+ * Whether a text of these sources may be told to a turn that then lists them
+ * all as read: a deleted one among them voids that turn's own answer. Past its
+ * list, a deleted source would not be seen.
+ */
+export const sourcesStand = (sources: SQL, workspaceId: SQL): SQL =>
+  sql`(NOT coalesce(${sources} ? 'overflow', false)
+    AND ${sourceDeletedAt(sources, workspaceId)} IS NULL)`;
+
+/** Whether the title was made from the session's first turn, not given. */
+export const titleMade = (session: SessionRowName): SQL =>
+  sql`coalesce(${sql.raw(session)}.title_source IN ('derived', 'generated'), false)`;
+
+/**
+ * The session's title as a turn is told it (`sourcesStand`), by the sources of
+ * the session's first turn; none that one of `viewers`, whom the turn answers,
+ * is not told. With none of them known, it is told as to nobody.
+ */
+export const toldTitle = (
+  session: SessionRowName,
+  firstSources: SQL,
+  db: Database,
+  viewers: readonly SessionViewer[],
+): SQL => {
+  const s = sql.raw(session);
+  const to = viewers.length > 0 ? viewers : [{ userId: null, apiKeyId: null }];
+  return sql`(CASE WHEN (NOT ${titleMade(session)}
+      OR ${sourcesStand(firstSources, sql`${s}.workspace_id`)})
+      AND NOT (${sql.join(
+        to.map((viewer) => routineTitleWithheld(db, viewer, session)),
+        sql` OR `,
+      )})
+    THEN ${s}.title END)`;
+};
 
 /**
  * When Slack deleted a direct source of the session's first turn, whose

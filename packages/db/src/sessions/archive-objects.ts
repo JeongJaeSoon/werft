@@ -45,6 +45,13 @@ export function decodeArchiveChunk(body: Uint8Array): string[] {
 const sha256 = (body: Uint8Array) =>
   createHash("sha256").update(body).digest("hex");
 
+/**
+ * In place of the version of an object the bucket lost: written once the
+ * operator went on without it (scripts/test-ops.sh upgrade
+ * --approve-lost-files). Its row stays, so that what is gone is told of.
+ */
+export const LOST_VERSION = "lost";
+
 /** Reads an archived object at its version; throws unless it is as recorded. */
 export async function readArchiveLines(
   source: ArchivedObjectSource,

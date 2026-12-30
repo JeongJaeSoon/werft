@@ -4,6 +4,7 @@
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
   addressAskPart,
+  addressReaderOf,
   type EveryTurnToolName,
   errorResult,
   FIND_WORK_TOOL,
@@ -52,7 +53,7 @@ export {
   MCP_TOOL_METHODS,
   type McpCallRule,
 } from "./mcp/call-decision.ts";
-export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
+export { seenMcpTools, WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
   mcpAddressInFile,
   mcpServerNeed,
@@ -64,10 +65,12 @@ export {
   type SessionAttachment,
   sessionAttachments,
 } from "./mcp/session-attachments.ts";
+export type { McpSeenTools } from "./mcp/tool-changes.ts";
 export {
   type InstallationHostsCause,
   installationHostsRefusal,
 } from "./ports/installation-hosts.ts";
+export type { AddressReader } from "./ports/status-store.ts";
 export {
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,

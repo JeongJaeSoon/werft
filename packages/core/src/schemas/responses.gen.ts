@@ -681,6 +681,7 @@ export const responseSchemas = {
   "POST /v1/linked-accounts/mcp-servers/{id}/oauth/start": startWorkspaceMcpOAuthResponseSchema,
   "POST /v1/linked-accounts/mcp-servers/{id}/oauth/complete": personalMcpConnectionSchema,
   "POST /v1/linked-accounts/mcp-servers/{id}/tools/refresh": personalMcpConnectionSchema,
+  "POST /v1/linked-accounts/mcp-servers/{id}/tools/turn-on": personalMcpConnectionSchema,
   "POST /v1/linked-accounts/mcp-servers/{id}/disconnect": disconnectPersonalMcpConnectionResponseSchema,
   "POST /v1/workspace/mcp-servers/{id}/connect": workspaceMcpServerSchema,
   "POST /v1/workspace/mcp-servers/{id}/tools/refresh": workspaceMcpServerSchema,

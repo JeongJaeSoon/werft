@@ -682,6 +682,7 @@ export {
 export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";
+export * from "./extensions/mcp/tool-changes.ts";
 
 export * from "./achievements/achievement-judge.ts";
 export * from "./achievements/achievement-judgment-store.ts";

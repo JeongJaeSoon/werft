@@ -273,6 +273,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
   "workspaceMcp.toolRules.agentAccountOnly": "에이전트 계정에만 있음",
+  "workspaceMcp.toolRules.unlisted": "지금 목록에 없음",
   "workspaceMcp.toolRules.choiceFor": "{name} 오너 값",
   "workspaceMcp.toolRules.choice.follow": "기본값 따름",
   "workspaceMcp.toolRules.choice.allow": "허용",
@@ -386,6 +387,8 @@ export const workspaceMcpKo = {
     "이 에이전트만 쓰는 token입니다. 워크스페이스 연결은 그대로입니다.",
   "agentMcpConnection.tokenSaved": "{name}에 에이전트 token을 넣었습니다.",
   "agentMcpConnection.connected": "{name}에 에이전트 계정을 연결했습니다.",
+  "agentMcpConnection.refreshFor":
+    "{name}의 도구를 에이전트 계정으로 다시 읽기",
   "agentMcpConnection.disconnect": "에이전트 계정 끊기",
   "agentMcpConnection.disconnectFor": "{name}의 에이전트 계정 끊기",
   "agentMcpConnection.disconnectTitle": "{name}의 에이전트 계정 끊기",
@@ -680,6 +683,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.allowed": "Allowed",
   "workspaceMcp.toolRules.blocked": "Blocked",
   "workspaceMcp.toolRules.agentAccountOnly": "Agent accounts only",
+  "workspaceMcp.toolRules.unlisted": "Not listed now",
   "workspaceMcp.toolRules.choiceFor": "Owner setting for {name}",
   "workspaceMcp.toolRules.choice.follow": "Follow default",
   "workspaceMcp.toolRules.choice.allow": "Allow",
@@ -796,6 +800,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "A token for this agent alone. The workspace connection stays as it is.",
   "agentMcpConnection.tokenSaved": "Put in the agent token for {name}.",
   "agentMcpConnection.connected": "Connected an agent account to {name}.",
+  "agentMcpConnection.refreshFor":
+    "Read the tools of {name} again with the agent account",
   "agentMcpConnection.disconnect": "Disconnect agent account",
   "agentMcpConnection.disconnectFor": "Disconnect the agent account of {name}",
   "agentMcpConnection.disconnectTitle":
@@ -1095,6 +1101,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.allowed": "許可",
   "workspaceMcp.toolRules.blocked": "ブロック",
   "workspaceMcp.toolRules.agentAccountOnly": "エージェントのアカウントのみ",
+  "workspaceMcp.toolRules.unlisted": "現在の一覧にありません",
   "workspaceMcp.toolRules.choiceFor": "{name} のオーナーの設定",
   "workspaceMcp.toolRules.choice.follow": "既定に従う",
   "workspaceMcp.toolRules.choice.allow": "許可",
@@ -1214,6 +1221,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "{name} にエージェントの token を入れました。",
   "agentMcpConnection.connected":
     "{name} にエージェントのアカウントを接続しました。",
+  "agentMcpConnection.refreshFor":
+    "{name} のツールをエージェントのアカウントで再読み込み",
   "agentMcpConnection.disconnect": "エージェントのアカウントを切断",
   "agentMcpConnection.disconnectFor": "{name} のエージェントのアカウントを切断",
   "agentMcpConnection.disconnectTitle":

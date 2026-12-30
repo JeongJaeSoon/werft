@@ -1,5 +1,6 @@
 import { WIRE_VALUES } from "@werft-ai/system/wire-values";
 import type { ProxyLogger } from "./logger.ts";
+import type { McpToolList } from "./tool-list-report.ts";
 
 /**
  * Why a request to an address the workspace allows was refused all the same:
@@ -233,6 +234,19 @@ export type McpServerRefusal = {
 };
 
 export const MCP_SERVER_REFUSALS_PATH = "/mcp-server-refusals";
+export const MCP_TOOL_LISTS_PATH = "/mcp-tool-lists";
+
+/** Each tool list goes to the authorizer; an older one drops it with a 404. */
+export function createMcpToolListReporter(
+  options: ReporterOptions,
+): (list: McpToolList) => void {
+  return createReporter<McpToolList>(
+    MCP_TOOL_LISTS_PATH,
+    "MCP tool list",
+    ({ server, part, tools }) => ({ server, part, tools: tools.length }),
+    options,
+  );
+}
 
 /**
  * Each refusal goes to the authorizer, which keeps it on the turn. An older

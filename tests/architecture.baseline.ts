@@ -609,6 +609,7 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/migration-head.ts",
   "packages/db/src/migration-journal.ts",
   "packages/db/src/migration-safety.ts",
+  "packages/db/src/one-read.ts",
   "packages/db/src/pool.ts",
   "packages/db/src/queries.ts",
   // Names the tables of every domain that are records.

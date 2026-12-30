@@ -5,7 +5,9 @@
  *
  *   bun run scripts/lib/checkpoint-pins-cli.ts capture <backup>/objects
  *   bun run scripts/lib/checkpoint-pins-cli.ts repin <backup>/objects [<recorded-dir>]
- *   bun run scripts/lib/checkpoint-pins-cli.ts repin-moved-calls
+ *   bun run scripts/lib/checkpoint-pins-cli.ts repin-moved-calls [<backup>/objects]
+ *   bun run scripts/lib/checkpoint-pins-cli.ts lost-files
+ *   bun run scripts/lib/checkpoint-pins-cli.ts give-up-lost-files <list>
  *   bun run scripts/lib/checkpoint-pins-cli.ts restart-cleanups
  *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]
  *
@@ -24,6 +26,7 @@ import {
   createPostgresCheckpointStore,
   createPostgresInstallationSettingsStore,
   createWithheldFilesReader,
+  LOST_VERSION,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
@@ -47,6 +50,7 @@ import {
   alternateDigests,
   applyArchiveRepin,
   applyRepin,
+  backupPath,
   CheckpointPinError,
   type CheckpointRow,
   candidatesDigest,
@@ -66,6 +70,7 @@ import {
   planRuntime,
   RESTORED_CLEANUPS_SQL,
   type RepinnedArchive,
+  readIfPresent,
   recordRepinned,
   repinArchiveSql,
   restorableBuildsOf,
@@ -75,6 +80,7 @@ import {
   type SessionRow,
   sealedMatchesCandidates,
   sessionClaim,
+  sha256Hex,
   UNRESTORABLE_SESSIONS_SQL,
   unrestorableRows,
 } from "./checkpoint-pins.ts";
@@ -110,14 +116,18 @@ if (
   !(
     (command === "capture" && objectsDir && imageName === undefined) ||
     (command === "repin" && objectsDir) ||
-    (command === "repin-moved-calls" && objectsDir === undefined) ||
+    (command === "repin-moved-calls" && imageName === undefined) ||
+    (command === "lost-files" && objectsDir === undefined) ||
+    (command === "give-up-lost-files" &&
+      objectsDir &&
+      imageName === undefined) ||
     (command === "restart-cleanups" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === "--image" && imageName)
   )
 ) {
   console.error(
-    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | repin-moved-calls | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]",
+    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | repin-moved-calls [<objects-dir>] | lost-files | give-up-lost-files <list> | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]",
   );
   process.exit(2);
 }
@@ -219,7 +229,7 @@ async function repin(dir: string, recorded: string | undefined) {
   const protection = await describeBucketProtection(client, bucket);
   if (protection.versioning !== "Enabled" || !protection.objectLock) {
     throw new Error(
-      `restored bucket ${bucket} has versioning ${protection.versioning} and Object Lock ${protection.objectLock ? "enabled" : "not configured"}; re-pinning needs both`,
+      `bucket ${bucket} has versioning ${protection.versioning} and Object Lock ${protection.objectLock ? "enabled" : "not configured"}; re-pinning needs both`,
     );
   }
   await assertCheckpointBucketEncryption(
@@ -267,24 +277,69 @@ async function repin(dir: string, recorded: string | undefined) {
   );
 }
 
-// The files of moved model calls alone, on a running installation: a release
-// from before them recreated LocalStack and left their rows at the versions
-// of the bucket before. Every file is read before the first is held, and the
-// rows change together, so a run that stops short is run again.
-async function repinMovedCalls() {
-  const rows = (await readArchiveRows()).filter(
-    ({ table }) => table === "model_call_archives",
-  );
-  const stale: ArchiveRow[] = [];
+// The moved files the rows do not name as the store has them: those it holds
+// under another version, and those it holds nowhere, with what is wrong.
+async function movedFiles() {
+  const rows = await readArchiveRows();
+  const found: RepinnedArchive[] = [];
+  const lost: ArchiveRow[] = [];
+  const problems: string[] = [];
   for (const row of rows) {
-    const problems = await planProblems(objects, [archivedObject(row)]);
-    if (problems.length > 0) stale.push(row);
+    const named = await planProblems(objects, [archivedObject(row)]);
+    if (named.length === 0) continue;
+    try {
+      found.push(...(await planArchiveRepin({ objects, rows: [row] })));
+    } catch (error) {
+      if (!(error instanceof CheckpointPinError)) throw error;
+      lost.push(row);
+      problems.push(...error.problems);
+    }
   }
-  const planned = await planArchiveRepin({ objects, rows: stale });
-  await applyArchiveRepin({ objects, planned });
-  await commitRepin(planned, []);
+  return { rows, found, lost, problems };
+}
+
+// The moved files alone, on a running installation: a release from before
+// model calls were moved recreated LocalStack and left their rows at the
+// versions of the bucket before. With a backup's objects, what the bucket
+// lacks is first put back from it. Every file is read before the first is
+// held, and the rows change together, so a run that stops short is run again.
+async function repinMovedFiles(dir: string | undefined) {
+  if (dir !== undefined) {
+    for (const row of (await movedFiles()).lost) {
+      const kept = await readIfPresent(backupPath(dir, row.objectKey));
+      if (kept !== undefined && sha256Hex(kept) === row.sha256) {
+        await objects.putImmutable(row.objectKey, kept);
+      }
+    }
+  }
+  const { rows, found, problems } = await movedFiles();
+  if (problems.length > 0) throw new CheckpointPinError(problems);
+  await applyArchiveRepin({ objects, planned: found });
+  await commitRepin(found, []);
   console.log(
-    `${rows.length} file(s) of moved model calls: ${planned.length} put right, ${rows.length - planned.length} already right`,
+    `${rows.length} moved file(s): ${found.length} put right, ${rows.length - found.length} already right`,
+  );
+}
+
+const lostLine = (row: ArchiveRow) =>
+  `${row.objectKey} ${row.day} ${row.count} ${row.table === "session_event_archives" ? "events" : "calls"}`;
+
+// Marks the lost files the list names, and puts the rows of the others right
+// with them, so that the days still there open again. A file lost since the
+// list was made refuses the whole of it.
+async function giveUpLostFiles(list: string) {
+  const listed = new Set((await Bun.file(list).text()).split("\n"));
+  const { found, lost } = await movedFiles();
+  const unlisted = lost.map(lostLine).filter((line) => !listed.has(line));
+  if (unlisted.length > 0) {
+    throw new CheckpointPinError(
+      unlisted.map((line) => `${line}: lost, and not in the list`),
+    );
+  }
+  await applyArchiveRepin({ objects, planned: found });
+  await commitRepin(
+    [...found, ...lost.map((row) => ({ row, version: LOST_VERSION }))],
+    [],
   );
 }
 
@@ -863,8 +918,12 @@ let exitCode = 0;
 try {
   if (command === "capture") await capture(objectsDir as string);
   else if (command === "repin") await repin(objectsDir as string, imageName);
-  else if (command === "repin-moved-calls") await repinMovedCalls();
-  else if (command === "restart-cleanups") {
+  else if (command === "repin-moved-calls") await repinMovedFiles(objectsDir);
+  else if (command === "lost-files") {
+    for (const row of (await movedFiles()).lost) console.log(lostLine(row));
+  } else if (command === "give-up-lost-files") {
+    await giveUpLostFiles(objectsDir as string);
+  } else if (command === "restart-cleanups") {
     console.log((await pool.query(RESTORED_CLEANUPS_SQL)).rowCount);
   } else if ((await plans(image)) > 0) exitCode = EXIT_VERIFY_FAILED;
 } catch (error) {

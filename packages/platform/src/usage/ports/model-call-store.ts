@@ -64,7 +64,10 @@ export type ModelCallRow = {
   conversationId: string | null;
   attemptId: string | null;
   turnSequence: number | null;
-  /** Which of its turn's calls it was, by when each ended; from 1. */
+  /**
+   * Which of its turn's calls it was, by when each ended; from 1. Null for one
+   * of a turn when the file storage lost calls that may be of that turn.
+   */
   turnCall: number | null;
   model: string;
   endedAs: ModelCallEnd;
@@ -339,13 +342,17 @@ export type ModelCallStore = {
   /**
    * The calls about `row` in its session, or in its conversation on the same
    * UTC day, oldest first, at most `limit`, and which of all of them it is,
-   * from 1.
+   * from 1; null for what cannot be told since the file storage lost some.
    */
   near(
     reader: ModelCallReader,
     row: ModelCallRow,
     limit: number,
-  ): Promise<{ calls: number; position: number; rows: ModelCallRow[] }>;
+  ): Promise<{
+    calls: number | null;
+    position: number | null;
+    rows: ModelCallRow[];
+  }>;
   /** The tools the call asked for, in order; `row` is one of a read above. */
   tools(reader: ModelCallReader, row: ModelCallRow): Promise<ModelCallTool[]>;
   /** The calls that asked for these uses of a tool, by the event of each. */

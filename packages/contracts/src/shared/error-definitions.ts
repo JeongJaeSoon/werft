@@ -419,6 +419,8 @@ export const isErrorCode = (code: unknown): code is ErrorCode =>
 const RETRY_EXCEPTIONS = {
   BACKEND_UNAVAILABLE: {
     // Reasons an answer carries: a person or a setting has to change first.
+    archived_calls_lost: false,
+    archived_events_lost: false,
     console_origin_unset: false,
     endpoint_unreachable: false,
     events_url_unset: false,

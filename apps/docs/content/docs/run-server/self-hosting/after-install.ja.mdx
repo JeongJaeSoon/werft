@@ -17,11 +17,11 @@ outcome: "設置を使い始めてよいか判定できます"
 | --- | --- | --- | --- |
 | 1 | 最初のオーナーログイン | `/login` | [最初のオーナー作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | モデル接続と既定モデル | `/settings/workspace/model-connections` | [コンソール接続とモデル一覧](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
-| 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[権限](/agents/permissions) |
+| 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[エージェント管理者](/agents/managers) |
 | 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=general` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |
 | 5 | Slack 接続・ホームチャンネル | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
 | 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
-| 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=mcp` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
+| 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=mcp` | [ワークスペース MCP サーバー](/agents/mcp-servers#workspace-mcp-servers)、[スキル](/agents/skills) |
 | 8 | エージェントの月間予算と実行上限 | `/agents/<agent-id>?tab=budget`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
 | 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/audit-log` | [記憶](/agents/memory)、[監査ログ](/audit#audit-log) |
 
@@ -47,7 +47,7 @@ outcome: "設置を使い始めてよいか判定できます"
 | WebFetch の事前ドメイン確認がオフです | ワークスペースごとに、**設定 > システム設定 > 外部サイトへのアクセス** の **Web 検索・Web 閲覧** タブにある **WebFetch の前に Anthropic でドメインを確認**、または `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight` を確認します | オフ（`false`、既定値） |
 | GitHub の個人接続用 App（ロール `personal`）を登録しません | `/settings/workspace/integrations/github` の App 一覧（[GitHub](/integrations/github)） | 個人接続用の App がない。このバージョンの App ロールは `author`（画面では **作成用**）と `reviewer`（**レビュー承認用**）だけ。**メンバーの GitHub アカウント連携** が有効でも、この行には関係ありません |
 | セッション内の push と GitHub API への書き込みも GitHub App の名前で送られ、リクエストごとに記録されます | テスト用リポジトリでエージェントにブランチの push と PR の作成を依頼した後、GitHub で commit と PR の作成者を確認し、**監査ログ**（`/audit-log`）の **種類** で **実行したコマンド** を選んで確認します（[セッション内の `gh` と `git push`](/integrations/github#session-github)） | commit と PR の作成者が作成用 App（`<App slug>[bot]`）で、**push** の行と **PR を開く** の行がリクエストごとにある |
-| 個人アカウントで得た結果は、チャンネルのスレッドに投稿する前に本人が確認します（[個人アカウントの接続](#personal-mcp-accounts)） | チャンネルのスレッドとエージェントとの DM でそれぞれ、個人アカウントで接続した MCP サーバーが必要な作業を頼み、結果をそのチャンネルのスレッドに投稿するよう頼みます（[Slack で自分のアカウントを使う](/agents/permissions#slack-account-card)） | どちらも結果が先に本人に表示され、本人が投稿を選ぶまでチャンネルのスレッドには投稿もファイルもない。これをオフにする設定はありません |
+| 個人アカウントで得た結果は、チャンネルのスレッドに投稿する前に本人が確認します（[個人アカウントの接続](#personal-mcp-accounts)） | チャンネルのスレッドとエージェントとの DM でそれぞれ、個人アカウントで接続した MCP サーバーが必要な作業を頼み、結果をそのチャンネルのスレッドに投稿するよう頼みます（[Slack で自分のアカウントを使う](/agents/mcp-servers#slack-account-card)） | どちらも結果が先に本人に表示され、本人が投稿を選ぶまでチャンネルのスレッドには投稿もファイルもない。これをオフにする設定はありません |
 | worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check` を確認します。worker が release namespace にあるインストールは `-n werft` です。`worker.vm.runtimeClassName` を設定したインストールは `job/werft-isolation-check-vm` も確認します（[確認](/run-server/self-hosting/kubernetes#확인)、[ノードのポートの行を読む](/run-server/self-hosting/kubernetes#node-ports)） | 各 Job の最後の行が `isolated` で、`node port` の行に `WARNING` も `UNKNOWN` もない。`isolated` でもそのような行があれば「異なる」と記録し、理由を書きます |
 | worker ノードの点検 | [worker ノードの点検](#node-check) | IMDS の `HttpTokens` が `required` で hop limit が `1`（EC2）、worker 専用ノードプールに taint があり、そのノードには worker と DaemonSet の Pod だけがある、worker ノードに node-local-dns がない、kubelet の `podPidsLimit` が設定されている |
 
@@ -57,7 +57,7 @@ LLM サービスのアドレスを許可アドレスに追加しても、アプ�
 
 検証用のインストールでも、MCP サーバーの個人アカウントの接続（サーバー画面の **接続の単位** の **個人**）はオンのままにします。オンにするときに知っておくことは二つです。
 
-- 個人アカウントで受け取った資料は、この Werft サーバーの本人にしか見えないセッションに残ります。チャンネルのスレッドで頼んだ作業も、[本人にしか見えないセッションで行います](/agents/permissions#slack-account-card)。
+- 個人アカウントで受け取った資料は、この Werft サーバーの本人にしか見えないセッションに残ります。チャンネルのスレッドで頼んだ作業も、[本人にしか見えないセッションで行います](/agents/mcp-servers#slack-account-card)。
 - 自分のアカウントで行った作業の回答は、チャンネルのスレッドに投稿する前に必ず本人に先に見せ、本人が投稿を選んだ場合にだけ投稿されます。DM で始めた作業も同じです。DM の中の回答は、確認なしでその DM に届きます。
 
 ### 成果判定の接続 [#decisions-connection]

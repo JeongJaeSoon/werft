@@ -13,9 +13,12 @@ import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
-import { DM_REFETCH_MS } from "./dm-state.ts";
 
 const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
+// After the DOM: loaded before it, the query library takes this for a server
+// and reads nothing again on its own.
+const { focusManager, onlineManager } = await import("@tanstack/react-query");
+const { DM_FAILED_REFETCH_MS, DM_REFETCH_MS } = await import("./dm-state.ts");
 
 const AGENT = agentListItem({ name: "배포 지기", dm_enabled: true });
 const TALK = crypto.randomUUID();
@@ -501,6 +504,358 @@ describe("나와 에이전트의 대화", () => {
     fireEvent.click(row as HTMLElement);
     const back = await screen.findByRole("link", { name: "스레드 목록으로" });
     expect(back.getAttribute("href")).toBe(`/dm/${AGENT.id}?threads=true`);
+  });
+});
+
+describe("화면을 연 채로", () => {
+  const WAIT = { timeout: DM_REFETCH_MS * 2 };
+  const talkPath = `/v1/agents/${AGENT.id}/dm/talk`;
+
+  /** A thread at work, its message's turn over and its answer not yet in. */
+  function atWork() {
+    const work = thread("매출 정리", { group: "working", status: "running" });
+    const items: DmTalkItem[] = [said("매출을 정리해 주세요", 1, work)];
+    const threads = [work];
+    return {
+      work,
+      items,
+      threads,
+      rest: () => {
+        threads[0] = { ...work, group: "resting" };
+      },
+    };
+  }
+  const times = async (words: string) =>
+    ((await feed()).textContent ?? "").split(words).length - 1;
+  const paces = (services: ReturnType<typeof renderAt>["services"]) =>
+    ["dm-messages", "dm-topics"].map((read) => {
+      const query = services.queryClient
+        .getQueryCache()
+        .findAll()
+        .find(({ queryKey }) => queryKey.includes(read));
+      const interval = query?.observers[0]?.options.refetchInterval;
+      if (typeof interval !== "function") throw new Error(`no pace: ${read}`);
+      return interval(query as never);
+    });
+
+  test.each([
+    ["completed", "다 했습니다."],
+    ["failed", dmTalkKo["dm.talk.ended.failed"]],
+    ["interrupted", dmTalkKo["dm.talk.ended.interrupted"]],
+  ] as const)(
+    "일이 끝나면(%s) 그 답이 한 번 나오고, 더는 읽지 않는다",
+    async (status, words) => {
+      const { work, items, threads, rest } = atWork();
+      const { api, services } = renderAt(
+        `/dm/${AGENT.id}`,
+        talkServer(items, threads),
+      );
+      await feed();
+      items.push(
+        answered(work, 4, status === "completed" ? words : null, undefined, {
+          status,
+        }),
+      );
+      rest();
+      await waitFor(async () => expect(await times(words)).toBe(1), WAIT);
+      await waitFor(() => expect(paces(services)).toEqual([false, false]));
+      const asked = () =>
+        api.calls.filter(({ path }) => path.includes("/dm/")).length;
+      const before = asked();
+      await Bun.sleep(DM_REFETCH_MS + 500);
+      expect(asked()).toBe(before);
+    },
+    15_000,
+  );
+
+  test("답이 일보다 먼저 저장되어도 나온다", async () => {
+    const { work, items, threads, rest } = atWork();
+    renderAt(`/dm/${AGENT.id}`, talkServer(items, threads));
+    await feed();
+    items.push(answered(work, 4, "다 했습니다."));
+    // The work is over only after the list was read again with it going on.
+    await Bun.sleep(DM_REFETCH_MS + 500);
+    rest();
+    await waitFor(
+      async () => expect(await times("다 했습니다.")).toBe(1),
+      WAIT,
+    );
+  }, 15_000);
+
+  test("일이 끝난 것보다 먼저 읽기 시작한 대화가 늦게 와도 답이 나온다", async () => {
+    const { work, items, threads, rest } = atWork();
+    rest();
+    const late = Promise.withResolvers<void>();
+    let reads = 0;
+    const { api } = renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer(items, threads),
+      [`GET ${talkPath}`]: async () => {
+        const seen = { ...EMPTY, items: [...items] };
+        reads += 1;
+        if (reads === 1) await late.promise;
+        return json(200, seen);
+      },
+    });
+    await waitFor(() =>
+      expect(api.calls.some(({ path }) => path.endsWith("/dm/threads"))).toBe(
+        true,
+      ),
+    );
+    await Bun.sleep(50);
+    items.push(answered(work, 4, "다 했습니다."));
+    late.resolve();
+    await waitFor(
+      async () => expect(await times("다 했습니다.")).toBe(1),
+      WAIT,
+    );
+  });
+
+  test("말이 일이 되면 새 스레드의 기다리는 요청이 나온다", async () => {
+    const work = thread("매출 정리", { group: "waiting" });
+    const asked = said("매출을 정리해 주세요", 1, null);
+    const items: DmTalkItem[] = [asked];
+    const threads: DmThread[] = [];
+    const over = { open: true };
+    const request = crypto.randomUUID();
+    renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer(items, threads, over),
+      [`GET /v1/sessions/${work.session?.id}/pending-requests`]: () =>
+        json(200, {
+          answerable: true,
+          items: [
+            {
+              kind: "permission",
+              request_id: request,
+              turn_id: "1",
+              attempt_id: "att_1",
+              created_at: at(2),
+              expires_at: "2099-01-01T00:00:00.000Z",
+              tool: "Bash",
+              input: { command: "make report" },
+              summary: {
+                verb: { key: "action.tool.runCommand" },
+                target: "make report",
+                excerpt: null,
+                details: [],
+              },
+            },
+          ],
+        }),
+    });
+    await feed();
+    over.open = false;
+    threads.push(work);
+    await waitFor(
+      () =>
+        expect(
+          document.querySelector(`li[data-request="${request}"]`) === null,
+        ).toBe(false),
+      WAIT,
+    );
+  }, 15_000);
+
+  test("끊겨 못 읽은 답은 느리게 다시 읽고, 이어지면 한 번 나온다", async () => {
+    const { work, items, threads, rest } = atWork();
+    let down = false;
+    const routes = talkServer(items, threads);
+    const talk = routes[`GET ${talkPath}`] as Routes[string];
+    const { services } = renderAt(`/dm/${AGENT.id}`, {
+      ...routes,
+      [`GET ${talkPath}`]: (...request) =>
+        down ? apiError(503, "INTERNAL", "down", true) : talk(...request),
+    });
+    await feed();
+    down = true;
+    items.push(answered(work, 4, "다 했습니다."));
+    rest();
+    await waitFor(
+      () => expect(paces(services)).toEqual([DM_FAILED_REFETCH_MS, false]),
+      WAIT,
+    );
+    down = false;
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    await waitFor(async () => expect(await times("다 했습니다.")).toBe(1));
+  }, 15_000);
+
+  /** The console stream as the server holds it open; `drop` ends this one. */
+  function consoleStream() {
+    let open: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const write = (text: string) =>
+      open?.enqueue(new TextEncoder().encode(text));
+    return {
+      route: (request: Request) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              open = controller;
+              request.signal.addEventListener("abort", () =>
+                controller.error(request.signal.reason),
+              );
+              write(": connected\n\n");
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      isOpen: () => open !== undefined,
+      told: (session_id: string) =>
+        write(
+          `event: sessions\ndata: ${JSON.stringify({
+            items: [{ session_id, status: "idle", open_request_ids: [] }],
+          })}\n\n`,
+        ),
+      drop: () => open?.close(),
+    };
+  }
+  const pending = (request: string) => () =>
+    json(200, {
+      answerable: true,
+      items: [
+        {
+          kind: "permission",
+          request_id: request,
+          turn_id: "2",
+          attempt_id: "att_1",
+          created_at: at(8),
+          expires_at: "2099-01-01T00:00:00.000Z",
+          tool: "Bash",
+          input: { command: "make report" },
+          summary: {
+            verb: { key: "action.tool.runCommand" },
+            target: "make report",
+            excerpt: null,
+            details: [],
+          },
+        },
+      ],
+    });
+  const asking = (request: string) =>
+    document.querySelector(`li[data-request="${request}"]`) !== null;
+
+  test("쉬던 스레드의 세션이 혼자 다시 움직이면 그 답과 요청이 나오고, 알림이 없으면 읽지 않는다", async () => {
+    const work = thread("매출 정리");
+    const items: DmTalkItem[] = [said("매출을 정리해 주세요", 1, work)];
+    const threads = [work];
+    const stream = consoleStream();
+    const request = crypto.randomUUID();
+    const { api } = renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer(items, threads),
+      "GET /v1/console/stream": stream.route,
+      [`GET /v1/sessions/${work.session?.id}/pending-requests`]:
+        pending(request),
+    });
+    await feed();
+    await waitFor(() => expect(stream.isOpen()).toBe(true));
+    const asked = () =>
+      api.calls.filter(({ path }) => path.includes("/dm/")).length;
+    await Bun.sleep(300);
+    const before = asked();
+    await Bun.sleep(DM_REFETCH_MS + 500);
+    expect(asked()).toBe(before);
+
+    items.push(answered(work, 6, "다시 한 답입니다."));
+    threads[0] = { ...work, last_activity_at: at(20) };
+    stream.told(work.session?.id as string);
+    await waitFor(
+      async () => expect(await times("다시 한 답입니다.")).toBe(1),
+      WAIT,
+    );
+    // Word that comes within the pace of the last is read at its end.
+    threads[0] = { ...work, group: "waiting", last_activity_at: at(21) };
+    stream.told(work.session?.id as string);
+    await waitFor(() => expect(asking(request)).toBe(true), WAIT);
+  }, 20_000);
+
+  test("알림 연결이 끊긴 사이 다시 답한 것은 이어진 뒤에 나온다", async () => {
+    const work = thread("매출 정리");
+    const items: DmTalkItem[] = [said("매출을 정리해 주세요", 1, work)];
+    const threads = [work];
+    const stream = consoleStream();
+    renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer(items, threads),
+      "GET /v1/console/stream": stream.route,
+    });
+    await feed();
+    await waitFor(() => expect(stream.isOpen()).toBe(true));
+    await Bun.sleep(300);
+    stream.drop();
+    items.push(answered(work, 6, "다시 한 답입니다."));
+    threads[0] = { ...work, last_activity_at: at(20) };
+    await waitFor(
+      async () => expect(await times("다시 한 답입니다.")).toBe(1),
+      WAIT,
+    );
+  }, 15_000);
+
+  test.each(["답", "이전 글"] as const)(
+    "이전 글과 새 답을 함께 읽으면 %s을 먼저 읽기 시작해도 둘 다 나온다",
+    async (first) => {
+      const { work, items, threads, rest } = atWork();
+      const older = said("아주 옛날 말", 0, null);
+      const slow = Promise.withResolvers<void>();
+      let holdNewest = false;
+      let olderReads = 0;
+      const { api } = renderAt(`/dm/${AGENT.id}`, {
+        ...talkServer(items, threads),
+        [`GET ${talkPath}`]: async (request: Request) => {
+          const earlier = request.url.includes("cursor=");
+          const seen = readDmTalkResponseSchema.parse({
+            ...EMPTY,
+            items: earlier ? [older] : [...items],
+            next_cursor: earlier ? null : "before",
+          });
+          if (earlier) olderReads += 1;
+          if (earlier ? first === "이전 글" : holdNewest) await slow.promise;
+          return json(200, seen);
+        },
+      });
+      const button = await screen.findByRole("button", {
+        name: "이전 글 보기",
+      });
+      // The threads' first answer reads the talk once more; let that pass.
+      await Bun.sleep(300);
+      const answerIn = () => {
+        items.push(answered(work, 4, "다 했습니다."));
+        rest();
+      };
+      if (first === "답") {
+        holdNewest = true;
+        answerIn();
+        const reads = () =>
+          api.calls.filter(({ path }) => path === talkPath).length;
+        const before = reads();
+        await waitFor(() => expect(reads()).toBeGreaterThan(before), WAIT);
+        holdNewest = false;
+        fireEvent.click(button);
+      } else {
+        fireEvent.click(button);
+        await waitFor(() => expect(olderReads).toBe(1));
+        answerIn();
+        await waitFor(
+          async () => expect(await times("다 했습니다.")).toBe(1),
+          WAIT,
+        );
+      }
+      await Bun.sleep(100);
+      slow.resolve();
+      await waitFor(async () => {
+        expect(await times("아주 옛날 말")).toBe(1);
+        expect(await times("다 했습니다.")).toBe(1);
+      }, WAIT);
+    },
+    15_000,
+  );
+
+  test("다른 탭에 있다가 돌아오면 그사이의 답이 한 번 나온다", async () => {
+    const { work, items, threads, rest } = atWork();
+    renderAt(`/dm/${AGENT.id}`, talkServer(items, threads));
+    await feed();
+    focusManager.setFocused(false);
+    items.push(answered(work, 4, "다 했습니다."));
+    rest();
+    focusManager.setFocused(true);
+    await waitFor(async () => expect(await times("다 했습니다.")).toBe(1));
+    focusManager.setFocused(undefined);
   });
 });
 

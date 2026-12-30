@@ -439,6 +439,8 @@ export const sessionsKo = {
   "session.event.workerImageReplaced":
     "{from} worker 이미지가 철회되어 {to} 이미지로 띄웁니다.",
   "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
+  "session.event.archivedEventsLost":
+    "서버의 파일 저장소가 이 앞의 옛 기록 {count}건이 든 파일을 잃었습니다. 되살릴 수 없습니다. 그 밖의 기록은 그대로 보입니다.",
   "session.event.checkpointRestoreFallback":
     "마지막 저장 지점을 복원하지 못해 그 전 저장 지점에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
@@ -914,6 +916,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.isolationLowered":
     "A dedicated VM was not available, so this session started at Standard.",
+  "session.event.archivedEventsLost":
+    "The server's file storage lost the file with {count} older entries of this session. They cannot be brought back. The rest is still shown.",
   "session.event.checkpointRestoreFallback":
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
@@ -1379,6 +1383,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.isolationLowered":
     "専用VMを使えないため、標準で起動しました。",
+  "session.event.archivedEventsLost":
+    "サーバーのファイルストレージが、このセッションの古い記録 {count} 件が入ったファイルを失いました。元に戻せません。ほかの記録はそのまま表示されます。",
   "session.event.checkpointRestoreFallback":
     "最新の保存ポイントを復元できなかったため、その前の保存ポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":

@@ -14,7 +14,7 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createApiConnection,
@@ -345,7 +345,13 @@ async function held(w: World, agentId = w.agentId) {
           workspaceMcpServers,
           eq(workspaceMcpServers.id, workspaceMcpConnections.serverId),
         )
-        .where(eq(workspaceMcpConnections.subject, `agent:${agentId}`))
+        .where(
+          and(
+            eq(workspaceMcpConnections.subject, `agent:${agentId}`),
+            // One that was cut stays as a row: `signedOut` reads those.
+            ne(workspaceMcpConnections.state, "none"),
+          ),
+        )
         .orderBy(asc(workspaceMcpServers.name))
     ).map((row) => row.id),
     repositories: github?.repositories ?? [],
@@ -370,6 +376,43 @@ async function held(w: World, agentId = w.agentId) {
     ),
   };
 }
+
+/** The agent's rows with no account, by server, with all they say of one. */
+const signedOut = async (w: World) =>
+  Object.fromEntries(
+    (
+      await db
+        .select()
+        .from(workspaceMcpConnections)
+        .where(
+          and(
+            eq(workspaceMcpConnections.subject, `agent:${w.agentId}`),
+            eq(workspaceMcpConnections.state, "none"),
+          ),
+        )
+    ).map((row) => [
+      row.serverId,
+      {
+        generation: row.generation,
+        connectedAt: row.connectedAt,
+        connectedByUserId: row.connectedByUserId,
+        accessExpiresAt: row.accessExpiresAt,
+        grantedScope: row.grantedScope,
+        account: row.account,
+        pendingFlowId: row.pendingFlowId,
+      },
+    ]),
+  );
+/** Past the generation it was signed in with, so nothing held for that fits. */
+const NO_ACCOUNT = {
+  generation: 2,
+  connectedAt: null,
+  connectedByUserId: null,
+  accessExpiresAt: null,
+  grantedScope: null,
+  account: null,
+  pendingFlowId: null,
+};
 
 const routinesOf = async (agentId: string) =>
   (
@@ -402,6 +445,7 @@ describe("what a change of managing team takes along", () => {
       teams: [c.teams[0]],
       keys: [c.keys[0]],
     } as never);
+    expect(await signedOut(w)).toEqual({ [c.servers[1]]: NO_ACCOUNT });
     // A secret goes with the addresses it was sent to.
     expect(
       await db.$count(
@@ -429,7 +473,7 @@ describe("what a change of managing team takes along", () => {
 
   test("[보안] a change that names nothing cuts all of it", async () => {
     const w = await world();
-    await connected(w);
+    const c = await connected(w);
     await moved(w);
     expect(await held(w)).toEqual({
       secrets: [],
@@ -439,6 +483,10 @@ describe("what a change of managing team takes along", () => {
       named: [],
       teams: [],
       keys: [],
+    });
+    expect(await signedOut(w)).toEqual({
+      [c.servers[0]]: NO_ACCOUNT,
+      [c.servers[1]]: NO_ACCOUNT,
     });
   });
 
@@ -488,6 +536,7 @@ describe("what a change of managing team takes along", () => {
       teams: sorted(c.teams),
       keys: [...c.keys],
     });
+    expect(await signedOut(w)).toEqual({ [late.server]: NO_ACCOUNT });
     expect(Object.values(now).flat()).not.toContain(late.secret);
     expect(await routinesOf(w.agentId)).toEqual(
       Array(3).fill("paused managing_team_changed"),
@@ -779,7 +828,7 @@ describe("what a change of managing team takes along", () => {
 
   test("going back to the first team connects nothing again", async () => {
     const w = await world();
-    await connected(w);
+    const c = await connected(w);
     await moved(w);
     await moved(w, {}, { teamId: w.from });
     expect(await teamOf(w.agentId)).toBe(w.from);
@@ -792,6 +841,7 @@ describe("what a change of managing team takes along", () => {
       teams: [],
       keys: [],
     });
+    expect(sorted(Object.keys(await signedOut(w)))).toEqual(sorted(c.servers));
     expect(await routinesOf(w.agentId)).toEqual([
       "paused managing_team_changed",
       "paused managing_team_changed",

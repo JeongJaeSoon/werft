@@ -26,6 +26,7 @@ import {
   agentOnlyToolsOf,
   heldToolListOf,
   toolsReadOnlyOf,
+  unreadToolsOf,
 } from "./tool-rules.ts";
 
 // How a workspace MCP server's secrets and connection rows are named for a
@@ -183,6 +184,7 @@ export async function readRecords(
     toolDefault: server.toolDefault,
     toolsReadOnly: toolsReadOnlyOf(server),
     toolChoices: server.toolChoices,
+    toolsOff: server.toolsOff,
     defaultInstall: server.defaultInstall,
     createdBy:
       server.createdByUserId === null || names.creatorName === null
@@ -206,6 +208,8 @@ export async function readRecords(
       grantedScope: connection?.grantedScope ?? null,
       refreshFailedAt: connection?.refreshFailedAt ?? null,
       toolList: connection == null ? null : heldToolListOf(connection),
+      toolsUnread:
+        connection == null ? null : unreadToolsOf(server, connection),
       account: connection == null ? null : accountOf(connection),
     },
     iconVersion,

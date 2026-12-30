@@ -175,6 +175,11 @@ import {
   managingTeamChangeJa,
   managingTeamChangeKo,
 } from "./managing-team-change.ts";
+import {
+  mcpToolChangesEn,
+  mcpToolChangesJa,
+  mcpToolChangesKo,
+} from "./mcp-tool-changes.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -983,6 +988,7 @@ describe("i18n", () => {
         flowKo,
         linkedKo,
         personalMcpKo,
+        mcpToolChangesKo,
         loginMethodsKo,
         loginProvidersKo,
         loginSessionsKo,
@@ -1078,6 +1084,7 @@ describe("i18n", () => {
         flowJa,
         linkedJa,
         personalMcpJa,
+        mcpToolChangesJa,
         loginMethodsJa,
         loginProvidersJa,
         loginSessionsJa,
@@ -1173,6 +1180,7 @@ describe("i18n", () => {
         flowEn,
         linkedEn,
         personalMcpEn,
+        mcpToolChangesEn,
         loginMethodsEn,
         loginProvidersEn,
         loginSessionsEn,

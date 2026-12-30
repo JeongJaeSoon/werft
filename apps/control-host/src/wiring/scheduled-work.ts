@@ -16,13 +16,13 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
-  type ChannelMemberCheckable,
   channelNameGate,
   createConversationFollowUpService,
   createRoutineService,
   FOLLOW_UP_WAKING,
   SessionServiceError,
   type SessionStartChannels,
+  type SurfaceBindingReads,
   type SurfaceBindingStore,
   wouldAllow,
 } from "@werft-ai/platform";
@@ -32,13 +32,10 @@ export type ScheduledWorkDeps = {
   db: Database;
   authorization: AuthorizationPolicy;
   /** Whether the person is in a private channel they turn a routine on in. */
-  channelMembers: Pick<
-    ChannelMemberCheckable,
-    "answerMembership" | "cachedMembership"
-  >;
+  channelMembers: Parameters<typeof createRoutineService>[0]["members"];
   /** Tells a public channel from one only its members turn a routine on in. */
   startChannels: SessionStartChannels;
-  bindings?: SurfaceBindingStore;
+  bindings?: SurfaceBindingStore & SurfaceBindingReads;
   /** Whether a look back wakes its agent now; tests alone name another. */
   followUps?: typeof FOLLOW_UP_WAKING;
 };

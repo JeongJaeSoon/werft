@@ -404,6 +404,15 @@ test("a tool blocked after the session started is refused at the egress, which n
     mcp__older__wipe: "admin",
     mcp__older__push: "agent",
   });
+
+  await client.query(
+    `UPDATE workspace_mcp_servers SET tools_off = '{"look": "new"}' WHERE id = $1`,
+    [older],
+  );
+  const off = await state();
+  expect(off?.tools).toEqual([]);
+  expect(off?.toolBlocks).toMatchObject({ mcp__older__look: "not_turned_on" });
+  expect((await start()).older).toEqual([]);
 });
 
 test("deleting a server or an agent takes the agent's tool blocks with it", async () => {

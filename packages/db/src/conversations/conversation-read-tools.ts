@@ -37,7 +37,6 @@ import {
   firstTurnSources,
   fromSessions,
   privateSession,
-  routineTitleWithheld,
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
@@ -53,9 +52,11 @@ import {
 } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import {
-  directSourceDeletedAt,
   lockedDeletedSource,
   servedTitle,
+  sourcesStand,
+  titleMade,
+  toldTitle,
 } from "./deleted-sources.ts";
 import { turnAskedTs } from "./engagements.ts";
 import { inHiddenThreads, topicIdHidden } from "./hidden-conversations.ts";
@@ -169,21 +170,10 @@ const threadSessionOf = async (
 /**
  * A task's title as a turn may say it on in the channel: none of one told of
  * other channels, which may name what was read there, and none that `viewer`
- * or one of the `askers` is not told.
+ * is not told.
  */
-export const taskTitle = (
-  db: Database,
-  s: SQL,
-  viewer: SessionViewer | null,
-  askers: readonly SessionViewer[] = [],
-) =>
-  sql`CASE WHEN NOT (${sql.join(
-    [toldSession(s), ...askers.map((asker) => routineTitleWithheld(db, asker))],
-    sql` OR `,
-  )}) THEN ${servedTitle("sessions", {
-    db,
-    viewer: viewer ?? { userId: null, apiKeyId: null },
-  })} END`;
+export const taskTitle = (db: Database, s: SQL, viewer: SessionViewer) =>
+  sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions", { db, viewer })} END`;
 
 /** The task's open thread in a conversation's channel or DM. */
 const threadHere = (
@@ -194,12 +184,6 @@ const threadHere = (
     AND l.closed_at IS NULL AND l.revoked_at IS NULL
     AND l.installation_id = ${installationId}::uuid
     AND l.channel_id = ${(place.kind === "channel" ? place.channelId : place.channel?.channelId) ?? null}::text)`;
-
-/** Every source of a stored set, as directSourceDeletedAt reads direct ones. */
-const allSources = (sources: string) =>
-  sql.raw(
-    `jsonb_build_object('direct', COALESCE(${sources} -> 'direct', '[]'::jsonb) || COALESCE(${sources} -> 'inherited', '[]'::jsonb))`,
-  );
 
 /** The tools kept by name on a turn's permit as what it read. */
 const NAMED_READS: readonly string[] = [
@@ -637,9 +621,7 @@ export function createPostgresConversationReadToolStore(
             ) ct
             WHERE CASE
               WHEN ${topicIdHidden(sql`ct.topic_id`)} THEN false
-              -- Past its list, a deleted source would not be seen.
-              WHEN COALESCE(ct.sources ? 'overflow', false) THEN false
-              WHEN ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NOT NULL THEN false
+              WHEN NOT ${sourcesStand(sql`ct.sources`, sql`ct.workspace_id`)} THEN false
               ELSE NOT ${ANSWER_DELETED} END
             ORDER BY ct.ended_at DESC, ct.id DESC
             LIMIT ${limit}`),
@@ -732,13 +714,18 @@ export function createPostgresConversationReadToolStore(
         ended: boolean;
       }>(
         await db.execute(sql`
-          SELECT ${s}.id, ${taskTitle(db, s, viewer, askers)} AS title,
+          SELECT ${s}.id,
+            CASE WHEN NOT (${toldSession(s)})
+              THEN ${toldTitle("sessions", sql`first.sources`, db, [
+                viewer ?? { userId: null, apiKeyId: null, agentIds: [] },
+                ...(askers ?? []),
+              ])} END AS title,
             ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
-            CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
-              ${firstTurnSources("sessions")}
-            ) END AS title_sources,
+            CASE WHEN ${titleMade("sessions")} THEN first.sources END
+              AS title_sources,
             ${s}.status
           ${fromSessions("sessions")}
+          LEFT JOIN LATERAL (${firstTurnSources("sessions")}) first ON true
           WHERE ${s}.id = ${sessionId}::uuid
             AND ${s}.workspace_id = ${turn.workspaceId}::uuid
             ${turn.place.kind === "dm" ? sql`` : sql`AND NOT ${leftItsThread(s)}`}
@@ -747,13 +734,12 @@ export function createPostgresConversationReadToolStore(
       );
       if (row === undefined) return null;
       const set = sourceSetOf(row.title_sources);
-      // Past its list, a deleted source of the title would not be seen.
-      const shown = row.title !== null && !set.overflow;
       return {
         sessionId: row.id,
         ended: row.ended,
-        title: shown ? row.title : null,
-        titleSources: shown ? [...set.direct, ...set.inherited] : [],
+        title: row.title,
+        titleSources:
+          row.title === null ? [] : [...set.direct, ...set.inherited],
         status: row.status,
       };
     },

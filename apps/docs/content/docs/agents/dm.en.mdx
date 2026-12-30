@@ -45,9 +45,9 @@ The agent does work that changes files, runs commands or takes minutes in a thre
 - **Unclear work**: when it is not clear what to do, the agent asks in that thread.
 - **Delayed work**: when more than 24 hours have passed since the agent decided to start some work, for example because the server was off, it is not started, and the message that asked for it says so. In Slack the conversation is told once, with everything that was held up in one message that gives each request's time and link. When you are shown what will be done before it starts, the time counts from when you click **Start**. Ask again if you still need it.
 
-**Session details** in a thread shows the tools used and the cost. The short turns of a one-to-one conversation carry no MCP servers and no skills. When work needs them, ask the agent to open a thread, for example "Start this as a new task" ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
+**Session details** in a thread shows the tools used and the cost. The short turns of a one-to-one conversation carry no MCP servers and no skills. When work needs them, ask the agent to open a thread, for example "Start this as a new task" ([Workspace MCP servers](/agents/mcp-servers#workspace-mcp-servers)).
 
-Work started from a one-to-one conversation on the web also uses the accounts you linked under [Your own account](/agents/permissions#workspace-mcp-personal-account).
+Work started from a one-to-one conversation on the web also uses the accounts you linked under [Your own account](/agents/mcp-servers#workspace-mcp-personal-account).
 
 ### Move a message to another thread [#move]
 
@@ -104,4 +104,4 @@ Call these with a signed-in user's web session. API keys are refused.
 
 - [Slack data handling and storage](/integrations/slack-data): retention and deletion rules for conversation copies
 - [Use an agent in Slack](/integrations/slack-use): mentioning and messaging agents in Slack
-- [Permissions](/agents/permissions): workspace MCP servers and task session loading rules
+- [Connect MCP servers](/agents/mcp-servers): workspace MCP servers and task session loading rules

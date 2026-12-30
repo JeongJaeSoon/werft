@@ -434,6 +434,13 @@ export function answerableInParkedTurn(
 }
 
 /**
+ * The same, for any parked turn of the session. `sessionId` names no column of
+ * a `sessions` row: this statement has one of its own.
+ */
+export const answerableParked = (db: Database, sessionId: SQL) =>
+  answerableInParkedTurn(db, sql`${pendingRequests.turnId}`, sessionId);
+
+/**
  * What a client can answer now, for a statement that joins the request's
  * session, attempt and turn itself.
  */

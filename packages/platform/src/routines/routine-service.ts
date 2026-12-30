@@ -29,12 +29,12 @@ import {
   TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
 import {
-  type AuthorizationPolicy,
   type Caller,
   type ChannelNameGate,
   channelNamesFor,
   conversationViewerFor,
   NOT_FOUND,
+  type ReadingPolicy,
   requirePermitted,
   SessionServiceError,
   unlessUnseen,
@@ -48,9 +48,13 @@ import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
 import type { ChannelGuestsReadable } from "../surface/ports/channel-kind-readable.ts";
-import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
+import type {
+  ChannelMemberCheckable,
+  ChannelMemberReads,
+} from "../surface/ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingLookup,
+  SurfaceBindingReads,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
 import { watchedChannels, watchesNothing } from "./look-around-channels.ts";
@@ -77,6 +81,15 @@ const badRequest = (reason: string, message: string) =>
   new SessionServiceError("BAD_REQUEST", message, undefined, {
     reason_code: reason,
   });
+
+/** What the judgements a list shows of each routine are read through. */
+type RoutineReads = {
+  authorization: ReadingPolicy;
+  store: Pick<RoutineStore, "holdOf" | "teamOf">;
+  bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
+  members: Pick<ChannelMemberCheckable, "cachedMembership">;
+  channelNames: ChannelNameGate;
+};
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
 const personOf = (caller: Caller): string | null =>
@@ -248,9 +261,10 @@ function routineView(
  * on, a workspace MCP server it has on.
  */
 export function createRoutineService(deps: {
-  authorization: AuthorizationPolicy;
+  authorization: ReadingPolicy;
   store: RoutineStore;
-  bindings: Pick<SurfaceBindingLookup, "findBinding" | "findLiveSlackChannel">;
+  bindings: Pick<SurfaceBindingLookup, "findBinding" | "findLiveSlackChannel"> &
+    SurfaceBindingReads;
   github: Pick<AgentGitHubStore, "enabled" | "settings">;
   workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">;
   threads: RoutineThreadFinder;
@@ -258,7 +272,8 @@ export function createRoutineService(deps: {
   members: Pick<
     ChannelMemberCheckable,
     "answerMembership" | "cachedMembership"
-  >;
+  > &
+    ChannelMemberReads<"cachedMembership">;
   channelNames: ChannelNameGate;
   /** Asked for a look-around routine, and one that updates packages. */
   sharingOf: ChannelSharingNow;
@@ -344,8 +359,19 @@ export function createRoutineService(deps: {
    * What the caller may do to a routine, with the judgements pause, resume
    * and remove make, but for one: the private channel's member list is only
    * read as cached, so a list never waits on Slack, and `resume` then decides.
+   * A list passes what it reads through, made for it and dropped with it.
    */
-  const allowedFor = async (caller: Caller, agentId: string) => {
+  const allowedFor = async (
+    caller: Caller,
+    agentId: string,
+    {
+      authorization,
+      store,
+      bindings,
+      members,
+      channelNames,
+    }: RoutineReads = deps,
+  ) => {
     const agent = { kind: "agent", id: agentId } as const;
     const manager = await wouldAllow(
       authorization,
@@ -391,11 +417,13 @@ export function createRoutineService(deps: {
     /** Out of the routine's private channel, or of one not told to be public. */
     const outsideOf = async (routine: RoutineRecord) => {
       const kind = liveIn(await channelNow(routine))?.channelKind;
-      if (kind !== "private_channel") return membersOnly(caller, routine, kind);
+      if (kind !== "private_channel") {
+        return membersOnly(caller, routine, kind, channelNames);
+      }
       const userId = personOf(caller);
       return (
         userId === null ||
-        (await deps.members.cachedMembership({
+        (await members.cachedMembership({
           workspaceId: caller.ownerId,
           agentId,
           channelId: routine.channelId,
@@ -494,10 +522,11 @@ export function createRoutineService(deps: {
     caller: Caller,
     { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
     kind: SurfaceBindingRecord["channelKind"] | undefined,
+    channelNames = deps.channelNames,
   ) =>
     kind === "private_channel" ||
     (kind !== "public_channel" &&
-      !(await deps.channelNames(caller, agentId, [channelId])).has(channelId));
+      !(await channelNames(caller, agentId, [channelId])).has(channelId));
 
   /**
    * A private channel's routine posts there whether or not its maker stays,
@@ -792,9 +821,12 @@ export function createRoutineService(deps: {
     const short =
       agentWorkBudget(budget) === "short" ||
       (budget?.usage.shortOfPercent ?? null) !== null;
-    return async (routine: RoutineRecord) => {
+    return async (
+      routine: RoutineRecord,
+      from: Pick<RoutineStore, "holdOf"> = store,
+    ) => {
       if (routine.state === "ended") return null;
-      const hold = await store.holdOf(routine.id);
+      const hold = await from.holdOf(routine.id);
       if (hold !== null || routine.state !== "on") return hold;
       if (budget?.limit.costUsd === 0) return "budget_zero";
       return short ? "budget_refused" : null;
@@ -897,13 +929,20 @@ export function createRoutineService(deps: {
       });
       const routines = await store.list(caller.ownerId, agentId);
       const view = await viewFor(caller, agentId, routines);
-      const allowed = await allowedFor(caller, agentId);
+      const reading: RoutineReads = {
+        authorization: authorization.forOneRead?.() ?? authorization,
+        store: store.forOneRead?.() ?? store,
+        bindings: bindings.forOneRead(),
+        members: deps.members.forOneRead(),
+        channelNames: deps.channelNames.forOneRead?.() ?? deps.channelNames,
+      };
+      const allowed = await allowedFor(caller, agentId, reading);
       const heldReason = await heldReasonIn(caller.ownerId, agentId);
       return {
         items: await Promise.all(
           routines.map(async (routine) => ({
             ...view(routine),
-            held_reason: await heldReason(routine),
+            held_reason: await heldReason(routine, reading.store),
             allowed: await allowed(routine),
           })),
         ),

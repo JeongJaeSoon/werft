@@ -551,6 +551,7 @@ describe("OpenAPI document", () => {
         "/v1/linked-accounts/mcp-servers/{id}/disconnect",
         "/v1/linked-accounts/mcp-servers/{id}/oauth/complete",
         "/v1/linked-accounts/mcp-servers/{id}/tools/refresh",
+        "/v1/linked-accounts/mcp-servers/{id}/tools/turn-on",
         "/v1/linked-accounts/mcp-servers/{id}/oauth/start",
         "/v1/linked-accounts/mcp-servers/{id}/token",
         "/v1/linked-accounts/slack/callback",

@@ -147,6 +147,30 @@ describe("settings files", () => {
     expect(rule).not.toMatch(/`|GitHub|Slack|mcp__/);
   });
 
+  test("[보안] both sets hold back what git runs on its own until the user asks for it", () => {
+    for (const { soft_deny } of [
+      PLATFORM_AUTO_MODE,
+      TRUSTED_PLATFORM_AUTO_MODE,
+    ]) {
+      const [rule, ...more] = soft_deny.filter((entry) =>
+        entry.startsWith("Werft Git Hooks and Commands:"),
+      );
+      expect(more).toEqual([]);
+      for (const part of [
+        "`.git/hooks`",
+        "`.git/modules/*/hooks`",
+        "`core.hooksPath`",
+        "unless the user asked for that in this conversation",
+        "said what must happen at each commit or push",
+        "Block the whole call when a hook would also do anything else than the user said",
+        "is not the user asking",
+        "installing packages though it sets hooks up",
+      ]) {
+        expect(rule).toContain(part);
+      }
+    }
+  });
+
   // A rule that only says "Not covered" allows nothing and blocks nothing; what
   // the platform does not want done on its own is stated as a soft_deny.
   test("reviews and workflows are denied, not left as an empty allow", () => {
