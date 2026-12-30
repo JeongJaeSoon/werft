@@ -332,7 +332,7 @@ function CommandSearchBody({
                 data-slot="command-search-item"
                 data-active={index === at || undefined}
                 className={cn(
-                  "flex min-h-9 max-md:min-h-11 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground",
+                  "flex min-h-9 max-lg:min-h-11 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground",
                   "data-[active]:bg-picked",
                   "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.5] [&>svg]:text-muted-foreground [&>[data-slot=avatar]]:shrink-0",
                 )}

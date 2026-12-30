@@ -12,19 +12,16 @@ export function SelectFilter({
   readonly options: readonly (readonly [string, string])[];
 }) {
   return (
-    <div className="max-w-55 min-w-0 [&_[data-slot=native-select-icon]]:right-2">
-      <NativeSelect
-        className="pr-7 pl-2.5"
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map(([option, text]) => (
-          <NativeSelectOption key={option} value={option}>
-            {text}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </div>
+    <NativeSelect
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map(([option, text]) => (
+        <NativeSelectOption key={option} value={option}>
+          {text}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
   );
 }

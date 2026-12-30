@@ -113,7 +113,6 @@ export function QueueHistoryChart({
       views={
         <SegmentedControl
           aria-label={messages.span}
-          size="sm"
           value={span}
           onValueChange={(value) => onSpanChange(value as QueueHistorySpan)}
         >

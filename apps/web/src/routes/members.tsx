@@ -15,6 +15,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  FilterBar,
   LinkTab,
   LinkTabs,
   NativeSelect,
@@ -234,10 +235,9 @@ export function PeopleToolbar({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-wrap gap-2 max-sm:*:data-[slot=native-select-wrapper]:w-full">
+    <FilterBar>
       <SearchInput
         type="search"
-        wrapperClassName="max-sm:max-w-none max-sm:basis-full"
         data-people-search=""
         aria-label={searchLabel}
         placeholder={searchLabel}
@@ -259,7 +259,7 @@ export function PeopleToolbar({
           </NativeSelectOption>
         ))}
       </NativeSelect>
-    </div>
+    </FilterBar>
   );
 }
 
@@ -654,6 +654,8 @@ function MemberTable({
                       as="span"
                       weight="medium"
                       truncate
+                      // Before its badge gives way, not after.
+                      className="min-w-12"
                       title={member.display_name}
                     >
                       {member.display_name}

@@ -12,6 +12,7 @@ import {
   Code,
   EmptyState,
   Link as FileLink,
+  FilterBar,
   formatTableDateTime,
   Link,
   NativeSelect,
@@ -111,7 +112,6 @@ function Pick({
   return (
     <NativeSelect
       aria-label={label}
-      className="max-w-60 truncate"
       value={value ?? ""}
       onChange={(event) => onPick(event.target.value || undefined)}
     >
@@ -208,7 +208,7 @@ export function SecretRequests({
           )
         }
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <FilterBar>
           <Pick
             label={t("secrets.requests.secret.label")}
             all={t("secrets.requests.secret.all")}
@@ -238,7 +238,7 @@ export function SecretRequests({
             )}
             onPick={(value) => pick("requester_id", value)}
           />
-        </div>
+        </FilterBar>
         {lines.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : lines.isError && lines.data === undefined ? (

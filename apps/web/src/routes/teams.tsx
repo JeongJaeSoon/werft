@@ -32,6 +32,7 @@ import {
   EmptyState,
   Field,
   FieldLabel,
+  FilterBar,
   Heading,
   Input,
   ItemCount,
@@ -132,18 +133,17 @@ export function TeamsScreen() {
     >
       <Text variant="sub">{t("teams.membersHint")}</Text>
       {isApiError(teams.error, "FORBIDDEN") || listEmpty ? null : (
-        <div className="flex">
+        <FilterBar>
           <SearchInput
             ref={search}
             type="search"
-            wrapperClassName="max-sm:max-w-none"
             aria-label={t("teams.listSearch")}
             placeholder={t("teams.listSearch")}
             maxLength={SEARCH_MAX}
             value={query}
             onChange={(event) => find(event.target.value)}
           />
-        </div>
+        </FilterBar>
       )}
       {teams.isPending ? (
         <StatusScreen kind="loading" />

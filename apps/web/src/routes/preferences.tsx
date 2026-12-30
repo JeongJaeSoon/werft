@@ -80,8 +80,7 @@ function ChoiceRow<T extends string>({
   const hintId = useId();
   return (
     <SettingRow
-      // Beside three choices a phone leaves the words no room.
-      className="max-sm:flex max-sm:flex-col max-sm:content-start max-sm:gap-y-2 max-sm:[&>*]:self-start"
+      stackOnPhone
       title={title}
       description={hint ? <span id={hintId}>{hint}</span> : null}
       actions={

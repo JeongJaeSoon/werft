@@ -105,7 +105,7 @@ export async function phoneFaults(
           add("leading", parent, `${style.lineHeight} for ${size}px`);
       }
 
-      for (const row of root.querySelectorAll("[data-stack] > tbody > tr")) {
+      for (const row of root.querySelectorAll("[data-narrow] > tbody > tr")) {
         if (!seen(row)) continue;
         const { top, bottom, left, right } = row.getBoundingClientRect();
         const drawn: DOMRect[] = [];
