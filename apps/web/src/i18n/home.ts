@@ -45,7 +45,7 @@ export const homeKo = {
   "home.agents.cost": "이번 달 비용",
   "home.agents.budget": "예산 사용률",
   "home.agents.lastActive": "마지막 활동",
-  "home.agents.finished": "끝낸 일 {count}",
+  "home.agents.finished": "완료한 작업 {count}",
   "home.agents.failed": "실패 {count}",
   "home.agents.replies": "답변 {count}",
   "home.agents.todayFact": "오늘 {fact}",

@@ -8,7 +8,7 @@ import * as checks from "./isolation-checks.ts";
 
 export const executionLimitsKo = {
   "limits.description": "이 서버의 모든 워크스페이스에 적용됩니다.",
-  "limits.sections": "이 쪽의 구역",
+  "limits.sections": "목차",
   "limits.section.time": "기다리는 시간과 일하는 시간",
   "limits.section.cost": "비용",
   "limits.section.share": "먼저 내주는 기준",
@@ -98,7 +98,7 @@ export const executionLimitsKo = {
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
     "limits.description": "Applies to every workspace on this server.",
-    "limits.sections": "Sections of this page",
+    "limits.sections": "On this page",
     "limits.section.time": "Waiting and working time",
     "limits.section.cost": "Cost",
     "limits.section.share": "Who gives way first",
@@ -192,7 +192,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
   {
     "limits.description":
       "このサーバーのすべてのワークスペースに適用されます。",
-    "limits.sections": "このページの区分",
+    "limits.sections": "目次",
     "limits.section.time": "待ち時間と作業時間",
     "limits.section.cost": "コスト",
     "limits.section.share": "先に譲る基準",

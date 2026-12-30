@@ -136,7 +136,7 @@ export const teamsKo = {
   "teams.directory.settings": "팀 설정",
   "teams.directory.pick": "팀을 고르면 멤버와 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
-  "teams.directory.agentCount": "맡은 에이전트 {count}",
+  "teams.directory.agentCount": "담당 에이전트 {count}",
   "teams.directory.close": "닫기",
   "teams.menu.mine": "내 팀",
   "teams.menu.none": "아직 속한 팀이 없습니다",
@@ -284,7 +284,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.pick":
     "Pick a team to see its people and the agents it manages.",
   "teams.directory.detailLabel": "Team details",
-  "teams.directory.agentCount": "Agents managed: {count}",
+  "teams.directory.agentCount": "Managed agents: {count}",
   "teams.directory.close": "Close",
   "teams.menu.mine": "My teams",
   "teams.menu.none": "You are not in a team yet",

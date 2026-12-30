@@ -229,7 +229,7 @@ function TeamTable({
   const column = useDetailPanelColumn();
   return (
     <TableContainer label={t("teams.directory.listLabel")}>
-      <Table stackOnPhone>
+      <Table stackOnPhone aria-label={t("teams.directory.listLabel")}>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={2}>
@@ -520,18 +520,24 @@ function factsOf({
 }
 
 /**
- * The agents a team manages, as this page shows them: null for a team that is
- * not mine unless I manage teams. The list may hold another team's agent the
- * reader administers on its own; the page still keeps that team's agents to
- * its people and the owners.
+ * The agents a team manages, as this page shows them, archived ones left out as
+ * the server does when it decides whether a team may be deleted: null for a
+ * team that is not mine unless I manage teams. The list may hold another team's
+ * agent the reader administers on its own; the page still keeps that team's
+ * agents to its people and the owners.
  */
-export function teamAgents<A extends Pick<AgentListItem, "managing_team_id">>(
+export function teamAgents<
+  A extends Pick<AgentListItem, "managing_team_id" | "status">,
+>(
   team: DirectoryTeam,
   agents: readonly A[],
   managesTeams: boolean,
 ): readonly A[] | null {
   if (team.myRole === null && !managesTeams) return null;
-  return agents.filter((agent) => agent.managing_team_id === team.id);
+  return agents.filter(
+    (agent) =>
+      agent.managing_team_id === team.id && agent.status !== "archived",
+  );
 }
 
 /** My teams the account menu names, and how many more the page has. */

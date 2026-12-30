@@ -45,7 +45,7 @@ export const workspaceKo = {
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
     "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
-  "integrations.sectionNav": "이 쪽의 구역",
+  "integrations.sectionNav": "목차",
   "workspace.basics": "기본 정보",
   "workspace.slackCount": "앱 {count}개",
   "workspace.slackNone": "연결 없음",
@@ -463,7 +463,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "これから開始または再開するセッションは、WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchSavedOff":
     "これから開始または再開するセッションは、Anthropic のドメイン確認なしで WebFetch を使います。取得できるホストは引き続き egress 許可リストで決まります。",
-  "integrations.sectionNav": "このページの項目",
+  "integrations.sectionNav": "目次",
   "workspace.basics": "基本情報",
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
