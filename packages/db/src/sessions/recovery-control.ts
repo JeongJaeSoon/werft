@@ -867,8 +867,10 @@ export async function gapAtClaim(
  * restores failed, or its resume from `paused` did. A failed resume leaves no
  * word of that on the row, in this release or an earlier one, so it is told
  * by what every other stop leaves behind: a turn of unknown outcome, a turn
- * the checkpoint does not cover, a transcript that takes no more work, or no
- * restore point. The stream would say it too, but its events are archived.
+ * the checkpoint does not cover, a transcript that takes no more work, no
+ * restore point, or `idle` while it waits at its last save (waitAtSave), whose
+ * `session_endings` row may outlive the wait. The stream would say it too, but
+ * its events are archived.
  */
 async function failedToComeBack(
   tx: Database,
@@ -882,7 +884,8 @@ async function failedToComeBack(
   }
   return (
     stoppedByRestores(session) ||
-    (!storedPendingReasonHoldsWork(session.checkpointPendingReason) &&
+    (session.status !== "idle" &&
+      !storedPendingReasonHoldsWork(session.checkpointPendingReason) &&
       (await earliestUnknownTurn(tx, session.id)) === null &&
       !contextGap(session, await contextCoverage(tx, session)))
   );

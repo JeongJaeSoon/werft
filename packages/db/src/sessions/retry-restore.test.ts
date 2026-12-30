@@ -2,15 +2,16 @@
 // and every other stop is refused, by the decision and by the session detail.
 import { beforeAll, expect, test } from "bun:test";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { events, sessions } from "../schema.ts";
+import { events, sessionEndings, sessions } from "../schema.ts";
 import {
   type LifecycleSession,
   type LifecycleStep,
   sessionLifecycle,
 } from "../testing/session-lifecycle.ts";
 import { availableActions } from "./available-actions.ts";
+import { continuesFromSave } from "./cut-turn-wait.ts";
 
 const RUNS = ["worker_claimed", "input_taken"] as const;
 const IDLE = [...RUNS, "turn_ended", "worker_gone"] as const;
@@ -47,30 +48,97 @@ async function retried(tx: Database, session: LifecycleSession) {
   };
 }
 
-test("a session whose resume failed takes it on the row an earlier release left, its events archived", async () => {
-  await lifecycle.undone(lifecycle.db, async (tx) => {
-    const session = await lifecycle.reach(tx, RESUME_FAILED);
-    const stopped = await lifecycle.rowOf(tx, session.sessionId);
-    // All that v0.8.0 and v0.9.0 write of a failed resume, too.
-    expect(stopped).toMatchObject({
-      admissionState: "recovery_required",
-      status: "failed",
-      checkpointPendingReason: null,
-      restoreFailureCount: 0,
-      restoreFailureReason: null,
-    });
-    await tx.delete(events).where(eq(events.sessionId, session.sessionId));
+test.each<[string, readonly LifecycleStep[]]>([
+  ["", RESUME_FAILED],
+  [
+    ", though the row of a wait at its save outlived that wait",
+    [
+      ...IDLE,
+      "input",
+      ...RUNS,
+      "push_sent",
+      "turn_unknown_saved",
+      "worker_gone",
+      "confirm_completed",
+      "resume",
+      "pause",
+      "resume",
+      ...DIES,
+      ...DIES,
+      ...DIES,
+    ],
+  ],
+])(
+  "a session whose resume failed takes it on the row an earlier release left, its events archived%s",
+  async (_, steps) => {
+    await lifecycle.undone(lifecycle.db, async (tx) => {
+      const session = await lifecycle.reach(tx, steps);
+      const stopped = await lifecycle.rowOf(tx, session.sessionId);
+      // All that v0.8.0 and v0.9.0 write of a failed resume, too.
+      expect(stopped).toMatchObject({
+        admissionState: "recovery_required",
+        status: "failed",
+        checkpointPendingReason: null,
+        restoreFailureCount: 0,
+        restoreFailureReason: null,
+      });
+      const open = await tx
+        .select({ id: sessionEndings.receiptId })
+        .from(sessionEndings)
+        .where(
+          and(
+            eq(sessionEndings.sessionId, session.sessionId),
+            isNull(sessionEndings.continuedAt),
+          ),
+        );
+      expect(open).toHaveLength(steps === RESUME_FAILED ? 0 : 1);
+      await tx.delete(events).where(eq(events.sessionId, session.sessionId));
 
-    expect(await retried(tx, session)).toEqual({
-      offered: true,
-      refused: null,
+      expect(await retried(tx, session)).toEqual({
+        offered: true,
+        refused: null,
+      });
+      expect(await lifecycle.rowOf(tx, session.sessionId)).toMatchObject({
+        admissionState: "active",
+        checkpointRevision: stopped.checkpointRevision,
+      });
     });
-    expect(await lifecycle.rowOf(tx, session.sessionId)).toMatchObject({
-      admissionState: "active",
-      checkpointRevision: stopped.checkpointRevision,
+  },
+);
+
+const SENT = ["push_sent", "call_sent"] as const;
+const GOES = [["worker_gone"], ["lease_expired", "worker_gone"]] as const;
+const AT_WORK = [[...IDLE, "input", ...RUNS], AT_WORK_AGAIN] as const;
+test.each(
+  AT_WORK.flatMap((work) =>
+    SENT.flatMap((sent) =>
+      GOES.map((goes): [string, LifecycleStep[]] => [
+        [
+          sent,
+          ...goes,
+          ...(work === AT_WORK_AGAIN ? ["after a failed resume"] : []),
+        ].join(", "),
+        [...work, sent, ...goes],
+      ]),
+    ),
+  ),
+)(
+  "refused and not offered while it waits at its save for what it left outside, its people told or not: %s",
+  async (_, steps) => {
+    await lifecycle.undone(lifecycle.db, async (tx) => {
+      const session = await lifecycle.reach(tx, steps);
+      const row = await lifecycle.rowOf(tx, session.sessionId);
+      expect((await continuesFromSave(tx, row))?.waits).toBe(true);
+      const refused = { offered: false, refused: "not_restore_failed" };
+      expect(await retried(tx, session)).toEqual(refused);
+      await tx
+        .update(sessionEndings)
+        .set({ toldAt: new Date(), nextLookAt: null })
+        .where(eq(sessionEndings.sessionId, session.sessionId));
+      expect(await retried(tx, session)).toEqual(refused);
     });
-  });
-});
+  },
+);
 
 type Case = [
   why: string,
