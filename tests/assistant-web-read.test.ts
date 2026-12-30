@@ -56,7 +56,7 @@ let agent: Working;
 type Working = Awaited<ReturnType<typeof working>>;
 
 async function working(kind: "assistant" | "agent") {
-  const world = await dmTalkWorld(db, kind);
+  const world = await dmTalkWorld(db, { kind });
   const { workspaceId } = world;
   await db
     .update(schema.workspaces)
