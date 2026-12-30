@@ -7,6 +7,7 @@ import { SecretKey, type StatusAsk } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { conversationSessionSourceParticipation } from "../../conversations/session-source-participation.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
@@ -45,7 +46,7 @@ const store = () =>
     routesOf: async () => NO_CREDENTIAL_ROUTES,
     minReleaseAgeDays: async () => 7,
     waits: (ask) => openWaitsOf(db, ask),
-    session: sessionStatusReads(db),
+    session: sessionStatusReads(db, conversationSessionSourceParticipation),
   });
 
 /** A session under way, and `get_status` asked in it. */
@@ -308,6 +309,26 @@ test("the approvals a person can answer now, and no longer once one is answered 
   await deleted(new Date());
   expect(await store().approvals(ask)).toEqual([]);
   await deleted(null);
+  expect(await store().approvals(ask)).toHaveLength(1);
+  // The message of its turn alone, in a session that began with another.
+  const post = { team_id: "T1", channel_id: "C1", ts: "1.000100" };
+  await db
+    .update(schema.turns)
+    .set({ sources: { direct: [post], inherited: [] } })
+    .where(eq(schema.turns.id, turn.id));
+  const gone = (ts: string) =>
+    db.insert(schema.deletedSources).values({
+      workspaceId: ask.workspaceId,
+      teamId: post.team_id,
+      channelId: post.channel_id,
+      ts,
+      deletedAt: new Date(),
+    });
+  await gone("1.000200");
+  expect(await store().approvals(ask)).toHaveLength(1);
+  await gone(post.ts);
+  expect(await store().approvals(ask)).toEqual([]);
+  await db.delete(schema.deletedSources);
   expect(await store().approvals(ask)).toHaveLength(1);
   await db
     .update(schema.pendingRequests)

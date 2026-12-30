@@ -35,6 +35,7 @@ export {
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
+  goesOnFrom,
   outsideRoutineOfTurn,
   outsiderBefore,
   requestAskedOnlyBy,
@@ -235,6 +236,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { leftUnsaved, quotable } from "./quoted-work.ts";
 export { countUntold } from "./receipt-memory.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
@@ -454,7 +456,7 @@ export {
 } from "./stopped-work.ts";
 export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
-export { notTakenYet } from "./taken-along.ts";
+export { handedAlong, notTakenYet } from "./taken-along.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,

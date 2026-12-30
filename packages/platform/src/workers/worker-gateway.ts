@@ -281,7 +281,7 @@ import {
 } from "./settings-named-for.ts";
 import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
-import { turnTold } from "./turn-told.ts";
+import { readyForTurn, turnTold } from "./turn-told.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import { workerFolderCalls } from "./worker-folder-calls.ts";
 import {
@@ -2463,8 +2463,8 @@ export function createWorkerGateway(
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
             // A quiet poll hands nothing out: Slack is asked for a turn only.
-            if (deps.memory !== undefined && (await ask(budget))) {
-              await deps.memory.settleReaders(fence.sessionId as SessionId);
+            if ((deps.memory ?? deps.sessionFiles) && (await ask(budget))) {
+              await readyForTurn(deps, fence.sessionId);
             }
             if (gone?.aborted === true) throw gone.reason;
             const result = await work.nextInputAtomic({
