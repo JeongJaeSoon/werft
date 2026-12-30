@@ -190,7 +190,20 @@ export async function stopHandoffs(
  * session on (session-rest.ts); one started over hears of none.
  */
 export const stopsHandedOn: HandingSessionParticipation = {
-  handingSessionStopped: (tx, { sessionId, askedBy, asked, forgets }) =>
+  handingSessionStopped: (
+    tx,
+    {
+      sessionId,
+      askedBy,
+      asked,
+      forgets,
+    }: {
+      sessionId: string;
+      askedBy: string | null;
+      asked?: number;
+      forgets?: true;
+    },
+  ) =>
     stopHandoffs(
       tx,
       sql`${agentHandoffs.giverSessionId} = ${sessionId}::uuid
@@ -200,7 +213,7 @@ export const stopsHandedOn: HandingSessionParticipation = {
             ? sql``
             : sql`AND ${doneForMessage(
                 expression(sql`${sessionId}::uuid`),
-                expression(sql`${agentHandoffs.giverTurnSequence}`),
+                expression(sql`agent_handoffs.giver_turn_sequence`),
                 expression(sql`${asked}::int`),
               )}`
         }`,
