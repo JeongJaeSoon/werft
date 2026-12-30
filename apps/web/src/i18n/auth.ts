@@ -58,6 +58,8 @@ export const authKo = {
     "만들면 모든 기기에서 로그아웃됩니다. 이 링크는 한 번만 쓸 수 있습니다.",
   "passwordLink.closed":
     "로그인은 지금처럼 회사 로그인으로 합니다. 이 비밀번호는 본인 확인에 입력합니다.",
+  "passwordLink.closed.emergency":
+    "회사 로그인이 안 될 때의 비상 로그인에도 씁니다.",
   "passwordLink.submit": "비밀번호 만들기",
   "passwordLink.done": "새 비밀번호를 만들었습니다. 다시 로그인하세요.",
   "passwordLink.unusable.title": "이 링크는 쓸 수 없습니다",
@@ -183,6 +185,8 @@ export const authEn: Record<keyof typeof authKo, string> = {
     "Creating it logs you out on every device. This link works once.",
   "passwordLink.closed":
     "Keep signing in through your company as you do now. You enter this password to confirm it is you.",
+  "passwordLink.closed.emergency":
+    "You also use it for the emergency login when company login does not work.",
   "passwordLink.submit": "Create password",
   "passwordLink.done": "Your new password is ready. Log in again.",
   "passwordLink.unusable.title": "This link can't be used",
@@ -313,6 +317,8 @@ export const authJa: Record<keyof typeof authKo, string> = {
     "作成すると、すべての端末からログアウトされます。このリンクは 1回だけ使えます。",
   "passwordLink.closed":
     "ログインはこれまでどおり会社のログインで行います。このパスワードは本人確認で入力します。",
+  "passwordLink.closed.emergency":
+    "会社のログインが使えないときの緊急ログインにも使います。",
   "passwordLink.submit": "パスワードを作成",
   "passwordLink.done":
     "新しいパスワードを作成しました。もう一度ログインしてください。",

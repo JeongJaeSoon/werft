@@ -93,9 +93,8 @@ describe("sign-in methods", () => {
   });
 
   test("says which method cannot be used now", async () => {
-    renderAt(
-      PAGE,
-      routes(
+    renderAt(PAGE, {
+      ...routes(
         listing({
           methods: [
             password(false),
@@ -107,7 +106,8 @@ describe("sign-in methods", () => {
           ],
         }),
       ),
-    );
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+    });
     await listed();
     const closed = row(text["loginMethods.passwordClosed"]);
     expect(closed.textContent).toContain("지금은 쓸 수 없음");
@@ -115,6 +115,89 @@ describe("sign-in methods", () => {
     expect(gone.textContent).toContain("지금은 쓸 수 없음");
     // With no address vouched for, the issuer says whose account it is.
     expect(gone.textContent).toContain("https://keycloak.test");
+  });
+
+  describe("while password login is closed", () => {
+    const CONFIRMS = "본인 확인에 씁니다. 이 설치에서는";
+    const BOTH = "본인 확인과 비상 로그인에 씁니다.";
+    const UNUSABLE = "지금은 쓸 수 없음";
+    const LOST = "이 비밀번호로 본인 확인을 할 수 없습니다";
+    const show = async (
+      usable: boolean,
+      who: { role?: "owner" | "member"; primary?: boolean } = {},
+      login: "on" | "emergency_only" = "emergency_only",
+    ) => {
+      const { user, ...rest } = me(undefined, who.role ?? "owner");
+      if (!user) throw new Error("no user");
+      const { api } = renderAt(PAGE, {
+        ...routes(
+          listing({
+            methods: [
+              password(usable),
+              method({}),
+              method({ provider: { ...GOOGLE, enabled: true } }),
+            ],
+            linkable: [],
+          }),
+        ),
+        "GET /v1/auth/me": () =>
+          json(200, {
+            ...rest,
+            user: { ...user, primary_owner: who.primary ?? false },
+          }),
+        "GET /v1/auth/login-methods": () =>
+          json(200, { password: login, providers: [] }),
+      });
+      await listed();
+      await waitFor(() =>
+        expect(
+          api.calls.some((call) => call.path === "/v1/auth/login-methods"),
+        ).toBe(true),
+      );
+      return row(text["loginMethods.password"]);
+    };
+    const unlinking = async (name: string = text["loginMethods.password"]) => {
+      const user = await setupUser();
+      await user.click(button(unlinkOf(name)));
+      return (await screen.findByRole("dialog")).textContent;
+    };
+
+    test("an owner's password is said to confirm them, not to be of no use", async () => {
+      const own = await show(false);
+      expect(own.textContent).toContain(CONFIRMS);
+      expect(own.textContent).not.toContain(UNUSABLE);
+      expect(await unlinking()).toContain(LOST);
+    });
+
+    test("the primary owner's is said to serve the emergency login too", async () => {
+      const own = await show(true, { primary: true });
+      await within(own).findByText(BOTH);
+      expect(await unlinking()).toContain(LOST);
+    });
+
+    test("disconnecting a company login says nothing of the password", async () => {
+      await show(false);
+      expect(await unlinking("Keycloak")).not.toContain(LOST);
+    });
+
+    test("a primary owner's that signs nobody in is not said to", async () => {
+      const own = await show(false, { primary: true });
+      expect(own.textContent).toContain(UNUSABLE);
+      expect(own.textContent).not.toContain(BOTH);
+    });
+
+    test("a member's confirms nothing and says it cannot be used", async () => {
+      const own = await show(false, { role: "member" });
+      expect(own.textContent).toContain(UNUSABLE);
+      expect(own.textContent).not.toContain(CONFIRMS);
+      expect(await unlinking()).not.toContain(LOST);
+    });
+
+    test("open, the row and the confirmation say none of it", async () => {
+      const own = await show(true, { primary: true }, "on");
+      expect(own.textContent).not.toContain(BOTH);
+      expect(await unlinking()).not.toContain(LOST);
+    });
   });
 
   test("a list that cannot be read says so and can be asked for again", async () => {

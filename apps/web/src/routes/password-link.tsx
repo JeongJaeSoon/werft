@@ -29,7 +29,7 @@ export function PasswordLinkScreen() {
     select: ({ hash }) =>
       new URLSearchParams(hash.replace(/^#/, "")).get("reset") ?? "",
   });
-  const check = useMutation<unknown, ApiError>({
+  const check = useMutation<{ readonly primary_owner: boolean }, ApiError>({
     meta: { public: true },
     mutationFn: () =>
       unwrap(client.POST("/v1/auth/password-reset/check", { body: { token } })),
@@ -42,7 +42,10 @@ export function PasswordLinkScreen() {
   // The link is the only input: a malformed one (400) is as unusable as a spent one.
   if (!token || check.error?.status === 401 || check.error?.status === 400)
     return <LinkUnusable />;
-  if (check.isSuccess) return <PasswordForm token={token} />;
+  if (check.isSuccess)
+    return (
+      <PasswordForm primaryOwner={check.data.primary_owner} token={token} />
+    );
   return (
     <AuthPage title={t("passwordLink.title")}>
       {check.error ? (
@@ -76,7 +79,13 @@ function LinkUnusable() {
   );
 }
 
-function PasswordForm({ token }: { readonly token: string }) {
+function PasswordForm({
+  token,
+  primaryOwner,
+}: {
+  readonly primaryOwner: boolean;
+  readonly token: string;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -111,7 +120,10 @@ function PasswordForm({ token }: { readonly token: string }) {
         <>
           {t("passwordLink.intro")}
           {closed ? (
-            <span className="mt-2 block">{t("passwordLink.closed")}</span>
+            <span className="mt-2 block">
+              {t("passwordLink.closed")}
+              {primaryOwner ? ` ${t("passwordLink.closed.emergency")}` : null}
+            </span>
           ) : null}
         </>
       }

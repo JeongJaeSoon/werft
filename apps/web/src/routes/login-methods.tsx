@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { ListMyLoginMethodsResponse } from "@werft-ai/contracts";
@@ -18,8 +18,9 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { queryKeys } from "../api/queries.ts";
+import { loginMethodsQuery, queryKeys } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { useIsPrimaryOwner } from "../components/hidden-conversation.tsx";
 import {
   PasswordLinkDoc,
   useIdentityProof,
@@ -118,7 +119,7 @@ function MethodRow({
   action,
 }: {
   readonly name: string;
-  readonly state: { readonly label: string; readonly on: boolean };
+  readonly state?: { readonly label: string; readonly on: boolean } | undefined;
   readonly description: ReactNode;
   readonly todo?: string | undefined;
   readonly action?: ReactNode;
@@ -137,12 +138,14 @@ function MethodRow({
           >
             {name}
           </Text>
-          <StatusText
-            status={state.on ? "done" : "idle"}
-            className="text-description"
-          >
-            {state.label}
-          </StatusText>
+          {state ? (
+            <StatusText
+              status={state.on ? "done" : "idle"}
+              className="text-description"
+            >
+              {state.label}
+            </StatusText>
+          ) : null}
         </span>
         <Text
           as="span"
@@ -173,6 +176,15 @@ export function LoginMethods() {
   const me = useMe();
   // The first password is an owner's to make, as the server judges.
   const makesPassword = useHasPermission("workspace.manage");
+  const primaryOwner = useIsPrimaryOwner();
+  const closed =
+    useQuery(loginMethodsQuery(client)).data?.password === "emergency_only";
+  // An owner's password still confirms it is them while it signs nobody in.
+  const onlyConfirms = (method: MyLoginMethod) =>
+    method.kind === "password" &&
+    makesPassword &&
+    !primaryOwner &&
+    !method.usable;
   const [held, leaveFor] = useLeave();
   const queryClient = useQueryClient();
   const key = scopedKey(client, "my-login-methods");
@@ -331,6 +343,13 @@ export function LoginMethods() {
         return t("loginMethods.reason.unconfirmed");
       return isLast(method) ? t("loginMethods.reason.last") : undefined;
     };
+    const passwordUse = (method: MyLoginMethod) => {
+      if (onlyConfirms(method)) return t("loginMethods.passwordConfirms");
+      if (!method.usable) return t("loginMethods.passwordClosed");
+      return closed && primaryOwner
+        ? t("loginMethods.passwordConfirmsAndEmergency")
+        : null;
+    };
     return (
       <RowList variant="joined" aria-label={t("loginMethods.section")}>
         {methods.map((method) => {
@@ -339,21 +358,23 @@ export function LoginMethods() {
             <MethodRow
               key={method.id}
               name={nameOf(t, method)}
-              state={{
-                on: method.usable,
-                label: t(
-                  method.usable
-                    ? isPassword
-                      ? "loginMethods.state.inUse"
-                      : "loginMethods.state.linked"
-                    : "loginMethods.state.unusable",
-                ),
-              }}
+              state={
+                onlyConfirms(method)
+                  ? undefined
+                  : {
+                      on: method.usable,
+                      label: t(
+                        method.usable
+                          ? isPassword
+                            ? "loginMethods.state.inUse"
+                            : "loginMethods.state.linked"
+                          : "loginMethods.state.unusable",
+                      ),
+                    }
+              }
               description={
                 isPassword
-                  ? method.usable
-                    ? null
-                    : t("loginMethods.passwordClosed")
+                  ? passwordUse(method)
                   : [
                       method.email_at_link ?? method.issuer,
                       t("loginMethods.linkedAt", {
@@ -560,6 +581,9 @@ export function LoginMethods() {
               ? "loginMethods.unlinkConsequence.password"
               : "loginMethods.unlinkConsequence",
           ),
+          ...(removing?.kind === "password" && makesPassword && closed
+            ? [t("loginMethods.unlinkConsequence.confirms")]
+            : []),
           ...(removing?.photo_source ? [t("loginMethods.unlinkPhoto")] : []),
           t("loginMethods.unlinkRemaining"),
         ].join(" ")}

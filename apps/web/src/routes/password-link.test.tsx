@@ -22,9 +22,12 @@ const routes = (
   password: "on" | "emergency_only" = "on",
 ) => ({
   "GET /v1/auth/login-methods": () => json(200, { password, providers: [] }),
-  [`POST ${CHECK}`]: () => new Response(null, { status: 204 }),
+  [`POST ${CHECK}`]: () => json(200, { primary_owner: false }),
   ...over,
 });
+const PRIMARY = {
+  [`POST ${CHECK}`]: () => json(200, { primary_owner: true }),
+};
 const create = async () => {
   const typed = crypto.randomUUID();
   const user = await setupUser();
@@ -71,13 +74,20 @@ describe("the link that sets a new password", () => {
     await screen.findByText(CLOSED);
   });
 
+  test("tells the primary owner of the emergency login too while password login is closed", async () => {
+    renderAt(LINK, routes(PRIMARY, "emergency_only"));
+    await screen.findByText(
+      `${CLOSED} 회사 로그인이 안 될 때의 비상 로그인에도 씁니다.`,
+    );
+  });
+
   test("says nothing of confirming while password login is open", async () => {
-    const { api } = renderAt(LINK, routes());
+    const { api } = renderAt(LINK, routes(PRIMARY));
     await screen.findByLabelText(FIELD);
     await waitFor(() =>
       expect(callsTo(api.calls, "/v1/auth/login-methods")).toHaveLength(1),
     );
-    expect(screen.queryByText(CLOSED) === null).toBe(true);
+    expect(screen.queryByText(/비상 로그인|본인 확인/) === null).toBe(true);
   });
 
   test("an address without a token is a link that cannot be used", async () => {
