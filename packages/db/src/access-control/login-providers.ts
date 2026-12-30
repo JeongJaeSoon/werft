@@ -36,9 +36,9 @@ import {
 } from "../secrets/index.ts";
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
+import { verifiedEmailJoinOf } from "./account-links.ts";
 import { accountToJoin, signsInAsAnother } from "./company-accounts.ts";
 import { forgetDirectoryWord } from "./directory-news.ts";
-import { verifiedEmailJoinOf } from "./identity.ts";
 import {
   lockLoginSettings,
   openPasswordsAsOperator,
