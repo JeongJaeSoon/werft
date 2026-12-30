@@ -22,6 +22,14 @@ export function hiddenAgentRefsOn(
       refs.routineId !== undefined && isUuid(refs.routineId)
         ? inArray(agents.id, agentOfRoutine(db, refs.routineId))
         : undefined;
+    // A guest is not told of the agent through a routine closed to guests.
+    const closedRoutine =
+      viewer.guest && refs.routineId !== undefined && isUuid(refs.routineId)
+        ? inArray(
+            agents.id,
+            agentOfRoutine(db, refs.routineId, { closedToGuests: true }),
+          )
+        : undefined;
     if (named.length > 0 || ofRoutine !== undefined) {
       for (const row of await db
         .select({ id: agents.id })
@@ -30,7 +38,7 @@ export function hiddenAgentRefsOn(
           and(
             eq(agents.workspaceId, ownerId),
             or(inArray(agents.id, named), ofRoutine),
-            unusable,
+            or(unusable, closedRoutine),
           ),
         )) {
         agentIds.add(row.id);

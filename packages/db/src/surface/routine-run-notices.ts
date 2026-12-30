@@ -35,6 +35,14 @@ export const routineBudgetShortKey = (runId: string) =>
 /** One "paused itself" line per run that paused its routine. */
 export const routinePausedKey = (runId: string) => `routine-paused:${runId}`;
 
+/** A line about a routine no guest is to know of goes up for members alone. */
+export const membersOnlyLine = (routine: {
+  closedToGuests: boolean;
+  channelId: string;
+}) =>
+  routine.closedToGuests &&
+  !routine.channelId.startsWith("D") && { members_only: true as const };
+
 const pauseMember = alias(memberships, "pause_member");
 const pauseUser = alias(users, "pause_user");
 
@@ -160,6 +168,7 @@ export function createPostgresRoutineBudgetLines(
           once: routine.schedule.kind === "once",
         }),
         locale,
+        ...membersOnlyLine(routine),
       },
       dedupeKey: routineBudgetShortKey(run.id),
     });
@@ -215,6 +224,7 @@ export function createPostgresRoutinePausedLines(
           : { mention_user_ids: mentionUserIds }),
         // Its people may turn it back on from Slack: nothing failed.
         ...(cause === "ignored" ? { resume_routine_id: routine.id } : {}),
+        ...membersOnlyLine(routine),
       },
       dedupeKey: routinePausedKey(run.id),
     });
@@ -259,6 +269,7 @@ export function createPostgresRoutineRunLines(
         ...routineNoticeSaid(locale, notice),
         locale,
         ...work,
+        ...membersOnlyLine(routine),
       },
       dedupeKey,
     });
@@ -351,6 +362,7 @@ export function createPostgresRoutineRunNotices(
           }),
           locale,
           routine_id: routine.id,
+          ...membersOnlyLine(routine),
         },
         dedupeKey,
       });

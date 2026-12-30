@@ -1752,8 +1752,12 @@ describe("one conversation turn, with what it answered", () => {
       slack,
     ]);
     for (const row of rows) {
-      const { proposal: _proposal, ...alone } =
-        (await detail(row.item.id)) ?? {};
+      const {
+        proposal: _proposal,
+        toldOfUpdate,
+        ...alone
+      } = (await detail(row.item.id)) ?? {};
+      expect(toldOfUpdate).toBe(false);
       expect<unknown>(row).toEqual(alone);
     }
     expect(rows.map((row) => row.message?.source ?? null)).toEqual([

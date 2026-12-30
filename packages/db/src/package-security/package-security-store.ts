@@ -3,6 +3,7 @@ import type { Database } from "../queries.ts";
 import { readPackageAlerts, resolvePackageAlert } from "./alerts.ts";
 import { allowPackage, endPackageAllowance } from "./allowances.ts";
 import { listPackageBlocks, readPackageBlock } from "./block-list.ts";
+import { askDependabotReads } from "./dependabot-reads.ts";
 import { listPackageInstalls, readPackageInstall } from "./install-list.ts";
 import type { PackageSecurityParts } from "./package-sessions.ts";
 import {
@@ -20,6 +21,7 @@ export const createPackageSecurityStoreWith = (
   parts: PackageSecurityParts,
 ): PackageSecurityStore => ({
   updates: (query) => readRepositoryUpdates(db, query, parts),
+  askDependabotReads: (reader) => askDependabotReads(db, reader),
   automaticUpdates: (workspaceId, repositoryId) =>
     readAutomaticUpdates(db, workspaceId, repositoryId, parts),
   updateUnderWay: (workspaceId, repositoryId) =>

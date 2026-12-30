@@ -77,9 +77,11 @@ export interface ChannelReadAudience {
 
 /**
  * How a turn's reads stand now: whether any was of a channel other than its
- * own, whether all it read may go where it answers, the channels it read,
- * null when that is not known, and those a search found posts in, for it or
- * for what woke it, null for none.
+ * own, or it holds what a package update closed to guests says, which what is
+ * started from the turn is closed to them for, whatever `channels` holds;
+ * whether all it read may go where it answers; the channels it read, null when
+ * that is not known; and those a search found posts in, for it or for what
+ * woke it, null for none.
  */
 export type ChannelReadStanding = {
   elsewhere: boolean;
@@ -450,7 +452,18 @@ export function createChannelReadGate(deps: {
           await deps.store.channelsRead(turnId),
         );
         const before = await deps.store.foundBefore(turnId);
-        return { ...stands, found: withFoundBefore(stands.found, before) };
+        const found = withFoundBefore(stands.found, before);
+        const updates = await deps.store.updatesTold(turnId);
+        if (updates === null) return { ...stands, found };
+        return {
+          ...stands,
+          elsewhere: true,
+          channels:
+            stands.channels === null || updates.channels === null
+              ? null
+              : [...new Set([...stands.channels, ...updates.channels])],
+          found,
+        };
       } catch {
         return CLOSED;
       }

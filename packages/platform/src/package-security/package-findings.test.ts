@@ -4,8 +4,14 @@ import {
   readAdvisoryList,
   writeAdvisoryList,
 } from "@werft-ai/system/package-advisories";
-import type { GitHubCommitCi } from "../action/ports/github-api.ts";
-import type { GitHubLockfileReadGate } from "../github/ports/github-gate.ts";
+import type {
+  GitHubCommitCi,
+  GitHubDependabotAlert,
+} from "../action/ports/github-api.ts";
+import {
+  type GitHubLockfileReadGate,
+  GitHubPermissionError,
+} from "../github/ports/github-gate.ts";
 import { checksOf, createPackageFindings } from "./package-findings.ts";
 import type { PackageFindingsStore } from "./ports/package-findings-store.ts";
 import type { RepositoryLockedVersion } from "./ports/package-records.ts";
@@ -200,7 +206,9 @@ function harness(
     sha256: "one",
     list: list as NonNullable<typeof list>,
   };
+  const stopping = new AbortController();
   const findings = createPackageFindings({
+    stopping: stopping.signal,
     store: store as unknown as PackageFindingsStore,
     gate: {
       lockfileRead: async ({ repositoryId }) =>
@@ -222,6 +230,7 @@ function harness(
           ReturnType<GitHubLockfileReadGate["lockfileRead"]>
         >,
       pullRequestChecksRead: async () => null,
+      dependabotAlertsRead: async () => null,
     },
     advisories: async () => advisories,
     logger: { warn: (message) => void calls.logged.push(message) },
@@ -230,6 +239,7 @@ function harness(
     calls,
     saved,
     down,
+    stopping,
     findings,
     noList: () => {
       advisories = null;
@@ -307,6 +317,39 @@ describe("the lockfiles of repositories", () => {
     });
     expect(calls.notices).toEqual(["example-lib"]);
   });
+
+  test("and the checks of pull requests that GitHub has not answered for are not waited for as the server stops", async () => {
+    const key = { workspaceId: WORKSPACE, repositoryId: "app" };
+    for (const due of ["lockfiles", "checks"]) {
+      const stopping = new AbortController();
+      const done: string[] = [];
+      const silence = () => {
+        setTimeout(() => stopping.abort(), 5);
+        return new Promise<never>(() => {});
+      };
+      await createPackageFindings({
+        stopping: stopping.signal,
+        store: {
+          trackRepositories: async () => {},
+          claimLockfileReads: async () =>
+            due === "lockfiles" ? [{ ...key, commitSha: null }] : [],
+          claimChecksReads: async () =>
+            due === "checks"
+              ? [{ ...key, sessionId: "s", pullRequest: 1 }]
+              : [],
+          saveLockfiles: async () => void done.push("lockfiles"),
+          saveChecks: async () => void done.push("checks"),
+        } as unknown as PackageFindingsStore,
+        gate: {
+          lockfileRead: silence,
+          pullRequestChecksRead: silence,
+        } as unknown as Parameters<typeof createPackageFindings>[0]["gate"],
+        advisories: async () => null,
+        logger: { warn: (message) => void done.push(message) },
+      }).pass();
+      expect([due, stopping.signal.aborted, done]).toEqual([due, true, []]);
+    }
+  });
 });
 
 describe("a pass", () => {
@@ -366,12 +409,142 @@ describe("a pass", () => {
     const taken = Array.from({ length: 2_000 }, (_, at) =>
       npm(`safe-${at}`, "1.0.0"),
     );
-    const { calls, findings } = harness([], [...taken, ...MALICIOUS]);
-    await findings.pass(() => true);
-    expect(calls).toMatchObject({ alerts: [], checked: [] });
+    const { calls, findings, stopping } = harness([], [...taken, ...MALICIOUS]);
+    stopping.abort();
     await findings.pass();
-    expect(calls).toMatchObject({ alerts: ALERTS, checked: ["one"] });
+    expect(calls).toMatchObject({ alerts: [], checked: [] });
   });
+});
+
+describe("the Dependabot alerts of repositories", () => {
+  const ALERT: GitHubDependabotAlert = {
+    ecosystem: "NPM",
+    name: "lib",
+    requirement: "= 2.3.0",
+    severity: "HIGH",
+    fixed: "2.3.2",
+    advisory: { id: "GHSA-1", summary: "One" },
+    pullRequest: null,
+  };
+  type Answer =
+    | GitHubDependabotAlert[]
+    | null
+    | "no app"
+    // GitHub never answers, for the alerts or for the token to ask with.
+    | "silent"
+    | "no token"
+    | Error;
+
+  /** Reads those of `answers`, by repository, till none is due. */
+  async function read(
+    answers: Record<string, Answer>,
+    /** Aborted soon after GitHub is asked about one it never answers for. */
+    stopping = new AbortController(),
+  ) {
+    const due = Object.keys(answers);
+    const saved: Record<string, unknown> = {};
+    const logged: string[] = [];
+    const silence = () => {
+      // Once the others were answered.
+      setTimeout(() => stopping.abort(), 5);
+      return new Promise<never>(() => {});
+    };
+    const findings = createPackageFindings({
+      stopping: stopping.signal,
+      store: {
+        releaseDependabotRead: async ({
+          repositoryId,
+        }: {
+          repositoryId: string;
+        }) => void due.push(repositoryId),
+        claimDependabotReads: async (limit: number) =>
+          due
+            .splice(0, limit)
+            .map((repositoryId) => ({ workspaceId: WORKSPACE, repositoryId })),
+        saveDependabotAlerts: async (
+          { repositoryId }: { repositoryId: string },
+          state: string,
+          packages?: { name: string }[],
+        ) => {
+          saved[repositoryId] = packages
+            ? [state, ...packages.map(({ name }) => name)]
+            : state;
+        },
+      } as unknown as PackageFindingsStore,
+      gate: {
+        dependabotAlertsRead: async ({
+          repositoryId,
+        }: {
+          repositoryId: string;
+        }) => {
+          const answer = answers[repositoryId] as Answer;
+          if (answer instanceof GitHubPermissionError) throw answer;
+          if (answer === "no token") return silence();
+          return answer === "no app"
+            ? null
+            : {
+                getDependabotAlerts: async () => {
+                  if (answer === "silent") return silence();
+                  if (answer instanceof Error) throw answer;
+                  return answer;
+                },
+              };
+        },
+      } as unknown as Parameters<typeof createPackageFindings>[0]["gate"],
+      advisories: async () => null,
+      logger: { warn: (message) => void logged.push(message) },
+    });
+    await findings.readDependabotAlerts();
+    return { saved, logged, left: due.length, due };
+  }
+
+  test("are kept, or why there are none, and only a failure is logged", async () => {
+    const { saved, logged } = await read({
+      read: [ALERT, { ...ALERT, name: "n".repeat(513) }],
+      clean: [],
+      off: null,
+      elsewhere: "no app",
+      refused: new GitHubPermissionError("vulnerability_alerts"),
+      down: new Error("no answer"),
+    });
+    expect(saved).toEqual({
+      read: ["read", "lib"],
+      clean: ["read"],
+      off: "off",
+      elsewhere: "off",
+      refused: "not_permitted",
+      down: "failed",
+    });
+    expect(logged).toHaveLength(1);
+  });
+
+  const many = (first: Answer) =>
+    Object.fromEntries(
+      Array.from({ length: 23 }, (_, at) => [`r${at}`, at === 0 ? first : []]),
+    );
+
+  test("are read till none is due, past a repository that refuses", async () => {
+    const refusal = new GitHubPermissionError("vulnerability_alerts");
+    expect((await read(many(refusal))).left).toBe(0);
+  });
+
+  test("wait for the next pass once GitHub fails, or the server stops", async () => {
+    expect((await read(many(new Error("no answer")))).left).toBe(13);
+    const stopped = new AbortController();
+    stopped.abort();
+    expect((await read(many([]), stopped)).left).toBe(23);
+  });
+
+  test.each(["silent", "no token"] as const)(
+    "that GitHub has not answered for as the server stops are not waited for, and due again: %s",
+    async (answer) => {
+      expect(await read({ clean: [], waited: answer })).toMatchObject({
+        saved: { clean: ["read"] },
+        logged: [],
+        due: ["waited"],
+      });
+    },
+  );
 });
 
 test("a pass checks every version taken against a list once", async () => {

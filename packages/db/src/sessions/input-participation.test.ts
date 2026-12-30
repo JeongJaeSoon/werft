@@ -262,6 +262,9 @@ describe("the acceptance and the part a surface has in it", () => {
         calls.push("takeInput");
         handed.taken = input.from;
       },
+      async takeWords(_tx, _sessionId, of) {
+        if (of !== undefined) calls.push("takeWords");
+      },
       async taskInput() {
         calls.push("taskInput");
         return INPUT;

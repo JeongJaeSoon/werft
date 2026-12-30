@@ -72,6 +72,23 @@ export type VulnerablePackage = {
   advisories: PackageAdvisoryNote[];
 };
 
+/** How the latest read of a repository's Dependabot alerts went. */
+export type DependabotAlertsState =
+  | "read"
+  /** The repository has them turned off, or no App reads it. */
+  | "off"
+  /** The App was not granted reading them. */
+  | "not_permitted"
+  | "failed";
+
+/** A vulnerable package Dependabot found, by one version a manifest asks for. */
+export type DependabotPackage = VulnerablePackage & {
+  /** False where `version` is the range a manifest asks for, or nothing. */
+  exact: boolean;
+  /** The open pull request Dependabot made to update it. */
+  pullRequest: { number: number; url: string } | null;
+};
+
 /** A vulnerable version a session added, as its agent is told of it. */
 export type PackageNotice = {
   name: string;

@@ -125,6 +125,7 @@ export const GITHUB_APP_PERMISSION_GUIDANCE: Record<
     checks: "write",
     issues: "write",
     workflows: "write",
+    vulnerability_alerts: "read",
   },
   reviewer: { contents: "read", pull_requests: "write", metadata: "read" },
 };
