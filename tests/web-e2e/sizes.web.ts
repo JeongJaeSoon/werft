@@ -17,6 +17,66 @@ const NOW = Date.parse(DEMO_FIXTURES.recorded_at);
 const LONG_AGENT = "환불과 배송 문의를 맡는 고객지원 도우미";
 const LONG_PERSON = "아주 긴 이름을 쓰는 고객지원 담당자";
 
+const MCP_SERVER = "00000000-0000-4000-8000-001200000001";
+const THREADS = [
+  ["3bb67940-0000-4000-8000-000000000000", "waiting", "needs_input"],
+  ["3ecd8e9d-0000-4000-8000-000000000000", "resting", "stopped"],
+] as const;
+
+/** The demo, with a talk that has threads and a server whose tools changed. */
+function withThreadsAndChanges() {
+  const fixtures = structuredClone(DEMO_FIXTURES);
+  const answer = (path: string) => {
+    const found = fixtures.responses[path];
+    if (!found || !("json" in found)) throw new Error(`no answer for ${path}`);
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    return found.json as any;
+  };
+  const talk = answer(`/v1/agents/${AGENT}/dm/talk`);
+  const [first] = talk.items;
+  talk.items.push({
+    ...first,
+    id: "00000000-0000-4000-8000-000900000031",
+    sent_at: "2026-12-16T03:10:00.000Z",
+    body: "이 둘을 봐 주세요.",
+    threads: THREADS.map(([id]) => ({ topic_id: id, placed_by: "agent" })),
+    turns: [{ ...first.turns[0], decision: "spawn_task", answer: null }],
+  });
+  answer(`/v1/agents/${AGENT}/dm/threads`).items = THREADS.map(
+    ([id, group, status]) => ({
+      id,
+      started_at: "2026-12-16T03:10:00.000Z",
+      last_activity_at: "2026-12-16T03:20:00.000Z",
+      first_message: { source: "web", preview: null, body_state: null },
+      open: false,
+      slack_thread: null,
+      group,
+      session: {
+        id,
+        title: "결제 웹훅이 실패하면 다시 보내기",
+        status,
+        admission_state: "active",
+        pause_reason: null,
+        awaiting: [],
+        last_turn_cut_off: false,
+        closed_unfinished: false,
+      },
+      from_talk: [],
+    }),
+  );
+  const [server] = answer("/v1/workspace/mcp-servers").items;
+  server.tools_unread = { added: 1, now_writes: 0, now_reads: 0, removed: 0 };
+  server.tools.push({
+    name: "close_ticket",
+    description: null,
+    read_only: false,
+    choice: null,
+    allowed: false,
+    off: "new",
+  });
+  return fixtures;
+}
+
 let site: Console;
 let longNames: Console;
 beforeAll(async () => {
@@ -26,7 +86,7 @@ beforeAll(async () => {
       .replaceAll("김도현", LONG_PERSON),
   ) as typeof DEMO_FIXTURES;
   [site, longNames] = await Promise.all([
-    startConsole({ now: () => NOW }),
+    startConsole({ fixtures: withThreadsAndChanges(), now: () => NOW }),
     startConsole({ fixtures: renamed, now: () => NOW }),
   ]);
 });
@@ -51,6 +111,15 @@ const COMES_LATE: readonly (readonly [path: RegExp, parts: string[]])[] = [
       '[data-slot="my-session-panel"] button:has-text("이름 바꾸기")',
     ],
   ],
+  // The threads of the last message, and what one of them asks.
+  [
+    /^\/dm\/[^?]*$/,
+    [
+      'main button[aria-label="다른 스레드로 옮기기"] >> nth=1',
+      'main [data-slot="request-answers"]',
+    ],
+  ],
+  [/^\/dm\/.*\?topic=/, ['main [data-slot="request-answers"]']],
 ];
 
 async function open(
@@ -66,7 +135,8 @@ async function open(
     reducedMotion: still ? "reduce" : "no-preference",
   });
   await page.goto(`${on.url}${path}`);
-  await page.locator("h1").first().waitFor();
+  // On a phone a thread covers the talk, title and all.
+  await page.locator("h1").first().waitFor({ state: "attached" });
   for (const [screen, parts] of COMES_LATE)
     if (screen.test(path))
       for (const part of parts) await page.locator(part).waitFor();
@@ -110,7 +180,7 @@ describe("one set of sizes on every screen", () => {
           return [
             part.hasAttribute("data-werft-button")
               ? `button ${part.dataset.size ?? "default"}${part.dataset.size === "sm" && part.closest("tr, li, [data-slot$='-row']") ? " in a row" : ""}`
-              : (part.dataset.slot ?? ""),
+              : `${part.dataset.slot}${part.matches('select[data-size="sm"]') ? " sm" : ""}`,
             part.matches("[data-werft-button], input, select")
               ? `${height}/${Number.parseFloat(style.fontSize)}`
               : `${height}`,
@@ -130,6 +200,7 @@ describe("one set of sizes on every screen", () => {
         "button sm in a row": ["32/15"],
         input: ["36/16"],
         "native-select": ["36/15"],
+        "native-select sm": ["32/15"],
         "segmented-control": ["36"],
         switch: ["26"],
         checkbox: ["20"],
@@ -139,11 +210,13 @@ describe("one set of sizes on every screen", () => {
       820,
       {
         "button default": ["32/14"],
+        "button icon": ["32/14"],
         "button icon-sm": ["28/14"],
         "button sm": ["32/14"],
         "button sm in a row": ["28/14"],
         input: ["32/14"],
         "native-select": ["32/14"],
+        "native-select sm": ["28/13"],
         "segmented-control": ["32"],
         switch: ["24"],
         checkbox: ["18"],
@@ -153,11 +226,13 @@ describe("one set of sizes on every screen", () => {
       1440,
       {
         "button default": ["32/14"],
+        "button icon": ["32/14"],
         "button icon-sm": ["28/14"],
         "button sm": ["32/14"],
         "button sm in a row": ["28/14"],
         input: ["32/14"],
         "native-select": ["32/14"],
+        "native-select sm": ["28/13"],
         "segmented-control": ["32"],
         switch: ["20"],
         checkbox: ["16"],
@@ -186,6 +261,10 @@ describe("one set of sizes on every screen", () => {
         `/agents/${AGENT}?tab=permissions`,
         `/agents/${AGENT}?tab=general`,
         `/agents/${AGENT}?tab=memory`,
+        `/agents/${AGENT}?tab=mcp`,
+        `/settings/workspace/mcp-servers/${MCP_SERVER}`,
+        `/dm/${AGENT}`,
+        `/dm/${AGENT}?topic=${THREADS[0][0]}`,
       ].map(async (path) => {
         const page = await open(path, width, { still: true });
         for (const [kind, size] of await drawn(page)) {
@@ -255,6 +334,8 @@ describe("under a finger", () => {
           "/settings/workspace/monitoring",
           "/settings/workspace/network-access",
           "/settings/workspace/permissions?tab=roles",
+          `/settings/workspace/mcp-servers/${MCP_SERVER}`,
+          `/dm/${AGENT}`,
         ].map(async (path) => {
           const page = await open(path, width, { still: true });
           const found = await page.evaluate(() => {
