@@ -57,6 +57,18 @@ export const packageSecurityKo = {
   "packageSecurity.packages": "패키지 {count}개",
   "packageSecurity.leftOut":
     "자동 업데이트에서 빠지는 패키지 {count}개. 알림 채널의 모두가 볼 수 있는 세션이 설치하지 않은 패키지입니다.",
+  "packageSecurity.dependabot.leftOut":
+    "Dependabot이 찾은 패키지는 아직 자동 업데이트에 들어가지 않습니다. 변경을 눌러 알림 채널을 확인하고 저장하면 들어갑니다.",
+  "packageSecurity.dependabot.missing":
+    "Dependabot이 찾은 취약점도 보려면 GitHub App {name}에 Dependabot alerts 읽기 권한이 필요합니다.",
+  "packageSecurity.dependabot.add": "GitHub에서 권한 추가",
+  "packageSecurity.dependabot.pending":
+    "승인 대기: {account}의 오너가 새 권한을 승인하면 Dependabot이 찾은 취약점도 보입니다.",
+  "packageSecurity.dependabot.permission":
+    "Dependabot이 찾은 취약점도 보려면 GitHub App에 Dependabot alerts 읽기 권한이 필요합니다.",
+  "packageSecurity.dependabot.settings": "GitHub 설정 보기",
+  "packageSecurity.dependabot.failed":
+    "저장소 {count}개의 Dependabot 알림을 읽지 못했습니다. 목록에 없는 취약점이 더 있을 수 있습니다. 한 시간 안에 다시 읽습니다.",
   "packageSecurity.agent": "맡길 에이전트",
   "packageSecurity.noAgent":
     "맡길 수 있는 에이전트가 없습니다. 에이전트의 GitHub 설정에서 이 저장소를 켜세요.",
@@ -76,6 +88,8 @@ export const packageSecurityKo = {
   "packageSecurity.auto.everyWeek": "매주 {day}",
   "packageSecurity.auto.time": "시각",
   "packageSecurity.auto.channel": "알림 채널",
+  "packageSecurity.auto.channelSees":
+    "이 채널에 있는 모두가 이 저장소의 취약점을 보게 됩니다. Dependabot이 찾은 것도 포함됩니다.",
   "packageSecurity.auto.noChannel":
     "이 에이전트가 쓸 수 있는 Slack 채널이 없습니다. 에이전트의 Slack 설정에서 채널을 연결하세요.",
   "packageSecurity.auto.turnOff": "자동 업데이트 끄기",
@@ -173,6 +187,18 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.packages": "Packages: {count}",
     "packageSecurity.leftOut":
       "Packages automatic updates leave out: {count}. No session that everyone in the notice channel can see installed them.",
+    "packageSecurity.dependabot.leftOut":
+      "Automatic updates don't include what Dependabot found yet. Select Change, check the notice channel and save to include it.",
+    "packageSecurity.dependabot.missing":
+      "To also see what Dependabot found, the GitHub App {name} needs read access to Dependabot alerts.",
+    "packageSecurity.dependabot.add": "Add it on GitHub",
+    "packageSecurity.dependabot.pending":
+      "Waiting for approval: once an owner of {account} approves the new permission, what Dependabot found shows here too.",
+    "packageSecurity.dependabot.permission":
+      "To also see what Dependabot found, the GitHub App needs read access to Dependabot alerts.",
+    "packageSecurity.dependabot.settings": "Open GitHub settings",
+    "packageSecurity.dependabot.failed":
+      "Dependabot alerts couldn't be read. Repositories: {count}. There may be vulnerabilities this list doesn't show. They are read again within an hour.",
     "packageSecurity.agent": "Agent",
     "packageSecurity.noAgent":
       "No agent can do this. Turn this repository on in an agent's GitHub settings.",
@@ -193,6 +219,8 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.auto.everyWeek": "Every {day}",
     "packageSecurity.auto.time": "Time",
     "packageSecurity.auto.channel": "Notice channel",
+    "packageSecurity.auto.channelSees":
+      "Everyone in this channel will see this repository's vulnerabilities, including what Dependabot found.",
     "packageSecurity.auto.noChannel":
       "This agent has no Slack channel to use. Connect one in the agent's Slack settings.",
     "packageSecurity.auto.turnOff": "Turn off automatic updates",
@@ -293,6 +321,18 @@ export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.packages": "パッケージ {count}件",
     "packageSecurity.leftOut":
       "自動更新の対象にならないパッケージ {count}件。通知チャンネルの全員が閲覧できるセッションではインストールされていません。",
+    "packageSecurity.dependabot.leftOut":
+      "Dependabot が見つけたパッケージは、まだ自動更新の対象ではありません。「変更」を押して通知チャンネルを確認し、保存すると対象になります。",
+    "packageSecurity.dependabot.missing":
+      "Dependabot が見つけた脆弱性も表示するには、GitHub App {name} に Dependabot alerts の読み取り権限が必要です。",
+    "packageSecurity.dependabot.add": "GitHub で権限を追加",
+    "packageSecurity.dependabot.pending":
+      "承認待ち: {account} のオーナーが新しい権限を承認すると、Dependabot が見つけた脆弱性も表示されます。",
+    "packageSecurity.dependabot.permission":
+      "Dependabot が見つけた脆弱性も表示するには、GitHub App に Dependabot alerts の読み取り権限が必要です。",
+    "packageSecurity.dependabot.settings": "GitHub 設定を開く",
+    "packageSecurity.dependabot.failed":
+      "リポジトリ{count}件の Dependabot アラートを読み取れませんでした。一覧にない脆弱性がまだある可能性があります。1時間以内にもう一度読み取ります。",
     "packageSecurity.agent": "任せるエージェント",
     "packageSecurity.noAgent":
       "任せられるエージェントがありません。エージェントの GitHub 設定でこのリポジトリをオンにしてください。",
@@ -313,6 +353,8 @@ export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.auto.everyWeek": "毎週{day}",
     "packageSecurity.auto.time": "時刻",
     "packageSecurity.auto.channel": "通知チャンネル",
+    "packageSecurity.auto.channelSees":
+      "このチャンネルの全員が、Dependabot が見つけたものを含めて、このリポジトリの脆弱性を見られるようになります。",
     "packageSecurity.auto.noChannel":
       "このエージェントが使える Slack チャンネルがありません。エージェントの Slack 設定でチャンネルを接続してください。",
     "packageSecurity.auto.turnOff": "自動更新をオフにする",

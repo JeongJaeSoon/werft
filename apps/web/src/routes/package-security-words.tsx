@@ -53,6 +53,13 @@ export function PackageName({
   );
 }
 
+/** "2.3.0 → 2.3.2", or the fixed version alone where Dependabot names no other. */
+export const versionChange = ({
+  version,
+  fixed,
+}: RepositoryUpdate["packages"][number]) =>
+  version ? `${version} → ${fixed}` : `→ ${fixed}`;
+
 export function MaliciousBadge() {
   const { t } = useI18n();
   return <Badge variant="red">{t("packageSecurity.malicious")}</Badge>;

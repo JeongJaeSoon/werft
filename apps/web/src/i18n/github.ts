@@ -289,6 +289,7 @@ export const githubKo = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
+  "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
   "github.webhook.title": "GitHub 알림을 받는 주소",
   "github.webhook.hint":
     "저장소에 새 변경이 올라오면 GitHub가 이 주소(웹훅)로 알립니다. 비우면 스킬 저장소의 새 버전을 하루 한 번만 확인합니다.",
@@ -628,6 +629,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
+  "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
   "github.webhook.title": "Address that receives GitHub events",
   "github.webhook.hint":
     "GitHub tells this address (a webhook) when a repository gets a new change. Left empty, skill repositories are checked for new versions once a day.",
@@ -966,6 +968,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
+  "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
   "github.webhook.title": "GitHub の通知を受け取るアドレス",
   "github.webhook.hint":
     "リポジトリに新しい変更が入ると、GitHub がこのアドレス(Webhook)に知らせます。空にすると、スキルリポジトリの新しいバージョンは 1 日 1 回だけ確認します。",

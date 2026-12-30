@@ -48,6 +48,8 @@ const pageOf = (cursor: string | null) => ({
 
 /** How often a list is read again while an agent works on one of its rows. */
 const WORKING_REFETCH_MS = 15_000;
+/** And while the Dependabot alerts that opening it asked for are read. */
+const READING_REFETCH_MS = 5_000;
 
 export const updatePagesQuery = (client: ApiClient, filter: UpdatesFilter) =>
   infiniteQueryOptions({
@@ -61,12 +63,14 @@ export const updatePagesQuery = (client: ApiClient, filter: UpdatesFilter) =>
           },
         }),
       ) as Promise<ListRepositoryUpdatesResponse>,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.pages[0]?.dependabot.reading) return READING_REFETCH_MS;
+      return data?.pages.some((page) =>
         page.items.some((row) => row.state === "in_progress"),
       )
         ? WORKING_REFETCH_MS
-        : false,
+        : false;
+    },
   });
 
 export const updateQuery = (client: ApiClient, repositoryId: string) =>

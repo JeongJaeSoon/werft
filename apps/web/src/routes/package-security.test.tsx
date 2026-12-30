@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import type { GitHubSettingsResponse } from "@werft-ai/contracts";
+import type { ListRepositoryUpdatesResponse } from "@werft-ai/contracts/package-security";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
+  GITHUB_SETTINGS,
+  githubConnection,
+  githubInstallation,
+  githubSettings,
   json,
   me,
   memberMe,
@@ -46,6 +52,7 @@ const repository = (
       severity: "critical",
       fixed: "2.3.2",
       advisories: [{ id: "GHSA-0000-0000-0000", summary: "원격 코드 실행" }],
+      pull_request: null,
     },
     {
       registry: "npm",
@@ -54,6 +61,7 @@ const repository = (
       severity: "high",
       fixed: "4.1.1",
       advisories: [],
+      pull_request: null,
     },
   ],
   session: null,
@@ -111,7 +119,9 @@ function server({
   alerts = [],
   hidden = 0,
   agents = [{ id: AGENT_ID, name: "결제 담당" }],
+  dependabot = {},
 }: {
+  dependabot?: Partial<ListRepositoryUpdatesResponse["dependabot"]>;
   updates?: RepositoryUpdate[];
   blocks?: PackageBlock[];
   installs?: PackageInstall[];
@@ -130,6 +140,12 @@ function server({
         ...page(has.updates),
         pending_count: has.updates.filter((row) => row.packages.length).length,
         hidden_session_count: hidden,
+        dependabot: {
+          not_permitted_count: 0,
+          failed_count: 0,
+          reading: false,
+          ...dependabot,
+        },
       }),
     [`GET ${API}/update`]: (request) =>
       json(200, {
@@ -219,6 +235,7 @@ describe("Package security", () => {
                 channel_id: "C0DEPLOY",
                 on: true,
                 left_out: 0,
+                leaves_out_dependabot: false,
               },
             }),
             repository({
@@ -273,6 +290,116 @@ describe("Package security", () => {
       ).toContain("3");
     });
 
+    test("a package Dependabot has a pull request open for links to it, and where all have one nothing is handed over", async () => {
+      const waiting = {
+        ...(repository().packages[0] as RepositoryUpdate["packages"][number]),
+        // Dependabot names no version where the manifest has none.
+        version: "",
+        pull_request: { number: 12, url: "https://example.com/pull/12" },
+      };
+      renderAt(
+        PAGE,
+        server({
+          updates: [repository({ state: "in_review", packages: [waiting] })],
+        }).routes,
+      );
+      const [row] = await rowsOf("보안 업데이트", 1);
+      expect(cells(row).slice(1)).toEqual([
+        "example-lib → 2.3.2",
+        "꺼짐",
+        "검토 대기",
+      ]);
+      const { dialog } = await open(/hanbit\/payments/);
+      expect(
+        dialog
+          .getByRole("link", { name: /Dependabot PR #12/ })
+          .getAttribute("href"),
+      ).toBe("https://example.com/pull/12");
+      expect(
+        dialog.queryAllByRole("button", { name: "업데이트 맡기기" }).length,
+      ).toBe(0);
+    });
+
+    describe("why what Dependabot found may be missing", () => {
+      const lacking = { not_permitted_count: 1 };
+      const asking = { vulnerability_alerts: "read" } as const;
+      const notes = async (
+        dependabot: Partial<ListRepositoryUpdatesResponse["dependabot"]>,
+        github: () => Response,
+      ) => {
+        const { api } = renderAt(PAGE, {
+          ...server({ updates: [repository()], dependabot }).routes,
+          [`GET ${GITHUB_SETTINGS}`]: github,
+        });
+        // The rest of the screen is as it always is.
+        await rowsOf("보안 업데이트", 1);
+        return api;
+      };
+      const settings = (
+        ...connections: GitHubSettingsResponse["connections"]
+      ) => json(200, { ...githubSettings(), connections });
+
+      test("an App without the permission is named, with where to add it", async () => {
+        await notes(lacking, () => settings(githubConnection()));
+        const link = await screen.findByRole("link", {
+          name: /GitHub에서 권한 추가/,
+        });
+        expect(link.getAttribute("href")).toBe(
+          "https://github.com/organizations/acme/settings/apps/werft-agent/permissions",
+        );
+        expect(link.parentElement?.textContent).toContain(
+          "GitHub App werft-agent에 Dependabot alerts 읽기 권한이 필요합니다",
+        );
+        expect(screen.queryAllByText(/승인 대기/).length).toBe(0);
+      });
+
+      test("an account that has not approved it reads as waiting for approval, and one that has says nothing", async () => {
+        await notes(lacking, () =>
+          settings(
+            githubConnection({
+              permissions: { ...asking },
+              installations: [
+                githubInstallation({ detail: { permissions: { ...asking } } }),
+                githubInstallation({
+                  id: 2,
+                  account: "acme-labs",
+                  status: "approval_pending",
+                  detail: { html_url: "https://example.com/installations/2" },
+                }),
+              ],
+            }),
+          ),
+        );
+        const line = await screen.findByText(/^승인 대기: /);
+        expect(line.textContent).toContain("acme-labs의 오너가");
+        expect(within(line).getByRole("link").getAttribute("href")).toBe(
+          "https://example.com/installations/2",
+        );
+        expect(screen.queryAllByText(/권한이 필요합니다/).length).toBe(0);
+      });
+
+      test("where the App itself could not be read, it says what is needed and links to the settings", async () => {
+        await notes(lacking, () =>
+          settings(githubConnection({ permissions: null })),
+        );
+        expect(
+          (
+            await screen.findByRole("link", { name: "GitHub 설정 보기" })
+          ).getAttribute("href"),
+        ).toBe("/settings/workspace/integrations/github");
+      });
+
+      test("alerts that could not be read are said to be so, and the App is not asked about", async () => {
+        const api = await notes({ failed_count: 2 }, () => settings());
+        expect(
+          screen.getByText(/저장소 2개의 Dependabot 알림을 읽지 못했습니다/),
+        ).toBeDefined();
+        expect(api.calls.some((call) => call.path === GITHUB_SETTINGS)).toBe(
+          false,
+        );
+      });
+    });
+
     test("a paused routine reads as off, and a time in another zone names it", async () => {
       const automatic = {
         routine_id: crypto.randomUUID(),
@@ -282,6 +409,7 @@ describe("Package security", () => {
         channel_id: "C0DEPLOY",
         on: true,
         left_out: 0,
+        leaves_out_dependabot: false,
       };
       renderAt(
         PAGE,
@@ -436,6 +564,7 @@ describe("Package security", () => {
       channel_id: "C0DEPLOY",
       on: true,
       left_out: 1,
+      leaves_out_dependabot: false,
     };
     const answer = () =>
       json(200, { routine: line, receipt_id: crypto.randomUUID() });
@@ -451,7 +580,14 @@ describe("Package security", () => {
       const on = dialog.getByRole("button", { name: "자동 업데이트: 켜기" });
       await waitFor(() => expect(on).toHaveProperty("disabled", false));
       await user.click(on);
-      await dialog.findByRole("combobox", { name: "알림 채널" });
+      const channel = await dialog.findByRole("combobox", {
+        name: "알림 채널",
+      });
+      // What everyone there then sees is said of the very field.
+      expect(
+        document.getElementById(channel.getAttribute("aria-describedby") ?? "")
+          ?.textContent,
+      ).toMatch(/이 채널에 있는 모두가 이 저장소의 취약점을 보게 됩니다/);
       expect(
         dialog.queryAllByRole("button", { name: "자동 업데이트 끄기" }).length,
       ).toBe(0);
@@ -470,18 +606,28 @@ describe("Package security", () => {
         sources: null,
         run_token_max: null,
         updates_repository_id: "payments",
+        includes_dependabot_alerts: true,
       });
     });
 
-    test("it says how many packages it leaves out, and another day changes the same routine, keeping its words", async () => {
+    test("it says how many packages it leaves out and that Dependabot's are not in it yet, and saving another day changes the same routine, keeping its words", async () => {
       const { api } = renderAt(PAGE, {
-        ...server({ updates: [repository({ automatic })] }).routes,
+        ...server({
+          updates: [
+            repository({
+              automatic: { ...automatic, leaves_out_dependabot: true },
+            }),
+          ],
+        }).routes,
         [`GET ${routinePath(line.id)}`]: () => detailOf(line),
         [`PUT ${routinePath(line.id)}`]: answer,
       });
       const { user, dialog } = await open(/hanbit\/payments/);
       expect(
         dialog.getByText(/자동 업데이트에서 빠지는 패키지 1개/),
+      ).toBeDefined();
+      expect(
+        dialog.getByText(/아직 자동 업데이트에 들어가지 않습니다/),
       ).toBeDefined();
       await waitFor(() => expect(fact("자동 업데이트")).toContain("결제 담당"));
       await user.click(
@@ -503,6 +649,7 @@ describe("Package security", () => {
             instructions: line.instructions,
             schedule: { kind: "weekly", days: [3], time: "10:00" },
             time_zone: line.time_zone,
+            includes_dependabot_alerts: true,
             revision: 7,
           },
         }),
@@ -615,6 +762,7 @@ describe("Package security", () => {
       channel_id: BINDING.external_surface_id,
       on: true,
       left_out: 0,
+      leaves_out_dependabot: false,
     } as unknown as NonNullable<RepositoryUpdate["automatic"]>;
     const scenes: Record<
       string,

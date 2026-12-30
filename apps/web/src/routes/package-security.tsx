@@ -60,6 +60,7 @@ import {
   type UpdatesFilter,
   updatePagesQuery,
 } from "./package-security-data.ts";
+import { DependabotNotes } from "./package-security-dependabot.tsx";
 import {
   AlertSessionsWindow,
   BlockWindow,
@@ -74,6 +75,7 @@ import {
   PackageName,
   registryName,
   UpdateState,
+  versionChange,
   WorstBadge,
 } from "./package-security-words.tsx";
 import { RepositoryWindow } from "./package-updates-window.tsx";
@@ -414,16 +416,14 @@ function Updates() {
     "none",
   ]);
   const list = useInfiniteQuery(updatePagesQuery(client, filter || undefined));
-  const hidden = list.data?.pages[0]?.hidden_session_count ?? 0;
+  const latest = list.data?.pages[0];
+  const hidden = latest?.hidden_session_count ?? 0;
   const rowOf = (row: RepositoryUpdate): Row => {
     const [first, ...others] = row.packages;
     const about =
       first === undefined ? null : (
         <>
-          <PackageName
-            name={first.name}
-            version={`${first.version} → ${first.fixed}`}
-          />
+          <PackageName name={first.name} version={versionChange(first)} />
           {others.length === 0
             ? null
             : ` ${t("packageSecurity.andMore", { count: others.length })}`}
@@ -473,6 +473,7 @@ function Updates() {
           {t("packageSecurity.hidden", { count: hidden })}
         </Text>
       ) : null}
+      {latest ? <DependabotNotes reads={latest.dependabot} /> : null}
     </Tab>
   );
 }
