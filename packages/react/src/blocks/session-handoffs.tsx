@@ -288,7 +288,10 @@ export function HandedOn({
           strokeWidth={1.5}
           aria-hidden="true"
         />
-        <span className="min-w-0 truncate" role={waits ? "status" : undefined}>
+        <span
+          className="min-w-0 [overflow-wrap:anywhere] lg:truncate"
+          role={waits ? "status" : undefined}
+        >
           {t(`session.handoff.${standing}`, {
             agents: agentsText(t, named),
             count: notDone,

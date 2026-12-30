@@ -1642,6 +1642,31 @@ describe("a call that a stop cut", async () => {
     },
   );
 
+  test.each([
+    ["ko", "이어서 했습니다", "이어서 하다가 멈췄습니다"],
+    ["en", "Carried on and finished", "Carried on, then stopped partway"],
+    ["ja", "続きを終えました", "続きを進めましたが、途中で止まりました"],
+  ] as const)(
+    "the line of a cut-off turn says in %s how what went on came out",
+    (locale, finished, brokeOff) => {
+      const lineOf = (came_to: "finished" | "broke_off") => {
+        const cut: TurnSummary = {
+          ...stopped("worker_gone"),
+          status: "failed",
+          notices: [{ name: "cut_off", standing: "went_on", came_to }],
+        };
+        const view = show(locale, [], { turns: [cut] });
+        const text = view.container.querySelector(
+          "[data-slot=session-cut]",
+        )?.textContent;
+        view.unmount();
+        return text;
+      };
+      expect(lineOf("finished")).toEndWith(finished);
+      expect(lineOf("broke_off")).toEndWith(brokeOff);
+    },
+  );
+
   test("a group with a failure still says that first", () => {
     const view = show("ko", [
       call("a"),

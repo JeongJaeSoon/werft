@@ -982,7 +982,7 @@ describe("Claude SDK adapter options", () => {
       data.push(...frame.events.map((item) => item.data));
     }
     expect(data).toEqual([
-      results[0],
+      ...results.slice(0, 1),
       ...results.slice(1).map((result) => ({ ...result, not_run: true })),
     ]);
   });
