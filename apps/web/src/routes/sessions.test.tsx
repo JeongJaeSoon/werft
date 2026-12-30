@@ -508,7 +508,7 @@ describe("sessions screen without the approval inbox", () => {
       `${line}h-9.25`,
     );
     const bar = screen
-      .getByRole("searchbox", { name: "제목이나 ID로 찾기" })
+      .getByRole("searchbox", { name: "제목, ID, PR로 찾기" })
       .closest("[data-slot=filter-bar]");
     expect(classes(bar)).toContain("md:mt-2");
   });
@@ -907,7 +907,7 @@ describe("sessions list", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: opener("세션 11") });
     await user.type(
-      screen.getByRole("searchbox", { name: "제목이나 ID로 찾기" }),
+      screen.getByRole("searchbox", { name: "제목, ID, PR로 찾기" }),
       "세션 2",
     );
     await waitFor(() =>
@@ -1179,7 +1179,7 @@ describe("sessions list", () => {
     // The status cell, the phone's line under the title and the duration
     // cell all say "In progress" for running.
     expect(within(row).getAllByText("In progress")).toHaveLength(3);
-    expect(screen.getByRole("searchbox", { name: "Find by title or ID" }));
+    expect(screen.getByRole("searchbox", { name: "Find by title, ID or PR" }));
     expect(screen.queryByText(/세션/)).toBeNull();
     expect(
       screen.getAllByRole("columnheader").map((head) => head.textContent),
@@ -1518,7 +1518,7 @@ describe("sessions list", () => {
       },
     });
     const search = await screen.findByRole("searchbox", {
-      name: "제목이나 ID로 찾기",
+      name: "제목, ID, PR로 찾기",
     });
     await screen.findByRole("link", { name: "세션 열기: README 정리" });
     expect((search as HTMLInputElement).maxLength).toBe(200);
@@ -1580,7 +1580,7 @@ describe("sessions list", () => {
       "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const search = await screen.findByRole("searchbox", {
-      name: "제목이나 ID로 찾기",
+      name: "제목, ID, PR로 찾기",
     });
     await screen.findByRole("link", { name: opener(SESSION_ID) });
     await user.type(search, "alpha");
@@ -2032,7 +2032,7 @@ describe("sessions list", () => {
     // Underlined tabs, then the search box before the relation select.
     expect(tabs.getAttribute("data-variant")).toBe("line");
     const search = screen.getByRole("searchbox", {
-      name: "제목이나 ID로 찾기",
+      name: "제목, ID, PR로 찾기",
     });
     expect(
       search.compareDocumentPosition(relationSelect()) &
@@ -2385,7 +2385,7 @@ describe("sessions list", () => {
     });
     await screen.findByRole("link", { name: opener(SESSION_ID) });
     await user.type(
-      screen.getByRole("searchbox", { name: "제목이나 ID로 찾기" }),
+      screen.getByRole("searchbox", { name: "제목, ID, PR로 찾기" }),
       "deploy",
     );
     await pickRelation(user, "내가 시작한 것");

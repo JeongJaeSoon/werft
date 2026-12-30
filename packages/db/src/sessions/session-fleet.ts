@@ -29,7 +29,14 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, events, sessions, turns } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  events,
+  sessionOutcomes,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { FAILED, FINISHED, restsSince, waitsLong } from "./day-outcomes.ts";
@@ -50,6 +57,32 @@ type FleetSources = Pick<
 type OfThousands = Parameters<typeof sessionVisibleTo>[3];
 
 const ID_PREFIX = /^[0-9a-f-]+$/;
+const PULL_NUMBER = /^(?:pr ?)?#?(\d{1,9})$/;
+/** Of any page of the pull request: its files, or one comment. */
+const PULL_URL =
+  /^(https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/\d{1,9})(?:[/?#]|$)/;
+
+/** The sessions a pull request came of, by its number or its address. */
+function openedPull(db: Database, q: string): SQL | undefined {
+  const number = PULL_NUMBER.exec(q)?.[1];
+  const url = PULL_URL.exec(q)?.[1];
+  const named =
+    number !== undefined
+      ? eq(sessionOutcomes.externalId, String(Number(number)))
+      : url !== undefined
+        ? sql`lower(${sessionOutcomes.url}) = ${url}`
+        : undefined;
+  return (
+    named &&
+    inArray(
+      sessions.id,
+      db
+        .select({ id: sessionOutcomes.sessionId })
+        .from(sessionOutcomes)
+        .where(and(eq(sessionOutcomes.type, "github_pull_request"), named)),
+    )
+  );
+}
 
 function filterSessions(
   db: Database,
@@ -124,6 +157,7 @@ function filterSessions(
           ID_PREFIX.test(q)
             ? sql`${sessions.id}::text LIKE ${`${q}%`}`
             : undefined,
+          openedPull(db, q),
         ),
   );
 }

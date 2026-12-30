@@ -238,6 +238,91 @@ describe("what a session watches", () => {
     expect(within(box).queryByRole("button", { name: /끄기/ })).toBeNull();
   });
 
+  test("a pull request that is the session's work says so, lists what came in, newest first, and its auto-replies turn off", async () => {
+    const own = wait({
+      session_id: SESSION.id,
+      follows: true,
+      note: null,
+      target: { ...wait().wait.target, kind: "pr_review" },
+      events: [
+        waitEvent({
+          kind: "pr_review",
+          state: "delivered",
+          turn_id: "4",
+          review: { author: "mona", state: "CHANGES_REQUESTED" },
+        }),
+        waitEvent({
+          state: "dropped",
+          drop_reason: "not_own_commit",
+          checks: { failed_count: 1, failed: ["unit"] },
+        }),
+        waitEvent({
+          state: "dropped",
+          drop_reason: "nothing_to_do",
+          checks: { failed_count: 0, failed: [] },
+        }),
+        waitEvent({ kind: "pr_review", comment: { author: "hubot" } }),
+      ],
+    });
+    let open: Watch[] = [own];
+    let ended: Watch[] = [];
+    renderAt(
+      PATH,
+      routes((request) => watchServer(open, ended)(request), {
+        [`POST /v1/waits/${own.wait.id}/cancel`]: () => {
+          const off = {
+            ...own.wait,
+            state: "ended" as const,
+            end_reason: "cancelled_by_person",
+            ended_at: "2026-12-16T03:00:00.000Z",
+          };
+          open = [];
+          ended = [{ type: "wait", wait: off }];
+          return json(200, { wait: off, receipt_id: crypto.randomUUID() });
+        },
+      }),
+    );
+    const box = await cards();
+    const card = within(box).getByRole("article", {
+      name: "PR #491 · 이 PR 담당",
+    });
+    const lines = () =>
+      within(within(card).getByRole("list", { name: "들어온 것" }))
+        .getAllByRole("listitem")
+        .map((line) =>
+          (line.textContent ?? "").replace(/^.*\d\d:\d\d12월 14일/, ""),
+        );
+    const recent = [
+      "댓글이 달림 (hubot)다음 턴에서 함께 봄",
+      "CI 끝남: 모두 통과넘기지 않음 · 고칠 것이 없음",
+      "CI 끝남: 실패 1 (unit)넘기지 않음 · 다른 사람이 올린 commit",
+    ];
+    expect(lines()).toEqual(recent);
+    const user = await setupUser();
+    await user.click(
+      within(card).getByRole("button", { name: "이전 소식 1개 더 보기" }),
+    );
+    expect(lines()).toEqual([
+      ...recent,
+      "리뷰가 달림: 수정 요청 (mona)이어서 일함",
+    ]);
+
+    await user.click(
+      within(card).getByRole("button", { name: "PR #491 자동 응답 끄기" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "이 PR의 자동 응답을 끌까요?",
+    });
+    expect(dialog.textContent).toContain("세션은 멈추지 않고");
+    await user.click(
+      within(dialog).getByRole("button", { name: "자동 응답 끄기" }),
+    );
+    await within(box).findByText("자동 응답을 껐습니다.");
+    expect(
+      within(box).queryByRole("button", { name: /자동 응답 끄기/ }),
+    ).toBeNull();
+  });
+
   test("a wait set again after a restart is on the card at once, with no turn between", async () => {
     const armed = wait({ session_id: SESSION.id });
     const { expires_at: until, target } = armed.wait;

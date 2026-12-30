@@ -140,7 +140,21 @@ App 설치로 읽는 스킬 저장소의 변경을 몇 초 안에 감지하려�
 2. 주소를 저장하면 webhook secret이 있는 작성용 App의 GitHub webhook URL이 자동으로 갱신된다. 갱신에 실패한 App은 **다시 시도**로 재전송한다.
 3. 키로만 등록한 기존 App은 GitHub 설정(General → Webhook)에서 Active·Webhook URL·Secret과 Push 이벤트를 켠 뒤 같은 secret을 오너가 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 오너 로그인 세션으로 `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`을 부른다.
 
-`POST /v1/github/webhook`은 `X-Hub-Signature-256` 서명을 검증해 `202`로 받는다(서명 오류 `401`, 본문 64 KiB 초과 `413`, App 분당 한도 초과 `429`).
+`POST /v1/github/webhook`은 `X-Hub-Signature-256` 서명을 검증해 `202`로 받는다(서명 오류 `401`, 본문 1 MiB 초과 `413`). 서명이 맞는 알림은 많이 와도 거절하지 않는다. Werft가 모르는 App의 요청이 몰리면 `429`로 답한다.
+
+#### 에이전트가 연 PR의 소식을 바로 받기 [#follow-events]
+
+에이전트가 연 PR에 [리뷰가 달리거나 CI가 실패하면 그 세션이 이어서 고친다](/autonomy/waiting-and-handoffs#opened-reviews). 이 알림을 켜지 않아도 Werft가 1분쯤마다 GitHub를 읽어 이어 간다. 켜면 몇 초 안에 이어 간다.
+
+콘솔의 **GitHub App 만들기**로 새로 만든 App에는 처음부터 들어 있다. 전에 만든 App에는 저절로 더해지지 않는다. 빠진 것이 있으면 **앱 연동 > GitHub**의 App 행에 이름과 **GitHub에서 더하기** 링크가 보인다. App 주인이 GitHub에서 더한다.
+
+1. GitHub의 **Settings → Developer settings → GitHub Apps**에서 App의 **Edit**을 누르고 **Permissions & events**를 연다. 조직의 App이면 조직의 **Settings**에서 시작한다.
+2. **Repository permissions**에서 **Issues**와 **Checks**를 **Read and write**로 바꾼다.
+3. **Subscribe to events**에서 **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite**를 켠다. **Push**는 켜 둔 그대로 둔다.
+4. **Save changes**를 누른다.
+5. App을 설치한 조직의 오너나 계정의 주인이 GitHub가 보낸 권한 요청을 받아들인다. 받아들이기 전에도 전에 되던 일은 그대로 된다.
+
+GitHub Actions처럼 Checks로 결과를 내는 CI만 읽는다. 옛 방식의 commit status만 쓰는 외부 CI의 실패에는 움직이지 않는다.
 
 #### 알림이 오는지 확인하기 [#webhook-deliveries]
 
@@ -154,7 +168,7 @@ App 설치로 읽는 스킬 저장소의 변경을 몇 초 안에 감지하려�
 
 서명이 맞지 않는 요청은 최근 24시간의 수와 마지막 시각만 보여 준다. 수가 계속 늘면 App의 webhook secret이 Werft에 저장한 값과 같은지 확인한다.
 
-Werft는 알림의 시각, 이벤트 이름, 저장소, 결과만 7일 동안 남긴다. 워크스페이스마다 최근 1,000건까지 남기고, 넘치면 성공한 기록부터 지운다. 본문, 서명, 보낸 쪽 IP는 남기지 않는다. 64 KiB를 넘거나 서명 머리글이 없는 요청은 기록하지 않는다.
+Werft는 알림의 시각, 이벤트 이름, 저장소, 결과만 7일 동안 남긴다. 워크스페이스마다 최근 1,000건까지 남기고, 넘치면 성공한 기록부터 지운다. 본문, 서명, 보낸 쪽 IP는 남기지 않는다. 1 MiB를 넘거나 서명 머리글이 없는 요청은 기록하지 않는다.
 
 ## 다음 단계
 

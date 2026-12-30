@@ -131,11 +131,11 @@ describe("GitHub 기능별 권한 판정", () => {
     });
     // GitHub takes no events of an App it has no address to send them to.
     expect(followShortfall(pushOnly, false)?.events).toEqual([]);
-    const all = {
+    const all = githubConnection({
       permissions: { ...held, checks: "write", issues: "write" },
       events: [...(followShortfall(pushOnly, true)?.events ?? [])],
-    } as const;
-    expect(followShortfall(githubConnection(all), true)).toBeNull();
+    });
+    expect(followShortfall(all, true)).toBeNull();
     for (const over of [
       { role: "reviewer" },
       { permissions: null },
