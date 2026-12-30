@@ -1552,9 +1552,6 @@
   },
   "/agents/network-access": {
     "anchors": {
-      "/agents/network-access#ワークスペースのオーナー申請を確認して決定する": [
-        "ワークスペースの管理者申請を確認して決定する"
-      ],
       "/agents/web-reading#outbound-ways": ["outbound-ways"],
       "/agents/web-reading#webfetch": ["webfetch"],
       "/agents/web-reading#public-web-read": ["public-web-read"],
@@ -1573,7 +1570,10 @@
       ],
       "/agents/secrets#api-connection-addresses": ["api-connection-addresses"],
       "/agents/secrets#api-connection-requests": ["api-connection-requests"],
-      "/agents/secrets#secret-requests": ["secret-requests"]
+      "/agents/secrets#secret-requests": ["secret-requests"],
+      "/agents/network-access#decide-requests": [
+        "ワークスペースの管理者申請を確認して決定する"
+      ]
     }
   },
   "/agents/permissions": {
@@ -1836,16 +1836,18 @@
       "/roles-and-permissions#all-actions": [
         "아직-쓰지-않는-동작",
         "actions-not-in-use-yet",
-        "まだ使わない操作"
-      ],
-      "/roles-and-permissions#멤버와-팀": ["구성원과-팀"]
+        "まだ使わない操作",
+        "구성원과-팀"
+      ]
     }
   },
   "/usage-and-limits": {
     "anchors": {
-      "/usage-and-limits#id로-찾기": ["번호로-찾기"],
-      "/usage-and-limits#finding-by-id": ["finding-by-number"],
-      "/usage-and-limits#id-で探す": ["番号で探す"]
+      "/usage-and-limits#model-calls": [
+        "번호로-찾기",
+        "finding-by-number",
+        "番号で探す"
+      ]
     }
   }
 }
