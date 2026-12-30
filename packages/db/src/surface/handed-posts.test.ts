@@ -197,8 +197,12 @@ async function reached(
     [at.workspaceId, agentId, at.teamId, at.channelId, ts, id],
   );
 }
-const answeredBy = (postTs: string, agentId: string) =>
-  emoji().answeredBy({ ...place, postTs, agentId });
+const answerOf = (postTs: string, agentId: string, ts = nextTs()) =>
+  emoji().answeredBy({ ...place, postTs, ts, agentId });
+const answeredBy = async (postTs: string, agentId: string) => {
+  const answer = await answerOf(postTs, agentId);
+  return typeof answer === "object" ? (answer?.by ?? null) : answer;
+};
 const age = () =>
   client.exec(
     "UPDATE slack_emoji_asks SET created_at = created_at - interval '11 minutes'",
@@ -382,4 +386,162 @@ test("no answer is told of where none went, or its message was deleted", async (
     [WORKSPACE, TEAM, turnId],
   );
   expect(await answeredBy(postTs, OTHER)).toBeNull();
+});
+
+describe("the answer to a post that asked the agent for it", () => {
+  const engage = (
+    ts: string,
+    column: "session_id" | "conversation_turn_id",
+    id: string,
+  ) =>
+    client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, ${column})
+       VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
+      [WORKSPACE, SPEAKER, TEAM, ROOM, ts, id],
+    );
+
+  type Asked = { status: string; ts?: string; answered?: string };
+  /** A session whose turns these are, each with the reply it posted. */
+  async function session(turns: Asked[]) {
+    const id = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id) VALUES ($1, 'owner', $2, 'none', $3)",
+      [id, WORKSPACE, crypto.randomUUID()],
+    );
+    for (const [index, turn] of turns.entries()) {
+      await client.query(
+        `INSERT INTO turns (session_id, sequence, message, status, slack_message)
+         VALUES ($1, $2, 'asked', $3, $4::jsonb)`,
+        [
+          id,
+          index + 1,
+          turn.status,
+          turn.ts === undefined ? null : JSON.stringify({ ts: turn.ts }),
+        ],
+      );
+      if (turn.answered === undefined) continue;
+      await client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, body, dedupe_key, sources_turn, status, slack_ts)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3, 'reply', $4, $5, $6, '{"text":"Done."}', gen_random_uuid()::text, $7, 'sent', $8)`,
+        [
+          WORKSPACE,
+          SPEAKER,
+          INSTALL,
+          ROOM,
+          turn.ts ?? "",
+          id,
+          index + 1,
+          turn.answered,
+        ],
+      );
+    }
+    return id;
+  }
+
+  test("a conversation's reply is known by its post, and none is until it is up", async () => {
+    const { postTs, turnId } = await decided("reply", false);
+    await engage(postTs, "conversation_turn_id", turnId);
+    await replies().post(turnId);
+    expect(await answerOf(postTs, OTHER)).toBeNull();
+    await send();
+    const sent = await client.query<{ slack_ts: string }>(
+      "SELECT slack_ts FROM slack_outbox WHERE conversation_turn_id = $1",
+      [turnId],
+    );
+    const ts = sent.rows[0]?.slack_ts as string;
+    expect(await answerOf(postTs, SPEAKER)).toEqual({ by: "self", ts });
+    expect(await answerOf(postTs, OTHER)).toEqual({ by: "other", ts });
+  });
+
+  test("a turn that came to no answer has none", async () => {
+    const { postTs, turnId } = await decided("reply", false);
+    await engage(postTs, "conversation_turn_id", turnId);
+    await client.query(
+      "UPDATE conversation_turns SET state = 'no_decision', decision = NULL, decision_reason = NULL, answer_text = NULL WHERE id = $1",
+      [turnId],
+    );
+    await replies().post(turnId);
+    await send();
+    expect(await answerOf(postTs, SPEAKER)).toBeNull();
+  });
+
+  test.each<[string, string | null]>([
+    ["completed", "1700000001.000100"],
+    ["failed", null],
+    ["interrupted", null],
+    ["cancelled", null],
+    ["running", null],
+  ])("a session's answer, its turn %s", async (status, ts) => {
+    const postTs = nextTs();
+    const id = await session([
+      { status, ts: postTs, answered: "1700000001.000100" },
+    ]);
+    await engage(postTs, "session_id", id);
+    expect(await answerOf(postTs, SPEAKER)).toEqual(
+      ts === null ? null : { by: "self", ts },
+    );
+  });
+
+  test("the answer is to what the post asked for, not to what others asked for in the session before or since", async () => {
+    const [postTs, later] = [nextTs(), nextTs()];
+    const id = await session([
+      { status: "completed", ts: nextTs(), answered: "1700000001.000100" },
+      { status: "completed", ts: postTs, answered: "1700000002.000100" },
+      // Went on by itself, as after a wait.
+      { status: "completed", answered: "1700000003.000100" },
+      { status: "failed", ts: later, answered: "1700000004.000100" },
+    ]);
+    await engage(postTs, "session_id", id);
+    await engage(later, "session_id", id);
+    expect(await answerOf(postTs, SPEAKER)).toEqual({
+      by: "self",
+      ts: "1700000003.000100",
+    });
+    expect(await answerOf(later, SPEAKER)).toBeNull();
+  });
+
+  test("the answer to another emoji on the post counts, and the ask itself does not", async () => {
+    const [postTs, looked, taken] = [nextTs(), nextTs(), nextTs()];
+    const id = await session([
+      { status: "completed", ts: looked, answered: "1700000001.000100" },
+    ]);
+    await emoji().claim({
+      ...place,
+      postTs,
+      ask: "look",
+      ts: looked,
+      agentId: SPEAKER,
+    });
+    await engage(looked, "session_id", id);
+    expect(await answerOf(postTs, SPEAKER, taken)).toEqual({
+      by: "self",
+      ts: "1700000001.000100",
+    });
+    expect(await answerOf(postTs, SPEAKER, looked)).toBeNull();
+  });
+
+  test("an answer in a session hidden since, or deleted in Slack, is not told of", async () => {
+    const postTs = nextTs();
+    const id = await session([
+      { status: "completed", ts: postTs, answered: "1700000001.000100" },
+    ]);
+    await engage(postTs, "session_id", id);
+    const hidden = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, $2, 'own')",
+      [id, hidden],
+    );
+    expect(await answerOf(postTs, SPEAKER)).toBeNull();
+    await client.query("DELETE FROM hidden_sessions WHERE hidden_id = $1", [
+      hidden,
+    ]);
+    expect(await answerOf(postTs, SPEAKER)).not.toBeNull();
+    await client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at)
+       VALUES ($1, $2, $3, '1700000001.000100', now())`,
+      [WORKSPACE, TEAM, ROOM],
+    );
+    expect(await answerOf(postTs, SPEAKER)).toBeNull();
+  });
 });
