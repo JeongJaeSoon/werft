@@ -153,6 +153,7 @@ async function pullRequest(
   { sessionId }: Taker,
   number: number,
   state: "open" | "merged" = "open",
+  repository = repositoryId,
 ) {
   await db.insert(sessionOutcomes).values({
     id: randomUUID(),
@@ -160,7 +161,7 @@ async function pullRequest(
     sessionId,
     type: "github_pull_request",
     url: `https://github.com/acme/app/pull/${number}`,
-    repositoryId,
+    repositoryId: repository,
     externalId: String(number),
     state,
     stateChangedAt: new Date(),
@@ -583,14 +584,29 @@ describe("the Dependabot alerts of repositories", () => {
     await take(await session(true, seen), "lib");
     await take(await session(false, unseen), "lib");
     await session(true, untaken);
+    const elsewhere = await packagesRepository(db, `else-${randomUUID()}`);
+    const other = await packagesWorld(db);
+    await take(
+      await packagesSession(db, other, { seen: true, repositoryId: elsewhere }),
+      "lib",
+    );
     await findings.trackRepositories();
     expect(await claim()).toEqual([key()]);
     expect(await claim()).toEqual([]);
 
+    // One who started a session in another workspace has it read there alone.
+    await store.askDependabotReads({
+      ...reader(),
+      viewer: { ...world.viewer, userId: idOf(other.starter) },
+    });
+    expect(await claim()).toEqual([]);
     await store.askDependabotReads(reader());
     expect(await claim()).toEqual([key(seen)]);
     await findings.saveDependabotAlerts(key(seen), "failed");
     // Nor is it read again on its own, whatever became of the read.
+    const updating = await session(true, seen);
+    await store.startedUpdate(updating.sessionId, key(seen).repositoryId);
+    await pullRequest(updating, 9, "merged", seen);
     await triedBefore("59 minutes");
     expect(await claim()).toEqual([]);
     const now = await kept();
@@ -635,6 +651,8 @@ describe("the Dependabot alerts of repositories", () => {
       .where(eq(catalogRepositories.id, repositoryId));
     await store.askDependabotReads(reader());
     expect([await claim(), await kept()]).toEqual([[], []]);
+    // Its agent still names it.
+    expect([await claim(), await kept()]).toEqual([[], []]);
   });
 
   test("of a repository turned off for the agent are not read anew when the screen asks", async () => {
@@ -650,7 +668,12 @@ describe("the Dependabot alerts of repositories", () => {
     const other = await packagesWorld(db);
     await agentUses();
     await agentUses(repositoryId, other);
-    expect(await claim()).toHaveLength(2);
+    const beside = await packagesRepository(db, `beside-${randomUUID()}`);
+    await db
+      .update(agentGitHubSettings)
+      .set({ repositories: [repositoryId, beside] })
+      .where(eq(agentGitHubSettings.agentId, world.agentId));
+    expect(await claim()).toHaveLength(3);
     await findings.releaseDependabotRead(key());
     expect(await claim()).toEqual([key()]);
   });
