@@ -113,7 +113,10 @@ jobs:
 
   report:
     needs: [make, publish]
-    if: always() && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'cancelled')
+    # A scheduled run nobody cancels, so a cancelled one hit a job timeout.
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (!contains(needs.*.result, 'cancelled') || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
