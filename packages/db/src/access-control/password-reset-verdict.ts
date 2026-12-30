@@ -3,7 +3,7 @@ import { managesMembers, passwordResetVerdict } from "@werft-ai/platform";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { passwordResets } from "../schema.ts";
+import { passwordResets, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
 import type { LockedLoginSettings } from "./login-settings.ts";
 import { signInBlocked } from "./member-blocks.ts";
@@ -18,12 +18,24 @@ export const livePasswordReset = (tokenHash: Uint8Array) =>
     gt(passwordResets.expiresAt, DB_NOW),
   );
 
-/** Whom the link is for is judged as it is spent, not here. */
-export const passwordResetIsLive = async (
+/**
+ * Null for a link that cannot be used. Whether the person may still set a
+ * password is judged as the link is spent, not here.
+ */
+export async function checkPasswordReset(
   db: Database,
   tokenHash: Uint8Array,
-): Promise<boolean> =>
-  (await db.$count(passwordResets, livePasswordReset(tokenHash))) > 0;
+): Promise<{ primaryOwner: boolean } | null> {
+  const [row] = await db
+    .select({
+      userId: passwordResets.userId,
+      primaryOwnerUserId: workspaces.primaryOwnerUserId,
+    })
+    .from(passwordResets)
+    .innerJoin(workspaces, eq(workspaces.id, passwordResets.workspaceId))
+    .where(livePasswordReset(tokenHash));
+  return row ? { primaryOwner: row.primaryOwnerUserId === row.userId } : null;
+}
 
 /**
  * Whether the operator's link sets this owner's password now. While passwords

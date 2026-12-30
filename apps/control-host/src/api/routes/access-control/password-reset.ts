@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   passwordResetCheckRequestSchema,
+  passwordResetCheckResponseSchema,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
 } from "@werft-ai/contracts";
@@ -50,11 +51,13 @@ export function registerPasswordResetRoutes(
         context,
         passwordResetCheckRequestSchema,
       );
-      const live = await storageMapped(() =>
-        deps.identity.passwordResetIsLive(hashWebSessionToken(token)),
+      const link = await storageMapped(() =>
+        deps.identity.checkPasswordReset(hashWebSessionToken(token)),
       );
-      if (!live) throw invalidLink();
-      return context.body(null, 204);
+      if (!link) throw invalidLink();
+      return jsonWithSchema(context, passwordResetCheckResponseSchema, {
+        primary_owner: link.primaryOwner,
+      });
     },
   );
 

@@ -255,7 +255,7 @@ export interface paths {
         put?: never;
         /**
          * Whether a one-time reset link can still be used
-         * @description The console asks this before it shows the form that sets a new password. A link works once, for 60 minutes, and a newer link for the same person replaces it. Does not spend the link. Whether the person may still set a password is checked when the link is used.
+         * @description The console asks this before it shows the form that sets a new password. A link works once, for 60 minutes, and a newer link for the same person replaces it. Does not spend the link. A link that can be used says whether it is for the primary owner, whose password also signs them in while password sign-in is closed; one that cannot says nothing of whom it was for. Whether the person may still set a password is checked when the link is used.
          *
          *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
          */
@@ -20596,6 +20596,9 @@ export interface components {
                 [key: string]: string;
             };
         };
+        PasswordResetCheckResponse: {
+            primary_owner: boolean;
+        };
         PasswordResetResponse: {
             /** Format: uuid */
             user_id: string;
@@ -31574,12 +31577,19 @@ export interface operations {
         };
         responses: {
             /** @description The link can still be used. */
-            204: {
+            200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    /**
+                     * @example {
+                     *       "primary_owner": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PasswordResetCheckResponse"];
+                };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {

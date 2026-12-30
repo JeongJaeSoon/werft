@@ -327,8 +327,15 @@ class MemoryIdentityStore implements IdentityStore {
         r.tokenHash === hex && !r.spent && r.expiresAt.getTime() > this.now(),
     );
   }
-  async passwordResetIsLive(tokenHash: Uint8Array) {
-    return this.liveReset(tokenHash) !== undefined;
+  async checkPasswordReset(tokenHash: Uint8Array) {
+    const reset = this.liveReset(tokenHash);
+    return reset
+      ? {
+          primaryOwner: this.workspaces.some(
+            (w) => w.primaryOwnerUserId === reset.userId,
+          ),
+        }
+      : null;
   }
   async consumePasswordReset(
     input: ConsumePasswordResetInput,
@@ -858,6 +865,7 @@ describe("bootstrap", () => {
     for (const path of [
       "/v1/auth/bootstrap",
       "/v1/auth/password-reset/check",
+      "/v1/auth/password-reset",
     ]) {
       expect((await h.json(path, {}, {}, "203.0.113.9")).status).toBe(429);
     }
@@ -1010,22 +1018,29 @@ describe("account recovery", () => {
     expect((await redeem(h, second.token)).status).toBe(401);
   });
 
-  test("the check answers 204 for a live link without spending it, else 401", async () => {
+  test("the check says whether a live link is the primary owner's without spending it, else 401 and nothing of whom it was for", async () => {
     const h = harness();
-    const { issue } = await withMember(h);
+    const { issue, member, workspace } = await withMember(h);
     const { token } = issuePasswordResetResponseSchema.parse(
       await (await issue()).json(),
     );
     const check = async (body: unknown) =>
       (await h.json("/v1/auth/password-reset/check", body)).status;
-    expect([await check({ token }), await check({ token })]).toEqual([
-      204, 204,
-    ]);
+    const answer = async (body: unknown) =>
+      (await h.json("/v1/auth/password-reset/check", body)).json();
+    expect(await answer({ token })).toEqual({ primary_owner: false });
+    workspace.primaryOwnerUserId = member.id;
+    expect(await answer({ token })).toEqual({ primary_owner: true });
     expect((await redeem(h, token)).status).toBe(200);
     expect(await check({ token })).toBe(401);
+    const { request_id: _spent, ...spent } = (await answer({ token })).error;
+    const { request_id: _unknown, ...unknown } = (
+      await answer({ token: "apr_unknown" })
+    ).error;
+    expect(spent).toEqual(unknown);
     expect(await check({})).toBe(400);
     expect(await check({ token: "z".repeat(65 * 1024) })).toBe(413);
-    h.identity.passwordResetIsLive = async () => {
+    h.identity.checkPasswordReset = async () => {
       throw Object.assign(new Error("connection lost"), { code: "08006" });
     };
     expect(await check({ token })).toBe(503);

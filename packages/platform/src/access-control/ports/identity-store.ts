@@ -345,8 +345,13 @@ export interface IdentityStore {
     userId: string,
     since: Date,
   ): Promise<NewAdmin[]>;
-  /** Whether a password link with this hash can still be used; does not spend it. */
-  passwordResetIsLive(tokenHash: Uint8Array): Promise<boolean>;
+  /**
+   * Whom the password link with this hash is for, without spending it. Null
+   * when it cannot be used, whatever the reason.
+   */
+  checkPasswordReset(
+    tokenHash: Uint8Array,
+  ): Promise<{ primaryOwner: boolean } | null>;
   /**
    * Null when the token is unknown, used, revoked or expired, or the user's
    * account or membership in the link's workspace is disabled.
