@@ -175,7 +175,7 @@ This is what each way of stopping halts and what it leaves, including the ones t
 
 The session closes as soon as it is asked and cannot be opened again. Queued input is cancelled, open questions and approval requests are closed, and the execution is forced down. A turn cut off on the way may stay with an unknown outcome (`outcome_unknown`). Personal API keys keep working.
 
-Check that the receipt is `succeeded`. If it stays `accepted`, the execution has not yet been seen gone, so [revoke its execution](#execution-revocation). To carry on with the work, open a new session ([Close a session](/sessions/close#terminate)).
+Check that the receipt is `succeeded`. If it stays `accepted`, the execution has not yet been seen gone, so [revoke its execution](#execution-revocation). To carry on with the work, open a new session ([Close a session](/sessions/lifecycle#terminate)).
 
 ### Agent emergency stop [#emergency-stop]
 
@@ -253,4 +253,4 @@ No means undoes what has already happened outside (pushes, Slack posts, MCP call
 
 ## Next steps [#다음에-읽을-곳]
 
-[Recovery](/run-server/self-hosting/recover), [Audit log and audit view](/audit), [Isolation](/run-server/self-hosting/explanation/isolation), [Closing and terminating sessions](/sessions/close).
+[Recovery](/run-server/self-hosting/recover), [Audit log and audit view](/audit), [Isolation](/run-server/self-hosting/explanation/isolation), [Closing and terminating sessions](/sessions/lifecycle#close).

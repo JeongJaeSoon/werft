@@ -1,33 +1,15 @@
 ---
-title: "承認待ちと再開"
-description: 権限リクエストと質問に回答し、セッションを pause・resume・restart する手順を説明します。
+title: "受信トレイで承認して回答する"
+description: エージェントが待っている承認リクエストと質問に回答し、拒否や停止をすると何が起きるかを確認する。
 ---
 
-このページでは、HTTP API 開発者とメンバーが `needs_input` 状態の権限リクエスト・質問へ回答し、セッションを一時停止（`pause`）・再開（`resume`）・新しく始める（`restart`）手順を説明します。
+エージェントがツールの使用許可を求めるか質問すると、回答があるまで待ちます。権限リクエストと質問に回答できるのは、ターン依頼者・エージェント管理者・ワークスペースオーナーのうちログインしている人だけです（[ツール権限と承認](/agents/permissions)）。API キーでは回答できません。HTTP API で回答する方法は [API ガイドの 3 節](/reference/api-guide#answers)にあります。
 
-例は[セッション開始](/sessions/start)で作ったセッション（`SID`）を引き継ぎます。`pause`・`resume`・`restart` には `sessions:control` スコープが必要です。権限リクエストと質問に回答できるのはターン依頼者・エージェント管理者・ワークスペースオーナーのうちログイン済みの人のみで（[ツール権限と承認](/agents/permissions)）、ワークスペース API キー（個人・エージェント）は `403 FORBIDDEN`（`reason_code: web_session_required`）になります。下の HTTP 例は `POST /v1/auth/login` で取得した `Cookie` と `X-Requested-With: werft-web` ヘッダーを使います。
+## 受信トレイ [#inbox]
 
-## 1. 待機中リクエストを確認する
+コンソールで自分が対応することは**受信トレイ**に集まります。承認リクエストと質問は行を選んでその場で回答します。エージェントが出したセッションの提案は、**開始**を押すと自分が依頼者になってセッションが開き、**見送る**を押すと自分の一覧からだけ外れます。止まった作業と、エージェント管理者が行う設定もここに表示されます。
 
-```bash
-curl -sS "$API/v1/sessions/$SID/messages" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
-  | jq -r .turn_id
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
-  sleep 2
-done
-curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" \
-  | jq '.items[] | {request_id, kind, tool, input, expires_at}'
-```
-
-リファレンス: [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests)
-
-待機リクエストは `kind: "permission"`（`tool`・`input`）と `kind: "question"`（`questions[]` の `question_id`・`prompt`・`options[]`）の 2 種類です。
-
-`permission` リクエストの `summary` には、名前を付けた値の一覧 `details` があります。`change` はツールが書くファイル、`branch` は push 先のブランチ、`reason` はエージェントがコマンドに添えた説明の 1 行目です。リクエストにない値は省かれ、1 つもなければ `details` 自体がないので、その場合は `input` を読みます。コマンドや検索のように、呼び出したフォルダーによって動作が変わるツールには `summary.folder` もあります。ツールを呼び出した時点の作業フォルダーをセッションの作業スペースからの相対パスで表した値（例: `payments/`）で、作業スペースの一番上は `.`、作業スペースの外は `null` です。worker が知らせなかった場合、この値はありません。
+## 待機中のリクエスト [#requests]
 
 Web コンソールのセッション画面では、待っているリクエストがメッセージ入力欄のすぐ上に 1 件ずつ表示されます。複数あるときは「待っているリクエスト 3件」の横の矢印で送って見られ、回答は今表示されているリクエストにだけ届きます。権限リクエストは折りたたまれた 1 行で、許可すると実際に実行されるコマンドの 1 行目が表示されます。コマンドがもっと長ければ末尾に「…」が付きます。行を開くと、コマンド全体、エージェントが添えた説明、回答できる時刻、待った時間が表示されます。ファイルを書くツールと GitHub ツールでは、ファイルのパスや PR 番号のように何に何をするかを決める値が先に表示され、長い文はその下に最後まで表示されます。呼び出したフォルダーによって動作が変わるツールでは**作業フォルダ**も表示され、Slack の承認カードにも同じ行が表示されます。コマンドに含まれる見えない文字は `\u{202e}` のように書き出します。1 時間を超えて待っているリクエストは待った時間が警告色になります。
 
@@ -35,7 +17,7 @@ Web コンソールのセッション画面では、待っているリクエス�
 
 Slack で始まったセッションを 1 時間以上離れてからコンソールで開くと、入力欄の上に **進行状況** が表示されます。エージェントが進行メッセージに書いた現在の状況、自分が回答するリクエスト、誰を待っているかがまとまっていて、その場で回答できます。最後に見た時刻はそのブラウザーにだけ残るため、ほかの人には見えません。
 
-### 自動一時停止（park）と有効期限の規則
+## 自動一時停止（park）と有効期限の規則
 
 - **自動一時停止**: 既定 5 分間回答がないか、空き実行スロットがなく別セッションが待機している場合、セッションは一時停止（`pause_reason: awaiting_input`）して worker を解放します。通知は作業が始まった場所に残ります（[誰をどこで呼ぶか](#who-is-called)）。
 - **有効期限（既定 7 日）**: `on_expiry` が `hold`（park 済み）なら期限後も一時停止のまま残り、期限切れリクエストは `expired: true`（`pending_request_count` 除外）として遅れた回答も `409` なしで受け付けます。`carry_on`（実行中 park）は拒否扱いで続行します。期限後に人のメッセージ（Web・Slack スレッド、応答 `resumed: true`）または `resume` を送ると拒否扱いで再開します（API キー・Slack ボットは起こしません）。人が一時停止を引き継ぐかすでに再開した後の回答は `409 REQUEST_EXPIRED` です。
@@ -45,7 +27,7 @@ Slack で始まったセッションを 1 時間以上離れてからコンソ�
 - **待機中の追加メッセージ**: `awaiting_input` 中もメッセージは待機ターンとして受理されます（receipt `accepted`）。回答または再開時は park 前の待機メッセージ → 回答付きターン → park 後の待機メッセージの順に実行されます。人が一時停止を引き継いだ後のメッセージは `409 SESSION_PAUSED` です。
 - **許可したフォルダ**: コマンドや検索のように作業フォルダによって動作が変わる呼び出しでは、一時停止後の許可はカードに表示されたフォルダでだけ使われます。続きのターンのシェルはワークスペースの一番上から始まるため、エージェントは許可されたフォルダを案内され、そこへ移動してから呼び出し直します。別のフォルダで呼び出した場合、許可にフォルダが記録されていない場合、またはフォルダがワークスペースの外の場合は、今のフォルダを示したカードで改めて確認します。「このセッション中は許可」にはこの規則はありません。
 
-### 拒否すると止まる [#denial]
+## 拒否すると止まる [#denial]
 
 人がツール権限を拒否すると、実行中のターンはすぐに止まります（ターン `interrupted`、`terminal_reason: request_denied`）。**止める**を押したのと同じで、それまでの作業は残り、実行中のコマンドとサブエージェント、このセッションがほかのエージェントに任せた仕事も一緒に止まります。エージェントが拒否を見て別の方法で続けるかを選ぶことはありません。worker が解放されたあとに拒否しても同じです。
 
@@ -59,7 +41,7 @@ Slack で始まったセッションを 1 時間以上離れてからコンソ�
 
 `deny` 応答に `reason` を付けても記録に残るだけで、エージェントには伝わりません。理由や次にすることはメッセージで書きます。
 
-### 止めると人がメッセージを送るまで止まっている [#stopped]
+## 止めると人がメッセージを送るまで止まっている [#stopped]
 
 コンソールの**止める**、Slack の**停止**、API の `interrupt` は実行中のターンを止めます。それまでの作業は残り、次のメッセージで、前の作業を踏まえて続けます。その後は、誰が止めたかによって変わります。
 
@@ -75,7 +57,7 @@ Slack で始まったセッションを 1 時間以上離れてからコンソ�
 
 **実行中のターンだけを止められる人が止めたとき**（セッションにメッセージは送れても、制御はできない人）は、そのターンだけが止まり、押した場所にそう表示されます。止めたターンはもう一度実行されませんが、ほかの人のメッセージやほかの用件で、セッションがまた動くことがあります。止めたターンが設定した CI の待機と、任せた仕事の回答は、止めた人、そのターンを依頼した人、セッションを制御できる人のだれかがもう一度メッセージを送ると続きます。それ以外の人のメッセージでは続きません。止めた人の依頼で任せた仕事は終わります。
 
-### 誰をどこで呼ぶか [#who-is-called]
+## 誰をどこで呼ぶか [#who-is-called]
 
 エージェントは作業が始まった場所で確認し、回答がなければ同じ場所でもう一度呼びます。そこで届かない人にだけ、そのエージェントの Slack アプリが DM を送ります。
 
@@ -96,132 +78,11 @@ Slack で始まったセッションを 1 時間以上離れてからコンソ�
 
 DM は決まった文で、期限と **セッションを開く** ボタンだけがあります。作業の内容は書かず、作業が始まった公開チャンネルにいない人への DM にだけ、そのチャンネルを書きます。Slack アカウントを連携していない人は Slack では呼びません。呼ぶ相手が全員そうであれば、一時停止するときに、作業が始まったスレッドへ承認を待っているという 1 行と Web で開くリンクだけを投稿します。誰かが回答するとそれ以上は呼ばず、スレッドの呼びかけは消え、送信済みの DM は回答不要という文に変わります。リクエストの期限が切れても、回答すれば続く間はどちらもそのまま残ります。
 
-### セッション中の許可（`remember: "session"`）
+## セッション中の許可（`remember: "session"`）
 
 リクエストがルールを提案しているツール権限は、`allow` 応答に `remember: "session"`（Slack カードの **このセッション中は許可**、Web コンソールでは**許可**の横の矢印の中）を付けると同一セッションでの再確認を省けます。この許可は承認者に紐づき毎回 `session.approve`（非公開チャンネルは現在メンバー）を再確認します。許可が有効なのは、それを受けた worker の実行の間だけです。park 後に出した許可は、それを引き継いだ次の worker の実行の間だけ有効です。セッションを最初からやり直すと終わります。そのルールに当たる呼び出しを後で拒否した場合も終わり、再び確認します。`deny`、ルール提案のないリクエスト、質問、`auto` モードの要確認リスト、サーバー許可リスト外のツールには使えません。
 
-## 2. 権限リクエストに回答する
-
-ワークスペース API キーでは回答できないため、Webコンソール・Slack または Web ログイン cookie（`EMAIL`・`PASSWORD`）で `POST /v1/sessions/{id}/answers` を呼びます。
-
-```bash
-COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
-curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Cookie: $COOKIE" \
-  -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not change the agent settings."}')" \
-  | jq '{receipt_status, surface: .approval.surface}'
-```
-
-許可は `"action": "allow"` です。`reason` は `deny` のみ任意で指定でき、`allow` に有効な `reason` を付けると `400`（`error.details.reason_code: note_not_accepted`、回答合計が 1 メッセージ分を超えると `answer_too_long`）になります。応答の `approval` に `answered_by` と `surface`（`api`・`web`・`slack`）が記録されます。リファレンス: [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
-
-## 3. 質問に回答する
-
-```bash
-curl -sS "$API/v1/sessions/$SID/messages" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"ask","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' '{message: $m}')" \
-  > /dev/null
-until [ "$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].kind // empty')" = question ]; do
-  sleep 2
-done
-pending=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY")
-echo "$pending" | jq -c '.items[0].questions[0] | {prompt, options: [.options[] | {option_id, label}]}'
-answer=$(echo "$pending" | jq -c '.items[0] | {
-  request_id,
-  kind: "question",
-  answers: [{question_id: .questions[0].question_id, selected_option_ids: [.questions[0].options[0].option_id]}]
-}')
-curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Cookie: $COOKIE" \
-  -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$answer" | jq '{receipt_status}'
-```
-
-選択肢ではなく自由記述で答えるには `selected_option_ids: []` と `free_text` を送ります。
-
-## 4. `pause`・`resume`・`restart`
-
-`pause` は作業ツリーと会話記録を checkpoint に保存して worker を落とし、`resume` は新しい worker で復元します。どちらも現在の `revision` を `expected_revision` に渡し、不一致なら `409 REVISION_CONFLICT` です。
-
-### 一時停止（`pause`）
-
-```bash
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = idle ]; do
-  sleep 2
-done
-REV=$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq .revision)
-curl -sS "$API/v1/sessions/$SID/pause" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "lunch"}')" | jq '{receipt_status}'
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .admission_state)" = paused ]; do
-  sleep 2
-done
-curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admission_state, checkpoint_revision}'
-```
-
-リファレンス: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)
-
-`paused` 中のメッセージは `409 SESSION_PAUSED` になります（`awaiting_input` と下の `heavy_token_use` を除く）。drain が 60 秒を超えると `attention` が `PAUSE_BLOCKED` になるため、未回答リクエストへ回答するか `interrupt` します。
-
-### 再開（`resume`）
-
-```bash
-REV=$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq .revision)
-curl -sS "$API/v1/sessions/$SID/resume" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r}')" | jq '{receipt_status}'
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .admission_state)" = active ]; do
-  sleep 2
-done
-curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admission_state}'
-```
-
-リファレンス: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
-
-### 新しく始める（`restart`）
-
-`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Webコンソールのセッション画面 **詳細** タブで **最初からやり直す** を押すか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
-
-```bash
-curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
-```
-
-確認画面なしですぐに始まります。Slack スレッドでは、エージェントをメンションして [`!restart`](/integrations/slack-use) と書きます。作業を保存できていないセッションでは、どこからやり直したかで作業フォルダーの扱いが変わります。
-
-- **セッション画面**: 保存できていない作業が失われる可能性があると、ボタンの横に出ます。やり直すと、新しい worker は最後に保存した作業フォルダーから始め、その後の作業は失われることがあります。一度も保存していないか、保存したものを読めなければ、残っている作業フォルダーをそのまま使います。
-- **Slack スレッド**: 保存できていないファイルは作業フォルダーにそのまま残します。実行枠と一緒に消える可能性があるフォルダーなら、返信でそう知らせます。
-- **API**: ファイルはそのまま残ります。`?discard_unsaved=true` を付けると、セッション画面からやり直したときと同じになります。失われる可能性があることを、頼む人に先に知らせてください。
-
-- **残るもの**: タイトル、公開範囲、付けたリポジトリ、つながっている Slack スレッド、画面の会話。やり直した場所には行が付きます。
-- **消えるもの**: エージェントが覚えているそれまでの会話と、**このセッション中は許可** にしたもの。作業として開いたセッションも最初の依頼をやり直さず、次のメッセージに書かれたことから始めます。
-- **終わるもの**: 設定した[待機](#waits)と、決めた時刻にスレッドを見直す予定。やり直した場所の行で **もう一度待つ** を押すと、一つずつ元に戻ります。押せるのはセッションに書き込める人で、続きのターンは押した人の権限で動きます。期限は最初に決めたままです。期限を過ぎているか、pull request がすでにマージされるか閉じられている場合は、ボタンの代わりに理由が表示されます。最初のターンが動く前の作業をやり直すと、セッションは閉じます。その場合も、そのスレッドで待っていたものはもう一度待てます。
-
-その行は [`GET /v1/sessions/{id}/restarts`](/reference/http-api/session-control/listSessionRestarts) を、**もう一度待つ** は [`POST /v1/sessions/{id}/rearm`](/reference/http-api/session-control/rearmSessionWait) を呼びます。どちらも Web ログインのみを受け付け、API キーは拒否します。
-
-## 大量トークン使用で自動一時停止したセッション
-
-課金しない接続のセッションは、前回の一時停止からモデルトークンを 10,000,000（固定値）消費するたびにターン間で自動一時停止します（`pause_reason: heavy_token_use`、実行中ターンは正常終了）。Web 会話に「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」が残り、Slack スレッドでメンションせず返信すると一時停止ごとに一度通知されます。課金の有無にかかわらず、ルーティンに 1回あたりの最大トークンを設定した場合も、開いている回がその数を使うとターン間で同じ一時停止（`heavy_token_use`）になります（[ルーティン](/autonomy/routines)）。
-
-- **再開方法**: 人のメッセージ（Web、Slack メンション、個人キー）で再開し応答に `resumed: true` が付きます。ボットメンション・エージェントキー・メンションなしの Slack 返信は待機入力として積まれるだけで、API 専用セッションは `resume` で再開します。
-- **セッション予算に達している場合**: 費用またはトークン予算に達していると人のメッセージも待機扱いになり `held_by: "session_limit"` が返ります。`resume` も `403 BUDGET_EXCEEDED` で拒否されるため、オーナーが[使用量と予算](/usage-and-limits)で予算を引き上げてから再開します。
-
 ## 次のステップ
 
-- [クローズ](/sessions/close): セッションの終了、terminate、復旧判断
-- [レシート（receipt）](/approvals/request#receipts): 非同期制御コマンドの結果確認
+- [セッションを始めて見守る](/sessions/start): 最初からやり直す、一時停止、セッションの終了
+- [セッションの状態と制御](/sessions/lifecycle#pause-resume): HTTP API で一時停止・再開

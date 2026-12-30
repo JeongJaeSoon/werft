@@ -63,7 +63,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
 | 人の回答を待つ時間（`PENDING_REQUEST_TTL_SEC`） | `1800` | `1`–`604800` 秒 | 未応答の非 park 要求を期限切れ終了 |
-| 反応がないときに打ち切る時間（`turn_stall_after_sec`） | `1800` | `60`–`604800` 秒 | モデル・ツール出力がなければ `failed(turn_stalled)`。[動いているツール](/sessions/lifecycle)は除く |
+| 反応がないときに打ち切る時間（`turn_stall_after_sec`） | `1800` | `60`–`604800` 秒 | モデル・ツール出力がなければ `failed(turn_stalled)`。[動いているツール](/sessions/lifecycle#turn-states)は除く |
 | モデルへの再試行（`PROVIDER_MAX_RETRIES`） | `2` | `0`–`10` 回 | 尽きると `failed(api_error)`（`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`） |
 | することがないときに枠を空ける時間（`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`） | `120` | `60`–`7200` 秒 | 入力のない worker を終了してスロット返却 |
 | 1セッションの最大コスト（`SESSION_COST_LIMIT_USD`） | `25` | `0` 超 `1000000` 以下 USD | `BUDGET_EXCEEDED`、新ターン保留・スロット返却 |

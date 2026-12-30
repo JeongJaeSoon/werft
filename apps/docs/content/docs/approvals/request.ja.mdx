@@ -5,7 +5,7 @@ description: "セッションが GitHub へ push した記録を読み、レシ�
 
 このページでは、HTTP API 開発者がセッションがどのブランチに何を push したかを読み、レシート（`receipt`）で push や制御コマンドの結果を最後まで追跡する方法を説明します。
 
-push は、エージェントがセッションの中で `git push` して行います。API に push を実行させる経路はなく、必要なときは[メッセージ](/messages/send)でエージェントに頼みます。サーバーが何を検査し、いつ拒否するかは [GitHub 連携](/integrations/github#git-push)にあります。
+push は、エージェントがセッションの中で `git push` して行います。API に push を実行させる経路はなく、必要なときは[メッセージ](/reference/api-guide#messages)でエージェントに頼みます。サーバーが何を検査し、いつ拒否するかは [GitHub 連携](/integrations/github#git-push)にあります。
 
 ## 1. push の記録を読む
 
@@ -57,4 +57,4 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 ## 次のステップ
 
 - [GitHub 連携](/integrations/github): push したブランチから PR を開いてコメントする
-- [セッションを閉じる](/sessions/close): セッションのクローズと `out/` 成果物の取得
+- [セッションを閉じる](/sessions/lifecycle#close): セッションのクローズと `out/` 成果物の取得
