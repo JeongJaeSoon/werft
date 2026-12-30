@@ -60,9 +60,9 @@ export const recoveryDecisionRequestSchema = z.discriminatedUnion("decision", [
       target_turn_id: turnIdSchema.optional(),
     })
     .strict(),
-  // Restore the same checkpoint again on a session its failed restores
-  // stopped, once what made them fail is fixed. The
-  // failure count starts over and queued input runs.
+  // Restore the same checkpoint again on a session its failed restores or its
+  // failed resume stopped, once what made them fail is fixed. The failure
+  // count starts over and queued input runs.
   z
     .object({ ...recoveryDecisionBase, decision: z.literal("retry_restore") })
     .strict(),
