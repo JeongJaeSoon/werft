@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -774,6 +775,22 @@ describe("a tool call an MCP server did not take", () => {
 });
 
 describe("work that stopped for want of an account", () => {
+  /** MINJI and U0OTHER are all who are in the channel. */
+  beforeEach(async () => {
+    for (const text of [
+      "INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at) VALUES ($1, 'C0ROOM', ARRAY['U0MINJI','U0OTHER'], now())",
+      "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0MINJI', 'member', now()), ($1, 'U0OTHER', 'member', now())",
+      "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
+    ]) {
+      await run(text, [INSTALL]);
+    }
+  });
+  afterEach(() =>
+    client.exec(
+      "DELETE FROM slack_channel_member_cache; DELETE FROM slack_people_kinds; DELETE FROM slack_people_reads",
+    ),
+  );
+
   const waits = () => createPostgresConnectionWaitStore(db);
   const states = async () =>
     (
@@ -1358,14 +1375,79 @@ describe("work that stopped for want of an account", () => {
     expect(await toldAhead(of)).toBe(before);
   });
 
-  test("no server is named to a turn whose channel another organization reads", async () => {
+  const READ_BY: [string, string, boolean][] = [
+    ["only members", "SELECT 1", true],
+    [
+      "a guest too",
+      "UPDATE slack_people_kinds SET kind = 'guest' WHERE slack_user_id = 'U0OTHER'",
+      false,
+    ],
+    ["people nobody can tell", "DELETE FROM slack_channel_member_cache", false],
+    [
+      "another organization",
+      "UPDATE surface_bindings SET external_shared = true",
+      false,
+    ],
+    [
+      "nobody knows whether another organization",
+      "UPDATE surface_bindings SET external_shared_at = NULL",
+      false,
+    ],
+    [
+      "perhaps another organization since it was last heard",
+      "UPDATE surface_bindings SET external_shared_at = now() - interval '30 days'",
+      false,
+    ],
+  ];
+  test.each(
+    READ_BY.flatMap(([by, sql, named]) =>
+      ["{user}", "{agent}", "{workspace}"].map(
+        (layers) => [by, layers, sql, named] as const,
+      ),
+    ),
+  )(
+    "[보안] in a channel read by %s, a server that takes accounts of %s is named only where all are known to be members",
+    async (_by, layers, sql, named) => {
+      await agentAccountIn();
+      await takes(layers);
+      const of = await threadSession();
+      await run(sql);
+      const waitsFor = layers !== "{user}" && named;
+      expect(await needs().unconnected(of)).toEqual(
+        waitsFor ? ["calendar", "linear"] : [],
+      );
+      if (!waitsFor) {
+        expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+        expect(await lines()).toEqual([]);
+      }
+      await inLine(of);
+      const line = await toldAhead(of);
+      if (named) expect(line).toContain("calendar, linear");
+      else expect(line).toBeNull();
+    },
+  );
+
+  test("[보안] no server is named in work handed on from where a guest reads", async () => {
     const of = await threadSession();
-    await takes("{agent,user}");
+    const giver = await threadSession({ thread: "1700000000.000900" });
     await inLine(of);
+    await run("UPDATE sessions SET handed_from_session_id = $2 WHERE id = $1", [
+      of.sessionId,
+      giver.sessionId,
+    ]);
     expect(await toldAhead(of)).toContain("linear");
-    await run("UPDATE surface_bindings SET external_shared = true");
+    // A channel whose members are not known, so a guest may be one.
+    const elsewhere = crypto.randomUUID();
+    await run(
+      "INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, external_shared, external_shared_at) VALUES ($1, $2, $3, 'slack', $4, 'C0GUESTS', 'public_channel', 'on', '{}', 'summary', false, now())",
+      [elsewhere, WORKSPACE, AGENT, INSTALL],
+    );
+    await run(
+      "UPDATE session_links SET channel_id = 'C0GUESTS', surface_binding_id = $2 WHERE session_id = $1",
+      [giver.sessionId, elsewhere],
+    );
     expect(await toldAhead(of)).toBeNull();
-    expect(await needs().unconnected(of)).toEqual([]);
+    await run("DELETE FROM surface_bindings WHERE id = $1", [elsewhere]);
   });
 
   test("one whose agent's account only another session would use is not waited for", async () => {
