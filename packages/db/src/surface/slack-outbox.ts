@@ -171,6 +171,7 @@ import {
   completedPassed,
   completedWaits,
   endsProgressMessage,
+  endsWork,
   keepsProgressMessage,
   linkTakesNew,
   mirrorsInstructions,
@@ -366,8 +367,7 @@ const linkTakes = (row: SQL) => sql`(
     -- A link's own progress message (slackProgressKey) only while it keeps one.
     WHEN 'progress' THEN ${reportsTurns(sql.raw("l"))}
       AND (${row}.progress_key IS DISTINCT FROM 'progress:' || l.id OR ${keepsProgressMessage(sql.raw("l"))}
-        OR ((${row}.dedupe_key LIKE 'progress:%:idle:%' OR ${row}.dedupe_key LIKE 'progress:%:closed:%')
-          AND ${endsProgressMessage(sql.raw("l"))}))
+        OR (${endsWork(sql`${row}.dedupe_key`)} AND ${endsProgressMessage(sql.raw("l"))}))
     ELSE ${reportsTurns(sql.raw("l"))}
   END))
 )`;
@@ -2251,12 +2251,7 @@ export function createPostgresSlackOutboxStore(
                     AND NOT ${keepsProgressMessage(sql.raw("pl"))}
                 ) OR (SELECT dedupe_key ~ ${CLOSED_UNASKED}
                   FROM slack_outbox WHERE id = ${fence.id}::uuid) AS edit_only,
-                EXISTS (
-                  SELECT 1 FROM slack_outbox
-                  WHERE id = ${fence.id}::uuid
-                    AND (dedupe_key LIKE 'progress:%:idle:%'
-                      OR dedupe_key LIKE 'progress:%:closed:%')
-                ) AS ending`),
+                (SELECT ${endsWork(sql`dedupe_key`)} FROM me) AS ending`),
           );
           if (state === undefined) return false;
           if (state.stopped || state.superseded) {

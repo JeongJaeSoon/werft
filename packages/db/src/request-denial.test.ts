@@ -774,9 +774,15 @@ test("work a denial stopped is told as denied, its worker there or gone, and as 
   expect(await toldEnd(parked)).toBeNull();
   await answers(live, requests[0], "deny");
   await answers(parked, requests[1], "deny");
+  // Its worker is still to end the turn.
+  expect(await toldEnd(live)).toBeNull();
   await ends(live);
   expect(await toldEnd(live)).toBe("denied");
   expect(await toldEnd(parked)).toBe("denied");
+  const allowed = await running();
+  await answers(allowed, await asks(allowed), "allow");
+  await ends(allowed);
+  expect(await toldEnd(allowed)).toBeNull();
 
   await db.insert(sessionStops).values({
     sessionId: live.sessionId,

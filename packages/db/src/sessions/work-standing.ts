@@ -66,7 +66,7 @@ export const lastDenial = (session: Expression) => sql`
   SELECT dt.sequence AS turn, dp.answered_at AS at,
     (dp.answered_by->>'actor_user_id')::uuid AS by
   FROM turns dt
-  JOIN pending_requests dp ON dp.turn_id = dt.id
+  JOIN pending_requests dp ON dp.session_id = dt.session_id AND dp.turn_id = dt.id
     AND dp.settled_reason = ${REQUEST_DENIED}
   WHERE dt.session_id = ${session} AND dt.status = 'interrupted'
     AND dt.sequence = (${lastTurnSequence(session, "mt")})
