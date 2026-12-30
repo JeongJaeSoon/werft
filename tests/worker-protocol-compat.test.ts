@@ -62,6 +62,13 @@ describe("worker protocol against the baseline release", () => {
     expect(open).toEqual([]);
   });
 
+  // What the next release's tag will make the test above compare, so that the
+  // check itself cannot first fail on a schema after its release.
+  test("a worker of this tree can talk to this tree's control-host", () => {
+    const worker = describeProtocol(contracts as never, z as never);
+    expect(compatibilityProblems(worker, current)).toEqual([]);
+  });
+
   // One that is no longer a difference is no failure: a release makes every
   // one of them so at once, on main and in each open pull request. The next
   // release pull request deletes their files.
@@ -283,9 +290,42 @@ describe("compatibilityProblems", () => {
       expect(after(z.string().transform((value) => value))).toEqual([
         "/ready response $.value: the sender may send any value; the receiver does not accept every value",
         "/ready response: code-only check $.value pipe is new or changed; JSON Schema cannot show what it accepts",
-        "/ready response: code-only check $.value|out transform is new or changed; JSON Schema cannot show what it accepts",
+        expect.stringMatching(
+          /^\/ready response: code-only check \$\.value\|out transform [0-9a-f]{16} is new or changed;/,
+        ),
         unrepresented("transform"),
       ]);
+    });
+
+    // The shape of /told-errors: a transform that reads an unknown value.
+    const read = z.array(z.unknown().transform((value) => String(value)));
+    const between = (was: z.ZodType, now: z.ZodType) =>
+      compatibilityProblems(
+        describeProtocol(tree(was) as never, z),
+        describeProtocol(tree(now) as never, z, "output"),
+      );
+
+    test("an unchanged transform is no difference", () => {
+      expect(between(read, read)).toEqual([]);
+    });
+
+    test.each([
+      [
+        "changed",
+        read,
+        z.array(z.unknown().transform((value) => Number(value))),
+      ],
+      ["added", z.array(z.unknown()), read],
+      ["removed", read, z.array(z.unknown())],
+    ])("a transform %s is one, in a request and a response", (_, was, now) => {
+      const found = between(was, now);
+      for (const side of ["request", "response"]) {
+        expect(found).toContainEqual(
+          expect.stringMatching(
+            new RegExp(`^/ready ${side}: code-only check .*transform`),
+          ),
+        );
+      }
     });
 
     test("a type with no JSON form, even where zod's stand-in compares equal", () => {
@@ -334,10 +374,10 @@ describe("opaqueParts", () => {
     expect(parts[0]).toMatch(/^\$\.a refine [0-9a-f]{16}$/);
     expect(parts.slice(1)).toEqual([
       "$.b pipe",
-      "$.b|in transform",
+      expect.stringMatching(/^\$\.b\|in transform [0-9a-f]{16}$/),
       "$.c catch",
       "$.d[] pipe",
-      "$.d[]|out transform",
+      expect.stringMatching(/^\$\.d\[\]\|out transform [0-9a-f]{16}$/),
     ]);
   });
 
