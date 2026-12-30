@@ -29,6 +29,7 @@ import type {
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
+  type CheckpointAttachedBase,
   type CheckpointManifest,
   type CheckpointMergedCommit,
   type CheckpointPreparation,
@@ -2638,16 +2639,21 @@ describe("captureOntoChain", () => {
     }) as unknown as WorkspaceCaptureResult;
 
   async function asked(
-    previous: typeof chain & { carried?: string[]; needs?: string[] },
+    previous:
+      | (typeof chain & { carried?: string[]; needs?: string[] })
+      | undefined,
     answers: WorkspaceCaptureResult[],
     options: {
       unsure?: string;
+      attached?: CheckpointAttachedBase[];
+      /** What the save is to come to. */
+      result?: WorkspaceCaptureResult;
       fits?: (capture: WorkspaceCapture) => boolean;
     } = {},
   ) {
     const inputs: unknown[] = [];
-    const { unsure, fits } = options;
-    await captureOntoChain(
+    const { unsure, fits, attached, result } = options;
+    const kept = await captureOntoChain(
       async (input) => {
         inputs.push(input);
         return answers.shift() as WorkspaceCaptureResult;
@@ -2657,8 +2663,10 @@ describe("captureOntoChain", () => {
         previous,
         maxBundleBytes: 100,
         ...(fits !== undefined && { fits }),
+        ...(attached !== undefined && { attached }),
       },
     );
+    if (result !== undefined) expect(kept).toBe(result);
     return inputs;
   }
 
@@ -2680,14 +2688,54 @@ describe("captureOntoChain", () => {
     ]);
   });
 
+  // For a workspace cloned without old contents, which a light one can do
+  // without where a whole one can not.
+  const withoutDownload = true;
+
+  const lacking: WorkspaceCaptureResult = {
+    status: "refused",
+    reason: "the workspace lacks 1 contents the bundle needs",
+    lacking: true,
+  };
+
+  test("downloads no old contents for a whole bundle that stands alone where the light one itself was too large", async () => {
+    const measured = { ...tooLarge, measured: true as const };
+    const light = { remoteBase: { commits: ["c"] } };
+    expect(
+      await asked(undefined, [measured, lacking], { result: measured }),
+    ).toEqual([light, { withoutDownload }]);
+    // One onto a whole chain holds less, so it may fit with them.
+    const onto = captured(false, true);
+    expect(await asked(chain, [measured, onto], { result: onto })).toEqual([
+      light,
+      { base },
+    ]);
+  });
+
+  test("downloads for the light bundle what a whole one lacks", async () => {
+    const light = captured(true, false);
+    const options = { unsure: "main", result: light };
+    expect(await asked(chain, [lacking, light], options)).toEqual([
+      { base, withoutDownload },
+      { remoteBase: told },
+    ]);
+    const attached = [{ repositoryId: "library", commits: ["a"] }];
+    expect(
+      await asked(chain, [lacking, light], { ...options, attached }),
+    ).toEqual([
+      { remoteBase: { commits: [], attached }, withoutDownload },
+      { remoteBase: { ...told, attached } },
+    ]);
+  });
+
   test("goes on with the whole chain while the session may have pushed the commits", async () => {
     expect(
       await asked(chain, [captured(false, true)], { unsure: "main" }),
-    ).toEqual([{ base }]);
+    ).toEqual([{ base, withoutDownload }]);
   });
 
   test("leaves them to the remote, named, only where a whole bundle is too large", async () => {
-    const light = [{ base }, { remoteBase: told }];
+    const light = [{ base, withoutDownload }, { remoteBase: told }];
     expect(
       await asked(chain, [tooLarge, captured(true, false)], { unsure: "main" }),
     ).toEqual(light);
@@ -2698,19 +2746,23 @@ describe("captureOntoChain", () => {
         unsure: "main",
         fits: () => false,
       }),
-    ).toEqual([{ base }, {}, { remoteBase: told }]);
+    ).toEqual([
+      { base, withoutDownload },
+      { withoutDownload },
+      { remoteBase: told },
+    ]);
     expect(
       await asked(chain, [...bundles], {
         unsure: "main",
         fits: ({ bundle }) => !bundle.incremental,
       }),
-    ).toEqual([{ base }, {}]);
+    ).toEqual([{ base, withoutDownload }, { withoutDownload }]);
     const refused: WorkspaceCaptureResult = {
       status: "refused",
       reason: "a submodule",
     };
     expect(await asked(chain, [refused], { unsure: "main" })).toEqual([
-      { base },
+      { base, withoutDownload },
     ]);
   });
 
