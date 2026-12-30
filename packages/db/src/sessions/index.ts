@@ -133,6 +133,7 @@ export { sessionFrozen } from "./frozen.ts";
 export { handedFilesOf } from "./handed-files.ts";
 export type {
   AccountWaitsParticipation,
+  ClosedWorkParticipation,
   HandedInput,
   HandedSessionParticipation,
   HandingSessionParticipation,

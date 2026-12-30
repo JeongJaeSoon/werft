@@ -13,6 +13,7 @@ import {
   LEAVES_UNSAVED,
   type ReleaseInput,
   type SessionBudget,
+  storedPendingReasonBlocks,
   storedPendingReasonHoldsWork,
   UNSAVED_RULES,
 } from "@werft-ai/platform";
@@ -43,9 +44,14 @@ import {
 } from "./context-gap.ts";
 import { pushKeepsWork, savesStillFail } from "./ending-rows.ts";
 import type { Fenced, SessionRow } from "./fence.ts";
+import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { saveBlockOfRow, saveCauseTold } from "./save-block-row.ts";
-import { savedAtOf, UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
+import {
+  leaveUnknownTurns,
+  savedAtOf,
+  UNSAVED_TOLD_CLEARED,
+} from "./saved-point.ts";
 import { askersOf } from "./session-endings.ts";
 import { recordEvent } from "./session-events.ts";
 import {
@@ -366,12 +372,19 @@ export async function leaveUnsaved(
 /**
  * The same for a session an emergency stop cut off, which waits for no save:
  * the last turn a worker was handed is given up where the stop `cut` it, where
- * a turn that ended is not in the last save, and where there is no save at
- * all. The stop's own update writes `set` with the rest, and `tell` puts it on
- * the stream after it; the thread hears of it under the next answer, since no
- * post goes out while the stop holds. Null, and nothing written, for a session
- * that is saved or that `failsToSave` leaves to a person. Called with the
- * session row held, once the stop has ended its running turns.
+ * nobody knows how it ended, where a turn that ended is not in the last save,
+ * and where there is no save at all. The stop's own update writes `set` with
+ * the rest, and `tell` puts it on the stream after it; the thread hears of it
+ * under the next answer, since no post goes out while the stop holds.
+ *
+ * With a save to go on from, whatever else would keep the pause from settling
+ * (`pauseBlocker`, which the exit asks) or the next words from being taken is
+ * given up too, whatever it is: the session is paused, and one resume takes it
+ * on. What was told already, as a restore that fell back to an earlier save
+ * is, is not told again. Null, and nothing written, for a session that is
+ * saved, and for one whose save is not to be trusted, which a person starts
+ * over. Called with the session row held, once the stop has ended its running
+ * turns.
  */
 export async function leaveUnsavedAtStop(
   tx: Database,
@@ -382,14 +395,9 @@ export async function leaveUnsavedAtStop(
   set: Partial<typeof sessions.$inferInsert>;
   tell(): Promise<void>;
 } | null> {
-  if (
-    session.contextRestartRequestedAt !== null ||
-    storedPendingReasonHoldsWork(session.checkpointPendingReason)
-  ) {
-    return null;
-  }
+  if (storedPendingReasonBlocks(session.checkpointPendingReason)) return null;
   const [last] = await tx
-    .select({ id: turns.id, sequence: turns.sequence })
+    .select({ id: turns.id, sequence: turns.sequence, status: turns.status })
     .from(turns)
     .where(
       and(
@@ -405,14 +413,29 @@ export async function leaveUnsavedAtStop(
     session.unsavedTurnSequence ?? 0,
     session.contextResetTurnSequence ?? 0,
   );
-  if (last === undefined || last.sequence <= settled) return null;
-  if (
-    hasRestorePoint(session) &&
-    !cut.some(({ sequence }) => sequence === last.sequence) &&
-    !contextGap(session, await contextCoverage(tx, session))
-  ) {
-    return null;
+  if (last === undefined) return null;
+  const saved = hasRestorePoint(session);
+  const set = {
+    unsavedTurnSequence: last.sequence,
+    checkpointPendingReason: null,
+    checkpointPendingCause: null,
+    checkpointPendingAttemptId: null,
+    ...UNSAVED_TOLD_CLEARED,
+  };
+  const gone =
+    last.sequence > settled &&
+    (!saved ||
+      last.status === "outcome_unknown" ||
+      cut.some(({ sequence }) => sequence === last.sequence) ||
+      contextGap(session, await contextCoverage(tx, session)));
+  if (!gone) {
+    const held =
+      saved &&
+      (storedPendingReasonHoldsWork(session.checkpointPendingReason) ||
+        (await pauseBlocker(tx, session)) !== null);
+    return held ? { set, tell: async () => {} } : null;
   }
+  await leaveUnknownTurns(tx, session.id, last.sequence, now);
   const savedAt = await savedAtOf(tx, session);
   await tx.insert(sessionEndings).values({
     receiptId: randomUUID(),
@@ -425,13 +448,7 @@ export async function leaveUnsavedAtStop(
     createdAt: now,
   });
   return {
-    set: {
-      unsavedTurnSequence: last.sequence,
-      checkpointPendingReason: null,
-      checkpointPendingCause: null,
-      checkpointPendingAttemptId: null,
-      ...UNSAVED_TOLD_CLEARED,
-    },
+    set,
     tell: () =>
       recordEvent(tx, {
         sessionId: session.id,

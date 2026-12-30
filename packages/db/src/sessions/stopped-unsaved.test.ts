@@ -1,23 +1,34 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { unsavedWorkOf } from "@werft-ai/contracts";
-import type { Caller, WorkerGateway } from "@werft-ai/platform";
+import {
+  SESSION_SCOPE_VALUES,
+  TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
+  unsavedWorkOf,
+  type WorkerEvent,
+} from "@werft-ai/contracts";
+import { type Caller, callerFor, type WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionControl,
+  createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  apiKeys,
   events,
   receipts,
   sessionEndings,
   sessions,
   turns,
+  unassignedSessions,
 } from "../schema.ts";
+import { agentSessionStopParts } from "../surface/channel-stop.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { STOP_REACHES, stoppableThread } from "../testing/emergency-stops.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
@@ -35,12 +46,13 @@ import {
 } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
 import { stoppedUnsavedLine } from "./cut-off-input.ts";
+import { stopSessionsWork } from "./emergency-stop.ts";
 
 /*
  * An emergency stop waits for no save. What a session had not saved is given
  * up as it is stopped, so nobody has to choose how to recover it: one that has
- * a save is paused and goes on once it is resumed, one that has none with a
- * person's next message. Its page, the answer to that message and its agent
+ * a save is paused and goes on once it is resumed, one that has none with the
+ * next message that comes. Its page, the answer to that message and its agent
  * each hear once of what is gone, and nothing the stop cut runs again by
  * itself.
  */
@@ -89,6 +101,60 @@ const resumes = async (worker: Worker) =>
     })
   ).outcome;
 
+/** A save of the first turn, and the second handed to the worker. */
+async function secondHanded(worker: Worker) {
+  await finalizeTurn(gateway, worker, "1", 0);
+  await says(worker, "the second request");
+  await deliverTurn(gateway, worker);
+}
+
+function fenceOf({ principal }: Worker) {
+  if (principal.kind !== "session") throw new Error("not a worker");
+  const { kind: _, ...fence } = principal;
+  return fence;
+}
+
+/** A personal API key of the person. */
+async function keyOf(caller: Caller): Promise<Caller> {
+  const id = crypto.randomUUID();
+  await db.insert(apiKeys).values({
+    id,
+    keyHash: crypto.getRandomValues(new Uint8Array(32)),
+    ownerId: caller.ownerId,
+    workspaceId: caller.ownerId,
+    scopes: [...SESSION_SCOPE_VALUES],
+    kind: "personal",
+    createdByUserId: idOf(caller),
+  });
+  return callerFor(
+    {
+      kind: "api_key",
+      id,
+      owner_id: caller.ownerId,
+      workspace_id: caller.ownerId,
+      scopes: [...SESSION_SCOPE_VALUES],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId: idOf(caller), kind: "personal" },
+  );
+}
+
+/** The worker says why it cannot save. */
+async function cannotSave(
+  worker: Worker,
+  pendingReason:
+    | "mirror_error"
+    | "transcript_too_large"
+    | "transcript_part_too_large",
+) {
+  await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+    fence: fenceOf(worker),
+    now: new Date(),
+    pendingReason,
+  });
+}
+
 /** What had run when the stop came, and whether a save held any of it. */
 const SCENES: [
   string,
@@ -136,6 +202,49 @@ const SCENES: [
         await finalizeTurn(gateway, worker, "2", null);
         await says(worker, "the third request");
         await deliverTurn(gateway, worker);
+      },
+    },
+  ],
+  ...(["transcript_too_large", "transcript_part_too_large"] as const).map(
+    (reason): (typeof SCENES)[number] => [
+      `with a turn that ended unsaved for ${reason}`,
+      {
+        saved: true,
+        run: async (worker) => {
+          await secondHanded(worker);
+          await cannotSave(worker, reason);
+          await finalizeTurn(gateway, worker, "2", null);
+        },
+      },
+    ],
+  ),
+  [
+    "with a turn running that is over the transcript limit",
+    {
+      saved: true,
+      run: async (worker) => {
+        await secondHanded(worker);
+        await cannotSave(worker, "transcript_too_large");
+      },
+    },
+  ],
+  [
+    "never saved, its first turn over the transcript limit",
+    {
+      saved: false,
+      run: async (worker) => {
+        await cannotSave(worker, "transcript_too_large");
+        await finalizeTurn(gateway, worker, "1", null);
+      },
+    },
+  ],
+  [
+    "with a turn whose end its worker did not know",
+    {
+      saved: true,
+      run: async (worker) => {
+        await secondHanded(worker);
+        await finalizeTurn(gateway, worker, "2", null, "outcome_unknown");
       },
     },
   ],
@@ -313,6 +422,59 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
     expect(await dropped(worker)).toEqual([]);
     expect(await db.select().from(sessionEndings)).toEqual([]);
   });
+
+  test("the end of a background command starts nothing in a session never saved", async () => {
+    const { worker, place } = await working((at) =>
+      finalizeTurn(gateway, at, "1", null),
+    );
+    const commandEnds = () =>
+      createPostgresWorkerUnitOfWork(db).commitEventsAtomic({
+        fence: fenceOf(worker),
+        turnId: null,
+        now: new Date(),
+        events: [
+          {
+            event: "assistant",
+            data: { type: "assistant", message: { content: [] } },
+            source_sequence: 1,
+            occurred_at: new Date().toISOString(),
+          } as WorkerEvent,
+        ],
+      });
+    await place.stop(reach);
+    const cutOff = await turnsOf(worker);
+    expect((await commandEnds()).outcome).toBe("stale_epoch");
+    await confirmExecutionGone(db, worker.executionId);
+    await place.turnOn(reach);
+    expect((await commandEnds()).outcome).toBe("stale_epoch");
+    expect(await turnsOf(worker)).toEqual(cutOff);
+    expect(await rowOf(worker)).toMatchObject({
+      status: "idle",
+      executionId: null,
+    });
+    expect(await db.select().from(unassignedSessions)).toEqual([]);
+  });
+
+  test("a key that may write takes a session never saved on, with what it sends after the stop alone", async () => {
+    const { worker, place } = await working(async () => {});
+    const key = await keyOf(writer);
+    const stranger = await keyOf(await newWorkspaceAdmin(db));
+    await place.stop(reach);
+    expect(await says(worker, "while it holds", key)).toBe("emergency_stopped");
+    await confirmExecutionGone(db, worker.executionId);
+    await place.turnOn(reach);
+    expect(await says(worker, "not theirs", stranger)).not.toBe("accepted");
+    expect(await says(worker, "go on now", key)).toBe("accepted");
+    const next = await claimLaunch(db, gateway, worker.sessionId);
+    const { input } = await gateway.nextInput(
+      next.worker.principal,
+      next.worker.scope,
+    );
+    expect(input?.message).toContain("go on now");
+    for (const gone of ["first input", "while it holds", "not theirs"]) {
+      expect(input?.message).not.toContain(gone);
+    }
+  });
 });
 
 test("a session that stopped before a worker was handed anything tells of nothing gone", async () => {
@@ -325,21 +487,121 @@ test("a session that stopped before a worker was handed anything tells of nothin
   expect(await says(worker, "go on now")).toBe("accepted");
 });
 
-test.each([
-  [
-    "a save the person must decide about",
-    { checkpointPendingReason: "mirror_error" },
-  ],
-  ["a restart someone asked for", { contextRestartRequestedAt: new Date() }],
-])("the stop gives nothing up of a session with %s", async (_, set) => {
+test("a session whose save is not to be trusted is left for a person to start over", async () => {
   const { worker, place } = await working(async (at) => {
-    await finalizeTurn(gateway, at, "1", 0);
-    await says(at, "the second request");
-    await deliverTurn(gateway, at);
-    await finalizeTurn(gateway, at, "2", null);
-    await db.update(sessions).set(set).where(eq(sessions.id, at.sessionId));
+    await secondHanded(at);
+    await cannotSave(at, "mirror_error");
+    await finalizeTurn(gateway, at, "2", null, "failed");
   });
   await place.stop("agent");
+  await confirmExecutionGone(db, worker.executionId);
+  await place.turnOn("agent");
   expect(await dropped(worker)).toEqual([]);
-  expect((await rowOf(worker)).unsavedTurnSequence).toBeNull();
+  expect(await rowOf(worker)).toMatchObject({
+    admissionState: "recovery_required",
+    checkpointPendingReason: "mirror_error",
+    unsavedTurnSequence: null,
+  });
 });
+
+describe.each([...STOP_REACHES])(
+  "an emergency stop of the %s pauses",
+  (reach) => {
+    /** Stopped and on again, it takes nobody's words until it is resumed. */
+    async function heldUntilResumed(
+      worker: Worker,
+      place: Awaited<ReturnType<typeof working>>["place"],
+    ) {
+      await place.stop(reach);
+      const { executionId } = await rowOf(worker);
+      if (executionId !== null) await confirmExecutionGone(db, executionId);
+      await place.turnOn(reach);
+      expect(await rowOf(worker)).toMatchObject({
+        admissionState: "paused",
+        pauseReason: "emergency_stopped",
+      });
+      for (const by of [writer, owner]) {
+        expect(await says(worker, "before the resume", by)).toBe("rejected");
+      }
+      expect(await resumes(worker)).toBe("accepted");
+      return claimLaunch(db, gateway, worker.sessionId, {
+        egress_start_bind: true,
+        workspace_restore: true,
+      });
+    }
+
+    test("a session someone asked to start over, which starts over once resumed", async () => {
+      const { worker, place } = await working(async (at) => {
+        await secondHanded(at);
+        await finalizeTurn(gateway, at, "2", null);
+        await createPostgresSessionStops(db).cancelQueued({
+          principal: owner,
+          sessionId: at.sessionId,
+          idempotencyKey: "start over",
+          restart: true,
+        });
+      });
+      const next = await heldUntilResumed(worker, place);
+      expect(next.claimed.restore).toBeNull();
+      await gateway.ready(next.worker.principal, {
+        ...next.worker.scope,
+        restored_revision: null,
+      });
+      expect(await says(worker, "go on now", writer)).toBe("accepted");
+      expect(await dropped(worker)).toHaveLength(1);
+    });
+
+    test("a session on the save before its last, of which it tells nothing new", async () => {
+      const { worker, place } = await working(async (at) => {
+        await secondHanded(at);
+        await finalizeTurn(gateway, at, "2", 1);
+        await says(at, "the third request");
+        await confirmExecutionGone(db, at.executionId);
+        // The next worker could not open the last save.
+        await claimLaunch(db, gateway, at.sessionId);
+        await db
+          .update(sessions)
+          .set({ checkpointFallbackRevision: 0 })
+          .where(eq(sessions.id, at.sessionId));
+      });
+      const next = await heldUntilResumed(worker, place);
+      await gateway.ready(next.worker.principal, {
+        ...next.worker.scope,
+        restored_revision: next.claimed.restore?.revision ?? null,
+      });
+      expect(await says(worker, "go on now", writer)).toBe("accepted");
+      expect(await dropped(worker)).toEqual([]);
+    });
+  },
+);
+
+test("a stop that comes again, with nothing run since, gives nothing up again", async () => {
+  const { worker, place } = await working(async () => {});
+  for (const reach of STOP_REACHES) await place.stop(reach);
+  await confirmExecutionGone(db, worker.executionId);
+  for (const reach of STOP_REACHES) await place.turnOn(reach);
+  await place.stop("agent");
+  await place.turnOn("agent");
+  expect(await dropped(worker)).toHaveLength(1);
+  expect(await db.select().from(sessionEndings)).toHaveLength(1);
+});
+
+test.each([
+  TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
+] as const)(
+  "a stop for %s gives nothing up as an emergency stop does",
+  async (cause) => {
+    const { worker } = await working(async () => {});
+    await db.transaction((tx) =>
+      stopSessionsWork(
+        tx as unknown as Database,
+        [worker.sessionId],
+        { now: new Date(), attempt: 0, cause },
+        agentSessionStopParts,
+      ),
+    );
+    expect(await dropped(worker)).toEqual([]);
+    expect(await db.select().from(sessionEndings)).toEqual([]);
+  },
+);

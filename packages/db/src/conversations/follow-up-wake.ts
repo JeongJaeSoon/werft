@@ -5,6 +5,7 @@ import {
   type ConversationTurnId,
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_NOTE_KEPT } from "@werft-ai/contracts/follow-ups";
 import {
   type DueFollowUp,
   type FollowUpAskedBy,
@@ -47,12 +48,14 @@ import { followUpChain } from "./follow-up-chain.ts";
 import {
   decisionUnderWay,
   followUpWaitsForWord,
+  releaseHeldFollowUps,
   toldForGood,
 } from "./follow-up-rest.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
 import {
   threadWorkGone,
+  threadWorkHere,
   threadWorkOver,
   threadWorkSession,
 } from "./session-work.ts";
@@ -81,9 +84,9 @@ const ended = (
   at: SQL = sql`now()`,
 ) =>
   sql`state = ${state}, ended_at = ${at}, held_at = NULL, end_reason = ${reason}
-    ${reason === "restarted" ? sql`` : sql`, note = NULL`}`;
+    ${FOLLOW_UP_NOTE_KEPT.some((kept) => kept === reason) ? sql`` : sql`, note = NULL`}`;
 
-const dropped = (reason: FollowUpDropReason, at?: SQL) =>
+export const dropped = (reason: FollowUpDropReason, at?: SQL) =>
   ended("dropped", reason, at);
 
 /** What a follow-up's end does to its try that has not started. */
@@ -161,7 +164,11 @@ type Opened = { id: string; topic_id: string; woken_turn_id: string | null };
  * open per thread, so two that meet on a topic meet on its row first and
  * wait there. Answers how many it ended.
  */
-async function endOpen(tx: Database, which: SQL, end: SQL): Promise<number> {
+export async function endOpen(
+  tx: Database,
+  which: SQL,
+  end: SQL,
+): Promise<number> {
   const open = rowsOf<Opened>(
     await tx.execute(sql`
       SELECT f.id::text AS id, f.topic_id::text AS topic_id,
@@ -185,7 +192,8 @@ async function endOpen(tx: Database, which: SQL, end: SQL): Promise<number> {
 
 /**
  * Deletes the notes of those that are over: what a restart left for whoever
- * sets their follow-up again, and what a session's turn was told.
+ * sets their follow-up again, or a close for whoever asks anew, and what a
+ * session's turn was told.
  * Before the open ones are dropped: one being set again holds its old row,
  * so it is waited for here and the new one is among those open after.
  */
@@ -229,13 +237,18 @@ export const sessionLookedBackAt = (session: "s"): SQL<boolean> =>
       AND f.due_at > now() - ${sql.raw(String(SCHEDULED_TURN_GRACE_MS))} * interval '1 millisecond'
       AND ${ofSessionThread("f", sql.raw(`${session}.id`))})`;
 
-/** Whether follow-up `f`, or wait `w`, is of the thread the session is the work of. */
-export const ofSessionThread = (row: "f" | "w", sessionId: string | SQL) =>
-  ofLinkedThread(
+/**
+ * Whether follow-up `f`, or wait `w`, is of the thread the session is the work
+ * of. No follow-up is of one hidden or out of its thread (`threadWorkHere`).
+ */
+export const ofSessionThread = (row: "f" | "w", sessionId: string | SQL) => {
+  const workOf = row === "f" ? threadWorkHere : threadWorkSession;
+  return ofLinkedThread(
     row,
     sessionId,
-    sql`${threadWorkSession(sql`own.agent_id`, sql`own.id`)} = ${sessionId}::uuid`,
+    sql`${workOf(sql`own.agent_id`, sql`own.id`)} = ${sessionId}::uuid`,
   );
+};
 
 /**
  * Whether follow-up `f`, or wait `w` of a thread, ended as the session was
@@ -264,15 +277,18 @@ export async function dropFollowUpsOfRestart(
 }
 
 /**
- * Deletes the kept notes that no one may use any more: their time has come,
- * or the thread's session closed; of one told to a session's turn, once that
- * turn has had it. Answers how many.
+ * Deletes the kept notes that no one may use any more: of one a restart ended,
+ * once its time has come or the thread's session closed; of one told to a
+ * session's turn, once that turn has had it. One that ended as its stopped work
+ * closed keeps its note, for whoever reads what was to be looked at. Answers
+ * how many.
  */
 export async function forgetFollowUpNotes(db: Database): Promise<number> {
   return rowsOf(
     await db.execute(sql`
       UPDATE conversation_follow_ups f SET note = NULL
       WHERE f.note IS NOT NULL AND ((f.state = 'dropped'
+          AND f.end_reason = 'restarted'
           AND (f.due_at <= now()
             OR ${threadWorkOver(sql`f.agent_id`, sql`f.topic_id`)}))
         OR (f.state = 'woken' AND ${toldForGood()}))
@@ -829,6 +845,7 @@ export function followUpWakes<Row>(
 ): Pick<FollowUpStore, "due" | "tryOf" | "wakeAtomic" | "wokenAtomic"> {
   return {
     async due(limit, after) {
+      if (after === undefined) await releaseHeldFollowUps(db);
       // By the millisecond a record keeps of its time, so a page's last
       // record says where the next begins.
       const from =

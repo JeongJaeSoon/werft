@@ -10,6 +10,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   authorizeSlackInput,
+  BOT_TALK_HELD_MORE_LINE,
   createAskMenuPress,
   createOutboxSlackNoticeSink,
   createRowDelivery,
@@ -19,6 +20,7 @@ import {
   createSlackMemberCacheInvalidator,
   drainSlackInbox,
   drainSlackOutbox,
+  HELD_REPLY_REFERENCE_LINE,
   reasonCodeOf,
   type SlackAudienceCache,
   SlackInboundDeferred,
@@ -123,7 +125,6 @@ import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { armedWait, type WaitWorld } from "@werft-ai/db/testing/waits";
 import { createLogger } from "@werft-ai/observability";
 import {
-  BOT_TALK_HELD_MORE_LINE,
   type Caller,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   callerFor,
@@ -137,7 +138,6 @@ import {
   createTopicSessionChecks,
   createWorkerGateway,
   emptyPermissionPolicy,
-  HELD_REPLY_REFERENCE_LINE,
   hashConversationCallToken,
   hashToken,
   type M1Judge,

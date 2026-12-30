@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { and, eq, like, ne, sql } from "drizzle-orm";
+import { endFollowUpsOfClosed } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox, turns, users } from "../schema.ts";
 import type {
@@ -170,4 +171,5 @@ async function enqueueOutsideStopNotice(
 
 export const slackOutsideStopNotices: OutsideStopParticipation = {
   stoppedOutside: enqueueOutsideStopNotice,
+  workClosed: endFollowUpsOfClosed,
 };

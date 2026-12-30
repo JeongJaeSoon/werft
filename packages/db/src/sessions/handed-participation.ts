@@ -121,6 +121,16 @@ export type RemindersParticipation = {
   remindersStopped(tx: Database, sessionId: string): Promise<void>;
 };
 
+/** The part what a session set for later has in the close of its work. */
+export type ClosedWorkParticipation = {
+  /**
+   * Ends the thread's reminders that a stop of the work holds: nobody's words
+   * reach them any more. Called with the session's row held, once it is
+   * `closed`, wherever that is written (closed-session.test.ts).
+   */
+  workClosed(tx: Database, sessionId: string): Promise<void>;
+};
+
 /** The words of another agent's an input is; undefined for any other input. */
 export async function agentsWords(
   tx: Database,

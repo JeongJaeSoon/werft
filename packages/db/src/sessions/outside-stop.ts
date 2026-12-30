@@ -1,4 +1,5 @@
 import type { Database } from "../queries.ts";
+import type { ClosedWorkParticipation } from "./handed-participation.ts";
 
 /** A stop made away from the session's thread, which the thread is told once. */
 export type OutsideStop = {
@@ -28,6 +29,6 @@ export type OutsideStop = {
   key: string;
 };
 
-export type OutsideStopParticipation = {
+export type OutsideStopParticipation = ClosedWorkParticipation & {
   stoppedOutside(tx: Database, stop: OutsideStop): Promise<void>;
 };

@@ -55,7 +55,7 @@ export const followUpToldText = (followUp: {
   [
     `A reminder you set yourself in this thread at ${followUp.createdAt.toISOString()}, to look here again at ${followUp.dueAt.toISOString()}, was stopped with your work. It reminded nobody, and does not come again.`,
     followUp.note === null
-      ? "Your note is left out: it rests on another channel."
+      ? "Your note is left out: it may not be told here."
       : `Your note: ${followUp.note}`,
   ].join("\n");
 

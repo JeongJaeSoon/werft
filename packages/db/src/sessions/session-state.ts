@@ -317,6 +317,7 @@ export const TURN_COLUMN_ITEM = {
   message: ["conversation", "waiting_input"],
   status: ["waiting_input", "history"],
   startedAt: "history",
+  ownMessageLength: "history",
   endedAt: "history",
   resultJson: ["usage", "history"],
   attemptId: "worker",

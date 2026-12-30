@@ -54,6 +54,9 @@ export const agentFollowUpsKo = {
   "agent.followUps.reason.thread_quiet": "7일 동안 스레드에 새 글이 없습니다",
   "agent.followUps.reason.restarted": "세션을 새로 시작해 끝났습니다",
   "agent.followUps.reason.work_stopped": "다시 말하면 그 말과 함께 전합니다",
+  "agent.followUps.reason.work_closed":
+    "멈춘 뒤 다시 말하기 전에 세션이 닫혀 끝났습니다",
+  "agent.followUps.wasDue": "다시 보기로 한 때 {time}",
   "agent.followUps.cancelOf": "{name} 끄기 ({time}에 건 것)",
   "agent.followUps.cancelBody":
     "에이전트가 이 스레드를 다시 확인하지 않습니다. 스레드에서 다시 부르면 새로 걸 수 있습니다.",
@@ -120,6 +123,9 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.restarted": "Ended when the session started over",
   "agent.followUps.reason.work_stopped":
     "Write again, and it goes to the agent with your message",
+  "agent.followUps.reason.work_closed":
+    "Ended when the stopped session closed before anyone wrote again",
+  "agent.followUps.wasDue": "Was to be looked at {time}",
   "agent.followUps.cancelOf": "Turn off {name} (set {time})",
   "agent.followUps.cancelBody":
     "The agent will not check this thread again. Mention it in the thread to set a new one.",
@@ -188,6 +194,9 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
     "セッションを最初からやり直したため終わりました",
   "agent.followUps.reason.work_stopped":
     "次にメッセージを送ると、一緒にエージェントへ伝えます",
+  "agent.followUps.reason.work_closed":
+    "停止したあと、次のメッセージの前にセッションが閉じたため終わりました",
+  "agent.followUps.wasDue": "もう一度見る予定だった時刻 {time}",
   "agent.followUps.cancelOf": "{name} をオフにする（{time} に設定）",
   "agent.followUps.cancelBody":
     "エージェントはこのスレッドを再確認しなくなります。スレッドで呼べば、また設定できます。",

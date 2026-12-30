@@ -263,17 +263,20 @@ export const heldWithTurn = (
 
 /**
  * Whether what the agent set for later in `session` waits for a person's next
- * words, and starts nothing when it comes due: the session rests, or the stop
- * was of the turn alone that set it, one of `setBy` (SQL: the sequences). With
- * `word`, once that queued turn is handed out: what waits no more goes with it.
+ * words, and starts nothing when it comes due: the session rests on a hold from
+ * after it was asked for (`askedAt`), or the stop was of the turn alone that set
+ * it, one of `setBy` (SQL: the sequences). With `word`, once that queued turn is
+ * handed out: what waits no more goes with it.
  */
 export const waitsForWord = (
   db: Database,
   session: SQL,
-  setBy: SQL,
+  { setBy, askedAt }: { setBy: SQL; askedAt: SQL },
   word?: SQL,
 ) => sql<boolean>`(
-  ${word === undefined ? sessionRests(session) : sql`NOT (${leavesNoRest(word)})`}
+  EXISTS (SELECT 1 ${standingHolds(session)}
+    AND d.held_at >= ${askedAt}
+    ${word === undefined ? sql`` : sql`AND NOT ${saidSince(word, sql.raw("d"))}`})
   OR EXISTS (SELECT 1 FROM (${setBy}) set_by (sequence)
     WHERE ${heldWithTurn(db, session, sql`set_by.sequence`, word)}))`;
 

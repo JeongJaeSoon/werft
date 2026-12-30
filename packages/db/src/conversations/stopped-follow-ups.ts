@@ -1,5 +1,6 @@
 import { followUpToldText } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { channelKindOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   handedInVain,
@@ -9,9 +10,13 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { endOpenTurns } from "./channel-turn-stops.ts";
 import { decisionUnderWay, waitsInSession } from "./follow-up-rest.ts";
-import { followUpSources, ofSessionThread } from "./follow-up-wake.ts";
+import {
+  dropped,
+  endOpen,
+  followUpSources,
+  ofSessionThread,
+} from "./follow-up-wake.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
-import { threadWorkGone } from "./session-work.ts";
 
 // What becomes of a thread's follow-ups as a person stops the work there, and
 // as their next words take it on.
@@ -87,10 +92,35 @@ const toldInVain = (told: SQL) => sql`EXISTS (
     AND ${handedInVain(sql.raw("had"))})`;
 
 /**
+ * Ends the follow-ups a stop of the session's work held, as it closes: no words
+ * come there any more. Due or not yet, and those a turn was told in vain, which
+ * the stop holds again. One asked for since the stop, or not held by a stop of
+ * another turn, is as it was. Under the session's lock, once it is closed.
+ */
+export async function endFollowUpsOfClosed(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  const ofIt = ofSessionThread("f", sessionId);
+  await endOpen(
+    tx,
+    sql`${ofIt} AND (f.end_reason IS NOT DISTINCT FROM 'work_stopped'
+      OR ${waitsInSession(tx, sql`${sessionId}::uuid`)})`,
+    dropped("work_closed"),
+  );
+  await tx.execute(sql`
+    UPDATE conversation_follow_ups f
+    SET ${dropped("work_closed")}, told_turn_id = NULL
+    WHERE f.state = 'woken' AND f.note IS NOT NULL
+      AND ${toldInVain(sql`f.told_turn_id`)} AND ${ofIt}`);
+}
+
+/**
  * The follow-ups that go with a turn as it is handed out: those of its
  * session's thread that came due while the work was stopped, once the turn
  * leaves no stop that holds them. Each is told once, and again with the next
- * turn where this one had it in vain. A redelivery reads the same.
+ * turn where this one had it in vain. Its note only where all who read the
+ * session may read the channel it was set in. A redelivery reads the same.
  */
 export async function followUpsToldWith(
   tx: Database,
@@ -106,9 +136,7 @@ export async function followUpsToldWith(
         JOIN turns word ON word.id = ${turn.id}
         WHERE (f.state = 'held' OR f.told_turn_id <> word.id)
           AND ${ofSessionThread("f", turn.sessionId)}
-          AND NOT ${waitsInSession(tx, sql`word.session_id`, sql.raw("word"))}
-          AND ${threadWorkGone(sql`f.agent_id`, sql`f.topic_id`, sql`f.created_at`)}
-            IS NOT TRUE)`);
+          AND NOT ${waitsInSession(tx, sql`word.session_id`, sql.raw("word"))})`);
   const told = rowsOf<{
     note: string | null;
     created_at: Date | string;
@@ -119,11 +147,14 @@ export async function followUpsToldWith(
     source_ts: string;
   }>(
     await tx.execute(sql`
-      SELECT ${leftForLaterTurns(sql`f.note`)} AS note, f.created_at, f.due_at,
-        ct.sources, c.team_id, c.channel_id, f.source_ts
+      SELECT CASE WHEN told.parent_conversation_id = f.conversation_id
+            OR ${channelKindOf(sql`c`)} = 'public_channel'
+          THEN ${leftForLaterTurns(sql`f.note`)} END AS note,
+        f.created_at, f.due_at, ct.sources, c.team_id, c.channel_id, f.source_ts
       FROM conversation_follow_ups f
       JOIN conversation_turns ct ON ct.id = f.armed_turn_id
       JOIN conversations c ON c.id = f.conversation_id
+      JOIN sessions told ON told.id = ${turn.sessionId}::uuid
       WHERE f.told_turn_id = ${turn.id}
       ORDER BY f.due_at, f.id`),
   );

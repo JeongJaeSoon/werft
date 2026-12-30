@@ -94,6 +94,16 @@ export const threadWorkOver = (agentId: SQL, topicId: SQL): SQL =>
     agentId,
     topicId,
   );
+/**
+ * The session the thread's reminders are the business of: null once the
+ * thread's work was hidden or left it, whenever that was. Such a session holds
+ * none of them, ends none and is told of none.
+ */
+export const threadWorkHere = (agentId: SQL, topicId: SQL): SQL => {
+  const s = sessionAlias("s");
+  return threadWork(sql`CASE WHEN NOT (${sessionCleanedUp(sql`${s}.id`)}
+    OR ${leftItsThread(s)}) THEN ${s}.id END`)(agentId, topicId);
+};
 export const threadWorkSession = threadWork(sql`l.session_id`);
 /** The same, null once its thread was detached. */
 export const threadAttachedSession = threadWork(

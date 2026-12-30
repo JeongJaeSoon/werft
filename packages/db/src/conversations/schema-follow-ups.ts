@@ -7,6 +7,7 @@ import {
 import {
   FOLLOW_UP_END_REASON_VALUES,
   FOLLOW_UP_HOLD_REASON_VALUES,
+  FOLLOW_UP_NOTE_KEPT,
   FOLLOW_UP_STATE_VALUES,
   type FollowUpEndReason,
   type FollowUpState,
@@ -36,7 +37,8 @@ import {
  * agent's own there at `due_at`. One is open (pending, or held for a person)
  * per thread: setting another replaces it. It ends once, and its note, the
  * agent's own words, is kept only while open, till its time once a restart of
- * the thread's session ended it, or till the turn it was told to has had it.
+ * the thread's session ended it, till the turn it was told to has had it, or
+ * for good where the stopped work it waited with closed.
  * Its place is its arming turn's, and it goes with that turn, or with the turn
  * it woke or was told to.
  */
@@ -164,7 +166,7 @@ export const conversationFollowUps = pgTable(
         WHEN 'woken' THEN ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND (${table.toldTurnId} IS NOT NULL OR (${table.note} IS NULL AND ${table.wokenTurnId} IS NOT NULL))
         WHEN 'replaced' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL
         WHEN 'cancelled' THEN ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
-        ELSE (${table.note} IS NULL OR ${table.endReason} = 'restarted') AND ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
+        ELSE (${table.note} IS NULL OR ${table.endReason} IN (${sql.raw(sqlList(FOLLOW_UP_NOTE_KEPT))})) AND ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
       END`,
     ),
   ],

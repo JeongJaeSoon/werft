@@ -252,7 +252,7 @@ export async function goOnFromSave(
  * place at the head of the line goes, and their receipts no longer say that
  * a decision is waited for.
  */
-async function leaveUnknownTurns(
+export async function leaveUnknownTurns(
   tx: Database,
   sessionId: string,
   through: number,

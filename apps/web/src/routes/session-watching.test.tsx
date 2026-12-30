@@ -148,6 +148,39 @@ describe("what a session watches", () => {
     },
   );
 
+  test("a follow-up that ended as the stopped session closed stays: why, what and when, with nothing to turn off", async () => {
+    const over = { state: "dropped", ended_at: "2026-12-16T03:00:00.000Z" };
+    renderAt(
+      PATH,
+      routes(
+        watchServer(
+          [],
+          [
+            followUp(
+              { ...over, end_reason: "work_closed" } as never,
+              SESSION.id,
+            ),
+            followUp(
+              { ...over, end_reason: "restarted", note: null } as never,
+              SESSION.id,
+            ),
+          ],
+        ),
+      ),
+    );
+    const [card, ...others] = within(await cards()).getAllByRole("article");
+    expect(others).toEqual([]);
+    const words = card?.textContent ?? "";
+    expect(words).toContain("PR 리뷰가 달렸는지 본다");
+    expect(words).toContain(
+      "12월 16일 · 멈춘 뒤 다시 말하기 전에 세션이 닫혀 끝났습니다 · 다시 보기로 한 때 12월 17일 09:00",
+    );
+    expect(words).not.toContain("다시 말하면");
+    expect(
+      within(card as HTMLElement).queryByRole("button", { name: /끄기/ }),
+    ).toBeNull();
+  });
+
   test("turning a follow-up off asks first and ends it; without the right there is no button", async () => {
     const mine = followUp({}, SESSION.id);
     const theirs = followUp(

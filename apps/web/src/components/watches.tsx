@@ -8,7 +8,12 @@ import {
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Button, Link, type StatusDotStatus } from "@werft-ai/ui";
+import {
+  Button,
+  formatTableDateTime,
+  Link,
+  type StatusDotStatus,
+} from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
@@ -79,6 +84,7 @@ const REASON_LABEL = {
   thread_quiet: "agent.followUps.reason.thread_quiet",
   restarted: "agent.followUps.reason.restarted",
   work_stopped: "agent.followUps.reason.work_stopped",
+  work_closed: "agent.followUps.reason.work_closed",
 } as const satisfies Record<NonNullable<FollowUp["end_reason"]>, MessageKey>;
 
 // The states the server turns off.
@@ -193,7 +199,14 @@ export const watchState = (t: Translate, watch: Watch) =>
     ? waitState(t, watch.wait)
     : followUpState(t, watch.follow_up);
 
-/** Since when a held or an ended one is so, and why. */
+/** Whether it ended as the stopped work it waited with closed. */
+export const endedAsClosed = ({ end_reason }: FollowUp): boolean =>
+  end_reason === "work_closed";
+
+/**
+ * Since when a held or an ended one is so, and why; when it was to be looked
+ * at too, where its note stays for whoever asks for it anew.
+ */
 export function followUpSince(
   t: Translate,
   locale: Locale,
@@ -207,7 +220,17 @@ export function followUpSince(
     ? dayOf(followUp.ended_at, locale)
     : followUp.held_at &&
       t("agent.followUps.since", { date: dayOf(followUp.held_at, locale) });
-  return [...(since ? [since] : []), ...(reason ? [t(reason)] : [])];
+  return [
+    ...(since ? [since] : []),
+    ...(reason ? [t(reason)] : []),
+    ...(endedAsClosed(followUp)
+      ? [
+          t("agent.followUps.wasDue", {
+            time: formatTableDateTime(followUp.due_at, locale),
+          }),
+        ]
+      : []),
+  ];
 }
 
 /** Werft people by name where the reader may read them; the rest by id. */

@@ -25,6 +25,7 @@ import {
   allWatchesQuery,
   askerText,
   comesDue,
+  endedAsClosed,
   followUpSince,
   lineOf,
   useAskedByMe,
@@ -157,7 +158,7 @@ export function useSessionWatching(id: string): SessionWatching {
   return { ...lines, card };
 }
 
-/** What the session still watches, at the end of its chat. */
+/** What the session still watches, or gave up as it closed, at the end of its chat. */
 function useWatchCard(
   id: string,
   open: readonly Watch[],
@@ -184,6 +185,12 @@ function useWatchCard(
       const watch = ended.find((one) => lineOf(one).id === lineOf(was).id);
       return watch ? [{ watch, title: watchTitle(t, was) }] : [];
     }),
+    // Nothing else says of these that they come no more.
+    ...ended
+      .filter(
+        (watch) => watch.type === "follow_up" && endedAsClosed(watch.follow_up),
+      )
+      .map((watch) => ({ watch, title: watchTitle(t, watch) })),
   ];
   if (cards.length === 0 && turnOff.dialog === null) return null;
   return (

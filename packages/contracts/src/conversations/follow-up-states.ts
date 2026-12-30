@@ -55,8 +55,14 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "restarted",
   // Its time came while the work of its thread was stopped.
   "work_stopped",
+  // The stopped work it waited with closed before a person spoke again. What
+  // it was to look at stays, for whoever asks the agent anew.
+  "work_closed",
 ] as const;
 export type FollowUpEndReason = (typeof FOLLOW_UP_END_REASON_VALUES)[number];
+
+/** The ends that leave a follow-up its note, for whoever sets it again. */
+export const FOLLOW_UP_NOTE_KEPT = ["restarted", "work_closed"] as const;
 
 /**
  * Why a chain of woken turns stops to wait for a person: it is held, not

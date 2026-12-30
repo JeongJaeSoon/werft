@@ -497,7 +497,6 @@ export * from "./sessions/event-codecs.ts";
 export * from "./sessions/feature-gate.ts";
 export * from "./sessions/found-by-search.ts";
 export * from "./sessions/git-attribution.ts";
-export * from "./sessions/held-replies.ts";
 export * from "./sessions/session-signals.ts";
 export {
   MEMORY_FILE_FIELDS,

@@ -22,6 +22,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import { createPostgresToldFollowUps } from "../surface/follow-up-notices.ts";
 import { endedConversationTurn } from "./conversation-turn-ends.ts";
 import {
@@ -37,6 +38,7 @@ import {
   followUpTurn,
 } from "./follow-ups.ts";
 import { testWorkerGateway } from "./gateway.ts";
+import { actIn } from "./hiding.ts";
 import { newWorkspaceAdmin } from "./people.ts";
 import { type Running, sessionAtWork } from "./session-at-work.ts";
 import { sampleAppSessionCatalog } from "./spec-pins.ts";
@@ -231,10 +233,26 @@ export function stoppedThreads(
     return { state, endReason, workStopped };
   };
 
+  /** The owner hides the session's conversation. */
+  const hides = async (sessionId: string) => {
+    const { db, owner } = at();
+    const { outcome } = await createPostgresConversationHiding(
+      db,
+      "disabled",
+    ).hide({
+      ...actIn({ workspaceId: owner.ownerId } as never, owner),
+      ref: { by: "id", id: sessionId },
+      reason: "sensitive",
+      keep: [],
+    } as never);
+    if (outcome !== "hidden") throw new Error(outcome);
+  };
+
   return {
     work,
     toRest,
     rests,
+    hides,
     inThread,
     decides,
     sets,

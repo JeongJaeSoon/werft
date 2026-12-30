@@ -221,7 +221,10 @@ export {
   ownDmTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
-export { holdFollowUpsOfStop } from "./stopped-follow-ups.ts";
+export {
+  endFollowUpsOfClosed,
+  holdFollowUpsOfStop,
+} from "./stopped-follow-ups.ts";
 export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,

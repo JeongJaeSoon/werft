@@ -63,7 +63,10 @@ export const followUpItemSchema = z
       })
       .strict()
       .nullable(),
-    /** Null once it ended. */
+    /**
+     * Null once it ended, but for one that ended as the stopped work it waited
+     * with closed (`work_closed`): what it was to look at.
+     */
     note: z.string().nullable(),
     /** Always false: kept for a console older than the server. */
     withheld: z.boolean(),

@@ -97,7 +97,13 @@ export * from "./slack-session-stopped.ts";
 export * from "./slack-signature.ts";
 export * from "./slack-start-channels.ts";
 export { budgetZeroNoticeTo } from "./slack-start-refusals.ts";
-export { slackTsBefore, withHeldReplies } from "./slack-stopped-work.ts";
+export {
+  BOT_TALK_HELD_MORE_LINE,
+  BOT_TALK_HELD_REFERENCE_LINE,
+  HELD_REPLY_REFERENCE_LINE,
+  slackTsBefore,
+  withHeldReplies,
+} from "./slack-stopped-work.ts";
 export * from "./slack-system-app-api.ts";
 export * from "./slack-system-app-service.ts";
 export * from "./slack-thread-files.ts";

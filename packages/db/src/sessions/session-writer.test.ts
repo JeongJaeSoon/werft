@@ -789,6 +789,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
           {
             queuedInputCancelled: async () => {},
             stoppedOutside: async () => {},
+            workClosed: async () => {},
           } as unknown as DepartedTurnsSurface,
         ),
       );

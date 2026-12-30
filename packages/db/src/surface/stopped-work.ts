@@ -1,8 +1,14 @@
 import { sql } from "drizzle-orm";
-import { holdFollowUpsOfStop } from "../conversations/index.ts";
+import {
+  endFollowUpsOfClosed,
+  holdFollowUpsOfStop,
+} from "../conversations/index.ts";
 import { stopsHandedOn } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
-import type { RemindersParticipation } from "../sessions/index.ts";
+import type {
+  ClosedWorkParticipation,
+  RemindersParticipation,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { cancelPostsOf } from "./channel-stop.ts";
 import { stopsAccountWaits } from "./connection-wait-rule.ts";
@@ -26,11 +32,15 @@ async function takeBackPosts(
   return new Set(went.map((row) => row.id));
 }
 
-/** The part of the thread's reminders in a stop of its work. */
-export const stopsReminders: RemindersParticipation = {
-  remindersStopped: (tx, sessionId) =>
-    holdFollowUpsOfStop(tx, sessionId, (turnIds) => takeBackPosts(tx, turnIds)),
-};
+/** The part of the thread's reminders in a stop of its work, or its close. */
+export const stopsReminders: RemindersParticipation & ClosedWorkParticipation =
+  {
+    remindersStopped: (tx, sessionId) =>
+      holdFollowUpsOfStop(tx, sessionId, (turnIds) =>
+        takeBackPosts(tx, turnIds),
+      ),
+    workClosed: endFollowUpsOfClosed,
+  };
 
 /** What a stop of a session ends beside its turns: work handed on, or waiting. */
 export const stopsWork = {
