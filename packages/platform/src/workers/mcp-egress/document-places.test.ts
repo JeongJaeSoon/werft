@@ -5,6 +5,7 @@ import {
   type DocumentPlaceReader,
   documentPlacePart,
 } from "../../extensions/builtin/index.ts";
+import { documentPlaceOf } from "../../extensions/index.ts";
 import type { WorkspaceMcpSessionState } from "../ports/workspace-mcp-egress.ts";
 import { createDocumentPlaces } from "./document-places.ts";
 
@@ -72,6 +73,7 @@ function placesIn({ answersIn, state, folder = FOLDER, tools }: Scene) {
           ...state,
         }) as unknown as WorkspaceMcpSessionState,
     },
+    agentAccount: { guestsIn: async () => "absent", pause: async () => null },
     tools: async () => tools ?? { refused: null, shared: false },
     folderOf: async (_workspace, _server, subject) => {
       read.push(subject.kind);
@@ -204,9 +206,8 @@ describe("where a new spreadsheet or slides go", () => {
   });
 
   test("a channel another organization shares is no public one, and only the workspace's folder is asked", async () => {
-    const { places, read } = placesIn({
+    const scene: Scene = {
       answersIn: PUBLIC,
-      tools: { refused: null, shared: true },
       state: {
         agentConnection: connected() as never,
         audience: {
@@ -221,6 +222,15 @@ describe("where a new spreadsheet or slides go", () => {
           ],
         } as never,
       },
+    };
+    const alone = placesIn(scene);
+    expect((await alone.places.placeOf(CALL, "not_said"))?.place.in).toBe(
+      "folder",
+    );
+    expect(alone.read).toEqual(["agent"]);
+    const { places, read } = placesIn({
+      ...scene,
+      tools: { refused: null, shared: true },
     });
     expect((await places.placeOf(CALL, "not_said"))?.place).toEqual({
       in: "file",
@@ -229,6 +239,18 @@ describe("where a new spreadsheet or slides go", () => {
     expect(read).toEqual([]);
     expect((await places.placeOf(CALL, "google"))?.place.in).toBe("folder");
     expect(read).toEqual(["workspace"]);
+  });
+
+  test("the rule itself keeps an unasked file out of a folder others may open", () => {
+    expect(
+      documentPlaceOf({
+        asked: "not_said",
+        everyoneReads: false,
+        unattended: false,
+        account: { state: "ready", owner: "workspace", makes: true },
+        folder: FOLDER,
+      }).in,
+    ).toBe("file");
   });
 });
 
