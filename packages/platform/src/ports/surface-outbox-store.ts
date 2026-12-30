@@ -6,6 +6,7 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
+  LookAroundPlaceNews,
   ProgressNoteText,
   SessionRefusedLimit,
   SlackEmojiAsk,
@@ -491,6 +492,11 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   starts?: { changes?: boolean | undefined; new_thread: boolean };
   /** On a `look_around_proposal`: the channels its run read, for its last line. */
   looked_at?: string[];
+  /**
+   * On either: what the line for members, which names no channel as stored,
+   * says of the places; the channels public as it is sent are named from it.
+   */
+  look_around_news?: LookAroundPlaceNews & { routine?: string };
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
    * other than its own: it goes up only where nobody is a guest or an outsider,

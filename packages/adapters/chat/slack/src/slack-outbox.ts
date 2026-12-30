@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  lookAroundUnreadNotice,
   type SlackSaid,
   slackNoticeSaid,
 } from "@werft-ai/contracts";
@@ -81,6 +82,7 @@ import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { takeDownSlackPosts } from "./slack-post-removals.ts";
+import { escapeMrkdwn } from "./slack-prompts.ts";
 import {
   faultOf,
   orderedThread,
@@ -156,7 +158,7 @@ export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 /** What tells who reads the channel a body goes to. */
 type RowForReaders = Pick<
   SurfaceOutboxClaim,
-  "workspaceId" | "agentId" | "installationId" | "channelId" | "body"
+  "workspaceId" | "agentId" | "appId" | "installationId" | "channelId" | "body"
 >;
 
 const saysToMembers = (body: SurfaceOutboxBody) =>
@@ -587,6 +589,38 @@ export async function drainSlackOutbox(
     }
     return asked;
   };
+  // A look-around's line for members, with a name for each channel it did not
+  // read that is seen to be public now. Its stored line names none.
+  const namingChannels = async (
+    row: RowForReaders,
+  ): Promise<SurfaceOutboxBody> => {
+    const { look_around_news: news, ...body } = row.body;
+    if (news === undefined) return body;
+    const places = [...news.unread, ...news.readable];
+    const token = await Promise.resolve(
+      deps.botToken?.(row.workspaceId, row.appId),
+    ).catch(() => null);
+    const open = await publicChannelsOf(
+      deps.slack,
+      token ?? null,
+      places.flatMap(({ channelId }) => channelId ?? []),
+    );
+    const named = <Place extends (typeof places)[number]>(of: Place): Place =>
+      of.kind === "channel" && !(of.channelId && open.includes(of.channelId))
+        ? { ...of, name: "" }
+        : of;
+    const { forMembers } = lookAroundUnreadNotice(
+      body.locale ?? DEFAULT_USER_LOCALE,
+      { unread: news.unread.map(named), readable: news.readable.map(named) },
+      news.routine,
+    );
+    return body.foot === undefined
+      ? { ...body, for_members: forMembers }
+      : {
+          ...body,
+          foot: { ...body.foot, for_members: escapeMrkdwn(forMembers) },
+        };
+  };
   // The row as it goes out: with its line for members where, as of now, they
   // alone read the channel.
   const forReaders = async <Row extends RowForReaders>(
@@ -612,9 +646,10 @@ export async function drainSlackOutbox(
       readersUntold.set(key, now() + SLACK_MEMBERS_UNTOLD_HOLD_MS);
       return row;
     }
+    const body = await namingChannels(row);
     // Someone may have joined since the answer: the stored list says so.
     if (!(await deps.readByMembersOnly?.(row))) return row;
-    return { ...row, body: bodyForMembers(row.body) };
+    return { ...row, body: bodyForMembers(body) };
   };
   // A look-around's card names the channels that are public as it is sent.
   const namingPublic = async (
