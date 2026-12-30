@@ -390,6 +390,82 @@ test("a task stopped before its first turn closes with it: what was set before e
   expect((await wake(after)).outcome).toBe("issued");
 });
 
+describe("as a session closes, another's reminder stands", () => {
+  const kept = async (followUp: { id: string }) => {
+    const [row] = rowsOf(
+      await db.execute(sql`
+        SELECT * FROM conversation_follow_ups WHERE id = ${followUp.id}::uuid`),
+    );
+    return row;
+  };
+
+  /** A session at work in its thread, and the reminder its stop held. */
+  async function heldThere() {
+    const { worker, world } = await inThread();
+    const followUp = await sets(world);
+    await rests(worker, "stopped on the web");
+    expect(await wake(followUp)).toEqual(HELD);
+    return { worker, world, followUp };
+  }
+
+  async function ownCloses({
+    worker,
+    followUp,
+  }: Awaited<ReturnType<typeof heldThere>>) {
+    await closes(worker);
+    expect(await stateOf(followUp)).toEqual(ENDED);
+  }
+
+  test("held in another workspace", async () => {
+    const { followUp } = await heldThere();
+    const before = await kept(followUp);
+    expect(before).toMatchObject({ state: "held", note: NOTE });
+    ({ owner, gateway } = await stoppedThreadOwner(db));
+    await ownCloses(await heldThere());
+    expect(await kept(followUp)).toEqual(before);
+  });
+
+  test("told in vain in another workspace", async () => {
+    const { worker, followUp } = await heldThere();
+    await sendInput(db, owner, worker.sessionId, "go on");
+    await work.ends(worker);
+    const told = await work.takesTurn(worker);
+    expect(told.message).toContain(NOTE);
+    await work.ends(told, "interrupted_before_input");
+    const before = await kept(followUp);
+    expect(before).toMatchObject({ state: "woken", note: NOTE });
+    ({ owner, gateway } = await stoppedThreadOwner(db));
+    await ownCloses(await heldThere());
+    expect(await kept(followUp)).toEqual(before);
+  });
+
+  test("held in another thread of the channel", async () => {
+    const own = await heldThere();
+    const [release] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT active_release_id AS id FROM agents
+        WHERE id = ${own.world.agentId}::uuid`),
+    );
+    if (release === undefined) throw new Error("no release");
+    const sessionId = await queuedSession(db, {
+      principal: owner,
+      agentReleaseId: release.id,
+    });
+    await followUpThread(db, own.world, LATER_TS);
+    await followUpLink(db, own.world, LATER_TS, sessionId);
+    const followUp = await sets(own.world, { threadTs: LATER_TS });
+    await createPostgresSessionStops(db).cancelQueued({
+      principal: owner,
+      sessionId,
+      idempotencyKey: randomUUID(),
+    });
+    expect(await wake(followUp)).toEqual(HELD);
+    const before = await kept(followUp);
+    await ownCloses(own);
+    expect(await kept(followUp)).toEqual(before);
+  });
+});
+
 describe("a session that left its thread", () => {
   /** Its person keeps it to themselves, which takes it out of the channel. */
   const leaves = async (sessionId: string) => {

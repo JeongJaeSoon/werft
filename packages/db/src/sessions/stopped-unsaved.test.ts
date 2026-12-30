@@ -600,14 +600,12 @@ test("a stop that comes again, with nothing run since, gives nothing up again", 
   expect(await db.select().from(sessionEndings)).toHaveLength(1);
 });
 
-test.each([
+describe.each([
   TURN_AGENT_DELETED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
-] as const)(
-  "a stop for %s gives nothing up as an emergency stop does",
-  async (cause) => {
-    const { worker } = await working(async () => {});
-    await db.transaction((tx) =>
+] as const)("a stop for %s", (cause) => {
+  const stops = (worker: Worker) =>
+    db.transaction((tx) =>
       stopSessionsWork(
         tx as unknown as Database,
         [worker.sessionId],
@@ -615,7 +613,23 @@ test.each([
         agentSessionStopParts,
       ),
     );
+
+  test("gives nothing up as an emergency stop does", async () => {
+    const { worker } = await working(async () => {});
+    await stops(worker);
     expect(await dropped(worker)).toEqual([]);
     expect(await db.select().from(sessionEndings)).toEqual([]);
-  },
-);
+  });
+
+  test("pauses no session whose worker did not know how its turn ended", async () => {
+    const { worker } = await working(async (at) => {
+      await secondHanded(at);
+      await finalizeTurn(gateway, at, "2", null, "outcome_unknown");
+    });
+    const waits = { admissionState: "recovery_required", pauseReason: null };
+    expect(await rowOf(worker)).toMatchObject(waits);
+    await stops(worker);
+    expect(await rowOf(worker)).toMatchObject(waits);
+    expect(await dropped(worker)).toEqual([]);
+  });
+});
