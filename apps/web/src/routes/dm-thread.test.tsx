@@ -261,7 +261,10 @@ const NOTED = [
   {
     turn: "1",
     event: "tool_result",
-    data: { type: "user", tool_result: { tool_call_id: "call-1", text: "" } },
+    data: {
+      type: "user",
+      tool_result: { tool_call_id: "call-1", is_error: false, text: "" },
+    },
   },
 ];
 

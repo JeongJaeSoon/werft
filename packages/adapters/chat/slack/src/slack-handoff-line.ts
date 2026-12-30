@@ -9,6 +9,7 @@ import {
   type SlackBlockActionsPayload,
   type SlackHandoffValue,
   slackHandoffValueSchema,
+  slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -137,6 +138,20 @@ function endOf(
 }
 
 /**
+ * Where a person answers what the work waits for: the session itself, where
+ * the line may name it; else the inbox, which has what its reader may answer.
+ */
+function waitingUrl({ line, consoleOrigin }: Drawn): string | undefined {
+  const [first, ...rest] = line.works.filter(
+    ({ standing }) => standing === "approval",
+  );
+  if (first === undefined || consoleOrigin === null) return undefined;
+  return first.sessionId !== null && rest.length === 0
+    ? sessionUrl(consoleOrigin, first.sessionId)
+    : new URL("/inbox", consoleOrigin).toString();
+}
+
+/**
  * The line as a plan block: closed, how the work stands; open, what was said,
  * where everyone who reads the channel may read it. Of the rest, who wrote
  * and how often, over a button that opens it for one who may.
@@ -165,6 +180,7 @@ export function slackHandoffLineBlocks(
           ...all.slice(left + 1),
         ];
   const value: SlackHandoffValue = { h: lineId };
+  const waits = waitingUrl(input);
   return [
     {
       type: "plan",
@@ -174,6 +190,9 @@ export function slackHandoffLineBlocks(
       title: handoffLineTitle(locale, handoffLineHead(line)),
       tasks,
     },
+    ...(waits === undefined || !isSafeLink(waits)
+      ? []
+      : [linkLine(slackWerftWord(locale, "openWeb"), waits)]),
     ...(line.works.every(({ readable }) => readable)
       ? []
       : [

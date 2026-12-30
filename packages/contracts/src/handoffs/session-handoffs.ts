@@ -53,6 +53,8 @@ export const handoffViewSchema = z.object({
   }),
   created_at: timestampSchema,
   ended_at: timestampSchema.nullable(),
+  /** Its session waits for a person; not for what, whoever reads this. */
+  waits_for_person: z.literal(true).optional(),
   message_count: z.number().int().nonnegative(),
   messages: z.array(handoffMessageViewSchema).nullable(),
 });

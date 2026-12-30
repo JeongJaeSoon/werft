@@ -1594,6 +1594,79 @@ describe("a call that a stop cut", async () => {
     view.unmount();
   });
 
+  test.each([
+    ["ko", "실행 안 함", "실패"],
+    ["en", "Not run", "Failed"],
+    ["ja", "未実行", "失敗"],
+  ] as const)(
+    "calls a denial kept from running say so in %s, and none of them that it failed",
+    (locale, notRun, failed) => {
+      const skipped = (id: string) =>
+        frame(`result-${id}`, "1", "1", {
+          event: "tool_result",
+          data: {
+            tool_result: {
+              tool_call_id: id,
+              is_error: true,
+              text: "The tool use was rejected",
+              not_run: true,
+            },
+          },
+        });
+      const asked = [call("a"), call("b"), call("c")];
+      const turns = [stopped("request_denied")];
+      const denied = show(
+        locale,
+        [...asked, result("a", false), skipped("b"), skipped("c")],
+        { turns },
+      );
+      expect(group(denied)).not.toContain(failed);
+      const [ran, ...rest] = rows(denied);
+      expect(ran?.text).not.toContain(notRun);
+      expect(rest).toEqual(
+        [0, 1].map(() => ({
+          text: expect.stringMatching(new RegExp(`${notRun}$`)),
+          red: false,
+        })),
+      );
+      denied.unmount();
+
+      const broke = show(
+        locale,
+        [...asked, result("a"), skipped("b"), skipped("c")],
+        { turns },
+      );
+      expect(group(broke)).toEndWith(failed);
+      expect(rows(broke).map(({ red }) => red)).toEqual([true, false, false]);
+      broke.unmount();
+    },
+  );
+
+  test.each([
+    ["ko", "이어서 했습니다", "이어서 하다가 멈췄습니다"],
+    ["en", "Carried on and finished", "Carried on, then stopped partway"],
+    ["ja", "続きを終えました", "続きを進めましたが、途中で止まりました"],
+  ] as const)(
+    "the line of a cut-off turn says in %s how what went on came out",
+    (locale, finished, brokeOff) => {
+      const lineOf = (came_to: "finished" | "broke_off") => {
+        const cut: TurnSummary = {
+          ...stopped("worker_gone"),
+          status: "failed",
+          notices: [{ name: "cut_off", standing: "went_on", came_to }],
+        };
+        const view = show(locale, [], { turns: [cut] });
+        const text = view.container.querySelector(
+          "[data-slot=session-cut]",
+        )?.textContent;
+        view.unmount();
+        return text;
+      };
+      expect(lineOf("finished")).toEndWith(finished);
+      expect(lineOf("broke_off")).toEndWith(brokeOff);
+    },
+  );
+
   test("a group with a failure still says that first", () => {
     const view = show("ko", [
       call("a"),

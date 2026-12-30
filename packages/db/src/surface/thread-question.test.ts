@@ -555,39 +555,143 @@ test("the web says what the agent does now, whom it waits on and where its messa
     waits_on_name: null,
     slack_url: url,
   });
+});
 
-  // The post is given the steps, and the web the current one's title.
-  const steps = [{ title: "Ask for the last choice", state: "now" as const }];
-  const now = "Ask for the last choice";
-  await noted(now, `\n${JSON.stringify(steps)}`);
-  const [due] = (await store().progressDue?.(10, 0)) ?? [];
-  expect(due?.note).toMatchObject({ steps, plan: null, now });
-  expect(await sessionProgressOf(db, sessionId)).toMatchObject({ now });
+/** The link's work asks for a permission instead, and keeps a progress message. */
+async function permissionAsked() {
+  await ownApp();
+  await client.query(
+    `UPDATE agents SET conversation_rollout = 'on' WHERE id = $1`,
+    [agentId],
+  );
+  await client.query("SET session_replication_role = origin");
+  ({ sessionId, requestId } = await askingSession(
+    db,
+    world,
+    asker,
+    PERMISSION,
+  ));
+  await client.query("SET session_replication_role = replica");
+  await client.query("UPDATE session_links SET session_id = $1 WHERE id = $2", [
+    sessionId,
+    LINK,
+  ]);
+}
+
+/** Its turn, and so the session, is at rest: cut off for `reason`. */
+async function workCut(reason: string) {
+  await client.query(
+    `UPDATE turns SET status = 'interrupted', ended_at = now(),
+     terminal_reason = $2 WHERE session_id = $1`,
+    [sessionId, reason],
+  );
+  await client.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
+    sessionId,
+  ]);
+}
+
+const denied = () =>
+  answerAs(db, asker, sessionId, {
+    request_id: requestId,
+    kind: "permission",
+    decision: "deny",
+  });
+
+const progressStates = async () =>
+  ((await store().progressDue?.(10, 0)) ?? []).map(({ state }) => state);
+
+const progressKey = (update: number, state: string) =>
+  `progress:${LINK}:${update}:${state}`;
+const progressEntry = (key: string) =>
+  ({
+    ...entry("reply", key),
+    kind: "progress",
+    progressKey: `progress:${LINK}`,
+  }) as SurfaceOutboxEntry;
+
+/** A progress update Slack took, showing `state`; its post. */
+async function progressPosted(state: string) {
+  const key = progressKey(1, state);
+  expect(await store().enqueue(progressEntry(key))).toBe("enqueued");
+  await client.query(
+    "UPDATE slack_outbox SET status = 'sent', slack_ts = '901.9' WHERE dedupe_key = $1",
+    [key],
+  );
+  return "901.9";
+}
+
+test.each(["denied", "stopped"] as const)(
+  "a progress message its thread no longer keeps is still edited to say that its work was %s",
+  async (how) => {
+    await permissionAsked();
+    const [asks = ""] = await progressStates();
+    expect(asks).toStartWith("needs_input:1:permission");
+    const ts = await progressPosted(asks);
+    await client.query(
+      "UPDATE session_links SET report_mode = 'notify_only' WHERE id = $1",
+      [LINK],
+    );
+    expect(await progressStates()).toEqual([]);
+    if (how === "denied") {
+      expect(await denied()).toBe("ok");
+      await workCut("request_denied");
+    } else {
+      await client.query(
+        `INSERT INTO session_stops (session_id, idempotency_key, cancelled)
+         VALUES ($1, 'stop', 1)`,
+        [sessionId],
+      );
+      await client.query(
+        `UPDATE pending_requests SET resolved_at = now(), settled_at = now(),
+         settled_outcome = 'cancelled' WHERE session_id = $1`,
+        [sessionId],
+      );
+      await workCut("interrupted");
+    }
+    const [end = ""] = await progressStates();
+    expect(end).toStartWith(`${how}:1:`);
+
+    const key = progressKey(2, end);
+    expect(await store().enqueue(progressEntry(key))).toBe("enqueued");
+    await store().closeUnaddressed();
+    const [row] = await store().claim({ limit: 5, leaseMs: 60_000 });
+    if (row === undefined) throw new Error("the end does not go");
+    expect(row.dedupeKey).toBe(key);
+    // An edit of that post, never put up again when it is gone.
+    expect(await store().beginSend(row)).toMatchObject({
+      progress: { ts, reposted: true },
+    });
+  },
+);
+
+test("a progress message that already says its turn was cut off is not edited to say a denial did it", async () => {
+  await permissionAsked();
+  expect(await denied()).toBe("ok");
+  await workCut("request_denied");
+  await progressPosted("idle:1:cut^1~3");
+  expect(await progressStates()).toEqual([]);
+  // One Slack was not given, a source of it deleted, is said anew.
+  await client.query("UPDATE slack_outbox SET status = 'voided_by_delete'");
+  expect(await progressStates()).toEqual([
+    expect.stringMatching(/^denied:1:\d+$/),
+  ]);
+  await client.query("UPDATE slack_outbox SET status = 'sent'");
+  // Nor does it speak for a later turn's denial.
+  await client.query("UPDATE turns SET sequence = 2 WHERE session_id = $1", [
+    sessionId,
+  ]);
+  expect(await progressStates()).toEqual([
+    expect.stringMatching(/^denied:2:\d+$/),
+  ]);
 });
 
 test.each([
-  ["deny", "denied", /^idle:1:cut/],
+  ["deny", "denied", /^denied:1:\d+$/],
   ["allow", "allowed", /^running:1/],
 ] as const)(
   "a permission decided on the web, %s, has its card drawn once more and for good, and nothing posted beside it",
   async (decision, rendered, standing) => {
-    await ownApp();
-    await client.query(
-      `UPDATE agents SET conversation_rollout = 'on' WHERE id = $1`,
-      [agentId],
-    );
-    await client.query("SET session_replication_role = origin");
-    ({ sessionId, requestId } = await askingSession(
-      db,
-      world,
-      asker,
-      PERMISSION,
-    ));
-    await client.query("SET session_replication_role = replica");
-    await client.query(
-      "UPDATE session_links SET session_id = $1 WHERE id = $2",
-      [sessionId, LINK],
-    );
+    await permissionAsked();
     const prompt = cardKey(requestId);
     const card = await posted("input_notice", prompt);
     const line = await posted("reply", "progress:one");
@@ -617,16 +721,7 @@ test.each([
       await cards().finish(claim, { rendered, uncertainRev: 0, windowMs: 1 }),
     ).toBe(true);
 
-    if (decision === "deny") {
-      await client.query(
-        `UPDATE turns SET status = 'interrupted', ended_at = now(),
-         terminal_reason = 'request_denied' WHERE session_id = $1`,
-        [sessionId],
-      );
-      await client.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
-        sessionId,
-      ]);
-    }
+    if (decision === "deny") await workCut("request_denied");
     // A late pass, and the same card sent again, change nothing.
     expect(await cards().markDue()).toBe(0);
     expect(await cards().claim(lease)).toEqual([]);
@@ -635,6 +730,18 @@ test.each([
     );
     const [told] = (await store().progressDue?.(10, 0)) ?? [];
     expect(told?.state).toMatch(standing);
+    // The post is given a note's steps, and the web the current one's title.
+    const steps = [{ title: "Ship it", state: "now" }];
+    await noted("Ship it", `\n${JSON.stringify(steps)}`);
+    const [due] = (await store().progressDue?.(10, 0)) ?? [];
+    expect(due?.note).toMatchObject({ steps, plan: null, now: "Ship it" });
+    expect(await sessionProgressOf(db, sessionId)).toMatchObject({
+      now: "Ship it",
+    });
+    // Who denied it, and when.
+    expect([told?.personName ?? null, typeof told?.since]).toEqual(
+      decision === "deny" ? [expect.any(String), "number"] : [null, "object"],
+    );
     const rows = await db
       .select({ dedupeKey: schema.slackOutbox.dedupeKey })
       .from(schema.slackOutbox);

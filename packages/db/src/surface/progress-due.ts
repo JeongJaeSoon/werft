@@ -24,10 +24,11 @@ import {
   firstAnswerableTurn,
   firstTurnStartedAt,
   joinSession,
+  lastDenial,
   lastTurnSequence,
   lateStarts,
+  personEndMark,
   personStop,
-  personStopMark,
   pickedUpMark,
   sessionAlias,
   sessionCallTarget,
@@ -41,7 +42,11 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { linkMovable } from "./code-channel-links.ts";
 import { START_LATE_MS } from "./late-starts.ts";
-import { endsProgressMessage, keepsProgressMessage } from "./link-posting.ts";
+import {
+  endsProgressMessage,
+  endsWork,
+  keepsProgressMessage,
+} from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { unreadFileCount } from "./session-files.ts";
 import { nameableThread } from "./session-slack-place.ts";
@@ -216,12 +221,12 @@ export async function progressDue(
           -- never a first one. The link closes only after the closed row is in
           -- (closeFinishedLinks), and takes no update after.
           CASE WHEN last.dedupe_key IS NULL AND (${sessionClosed(row)}
-            OR ${personStopMark(session)} IS NOT NULL) THEN NULL
+            OR ${personEndMark(session)} IS NOT NULL) THEN NULL
           -- Nor of what an emergency stop held, once it is over: work that
           -- goes on then is told anew.
           WHEN (last.stopped OR ${row}.pause_reason = ${TURN_EMERGENCY_STOPPED_REASON})
             AND NOT ${sessionClosed(row)}
-            AND coalesce(${sessionHoldMark(row, session)}, ${personStopMark(session)}) IS NOT NULL
+            AND coalesce(${sessionHoldMark(row, session)}, ${personEndMark(session)}) IS NOT NULL
             AND NOT EXISTS (
               SELECT 1 FROM ${slackOutbox} up
               WHERE up.installation_id = session_links.installation_id
@@ -232,7 +237,7 @@ export async function progressDue(
               ${lastTurnSequence(session, "ct")}
             ) || ${closedReasonMark(row, session)} END,
             ${sessionHoldMark(row, session)},
-            ${personStopMark(session)},
+            ${personEndMark(session)},
             -- A worker waiting for room, as the session's wait_reason reads it.
             ${capacityWaitMark(session, waitedMs)},
             -- Waiting on a person, as the session's public status reads it: a parked request leaves no turn in flight.
@@ -294,9 +299,12 @@ export async function progressDue(
       -- that numbered theirs alike both go in, and the newer state wins.
       WHERE due.state IS NOT NULL
         -- One its link stopped keeping takes only the work's end.
-        AND (due.keeps OR due.state LIKE 'idle:%' OR due.state LIKE 'closed:%')
+        AND (due.keeps OR ${endsWork(sql`('progress:l:0:' || due.state)`)})
         AND (coalesce(due.again, false)
-          OR regexp_replace(due.last_key, '^progress:[^:]+:[0-9]+:', '') IS DISTINCT FROM due.state)
+          OR regexp_replace(due.last_key, '^progress:[^:]+:[0-9]+:', '') IS DISTINCT FROM due.state
+            -- An earlier release told a denial's end as any cut turn's: that post stays as it is.
+            AND NOT (due.state LIKE 'denied:%'
+              AND due.last_key LIKE '%:idle:' || split_part(due.state, ':', 2) || ':cut%'))
         -- After the last word, even one a stale update came in behind.
         AND (coalesce(due.again, false) OR NOT EXISTS (
           SELECT 1 FROM ${slackOutbox} cl
@@ -354,12 +362,14 @@ async function toldOf(
   >
 > {
   const [stage, , , slackUserId] = readProgressState(row.state).mark.split(":");
+  const ended =
+    stage === "stopped" ? personStop : stage === "denied" ? lastDenial : null;
   const [stop] =
-    stage === "stopped"
+    ended !== null
       ? rowsOf<{ at: number | string; by: string | null }>(
           await db.execute(sql`
             SELECT extract(epoch FROM ps.at)::float8 AS at, ps.by
-            FROM (${personStop(expression(sql`${row.session_id}::uuid`))}) ps`),
+            FROM (${ended(expression(sql`${row.session_id}::uuid`))}) ps`),
         )
       : [];
   const person =

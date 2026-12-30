@@ -86,17 +86,24 @@ export class TurnLedger {
    * checkpoint has to find mirrored; dropped once it has been.
    */
   private readonly settledTools = new Set<string>();
-  /** Calls of the open turn PreToolUse let through: these ran. */
+  /** Calls PreToolUse let through: these ran. */
   private readonly admitted = new Set<string>();
   /** Calls the host's admission guard holds now. */
   private readonly atGuard = new Set<string>();
-  /** Calls of the open turn the guard, a person or auto mode refused. */
+  /** Calls the guard, a person or auto mode refused. */
   private readonly refused = new Set<string>();
   /**
-   * The engine wrote a result for a call the guard still held: the turn was
-   * stopped there, and it runs no call it had not admitted by then.
+   * Calls whose result came in the open turn. The turn's end forgets these in
+   * the three sets above and no other: a background subagent's call outlives
+   * the turn it began in.
    */
-  private stoppedAtGuard = false;
+  private readonly answered = new Set<string>();
+  /**
+   * The open turn was interrupted, or the engine wrote a result for a call of
+   * its main thread the guard still held: it runs no call it had not admitted
+   * by then.
+   */
+  private stopped = false;
   #admissionGuard: ((toolUseId: string) => Promise<void>) | undefined;
   #startConfirmed: Promise<boolean> = Promise.resolve(true);
   readonly #resultListeners: (() => void)[] = [];
@@ -151,8 +158,14 @@ export class TurnLedger {
     }
     if (message.type === "user") {
       const ids = toolResultIds(message);
-      if (ids.some((id) => this.atGuard.has(id))) this.stoppedAtGuard = true;
+      if (
+        message.parent_tool_use_id == null &&
+        ids.some((id) => this.atGuard.has(id))
+      ) {
+        this.stopped = true;
+      }
       for (const id of ids) {
+        this.answered.add(id);
         this.toolsInFlight.delete(id);
         this.settledTools.add(id);
       }
@@ -185,11 +198,13 @@ export class TurnLedger {
     this.streaming = false;
     this.lastEndedUnprompted = this.unprompted;
     this.unprompted = false;
-    // A guard that answers after its turn is over marks nothing in the next.
-    this.admitted.clear();
-    this.atGuard.clear();
-    this.refused.clear();
-    this.stoppedAtGuard = false;
+    for (const id of this.answered) {
+      this.admitted.delete(id);
+      this.atGuard.delete(id);
+      this.refused.delete(id);
+    }
+    this.answered.clear();
+    this.stopped = false;
     for (const listener of this.#resultListeners) listener();
     const last = message.user_message_uuid;
     if (typeof last === "string" && this.pending.has(last)) {
@@ -248,7 +263,7 @@ export class TurnLedger {
     try {
       await guard(toolUseId);
     } catch (error) {
-      // Still held: its turn is open, and the refusal's result is to come.
+      // Still held: the refusal's result is to come.
       if (this.atGuard.has(toolUseId)) this.refused.add(toolUseId);
       throw error;
     } finally {
@@ -259,16 +274,25 @@ export class TurnLedger {
   /**
    * The result the engine wrote for this call stands for no run of it: the
    * host's admission guard refused the call, the permission it needed was not
-   * given, or the engine was stopped while the guard held a call, and so ran
-   * none it had not admitted by then. Any other call PreToolUse let through
-   * ran, whatever its result says. Asked when the call's result arrives.
+   * given or is still asked for, or the turn was stopped before the engine
+   * admitted it. Any other call PreToolUse let through ran, whatever its
+   * result says. Asked when the call's result arrives.
    */
   notRun(toolUseId: string): boolean {
     return (
       this.atGuard.has(toolUseId) ||
       this.refused.has(toolUseId) ||
-      (this.stoppedAtGuard && !this.admitted.has(toolUseId))
+      this.asking.includes(toolUseId) ||
+      (this.stopped && !this.admitted.has(toolUseId))
     );
+  }
+
+  /**
+   * The engine is about to be asked to stop what it runs. With no turn open
+   * that stops nothing, the next turn's calls included.
+   */
+  interrupting(): void {
+    this.stopped = this.pending.size > 0 || this.unprompted;
   }
 
   /** PostToolUse, PostToolUseFailure, or a refusal (`toolRefused`). */

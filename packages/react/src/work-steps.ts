@@ -52,14 +52,14 @@ const NOTED_STATE: Readonly<Record<string, WorkStep["state"]>> = {
 
 /** A list written whole, each line read by `line`. */
 const wholeList = (
-  list: unknown,
+  list: readonly unknown[],
   turnId: string | null,
   line: (one: Record<string, unknown>) => {
     text: unknown;
     state: WorkStep["state"];
   },
 ): readonly WorkStep[] =>
-  (Array.isArray(list) ? list : []).flatMap((one): WorkStep[] => {
+  list.flatMap((one): WorkStep[] => {
     const { text: said, state } = line(record(one));
     const text = words(said);
     return text === null ? [] : [{ id: null, text, state, turnId }];
@@ -118,6 +118,7 @@ export function workStepsAfter(
     };
   }
   if (call.name === PROGRESS_TOOL) {
+    if (!Array.isArray(input.steps)) return read;
     const steps = wholeList(input.steps, turnId, ({ title, state }) => ({
       text: title,
       state: NOTED_STATE[String(state)] ?? "pending",

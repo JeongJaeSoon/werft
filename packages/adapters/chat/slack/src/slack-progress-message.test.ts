@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type ProgressNoteText,
   type ProgressStep,
+  SLACK_CHANNEL_THREAD_TS,
   SLACK_WERFT_LINE,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -77,6 +78,7 @@ const row = (over: Partial<SurfaceProgressDue> = {}): Row => ({
   sessionId: "s1",
   sessionLinkId: "l1",
   channelId: "C0PAY",
+  threadTs: "100.000100",
   ...over,
 });
 
@@ -239,7 +241,16 @@ describe("a thread's progress message", () => {
     ["done", "idle:3", `마침 · ${UPDATED}`],
     ["done and closed", "closed:3", `마침 · ${UPDATED}`],
     ["failed or cut off", "idle:3:cut", `멈춤 · ${UPDATED}`],
-    ["stopped", `stopped:2:${NOW}~4`, `${at(NOW, "05:05")}에 멈췄어요`],
+    [
+      "stopped",
+      `stopped:2:${NOW}~4`,
+      `${at(NOW, "05:05")}에 멈췄어요 · 이어서 하려면 에이전트를 멘션하세요`,
+    ],
+    [
+      "at a call a person denied",
+      `denied:2:${NOW}~4`,
+      `요청을 거절했어요 · ${at(NOW, "05:05")} · 이어서 하려면 에이전트를 멘션하세요`,
+    ],
     ["cancelled", "closed:2:cancelled", `취소함 · ${at(NOW, "05:05")}`],
     [
       "closed by the server",
@@ -479,6 +490,47 @@ describe("Werft's line of it", () => {
     });
     expect(JSON.stringify(rest)).not.toContain("Dohyun");
   });
+
+  test.each([
+    [
+      "ko",
+      `Kim 님이 ${at(NOW, "05:05")}에 멈췄어요`,
+      "Kim 님이 요청을 거절했어요",
+      "이어서 하려면 에이전트를 멘션하세요",
+    ],
+    [
+      "en",
+      `Stopped by Kim at ${at(NOW, "05:05")}`,
+      "Kim denied the request",
+      "Mention the agent to go on",
+    ],
+    [
+      "ja",
+      `Kim さんが ${at(NOW, "05:05")} に停止しました`,
+      "Kim さんがリクエストを拒否しました",
+      "続けるにはエージェントをメンションしてください",
+    ],
+  ] as const)(
+    "a stop and a denial read apart, and only a channel's thread is told to mention the agent (%s)",
+    (locale, stopped, denied, hint) => {
+      const told = (state: string, place: Partial<SurfaceProgressDue>) => {
+        const { foot } = slackProgressBody({
+          row: row({ state, since: NOW, personName: "Kim", ...place }),
+          locale,
+          nowSeconds: NOW,
+        });
+        return foot?.for_members ?? foot?.text;
+      };
+      for (const [state, said] of [
+        [`stopped:2:${NOW}`, stopped],
+        [`denied:2:${NOW}`, `${denied} · ${at(NOW, "05:05")}`],
+      ] as const) {
+        expect(told(state, {})).toBe(`${said} · ${hint}`);
+        expect(told(state, { channelId: "D0KIM" })).toBe(said);
+        expect(told(state, { threadTs: SLACK_CHANNEL_THREAD_TS })).toBe(said);
+      }
+    },
+  );
 
   test("a deleted source's words go nowhere: the store gives no note, and none is drawn", async () => {
     const call = await only(row({ state: "source_deleted", note: null }));

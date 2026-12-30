@@ -955,6 +955,76 @@ describe("calls that never ran", () => {
     expect(ledger.unmirroredResults(new Set())).toContain("toolu_denied");
   });
 
+  const RESULT = { type: "result", session_id: "s1" };
+  const ofSubagent = (id: string) => ({
+    ...results(id),
+    parent_tool_use_id: "toolu_agent",
+  });
+
+  test.each([
+    ["the turn that began it", RESULT],
+    ["an answer the engine gave on its own", { ...RESULT, unprompted: true }],
+  ])(
+    "a background subagent's call keeps its mark past the result of %s, whatever a later turn's stop cancels",
+    async (_what, { unprompted, ...result }: Record<string, unknown>) => {
+      const ledger = new TurnLedger("s1");
+      if (unprompted) ledger.observe({ type: "assistant" });
+      for (const id of ["toolu_ran", "toolu_denied", "toolu_asking"]) {
+        ledger.toolStarting(id);
+      }
+      ledger.toolRefused("toolu_denied");
+      ledger.permissionStarting("toolu_asking", "agent_1");
+      const gate = held();
+      const waiting = ledger.throughGuard("toolu_held", gate.guard);
+      ledger.observe(result as typeof RESULT);
+
+      ledger.queued("b");
+      ledger.interrupting();
+      const ids = ["toolu_ran", "toolu_denied", "toolu_asking", "toolu_held"];
+      for (const id of ids) ledger.observe(ofSubagent(id));
+      ledger.observe(results("toolu_waiting"));
+      expect([...ids, "toolu_waiting"].map((id) => ledger.notRun(id))).toEqual([
+        false,
+        true,
+        true,
+        true,
+        true,
+      ]);
+      gate.refuse();
+      await expect(waiting).rejects.toThrow("stopped");
+    },
+  );
+
+  test("a stop marks the calls of the turn it stopped, not of the next: one between turns marks none, nor does a subagent's cut at the guard", async () => {
+    const ledger = new TurnLedger("s1");
+    ledger.interrupting();
+    ledger.queued("a");
+    ledger.observe(results("toolu_a"));
+    expect(ledger.notRun("toolu_a")).toBe(false);
+    ledger.interrupting();
+    expect(ledger.notRun("toolu_a")).toBe(true);
+    ledger.observe({ ...RESULT, user_message_uuid: "a" });
+
+    const gate = held();
+    const waiting = ledger.throughGuard("toolu_held", gate.guard);
+    ledger.observe(ofSubagent("toolu_held"));
+    ledger.queued("b");
+    ledger.observe(results("toolu_b"));
+    expect([ledger.notRun("toolu_held"), ledger.notRun("toolu_b")]).toEqual([
+      true,
+      false,
+    ]);
+    gate.refuse();
+    await expect(waiting).rejects.toThrow("stopped");
+
+    // The engine's own answer is stopped as a turn is.
+    ledger.observe({ ...RESULT, user_message_uuid: "b" });
+    ledger.observe({ type: "assistant" });
+    ledger.interrupting();
+    ledger.observe(results("toolu_c"));
+    expect(ledger.notRun("toolu_c")).toBe(true);
+  });
+
   test("a turn's result ends its marks, and a guard that answers after it marks nothing", async () => {
     const ledger = new TurnLedger("s1");
     const gate = held();
