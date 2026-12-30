@@ -178,6 +178,57 @@ describe("Markdown", () => {
     );
   });
 
+  const marked = (text: string) => {
+    const { container } = render(<Markdown text={text} />);
+    return [...container.querySelectorAll("strong, em")].map(
+      ({ tagName, textContent }) => `${tagName} ${textContent}`,
+    );
+  };
+
+  test("문장 부호로 끝난 굵은 글씨와 기울인 글씨는 한글·가나·한자가 바로 이어져도 그대로다", () => {
+    for (const end of [..."）)」』\"'”.。!?%`"]) {
+      for (const next of ["는", "は", "カ", "的"]) {
+        const said = end === "`" ? "`나`" : `가 나${end}`;
+        const shown = said.replaceAll("`", "");
+        expect(marked(`이 **${said}**${next} 끝`)).toEqual([`STRONG ${shown}`]);
+        expect(marked(`이 *${said}*${next} 끝`)).toEqual([`EM ${shown}`]);
+      }
+    }
+    expect(marked("これは**「重要」**です。*「注」*も")).toEqual([
+      "STRONG 「重要」",
+      "EM 「注」",
+    ]);
+    expect(marked("**가(1)**은 **나(2)**는 *다(3)*과 **라**")).toEqual([
+      "STRONG 가(1)",
+      "STRONG 나(2)",
+      "EM 다(3)",
+      "STRONG 라",
+    ]);
+  });
+
+  test("곱셈, 목록, 코드의 별표는 글로 남는다", () => {
+    for (const text of [
+      "단가*(수량)*할인율",
+      "단가*수량(개)*할인율",
+      "(2*3)*개수",
+      "2 * 3 * 4개",
+      "* 가(나)\n* 다(라)",
+      "`**가(나)**는`",
+      "```\n**가(나)**는\n```",
+      "2 ** (3) ** 값",
+    ]) {
+      expect(marked(text)).toEqual([]);
+    }
+  });
+
+  test("받는 중에도 닫힌 굵은 글씨는 다음 글자가 와도 풀리지 않는다", () => {
+    const text = "이 **값(예)**은 큽니다";
+    const closed = text.indexOf(")**") + 3;
+    for (let at = closed; at <= text.length; at += 1) {
+      expect(marked(text.slice(0, at))).toEqual(["STRONG 값(예)"]);
+    }
+  });
+
   test("fold를 넘기지 않으면 아무리 길어도 접지 않는다", () => {
     const text = Array.from({ length: 60 }, () => "가".repeat(100)).join(
       "\n\n",
