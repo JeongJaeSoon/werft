@@ -656,6 +656,59 @@ describe("an address given to another account", () => {
     expect(await accessOf(db, w.member)).toStartWith("disabled:");
   });
 
+  test("an invite is refused where a sign-in would be: also before an owner agreed to the first check, and for an account whose state is unknown", async () => {
+    const { store, provider, hears } = await directory(
+      db,
+      key,
+      admin,
+      "google",
+    );
+    const other = await person(db, w.workspaceId, "member");
+    const address = addressOf(w.member);
+    await signsInAs(w.member, provider.issuer, "1");
+    await hears(
+      google("2", [address], true),
+      google("3", [addressOf(other)], false),
+    );
+    const [followed] = await db.select().from(loginDirectories);
+    expect(followed?.actsSince).toBeNull();
+    await press(w.member, true);
+    expect(await signsIn(provider, "2")).toBe("address_held");
+    expect((await inviteTo(address)).outcome).toBe("address_stays");
+    await db
+      .update(loginDirectoryPeople)
+      .set({ active: null, acted: null })
+      .where(eq(loginDirectoryPeople.externalId, "2"));
+    await store.actOnNews();
+    expect((await inviteTo(address)).outcome).toBe("address_stays");
+    // Not followed while the provider is off.
+    await db.update(loginProviders).set({ enabled: false });
+    expect((await inviteTo(address)).outcome).toBe("created");
+  });
+
+  test("an address is free to invite whose one id there is the member's own, or whose other account is another member's", async () => {
+    const { provider, hears } = await directory(db, key, admin, "google");
+    const address = addressOf(w.member);
+    await signsInAs(w.member, provider.issuer, "1");
+    await hears(google("2", [address], true));
+    await db
+      .update(loginMethods)
+      .set({ subject: "2" })
+      .where(eq(loginMethods.subject, "1"));
+    const third = await person(db, w.workspaceId, "member");
+    const fourth = await person(db, w.workspaceId, "member");
+    await signsInAs(fourth, provider.issuer, "4");
+    await hears(
+      google("2", [address], true),
+      google("3", [addressOf(third)], true),
+      google("4", [addressOf(fourth), addressOf(third)], true),
+    );
+    await press(w.member, true);
+    await press(third, true);
+    expect((await inviteTo(address)).outcome).toBe("created");
+    expect((await inviteTo(addressOf(third))).outcome).toBe("created");
+  });
+
   test("the owners are told whether the new account is on or off, and in other words when several members have its addresses", async () => {
     await noticesOn();
     const { add } = await directory(db, key, admin, "scim");

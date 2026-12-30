@@ -394,8 +394,8 @@ export async function addressStays(
     .innerJoin(users, eq(users.email, address))
     .where(
       and(
-        directoryActs,
-        eq(loginDirectoryPeople.active, true),
+        eq(loginProviders.enabled, true),
+        notDeleted(loginProviders),
         isNull(loginDirectoryPeople.userId),
         sql`${address} = ANY(${loginDirectoryPeople.addresses})`,
       ),
