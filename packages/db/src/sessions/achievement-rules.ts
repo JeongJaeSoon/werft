@@ -11,7 +11,11 @@ import {
   type ReceiptOperation,
   storedWorkspaceSettingsSchema,
 } from "@werft-ai/contracts";
-import type { AchievementRuleStore, TeamActor } from "@werft-ai/platform";
+import {
+  type AchievementRuleStore,
+  type TeamActor,
+  withChange,
+} from "@werft-ai/platform";
 import { and, asc, count, desc, eq, isNull, max, ne, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
@@ -22,7 +26,7 @@ import {
   achievementTypes,
   workspaces,
 } from "../schema.ts";
-import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { changedValues, writeSucceededReceipt } from "../succeeded-receipt.ts";
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 
@@ -601,7 +605,13 @@ export function createPostgresAchievementRuleStore(
       }
     },
 
-    async createRuleVersion({ actor, receiptId, familyId, rule }) {
+    async createRuleVersion({
+      actor,
+      receiptId,
+      familyId,
+      expectedVersion,
+      rule,
+    }) {
       try {
         return await db.transaction(async (tx) => {
           if (!(await managing(tx, actor))) {
@@ -609,6 +619,9 @@ export function createPostgresAchievementRuleStore(
           }
           const latest = await lockFamily(tx, actor.workspaceId, familyId);
           if (!latest) return { outcome: "not_found" as const };
+          if (latest.version !== expectedVersion) {
+            return { outcome: "rule_changed" as const };
+          }
           const unknown = await references(tx, actor.workspaceId, rule);
           if (unknown) return { outcome: unknown };
           if (
@@ -725,21 +738,31 @@ export function createPostgresAchievementRuleStore(
       );
     },
 
-    async setJudge({ actor, receiptId, settings }) {
+    async setJudge({ actor, receiptId, change }) {
       return db.transaction(async (tx) => {
+        // It holds the workspace's row, so what is read next stays as read.
         if (!(await managing(tx, actor))) {
           return { outcome: "actor_inactive" as const };
         }
+        const before = await createPostgresAchievementRuleStore(tx).getJudge(
+          actor.workspaceId,
+        );
+        if (before === null) return { outcome: "actor_inactive" as const };
+        const settings = withChange(before, change);
         await tx
           .update(workspaces)
           .set({
             // Merged over what is stored, so a key a newer build added to the judge survives this save.
-            settings: sql`jsonb_set(${workspaces.settings}, '{achievement_judge}', (CASE WHEN jsonb_typeof(${workspaces.settings} -> 'achievement_judge') = 'object' THEN ${workspaces.settings} -> 'achievement_judge' ELSE '{}'::jsonb END) || ${JSON.stringify(settings)}::jsonb)`,
+            settings: sql`jsonb_set(${workspaces.settings}, '{achievement_judge}', (CASE WHEN jsonb_typeof(${workspaces.settings} -> 'achievement_judge') = 'object' THEN ${workspaces.settings} -> 'achievement_judge' ELSE '{}'::jsonb END) || ${JSON.stringify(change)}::jsonb)`,
           })
           .where(eq(workspaces.id, actor.workspaceId));
-        await writeReceipt(tx, actor, receiptId, "set_achievement_judge", {
-          achievement_judge: settings,
-        });
+        await writeReceipt(
+          tx,
+          actor,
+          receiptId,
+          "set_achievement_judge",
+          changedValues(before, settings),
+        );
         return { outcome: "set" as const, settings };
       });
     },

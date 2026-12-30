@@ -1,6 +1,7 @@
 import type {
   AchievementCategory,
   AchievementEvidenceKind,
+  AchievementJudgeRequest,
   AchievementJudgeSettings,
   AchievementRule,
   AchievementRuleRequest,
@@ -96,10 +97,17 @@ export interface AchievementRuleStore {
   createRule(
     input: Write & { rule: AchievementRuleRequest },
   ): Promise<WriteAchievementRuleResult>;
-  /** The family's next version; the one before it is superseded. */
+  /**
+   * The family's next version; the one before it is superseded.
+   * `rule_changed` when that one is not `expectedVersion`.
+   */
   createRuleVersion(
-    input: Write & { familyId: string; rule: AchievementRuleRequest },
-  ): Promise<WriteAchievementRuleResult>;
+    input: Write & {
+      familyId: string;
+      expectedVersion: number | undefined;
+      rule: AchievementRuleRequest;
+    },
+  ): Promise<WriteAchievementRuleResult | { outcome: "rule_changed" }>;
   /** On the family's latest version only. */
   setRuleDisabled(
     input: Write & { familyId: string; disabled: boolean },
@@ -107,7 +115,8 @@ export interface AchievementRuleStore {
 
   /** Null when the workspace does not exist. */
   getJudge(workspaceId: string): Promise<AchievementJudgeSettings | null>;
+  /** A value the change leaves out stays as it is stored. */
   setJudge(
-    input: Write & { settings: AchievementJudgeSettings },
+    input: Write & { change: AchievementJudgeRequest },
   ): Promise<{ outcome: "set"; settings: AchievementJudgeSettings } | Inactive>;
 }
