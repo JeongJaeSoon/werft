@@ -119,9 +119,13 @@ export const homeKo = {
   "home.todo.effect.managing_channel_invite_needed":
     "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 명령을 쓰면 게시 안내가 올라갑니다",
   "home.todo.effect.unknown": "에이전트의 Slack 화면에서 상태를 확인하세요",
-  "home.day.title": "{name} 에이전트가 하루 동안 조용히 들었습니다",
+  "home.day.title": "{name} 에이전트의 첫날 결과",
   "home.day.description":
-    "{since}부터 먼저 제안하고 있습니다. 듣는 동안 나서려던 글은 이만큼이었습니다.",
+    "첫 하루 동안 글 {judged}개를 들었고, 하루는 {ended}에 끝났습니다.",
+  "home.day.proposes": "지금은 먼저 제안하고 있습니다.",
+  "home.day.noChannel":
+    "지금은 '모든 글'을 듣는 채널이 없어 먼저 제안하지 않습니다.",
+  "home.day.mayTurnOff": "먼저 제안하기를 원하지 않으면 여기서 끌 수 있습니다.",
   "home.day.judged": "들은 글",
   "home.day.wouldSpeak": "나서려던 글",
   "home.day.quiet": "그냥 넘긴 글",
@@ -130,8 +134,8 @@ export const homeKo = {
   "home.day.open": "글 보기",
   "home.day.none": "나설 만한 글이 없었습니다.",
   "home.day.footer":
-    "채널에 제안 글이 올라옵니다. 사람이 [시작]을 눌러야 일이 시작됩니다.",
-  "home.day.turnOff": "켜지 않기",
+    "제안은 채널에 글로 올라오고, 사람이 [시작]을 눌러야 일이 시작됩니다.",
+  "home.day.turnOff": "먼저 제안하기 끄기",
   "home.day.records": "판단 기록 보기",
   "home.day.turnedOff":
     "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
@@ -266,9 +270,14 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.effect.managing_channel_invite_needed":
     "The app is not in the managing channel. Run /invite @{agent} there and the publication notice goes out",
   "home.todo.effect.unknown": "Check the state on the agent's Slack page",
-  "home.day.title": "{name} listened quietly for a day",
+  "home.day.title": "{name}'s first day",
   "home.day.description":
-    "It has been offering to help first since {since}. This is how many posts it would have spoken up on while listening.",
+    "Posts heard on its first day: {judged}. The day ended {ended}.",
+  "home.day.proposes": "It now proposes first.",
+  "home.day.noChannel":
+    'It does not propose first now: no channel is set to "Every message".',
+  "home.day.mayTurnOff":
+    "If you do not want Propose first, you can turn it off here.",
   "home.day.judged": "Posts heard",
   "home.day.wouldSpeak": "Would have spoken up",
   "home.day.quiet": "Passed over",
@@ -277,8 +286,8 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.day.open": "View post",
   "home.day.none": "Nothing worth speaking up on.",
   "home.day.footer":
-    "Its offers go up in the channel. Nothing starts until a person presses Start.",
-  "home.day.turnOff": "Keep it off",
+    "A proposal is a post in the channel. Nothing starts until a person presses Start.",
+  "home.day.turnOff": "Turn off Propose first",
   "home.day.records": "View judgment records",
   "home.day.turnedOff":
     "Offering first is off. You can turn it back on on the agent's Slack page.",
@@ -413,9 +422,14 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "管理チャンネルにアプリが入っていません。そのチャンネルで /invite @{agent} を実行すると、公開のお知らせが投稿されます",
   "home.todo.effect.unknown":
     "エージェントの Slack 画面で状態を確認してください",
-  "home.day.title": "{name} が 1 日、静かに聞いていました",
+  "home.day.title": "{name} の初日の結果",
   "home.day.description":
-    "{since} から先に提案しています。聞いている間に声をかけようとした投稿はこの数でした。",
+    "最初の 1 日で投稿を {judged} 件聞き、その 1 日は {ended} に終わりました。",
+  "home.day.proposes": "今は先に提案しています。",
+  "home.day.noChannel":
+    "今は「すべての投稿」を聞くチャンネルがないため、先に提案しません。",
+  "home.day.mayTurnOff":
+    "「先に提案する」が不要な場合は、ここでオフにできます。",
   "home.day.judged": "聞いた投稿",
   "home.day.wouldSpeak": "声をかけようとした投稿",
   "home.day.quiet": "見送った投稿",
@@ -425,7 +439,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.day.none": "声をかけるほどの投稿はありませんでした。",
   "home.day.footer":
     "提案はチャンネルに投稿されます。人が「開始」を押すまで作業は始まりません。",
-  "home.day.turnOff": "オンにしない",
+  "home.day.turnOff": "「先に提案する」をオフにする",
   "home.day.records": "判断の記録を見る",
   "home.day.turnedOff":
     "先に提案するのをオフにしました。エージェントの Slack 画面でまたオンにできます。",
