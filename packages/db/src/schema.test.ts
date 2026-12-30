@@ -179,6 +179,7 @@ describe("database schema", () => {
       "egress_access_reporters",
       "egress_accesses",
       "egress_allow_request_agents",
+      "egress_allow_request_co_askers",
       "egress_allow_requests",
       "egress_bundle_entries",
       "egress_bundle_places",

@@ -293,6 +293,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "catalog_repository_github_apps",
     "credential_bindings",
     "egress_allow_request_agents",
+    "egress_allow_request_co_askers",
     "egress_allow_requests",
     "egress_bundle_entries",
     "egress_bundle_places",
