@@ -32,6 +32,7 @@ import type { RecoveryDecisionResult } from "./ports/session-control.ts";
 import type {
   AppendMessageResult,
   HandedReturn,
+  InputFiles,
   SessionInputOrigin,
   WokenBy,
 } from "./ports/session-unit-of-work.ts";
@@ -111,6 +112,8 @@ export function createSessionService(deps: SessionServiceDeps) {
       input: {
         idempotencyKey: string;
         body: PostSessionMessageRequest;
+        /** As `AppendMessageInput.files`; absent, `body.file_ids`. */
+        files?: InputFiles;
         origin?: SessionInputOrigin;
         traceContext?: string;
         /** As `AppendMessageInput.timeZone`. */
@@ -120,8 +123,14 @@ export function createSessionService(deps: SessionServiceDeps) {
         wokenBy?: WokenBy;
         /** As `AppendMessageInput.foundBySearch`. */
         foundBySearch?: AnswerChannelsRead;
+        /** As `AppendMessageInput.staysPrivate`. */
+        staysPrivate?: true;
+        /** As `AppendMessageInput.undoes`. */
+        undoes?: number;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
+        /** As `AppendMessageInput.readBefore`. */
+        readBefore?: unknown;
         /** What the agent that handed the session its work answers it. */
         handoffAnswer?: { messageId: string; readBefore: unknown };
         /** What came back of the work the session handed other agents. */
@@ -155,9 +164,14 @@ export function createSessionService(deps: SessionServiceDeps) {
         idempotencyKey: input.idempotencyKey,
         payloadHash: payloadHash(input.body),
         message: input.body.message,
-        ...(input.body.file_ids && { files: { ids: input.body.file_ids } }),
+        ...(input.files
+          ? { files: input.files }
+          : input.body.file_ids && { files: { ids: input.body.file_ids } }),
         limits: await inputLimits(),
         callerSubject: actor.subject,
+        ...(input.readBefore === undefined
+          ? {}
+          : { readBefore: input.readBefore }),
         ...(handoffAnswer !== undefined && {
           handoffMessageId: handoffAnswer.messageId,
           readBefore: handoffAnswer.readBefore,
@@ -180,6 +194,8 @@ export function createSessionService(deps: SessionServiceDeps) {
           : { conversationTurnId: input.conversationTurnId }),
         ...(input.wokenBy && { wokenBy: input.wokenBy }),
         ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
+        ...(input.staysPrivate && { staysPrivate: input.staysPrivate }),
+        ...(input.undoes && { undoes: input.undoes }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
       return appended(result, agentPrivate);

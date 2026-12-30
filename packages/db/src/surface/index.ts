@@ -39,6 +39,7 @@ export {
 } from "./dm-rows.ts";
 export { handedPostTaken } from "./handed-posts.ts";
 export { recordIntroductionDrafts } from "./introduction-drafts.ts";
+export { replyLate, sessionAnswerLate } from "./late-answers.ts";
 export { reportsTurns } from "./link-posting.ts";
 export {
   repliesJudgedOnTopic,
@@ -71,4 +72,7 @@ export {
   touchSlackPostAuthors,
 } from "./slack-post-authors.ts";
 export { openSlackRequestMark } from "./slack-request-marks.ts";
-export { withoutWithheldNames } from "./withheld-files.ts";
+export {
+  withoutWithheldFiles,
+  withoutWithheldNames,
+} from "./withheld-files.ts";

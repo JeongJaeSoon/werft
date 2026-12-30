@@ -27,9 +27,9 @@ test("both skill services get the one host reader", () => {
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       (node.expression.text === "createExtensionBundleService" ||
-        node.expression.text === "createSkillService")
+        node.expression.text === "skillServiceOn")
     ) {
-      const [options] = node.arguments;
+      const options = node.arguments.at(-1);
       const property =
         options !== undefined && ts.isObjectLiteralExpression(options)
           ? options.properties.find(
@@ -51,6 +51,6 @@ test("both skill services get the one host reader", () => {
   expect(declared).toEqual(["renderedHostExtractor"]);
   expect(hosts).toEqual({
     createExtensionBundleService: ["skillHosts"],
-    createSkillService: ["skillHosts"],
+    skillServiceOn: ["skillHosts"],
   });
 });

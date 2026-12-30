@@ -1,13 +1,13 @@
 # Slack 대화: 부르면 답하기(rollout on)
 
-대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, DM binding이 `mode:"on"`일 때 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 요청자 없는 대화 턴이 그 글의 스레드에서 돈다. 그 턴은 답하거나(`reply`) 답하지 않기(`no_reply`)만 고를 수 있다.
+대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, DM binding이 `mode:"on"`일 때 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. DM의 맨 위 글은 다르다: 이어지는 대화 하나라서 답은 스레드 없이 DM에 오고, 작업은 그 글의 스레드에서 하며 작업의 결과는 DM에도 함께 보인다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 요청자 없는 대화 턴이 그 글의 스레드에서 돈다. 그 턴은 답하거나(`reply`) 답하지 않기(`no_reply`)만 고를 수 있다.
 
 ## Sub-features
 
 - P-Z1-1 채널 멘션 → 👀 → 스레드 답
 - P-Z1-2 멘션 → 새 작업 → 진행 메시지 하나 → 완료 답글 하나
 - P-Z1-3 다른 맨 위 글의 후속 → 원래 작업으로 넘김 + 안내 한 줄
-- P-Z1-4 DM 맨 위 글 → 스레드 답, DM 작업 보고는 DM 스레드에만
+- P-Z1-4 DM 맨 위 글 → DM의 답, DM 작업 보고는 스레드에 달고 DM에도 보임
 - P-Z1-5 작업 스레드의 멈춤 단어("멈춰") → 멈춤, 상태 `active`
 - P-Z1-6 결정 없는 턴 세 번 → 다시 하기 안내와 실패 문구
 - P-Z1-7 듣지 않는 채널(`listen:"off"`)의 멘션 → 하루 한 번 안내
@@ -154,15 +154,16 @@ DM=D0Z1DM
 a0_event "$AID" plain "$DM" $((S + 4)) "" 'GATE-SPEC {"id":"z1-4a","steps":[{"tool":"mcp__conversation__reply","input":{"body":"z1 dm answer","reason":"asked in dm"}}],"final":"done"}'
 a0_event "$AID" plain "$DM" $((S + 5)) "" 'GATE-SPEC {"id":"z1-4b","steps":[{"tool":"mcp__conversation__spawn_task","input":{"goal":"z1 dm task","done_when":"the script ends","reason":"dm work"}}],"final":"dm task done","finalDelayMs":5000}'
 a0_settle; sleep 45
-z1_turns $((S + 4)) "$DM"; z1_turns $((S + 5)) "$DM"
+a0_sql "select t.state, t.decision, left(t.answer_text,20) answer, t.task_effect, p.floor from conversation_turns t join conversation_topics p on p.id=t.topic_id where t.origin='m2' and p.conversation_kind='dm' order by t.created_at"
 a0_sql "select thread_id, channel_id, role, session_id from session_links where channel_id='$DM'"
 a0_sql "select sh.scope from session_shares sh join session_links l on l.session_id=sh.session_id where l.channel_id='$DM'"
 z1_thread "$DM" $((S + 4)); z1_thread "$DM" $((S + 5))
+a0_mock /fake/messages | jq -c --arg c "$DM" '.messages[]|select(.channelId==$c)|{threadTs,broadcast:.options.reply_broadcast,text:(.text|.[0:60])}'
 DT=$(a0_val "select session_id from session_links where channel_id='$DM' limit 1")
 a0_sql "select count(*) filter (where channel_id<>'$DM' or thread_ts is distinct from '$(z1_ts $((S + 5)))') as elsewhere, count(*) as all_rows from slack_outbox where session_id='$DT'"
 ```
 
-기대: 첫 글의 턴 `decided`·`reply`, 답은 `threadTs` = 그 DM 글의 ts, 👀 하나, 상태 `["processing","active"]`. 둘째 글은 `spawn_task`·`opened`, link 하나(DM 스레드), 공유 범위 `private`. 그 작업의 outbox 줄은 모두 DM의 그 스레드이고(`elsewhere` 0), mock 글은 진행 메시지와 완료 답글 둘 다 같은 DM 스레드다.
+기대: 두 턴 모두 `floor` t(이어지는 대화)다. 첫 글은 `decided`·`reply`이고 답은 `threadTs` null, 그 글에 ✅ 하나이며 DM 바닥에는 상태를 걸지 않는다. 둘째 글은 `spawn_task`·`opened`이고 👀가 일이 끝나면 ✅로 바뀐다. link 하나(그 글의 스레드), 공유 범위 `private`. 그 작업의 outbox 줄은 모두 DM의 그 스레드이고(`elsewhere` 0), 완료 답글만 `broadcast` `"true"`라서 DM에도 보인다.
 
 ### P-Z1-5 — 멈춤 단어
 

@@ -82,6 +82,20 @@ const READS: Record<string, readonly Call[] | string> = {
     ],
     [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
   ],
+  "/v1/agents/{id}/dm/talk": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/dm-talk-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/dm/threads": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/dm-talk-reads.ts`, "sessionVisibleTo("],
+  ],
   "/v1/agents/{id}/dm/topics": [
     [
       `${PLATFORM}/conversations/direct-message-reads.ts`,

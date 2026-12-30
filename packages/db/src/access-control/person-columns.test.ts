@@ -17,6 +17,8 @@ const NAMES_A_PERSON =
 /** Columns that read like a person's and hold none. */
 const NOBODY = [
   "achievement_rules.superseded_by",
+  // Whether an agent or a person did, not which.
+  "conversation_message_threads.placed_by",
   // Which rule let it through.
   "egress_accesses.allowed_by",
   // A price list.

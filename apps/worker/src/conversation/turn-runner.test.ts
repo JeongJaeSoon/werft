@@ -17,6 +17,7 @@ import {
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTurnIdSchema,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -47,6 +48,7 @@ import {
   DECISION_ASKED_AGAIN,
   FILES_IN_TASKS_INSTRUCTIONS,
   laterInstructions,
+  NO_MEMORY_IN_TALK_INSTRUCTIONS,
   NO_MEMORY_INSTRUCTIONS,
   REMEMBER_BY_TASK_INSTRUCTIONS,
   turnInstructions,
@@ -1297,24 +1299,41 @@ describe("a conversation turn's repository read tools", () => {
     expect(told(["introduce", "no_reply"])).toBe(false);
   });
 
-  test("a turn that opens tasks is told how something is remembered: by a task when it reads its memory, not at all when that is off", () => {
+  test("a turn that opens tasks is told how something is remembered: by a task when it reads its memory, when that is off, not at all or by the talk that goes on", () => {
     const told = (
       decision_tools: ConversationRuntimeTurn["decision_tools"],
       memory_folders?: ConversationRuntimeTurn["memory_folders"],
+      handoff_tools?: ConversationRuntimeTurn["handoff_tools"],
     ) =>
-      turnInstructions({ ...turn, decision_tools, memory_folders })
+      turnInstructions({
+        ...turn,
+        decision_tools,
+        memory_folders,
+        handoff_tools,
+      })
         .map(({ text }) => text)
         .filter((text) =>
-          [REMEMBER_BY_TASK_INSTRUCTIONS, NO_MEMORY_INSTRUCTIONS].includes(
-            text,
-          ),
+          [
+            REMEMBER_BY_TASK_INSTRUCTIONS,
+            NO_MEMORY_INSTRUCTIONS,
+            NO_MEMORY_IN_TALK_INSTRUCTIONS,
+          ].includes(text),
         );
+    const record = [
+      { name: TALK_RECORD_TOOL, description: "Reads it.", input_schema: {} },
+    ];
     const folders = { key: "a", folders: ["me"], index: "# Memory", files: [] };
     expect(told(["reply", "spawn_task", "no_reply"], folders)).toEqual([
       REMEMBER_BY_TASK_INSTRUCTIONS,
     ]);
     expect(told(["reply", "spawn_task", "no_reply"])).toEqual([
       NO_MEMORY_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "spawn_task"], folders, record)).toEqual([
+      REMEMBER_BY_TASK_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "spawn_task"], undefined, record)).toEqual([
+      NO_MEMORY_IN_TALK_INSTRUCTIONS,
     ]);
     expect(told(["reply", "no_reply", "propose_task"], folders)).toEqual([]);
   });

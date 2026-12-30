@@ -340,7 +340,6 @@ async function asked(
       now: () => new Date(Date.now() + (options.afterMs ?? 1_000)),
       tasks: {
         spawn: async () => "none",
-        spawnWeb: async () => "none",
         route: async () => "none",
       } as never,
     });

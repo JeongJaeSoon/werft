@@ -65,6 +65,13 @@ export const ANSWER_DELETED = sql`EXISTS (
 export const wasRead = (refused: SQL): SQL =>
   sql`(${refused} IS NULL OR ${refused} IN (${sqlLiterals(CHANNEL_READ_WITHHELD_VALUES)}))`;
 
+/** Whether the turn `ct` was told of work done in a channel other than its own. */
+export const TOLD_WORK_ELSEWHERE = sql`EXISTS (
+  SELECT 1 FROM agent_work_reads wr
+  JOIN conversations wc ON wc.id = ct.conversation_id
+  WHERE wr.turn_id = ct.id
+    AND (wr.channel_ids <@ ARRAY[wc.channel_id]) IS NOT TRUE)`;
+
 /** Whether the turn `ct` read a channel other than its own, or work done in one. */
 const READ_ELSEWHERE = sql`(EXISTS (
   SELECT 1 FROM conversation_turn_channel_reads cr
@@ -72,11 +79,7 @@ const READ_ELSEWHERE = sql`(EXISTS (
   WHERE cr.turn_id = ct.id
     AND ${wasRead(sql`cr.refused`)}
     AND cr.channel_id IS DISTINCT FROM cc.channel_id)
-  OR EXISTS (
-  SELECT 1 FROM agent_work_reads wr
-  JOIN conversations wc ON wc.id = ct.conversation_id
-  WHERE wr.turn_id = ct.id
-    AND (wr.channel_ids <@ ARRAY[wc.channel_id]) IS NOT TRUE))`;
+  OR ${TOLD_WORK_ELSEWHERE})`;
 
 /**
  * What the turn `ct` left that no one was shown (why it decided so, the task

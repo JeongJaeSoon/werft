@@ -75,6 +75,7 @@ async function reply(text: string, scene: Scene = {}) {
     conversations: {
       findOrCreateConversation: async () => ({ id: "conv-1" }),
       findOrCreateThreadTopic: async () => ({ id: "topic-1" }),
+      findOrCreateFloorTopic: async () => "floor-1",
     } as never,
   });
   const event = {

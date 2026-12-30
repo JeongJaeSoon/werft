@@ -98,7 +98,6 @@ function pass(
       },
       tasks: {
         spawn: log("spawn"),
-        spawnWeb: async () => "none",
         route: log("route"),
       },
       calls: {
@@ -205,7 +204,7 @@ function pass(
         return { outcome: "rollout_off" };
       },
       setStatus: async (turn) => {
-        calls.push(`setStatus ${turn.thread.threadTs}`);
+        calls.push(`setStatus ${turn.thread?.threadTs}`);
         return true;
       },
       takeMs: 30_000,
@@ -525,9 +524,29 @@ const webDueOf = (
 
 // What only a Slack turn does: its task, its thread's status.
 const slackOnly = (calls: string[]) =>
-  calls.filter((call) =>
-    /^(spawn|route|claimReset|setStatus|retry) /.test(call),
-  );
+  calls.filter((call) => /^(claimReset|setStatus|retry) /.test(call));
+
+describe("endMentionTurns and a turn of a DM's own talk", () => {
+  test("is ended as a mention's is, with no status sent to a thread there is none of", async () => {
+    const turn = { ...dueOf(), thread: null };
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "completed", text: "answer" },
+      state: "decided",
+    });
+
+    const result = await run();
+
+    expect(calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `spawn ${turn.turnId}`,
+      `route ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+    expect(result).toMatchObject({ ended: 1, reset: 0 });
+  });
+});
 
 describe("endMentionTurns and a web input's turn", () => {
   test("a web turn that ended is ended once: its permit closed, its answer posted where it can be, no thread status sent, marked done", async () => {
@@ -541,6 +560,8 @@ describe("endMentionTurns and a web input's turn", () => {
 
     expect(calls).toEqual([
       `endTurn ${turn.turnId}`,
+      `spawn ${turn.turnId}`,
+      `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
       "waitedPast 10000",
@@ -560,6 +581,8 @@ describe("endMentionTurns and a web input's turn", () => {
 
     expect(waiting.calls).toEqual([
       `endTurn ${turn.turnId}`,
+      `spawn ${turn.turnId}`,
+      `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       "waitedPast 10000",
     ]);
@@ -573,6 +596,8 @@ describe("endMentionTurns and a web input's turn", () => {
     expect(await placed.run()).toMatchObject({ replied: 1 });
     expect(placed.calls).toEqual([
       `endTurn ${turn.turnId}`,
+      `spawn ${turn.turnId}`,
+      `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
       "waitedPast 10000",
@@ -589,6 +614,8 @@ describe("endMentionTurns and a web input's turn", () => {
     expect(await run()).toMatchObject({ replied: 0 });
     expect(calls).toEqual([
       `endTurn ${turn.turnId}`,
+      `spawn ${turn.turnId}`,
+      `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
       "waitedPast 10000",
@@ -700,6 +727,8 @@ describe("a try its writer never queued", () => {
     expect(calls).toEqual([
       `requeueWeb ${turn.turnId}`,
       `endTurn ${turn.turnId}`,
+      `spawn ${turn.turnId}`,
+      `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
       "waitedPast 10000",
@@ -737,6 +766,8 @@ describe("a try its writer never queued", () => {
         [
           ...(requeued === undefined ? [] : [`requeueWeb ${turn.turnId}`]),
           `endTurn ${turn.turnId}`,
+          `spawn ${turn.turnId}`,
+          `route ${turn.turnId}`,
           `reply ${turn.turnId}`,
           `confirmReset ${turn.turnId}`,
           "waitedPast 10000",
@@ -759,7 +790,7 @@ describe("a try its writer never queued", () => {
       `reply ${turn.turnId}`,
       `tell unfinished ${turn.turnId}`,
       `claimReset ${turn.turnId}`,
-      `setStatus ${turn.thread.threadTs}`,
+      `setStatus ${turn.thread?.threadTs}`,
       `confirmReset ${turn.turnId}`,
       "waitedPast 10000",
     ]);

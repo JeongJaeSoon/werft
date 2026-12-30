@@ -39,6 +39,7 @@ const workOf = (over: Partial<StoredWorkDetail> = {}): StoredWorkDetail => ({
   link: null,
   sources: [],
   channels: [],
+  staysPrivate: false,
   events: { ownerId: "owner", after: "ev_0" },
   wordless: false,
   ...over,

@@ -902,7 +902,7 @@ ap_web POST "/v1/agents/$AID/dm/messages" "$(jq -nc --arg b "$SPEC" '{topic_id:n
 ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-on-1","body":"another body"}'
 ```
 
-기대: 1은 409 `AGENT_NOT_RUNNABLE`(`details.reason_code` `dm_off`)이고 세 수가 `0|0|0`이다. 2의 쓰기는 201 `{"id":…,"topic_id":…,"seq":1,"mirror":"not_target","not_started":null}`. 몇 초 뒤 주제 읽기의 글은 `source` `web`이고 턴 하나가 `attempt` 1·`ended`·`reply`·`decided`·`answer` `web dm answer`다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 턴 줄은 `requester_kind` `user`, `requester_id`는 owner다. 3의 첫째는 201로 같은 `id`·`seq`, 둘째는 409 `IDEMPOTENCY_CONFLICT`이고 m2 턴 수는 그대로다. 결정 없는 대본(`"steps":[]`)을 쓰면 그 글의 턴이 결정 없이 끝나 다시 시도되고, 셋째 줄이 `gave_up_after_retries`로 끝난다.
+기대: 1은 409 `AGENT_NOT_RUNNABLE`(`details.reason_code` `dm_off`)이고 세 수가 `0|0|0`이다. 2의 쓰기는 201 `{"id":…,"topic_id":…,"seq":1,"mirror":"not_target","not_started":null}`. 몇 초 뒤 주제 읽기의 글은 `source` `web`이고 턴 하나가 `attempt` 1·`ended`·`reply`·`decided`·`answer` `web dm answer`다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 턴 줄은 `requester_kind` `user`, `requester_id`는 owner다. 3의 첫째는 201로 같은 `id`·`seq`, 둘째는 409 `IDEMPOTENCY_CONFLICT`이고 m2 턴 수는 그대로다. 결정 없는 대본(`"steps":[]`)을 쓰면 그 글의 턴이 결정 없이 끝나 다시 시도되고, 셋째 줄이 `gave_up_after_retries`로 끝난다. `topic_id`를 null로 쓴 글은 모두 이어지는 한 대화라서 응답의 `topic_id`가 같고, 쓴 차례대로 하나씩 답한다. 아래의 읽기에는 앞의 글도 함께 나오니 마지막 글을 본다.
 
 ```sh
 # Actor: owner. 4) 받은 뒤 시작 전에 끈 글. 런타임을 멈추고 45초(묻는 간격의 두 배) 뒤에 쓴다.
@@ -926,6 +926,36 @@ ap_web POST "/v1/agents/$AID/dm/messages/<2의 id>/mirror" '{}'
 ```
 
 기대: 4의 쓰기는 201 `not_started` null이고, 끄기 전 턴은 `waiting`(`reason` `queued`)이다. 끈 뒤 턴은 `ended`·`end_reason` `dm_turned_off`이고 줄은 `ended`(`{"outcome":"failed","reason":"dm_turned_off"}`)다. 멈춘 직후(45초 전)에 쓰면 멈추던 런타임의 열린 요청이 턴을 가져가 줄이 `leased`로 남고, 끄기가 그 턴을 끝내지 않는다. 5의 쓰기는 201 `not_started` `rollout_not_on`·턴 없음이고, 끈 뒤 읽기는 `not_started` `dm_off`다. 6의 key는 403 `FORBIDDEN`(`This principal does not hold conversation.post`)이고, 쓸 수 있는 개인 key라 `reason_code`는 `role`이다(폐기했거나 DB에 없는 key는 `disabled`). 그리고 `authz_decisions`에 `conversation.post` deny 한 줄이 는다. 거울이 `not_target`인 글의 다시 보내기는 409 `REVISION_CONFLICT`(`reason_code` `not_unconfirmed`)다. 소스: `apps/control-host/src/api/routes/surface/direct-message-writes.ts`, `packages/platform/src/conversations/direct-message-writes.ts`, `web-inputs.ts`.
+
+## P-WEBDM-MOVE — 웹 DM의 스레드와 말 옮기기
+
+전제: P-WEBDM-WRITE의 2까지(에이전트가 켜져 있다). 다른 사람의 확인에는 P-API-MEMBERS의 `member`.
+
+```sh
+# Actor: owner. 1) 일을 맡기면 스레드가 생기고, 그 답은 대화에도 보인다.
+ap_as owner
+dm_talk() { ap_web GET "/v1/agents/$AID/dm/talk" | head -1 | jq -c '.items[]|{kind,id,threads,text}'; }
+dm_threads() { ap_web GET "/v1/agents/$AID/dm/threads" | head -1 | jq -c '.items[]|{id,group,session:.session.id,from_talk}'; }
+dm_say() { ap_web POST "/v1/agents/$AID/dm/messages" "$(jq -nc --arg k "$1" --arg b "$2" '{topic_id:null,client_message_id:$k,body:$b}')" | head -1; }
+dm_say move-1 'GATE-SPEC {"id":"move-1","steps":[{"tool":"mcp__conversation__spawn_task","input":{"goal":"notes","done_when":"done","reason":"work"}}],"final":"notes done"}'
+dm_say move-2 'GATE-SPEC {"id":"move-2","steps":[{"tool":"mcp__conversation__spawn_task","input":{"goal":"tests","done_when":"done","reason":"work"}}],"final":"tests done"}'
+sleep 60; dm_talk; dm_threads
+# 2) 에이전트가 첫 스레드로 보낸 말. <A>와 <B>는 위 두 스레드의 id, <세션 A>는 A의 session이다.
+dm_say move-3 'GATE-SPEC {"id":"move-3","steps":[{"tool":"mcp__conversation__route_to_task","input":{"task_id":"<세션 A>","reason":"same work"}}],"final":"went on"}'
+sleep 40
+# 3) B로, 새 스레드로 옮긴다. <M>은 move-3의 id다.
+ap_web POST "/v1/agents/$AID/dm/messages/<M>/move" '{"from_topic_id":"<A>","to":{"kind":"thread","topic_id":"<B>"}}'
+sleep 40; dm_talk; dm_threads
+ap_web POST "/v1/agents/$AID/dm/messages/<M>/move" '{"from_topic_id":"<B>","to":{"kind":"new_thread"}}'
+sleep 40; dm_talk; dm_threads
+# Actor: member. 4) 남의 대화는 비어 있고, 말도 스레드의 세션도 없는 것이다.
+ap_as member
+dm_talk; dm_threads
+ap_web POST "/v1/agents/$AID/dm/messages/<M>/move" '{"from_topic_id":"<A>","to":{"kind":"talk"}}'
+ap_web GET "/v1/sessions/<세션 A>"
+```
+
+기대: 1의 두 말에는 `threads`가 하나씩(`placed_by` `agent`) 있고, `answer`의 `text`는 `notes done`과 `tests done`이다. 3의 옮기기는 200과 옮겨 간 `topic_id`이고, 같은 요청을 다시 보내도 같은 답이다. 옮긴 말의 `threads`는 새 자리 하나(`placed_by` `person`)이고, 떠난 스레드의 `from_talk`에는 `moved` true와 되돌리는 턴 `undo_turn_id`가 남는다. 떠난 스레드가 되돌리며 한 답은 대화에 나오지 않는다. 4의 목록은 200에 빈 줄이고 옮기기와 세션은 404다.
 
 ## P-WEB-FILES — 웹에서 파일 주고받기
 

@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { placeFloor } from "./floor-topics.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 export async function linkIntroductionThread(
@@ -28,7 +29,7 @@ export async function linkIntroductionThread(
 /**
  * Gives a web input the Slack post that mirrored it as its alias, and its
  * topic too when the post opened the thread (`threadTs` "") and the topic
- * had none. Called in the transaction that records the post. An input with
+ * had none; a DM's own talk is noted as in that channel instead. Called in the transaction that records the post. An input with
  * an alias already keeps it.
  *
  * The input row is written before the message's mark lock is taken: a
@@ -80,6 +81,7 @@ export async function linkInputAlias(
     lockSlackSourceMark({ workspaceId: input.workspaceId, ...place }),
   );
   if (input.threadTs !== "") return "linked";
+  if (await placeFloor(tx, linked.topic_id, place)) return "linked";
   const placeTopic = sql`
     UPDATE conversation_topics SET
       slack_team_id = ${place.teamId},

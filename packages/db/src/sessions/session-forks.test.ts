@@ -498,6 +498,19 @@ describe("opening a fork's session", () => {
     ).toEqual([]);
   });
 
+  test("[보안] a fork of one that stays its person's does not open for others", async () => {
+    const fork = await copiedFork();
+    await db
+      .update(sessions)
+      .set({ staysPrivate: true })
+      .where(eq(sessions.id, source));
+    expect(
+      await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+        await openInput(fork.id),
+      ),
+    ).toEqual({ outcome: "fork_not_copied", status: null });
+  });
+
   test("a copied fork opens the session under the fork's id, with the copied checkpoint as its pointer and its first input queued", async () => {
     const requestKey = randomUUID();
     const fork = await copiedFork(requestKey);
@@ -645,7 +658,8 @@ describe("opening a fork's session", () => {
       db,
       source,
       SESSION_COLUMNS.filter(
-        (name) => ![...read, "legacyRuntimeConfigs"].includes(name),
+        (name) =>
+          ![...read, "legacyRuntimeConfigs", "staysPrivate"].includes(name),
       ),
     );
     await createPostgresSessionUnitOfWork(db).acceptInputAtomic(

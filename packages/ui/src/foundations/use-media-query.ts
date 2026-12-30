@@ -12,6 +12,9 @@ function listen(query: string, onChange: () => void): () => void {
   return () => list.removeListener(onChange);
 }
 
+/** The screens where a talk's threads have a column beside it: `talk-beside:` in CSS. */
+export const TALK_BESIDE_QUERY = "(width >= 75rem)";
+
 /**
  * Whether a media query matches now, following changes. Where there is no
  * `matchMedia` (a server render, an old test DOM) it answers `fallback`.

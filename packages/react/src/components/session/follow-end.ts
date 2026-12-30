@@ -100,6 +100,12 @@ export function useFollowEnd(scope: string, latest: string) {
     setBehind(false);
   }, [element, pin]);
 
+  // Before the page itself scrolls to a line: that scroll looks like no
+  // input of the reader's, and the next resize would take it back.
+  const leaveEnd = useCallback(() => {
+    atEnd.current = false;
+  }, []);
+
   useEffect(() => {
     if (!element) return;
     lastTop.current = element.scrollTop;
@@ -177,5 +183,5 @@ export function useFollowEnd(scope: string, latest: string) {
     if (!follow(element) && latest !== before.latest) setBehind(true);
   }, [scope, latest, element, follow]);
 
-  return { ref: setElement, element, behind, scrollable, toEnd };
+  return { ref: setElement, element, behind, scrollable, toEnd, leaveEnd };
 }

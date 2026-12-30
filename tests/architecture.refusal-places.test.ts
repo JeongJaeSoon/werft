@@ -116,6 +116,7 @@ const aside: Record<string, { count: number; why: string }> = {
     why: "where a note goes once its button is gone",
   },
   "apps/web/src/routes/conversation-runtimes.tsx": { count: 1, why: CONFIRMED },
+  "apps/web/src/routes/dm-talk.tsx": { count: 1, why: MOVED },
   "apps/web/src/routes/hidden-conversations.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/invites.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/layout.tsx": {

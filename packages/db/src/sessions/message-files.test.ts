@@ -185,8 +185,8 @@ describe("the files of a DM's messages", () => {
     await attachMessageFiles(db, early, { inputId: first });
     await attachMessageFiles(db, late, { inputId: second });
     expect(await untakenFilesOf(db, [first, second])).toEqual([
-      early[1] as string,
-      ...late,
+      { id: early[1] as string, inputId: first },
+      ...late.map((id) => ({ id, inputId: second })),
     ]);
   });
 

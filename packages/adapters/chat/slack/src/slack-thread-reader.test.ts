@@ -855,6 +855,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         },
         readTooMuch: async () => false,
         markInternalRead: unused,
+        markNotesRead: async () => {},
         withheldAmong: async () => [],
         endedTurns: unused,
         openTasks: unused,

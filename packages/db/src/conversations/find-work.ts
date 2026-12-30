@@ -31,6 +31,7 @@ import {
   type StoredAddressRequest,
   sessionAlias,
   sessionCleanedUp,
+  shareScopeOf,
   toldSession,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -40,6 +41,7 @@ import { proposalOfHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { POST_DELETED } from "./input-texts.ts";
 import { lookAroundPlace } from "./look-around-proposals.ts";
 import { standaloneTaskOf } from "./standalone-tasks.ts";
+import { handedUnknownMemory } from "./talk-messages.ts";
 
 /** Read past what is shown, for a secret across its end to be masked whole. */
 const READ_CHARS = WORK_TEXT_CHARS + 8_192;
@@ -64,6 +66,7 @@ type WorkRow = {
   address_requests: StoredAddressRequest[] | null;
   pull_requests: { url: string; state: string }[] | null;
   channels: string[] | null;
+  stays_private: boolean;
   wordless: boolean;
   request_sources: unknown;
   answer_sources: unknown;
@@ -231,6 +234,8 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         THEN ARRAY(SELECT pc.channel_id FROM conversations pc
             WHERE pc.id = ${s}.parent_conversation_id AND pc.kind = 'channel')
           || coalesce(${s}.told_channel_ids, '{}') END AS channels,
+      (${s}.stays_private OR (${shareScopeOf("sessions")} = 'private'
+        AND ${handedUnknownMemory(sql`${s}.id`)})) AS stays_private,
       ${wordless} AS wordless, first.sources AS request_sources,
       CASE WHEN ${notPosted} THEN ended.sources ELSE done.sources END
         AS answer_sources, ${hits} AS hits`,
@@ -291,6 +296,8 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
       -- Its card said it there, wherever it was read.
       CASE WHEN c.kind = 'channel' THEN ARRAY[c.channel_id]
         ELSE '{}'::text[] END AS channels,
+      -- A turn of a DM wrote it, which may have held the agent's notes.
+      c.kind = 'dm' AS stays_private,
       false AS wordless,
       (SELECT jsonb_build_object('direct', jsonb_agg(jsonb_build_object(
           'team_id', ps.team_id, 'channel_id', ps.channel_id, 'ts', ps.ts)))
@@ -377,6 +384,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
           ...(row.answer === null ? [] : [row.answer_sources]),
         ].filter((sources) => sources !== null),
         channels: row.channels,
+        staysPrivate: row.stays_private,
       }),
     );
   }

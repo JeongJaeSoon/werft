@@ -6,12 +6,15 @@ import {
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { SessionInputOrigin } from "../sessions/ports/session-unit-of-work.ts";
+import type { ChannelReadStanding } from "./channel-read-gate.ts";
 import {
   type ConversationRouteStore,
   type ConversationRouteTask,
   type PendingConversationRoute,
   routeConversationTurn,
 } from "./conversation-routes.ts";
+import { sourceSetOf } from "./source-sets.ts";
+import type { TalkTold } from "./talk-told.ts";
 import type { AuthorStanding, CarriedAuthors } from "./text-authors.ts";
 
 const TURN = "00000000-0000-4000-8000-000000000001" as ConversationTurnId;
@@ -34,7 +37,33 @@ const ROUTE = {
   requesterUserId: "u",
   subject: { subject: { kind: "user" } },
   sources: null,
+  dm: null,
 } as unknown as PendingConversationRoute;
+
+const unasked = async (): Promise<never> => {
+  throw new Error("not called");
+};
+/** A person's own message is their words alone: nothing is asked of them. */
+const UNREAD = {
+  channelReads: { standing: unasked },
+  talk: { told: unasked, readsItsMemory: unasked },
+};
+
+const reading = (
+  held: TalkTold | null,
+  standing: Partial<ChannelReadStanding> = {},
+) => ({
+  channelReads: {
+    standing: async () => ({
+      open: true,
+      elsewhere: false,
+      channels: [],
+      found: null,
+      ...standing,
+    }),
+  },
+  talk: { told: async () => held, readsItsMemory: async () => true },
+});
 
 /**
  * Another run of the same turn writes its input while this one is on its
@@ -90,6 +119,7 @@ function harness(lands: "settle" | "authorize") {
         carriedAuthors: async () => {
           throw new Error("not called");
         },
+        ...UNREAD,
         codeChannels: {
           ofLink: async () => {
             throw new Error("not called");
@@ -147,6 +177,10 @@ function standalone(options: {
   /** Slack took the line only the requester sees; true unless said. */
   heard?: boolean;
   route?: PendingConversationRoute;
+  /** What the turn held beside its message; not to be asked unless given. */
+  held?: TalkTold | null;
+  /** What it read of other channels; nothing unless given. */
+  standing?: Partial<ChannelReadStanding>;
 }) {
   const steps: string[] = [];
   const settled: [string, unknown, unknown][] = [];
@@ -182,6 +216,9 @@ function standalone(options: {
           },
         },
         carriedAuthors: options.carriedAuthors ?? (async () => []),
+        ...(options.held === undefined
+          ? UNREAD
+          : reading(options.held, options.standing)),
         codeChannels: {
           ofLink: async (linkId) => {
             steps.push(`judge:${linkId}`);
@@ -329,19 +366,79 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
         handed.push(input);
       },
       route: { ...DM_ROUTE, wokenBy },
+      held: { sources: sourceSetOf(null), notes: false, readIn: [] },
     });
     expect(await h.run()).toBe("routed");
     expect(h.settled).toEqual([["routed", null, null]]);
     const input = handed[0]?.[2] as {
       wokenBy: unknown;
+      staysPrivate?: true;
       body: { message: string };
       origin: SessionInputOrigin;
     };
+    expect(input.staysPrivate).toBeUndefined();
     expect(input.wokenBy).toEqual(wokenBy);
     expect(input.body.message).toStartWith("No one asked just now");
     expect(input.body.message).toEndWith("<<<DATA\n| carry on\nDATA>>>");
     // The post that asked is an earlier turn's input already.
     expect(input.origin.intake).not.toHaveProperty("topic");
+  });
+
+  test.each<[string, Partial<ChannelReadStanding>]>([
+    ["another channel", { elsewhere: true, channels: ["C0OTHER"] }],
+    [
+      "a search",
+      {
+        found: {
+          history: [],
+          search: [{ id: "C0OTHER", name: "other" }],
+          found_at: "2026-12-29T00:00:00.000Z",
+        },
+      },
+    ],
+  ])(
+    "[보안] what a woken turn read of %s stays the person's own where it is handed on",
+    async (_, standing) => {
+      const handed: unknown[][] = [];
+      const h = standalone({
+        found: { kind: "standalone" },
+        append: async (...input) => {
+          handed.push(input);
+        },
+        route: {
+          ...DM_ROUTE,
+          wokenBy: { method: "follow_up", follow_up_id: crypto.randomUUID() },
+        },
+        held: { sources: sourceSetOf(null), notes: false, readIn: [] },
+        standing,
+      });
+      expect(await h.run()).toBe("routed");
+      expect(handed[0]?.[2]).toMatchObject({ staysPrivate: true });
+    },
+  );
+
+  test("[보안] a woken turn that kept no telling of what it held hands nothing on", async () => {
+    const h = standalone({
+      found: { kind: "standalone" },
+      route: {
+        ...DM_ROUTE,
+        wokenBy: { method: "follow_up", follow_up_id: crypto.randomUUID() },
+      },
+      held: null,
+    });
+    expect(await h.run()).toBe("failed");
+    expect(h.steps).toEqual(["settle:failed"]);
+    expect(h.settled).toEqual([["failed", "routeFailed", null]]);
+  });
+
+  test("a message taken on over a day ago is not handed on", async () => {
+    const h = standalone({
+      found: { kind: "standalone" },
+      route: { ...DM_ROUTE, late: true },
+    });
+    expect(await h.run()).toBe("failed");
+    expect(h.steps).toEqual(["settle:failed"]);
+    expect(h.settled).toEqual([["failed", "taskLate", null]]);
   });
 
   describe.each([
@@ -514,6 +611,7 @@ describe("routeConversationTurn on what its turn read", () => {
         authorization: { authorize: notCalled },
         sessions: { appendMessage: notCalled },
         carriedAuthors: notCalled,
+        ...UNREAD,
         codeChannels: { ofLink: notCalled },
         tellRequester: notCalled,
         connectUrl: "https://example.test/connect",

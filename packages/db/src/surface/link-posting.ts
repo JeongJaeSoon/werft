@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { openedByTurn } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
@@ -157,6 +158,8 @@ export const owesInstruction = (
   return sql`(
   coalesce(${turn.channel} IN ('web', 'api'), false)
   AND NOT ${turnIsRetry(alias)}
+  -- Work a web message opened: the thread is under that very message.
+  AND NOT (${turn.sequence} = 1 AND ${openedByTurn(link)})
   AND ${turn.createdAt} >= ${link}.created_at
   AND ${mirrorsInstructions(link)}
   AND NOT ${link}.muted

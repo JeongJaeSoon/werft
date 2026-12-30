@@ -819,6 +819,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
             sources: { keys: [], overflow: false },
             instructionsLeftOut: false,
             internal: true,
+            dm: null,
           };
         },
         recordsDeletedAt: async () => null,
@@ -849,6 +850,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
         toldWork: false,
         answer: result.text,
       };
@@ -905,6 +907,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
         toldWork: false,
       };
     };
@@ -955,6 +958,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
                 turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),
                 answer: earlier,
                 posted: true,
+                held: { sources: [], notes: false },
                 endedAt: new Date(),
               },
             ],
@@ -998,6 +1002,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
         toldWork: false,
       };
       return result.outcome;

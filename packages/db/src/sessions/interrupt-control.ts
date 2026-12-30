@@ -282,6 +282,7 @@ export function createPostgresTurnInterrupts(
                 .select({
                   id: turns.id,
                   sequence: turns.sequence,
+                  askedSequence: turns.askedSequence,
                   status: turns.status,
                   attemptId: turns.attemptId,
                 })
@@ -348,6 +349,9 @@ export function createPostgresTurnInterrupts(
         await sources.handingSessionStopped(tx, {
           sessionId,
           askedBy: turnOnly,
+          ...(input.ofMessage && {
+            asked: turn.askedSequence ?? turn.sequence,
+          }),
         });
         if (!input.fromThread && (open || (parked && !keepParked))) {
           await sources.stoppedOutside(tx, {
