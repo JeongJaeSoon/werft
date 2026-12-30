@@ -115,6 +115,7 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "model_migrated",
   "catalog_mcp_skipped",
   "no_approver",
+  "unattended_refusal",
   // A push or a pull request the platform makes after a turn did not happen.
   "github_action_failed",
   // GitHub, asked later, has the pull request of a call whose answer never
@@ -124,7 +125,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // before an idle exit, by command name (stoppedBackgroundCommands), with
   // `reason: "seat_handover"` when it was stopped early for a waiting person,
   // `"worker_change"` when it was so that a new worker takes the next turn,
-  // `"turn_interrupted"` when it went with a turn that was interrupted.
+  // `"turn_interrupted"` when it went with a turn that was interrupted. The
+  // control plane stores STOPPED_BY_PERSON_FIELD beside a wrong reason.
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
@@ -270,6 +272,18 @@ export const noApproverEventDataSchema = z
     subtype: z.literal("no_approver"),
     request_id: requestIdSchema,
     place: approvalPlaceSchema,
+  })
+  .strict();
+// A request of a routine's run, refused without asking anyone as no one is
+// there to answer. Written once per request. `tool` is absent for a question;
+// `reason` is auto mode's own words, when it refused the call.
+export const unattendedRefusalEventDataSchema = z
+  .object({
+    type: z.literal("system"),
+    subtype: z.literal("unattended_refusal"),
+    request_id: requestIdSchema,
+    tool: z.string().min(1).optional(),
+    reason: z.string().min(1).optional(),
   })
   .strict();
 export const GITHUB_ACTION_FAILURE_VALUES = [
@@ -481,11 +495,11 @@ const sseEnvelopeSchema = z.object({
   attempt_id: attemptIdSchema.nullable(),
   source_deleted_at: timestampSchema.optional().meta({
     description:
-      "Present on an event of a turn whose instruction Slack deleted (the turn's `source_deleted_at`): its text is left out. An `assistant` or `tool_use` keeps its `type` and the tool call's `id` and `name`, with an empty `input`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` an empty `input`; a `result` its `type`, `subtype`, `usage`, `turn` (with a null `terminal_reason`) and `runtime`; an engine's `system` event its `type` and `engine_event`, the platform's own as it is; an `error` its `code`, with a fixed `message`; a `status` event no `title`. Absent otherwise. A client that already streamed the event reads it again to see it withheld.",
+      "Present on an event of a turn whose instruction Slack deleted (the turn's `source_deleted_at`): its text is left out. An `assistant` or `tool_use` keeps its `type` and the tool call's `id` and `name`, with an empty `input`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` an empty `input`; a `result` its `type`, `subtype`, `usage`, `turn` (with a null `terminal_reason`) and `runtime`; an engine's `system` event its `type` and `engine_event`, the platform's own as it is, but for the `reason` of `unattended_refusal`; an `error` its `code`, with a fixed `message`; a `status` event no `title`. Absent otherwise. A client that already streamed the event reads it again to see it withheld.",
   }),
   files_withheld: z.enum(FILES_WITHHELD_VALUES).optional().meta({
     description:
-      "Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.",
+      "Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.",
   }),
   occurred_at: timestampSchema.meta({
     description:
@@ -552,6 +566,10 @@ export const consoleEventSchema = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("sessions"),
     data: z.object({ items: z.array(consoleSessionChangeSchema).min(1) }),
+  }),
+  z.object({
+    event: z.literal("talk"),
+    data: z.object({ agent_id: z.uuid() }),
   }),
   z.object({ event: z.literal("resync"), data: z.object({}) }),
 ]);

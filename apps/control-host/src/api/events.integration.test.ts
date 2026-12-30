@@ -275,6 +275,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
         authorization: createAuthorizationPolicy(),
         reader: createPostgresConsoleChanges(db),
       }),
+      hiddenAgentRefs: async () => {
+        throw new Error("no DM here");
+      },
       logger,
     });
     consoleApp = createApiApp({

@@ -15,7 +15,7 @@ outcome: "Werft의 바깥 통신을 갈래별로 설명하고 방화벽 규칙�
 
 등록하거나 켠 것 가운데 다음은 [허용 주소](/agents/network-access)에 적지 않아도 열린다.
 
-- GitHub를 켠 에이전트의 세션이 부르는 GitHub API(`api.github.com`, GitHub Enterprise Server는 등록한 주소). Werft가 붙이는 것은 [GitHub App의 읽기 전용 token](/integrations/github#session-github)이다.
+- GitHub를 켠 에이전트의 세션이 부르는 GitHub API(`api.github.com`, GitHub Enterprise Server는 등록한 주소). Werft가 붙이는 것은 [GitHub App의 읽기 전용 token](/integrations/github-work#session-github)이다.
 - 워크스페이스 오너가 등록한 [API 연결의 주소](/agents/secrets#api-connection-addresses)
 - [공개 웹 읽기](/agents/web-reading#public-web-read)를 켠 경우의 공개 주소(읽기 전용, 기본은 꺼짐)
 - 모델 연결, 저장소, MCP 서버처럼 Werft가 [전용 길로 여는 주소](/agents/network-access#credential-addresses)
@@ -53,7 +53,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 설정했다면 tr
 
 워크스페이스 오너가 [공개 웹 읽기](/agents/web-reading#public-web-read)를 켜면 표에 없는 공개 주소도 이름으로 접속할 때 읽기 전용(`GET`, `HEAD`, `OPTIONS`)으로 열린다. 이때도 요청의 주소와 헤더에 값을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열린다. 기본은 꺼짐이다.
 
-허용 주소로 나가는 LLM 서비스 호출은 모델 연결(사내 litellm 등)을 거치지 않으므로 Werft의 사용량과 비용에 잡히지 않는다. `api.github.com`을 허용하면 GitHub를 끈 에이전트의 세션이 자기 token으로 GitHub API를 직접 부를 수 있고, 이 호출은 Werft의 push 정책과 검사, 기록을 거치지 않는다. GitHub를 켠 에이전트의 세션은 허용하지 않아도 [GitHub App의 읽기 전용 token](/integrations/github#session-github)으로 부르고, 자기 token은 떼어 내고 보낸다. 허용 주소에 더하지 않은 GitHub API는 읽기만 된다.
+허용 주소로 나가는 LLM 서비스 호출은 모델 연결(사내 litellm 등)을 거치지 않으므로 Werft의 사용량과 비용에 잡히지 않는다. `api.github.com`을 허용하면 GitHub를 끈 에이전트의 세션이 자기 token으로 GitHub API를 직접 부를 수 있고, 이 호출은 Werft의 push 정책과 검사, 기록을 거치지 않는다. GitHub를 켠 에이전트의 세션은 허용하지 않아도 [GitHub App의 읽기 전용 token](/integrations/github-work#session-github)으로 부르고, 자기 token은 떼어 내고 보낸다. 허용 주소에 더하지 않은 GitHub API는 읽기만 된다.
 
 ## 시스템이 에이전트 대신 통과시키는 통신 [#brokered]
 
@@ -69,7 +69,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 설정했다면 tr
 | 기본 켜짐·꺼짐 | 꺼짐. App을 연결하고 에이전트 **GitHub** 화면에서 저장소를 켜야 한다. | 꺼짐. 등록한 서버가 없다. | 꺼짐. Slack 앱을 설치해야 한다. | 등록한 저장소와 설정한 object store만 |
 | 에이전트 관리자나 오너가 끄는 법 | **GitHub** 화면의 저장소 스위치를 끈다. push만 막으려면 GitHub의 저장소 규칙을 쓴다. | 서버를 지우거나 [도구 권한](/agents/mcp-servers#per-tool-permissions)에서 막는다. | Slack 앱을 설치하지 않거나 제거한다. | 에이전트에서 저장소를 뺀다. |
 
-GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만 동작한다. 저장소 스위치를 처음 켜면 push 정책은 `allow`로 저장된다([GitHub 연동](/integrations/github)). 세션 안의 `git push`는 Werft 서버가 받아 [검사한 뒤](/integrations/github#git-push) App 이름으로 보낸다. 세션이 등록한 저장소의 Git 호스트로 직접 push하는 길은 없다. 다른 호스트를 허용 주소로 열고 세션이 키를 들고 있으면 push가 닿을 수 있다.
+GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만 동작한다. 저장소 스위치를 처음 켜면 push 정책은 `allow`로 저장된다([GitHub 연결](/integrations/github)). 세션 안의 `git push`는 Werft 서버가 받아 [검사한 뒤](/integrations/github-work#git-push) App 이름으로 보낸다. 세션이 등록한 저장소의 Git 호스트로 직접 push하는 길은 없다. 다른 호스트를 허용 주소로 열고 세션이 키를 들고 있으면 push가 닿을 수 있다.
 
 워크스페이스 오너가 [API 연결](/agents/secrets#api-connections)을 등록하면 그 주소가 열린다. 워크스페이스 연결은 모든 에이전트에, 에이전트의 연결은 그 에이전트에만 적용된다. 에이전트 관리자가 등록한 연결은 [주소를 새로 열지 않는다](/agents/secrets#api-connection-addresses). egress proxy는 HTTPS를 풀어 보는 요청에만 저장한 키를 붙이고, 요청마다 한 줄을 남긴다.
 

@@ -483,7 +483,7 @@ export function CallChips({
   return (
     <ul
       data-slot="call-chips"
-      className="m-0 flex w-full list-none flex-wrap items-center gap-2 p-0"
+      className="m-0 flex min-w-0 list-none flex-wrap items-center gap-2 p-0"
     >
       {chips.map(({ key, label, without }) => (
         <li

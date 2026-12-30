@@ -261,6 +261,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "agent_github_settings",
     "agent_identities",
     "agent_pull_request_settings",
+    "agent_routine_digests",
     "agent_team_changes",
     "agent_team_periods",
     "agent_usage",

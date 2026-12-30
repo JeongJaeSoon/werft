@@ -7,6 +7,7 @@ import { useSlackApprovalStart } from "../../../components/slack-approvals.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useAppServices } from "../../../services.tsx";
 import { useSlackState } from "./queries.ts";
+import { appDeletedKey } from "./shared.ts";
 
 /**
  * The agent's Slack app and what can be done to it: make and install,
@@ -35,14 +36,17 @@ export function useSlackApp(agentId: string) {
   const connect = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: async () => {
-      if (!record || record.uncertain)
+      if (!record || record.uncertain) {
         await unwrap(
           client.POST("/v1/agents/{id}/slack/app", {
             params: { path: { id: agentId } },
             body: { replace_uncertain: record?.uncertain === true },
           }),
         );
-      await refresh();
+        // Not waited for: among what it reads are Slack's own channels, and
+        // the button would say it is at work until Slack answers.
+        void refresh();
+      }
       return unwrap(
         client.POST("/v1/agents/{id}/slack/install/start", {
           params: { path: { id: agentId } },
@@ -66,18 +70,7 @@ export function useSlackApp(agentId: string) {
       );
     },
     onSuccess: async (deleted) => {
-      const cleanup = deleted?.slack_cleanup;
-      setNotice(
-        t(
-          cleanup?.bot_token_unreadable
-            ? "slack.deletedTokenUnreadable"
-            : cleanup?.retrying
-              ? "slack.deletedStillCleaning"
-              : cleanup?.outcome === "failed"
-                ? "slack.deletedCleanupFailed"
-                : "slack.deleted",
-        ),
-      );
+      setNotice(t(appDeletedKey(deleted?.slack_cleanup)));
       await refresh();
     },
   });

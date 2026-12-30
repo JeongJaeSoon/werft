@@ -23,7 +23,7 @@ import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx"
 import {
   HiddenSession,
   SessionHideRequest,
-  SessionMenu,
+  useSessionHideMenu,
 } from "../components/own-conversation-hiding.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { reasonCode, reasonKey } from "../components/refusal.ts";
@@ -40,7 +40,8 @@ import {
   useAgentStopOnSession,
   useControlReason,
 } from "./session-agent-stop.tsx";
-import { carryOnOf } from "./session-carry.tsx";
+import { CarryFoot, carryOnItem } from "./session-carry.tsx";
+import { useSessionEmergencyStop } from "./session-emergency-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { useRefusedUnderAnswers } from "./session-refused-addresses.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
@@ -68,11 +69,15 @@ export const sessionRefusal = (t: Translate, error: ApiError): string =>
 /**
  * What a session's chat needs of the console, on its own screen or as a thread
  * beside a conversation. `agentNotices` say what holds the agent itself, which
- * a conversation with it says over both.
+ * a conversation with it says over both. `stop` is the session's emergency
+ * stop: its notice and its dialog are the caller's to place. `session` is what
+ * was read of it for these.
  */
 export function useSessionChatProps(id: string): {
+  readonly session: ReturnType<typeof useSession>["data"];
   readonly chat: Omit<SessionDetailProps, "loading">;
   readonly agentNotices: ReactNode;
+  readonly stop: ReturnType<typeof useSessionEmergencyStop>;
 } {
   const { t, locale } = useI18n();
   const unavailable = useUnavailable();
@@ -81,6 +86,7 @@ export function useSessionChatProps(id: string): {
   const watching = useSessionWatching(id);
   // Interrupting is not among them: whoever may write may also stop a turn.
   const session = useSession(id).data;
+  const stop = useSessionEmergencyStop(session);
   const control = useControlReason(session);
   const refusedAddresses = useRefusedUnderAnswers(session?.id);
   const viewOnly =
@@ -106,6 +112,8 @@ export function useSessionChatProps(id: string): {
       new URLSearchParams(hash.replace(/^#/, "")).get("request") ?? undefined,
   });
   return {
+    session,
+    stop,
     agentNotices: (
       <>
         {agentStop.notice}
@@ -127,7 +135,7 @@ export function useSessionChatProps(id: string): {
       ),
       finishedNote: (one) => <SessionTaskClosed session={one} />,
       watching,
-      carryOn: carryOnOf,
+      carryOn: (one) => <CarryFoot session={one} />,
       noApproverAction: ({ agent }) =>
         agent ? <NoApproverAdminsLink agentId={agent.id} /> : null,
       addressAsk: (ask) =>
@@ -143,6 +151,7 @@ export function useSessionChatProps(id: string): {
       unavailable: {
         ...budgetZero.unavailable,
         ...agentStop.unavailable,
+        ...stop.unavailable,
         ...withheld,
         ...unavailable,
       },
@@ -184,7 +193,13 @@ function SessionScreen({ id }: { readonly id: string }) {
   const { t } = useI18n();
   const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
   const navigate = useNavigate({ from: "/sessions/$id" });
-  const { chat, agentNotices } = useSessionChatProps(id);
+  const {
+    session: current,
+    chat,
+    agentNotices,
+    stop,
+  } = useSessionChatProps(id);
+  const hiding = useSessionHideMenu(id);
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const longAway = useBackAfterLong(id);
   const info = useOpened("panel");
@@ -211,19 +226,34 @@ function SessionScreen({ id }: { readonly id: string }) {
           )}
           notice={(session) => (
             <>
+              {session ? stop.notice : null}
               {agentNotices}
               {session ? <AdminStopNotice session={session} /> : null}
               {session ? <SessionTaskNotice session={session} /> : null}
               {session ? <SessionHideRequest sessionId={id} /> : null}
             </>
           )}
-          menu={<SessionMenu key={id} sessionId={id} />}
+          menu={{
+            beforeEnd: carryOnItem(current),
+            items: hiding.items,
+            adminItems:
+              hiding.adminItems || stop.item
+                ? (close) => (
+                    <>
+                      {hiding.adminItems?.(close)}
+                      {stop.item?.(close)}
+                    </>
+                  )
+                : undefined,
+          }}
           info={(session) => <SessionTaskRules session={session} />}
           shareAction={(session, share) => (
             <SessionShareAction session={session} share={share} />
           )}
           dockerGuide={<DockerGuide />}
         />
+        {hiding.dialog}
+        {stop.dialog}
       </ToastProvider>
     </div>
   );

@@ -43,7 +43,7 @@ export const achievementsKo = {
   "achievements.state.counted": "집계됨",
   "achievements.state.needsReview": "확인 대기",
   "achievements.state.rejected": "거절됨",
-  "achievements.empty": "이 기간에 성과가 없습니다.",
+  "achievements.empty": "이 기간에 성과 규칙으로 센 성과가 없습니다.",
 };
 
 export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
@@ -91,7 +91,7 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "achievements.state.counted": "Counted",
   "achievements.state.needsReview": "Needs review",
   "achievements.state.rejected": "Rejected",
-  "achievements.empty": "No achievements in this period.",
+  "achievements.empty": "The achievement rules counted nothing in this period.",
 };
 
 export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
@@ -139,5 +139,5 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.state.counted": "集計済み",
   "achievements.state.needsReview": "確認待ち",
   "achievements.state.rejected": "却下",
-  "achievements.empty": "この期間に成果はありません。",
+  "achievements.empty": "この期間に成果ルールで数えた成果はありません。",
 };

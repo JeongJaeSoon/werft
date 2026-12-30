@@ -181,7 +181,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
   const s = sessionAlias("sessions");
   const wordless = alone(place) ? sql`false` : sql`(${toldSession(s)})`;
   const title = sql`CASE WHEN NOT ${wordless}
-    THEN ${toldTitle("sessions", sql`first.sources`)} END`;
+    THEN ${toldTitle("sessions", sql`first.sources`, db, place.viewers)} END`;
   // The person's own words, where the task was opened from them.
   const request = sql`CASE WHEN NOT ${wordless} THEN ${shownText(
     sql`coalesce(${s}.task_request ->> 'text', first.message)`,
@@ -344,7 +344,7 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
             'channel_id', ps.channel_id, 'ts', ps.ts)), '[]'::jsonb),
           'inherited', '[]'::jsonb) AS sources
         FROM task_proposal_sources ps WHERE ps.proposal_id = p.id) said
-      LEFT JOIN LATERAL ${lookAroundPlace} l ON true
+      LEFT JOIN LATERAL ${lookAroundPlace()} l ON true
       JOIN conversations c
         ON c.id = coalesce(p.conversation_id, l.conversation_id)`,
     where: sql`p.workspace_id = ${place.workspaceId}::uuid

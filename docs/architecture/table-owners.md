@@ -176,10 +176,11 @@
 | `session_package_notices` | `package-security` | Kiel. 에이전트가 새로 설치한 취약한 버전을 세션마다 패키지 하나에 한 번 알린 기록 |
 | `package_versions` | `package-security` | Kiel. 세션들이 설치한 공개 패키지의 버전마다 한 행. 세션을 적지 않고, 세션을 정리해도 남는다 |
 | `session_package_versions` | `package-security` | Kiel. 어느 세션이 어느 버전을 설치했나. 기다리는 기간 전에 받은 것은 그 까닭(고친 버전, 잠금 파일)도 둔다 |
+| `agent_routine_digests` | `routines` | Wache. 에이전트마다 한 줄: 밤사이 돈 루틴의 결과를 모아 올릴지, 모으는 시간과 시간대, 어디까지 처리했는지. 한 번도 정하지 않았으면 줄이 없다 |
 | `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |
 | `look_around_marks` | `routines` | Wache. 둘러보기가 보는 저장소의 바뀜 표지(기본 브랜치의 최신 커밋, 이슈와 PR의 마지막 바뀜, 끝난 CI 실행)를 저장소와 종류마다 한 줄. api가 GitHub에서 읽어 쓰고, slack이 회차를 열지 정할 때 읽는다. 읽지 못하면 비운다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
-| `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
+| `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다. 하지 못한 일을 이어서 시킨 사람과 때도 여기에 한 번 남는다 |
 | `routines` | `routines` | Wache. 루틴(정해진 시각마다 실행). 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
 | `isolation_checks` | `scheduler` | Kiel. 격리 확인의 결과. scheduler가 docker 문 확인과 chart의 격리 확인 Job의 결과를 한 줄씩 더하고, API가 종류마다 마지막 줄을 읽는다. 고치거나 지우지 않는다. 노드의 이름은 있지만 주소는 없다 |
 | `launch_plans` | `scheduler` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |

@@ -3,6 +3,7 @@ import {
   type TurnTiming,
   turnContextReportSchema,
   turnPhasesReportSchema,
+  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import { and, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -101,3 +102,19 @@ export async function finishedTurnTimes(
     ).map((row) => [row.sessionId, Math.max(0, Math.round(Number(row.ms)))]),
   );
 }
+
+/** The turns of the sessions `ids` that have yet to end. */
+export const unfinishedTurns = (executor: Database, ids: string[]) =>
+  executor
+    .select({
+      sessionId: turns.sessionId,
+      sequence: turns.sequence,
+      status: turns.status,
+    })
+    .from(turns)
+    .where(
+      and(
+        inArray(turns.sessionId, ids),
+        inArray(turns.status, UNFINISHED_TURN_STATUSES),
+      ),
+    );

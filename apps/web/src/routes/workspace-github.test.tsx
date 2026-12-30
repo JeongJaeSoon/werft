@@ -18,7 +18,7 @@ import {
 import { appHarness } from "../test-support/render-app.tsx";
 import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PATH = "/settings/workspace/integrations/github";
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
@@ -121,7 +121,32 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
       within(rows[0] as HTMLElement)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["이름", "유형", "저장소", "App", "연결한 사람", "상태", "메뉴"]);
+    ).toEqual(["이름", "유형", "저장소", "App", "연결", "상태", "메뉴"]);
+  });
+
+  test("연결한 사람을 모두 알면 칸이 그 이름이고, 이름이 없는 줄이 있으면 연결한 때를 말하는 칸이 된다", async () => {
+    const at = "2026-10-20T00:00:00.000Z";
+    const by = { user_id: crypto.randomUUID(), display_name: "Kim" };
+    for (const [connected, column, value] of [
+      [{ by, at }, "연결한 사람", /^Kim · 2026/],
+      [{ by: null, at }, "연결", /^연결 2026/],
+    ] as const) {
+      renderAt(
+        PATH,
+        routes(
+          settingsWith([
+            githubConnection({
+              installations: [githubInstallation({ detail: { connected } })],
+            }),
+          ]),
+        ),
+      );
+      const table = within(await installationTable());
+      expect(table.getAllByRole("columnheader")[4]?.textContent).toBe(column);
+      const row = table.getAllByRole("row")[1] as HTMLElement;
+      expect(cellsOf(row)[4]?.textContent).toMatch(value);
+      cleanup();
+    }
   });
 
   test("멤버가 주소로 열면 볼 권한이 없다고 하고 아무것도 읽지 않는다", async () => {
@@ -148,9 +173,10 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
   test("연결한 사람이 없으면 설치 날짜를 보인다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     const rows = within(await installationTable()).getAllByRole("row");
+    // In its column, and under the name where the columns fold.
     expect(
-      within(rows[2] as HTMLElement).getByText(/^설치 2026/),
-    ).toBeDefined();
+      within(rows[2] as HTMLElement).getAllByText(/^설치 2026/),
+    ).toHaveLength(2);
   });
 
   test("확인 못 한 설치는 승인 대기로 보이지 않는다", async () => {
@@ -417,20 +443,48 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
 
 describe("GitHub 연결 › App 연결 해제", () => {
   const OTHER = "1a2b3c4d-0000-4000-8000-00000000000c";
-  const usage = (userLink: boolean) => () =>
-    json(200, {
-      github_app: null,
-      check: null,
-      installations: [],
-      repositories: [],
-      manifest_blocked: null,
-      usage: {
-        pinned_repository_count: 3,
-        agent_count: 2,
-        active_session_count: 1,
-        user_link: userLink,
-      },
-    });
+  const usage =
+    (userLink: boolean, over: object = {}) =>
+    () =>
+      json(200, {
+        github_app: null,
+        check: null,
+        installations: [],
+        repositories: [],
+        manifest_blocked: null,
+        usage: {
+          pinned_repository_count: 3,
+          agent_count: 2,
+          active_session_count: 1,
+          user_link: userLink,
+          ...over,
+        },
+      });
+
+  test.each([
+    [{ agent_count: 0, agent_count_exact: true }, "에이전트 0개,"],
+    [{ agent_count: 2, agent_count_exact: true }, "에이전트 2개,"],
+    [{ agent_count: 2, agent_count_exact: false }, "에이전트 적어도 2개,"],
+    [{ agent_count: 0, agent_count_exact: false }, "에이전트 (다 세지 못함),"],
+    // An API older than the field.
+    [{ agent_count: 0 }, "에이전트 (다 세지 못함),"],
+  ])(
+    "적어도는 다 세지 못한 때에만 쓰고, 0개에는 쓰지 않는다 (%j)",
+    async (over, says) => {
+      renderAt(
+        PATH,
+        routes(settingsWith([githubConnection()]), {
+          [`GET ${APPS}/${AUTHOR_CONNECTION}`]: usage(false, over),
+        }),
+      );
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "werft-agent 연결 해제" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(dialog.textContent).toContain(says));
+    },
+  );
 
   test("멤버 계정 연결에 쓰는 App은 다른 작성용 App이 있으면 해제하지 않게 한다", async () => {
     const { api } = renderAt(

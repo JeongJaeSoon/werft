@@ -21,7 +21,6 @@ import {
   type SseEvent,
   sseEventSchema,
   type TurnDetail,
-  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -181,6 +180,7 @@ import { recordInputAcceptance } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
+import { routineTitlesWithheld } from "./routine-titles.ts";
 import {
   agentBudgetRefusesSession,
   agentIsDeleted,
@@ -206,7 +206,11 @@ import {
   LAST_EVENT_AT,
   sameChunks,
 } from "./session-event-archives.ts";
-import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
+import {
+  cutOffSessions,
+  lastTurnCutOff,
+  sessionFilter,
+} from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
@@ -214,6 +218,7 @@ import {
   openFork,
 } from "./session-forks.ts";
 import {
+  executionRevocationOf,
   repositoryColumns,
   sharedToDm,
   toldColumns,
@@ -235,7 +240,7 @@ import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
-import { finishedTurnTimes } from "./turn-timing.ts";
+import { finishedTurnTimes, unfinishedTurns } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { eventShown } from "./withheld-events.ts";
 import { turnWaitsForSave } from "./worker-change.ts";
@@ -1010,7 +1015,10 @@ const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id =
 
 type ReaderSources = Pick<
   SessionSourceParticipation,
-  "directSourceDeletedAt" | "firstTurnDeletedAt" | "titleDeletedAt"
+  | "directSourceDeletedAt"
+  | "firstTurnDeletedAt"
+  | "titleDeletedAt"
+  | "servedTitle"
 > &
   Parameters<typeof startingRoutinesOf>[2];
 
@@ -1210,14 +1218,7 @@ export function createPostgresSessionReader(
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
     const turnTimes = await finishedTurnTimes(executor, ids);
-    const cutOff = new Set(
-      (
-        await executor
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(and(inArray(sessions.id, ids), lastTurnCutOff("true")))
-      ).map((row) => row.id),
-    );
+    const cutOff = await cutOffSessions(executor, ids);
     const firstTurnOf = (session: SessionRow) =>
       firstTurns.find((turn) => turn.sessionId === session.id);
     const starterOf = (session: SessionRow) =>
@@ -1253,19 +1254,7 @@ export function createPostgresSessionReader(
       rows.map(({ session }) => session),
       readAt,
     );
-    const openTurns = await executor
-      .select({
-        sessionId: turns.sessionId,
-        sequence: turns.sequence,
-        status: turns.status,
-      })
-      .from(turns)
-      .where(
-        and(
-          inArray(turns.sessionId, ids),
-          inArray(turns.status, UNFINISHED_TURN_STATUSES),
-        ),
-      );
+    const openTurns = await unfinishedTurns(executor, ids);
     const waits = await sessionWaits(executor, ids, line);
     const usable =
       viewer &&
@@ -1276,6 +1265,8 @@ export function createPostgresSessionReader(
       ));
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
+    const titlesWithheld =
+      viewer && (await routineTitlesWithheld(executor, viewer, ids));
     return rows.map(({ session: row, awaiting, askedPerson, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1288,6 +1279,7 @@ export function createPostgresSessionReader(
         id: row.id,
         ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
+        ...(titlesWithheld?.has(row.id) ? { title: null } : {}),
         preview: row.preview,
         agent_hidden: saved !== undefined && usable?.has(saved.id) === false,
         agent:
@@ -1329,6 +1321,7 @@ export function createPostgresSessionReader(
           row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
         termination: row.adminStop,
+        execution_revocation: executionRevocationOf(row),
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.

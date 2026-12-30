@@ -47,6 +47,7 @@ import { sessionCleanedUp, sessionHidingOf } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
+import { routineTitleWithheld } from "./routine-titles.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { FORKED_COLUMNS, PARTS_NOT_FORKED } from "./session-state.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -524,7 +525,7 @@ export async function forkLinksOf(
   );
   const title = sql<
     string | null
-  >`(CASE WHEN ${sources.titleDeletedAt("sessions")} IS NULL THEN ${sessions.title} END)`;
+  >`(CASE WHEN ${sources.titleDeletedAt("sessions")} IS NULL AND NOT ${routineTitleWithheld(tx, viewer)} THEN ${sessions.title} END)`;
   const from = session.forkedFromSessionId;
   const [source] =
     from === null

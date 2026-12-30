@@ -50,7 +50,6 @@ export const agentSettingsHistoryKo = {
   "agent.settingsHistory.byUnknown": "작성자 정보 없음",
   "agent.settingsHistory.changesFirst": "첫 설정",
   "agent.settingsHistory.changesNone": "직전 설정과 같음",
-  "agent.settingsHistory.changesSummary": "바뀐 것: {areas}",
   "agent.settingsHistory.changesTitle": "{settings}에서 바뀐 것",
   "agent.settingsHistory.changesAgainst":
     "직전 설정({previous})과 비교 · {by} · {at}",
@@ -153,7 +152,6 @@ export const agentSettingsHistoryEn: Record<
   "agent.settingsHistory.byUnknown": "Author not recorded",
   "agent.settingsHistory.changesFirst": "First settings",
   "agent.settingsHistory.changesNone": "Same as the previous settings",
-  "agent.settingsHistory.changesSummary": "Changed: {areas}",
   "agent.settingsHistory.changesTitle": "What changed in {settings}",
   "agent.settingsHistory.changesAgainst":
     "Compared with the previous settings {previous} · {by} · {at}",
@@ -257,7 +255,6 @@ export const agentSettingsHistoryJa: Record<
   "agent.settingsHistory.byUnknown": "作成者の記録なし",
   "agent.settingsHistory.changesFirst": "最初の設定",
   "agent.settingsHistory.changesNone": "直前の設定と同じ",
-  "agent.settingsHistory.changesSummary": "変更: {areas}",
   "agent.settingsHistory.changesTitle": "{settings}の変更内容",
   "agent.settingsHistory.changesAgainst":
     "直前の設定 {previous} との比較 · {by} · {at}",

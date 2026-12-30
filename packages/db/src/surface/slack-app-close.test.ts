@@ -466,6 +466,23 @@ describe("what is left to do in Slack", () => {
     ]);
   });
 
+  test("an app an earlier release left deleting waits for an owner, and its delete can be finished", async () => {
+    await rows(
+      `UPDATE slack_apps SET state = 'deleting' WHERE id = '${seeded.slackAppId}'`,
+    );
+    expect(await left()).toEqual([seeded.slackAppId]);
+    expect(
+      (await store().listMade(WORKSPACE)).map(({ app }) => app.id),
+    ).toEqual([seeded.otherAppId]);
+    expect(await recheck()).toMatchObject({
+      outcome: "settled",
+      app: { state: "deleting" },
+    });
+    const finished = await remove();
+    expect(finished).toMatchObject({ appId: seeded.appId, attempt: 1 });
+    expect(await left()).toEqual([]);
+  });
+
   test("another workspace's app is neither checked nor listed", async () => {
     await store().settleCleanup(await remove(), {
       cleanup: failed,

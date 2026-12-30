@@ -151,6 +151,12 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   REMINDER_OUT_OF_SIGHT: final(
     "It was not stopped: the person who asked for this reminder can no longer see this agent, or the channel it is in. If that is still so at its time, it is closed and does not run.",
   ),
+  REMINDER_SET_BEFORE: told("conflict", {
+    message:
+      "Nothing was set: this thread has a reminder set for the same message already, before this task started, and what is to be done at that time is done and answered there.",
+    next: ["stop"],
+    actor: "werft",
+  }),
   REPOSITORY_UNCLEAR: fixable(
     "Nothing was done: `repository` was left out, and this agent does not work in exactly one. Give its owner/name.",
   ),

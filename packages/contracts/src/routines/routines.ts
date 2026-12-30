@@ -36,9 +36,10 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * has given the agent a budget, so nothing of it runs; `provider_refused`, the
  * agent's model connection stands refused by its provider, its key or its
  * model, until an owner puts it right;
- * `membership_unconfirmed` is only on runs an earlier release recorded, which
- * asked Slack before each run whether the routine's maker was in its private
- * channel; `guest_instructions` and `writer_unconfirmed`, whoever last wrote
+ * `membership_unconfirmed`, Slack did not say who is in the code channel its
+ * thread's work moved to, asked again at its next time, or, on runs an earlier
+ * release recorded, whether the routine's maker was in its private channel;
+ * `guest_instructions` and `writer_unconfirmed`, whoever last wrote
  * its instructions is a guest, or could not be told to be a member: none runs
  * until a member reads and saves them.
  *
@@ -81,10 +82,16 @@ export type RoutineSkipReason =
   | "awaited_input";
 
 /**
- * Why a run did not run through, as its record is read: a stored reason, or
- * `source_deleted`, a run closed because a message it rests on was deleted.
+ * Why a run did not run through: a stored reason, or `source_deleted`, a run
+ * closed because a message it rests on was deleted.
  */
 export type RoutineRunReason = RoutineSkipReason | "source_deleted";
+
+/**
+ * The same as its record is read, or as a run asked for now is refused:
+ * `no_sources` is a look-around with no place to look at chosen yet.
+ */
+export type RoutineRunReadReason = RoutineRunReason | "no_sources";
 
 /** Why a routine's instructions wait for a member to save them. */
 export type RoutineHold = Extract<

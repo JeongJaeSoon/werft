@@ -70,6 +70,7 @@ import { runtimePackagesEn } from "./runtime-packages.ts";
 import { secretsEn } from "./secrets.ts";
 import { sessionCarryEn } from "./session-carry.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
+import { sessionEmergencyStopEn } from "./session-emergency-stop.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
@@ -220,8 +221,17 @@ export const slackEn = {
   "slack.creation": "Slack app creation",
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
+  "slack.noHome": "No home channel",
+  "slack.noHomeHint":
+    "Notices and proposals for the home channel are no longer posted.",
+  "slack.clearHome": "Remove home",
+  "slack.homeCleared": "Home channel removed.",
+  "slack.homeArchivedWhy":
+    "This channel is archived in Slack, so nothing can be posted there. Choose a new home channel.",
   "slack.channelConnected": "Channel connected.",
   "slack.home": "Home channel",
+  "slack.codeChannel": "Code channel",
+  "slack.homeShort": "Home",
   "slack.setHome": "Set home",
   "slack.homeStep": "Set a home channel",
   "slack.pickHome": "Choose home channel",
@@ -376,10 +386,9 @@ export const slackEn = {
   "slack.judgments.reason.provider_error": "Provider error",
   "slack.judgments.reason.malformed": "Unreadable answer",
   "slack.advanced": "Advanced",
-  "slack.homeChannel": "Home channel",
-  "slack.homeUnset": "Not selected",
+  "slack.homeUnset": "Not set",
   "slack.channelId": "Channel ID: {id}",
-  "slack.privateChannel": "Private channel {id}",
+  "slack.privateChannel": "Private channel",
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
@@ -440,7 +449,7 @@ export const slackEn = {
   "slack.emergencyStop.badge": "Emergency-stopped",
   "slack.emergencyStop.by": "Stopped by {who} at {at}. Reason: {reason}",
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
-  "slack.emergencyStop.title": "Emergency stop in {channel}",
+  "slack.emergencyStop.title": "Emergency-stop this channel: {channel}",
   "slack.emergencyStop.description":
     "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent manager or an owner stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
   "slack.emergencyStop.reason": "Reason",
@@ -453,12 +462,13 @@ export const slackEn = {
   "slack.emergencyStop.submitting": "Stopping",
   "slack.emergencyStop.done":
     "{channel}: stopped {sessions} sessions and {turns} tasks, and cancelled {posts} unsent posts.",
-  "slack.emergencyStop.resumeTitle": "Turn {channel} on again",
+  "slack.emergencyStop.resumeTitle":
+    "Lift the emergency stop of this channel: {channel}",
   "slack.emergencyStop.resumeDescription":
-    "Once it is on, the agent answers in this channel again. Stopped sessions do not go on by themselves: someone who can write to a session resumes it.",
-  "slack.emergencyStop.resumeSubmit": "Turn on",
-  "slack.emergencyStop.resumeSubmitting": "Turning on",
-  "slack.emergencyStop.resumed": "{channel} is on again.",
+    "Once the stop is lifted, the agent answers in this channel again. Stopped sessions do not go on by themselves: someone who can write to a session resumes it.",
+  "slack.emergencyStop.resumeSubmit": "Lift stop",
+  "slack.emergencyStop.resumeSubmitting": "Lifting",
+  "slack.emergencyStop.resumed": "The emergency stop of {channel} is lifted.",
   "slack.gone": "Deleted",
   "slack.add": "Connect",
   "slack.noChannels":
@@ -540,6 +550,7 @@ export const en: Record<MessageKey, string> = {
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
+  ...sessionEmergencyStopEn,
   ...sessionCleanupsEn,
   ...hiddenConversationsEn,
   ...runtimePackagesEn,

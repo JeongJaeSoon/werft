@@ -790,9 +790,7 @@ describe("한 대화와 삭제", () => {
       screen
         .getByRole("link", { name: /^삭제해도 남는 것/ })
         .getAttribute("href"),
-    ).toEndWith(
-      "/ko/run-server/self-hosting/reference/storage/#삭제해도-남는-것",
-    );
+    ).toEndWith("/ko/hidden-conversations/#what-remains");
   });
 
   test("[보안] 비밀번호가 있으면 이유와 맞는 비밀번호를 받아야 예약한다", async () => {

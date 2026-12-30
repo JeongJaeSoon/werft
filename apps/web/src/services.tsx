@@ -1,13 +1,18 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { rootRouteId, useRouteContext } from "@tanstack/react-router";
 import { type ApiClient, isApiError, type RetryTiming } from "@werft-ai/client";
-import type { MASKED_HEADER_NAME } from "@werft-ai/contracts";
+import type {
+  MASKED_HEADER_NAME,
+  WEB_BUILD_HEADER_NAME,
+} from "@werft-ai/contracts";
 import { lastPress, markRefused, type Press, standing } from "@werft-ai/ui";
 import { useSyncExternalStore } from "react";
 import { createApiClient, type WebClientOptions } from "./api/client.ts";
+import { isLaterBuild, justRefreshed, ownBuild } from "./new-version.ts";
 
 // Spelled again because the web takes only types from contracts.
 const maskedHeader: typeof MASKED_HEADER_NAME = "x-werft-masked";
+const buildHeader: typeof WEB_BUILD_HEADER_NAME = "x-werft-web-build";
 
 /**
  * What the app builds once at start. The client and the cache reach screens
@@ -40,6 +45,8 @@ export interface Services {
   readonly leave: (url: string) => unknown;
   /** Whether a flow at a login provider is being started; see `useLeave`. */
   readonly leaving: Flag;
+  /** Set for good once a server answers that serves a later console than this. */
+  readonly newVersion: Flag;
 }
 
 interface RepositoryWait {
@@ -132,9 +139,14 @@ export function createServices(
     onLeftBehind: () => {},
     leave: options.leave ?? ((url) => window.location.assign(url)),
     leaving,
+    newVersion: flag(),
   };
+  const own = ownBuild();
   services.client.use({
     onResponse({ response }) {
+      const theirs = response.headers.get(buildHeader);
+      if (own && theirs && isLaterBuild(theirs, own) && !justRefreshed())
+        services.newVersion.set(true);
       // A refused request stored nothing, so there is nothing to tell.
       if (response.ok && response.headers.has(maskedHeader)) {
         services.onMasked();

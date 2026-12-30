@@ -553,12 +553,13 @@ const idsIn = (ids: readonly string[]) =>
 
 async function detailsOf(
   db: Database,
+  viewer: SessionViewer,
   ids: readonly string[],
 ): Promise<Map<string, SessionDetail>> {
   if (ids.length === 0) return new Map();
   const rows = rowsOf<SessionDetail>(
     await db.execute(sql`
-      SELECT ${sessions.id}::text AS id, ${servedTitle("sessions")} AS title,
+      SELECT ${sessions.id}::text AS id, ${servedTitle("sessions", { db, viewer })} AS title,
         ${sessions.status} AS status,
         (SELECT count(*)::int FROM (${actionableOfSession(db)}) open) AS waiting,
         ${agentIdOfRelease(sessions.agentReleaseId)}::text AS agent_id,
@@ -716,7 +717,7 @@ export async function readPlace(
       // Nobody chooses for work a copy handed on: it goes as the copy does.
       !(session.relation === "copy" && session.giverId !== undefined),
   );
-  const details = await detailsOf(db, [
+  const details = await detailsOf(db, reader.viewer, [
     ...new Set([
       ...shown.map((session) => session.id),
       ...(told === undefined ? [] : [told.id]),

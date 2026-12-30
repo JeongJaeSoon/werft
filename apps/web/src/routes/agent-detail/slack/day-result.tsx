@@ -22,7 +22,7 @@ import { agentRefusal } from "../../../components/agent-refusal.ts";
 import { lookedUpText } from "../../../components/channel-text.ts";
 import type { useToast } from "../../../components/toast.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
-import { useSlackChannelNames } from "./queries.ts";
+import { useSlackBindings, useSlackChannelNames } from "./queries.ts";
 
 /**
  * What a new agent's first day heard, for the owners who may turn speaking
@@ -56,6 +56,16 @@ function DayResult({
   const names = useSlackChannelNames(
     result.agent_id,
     result.examples.map((example) => example.channel_id),
+  );
+  // It proposes only where it hears every message. Unread, nothing is said of
+  // now: whoever may turn it off is told of every channel.
+  const proposes = useSlackBindings(result.agent_id).data?.items.some(
+    (row) =>
+      row.surface_kind !== "dm" &&
+      row.status === "ready" &&
+      row.mode === "on" &&
+      row.listen === "free" &&
+      row.emergency_stop == null,
   );
   const role = useRole();
   const turnOff = useMutation<unknown, ApiError>({
@@ -94,10 +104,17 @@ function DayResult({
     >
       <Card className="flex flex-col gap-4 p-4">
         <Text variant="meta">
-          {t("home.day.description", {
-            since: formatTimestamp(result.ended_at, locale),
-          })}{" "}
-          {t("slack.judgments.visibleOnly")}
+          {[
+            t("home.day.description", {
+              judged: new Intl.NumberFormat(locale).format(result.judged),
+              ended: formatTimestamp(result.ended_at, locale),
+            }),
+            ...(proposes === undefined
+              ? []
+              : [t(proposes ? "home.day.proposes" : "home.day.noChannel")]),
+            t("home.day.mayTurnOff"),
+            t("slack.judgments.visibleOnly"),
+          ].join(" ")}
         </Text>
         <dl className="m-0 grid grid-cols-3 gap-4">
           {counts.map(([key, value]) => (

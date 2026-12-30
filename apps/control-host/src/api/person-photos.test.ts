@@ -113,6 +113,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "history.name",
     "lookupSlackChannels.name",
     "looked_at.name",
+    "managing_slack_channel.name",
     "place.channel_name",
     "search.name",
     "searchSlackChannels.name",

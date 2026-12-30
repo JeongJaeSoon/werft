@@ -15,16 +15,11 @@ export type ExecutionRevocation =
   | { outcome: "closed" }
   | { outcome: "unsupported" };
 
-/**
- * `operator_revoked`: the server's operator revoked it (or it was revoked before
- * who did was kept), and only the operator lifts that. `execution_unconfirmed`:
- * the revoked execution has not been observed gone.
- */
+/** `execution_unconfirmed`: the revoked execution has not been observed gone. */
 export type ExecutionRestore =
   | { outcome: "restored" }
   | { outcome: "not_revoked" }
   | { outcome: "not_found" }
-  | { outcome: "operator_revoked" }
   | { outcome: "execution_unconfirmed"; executionId: string };
 
 export type ExecutionRevocationInput = {
@@ -35,8 +30,8 @@ export type ExecutionRevocationInput = {
 };
 
 export interface ExecutionRevocationAdminStore {
-  /** The operator's revocation, for a session of the workspace only. */
+  /** For a session of the workspace only. */
   revoke(input: ExecutionRevocationInput): Promise<ExecutionRevocation>;
-  /** Lifts it, once the revoked execution is gone. */
+  /** Lifts it, whoever made it, once the revoked execution is gone. */
   restore(input: ExecutionRevocationInput): Promise<ExecutionRestore>;
 }

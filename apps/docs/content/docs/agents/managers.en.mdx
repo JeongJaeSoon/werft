@@ -47,7 +47,7 @@ A responsible team must have at least one active team manager. The following cha
 
 Removing the last active team manager of a team that still has people, or making them a team member, is refused with `409 LAST_TEAM_MANAGER` even when the team is responsible for no agent. Name another team manager first.
 
-Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or delete its agents first (deletion cannot be undone and removes their memory). Disabling a member or account is not blocked: agents whose responsible team is left without an active team manager appear in `agents_left_without_manager` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Meanwhile the people in the team still answer requests and stop the agent, and a workspace owner changes its settings. With no team member either, approval requests that workspace owners cannot answer (such as those of routines) fail with `409 NO_APPROVER`.
+Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or delete its agents first (deletion cannot be undone and removes their memory). Disabling a member or account is not blocked: agents whose responsible team is left without an active team manager appear in `agents_left_without_manager` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Meanwhile the people in the team still answer requests and stop the agent, and a workspace owner changes its settings. Approval requests that no one can answer (such as with no team member either, in a private channel with no owner in it) fail with `409 NO_APPROVER`.
 
 ### When the responsible team changes [#change-team]
 

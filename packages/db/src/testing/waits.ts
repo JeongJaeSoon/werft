@@ -22,6 +22,7 @@ import type { Database } from "../queries.ts";
 import { budgetLimits, turns } from "../schema.ts";
 import { createPostgresInstallationConfigStore } from "../sessions/installation-config.ts";
 import { armWait, type WaitArmInput } from "../waits/wait-store.ts";
+import { createBudgetLedger } from "./budget-ledger.ts";
 import { idOf, person } from "./people.ts";
 import { queuedSession } from "./sessions.ts";
 import { makeFixtureRelease, releaseAgent } from "./spec-pins.ts";
@@ -87,6 +88,25 @@ export async function setWaitBudget(
     { kind: "agent", agentId: world.agentId },
     { costUsd },
   );
+}
+
+/** A call of the agent's that cost `costUsd` this month. */
+export async function spendBudget(
+  db: Database,
+  { workspaceId, agentId }: Pick<WaitWorld, "workspaceId" | "agentId">,
+  costUsd: number,
+): Promise<void> {
+  const ledger = createBudgetLedger(db);
+  const callId = randomUUID();
+  const { outcome } = await ledger.reserve({
+    callId,
+    workspaceId,
+    choice: { rootKind: "user", owner: { kind: "agent", agentId } },
+    reserve: { costUsd: 0, tokens: 0 },
+    unmetered: false,
+  });
+  if (outcome !== "reserved") throw new Error(outcome);
+  await ledger.settle({ callId, actual: { costUsd, tokens: 0 } });
 }
 
 /** What every session is held to where a test says nothing else. */

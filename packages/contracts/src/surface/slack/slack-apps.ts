@@ -388,6 +388,8 @@ const madeSlackAppSchema = z
         slug: z.string(),
         /** Whether the agent's bot is installed in Slack now. */
         installed: z.boolean(),
+        /** True when the agent was deleted and its app was not. */
+        deleted: z.boolean().optional(),
       })
       .strict()
       .nullable(),
@@ -404,7 +406,7 @@ export const listWorkspaceSlackAppsResponseSchema = z
     /**
      * Apps closed here that Werft could not take out of Slack: an owner
      * deletes each there, then has it checked again. One Werft still tries on
-     * its own is not listed.
+     * its own is not listed. One still `deleting` since an earlier release is.
      */
     left_in_slack: z.array(madeSlackAppSchema).optional(),
   })

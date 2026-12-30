@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import {
   createPostgresAgentEmergencyStopStore,
   createPostgresSessionControl,
@@ -523,6 +524,69 @@ describe("moving", () => {
     ]);
   });
 
+  test("a finished answer in the thread waits for a later turn there, but not while an approval is awaited, and goes once", async () => {
+    await moved();
+    const turn = async (sequence: number, status: string, channel: string) =>
+      run(
+        `INSERT INTO turns (session_id, sequence, message, status, created_at,
+           slack_message)
+         VALUES ($1, $2, 'go', $3, now() + interval '1 second', $4)`,
+        [
+          work.session,
+          sequence,
+          status,
+          JSON.stringify({ team_id: "T1", channel_id: channel, ts: "950.1" }),
+        ],
+      );
+    const owed = async () =>
+      (await outbox().unansweredTurns(10)).map((due) => [
+        due.turnId,
+        due.channelId,
+      ]);
+    await turn(1, "completed", ORIGIN);
+    await turn(2, "completed", CODE);
+    await turn(3, "running", ORIGIN);
+    await turn(4, "queued", CODE);
+    expect(await owed()).toEqual([]);
+
+    const request = (kind: string) =>
+      run(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id,
+           attempt_id, kind, payload, input_hash, expires_at, parked_at)
+         SELECT $2, $1, id, 'att-1', $2, '{}', 'h', now() + interval '1 day',
+           now() FROM turns WHERE sequence = 3`,
+        [work.session, kind],
+      );
+    await run(
+      `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+         execution_generation, auth_revision, state, lease_expires_at)
+       VALUES ('att-1', $1, 'exec-1', 0, 0, 0, 'running',
+         now() + interval '1 hour')`,
+      [work.session],
+    );
+    await request("question");
+    expect(await owed()).toEqual([]);
+    await request("permission");
+    // The channel's own answer still waits: its progress message says more.
+    expect(await owed()).toEqual([[1, ORIGIN]]);
+
+    const link = String((await openLink())[0]?.id);
+    await queue({
+      kind: "reply",
+      key: `reply:${link}:1`,
+      link,
+      channel: ORIGIN,
+      thread: THREAD,
+    });
+    expect(await owed()).toEqual([]);
+    await run("UPDATE pending_requests SET resolved_at = now()");
+    await run("UPDATE turns SET status = 'completed' WHERE sequence > 2");
+    expect(await owed()).toEqual([
+      [3, ORIGIN],
+      [4, CODE],
+    ]);
+  });
+
   test("an answer in the thread leads to no post of the channel, one in the channel does", async () => {
     await moved();
     const link = String((await openLink())[0]?.id);
@@ -808,6 +872,177 @@ describe("the end", () => {
       ],
     ] as const)("stays out of it after %s", async (_what, meanwhile) => {
       expect((await resultSent(meanwhile)).keys).toEqual([]);
+    });
+  });
+
+  test("the agent's channels name one at work, and leave it out once archived or back in its thread", async () => {
+    const bindings = createPostgresSurfaceBindingStore(db);
+    const listed = async () =>
+      (await bindings.list(WORKSPACE, AGENT, 10)).map(
+        ({ channelId, codeChannel }) => [channelId, codeChannel],
+      );
+    const stopped = (at: "now()" | "NULL") =>
+      run(
+        `UPDATE surface_bindings SET emergency_stopped_at = ${at}, mode = 'off',
+           emergency_stop_reason = ${at === "NULL" ? "NULL" : "'why'"}
+         WHERE external_surface_id = $1`,
+        [CODE],
+      );
+    const both = [
+      [ORIGIN, false],
+      [CODE, true],
+    ];
+    const id = await moved();
+    expect(await listed()).toEqual(both);
+
+    // Told of its end first: until then the channel is still there.
+    await endWork(String((await openLink())[0]?.id));
+    await store().markEnded();
+    expect(await listed()).toEqual(both);
+    await store().archived(id);
+    expect(await listed()).toEqual([[ORIGIN, false]]);
+
+    // One stopped stays, for its stop to be lifted.
+    await stopped("now()");
+    expect(await listed()).toEqual(both);
+    await stopped("NULL");
+    expect(await listed()).toEqual([[ORIGIN, false]]);
+
+    work = await openWork("900.000200");
+    await moved({ channel: "C0BACK" });
+    expect(await listed()).toContainEqual(["C0BACK", true]);
+    await store().returnToThread(SLACK_APP, "C0BACK");
+    expect(await listed()).toEqual([[ORIGIN, false]]);
+    expect(
+      (await run("SELECT id FROM surface_bindings WHERE revoked_at IS NULL"))
+        .rows,
+    ).toHaveLength(3);
+  });
+
+  describe("a code channel opened again in Slack", () => {
+    const listed = async () =>
+      (
+        await createPostgresSurfaceBindingStore(db).list(WORKSPACE, AGENT, 10)
+      ).map(({ channelId }) => channelId);
+    const archivedAt = Date.now() * 1_000;
+    /** Slack says so, `after` microseconds from its archive. */
+    const slackSaid = (state: "archived" | "unarchived", after = 0) =>
+      createPostgresConversationStore(db).recordChannelState(
+        {
+          kind: "channel",
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          teamId: SLACK_APP.teamId,
+          channelId: CODE,
+        },
+        state,
+        archivedAt + after,
+      );
+    /** Its work over, by Werft's archive or a person's. */
+    const OVER = {
+      "that ended": async () => {
+        const id = await moved();
+        await endWork(String((await openLink())[0]?.id));
+        await store().markEnded();
+        await store().archived(id);
+        return id;
+      },
+      "back in its thread": async () => {
+        const id = await moved();
+        await store().returnToThread(SLACK_APP, CODE);
+        return id;
+      },
+    };
+
+    for (const [work, over] of Object.entries(OVER)) {
+      test(`with work ${work}, it is in the agent's list until it is archived again`, async () => {
+        await over();
+        expect(await listed()).toEqual([ORIGIN]);
+        await slackSaid("archived");
+        expect(await listed()).toEqual([ORIGIN]);
+        await slackSaid("unarchived", 1);
+        expect(await listed()).toEqual([ORIGIN, CODE]);
+        await slackSaid("archived", 2);
+        expect(await listed()).toEqual([ORIGIN]);
+        await slackSaid("unarchived", 3);
+        expect(await listed()).toEqual([ORIGIN, CODE]);
+      });
+
+      test(`with work ${work}, that and who hears the channel stay as they were`, async () => {
+        const id = await over();
+        await slackSaid("archived");
+        const now = async () => ({
+          state: await stateOf(id),
+          heard: await store().channelOf(SLACK_APP, CODE),
+          open: await store().isOpen(SLACK_APP, CODE),
+          links: (
+            await run(
+              "SELECT id, channel_id, closed_at, revoked_at FROM session_links ORDER BY id",
+            )
+          ).rows,
+        });
+        const before = await now();
+        expect(before.open).toBe(false);
+        await slackSaid("unarchived", 1);
+        expect(await now()).toEqual(before);
+      });
+    }
+
+    test("one Slack said was open again before is in the list from the first read", async () => {
+      await OVER["that ended"]();
+      await run(
+        "UPDATE conversations SET channel_state = 'active', channel_state_us = $1 WHERE channel_id = $2",
+        [archivedAt - 86_400_000_000, CODE],
+      );
+      expect(await listed()).toEqual([ORIGIN, CODE]);
+    });
+
+    test("it is turned off, and stopped, as any other channel is", async () => {
+      await OVER["back in its thread"]();
+      await slackSaid("archived");
+      await slackSaid("unarchived", 1);
+      await run(
+        "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'code', 'code')",
+        [WORKSPACE],
+      );
+      await run(
+        `INSERT INTO agent_identities (id, workspace_id, agent_id, provider,
+           installation_id, external_principal_id, credential_ref)
+         VALUES ($1, $2, $3, 'slack_bot', $4, 'U0BOT', 'slack/code-bot')`,
+        [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+      );
+      const bindings = createPostgresSurfaceBindingStore(db);
+      const row = async () =>
+        (await bindings.list(WORKSPACE, AGENT, 10)).find(
+          ({ channelId }) => channelId === CODE,
+        );
+      const by = {
+        principal: await person(db, WORKSPACE, "owner"),
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+      };
+      const turned = async (mode: "on" | "off") => {
+        const answer = await bindings.change({
+          ...by,
+          channelId: CODE,
+          channelKind: "public_channel",
+          mode,
+        });
+        expect(answer.outcome).toBe("set");
+        expect((await row())?.mode).toBe(mode);
+      };
+      await turned("off");
+      await turned("on");
+      const stopped = await bindings.emergencyStop({
+        ...by,
+        bindingId: String((await row())?.id),
+        reason: "a drill",
+      });
+      expect(stopped.outcome).toBe("stopped");
+      expect(await row()).toMatchObject({
+        mode: "off",
+        emergencyStop: { reason: "a drill" },
+      });
     });
   });
 

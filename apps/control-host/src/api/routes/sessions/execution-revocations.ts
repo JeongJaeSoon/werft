@@ -1,7 +1,8 @@
 import {
+  adminRestoreSessionExecutionRequestSchema,
   adminRestoreSessionExecutionResponseSchema,
+  adminRevokeSessionExecutionRequestSchema,
   adminRevokeSessionExecutionResponseSchema,
-  adminSessionExecutionRequestSchema,
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
 import type { ExecutionRevocationAdminService } from "@werft-ai/platform";
@@ -21,7 +22,7 @@ export function registerExecutionRevocationRoutes(
     const params = requireParams(context, sessionIdParamsSchema);
     const body = await parseJsonBody(
       context,
-      adminSessionExecutionRequestSchema,
+      adminRevokeSessionExecutionRequestSchema,
     );
     const revoked = await mapped(() =>
       revocations.revoke(context.get("caller"), params.id, body.reason),
@@ -37,7 +38,7 @@ export function registerExecutionRevocationRoutes(
     const params = requireParams(context, sessionIdParamsSchema);
     const body = await parseJsonBody(
       context,
-      adminSessionExecutionRequestSchema,
+      adminRestoreSessionExecutionRequestSchema,
     );
     const restored = await mapped(() =>
       revocations.restore(context.get("caller"), params.id, body.reason),

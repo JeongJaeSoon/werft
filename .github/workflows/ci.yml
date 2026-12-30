@@ -1746,7 +1746,7 @@ jobs:
           WEB_E2E_OUT: ${{ runner.temp }}/web-e2e
         run: |
           mkdir -p "$WEB_E2E_OUT"
-          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts ./tests/web-e2e/sizes.web.ts ./tests/web-e2e/steady.web.ts --timeout 60000
+          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts ./tests/web-e2e/sizes.web.ts ./tests/web-e2e/steady.web.ts ./tests/web-e2e/new-version.web.ts --timeout 60000
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

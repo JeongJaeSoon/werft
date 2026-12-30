@@ -91,8 +91,10 @@ function itemOf(row: FollowUpListed): FollowUpItem {
       thread_ts: row.thread.ts,
       url: slackMessageUrl(row.thread.channelId, row.thread.ts),
     },
-    // One a restart ended has its note yet, for whoever sets it again.
-    note: row.endedAt === null ? row.note : null,
+    // One a restart ended has its note yet, for whoever sets it again. One
+    // that ended as its stopped work closed says what was to be looked at.
+    note:
+      row.endedAt === null || row.endReason === "work_closed" ? row.note : null,
     // Stays for a console older than this server.
     withheld: false,
   };

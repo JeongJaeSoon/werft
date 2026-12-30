@@ -1143,7 +1143,7 @@ describe("에이전트 상세 탭", () => {
       ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub사용 중"],
     ],
     [
-      "이름을 가린 홈 채널은 비공개 채널과 ID로 말한다",
+      "이름을 가린 홈 채널은 ID 없이 비공개 채널이라고만 말한다",
       {
         ...slack("active"),
         ...github(false),
@@ -1152,7 +1152,7 @@ describe("에이전트 상세 탭", () => {
             items: [{ id: "C1", name: "unknown", state: "unknown" }],
           }),
       },
-      ["Slack채널 2 · 홈 채널 비공개 채널 C1연결됨", "GitHub꺼짐"],
+      ["Slack채널 2 · 홈 비공개 채널연결됨", "GitHub꺼짐"],
     ],
     [
       "끊은 Slack은 연결 안 됨이고, 끈 GitHub는 저장소 수 없이 꺼짐이다",

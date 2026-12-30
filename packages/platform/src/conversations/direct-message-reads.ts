@@ -135,8 +135,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
   ): Promise<Message[]> {
     const { thread } = place;
     if (action !== "conversation.view") return messages;
+    // The text of one known to be deleted may still be held.
+    const asks = (message: Message) =>
+      message.source === "slack" && message.body_state !== "deleted";
     const posts = messages.flatMap((message) =>
-      message.source === "slack" && message.slack !== null
+      asks(message) && message.slack !== null
         ? [{ ts: message.slack.ts, sentAt: message.sent_at }]
         : [],
     );
@@ -151,7 +154,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
             posts,
           });
     return messages.map((message): Message => {
-      if (message.source !== "slack") return message;
+      if (!asks(message)) return message;
       const text =
         message.slack === null ? undefined : texts.get(message.slack.ts);
       if (text === undefined) return { ...message, body_state: "unavailable" };

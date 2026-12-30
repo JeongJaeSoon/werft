@@ -7,43 +7,10 @@ description: 役割別の Werft ドキュメント案内
 
 Werft は、企業が自ら働く AI エージェントを作って運用するためのセルフホスト型プラットフォームです。エージェントは Slack や Web でチームと会話しながら働き、決まった時間に動いたり、やるべき仕事を先に提案したりします。行き詰まったときや承認が必要なときは、適切な担当者に確認します。問い合わせの振り分け、週次レポート、調査、コードの修正などを任せられます。
 
-## メンバー [#チームメンバー]
-
-Slack や Webコンソールでエージェントに仕事を任せ、エージェントからの質問や依頼に答えます。
-
-コンソールで自分が対応するものは**受信トレイ**に集まります。承認リクエストと質問は、行を選んでその場で答えます。エージェントからのセッションの提案は、**開始**を押すと自分が依頼者になってセッションが開き、**スキップ**を押すと自分の一覧からだけ消えます。止まった作業と、エージェント管理者が行う設定もここに表示されます。
-
-エージェント、セッション、画面は、サイドバーの検索か ⌘K（Windows・Linux は Ctrl K）で名前から探します。スマートフォンではサイドバーの代わりに下のタブを使い、管理画面と**アカウント**は**その他**にあります。
-
-- [Slack でエージェントを使う](/integrations/slack-use)
-- [1対1の会話](/agents/dm)
-- [受信トレイで承認して回答する](/sessions/waiting-and-resume)
-
-## オーナー [#管理者]
-
-エージェントを作り、権限、チーム、GitHub・Slack の連携を設定します。
-
-- [最初のエージェントを作って Slack で頼む](/getting-started/first-agent)
-- [エージェントの作成と変更履歴](/agents/create)
-- [ツール権限と承認](/agents/permissions)
-- [メンバーとチーム](/members)
-- [GitHub 連携](/integrations/github)
-- [Slack の接続と設定](/integrations/slack)
-
-## HTTP API 開発者
-
-`/v1` HTTP API でセッションを作り、操作します。ローカル試験サーバーですぐに試せます。
-
-- [ローカル試験サーバーの実行](/run-server/dev-server)
-- [API で最初のセッションまで](/getting-started/quickstart)
-- [API ガイド](/reference/api-guide)
-- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>
-
-## セルフホスト運用者
-
-単一サーバーか Kubernetes に Werft を設置して運用します。
-
-- [設置方法の選択と事前確認](/run-server/self-hosting)
-- [初回設置から Slack の応答まで](/run-server/self-hosting/first-install)
-- [ログと監視](/run-server/self-hosting/observability)
-- [設定・キー・ポート](/run-server/self-hosting/reference/configuration)
+<Cards>
+  <Card id="チームメンバー" title="仕事を任せたい" href="/integrations/slack-use" description="メンバー：Slack と Web でエージェントに頼み、聞かれたことに答えます。" />
+  <Card title="エージェントを作りたい" href="/getting-started/first-agent" description="エージェント管理者：エージェントを作り、仕事、ツール、権限を決めます。" />
+  <Card id="管理者" title="会社で管理する" href="/members" description="オーナー：メンバーとチーム、Slack の連携、予算、監査記録を受け持ちます。" />
+  <Card id="http-api-開発者" title="API でつなぐ" href="/getting-started/quickstart" description="開発者：HTTP API でセッションを作り、操作します。" />
+  <Card id="セルフホスト運用者" title="サーバーに設置する" href="/run-server/self-hosting" description="設置して運用する人：単一サーバーか Kubernetes に設置します。" />
+</Cards>

@@ -192,6 +192,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["stop"],
     actor: "werft",
   }),
+  ROUTINE_ASKS_NO_ONE: final(
+    "This was not done: no one is there to answer in a routine's run, so it was refused without asking anyone. No person decided it. Do not ask again. {rule}",
+  ),
   SHARED_CHANNEL_TOOLS_OFF: told("forbidden", {
     message:
       "Werft did not run this call: connected tools (MCP servers, API connections and GitHub) are off here, because another organization shares this channel. They work in a direct message.",

@@ -15,6 +15,7 @@ import { lockedDeletedSource } from "../conversations/index.ts";
 import { providerThrottledNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
+import { WAIT_KIND_OF_AW } from "../schema-shared.ts";
 import {
   capacityWaitMark,
   closedReasonMark,
@@ -139,7 +140,7 @@ export const answererOf = (
 // The pull request or thread the agent has a wait open on, by its kind. One no
 // person asked for leaves the work done as it is.
 export const outsideWaitMark = (link: Expression, session: Expression) => sql`(
-  SELECT 'waiting:' || (${lastTurnSequence(session, "ct")}) || ':' || aw.target_kind
+  SELECT 'waiting:' || (${lastTurnSequence(session, "ct")}) || ':' || ${WAIT_KIND_OF_AW}
     || coalesce(':' || (
       SELECT substring(wr.body->>'text' FROM ${MENTIONED}) FROM slack_outbox wr
       WHERE wr.session_link_id = ${link} AND wr.kind = 'reply'

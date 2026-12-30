@@ -37,7 +37,7 @@ engine (Claude Agent SDK)
 | 대상 | 확인 위치 | 비고 |
 | --- | --- | --- |
 | 세션 진행(답변·도구·권한·상태) | `GET /v1/sessions/{id}/events` ([스트리밍 받기](/reference/api-guide#streaming)) | DB `events` 표 정본 |
-| 명령 결과 | `GET /v1/receipts/{id}` ([영수증](/approvals/request#receipts)) | 쓰기·승인 결과 기록 |
+| 명령 결과 | `GET /v1/receipts/{id}` ([영수증](/integrations/github-work#receipts)) | 쓰기·승인 결과 기록 |
 | 비용과 토큰 | `GET /v1/sessions/{id}/usage` ([세션 상태와 제어](/sessions/lifecycle)) | `provider_usage` 표 정본 |
 | 서버 준비와 로그 | `GET /readyz`, 프로세스 stdout JSON 로그 | 줄마다 JSON 한 개 |
 

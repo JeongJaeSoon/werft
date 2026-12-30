@@ -15,6 +15,8 @@ export const membersKo = {
   "members.noTeams": "속한 팀 없음",
   "members.tableLabel": "멤버 표",
   "members.you": "나",
+  "members.primaryOwnerDoes":
+    "프라이머리 오너는 오너가 하는 일에 더해 감사 보기, 기록 설정, 로그인 방법을 맡습니다. 한 명입니다.",
   "members.state.active": "활성",
   "members.state.suspended": "비활성",
   "members.menuFor": "{name} 관리",
@@ -228,6 +230,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.noTeams": "In no team",
   "members.tableLabel": "Members table",
   "members.you": "You",
+  "members.primaryOwnerDoes":
+    "The primary owner does what owners do, and also handles audit views, record settings and sign-in methods. There is one.",
   "members.state.active": "Active",
   "members.state.suspended": "Disabled",
   "members.menuFor": "Manage {name}",
@@ -440,6 +444,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.noTeams": "所属チームなし",
   "members.tableLabel": "メンバー一覧表",
   "members.you": "自分",
+  "members.primaryOwnerDoes":
+    "プライマリーオーナーは、オーナーの仕事に加えて監査閲覧、記録設定、ログイン方法を担当します。1 人です。",
   "members.state.active": "有効",
   "members.state.suspended": "無効",
   "members.menuFor": "{name}の管理",

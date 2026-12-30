@@ -332,18 +332,26 @@ function Row({
       <TableCell
         summary={
           // One line, its parts 6px apart, "·" a part of its own. Too narrow,
-          // the requester's name gives way before the agent's. How long it has
-          // waited says more than when it started.
+          // the requester's name gives way before the agent's, and both before
+          // the state; the time stays whole. How long it has waited says more
+          // than when it started. Each step is 10,000 times the next, as a part
+          // that gives a fraction of a pixel already ends in "…".
           <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
-            <span className="max-w-3/5 truncate">
+            <span className="min-w-0 shrink! truncate">
               <StatusText status={dot}>{status}</StatusText>
-              <WaitWords wait={wait} />
-              {detail}
             </span>
+            {wait ? (
+              <span data-slot="row-wait">
+                <WaitWords wait={wait} />
+              </span>
+            ) : null}
+            {detail.length > 0 ? (
+              <span className="min-w-0 shrink-[1e4]! truncate">{detail}</span>
+            ) : null}
             <span aria-hidden="true">·</span>
             <span
               data-slot="row-agent"
-              className="flex min-w-5 shrink! items-center gap-1.5"
+              className="flex min-w-5 shrink-[1e8]! items-center gap-1.5"
             >
               {session.agent ? (
                 <AgentFace agent={session.agent} className="size-5" />
@@ -355,7 +363,7 @@ function Row({
                 <span aria-hidden="true">·</span>
                 <span
                   data-slot="row-requester"
-                  className="flex min-w-5 shrink-[999]!"
+                  className="flex min-w-5 shrink-[1e12]!"
                 >
                   <SessionRequester session={session} />
                 </span>

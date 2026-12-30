@@ -300,35 +300,38 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                   onCheckedChange={(on) => choose(choosable, on === true)}
                 />
                 <FieldLabel>
-                  {picked.length === 0
-                    ? t("teams.chooseAll")
-                    : t("teams.chosen", { count: picked.length })}
+                  {/* As wide as before a choice, so the buttons stay. */}
+                  <span
+                    data-label={t("teams.chooseAll")}
+                    className="inline-grid before:invisible before:h-0 before:content-[attr(data-label)]"
+                  >
+                    {picked.length === 0
+                      ? t("teams.chooseAll")
+                      : t("teams.chosen", { count: picked.length })}
+                  </span>
                 </FieldLabel>
               </Field>
-              {picked.length > 0
-                ? TEAM_ROLES.map((to) => {
-                    const members = picked.filter(
-                      (member) => member.role !== to,
-                    );
-                    return (
-                      <Button
-                        key={to}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-disabled={
-                          members.length === 0 || apply.isPending || undefined
-                        }
-                        onClick={() => {
-                          if (members.length > 0 && !apply.isPending)
-                            ask({ members, to });
-                        }}
-                      >
-                        {t(ROLE_ACTION[to])}
-                      </Button>
-                    );
-                  })
-                : null}
+              {/* There before anyone is chosen: on a phone they take a line. */}
+              {TEAM_ROLES.map((to) => {
+                const members = picked.filter((member) => member.role !== to);
+                return (
+                  <Button
+                    key={to}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-disabled={
+                      members.length === 0 || apply.isPending || undefined
+                    }
+                    onClick={() => {
+                      if (members.length > 0 && !apply.isPending)
+                        ask({ members, to });
+                    }}
+                  >
+                    {t(ROLE_ACTION[to])}
+                  </Button>
+                );
+              })}
             </div>
           ) : null}
           {shown.length === 0 ? (
@@ -428,7 +431,14 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                       summary={<TableFacts facts={[status, member.email]} />}
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <Text as="span" weight="medium" truncate>
+                        <Text
+                          as="span"
+                          weight="medium"
+                          truncate
+                          className="min-w-12"
+                          data-gives=""
+                          title={name}
+                        >
                           {name}
                         </Text>
                         {member.role === "manager" ? (

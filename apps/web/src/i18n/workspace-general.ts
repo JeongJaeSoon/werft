@@ -13,23 +13,24 @@ export const workspaceGeneralKo = {
     "저장하지 않았습니다. 이름은 120자까지, 보이는 글자가 있는 한 줄이어야 합니다. 보이지 않는 글자나 글 방향을 바꾸는 문자는 쓸 수 없습니다.",
   "workspace.estop.row": "모든 에이전트 긴급 정지",
   "workspace.estop.rowHint":
-    "모든 에이전트가 하던 일을 바로 멈춥니다. 다시 켤 수 있습니다.",
+    "모든 에이전트가 하던 일을 바로 멈춥니다. 나중에 풀 수 있습니다.",
   "workspace.estop.stopped": "모든 에이전트가 긴급 정지됨",
   "workspace.estop.stoppedHint":
-    "다시 켤 때까지 워크스페이스가 새 일을 받지 않습니다. 누가 왜 멈췄는지는 감사 기록에 있습니다.",
+    "풀 때까지 워크스페이스가 새 일을 받지 않습니다. 누가 왜 멈췄는지는 감사 기록에 있습니다.",
   "workspace.estop.what":
     "모든 에이전트의 세션과 대화를 그 자리에서 멈춥니다. 저장본이 있는 세션은 일시 정지되고, 기다리던 승인과 질문, 아직 보내지 않은 게시물은 취소됩니다.",
   "workspace.estop.new":
-    "다시 켤 때까지 콘솔, API, Slack에서 새 세션과 대화, 새 글을 받지 않고, 세션이 바깥으로 보내는 요청도 막습니다.",
+    "풀 때까지 콘솔, API, Slack에서 새 세션과 대화, 새 글을 받지 않고, 세션이 바깥으로 보내는 요청도 막습니다.",
   "workspace.estop.undo":
-    "다시 켜도 멈춘 세션은 저절로 이어지지 않습니다. 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 갑니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
+    "풀어도 멈춘 세션은 저절로 이어지지 않습니다. 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 갑니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
   "workspace.estop.done":
     "모든 에이전트를 긴급 정지했습니다. 세션 {sessions}개와 턴 {turns}개를 멈추고, 보내지 않은 게시물 {posts}개를 취소했습니다.",
   "workspace.estop.already": "이미 긴급 정지되어 있습니다.",
-  "workspace.estop.resumeTitle": "모든 에이전트 다시 켜기",
+  "workspace.estop.resumeTitle": "모든 에이전트 긴급 정지 풀기",
   "workspace.estop.resumeBody":
-    "다시 켜면 새 세션과 대화를 다시 받습니다. 일시 정지된 세션은 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 따로 긴급 정지한 에이전트는 멈춘 채로 있습니다.",
-  "workspace.estop.resumed": "다시 켰습니다. 새 세션과 대화를 다시 받습니다.",
+    "풀면 새 세션과 대화를 다시 받습니다. 일시 정지된 세션은 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 따로 긴급 정지한 에이전트는 멈춘 채로 있습니다.",
+  "workspace.estop.resumed":
+    "긴급 정지를 풀었습니다. 새 세션과 대화를 다시 받습니다.",
   "workspace.transfer.row": "프라이머리 오너 넘기기",
   "workspace.transfer.rowHint":
     "다른 오너에게 프라이머리 오너를 넘깁니다. 넘긴 뒤 나는 오너로 남습니다.",
@@ -97,24 +98,24 @@ export const workspaceGeneralEn: Record<
     "Not saved. A name is one line of visible text, up to 120 characters, without hidden characters or ones that change the text direction.",
   "workspace.estop.row": "Emergency-stop every agent",
   "workspace.estop.rowHint":
-    "Every agent stops at once. You can turn them back on.",
+    "Every agent stops at once. You can lift the stop later.",
   "workspace.estop.stopped": "Every agent is emergency-stopped",
   "workspace.estop.stoppedHint":
-    "The workspace takes no new work until it is turned on. The audit log has who stopped it and why.",
+    "The workspace takes no new work until the stop is lifted. The audit log has who stopped it and why.",
   "workspace.estop.what":
     "Every agent's sessions and conversations stop where they are. Sessions with a checkpoint are paused, and waiting approvals, questions and unsent posts are cancelled.",
   "workspace.estop.new":
-    "Until it is turned on, no new session, conversation or message is taken from the console, the API or Slack, and requests sessions send out are blocked.",
+    "Until the stop is lifted, no new session, conversation or message is taken from the console, the API or Slack, and requests sessions send out are blocked.",
   "workspace.estop.undo":
-    "Turning it on does not continue stopped sessions by itself. Someone who can control a session continues it with [Resume]. What was already done outside, such as a push, is not undone.",
+    "Lifting the stop does not continue stopped sessions by itself. Someone who can control a session continues it with [Resume]. What was already done outside, such as a push, is not undone.",
   "workspace.estop.done":
     "Every agent is emergency-stopped. Stopped sessions: {sessions}, turns: {turns}. Cancelled unsent posts: {posts}.",
   "workspace.estop.already": "It is already emergency-stopped.",
-  "workspace.estop.resumeTitle": "Turn every agent on again",
+  "workspace.estop.resumeTitle": "Lift the emergency stop of every agent",
   "workspace.estop.resumeBody":
     "New sessions and conversations are taken again. Paused sessions do not continue by themselves: someone who can control a session continues it with [Resume]. An agent that was emergency-stopped on its own stays stopped.",
   "workspace.estop.resumed":
-    "Turned on. New sessions and conversations are taken again.",
+    "The emergency stop is lifted. New sessions and conversations are taken again.",
   "workspace.transfer.row": "Transfer primary owner",
   "workspace.transfer.rowHint":
     "Hands the primary owner role to another owner. You stay an owner afterwards.",
@@ -181,24 +182,24 @@ export const workspaceGeneralJa: Record<
     "保存していません。名前は120文字以内で、目に見える文字を含む1行にしてください。見えない文字や文字の向きを変える文字は使えません。",
   "workspace.estop.row": "すべてのエージェントを緊急停止",
   "workspace.estop.rowHint":
-    "すべてのエージェントが作業をただちに止めます。あとで再開できます。",
+    "すべてのエージェントが作業をただちに止めます。あとで解除できます。",
   "workspace.estop.stopped": "すべてのエージェントが緊急停止中",
   "workspace.estop.stoppedHint":
-    "オンにするまで、ワークスペースは新しい依頼を受け付けません。誰がなぜ止めたかは監査ログにあります。",
+    "解除するまで、ワークスペースは新しい依頼を受け付けません。誰がなぜ止めたかは監査ログにあります。",
   "workspace.estop.what":
     "すべてのエージェントのセッションと会話をその場で止めます。チェックポイントのあるセッションは一時停止し、待っていた承認と質問、まだ送っていない投稿は取り消します。",
   "workspace.estop.new":
-    "オンにするまで、コンソール・API・Slack からの新しいセッション、会話、メッセージを受け付けず、セッションが外へ送るリクエストも止めます。",
+    "解除するまで、コンソール・API・Slack からの新しいセッション、会話、メッセージを受け付けず、セッションが外へ送るリクエストも止めます。",
   "workspace.estop.undo":
-    "オンにしても、止まったセッションは自動では続きません。セッションを操作できる人が [再開] で続けます。外ですでに行ったこと(push など)は元に戻しません。",
+    "解除しても、止まったセッションは自動では続きません。セッションを操作できる人が [再開] で続けます。外ですでに行ったこと(push など)は元に戻しません。",
   "workspace.estop.done":
     "すべてのエージェントを緊急停止しました。セッション {sessions} 件とターン {turns} 件を止め、未送信の投稿 {posts} 件を取り消しました。",
   "workspace.estop.already": "すでに緊急停止中です。",
-  "workspace.estop.resumeTitle": "すべてのエージェントを再びオンにする",
+  "workspace.estop.resumeTitle": "すべてのエージェントの緊急停止を解除",
   "workspace.estop.resumeBody":
-    "オンにすると、新しいセッションと会話を再び受け付けます。一時停止したセッションは自動では続かないため、セッションを操作できる人が [再開] で続けます。個別に緊急停止したエージェントは止まったままです。",
+    "解除すると、新しいセッションと会話を再び受け付けます。一時停止したセッションは自動では続かないため、セッションを操作できる人が [再開] で続けます。個別に緊急停止したエージェントは止まったままです。",
   "workspace.estop.resumed":
-    "オンにしました。新しいセッションと会話を再び受け付けます。",
+    "緊急停止を解除しました。新しいセッションと会話を再び受け付けます。",
   "workspace.transfer.row": "プライマリーオーナーを移す",
   "workspace.transfer.rowHint":
     "プライマリーオーナーをほかのオーナーに移します。移したあと、あなたはオーナーとして残ります。",

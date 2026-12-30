@@ -150,12 +150,16 @@ describe("what a failed member read says of the app", () => {
     await t.members.fill(REF);
     expect(t.kept()?.cause).toBe(cause);
     expect(await t.members.appFailure(ASKER)).toMatchObject({ cause });
+    expect(t.members.refused(REF)).toBe(
+      ["disconnected", "credentials", "missing_scope"].includes(cause),
+    );
   });
 
   test("no bot token is kept as disconnected", async () => {
     const t = setup({ botToken: null });
     await t.members.fill(REF);
     expect(t.kept()?.cause).toBe("disconnected");
+    expect(t.members.refused(REF)).toBe(true);
   });
 
   test("a failure of Werft's own is kept as unknown", async () => {
@@ -165,18 +169,20 @@ describe("what a failed member read says of the app", () => {
   });
 
   test.each([
-    "channel_not_found",
-    "not_in_channel",
-    "fetch_members_failed",
-    "invalid_cursor",
+    ["channel_not_found", true],
+    ["not_in_channel", true],
+    ["fetch_members_failed", false],
+    ["invalid_cursor", false],
   ])(
     "%s is about one channel: logged, and the app is answered",
-    async (code) => {
+    async (code, refused) => {
       const t = setup();
       t.answers(says("missing_scope"));
       await t.members.fill(REF);
       t.answers(says(code));
-      await t.members.fill({ ...REF, channelId: "G0OTHER" });
+      const other = { ...REF, channelId: "G0OTHER" };
+      await t.members.fill(other);
+      expect(t.members.refused(other)).toBe(refused);
       expect(t.kept()).toBeNull();
       expect(await t.members.appFailure(ASKER)).toBeNull();
       expect(t.warnings.at(-1)).toMatchObject({ slack_error: code });

@@ -75,7 +75,8 @@ export function DecisionModelLock() {
       <div
         role="group"
         aria-labelledby={titleId}
-        className="sticky top-[30vh] mx-4 mt-16 flex max-w-prose flex-col items-center gap-2 self-start text-center text-foreground"
+        // On a ground of its own, so no words of the settings run under it.
+        className="sticky top-[30vh] mx-4 mt-16 flex max-w-prose flex-col items-center gap-2 self-start rounded-card bg-card p-4 text-center text-foreground shadow-card"
       >
         <Lock aria-hidden="true" className="size-6" />
         <Text id={titleId} weight="medium">

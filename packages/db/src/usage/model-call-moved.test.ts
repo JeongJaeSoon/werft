@@ -442,7 +442,7 @@ describe("what is told of a day is the same before and after it is moved", () =>
         expect(new Set(idsOf(all))).toEqual(
           new Set(ids.filter((_, nth) => seen.includes(nth % 5))),
         );
-        const names = await store.names(all);
+        const names = await store.names(reader, all);
         const told: Told = {
           since: await store.recordedSince(it.workspaceId),
           every: all,
