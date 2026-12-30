@@ -77,9 +77,8 @@ const accountsOf = readEach(
   async (db, asked: [workspaceId: string, userId: string][]) => {
     const rows = await readAccounts(
       db,
-      sql`(la.workspace_id, la.user_id) IN (SELECT * FROM unnest(
-          ${sql.param(asked.map(([workspace]) => workspace))}::uuid[],
-          ${sql.param(asked.map(([, user]) => user))}::uuid[]))
+      sql`la.workspace_id = ANY(${sql.param([...new Set(asked.map(([workspace]) => workspace))])}::uuid[])
+        AND la.user_id = ANY(${sql.param([...new Set(asked.map(([, user]) => user))])}::uuid[])
         AND (la.status <> 'revoked' OR told.kind <> 'member') AND ${linkSpeaks}`,
     );
     return asked.map(([workspace, user]) =>

@@ -190,7 +190,12 @@ beforeAll(async () => {
       } as never,
       { kind: "api" },
       randomUUID(),
-      { creatorId: insider, agentId: agentId ?? null, kind },
+      {
+        creatorId: kind === "personal" ? insider : null,
+        agentId: agentId ?? null,
+        issuerId: insider,
+        kind,
+      },
     );
   };
   viewers = {
@@ -289,7 +294,7 @@ const SESSIONS = {
 const EVERY_ACT = "pause resume delete save_instructions edit";
 const SEEN: Record<keyof typeof LISTS, Record<string, string>> = {
   sessions: SESSIONS,
-  told: { ...SESSIONS, agents_key: "public_channel web" },
+  told: { ...SESSIONS, agents_key: "web" },
   requests: {
     owner:
       "everyones_channel public_channel own_people_channel web web_people web_team",
@@ -316,7 +321,7 @@ const SEEN: Record<keyof typeof LISTS, Record<string, string>> = {
     named: "all but own_people_channel",
     guest: "FORBIDDEN",
     insiders_key: "all",
-    agents_key: "FORBIDDEN",
+    agents_key: "web",
   },
   budgets: {
     ...Object.fromEntries(
@@ -345,28 +350,25 @@ const KEPT: Record<keyof typeof LISTS, Record<string, string>> = {
   sessions: {
     "session.read ok":
       "owner other_owner starter insider absent unlinked outsider named guest insiders_key",
-    "session.read error": "agents_key",
+    "session.read agent_ceiling": "agents_key",
   },
   told: {},
   requests: {},
   usable: {
     "session.submit ok":
-      "owner other_owner starter insider unlinked outsider named insiders_key",
+      "owner other_owner starter insider unlinked outsider named insiders_key agents_key",
     "session.submit slack_account_unconfirmed": "absent",
     "session.submit guest_disabled": "guest",
-    "session.submit error": "agents_key",
   },
   budgets: {
     "agent.budget_read ok": "owner other_owner",
     "agent.budget_read role":
-      "starter insider absent unlinked outsider named guest insiders_key",
-    "agent.budget_read error": "agents_key",
+      "starter insider absent unlinked outsider named guest insiders_key agents_key",
   },
   routines: {
     "agent.read ok": "owner other_owner starter insider absent unlinked",
     "agent.read not_found": "outsider named guest",
-    "agent.read role": "insiders_key",
-    "agent.read error": "agents_key",
+    "agent.read role": "insiders_key agents_key",
   },
 };
 

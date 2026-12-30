@@ -1270,28 +1270,17 @@ const sessionKey = alias(apiKeys, "session_key");
 const turnKey = alias(apiKeys, "turn_key");
 const rootKey = alias(apiKeys, "root_key");
 
-// `turnRowId` adds the turn's row id, and `requestIds` which of those
-// requests it asked; the other reads' statements stay as they were.
-function placeQuery(
-  db: Database,
-  where: SQL,
-  turnRowId = false,
-  requestIds?: string[],
-) {
+// `turnRowId` adds the turn's row id, and `asked`, a list of turns' row ids,
+// where the turn stands in it; the other reads' statements stay as they were.
+function placeQuery(db: Database, where: SQL, turnRowId = false, asked?: SQL) {
   return db
     .select({
       ownerId: sessions.ownerId,
       sessionId: sessions.id,
       ...(turnRowId ? { turnRowId: turns.id } : {}),
-      ...(requestIds === undefined
+      ...(asked === undefined
         ? {}
-        : {
-            requestIds: sql<string[]>`ARRAY(
-              SELECT asked.request_id FROM ${pendingRequests} asked
-              WHERE asked.session_id = ${turns.sessionId}
-                AND asked.turn_id = ${turns.id}
-                AND asked.request_id = ANY(${sql.param(requestIds)}::text[]))`,
-          }),
+        : { at: sql<number[]>`array_positions(${asked}, ${turns.id})` }),
       workspaceId: sessions.workspaceId,
       shareScope: sql<SessionShareScope>`${shareScope}`,
       handed: sql<boolean>`(${sessions.handedByAgentId} IS NOT NULL)`,
@@ -1419,24 +1408,22 @@ const placeOfRequest = readEach(
     db,
     asked: [ownerId: string, sessionId: string, requestId: string][],
   ): Promise<(PlaceRow | undefined)[]> => {
-    const requestIds = asked.map(([, , request]) => request);
+    // An array, found before the turns are read: joined to them instead, the
+    // requests leave the planner free to read every turn there is.
+    const askedTurns = sql`ARRAY(
+      SELECT (SELECT p.turn_id FROM ${pendingRequests} p
+        WHERE p.request_id = a.request_id AND p.session_id = a.session_id)
+      FROM unnest(${sql.param(asked.map(([, session]) => session))}::uuid[],
+        ${sql.param(asked.map(([, , request]) => request))}::text[])
+        WITH ORDINALITY AS a(session_id, request_id, n) ORDER BY a.n)`;
     const rows = await placeQuery(
       db,
-      sql`${turns.id} IN (SELECT ${pendingRequests.turnId} FROM ${pendingRequests}
-        WHERE (${pendingRequests.sessionId}, ${pendingRequests.requestId}) IN (
-          SELECT * FROM unnest(
-            ${sql.param(asked.map(([, session]) => session))}::uuid[],
-            ${sql.param(requestIds)}::text[])))`,
+      sql`${turns.id} = ANY(${askedTurns})`,
       false,
-      requestIds,
+      askedTurns,
     );
-    return asked.map(([ownerId, sessionId, requestId]) =>
-      rows.find(
-        (row) =>
-          row.ownerId === ownerId &&
-          row.sessionId === sessionId &&
-          row.requestIds?.includes(requestId),
-      ),
+    return asked.map(([ownerId], i) =>
+      rows.find((row) => row.ownerId === ownerId && row.at?.includes(i + 1)),
     );
   },
 );
