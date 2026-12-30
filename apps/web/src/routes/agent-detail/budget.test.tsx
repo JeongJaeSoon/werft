@@ -437,6 +437,32 @@ describe("에이전트 월 예산", () => {
     ]);
   });
 
+  test("다른 쪽에 다녀와도 적던 값이 남고, 저장 버튼은 이 쪽의 제목 줄에만 있다", async () => {
+    const user = await setupUser();
+    renderAt(CARD, budgetServer({ limit: { cost_usd: 100 } }).routes);
+    const box = await section();
+    const head = () =>
+      screen.getByRole("heading", { level: 1 }).closest("header");
+    const save = () =>
+      within(head() as HTMLElement).queryByRole("button", { name: "저장" });
+    await waitFor(() => expect(save() === null).toBe(false));
+    await user.clear(amountField(box));
+    await user.type(amountField(box), "120");
+    const go = (name: string) => user.click(screen.getByRole("link", { name }));
+    for (const other of ["일반", "격리와 Docker", "변경 이력"]) {
+      await go(other);
+      await screen.findByRole("heading", { level: 1, name: other });
+      expect([other, save() === null]).toEqual([other, true]);
+      await go("예산");
+      await screen.findByRole("heading", { level: 1, name: "예산" });
+      expect([other, save()?.getAttribute("aria-disabled")]).toEqual([
+        other,
+        null,
+      ]);
+      expect((amountField(box) as HTMLInputElement).value).toBe("120");
+    }
+  });
+
   test("읽기가 403인 사람에게는 절 대신 누가 볼 수 있는지 말한다", async () => {
     const { api } = renderAt(
       CARD,
