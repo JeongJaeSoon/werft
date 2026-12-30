@@ -93,6 +93,25 @@ export function decodeMicrosCursor(value: string): MicrosCursor {
   );
 }
 
+// A DM's threads page on (group, when, id), the group as its place in order.
+export type RankedCursor = MicrosCursor & { rank: number };
+
+export function encodeRankedCursor(cursor: RankedCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeRankedCursor(value: string): RankedCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.rank === "number" &&
+    [0, 1, 2].includes(parsed.rank) &&
+    typeof parsed.us === "string" &&
+    /^\d{1,20}$/.test(parsed.us) &&
+    uuidSchema.safeParse(parsed.id).success
+      ? { rank: parsed.rank, us: parsed.us, id: parsed.id as string }
+      : undefined,
+  );
+}
+
 // The audit log pages two tables on (at, kind, id), newest first. `at` is
 // the UTC text the reader renders, microseconds included.
 export type AuditCursor = {
@@ -547,6 +566,30 @@ export function decodeRoutineRunCursor(value: string): RoutineRunCursor {
   return decodeJsonCursor(value, (parsed) =>
     typeof parsed.at === "string" && AUDIT_AT_TEXT.test(parsed.at)
       ? { at: parsed.at }
+      : undefined,
+  );
+}
+
+// The refused and the taken package versions page on (at, key), newest first,
+// `at` as the audit cursor writes it and `key` the version's own names. The
+// list and the filter it was minted for come with it.
+export type PackageCursor = { list: string; at: string; key: string };
+
+export function encodePackageCursor(cursor: PackageCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodePackageCursor(
+  value: string,
+  list: string,
+): PackageCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    parsed.list === list &&
+    typeof parsed.at === "string" &&
+    AUDIT_AT_TEXT.test(parsed.at) &&
+    typeof parsed.key === "string" &&
+    !parsed.key.includes("\0")
+      ? (parsed as PackageCursor)
       : undefined,
   );
 }

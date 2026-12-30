@@ -1,6 +1,8 @@
 import {
+  type AuthorizationSubject,
   DEFAULT_USER_LOCALE,
   isChannelThread,
+  type SlackMessageRef,
   slackNoticeSaid,
 } from "@werft-ai/contracts";
 import {
@@ -11,6 +13,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AccountAskChosen,
+  type AccountAskPlace,
   createOwnAccountWork,
   type SecretStore,
   type SessionService,
@@ -22,10 +25,90 @@ import {
   postWerftEphemeral,
   readOwnEarlierPosts,
   readOwnReply,
+  type SlackChannelMembers,
   slackBotToken,
   slackWerftNoticeEphemeral,
 } from "./chat-slack.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
+
+type ChannelMembers = Pick<SlackChannelMembers, "answerMembership">;
+
+/**
+ * Judges the person a turn was for as a mention of theirs in that place is,
+ * at the time, for work that goes on after them. No post of theirs says they
+ * are still in the channel they asked in, so one that is not public is asked
+ * whether they are: work of whoever left, or cannot be told to be in it, does
+ * not go on. Throws while Slack does not answer, for the next pass.
+ */
+export function judgesSlackRequester(deps: {
+  secrets: () => SecretStore;
+  botApi: Pick<ReturnType<typeof createSlackBotApi>, "userInfo">;
+  authorization: Param<typeof authorizeSlackInput>["authorization"];
+  agents: Param<typeof authorizeSlackInput>["agents"];
+  links: Param<typeof authorizeSlackInput>["links"];
+  bindings: Param<typeof authorizeSlackInput>["bindings"];
+  channelMembers: ChannelMembers;
+  consoleOrigin: string | null;
+}) {
+  const connectUrl = slackConnectUrl(deps.consoleOrigin);
+  async function stillIn(
+    ask: AccountAskPlace & { message: SlackMessageRef },
+  ): Promise<boolean> {
+    const channelId = ask.message.channel_id;
+    if (channelId.startsWith("D")) return true;
+    const channel = await deps.bindings.resolveSlackChannel(
+      ask.installationId,
+      channelId,
+    );
+    if (channel?.channelKind === "public_channel") return true;
+    const answer = await deps.channelMembers.answerMembership({
+      workspaceId: ask.workspaceId,
+      agentId: ask.agentId,
+      channelId,
+      userId: ask.requesterUserId,
+    });
+    if (answer === "unconfirmed") {
+      throw new Error("Slack did not say whether the person is in the channel");
+    }
+    return answer === "member";
+  }
+  return async (
+    ask: AccountAskPlace & {
+      appId: string;
+      releaseId: string | null;
+      message: SlackMessageRef;
+    },
+  ): Promise<
+    | { status: "allowed"; subject: AuthorizationSubject }
+    | { status: "refused" | "dropped" }
+  > => {
+    const botToken = await slackBotToken(
+      deps.secrets(),
+      ask.workspaceId,
+      ask.slackAppId,
+    );
+    if (botToken === null) return { status: "dropped" };
+    const user = await deps.botApi.userInfo(botToken, ask.requesterSlackUserId);
+    // An account Slack turned off writes nothing, so no work goes on as its.
+    if (user.deleted === true) return { status: "dropped" };
+    const judged = await authorizeSlackInput(deps, {
+      event: { appId: ask.appId, teamId: ask.teamId, agentId: ask.agentId },
+      user,
+      action: "session.submit",
+      channel: { id: ask.channelId, dm: ask.channelId.startsWith("D") },
+      resource:
+        ask.releaseId === null
+          ? { kind: "surface_binding" }
+          : { kind: "surface_binding", releaseId: ask.releaseId },
+      requestId: crypto.randomUUID(),
+      connectUrl,
+    });
+    if (judged.status === "dropped") return { status: "dropped" };
+    return judged.decision.outcome === "allow" && (await stillIn(ask))
+      ? { status: "allowed", subject: judged.subject }
+      : { status: "refused" };
+  };
+}
 
 /**
  * What a person's answer to the question about their own account sets going,
@@ -43,13 +126,13 @@ export function wireOwnAccountWork(deps: {
   agents: Param<typeof authorizeSlackInput>["agents"];
   links: Param<typeof authorizeSlackInput>["links"];
   bindings: Param<typeof authorizeSlackInput>["bindings"];
+  channelMembers: ChannelMembers;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   outbox: Pick<SurfaceOutboxWriter, "readerLocale">;
   consoleOrigin: string | null;
   logger: StructuredLogger;
 }): (askId: string) => Promise<void> {
   const { db, botApi } = deps;
-  const connectUrl = slackConnectUrl(deps.consoleOrigin);
   const token = (ask: AccountAskChosen) =>
     slackBotToken(deps.secrets(), ask.workspaceId, ask.slackAppId);
   return createOwnAccountWork({
@@ -85,26 +168,7 @@ export function wireOwnAccountWork(deps: {
               }),
       };
     },
-    async judge(ask) {
-      const botToken = await token(ask);
-      if (botToken === null) return { status: "dropped" };
-      const judged = await authorizeSlackInput(deps, {
-        event: { appId: ask.appId, teamId: ask.teamId, agentId: ask.agentId },
-        user: await botApi.userInfo(botToken, ask.requesterSlackUserId),
-        action: "session.submit",
-        channel: { id: ask.channelId, dm: ask.channelId.startsWith("D") },
-        resource:
-          ask.releaseId === null
-            ? { kind: "surface_binding" }
-            : { kind: "surface_binding", releaseId: ask.releaseId },
-        requestId: crypto.randomUUID(),
-        connectUrl,
-      });
-      if (judged.status === "dropped") return { status: "dropped" };
-      return judged.decision.outcome === "allow"
-        ? { status: "allowed", subject: judged.subject }
-        : { status: "refused" };
-    },
+    judge: judgesSlackRequester(deps),
     async tell(ask, message) {
       try {
         const botToken = await token(ask);

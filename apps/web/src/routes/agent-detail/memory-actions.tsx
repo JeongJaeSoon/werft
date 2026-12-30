@@ -205,6 +205,7 @@ export function useMemoryActions({
       ) : asking?.what === "delete" ? (
         <DeleteFiles
           agentId={agentId}
+          folders={folders}
           files={asking.files}
           onClose={() => setAsking(null)}
           onDeleted={(answers) => {

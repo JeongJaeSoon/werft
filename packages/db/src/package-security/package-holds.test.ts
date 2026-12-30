@@ -125,6 +125,22 @@ describe("recordPackageHold", () => {
     ).toBe("recorded");
   });
 
+  test("a release the registry gives no time for is a receipt without one", async () => {
+    const token = randomBytes(24).toString("hex");
+    await seed({ token });
+    await recordPackageHold(db, { ...report(token), publishedAt: null });
+    const [row] = await db.select().from(receipts);
+    expect(row).toMatchObject({
+      result: {
+        published_at: null,
+        available_at: null,
+        min_release_age_days: 7,
+        reason_code: "release_too_new",
+      },
+      error: { message: expect.stringContaining("does not say when") },
+    });
+  });
+
   test("a release known to be malicious is a receipt of its own, naming the advisory and no date", async () => {
     const token = randomBytes(24).toString("hex");
     await seed({ token });

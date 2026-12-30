@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { docsPart, werftMcpToolNames } from "@werft-ai/platform";
+import {
+  docsPart,
+  sessionStatusPart,
+  werftMcpToolNames,
+} from "@werft-ai/platform";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { installedWerftDocs } from "./werft-docs.ts";
 import { WERFT_TEST_QUESTIONS } from "./werft-test-questions.ts";
@@ -15,19 +19,17 @@ describe("the test questions about Werft", () => {
 
   test("name only tools the shipped server serves", () => {
     // Listing the parts reads nothing: the stores are asked only on a call.
-    const served = werftMcpToolNames(
-      werftMcpParts({ version: "test" }, {
-        statusStore: {},
+    const served = werftMcpToolNames([
+      ...werftMcpParts({ version: "test" }, {
         responseLanguageOf: async () => null,
         authorization: {},
       } as never),
-    );
+      sessionStatusPart({} as never),
+    ]);
     for (const q of WERFT_TEST_QUESTIONS) {
       expect(q.tools.length).toBeGreaterThan(0);
       for (const tool of q.tools) expect(served).toContain(tool);
-      expect(q.status === undefined || q.tools.includes("get_status")).toBe(
-        true,
-      );
+      expect(q.status !== undefined).toBe(q.tools.includes("get_status"));
     }
   });
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ApiErrorCode } from "@werft-ai/contracts";
+import { AGENT_WHERE } from "@werft-ai/contracts/agent-error";
 import {
   flowEn,
   flowJa,
@@ -116,6 +117,7 @@ import {
   conversationRuntimesKo,
 } from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
+import { dmTalkEn, dmTalkJa, dmTalkKo } from "./dm-talk.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
 import {
@@ -187,6 +189,11 @@ import {
   networkAccessKo,
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
+import {
+  packageSecurityEn,
+  packageSecurityJa,
+  packageSecurityKo,
+} from "./package-security.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
@@ -421,6 +428,16 @@ describe("i18n", () => {
         Object.keys(ko).sort(),
       );
     }
+  });
+
+  test("the screens an agent sends people to go by the names the console shows", () => {
+    const shown = new Set<string>(Object.values(catalogs.en));
+    const unknown = Object.values(AGENT_WHERE).flatMap(({ menu }) =>
+      menu
+        .split(" > ")
+        .filter((name) => name !== "this agent" && !shown.has(name)),
+    );
+    expect(unknown).toEqual([]);
   });
 
   test("the system settings group and the guidance that names it read the same in each locale", () => {
@@ -935,6 +952,7 @@ describe("i18n", () => {
         managingTeamChangeKo,
         membersKo,
         monitoringKo,
+        packageSecurityKo,
         teamsKo,
         agentListKo,
         agentNewKo,
@@ -962,6 +980,7 @@ describe("i18n", () => {
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        dmTalkKo,
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
@@ -1027,6 +1046,7 @@ describe("i18n", () => {
         managingTeamChangeJa,
         membersJa,
         monitoringJa,
+        packageSecurityJa,
         teamsJa,
         agentListJa,
         agentNewJa,
@@ -1054,6 +1074,7 @@ describe("i18n", () => {
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        dmTalkJa,
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
@@ -1119,6 +1140,7 @@ describe("i18n", () => {
         managingTeamChangeEn,
         membersEn,
         monitoringEn,
+        packageSecurityEn,
         teamsEn,
         agentListEn,
         agentNewEn,
@@ -1146,6 +1168,7 @@ describe("i18n", () => {
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        dmTalkEn,
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,

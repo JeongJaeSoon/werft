@@ -15,6 +15,11 @@ export { CLOSING_ADMISSION_STATES } from "@werft-ai/contracts";
  */
 export const START_FRESH_REASON = "operator_start_fresh";
 
+export const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
+  BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
+  sql`, `,
+)})`;
+
 /**
  * The terminals a worker reached by running the turn: each changed the
  * engine's conversation and possibly the workspace. `outcome_unknown` waits

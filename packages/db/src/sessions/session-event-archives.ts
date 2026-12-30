@@ -1,7 +1,3 @@
-import {
-  OPEN_PUSH_REQUEST_STATES,
-  WAITING_PUSH_INTENT_STATUSES,
-} from "@werft-ai/contracts";
 import { SESSION_ARCHIVE_PREFIX } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -9,8 +5,6 @@ import {
   events,
   neutralFieldProgress,
   pendingRequests,
-  pushIntents,
-  pushRequests,
   sessionCleanups,
   sessionEventArchives,
   sessions,
@@ -245,10 +239,6 @@ async function projectedThrough(db: Database): Promise<number> {
  * outlive it. The restore days between the two outlast any chunk in flight.
  */
 function settled(sessionId: SQL, cap: number): SQL {
-  const openPush = sql.join(
-    OPEN_PUSH_REQUEST_STATES.map((state) => sql`${state}`),
-    sql`, `,
-  );
   return sql`NOT EXISTS (SELECT 1 FROM ${turns} t
       WHERE t.session_id = ${sessionId} AND t.status IN (${sqlLiterals(UNSETTLED_TURN_STATUSES)})
         -- No one decides an unknown outcome on a closed session, nor one the
@@ -257,10 +247,6 @@ function settled(sessionId: SQL, cap: number): SQL {
           WHERE c.id = t.session_id AND c.admission_state = 'closed'))))
     AND NOT EXISTS (SELECT 1 FROM ${pendingRequests} r
       WHERE r.session_id = ${sessionId} AND r.resolved_at IS NULL)
-    AND NOT EXISTS (SELECT 1 FROM ${pushRequests} p
-      WHERE p.session_id = ${sessionId} AND p.state IN (${openPush}))
-    AND NOT EXISTS (SELECT 1 FROM ${pushIntents} i
-      WHERE i.session_id = ${sessionId} AND i.status IN (${sqlLiterals(WAITING_PUSH_INTENT_STATUSES)}))
     AND NOT EXISTS (SELECT 1 FROM ${events} e
       WHERE e.session_id = ${sessionId} AND e.id > ${cap})
     AND NOT EXISTS (SELECT 1 FROM ${sessionCleanups} c

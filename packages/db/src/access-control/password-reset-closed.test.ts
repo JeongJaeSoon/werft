@@ -21,6 +21,7 @@ import {
   issueOperatorPasswordReset,
   issuePasswordReset,
 } from "./identity.ts";
+import { checkPasswordReset } from "./password-reset-verdict.ts";
 
 let client: PGlite;
 let db: Database;
@@ -89,6 +90,38 @@ const passwordOf = async (userId: string) =>
       .from(users)
       .where(eq(users.id, userId))
   )[0]?.passwordHash;
+
+test("a link opens, naming whether it is the primary owner's, until it is used, runs out or gives way to a newer one", async () => {
+  const [first, second, third] = targets as [string, string, string];
+  const { tokenHash: used } = await issue(first);
+  const { tokenHash: replaced } = await issue(second);
+  const { tokenHash: expired } = await issue(third);
+  await db
+    .update(workspaces)
+    .set({ primaryOwnerUserId: first })
+    .where(eq(workspaces.id, workspaceId));
+  const answers = () =>
+    Promise.all(
+      [used, replaced, expired].map((hash) => checkPasswordReset(db, hash)),
+    );
+  expect(await answers()).toEqual([
+    { primaryOwner: true },
+    { primaryOwner: false },
+    { primaryOwner: false },
+  ]);
+
+  await use(used);
+  const { tokenHash: newer } = await issue(second);
+  await db
+    .update(passwordResets)
+    .set({ expiresAt: new Date(Date.now() - 1_000) })
+    .where(eq(passwordResets.userId, third));
+  expect(await answers()).toEqual([null, null, null]);
+  for (const hash of [used, replaced, expired]) {
+    expect(await use(hash)).toBeNull();
+  }
+  expect(await checkPasswordReset(db, newer)).toEqual({ primaryOwner: false });
+});
 
 describe("while password sign-in is closed", () => {
   test("no owner issues a reset link, whoever it is for", async () => {

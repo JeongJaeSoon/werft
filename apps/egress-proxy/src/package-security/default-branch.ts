@@ -19,6 +19,11 @@ export type DefaultBranchVersions = {
   ): ReadonlySet<string> | null;
 };
 
+export type DefaultBranchReader = (
+  token: string,
+  attemptId: string | null,
+) => Promise<DefaultBranchVersions | null>;
+
 // The server reads the lockfiles from GitHub to answer.
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
@@ -69,10 +74,7 @@ export function createDefaultBranchReader(options: {
   logger: ProxyLogger;
   timeoutMs?: number;
   now?: () => number;
-}): (
-  token: string,
-  attemptId: string | null,
-) => Promise<DefaultBranchVersions | null> {
+}): DefaultBranchReader {
   const url = new URL(DEFAULT_BRANCH_VERSIONS_PATH, options.authorizerUrl);
   const now = options.now ?? Date.now;
   const kept = new Map<

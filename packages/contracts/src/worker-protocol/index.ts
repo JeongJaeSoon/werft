@@ -33,8 +33,6 @@ import {
   MEMORY_DROPPED_MAX_PATHS,
   MEMORY_DROPPED_MORE_MAX,
   MEMORY_FOLDER_MAX_FILES,
-  MEMORY_HARVEST_REFUSAL_REASON_VALUES,
-  MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   memoryAccessSchema,
   memoryFolderNameSchema,
 } from "../domain/memory.ts";
@@ -72,7 +70,10 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
-import { memoryFoldersMountSchema } from "./memory-files.ts";
+import {
+  memoryFoldersMountSchema,
+  memoryHarvestResponseSchema,
+} from "./memory-files.ts";
 import { nextInputStops, unsavedTurnSchema } from "./next-input-stops.ts";
 import {
   cancelledRequestSchema,
@@ -92,8 +93,6 @@ import {
 import { claimTelemetryShape, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
-  sentFilesRequestSchema,
-  sentFilesResponseSchema,
   sessionFileAnswerSchema,
   sessionFileRequestSchema,
   turnFileSchema,
@@ -103,6 +102,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
+import { workspaceDescriptorSchema } from "./workspace-repositories.ts";
 import { workspaceReuseSchema } from "./workspace-stamp.ts";
 
 export * from "./answered-calls.ts";
@@ -120,10 +120,12 @@ export * from "./ready-left-out.ts";
 export * from "./repository-pins.ts";
 export * from "./startup-report.ts";
 export * from "./telemetry.ts";
+export * from "./told-errors.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-files.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
+export * from "./workspace-repositories.ts";
 export * from "./workspace-stamp.ts";
 
 // An object store version id (S3 VersionId): opaque UTF-8, at most 1024
@@ -171,47 +173,6 @@ export const bootstrapClaimRequestSchema = z
     // from workers that predate it.
     image_runtime: imageRuntimeClaimSchema.optional(),
     image_packages: imagePackagesClaimSchema.optional(),
-  })
-  .strict();
-
-// What the session was created against. It is copied from the session row,
-// not looked up in the catalog at claim time, so a repository that has since
-// left the catalog still describes the workspace this session lives in.
-export const workspaceRepositorySchema = z
-  .object({
-    // Catalog key at creation; null for rows that predate the catalog.
-    id: z.string().min(1).nullable(),
-    // As the session row holds it. The catalog refuses a URL that carries a
-    // credential, but a row from before it may still hold one, so
-    // the worker never stores this in a checkout unstripped.
-    url: z.string().min(1),
-    branch: z.string().min(1),
-    // How the worker reaches the repository over the network: an
-    // attempt-scoped token for the egress proxy's read-only repository
-    // route, which injects the upstream credential the worker never sees.
-    // Absent when the URL is not http(s), which only tests use.
-    access: egressTokenAuthSchema.optional(),
-  })
-  .strict();
-// Another catalog repository the session's release lets it work on: a git remote named `id` in the
-// workspace, its `branch` fetched through the egress route for `id`, at
-// `commit` when the session has pinned one (sent only to a worker that
-// announced `repository_pins`).
-export const additionalWorkspaceRepositorySchema = workspaceRepositorySchema
-  .extend({
-    id: z.string().min(1),
-    commit: repositoryPinCommitSchema.optional(),
-  })
-  .strict();
-
-// Null for a session accepted without a repository. `additional_repositories`
-// is sent only when there is one.
-export const workspaceDescriptorSchema = z
-  .object({
-    repository: workspaceRepositorySchema.nullable(),
-    additional_repositories: z
-      .array(additionalWorkspaceRepositorySchema)
-      .optional(),
   })
   .strict();
 
@@ -775,10 +736,10 @@ export const heartbeatRequestSchema = workerScopeSchema
 export const heartbeatResponseSchema = z.object({
   lease_expires_at: timestampSchema,
   lease_remaining_ms: leaseRemainingMsSchema,
-  // The server stopped sending it: the write is fenced on the request's
-  // auth_revision, so it only echoed that. Nothing reads it.
+  // No longer sent: it only echoed the request's own. Nothing reads it.
   auth_revision: epochSchema.optional(),
   control_pending: z.boolean(),
+  notes: z.array(z.string()).optional(),
 });
 
 const v = sessionEventVariants;
@@ -1065,18 +1026,6 @@ export const parkDeclinedRequestSchema = workerScopeSchema
 // then follows whatever control the next poll delivers.
 export const parkDeclinedResponseSchema = z.object({ reverted: z.boolean() });
 
-// The worker parks its own turn, which is about to run past its deadline
-// with nothing left but unanswered requests: the server opens the same
-// system pause a timed park would and names it, and only then may the
-// worker interrupt, finalize and release under that id. A refusal is a 409;
-// a server without the route answers 404, and the worker drains as before.
-export const requestParkRequestSchema = workerScopeSchema
-  .extend({ turn_id: turnIdSchema })
-  .strict();
-export const requestParkResponseSchema = z.object({
-  pause_control_id: z.string().min(1),
-});
-
 // Sent before the engine admits a tool after an approval-wait checkpoint was
 // committed: past this, that checkpoint no longer holds what the workspace
 // will. `invalidated` is false only when no such checkpoint of this attempt
@@ -1183,76 +1132,6 @@ export const memoryHarvestRequestSchema = workerScopeSchema
       )
       .max(MEMORY_HARVEST_UNREAD_MAX_FILES),
   })
-  .strict();
-// Refused whole, or each file's outcome: taken as the folder's current
-// revision, held for a person, deleted, already so, or refused. A file another
-// session changed since this one's copy was laid out is merged line by line:
-// `body` is the merged file when it differs from what was handed in, and
-// `unmerged` the lines this session wrote in the place of lines the other
-// changed too (both are in the file). A file refused only as merged, where what
-// was handed in passed alone, or as changed too much by both to be merged, says
-// `merged`. The worker leaves its folder as the answer says and tells its next
-// turn of the unmerged lines and of the files refused as merged. A file changed
-// too much by both sessions to be lined up is refused so too, and says more:
-// `held`, the revision this session's file was kept apart as, and `current`,
-// the file as the folder has it, which the worker lays out so that the
-// session's next change starts from it. A deletion of a file another session
-// wrote since this one's copy was laid out is not carried out: it is answered
-// `accepted` with that session's revision and the file's body, which the worker
-// lays out and tells its next turn of. The new fields are optional and no
-// outcome or reason is new: a worker from before them reads the answer. A
-// request sent again after its answer was lost is answered as it was, whatever
-// its files' outcomes were and whoever wrote them since.
-export const memoryHarvestResponseSchema = z.union([
-  z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
-  z.object({
-    files: z.array(
-      z.discriminatedUnion("outcome", [
-        z.object({
-          path: z.string(),
-          outcome: z.literal("accepted"),
-          revision: z.number().int().positive(),
-          body: z.string().nullable(),
-          unmerged: z.array(z.string()).optional(),
-        }),
-        z.object({
-          path: z.string(),
-          outcome: z.literal("quarantined"),
-          revision: z.number().int().positive(),
-        }),
-        z.object({ path: z.string(), outcome: z.literal("deleted") }),
-        z.object({ path: z.string(), outcome: z.literal("unchanged") }),
-        z.object({
-          path: z.string(),
-          outcome: z.literal("refused"),
-          reason: z.enum(MEMORY_HARVEST_REFUSAL_REASON_VALUES),
-          merged: z.literal(true).optional(),
-          held: z.number().int().positive().optional(),
-          current: z
-            .object({
-              revision: z.number().int().positive(),
-              body: z.string(),
-            })
-            .optional(),
-        }),
-      ]),
-    ),
-  }),
-]);
-
-// Whether a session allow still stands for one more call: the person who
-// gave it is judged again as they stand now. `grant_request_id` is the
-// request the allow answered; the rest names the call, for the record.
-export const sessionAllowRequestSchema = workerScopeSchema
-  .extend({
-    turn_id: turnIdSchema,
-    grant_request_id: requestIdSchema,
-    tool_call_id: z.string().min(1).max(512),
-    input_hash: sha256HexSchema,
-  })
-  .strict();
-export const sessionAllowResponseSchema = z
-  .object({ allowed: z.boolean() })
   .strict();
 
 // Whether an allow a person gave still stands for one more call, from a
@@ -1549,11 +1428,6 @@ export type BootstrapClaimResponse = z.infer<
 >;
 export type ClaimGit = z.infer<typeof claimGitSchema>;
 export type ClaimGitAuthor = z.infer<typeof claimGitAuthorSchema>;
-export type WorkspaceRepository = z.infer<typeof workspaceRepositorySchema>;
-export type WorkspaceDescriptor = z.infer<typeof workspaceDescriptorSchema>;
-export type AdditionalWorkspaceRepository = z.infer<
-  typeof additionalWorkspaceRepositorySchema
->;
 export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
 export type PlatformPrompt = z.infer<typeof platformPromptSchema>;
 export type NextInputRequest = z.infer<typeof nextInputRequestSchema>;
@@ -1577,8 +1451,6 @@ export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
 export type MemoryDropped = z.infer<typeof memoryDroppedSchema>;
 export type MemoryHarvestRequest = z.infer<typeof memoryHarvestRequestSchema>;
 export type MemoryHarvestResponse = z.infer<typeof memoryHarvestResponseSchema>;
-export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;
-export type SessionAllowResponse = z.infer<typeof sessionAllowResponseSchema>;
 export type AllowCheckRequest = z.infer<typeof allowCheckRequestSchema>;
 export type AllowCheckResponse = z.infer<typeof allowCheckResponseSchema>;
 export type RestorePlanRequest = z.infer<typeof restorePlanRequestSchema>;
@@ -1616,8 +1488,6 @@ export type RepositoryAttachResult = z.infer<
 >;
 export type ParkDeclinedRequest = z.infer<typeof parkDeclinedRequestSchema>;
 export type ParkDeclinedResponse = z.infer<typeof parkDeclinedResponseSchema>;
-export type RequestParkRequest = z.infer<typeof requestParkRequestSchema>;
-export type RequestParkResponse = z.infer<typeof requestParkResponseSchema>;
 export type InvalidateApprovalCheckpointRequest = z.infer<
   typeof invalidateApprovalCheckpointRequestSchema
 >;
@@ -1717,10 +1587,6 @@ export const WORKER_PROTOCOL_ROUTES = {
     request: sessionFileRequestSchema,
     response: sessionFileAnswerSchema,
   },
-  "/sent-files": {
-    request: sentFilesRequestSchema,
-    response: sentFilesResponseSchema,
-  },
   "/restore-plan": {
     request: restorePlanRequestSchema,
     response: restorePlanResponseSchema,
@@ -1728,10 +1594,6 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/ready": {
     request: workerReadyRequestSchema,
     response: workerReadyResponseSchema,
-  },
-  "/session-allow": {
-    request: sessionAllowRequestSchema,
-    response: sessionAllowResponseSchema,
   },
   "/allow-check": {
     request: allowCheckRequestSchema,
@@ -1748,10 +1610,6 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/park-declined": {
     request: parkDeclinedRequestSchema,
     response: parkDeclinedResponseSchema,
-  },
-  "/request-park": {
-    request: requestParkRequestSchema,
-    response: requestParkResponseSchema,
   },
   "/invalidate-approval-checkpoint": {
     request: invalidateApprovalCheckpointRequestSchema,

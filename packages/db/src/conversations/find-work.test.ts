@@ -1,0 +1,752 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { TaskProposalId } from "@werft-ai/contracts";
+import {
+  createWorkFinder,
+  type StoredWork,
+  type WorkPlace,
+  type WorkQuery,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { encodeEventCursor } from "../cursors.ts";
+import { createPostgresSessionReader } from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { idOf, person } from "../testing/people.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { createPostgresWorkStore } from "./find-work.ts";
+
+const TEAM = "T0WORK";
+const PUBLIC = "C0WORK";
+const PRIVATE = "C0WORKPRIVATE";
+
+const QUERY: WorkQuery = {
+  words: [],
+  from: null,
+  to: null,
+  states: null,
+  routine: null,
+  after: null,
+  limit: 20,
+};
+
+describe("an agent finds its own work", () => {
+  let client: PGlite;
+  let db: Database;
+  const ws = randomUUID();
+  let agentId: string;
+  let release: string;
+  let asker: string;
+  let installationId: string;
+  const channels = new Map<string, string>();
+  let clock = Date.parse("2026-01-01T00:00:00Z");
+
+  type Work = {
+    title?: string;
+    request?: string;
+    answer?: string;
+    /** The status of its last turn. */
+    ended?: string;
+    errorCode?: string;
+    channelId?: string;
+    session?: Partial<typeof schema.sessions.$inferInsert>;
+    sources?: unknown;
+  };
+
+  async function work({
+    title = `work ${randomUUID()}`,
+    request = "do it",
+    answer,
+    ended = "completed",
+    errorCode,
+    channelId = PUBLIC,
+    session,
+    sources = null,
+  }: Work = {}): Promise<string> {
+    const id = randomUUID();
+    clock += 60_000;
+    const at = new Date(clock);
+    await db.insert(schema.sessions).values({
+      id,
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      agentReleaseId: release,
+      parentConversationId: channels.get(channelId),
+      createdByUserId: asker,
+      title,
+      titleSource: "user",
+      status: "idle",
+      createdAt: at,
+      lastTurnAt: at,
+      ...session,
+    } as never);
+    const attemptId = `att_${randomUUID()}`;
+    const [turn] = await db
+      .insert(schema.turns)
+      .values({
+        sessionId: id,
+        sequence: 1,
+        message: request,
+        status: ended,
+        errorCode: errorCode ?? null,
+        attemptId,
+        // As the engine ends a turn: with no text of its own.
+        resultJson: { result: { subtype: "success" } },
+        sources,
+        endedAt: at,
+      } as never)
+      .returning({ id: schema.turns.id });
+    if (answer !== undefined) {
+      const said = (text: string, over = {}) => ({
+        sessionId: id,
+        turnId: turn?.id,
+        attemptId,
+        type: "assistant",
+        payload: {},
+        neutral: { text },
+        ...over,
+      });
+      await db.insert(schema.events).values([
+        said("first a look around"),
+        said(answer),
+        said("from a subagent", { payload: { parent_tool_use_id: "t1" } }),
+        said("after the turn", {
+          neutral: { text: "after the turn", after_turn: 1 },
+        }),
+      ] as never);
+    }
+    return id;
+  }
+
+  const deleted = (ts: string) =>
+    db.insert(schema.deletedSources).values({
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: PUBLIC,
+      ts,
+      deletedAt: new Date(),
+    } as never);
+
+  const finder = () =>
+    createWorkFinder({
+      store: createPostgresWorkStore(db),
+      events: createPostgresSessionReader(db),
+      consoleOrigin: "https://werft.example",
+    });
+
+  const inPublic = (): WorkPlace => ({
+    workspaceId: ws,
+    agentId,
+    audiences: [{ kind: "workspace", slackTeamId: TEAM, channelId: PUBLIC }],
+    viewers: [],
+    except: null,
+    handsOnFrom: null,
+  });
+  const inDm = (): WorkPlace => ({
+    ...inPublic(),
+    audiences: [{ kind: "person", userId: asker, teamId: null }],
+    viewers: [
+      {
+        userId: asker,
+        apiKeyId: null,
+        keyAgentId: null,
+        agentIds: [agentId],
+        privateChannels: [channels.get(PRIVATE) as string],
+      },
+    ],
+  });
+
+  const search = async (
+    query: Partial<WorkQuery>,
+    place: WorkPlace = inPublic(),
+  ) => (await finder().search(place, { ...QUERY, ...query })).works;
+  const titles = (works: StoredWork[]) => works.map(({ title }) => title);
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    await client.exec("SET session_replication_role = replica");
+    db = drizzle(client, { schema }) as unknown as Database;
+    release = await makeFixtureRelease(db, { workspaceId: ws });
+    ({ agentId } = await releaseAgent(db, release));
+    installationId = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId: ws,
+      appId: "A0WORK",
+      teamId: TEAM,
+      botUserId: "U0WORKBOT",
+      status: "verified",
+      verifiedAt: new Date(),
+    });
+    for (const [channelId, surfaceKind] of [
+      [PUBLIC, "public_channel"],
+      [PRIVATE, "private_channel"],
+    ] as const) {
+      const id = randomUUID();
+      channels.set(channelId, id);
+      await db.insert(schema.surfaceBindings).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        agentId,
+        surface: "slack",
+        installationId,
+        externalSurfaceId: channelId,
+        surfaceKind,
+        mode: "on",
+        listen: "free",
+        status: "ready",
+        ceilingActions: [],
+        ceilingDisclosure: "summary",
+        externalSharedAt: new Date(),
+      });
+      await db.insert(schema.conversations).values({
+        id,
+        workspaceId: ws,
+        agentId,
+        kind: "channel",
+        teamId: TEAM,
+        channelId,
+      } as never);
+    }
+    asker = idOf(await person(db, ws, "member"));
+  }, 60_000);
+
+  afterAll(() => client.close());
+
+  test("by any of the words, what holds more of them first, spaces aside", async () => {
+    const mark = randomUUID().slice(0, 8);
+    await work({ title: `자산 실사 ${mark}` });
+    await work({ title: `자산실사표 정리`, answer: `표를 만들었다 ${mark}` });
+    await work({ title: "다른 일", request: "장비를 세어 줘" });
+    expect(titles(await search({ words: ["자산실사", "표를"] }))).toEqual([
+      "자산실사표 정리",
+      `자산 실사 ${mark}`,
+    ]);
+    expect(titles(await search({ words: ["자산 실사"] }))).toHaveLength(2);
+    expect(titles(await search({ words: ["장비를"] }))).toEqual(["다른 일"]);
+    // Its own last words, and not a subagent's or what came after the turn.
+    expect(await search({ words: ["표를"] })).toMatchObject([
+      { answer: `표를 만들었다 ${mark}` },
+    ]);
+    expect(await search({ words: ["subagent"] })).toEqual([]);
+    expect(await search({ words: ["없는말없는말"] })).toEqual([]);
+  });
+
+  test("how it stands, and why it did not finish", async () => {
+    const [failed, going, paused, done, waits] = [
+      await work({ ended: "failed", errorCode: "BUDGET_EXCEEDED" }),
+      await work({ session: { status: "running" }, ended: "running" }),
+      await work({ session: { admissionState: "paused" } }),
+      await work(),
+      await work({
+        session: { admissionState: "paused", pauseReason: "awaiting_input" },
+      }),
+    ];
+    const found = new Map(
+      (await search({})).map((one) => [one.id, [one.state, one.reason]]),
+    );
+    expect(found.get(failed)).toEqual(["failed", "budget_exceeded"]);
+    expect(found.get(going)).toEqual(["in_progress", null]);
+    expect(found.get(paused)?.[0]).toBe("stopped");
+    expect(found.get(done)).toEqual(["finished", null]);
+    expect(found.get(waits)).toEqual(["in_progress", null]);
+    const states = await search({ states: ["failed"] });
+    expect(states.map(({ id }) => id)).toContain(failed);
+    expect(new Set(states.map(({ state }) => state))).toEqual(
+      new Set(["failed"]),
+    );
+  });
+
+  test("the latest twenty, then the rest from where that ended", async () => {
+    const mark = `page${randomUUID().slice(0, 8)}`;
+    const ids: string[] = [];
+    for (let n = 0; n < 21; n++) ids.unshift(await work({ title: mark }));
+    for (const words of [[], [mark]]) {
+      const first = await finder().search(inPublic(), { ...QUERY, words });
+      expect(first.works.map(({ id }) => id)).toEqual(ids.slice(0, 20));
+      expect(first.more).toBe(true);
+      const rest = await finder().search(inPublic(), {
+        ...QUERY,
+        words,
+        after: first.works.at(-1)?.cursor ?? null,
+      });
+      expect(rest.works[0]?.id).toBe(ids[20] as string);
+    }
+  });
+
+  test("within the days asked for", async () => {
+    const mark = `days${randomUUID().slice(0, 8)}`;
+    const at = new Date("2025-06-15T12:00:00Z");
+    await work({ title: mark, session: { createdAt: at, lastTurnAt: at } });
+    const within = (from: string, to: string) =>
+      search({ words: [mark], from: new Date(from), to: new Date(to) });
+    expect(await within("2025-06-15", "2025-06-16")).toHaveLength(1);
+    expect(await within("2025-06-16", "2025-06-17")).toHaveLength(0);
+    expect(await within("2025-06-14", "2025-06-15")).toHaveLength(0);
+  });
+
+  test("a work the place may not be told of reads as none, by any field of the answer", async () => {
+    const mark = `hidden${randomUUID().slice(0, 8)}`;
+    const id = await work({ title: mark, channelId: PRIVATE });
+    const hidden = await finder().search(inPublic(), {
+      ...QUERY,
+      words: [mark],
+    });
+    const none = await finder().search(inPublic(), {
+      ...QUERY,
+      words: [randomUUID()],
+    });
+    expect(hidden).toEqual(none);
+    expect(await finder().read(inPublic(), id)).toEqual(
+      await finder().read(inPublic(), randomUUID()),
+    );
+    expect((await finder().read(inDm(), id))?.title).toBe(mark);
+  });
+
+  test("of a work told of other channels, its words to a person alone", async () => {
+    const mark = `told${randomUUID().slice(0, 8)}`;
+    const id = await work({
+      title: mark,
+      answer: mark,
+      session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
+    });
+    // Nor does what it is not told of show in what a word finds.
+    expect(await search({ words: [mark] })).toEqual([]);
+    const listed = (await search({})).find((one) => one.id === id);
+    expect(listed).toMatchObject({ title: null, request: null, answer: null });
+    expect(titles(await search({ words: [mark] }, inDm()))).toEqual([mark]);
+  });
+
+  test("[보안] a work stays its person's as its session does, or where the memory a private one was handed is not known", async () => {
+    const mark = `stays${randomUUID().slice(0, 8)}`;
+    const one = async (
+      scope: "private" | "workspace",
+      {
+        staysPrivate = false,
+        started = true,
+        folders = [] as string[] | null,
+      } = {},
+    ) => {
+      const id = await work({ title: mark, session: { staysPrivate } });
+      await db
+        .insert(schema.sessionShares)
+        .values({ sessionId: id, ownerId: ws, workspaceId: ws, scope });
+      await db
+        .update(schema.turns)
+        .set({
+          startedAt: started ? new Date() : null,
+          memoryAccess: "read_write",
+          memoryFolderIds: folders,
+        })
+        .where(eq(schema.turns.sessionId, id));
+      return id;
+    };
+    const expected = new Map([
+      [await one("private"), false],
+      [await one("private", { staysPrivate: true }), true],
+      [await one("private", { folders: null }), true],
+      [await one("private", { folders: null, started: false }), false],
+      // Others are shown it already.
+      [await one("workspace", { folders: null }), false],
+    ]);
+    expect(
+      new Map(
+        (await search({ words: [mark] }, inDm())).map((found) => [
+          found.id,
+          found.staysPrivate,
+        ]),
+      ),
+    ).toEqual(expected);
+  });
+
+  test("not by a message that was deleted since", async () => {
+    const mark = `gone${randomUUID().slice(0, 8)}`;
+    const ts = "1700000000.000100";
+    const id = await work({
+      request: mark,
+      answer: mark,
+      sources: { direct: [{ team_id: TEAM, channel_id: PUBLIC, ts }] },
+    });
+    expect(await search({ words: [mark] })).toHaveLength(1);
+    await deleted(ts);
+    expect(await search({ words: [mark] })).toEqual([]);
+    expect((await search({})).find((one) => one.id === id)).toMatchObject({
+      request: null,
+      answer: null,
+    });
+  });
+
+  test("a long answer kept in parts is found and told whole", async () => {
+    const mark = `parts${randomUUID().slice(0, 8)}`;
+    const id = await work({ answer: "It starts here, " });
+    const [turn] = await db
+      .select()
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, id));
+    await db.insert(schema.events).values(
+      ["goes on, ", `and ends: ${mark}`].map((text) => ({
+        sessionId: id,
+        turnId: turn?.id,
+        attemptId: turn?.attemptId,
+        type: "assistant",
+        payload: { continues: true },
+        neutral: { text },
+      })) as never,
+    );
+    expect(await search({ words: [mark] })).toMatchObject([
+      { id, answer: `It starts here, goes on, and ends: ${mark}` },
+    ]);
+  });
+
+  test("nor by an answer whose post was deleted", async () => {
+    const mark = `unsaid${randomUUID().slice(0, 8)}`;
+    const id = await work({ answer: mark });
+    const ts = "1700000000.000700";
+    await db.insert(schema.slackOutbox).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      agentId,
+      slackAppId: randomUUID(),
+      installationId,
+      kind: "reply",
+      channelId: PUBLIC,
+      threadTs: ts,
+      sessionId: id,
+      sessionLinkId: randomUUID(),
+      body: { text: mark },
+      dedupeKey: `reply:${id}`,
+      sourcesTurn: 1,
+      status: "sent",
+      slackTs: ts,
+    } as never);
+    expect(await search({ words: [mark] })).toHaveLength(1);
+    await deleted(ts);
+    expect(await search({ words: [mark] })).toEqual([]);
+    expect(await finder().read(inPublic(), id)).toMatchObject({ answer: null });
+  });
+
+  test("[보안] none an owner hid, by its words or its id", async () => {
+    const mark = `shut${randomUUID().slice(0, 8)}`;
+    const id = await work({ title: mark });
+    expect(await search({ words: [mark] })).toHaveLength(1);
+    await client.query(
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, gen_random_uuid(), 'own')",
+      [id],
+    );
+    for (const place of [inPublic(), inDm()]) {
+      expect(await search({ words: [mark] }, place)).toEqual([]);
+      expect(await finder().read(place, id)).toBeNull();
+    }
+  });
+
+  test("never another agent's, nor the session that asks", async () => {
+    const mark = `own${randomUUID().slice(0, 8)}`;
+    const id = await work({ title: mark });
+    const other = await makeFixtureRelease(db, { workspaceId: ws });
+    const place = {
+      ...inDm(),
+      agentId: (await releaseAgent(db, other)).agentId,
+    };
+    expect(await search({ words: [mark] }, place)).toEqual([]);
+    expect(await finder().read(place, id)).toBeNull();
+    expect(
+      await search({ words: [mark] }, { ...inPublic(), except: id }),
+    ).toEqual([]);
+  });
+
+  test("its pull requests, who asked, and a page to open", async () => {
+    const id = await work();
+    const url = "https://github.com/acme/web/pull/7";
+    await db.insert(schema.sessionOutcomes).values({
+      id: randomUUID(),
+      ownerId: ws,
+      sessionId: id,
+      type: "github_pull_request",
+      url,
+      state: "open",
+      stateChangedAt: new Date(),
+    });
+    expect(await finder().read(inPublic(), id)).toMatchObject({
+      pullRequests: [{ url, state: "open" }],
+      askedBy: "member",
+      link: `https://werft.example/sessions/${id}`,
+    });
+  });
+
+  test("its steps, with no tool's input or output", async () => {
+    const id = await work();
+    await db.insert(schema.events).values([
+      {
+        sessionId: id,
+        type: "assistant",
+        payload: { type: "assistant", text: "I looked at the ledger." },
+      },
+    ]);
+    const read = await finder().read(inPublic(), id);
+    expect(read?.steps).toEqual([
+      expect.objectContaining({
+        kind: "said",
+        text: "I looked at the ledger.",
+      }),
+    ]);
+  });
+
+  test("its newest thirty steps, read from just before them, or past those archived", async () => {
+    const id = await work();
+    const ids: number[] = [];
+    for (let n = 0; n < 35; n++) {
+      const [row] = await db
+        .insert(schema.events)
+        .values({
+          sessionId: id,
+          type: "assistant",
+          payload: { type: "assistant", text: `step ${n}` },
+        })
+        .returning({ id: schema.events.id });
+      ids.push(row?.id as number);
+    }
+    const stored = (of: string) =>
+      createPostgresWorkStore(db).read(inPublic(), of, 30);
+    expect((await stored(id))?.events).toEqual({
+      ownerId: ws,
+      after: encodeEventCursor(ids[4] as number),
+    });
+    const steps = (await finder().read(inPublic(), id))?.steps;
+    expect(steps?.map((step) => step.text)).toEqual(
+      Array.from({ length: 30 }, (_, n) => `step ${n + 5}`),
+    );
+
+    const archived = await work();
+    await db.insert(schema.sessionEventArchives).values({
+      sessionId: archived,
+      fromId: 1,
+      throughId: 7,
+      objectKey: `archives/${archived}/1`,
+      versionId: "v1",
+      sha256: createHash("sha256").update(archived).digest("hex"),
+      eventCount: 7,
+      bytes: 700,
+      lastCreatedAt: new Date(),
+      lastOccurredAt: new Date(),
+    });
+    expect((await stored(archived))?.events?.after).toBe(encodeEventCursor(7));
+  });
+
+  test("the channels it was said in, none known once one it was told of is not", async () => {
+    const id = await work();
+    const channelsOf = async () => {
+      const read = (await finder().read(inDm(), id))?.channels;
+      return read == null ? null : [...read].sort();
+    };
+    expect(await channelsOf()).toEqual([PUBLIC]);
+    for (const [told, expected] of [
+      [["C0OTHER"], ["C0OTHER", PUBLIC]],
+      [null, null],
+    ] as const) {
+      await db
+        .update(schema.sessions)
+        .set({ closedToGuests: true, toldChannelIds: told?.slice() ?? null })
+        .where(eq(schema.sessions.id, id));
+      expect(await channelsOf()).toEqual(expected && [...expected]);
+    }
+  });
+
+  test("takes messages handed on from its own conversation alone, while it is open", async () => {
+    const id = await work();
+    const open = async (channelId: string | null) =>
+      (
+        await finder().read(
+          {
+            ...inPublic(),
+            handsOnFrom:
+              channelId === null
+                ? null
+                : {
+                    conversationId: channels.get(channelId) as string,
+                    personUserId: null,
+                  },
+          },
+          id,
+        )
+      )?.open;
+    expect(await open(PUBLIC)).toBe(true);
+    expect(await open(PRIVATE)).toBe(false);
+    expect(await open(null)).toBe(false);
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(schema.sessions.id, id));
+    expect(await open(PUBLIC)).toBe(false);
+  });
+
+  describe("a proposal of its own", () => {
+    async function proposal(
+      goal: string,
+      channelId: string,
+      row: Partial<typeof schema.taskProposals.$inferInsert> = {},
+    ) {
+      const [topicId, turnId, id] = [randomUUID(), randomUUID(), randomUUID()];
+      await db.insert(schema.taskProposals).values({
+        id,
+        workspaceId: ws,
+        agentId,
+        conversationId: channels.get(channelId),
+        topicId,
+        turnId,
+        sourceTs: "1700000000.000200",
+        draft: { goal, doneWhen: "done", repository: null },
+        state: "open",
+        openedAt: new Date(),
+        expiresAt: new Date(Date.now() + 3_600_000),
+        ...row,
+      } as never);
+      return id;
+    }
+
+    test("is found open, and as not taken up once it lapsed", async () => {
+      const mark = `idea${randomUUID().slice(0, 8)}`;
+      const id = await proposal(mark, PUBLIC);
+      const state = async () =>
+        (await search({ words: [mark] })).map((one) => [one.kind, one.state]);
+      expect(await state()).toEqual([["proposal", "proposed"]]);
+      await db
+        .update(schema.taskProposals)
+        .set({ state: "expired", endedAt: new Date() })
+        .where(eq(schema.taskProposals.id, id as TaskProposalId));
+      expect(await state()).toEqual([["proposal", "not_taken_up"]]);
+      expect((await finder().read(inPublic(), id))?.steps).toEqual([]);
+    });
+
+    test("of a private channel is told in no public one, and a withdrawn one's deleted words nowhere", async () => {
+      const mark = `idea${randomUUID().slice(0, 8)}`;
+      await proposal(mark, PRIVATE);
+      await proposal(mark, PUBLIC, {
+        state: "withdrawn",
+        withdrawnReason: "source_deleted",
+        endedAt: new Date(),
+      });
+      expect(await search({ words: [mark] })).toEqual([]);
+      expect(await search({ words: [mark] }, inDm())).toHaveLength(1);
+    });
+
+    test("[보안] stays its person's where it was made in their DM", async () => {
+      const mark = `idea${randomUUID().slice(0, 8)}`;
+      const conversationId = randomUUID();
+      await db.insert(schema.conversations).values({
+        id: conversationId,
+        workspaceId: ws,
+        agentId,
+        kind: "dm",
+        personUserId: asker,
+      } as never);
+      const mine = await proposal(mark, PUBLIC, { conversationId } as never);
+      const shared = await proposal(mark, PUBLIC);
+      const found = new Map(
+        (await search({ words: [mark] }, inDm())).map((one) => [
+          one.id,
+          one.staysPrivate,
+        ]),
+      );
+      expect(found).toEqual(
+        new Map([
+          [mine, true],
+          [shared, false],
+        ]),
+      );
+    });
+
+    /** One a look-around made, its card in the public channel. */
+    async function lookedAround(goal: string, watched: string) {
+      const [routine, run, id] = [randomUUID(), randomUUID(), randomUUID()];
+      await client.query(
+        `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+           schedule, time_zone, installation_id, channel_id, state)
+         VALUES ($1, $2, $3, 'r', 'i', '{"kind":"daily","time":"09:00"}',
+           'Asia/Seoul', $4, $5, 'on')`,
+        [routine, ws, agentId, installationId, PUBLIC],
+      );
+      await client.query(
+        "INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at, place_reads) VALUES ($1, $2, now(), 'ended', now(), '[]')",
+        [run, routine],
+      );
+      await client.query(
+        "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, gen_random_uuid(), $2)",
+        [run, watched],
+      );
+      await client.query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+           routine_run_id, target_key, draft, state, opened_at, expires_at)
+         VALUES ($1, $2, $3, 'look_around', $4, $5, $6::jsonb, 'open', now(),
+           now() + interval '1 day')`,
+        [
+          id,
+          ws,
+          agentId,
+          run,
+          JSON.stringify([randomUUID(), "number", 1]),
+          JSON.stringify({ goal, doneWhen: "d", repository: null }),
+        ],
+      );
+      await client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+           installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+           status, slack_ts)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3,
+           'look_around_proposal', $4, '', '{"text":"x"}', $5, 'sent',
+           '1700000000.000800')`,
+        [ws, agentId, installationId, PUBLIC, `look_around_proposal:${id}`],
+      );
+      return id;
+    }
+
+    test("[보안] made from what another channel said, is told where its card is and to a person alone", async () => {
+      const [mine, others] = [`mine${randomUUID()}`, `others${randomUUID()}`];
+      await lookedAround(mine, PUBLIC);
+      await lookedAround(others, "C0OTHER");
+      const elsewhere: WorkPlace = {
+        ...inPublic(),
+        audiences: [
+          { kind: "workspace", slackTeamId: TEAM, channelId: "C0ELSE" },
+        ],
+      };
+      expect(await search({ words: [mine] }, elsewhere)).toHaveLength(1);
+      expect(await search({ words: [others] }, elsewhere)).toEqual([]);
+      expect(await search({ words: [others] })).toHaveLength(1);
+      expect(await search({ words: [others] }, inDm())).toHaveLength(1);
+    });
+
+    test("[보안] of a thread an owner hid, or made from one, is told nowhere", async () => {
+      const mark = `shut${randomUUID().slice(0, 8)}`;
+      const hide = (thread: string, topicId: string) =>
+        client.query(
+          "INSERT INTO hidden_conversations (id, workspace_id, topic_id, slack_team_id, slack_channel_id, slack_thread_ts, state, reason, hider_saw, hidden_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'hidden', 'other', true, now())",
+          [ws, topicId, TEAM, PUBLIC, thread],
+        );
+      const topicId = randomUUID();
+      const said = await proposal(mark, PUBLIC, { topicId } as never);
+      await client.query(
+        "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, '1700000000.000910')",
+        [topicId, ws, agentId, channels.get(PUBLIC), TEAM, PUBLIC],
+      );
+      const found = await lookedAround(mark, PUBLIC);
+      await client.query(
+        "INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id, channel_id, ts) VALUES ($1, $2, $3, $4, '1700000000.000920')",
+        [found, ws, TEAM, PUBLIC],
+      );
+      expect(await search({ words: [mark] })).toHaveLength(2);
+      await hide("1700000000.000910", topicId);
+      expect((await search({ words: [mark] })).map(({ id }) => id)).toEqual([
+        found,
+      ]);
+      expect(await finder().read(inDm(), said)).toBeNull();
+      await hide("1700000000.000920", randomUUID());
+      expect(await search({ words: [mark] })).toEqual([]);
+      expect(await finder().read(inDm(), found)).toBeNull();
+    });
+  });
+});

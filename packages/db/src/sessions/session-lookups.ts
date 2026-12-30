@@ -15,7 +15,11 @@ import {
   turns,
 } from "../schema.ts";
 import { cutTurnRuns } from "./cut-turn-retry.ts";
-import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
+import {
+  APPEND_MESSAGE,
+  CREATE_SESSION,
+  SESSIONS_RESOURCE,
+} from "./postgres-unit-of-work.ts";
 
 /**
  * The session `createSession` made for `principal` under the idempotency
@@ -41,6 +45,32 @@ export async function sessionMadeUnderKey(
   const made = (row?.result as { session_id?: unknown } | null | undefined)
     ?.session_id;
   return typeof made === "string" ? made : null;
+}
+
+/**
+ * The turn a message appended to the session for `principal` under the
+ * idempotency key `key` became; null when none was.
+ */
+export async function turnAskedUnderKey(
+  db: Database,
+  input: { principal: string; sessionId: string; key: string },
+): Promise<string | null> {
+  const [row] = await db
+    .select({ target: receipts.targetRef })
+    .from(idempotencyKeys)
+    .innerJoin(receipts, eq(receipts.id, idempotencyKeys.receiptId))
+    .where(
+      and(
+        eq(idempotencyKeys.principal, input.principal),
+        eq(idempotencyKeys.operation, APPEND_MESSAGE),
+        eq(idempotencyKeys.resource, input.sessionId.toLowerCase()),
+        eq(idempotencyKeys.key, input.key),
+      ),
+    )
+    .limit(1);
+  const asked = (row?.target as { turn_id?: unknown } | null | undefined)
+    ?.turn_id;
+  return typeof asked === "string" ? asked : null;
 }
 
 /**

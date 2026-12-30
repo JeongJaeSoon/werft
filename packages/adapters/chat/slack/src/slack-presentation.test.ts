@@ -255,6 +255,18 @@ describe("escapeSlackControls with maskedLinks: expand", () => {
     ).toBe("`&lt;https://example.com|x&gt;` y (https://b.example)");
   });
 
+  test("[보안] an address the caller names keeps its label, and no other does, one that only begins like it included", () => {
+    const policy = { ...expand, links: ["https://a.example/x?b=1&c=2"] };
+    expect(
+      escapeSlackControls(
+        "<https://a.example/x?b=1&c=2|x> <https://a.example/x?b=1&c=23|x>",
+        policy,
+      ),
+    ).toBe(
+      "<https://a.example/x?b=1&amp;c=2|x> x (https://a.example/x?b=1&amp;c=23)",
+    );
+  });
+
   test("keep is the default", () => {
     expect(escapeSlackControls("<https://example.com|x>")).toBe(
       "<https://example.com|x>",

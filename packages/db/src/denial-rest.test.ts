@@ -8,10 +8,10 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { webSessionIdSchema } from "@werft-ai/contracts";
+import { type SessionId, webSessionIdSchema } from "@werft-ai/contracts";
 import type { Caller, WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { readInSession } from "./handoffs/handoff-rows.ts";
 import {
@@ -39,12 +39,14 @@ import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import {
   detachedReclaimable,
   endedTurnMark,
+  handedAlong,
   idleWorkerCondition,
   lastTurnStatus,
   unfinishedTurnMark,
 } from "./sessions/index.ts";
 import { settleStaleStatuses } from "./sessions/session-events.ts";
 import { expression } from "./sessions/session-fragments.ts";
+import { judgedTurnsOf } from "./surface/withheld-files.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
@@ -117,6 +119,106 @@ async function atRest() {
   await ends(worker);
   return worker;
 }
+
+test("[보안] once a set-aside request is deleted, every turn that was handed it goes, and no other", async () => {
+  const post = { team_id: "T1", channel_id: "C1", ts: "1.000100" };
+  /** Its worker is gone, with work done outside, and the next one is there. */
+  const lost = async (turn: Running) => {
+    await db
+      .update(turns)
+      .set({ forwardAllowedAt: sql`now()` })
+      .where(
+        and(
+          eq(turns.sessionId, turn.sessionId),
+          eq(turns.sequence, Number(turn.turnId)),
+        ),
+      );
+    await workerGoes["with no word"](turn);
+  };
+  const next = async (sessionId: string) => {
+    await db
+      .update(sessions)
+      .set({ restoreRetryAt: null })
+      .where(eq(sessions.id, sessionId));
+    return takesTurn(await nextWorker(sessionId));
+  };
+  const first = await running();
+  const id = first.sessionId;
+  await ends(first);
+  // Lost before anything was set aside.
+  await sendInput(db, owner, id, "clean up");
+  await lost(await takesTurn(first));
+  await sendInput(db, owner, id, "go on");
+  const denied = await next(id);
+  await denies(denied, await asks(denied));
+  await ends(denied);
+  await sends(id, "the table", {
+    requesterKind: "agent",
+    sources: { direct: [post], inherited: [] },
+    textAuthors: [],
+  });
+  // A routine's run, which the rest does not end with.
+  await sends(id, "the weekly report", BY_ROUTINE);
+  const [run] = await db
+    .update(turns)
+    .set({
+      status: "completed",
+      deliveryStartedAt: sql`clock_timestamp()`,
+      endedAt: sql`clock_timestamp()`,
+    })
+    .where(and(eq(turns.sessionId, id), eq(turns.status, "queued")))
+    .returning({ id: turns.id });
+  await db.delete(queueMessages).where(eq(queueMessages.turnId, run?.id ?? -1));
+  await sendInput(db, owner, id, "do the docs");
+  const taken = await takesTurn(denied);
+  await lost(taken);
+  await sendInput(db, owner, id, "and the notes");
+  // The lost one had it, also while the next one is still in the queue.
+  const along = await handedAlong(db as never, id);
+  expect(along.map(({ input, turn }) => [input, turn]).sort()).toEqual([
+    [4, 6],
+    [4, 7],
+  ]);
+  const again = await next(id);
+  await ends(again);
+  // Lost after the request was taken for good.
+  await sendInput(db, owner, id, "something else");
+  await lost(await takesTurn(again));
+  expect([taken, again].map(({ turnId }) => turnId)).toEqual(["6", "7"]);
+  expect(taken.message).toContain("the table");
+  expect(again.message).toContain("the table");
+
+  await db
+    .update(turns)
+    .set({ channel: "web" })
+    .where(and(eq(turns.sessionId, id), ne(turns.sequence, 4)));
+  const [session] = await db
+    .select({ workspaceId: sessions.workspaceId })
+    .from(sessions)
+    .where(eq(sessions.id, id));
+  const judged = async () => {
+    const { turns, messages } = await judgedTurnsOf(db as never, id);
+    return { turns: [...turns].sort(), messages: [...messages] };
+  };
+  expect(await judged()).toEqual({ turns: [], messages: [] });
+  await db.insert(deletedSources).values({
+    workspaceId: session?.workspaceId ?? "",
+    teamId: post.team_id,
+    channelId: post.channel_id,
+    ts: post.ts,
+    deletedAt: new Date(),
+  });
+  expect(await judged()).toEqual({ turns: [4, 6, 7], messages: [4] });
+  // Taken out since, the first of them was handed it still.
+  const out = await createPostgresSessionStops(db as never).cancelQueued({
+    principal: owner,
+    sessionId: id as SessionId,
+    idempotencyKey: randomUUID(),
+    turn: taken.turnId,
+  });
+  expect(out.outcome).toBe("cancelled");
+  expect((await judged()).turns).toEqual([4, 6, 7]);
+});
 
 /** What a waiting poll asks between its reads: whether to read again. */
 const pending = ({ scope }: Worker) =>

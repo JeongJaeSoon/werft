@@ -4,7 +4,6 @@ import {
   type SessionId,
   SLACK_FEATURES,
   SLACK_NOTICE_VERSIONS,
-  type TurnSentFile,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
@@ -28,6 +27,7 @@ import {
   checkpointRevisionOfTurn,
   fromSessions,
   fromTurns,
+  handedFilesOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached, toldPlaceOf } from "./detached-threads.ts";
@@ -374,40 +374,15 @@ async function lookNow(tx: Database, of: SentFilesOf): Promise<void> {
     .where(and(filesOf(of), sql`${f.nextAt} IS NOT NULL`));
 }
 
-/** Past this after its turn, a file its worker never told of will not come. */
-const UNTOLD_MS = 10 * 60_000;
-
-/**
- * The completed turns with the files their agent handed over. One that went
- * to a thread is here once the session has it: what became of the rest is in
- * `unsent_files`.
- */
+/** The turns with `handedFilesOf`; none for one whose source was deleted. */
 export async function withSentFiles<T extends TurnRecord>(
   db: Database,
   sessionId: string,
   records: T[],
 ): Promise<T[]> {
-  const rows = rowsOf<TurnSentFile & { sequence: number }>(
-    await db.execute(sql`
-      SELECT f.turn_sequence AS sequence, replace(f.id::text, '-', '') AS id,
-        f.path, f.bytes::float8 AS bytes,
-        CASE WHEN f.object_key IS NOT NULL THEN 'ready'
-          WHEN f.kept = 'too_large' THEN 'too_large'
-          WHEN f.kept IS NOT NULL
-            OR t.ended_at < now() - ${ms(UNTOLD_MS)} THEN 'missing'
-          ELSE 'preparing' END AS state
-      FROM session_sent_files f
-      JOIN turns t ON t.session_id = f.session_id
-        AND t.sequence = f.turn_sequence AND t.status = 'completed'
-      WHERE f.session_id = ${sessionId}::uuid
-        AND (f.link_id IS NULL OR f.object_key IS NOT NULL)
-      ORDER BY f.position`),
-  );
-  if (rows.length === 0) return records;
+  const filesOfTurn = await handedFilesOf(db, [sessionId]);
   return records.map((turn) => {
-    const sent_files = rows
-      .filter(({ sequence }) => sequence === Number(turn.turn_id))
-      .map(({ id, path, bytes, state }) => ({ id, path, bytes, state }));
+    const sent_files = filesOfTurn(sessionId, Number(turn.turn_id));
     return sent_files.length === 0 || turn.source_deleted_at !== null
       ? turn
       : { ...turn, sent_files };

@@ -134,7 +134,7 @@ Inside a session, the agent uses GitHub with two commands and the thirteen tools
 | Close a pull request the session did not open | `close_other_pull_request` |
 | Review | `submit_review` |
 | Run or rerun a workflow | `dispatch_workflow`, `rerun_workflow` |
-| See whether approving reviews, running workflows and merging are on now | `check_github_switches` |
+| See whether approving reviews, running workflows and merging are on now | `get_status` (on the `werft` server) |
 | List and attach repositories | `list_repositories`, `attach_repository` |
 
 - `git push` and `gh api` run in the shell (Bash). An agent that cannot use Bash cannot push, so it cannot open a pull request, and it cannot list CI results.

@@ -121,6 +121,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "an MCP server, a connection or a tool": [
     "account.owner",
+    "account_notices.server_name",
     "calls.name",
     "completeAgentMcpOAuth.name",
     "completePersonalMcpOAuth.name",
@@ -183,6 +184,17 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "github_apps.name",
     "repositories.name",
     "webhook_update.name",
+  ],
+  "a package of a public registry": [
+    "getPackageBlock.name",
+    "getPackageInstall.name",
+    "getRepositoryUpdate.name",
+    "listPackageAlerts.name",
+    "listPackageBlocks.name",
+    "listPackageInstalls.name",
+    "listRepositoryUpdates.name",
+    "package.name",
+    "packages.name",
   ],
   "an API key or a secret": [
     "api_keys.name",

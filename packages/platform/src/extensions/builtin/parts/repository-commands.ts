@@ -1,5 +1,6 @@
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
-import type { WerftMcpCall, WerftMcpPart } from "../part.ts";
+import { errorResult, type WerftMcpCall, type WerftMcpPart } from "../part.ts";
 
 const report = z.strictObject({
   repository: z.string().min(1).max(512),
@@ -38,16 +39,13 @@ export function repositoryCommandsPart(
           const result = parsed.success
             ? await store.record(grant, parsed.data)
             : null;
-          if (result === null)
-            return {
-              isError: true,
-              content: [
-                {
-                  type: "text",
-                  text: "Expected a repository from this turn and its outcome.",
-                },
-              ],
-            };
+          if (result === null) {
+            const problem =
+              "It takes a `repository` of this turn by its exact name, and its `outcome`.";
+            return errorResult(
+              agentError("BAD_REQUEST", { fill: { problem } }),
+            );
+          }
           return {
             content: [{ type: "text", text: result }],
             structuredContent: { outcome: result },

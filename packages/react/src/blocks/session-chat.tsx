@@ -69,6 +69,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { OwnAccountLines } from "./own-account-lines.tsx";
+import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import {
   groupTools,
   stoppedTurnKey,
@@ -94,6 +95,7 @@ import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { ToolCalls } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SettledRequestLine } from "./settled-request.tsx";
+import { FromTalk, type ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { UnsentFiles } from "./turn-words.tsx";
 
@@ -855,6 +857,8 @@ export interface SessionChatProps {
   readonly onWake?: () => void;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** The card of a refused address the agent offers to ask for. */
+  readonly addressAsk?: ((ask: AddressAsk) => ReactNode) | undefined;
   /** The cut-off turn the host says itself was cut off, over the message box. */
   readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
@@ -881,6 +885,8 @@ export interface SessionChatProps {
    * failed on it says only that it failed.
    */
   readonly budgetZeroSaid?: boolean;
+  /** The conversation this session's work was given from, for a thread of one. */
+  readonly talk?: ThreadTalk | undefined;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -1111,6 +1117,7 @@ export function SessionChat({
   rest = "awake",
   onWake,
   noApproverAction,
+  addressAsk,
   finishedAt,
   unconfirmed = [],
   finishedNote,
@@ -1121,6 +1128,7 @@ export function SessionChat({
   onTurnOff,
   budgetZeroSaid = false,
   cutTold,
+  talk,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1223,11 +1231,14 @@ export function SessionChat({
   );
   const looks = chatLooks(
     drawn.map((item) =>
-      spokenLine(
-        item,
-        viewerUserId,
-        (turn) => routine !== undefined && turn.turn_id === opening?.turn_id,
-      ),
+      item.kind === "user" && talk?.undoing.has(item.turn.turn_id)
+        ? { id: item.id, speaker: null, at: item.at }
+        : spokenLine(
+            item,
+            viewerUserId,
+            (turn) =>
+              routine !== undefined && turn.turn_id === opening?.turn_id,
+          ),
     ),
   );
   /** A line of the chat, the day over it where that turned. */
@@ -1316,7 +1327,15 @@ export function SessionChat({
                 />
               ) : null
             ) : item.kind === "tools" ? (
-              <ToolCalls calls={item.calls} />
+              <>
+                <ToolCalls calls={item.calls} />
+                {item.calls.map((call) => {
+                  const ask = addressAsk && addressAskOf(call);
+                  return ask ? (
+                    <Fragment key={call.id}>{addressAsk(ask)}</Fragment>
+                  ) : null;
+                })}
+              </>
             ) : item.kind === "notice" ? (
               <ChatNotice time={time(item.at)}>
                 {item.href === undefined ? (
@@ -1346,17 +1365,25 @@ export function SessionChat({
               <SettledRequestLine settled={item.settled} when={when(item.at)} />
             ) : item.kind === "reminder" ? (
               <ReminderLine item={item} onTurnOff={onTurnOff} />
+            ) : item.kind === "user" && talk?.undoing.has(item.turn.turn_id) ? (
+              <ChatNotice time={time(item.at)}>{t("talk.undoing")}</ChatNotice>
             ) : item.kind === "user" ? (
-              <Instruction
-                sessionId={sessionId}
-                turn={item.turn}
-                opening={opening}
-                routine={routine}
-                continued={watching?.continued.get(item.turn.turn_id)}
+              <FromTalk
+                talk={talk}
+                turnId={item.turn.turn_id}
                 own={isOwn(item.turn, viewerUserId)}
-                named={named(item.id)}
-                time={time(item.at)}
-              />
+              >
+                <Instruction
+                  sessionId={sessionId}
+                  turn={item.turn}
+                  opening={opening}
+                  routine={routine}
+                  continued={watching?.continued.get(item.turn.turn_id)}
+                  own={isOwn(item.turn, viewerUserId)}
+                  named={named(item.id)}
+                  time={time(item.at)}
+                />
+              </FromTalk>
             ) : isTurnFailure(item) ? (
               <ChatNotice
                 data-slot="session-turn-failed"

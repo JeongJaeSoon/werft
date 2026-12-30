@@ -293,11 +293,14 @@ describe("나만 보는 세션", () => {
     expect(go.getAttribute("href")).toBe(`/sessions/${SESSION_ID}/carry`);
   });
 
-  test("담당 팀에 속하지 않으면 팀 세션으로 가는 길이 없다", async () => {
+  test.each([
+    ["담당 팀에 속하지 않으면", "not_in_team"],
+    ["1:1 대화에서 연 세션이라 나만 보면", "stays_private"],
+  ])("%s 팀 세션으로 가는 길이 없다", async (_, team_refused) => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       await routes(
-        { carry_on: { private_refused: null, team_refused: "not_in_team" } },
+        { carry_on: { private_refused: null, team_refused } },
         { scope: "private" },
       ),
     );

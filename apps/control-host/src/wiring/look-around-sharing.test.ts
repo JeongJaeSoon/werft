@@ -246,6 +246,7 @@ const run: Way = async (heard, sharing) => {
     channelId: CHANNEL,
     threadTs: null,
     kind: "look_around",
+    updatesRepositoryId: null,
   } as RoutineRecord);
   return at.block ?? "opens";
 };

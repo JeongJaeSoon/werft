@@ -1,3 +1,9 @@
+/** Slack's answers that an ephemeral will not reach its person on a retry. */
+export const SLACK_EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
+  "user_not_in_channel",
+  "user_not_found",
+]);
+
 /** Why a row aimed at a person rather than a conversation was refused. */
 export const SLACK_USER_CHANNEL_CODE = "user_channel";
 
@@ -40,18 +46,21 @@ const DM_TOP_LEVEL_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A row for a direct message (`D…`) with no thread: every answer, progress
- * message and report in a DM goes in the thread of the person's DM post as
- * Slack shows and streams a bot's DM answers there alone.
+ * A row for a direct message (`D…`) with no thread: work's answers, progress
+ * messages and reports in a DM go in the thread of the person's DM post, as
+ * Slack shows and streams a bot's DM answers there alone. A line of the talk
+ * itself (`in_talk`) is of no thread, and says so.
  */
 export function slackOutboxDmThreadRefused(row: {
   kind: string;
   channelId: string;
   threadTs: string;
+  body: { in_talk?: true };
 }): boolean {
   return (
     row.channelId.startsWith("D") &&
     row.threadTs === "" &&
+    row.body.in_talk !== true &&
     !DM_TOP_LEVEL_KINDS.has(row.kind)
   );
 }

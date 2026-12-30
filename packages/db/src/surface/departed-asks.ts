@@ -3,7 +3,10 @@ import {
   dropFollowUpsOfPerson,
   stopConversationTurnsOfPerson,
 } from "../conversations/index.ts";
-import { disconnectWorkspaceMcpOf } from "../extensions/index.ts";
+import {
+  disconnectWorkspaceMcpOf,
+  endConnectionWaitsOfPerson,
+} from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { memberships } from "../schema.ts";
 import { endWaitsOfPerson } from "../waits/index.ts";
@@ -42,6 +45,7 @@ export async function endDepartedAsks(
     await stopConversationTurnsOfPerson(tx, person);
     await dropFollowUpsOfPerson(tx, person);
     await endWaitsOfPerson(tx, person);
+    await endConnectionWaitsOfPerson(tx, person);
     await cancelAddressRequests(tx, person);
     await refuseCodeChannelsAskedBy(tx, person);
   }
@@ -80,6 +84,10 @@ export const hasDepartedLeftovers = sql`(
   OR EXISTS (SELECT 1 FROM agent_waits w WHERE w.workspace_id = ${WS}
     AND w.state <> 'ended' AND w.asked_by_kind = 'user'
     AND w.asked_by_id = ${ID}::text)
+  OR EXISTS (SELECT 1 FROM mcp_connection_waits cw
+    JOIN workspace_mcp_servers cs ON cs.id = cw.server_id
+    WHERE cs.workspace_id = ${WS} AND cw.requester_user_id = ${ID}
+      AND cw.state IN ('waiting', 'going_on'))
   OR EXISTS (SELECT 1 FROM conversation_follow_ups f WHERE f.workspace_id = ${WS}
     AND f.state IN ('pending', 'held') AND f.asked_by_kind = 'user'
     AND f.asked_by_id = ${ID}::text))`;

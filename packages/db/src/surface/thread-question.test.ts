@@ -364,8 +364,15 @@ test("only the newest reply says whose answer is waited for, until it comes", as
     questionTs: card.ts,
     progressTs: null,
     unreadFiles: 0,
+    opensSession: null,
+    answers: null,
   };
-  expect(await store().postFoot?.(earlier.id)).toEqual(waits as never);
+  // The thread's first answer opens the work on the web too, and goes on to.
+  const first = { opensSession: sessionId };
+  expect(await store().postFoot?.(earlier.id)).toEqual({
+    ...waits,
+    ...first,
+  } as never);
   expect(await cards().markDue()).toBe(0);
 
   // Another reply below it: the line moves there.
@@ -379,8 +386,13 @@ test("only the newest reply says whose answer is waited for, until it comes", as
     questionTs: null,
     progressTs: null,
     unreadFiles: 0,
+    opensSession: null,
+    answers: null,
   };
-  expect(await store().postFoot?.(earlier.id)).toEqual(none as never);
+  expect(await store().postFoot?.(earlier.id)).toEqual({
+    ...none,
+    ...first,
+  } as never);
   const settle = async (id: string) => {
     const [claim] = await cards().claim({
       limit: 5,

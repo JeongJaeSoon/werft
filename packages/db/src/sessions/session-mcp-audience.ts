@@ -36,6 +36,7 @@ import {
   attemptAskedInside,
   attemptAskedOnlyBy,
   attemptTurnsOf,
+  turnRequestersOf,
   turnsWithNext,
 } from "./attempt-requesters.ts";
 import { shareScopeOf } from "./session-projections.ts";
@@ -332,25 +333,69 @@ export type SessionPlaceNow = Pick<
  * channel's guests it goes by what was last heard, asking Slack nothing; not
  * known is a guest, as for a call.
  */
-export function nextMcpTurn(
+export const nextMcpTurn = (
   db: Database,
   participation: SessionPlaceNow,
-  session: {
-    id: string;
-    parentConversationId: string | null;
-    createdByUserId: string | null;
-  },
+  session: McpTurnSession,
   attemptId?: string,
-): SessionMcpTurn {
-  const sessionId = session.id;
-  const next = async () =>
+): SessionMcpTurn =>
+  mcpTurn(db, participation, session, attemptId, async () =>
     turnsWithNext(
       db,
-      sessionId,
+      session.id,
       attemptId === undefined
         ? { own: [], counted: [] }
-        : await attemptTurnsOf(db, { sessionId, attemptId }),
-    );
+        : await attemptTurnsOf(db, { sessionId: session.id, attemptId }),
+    ),
+  );
+
+/** The same of the turn the attempt runs now. */
+export const runningMcpTurn = (
+  db: Database,
+  participation: SessionPlaceNow,
+  session: McpTurnSession,
+  attemptId: string,
+): SessionMcpTurn =>
+  mcpTurn(db, participation, session, attemptId, () =>
+    attemptTurnsOf(db, { sessionId: session.id, attemptId }),
+  );
+
+/**
+ * The same of a turn that would ask anew for what turn `sequence` asked for,
+ * on an attempt of its own: whose account that work may use once it goes on.
+ */
+export const askedAgainMcpTurn = (
+  db: Database,
+  participation: SessionPlaceNow,
+  session: McpTurnSession,
+  sequence: number,
+): SessionMcpTurn =>
+  mcpTurn(db, participation, session, undefined, async () => {
+    const counted = await turnRequestersOf(db, {
+      sessionId: session.id,
+      sequence,
+      prepended: null,
+    });
+    return {
+      own: counted.filter((turn) => turn.sequence === sequence),
+      counted,
+    };
+  });
+
+type McpTurnSession = {
+  id: string;
+  parentConversationId: string | null;
+  createdByUserId: string | null;
+};
+
+function mcpTurn(
+  db: Database,
+  participation: SessionPlaceNow,
+  session: McpTurnSession,
+  attemptId: string | undefined,
+  next: () => Promise<AttemptTurns | null>,
+): SessionMcpTurn {
+  const sessionId = session.id;
   return {
     holderId: session.createdByUserId,
     async placeOf(agent) {

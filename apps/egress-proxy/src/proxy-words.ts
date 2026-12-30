@@ -1,6 +1,5 @@
 /** What the forward proxy says of a status and of a destination, in answers and log lines. */
 import { isIP } from "node:net";
-import { packageRouteAdvice } from "./package-security/registry-hosts.ts";
 
 /** A DNS name, as normalizeHost leaves it; an IP literal is told by isIP. */
 const DNS_NAME =
@@ -32,20 +31,6 @@ export function describe(destination: { host: string; port: number }): string {
   return destination.host.includes(":")
     ? `[${destination.host}]:${destination.port}`
     : `${destination.host}:${destination.port}`;
-}
-
-/**
- * The lists' 403 text. The host and port are the client's own words back;
- * the reason's text stays first for whoever matches it.
- */
-export function refusalWords(
-  destination: { host: string; port: number },
-  reason: string,
-  unlisted: boolean,
-): string {
-  return unlisted
-    ? `egress denied: ${reason} (${describe(destination)})${packageRouteAdvice(destination.host)}`
-    : `egress denied: ${reason}`;
 }
 
 /**

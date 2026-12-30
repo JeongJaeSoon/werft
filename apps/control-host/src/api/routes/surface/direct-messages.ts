@@ -3,8 +3,12 @@ import {
   dmTopicParamsSchema,
   listDmMessagesQuerySchema,
   listDmMessagesResponseSchema,
+  listDmThreadsQuerySchema,
+  listDmThreadsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  readDmTalkQuerySchema,
+  readDmTalkResponseSchema,
   readDmTopicQuerySchema,
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
@@ -14,11 +18,30 @@ import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerDirectMessageRoutes(
   router: ApiRouter,
-  service: Pick<
-    DirectMessageReadService,
-    "listMessages" | "listTopics" | "readTopic"
-  >,
+  service: DirectMessageReadService,
 ) {
+  apiRoute(router, "readDmTalk", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, readDmTalkQuerySchema);
+    const talk = await service.readTalk(
+      context.get("caller"),
+      params.id,
+      query,
+    );
+    return jsonWithSchema(context, readDmTalkResponseSchema, talk);
+  });
+
+  apiRoute(router, "listDmThreads", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, listDmThreadsQuerySchema);
+    const page = await service.listThreads(
+      context.get("caller"),
+      params.id,
+      query,
+    );
+    return jsonWithSchema(context, listDmThreadsResponseSchema, page);
+  });
+
   apiRoute(router, "listDmMessages", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const query = requireQuery(context, listDmMessagesQuerySchema);

@@ -11,8 +11,10 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   clientMessageIdSchema,
+  conversationDecisionTools,
   storesAsSent,
   type UserId,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
@@ -36,15 +38,9 @@ export type WebInputPlace =
   | { kind: "dm" }
   | { kind: "channel"; teamId: string; channelId: string };
 
-/**
- * What a web input's turn may decide: answer, start a task or stay quiet. A
- * task it starts is on no Slack thread, so no later message is handed to one.
- */
-export const WEB_INPUT_TURN_DECISIONS: readonly ConversationTurnDecision[] = [
-  "reply",
-  "spawn_task",
-  "no_reply",
-];
+/** What a web input's turn may decide: what its person's may in Slack. */
+export const WEB_INPUT_TURN_DECISIONS: readonly ConversationTurnDecision[] =
+  conversationDecisionTools("user", "dm");
 
 /** A web input taken, to become a turn of its topic in the person's DM. */
 export type WebInputTurnRequest = {
@@ -206,6 +202,8 @@ export type ReceiveWebInput = {
   agentId: string;
   /** The signed-in person; the server's record, never the client's word. */
   requesterUserId: UserId;
+  /** The sign-in it was written in; null when the caller names none. */
+  webSessionId: WebSessionId | null;
   place: WebInputPlace;
   /** Null opens a new topic. */
   topicId: ConversationTopicId | null;
@@ -324,6 +322,7 @@ export function createWebInputService(deps: {
       workspaceId: input.workspaceId,
       agentId: input.agentId,
       requesterUserId: input.requesterUserId,
+      webSessionId: input.webSessionId,
       conversationId: conversation.id,
       topicId: input.topicId,
       clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),

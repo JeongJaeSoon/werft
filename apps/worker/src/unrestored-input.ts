@@ -42,6 +42,24 @@ export const STARTED_OVER_DAMAGED_INPUT_LINE =
   "This session's last workspace is gone and its last checkpoint is damaged and could not be brought back, so it starts on a new one. Files that were only in the old workspace are not on disk now.";
 
 /**
+ * Downloads what is missing of HEAD's history in one request. Git itself asks
+ * for one version at a time as `git blame` goes back, which takes minutes.
+ *
+ * `--refetch` keeps git from telling origin about commits it has, which could
+ * make origin leave out their contents. It is not `git -c`, which the
+ * session's permission rules refuse.
+ */
+export const DOWNLOAD_OLD_CONTENTS =
+  "git rev-list --objects --missing=print HEAD | sed -n 's/^?//p' | git fetch --refetch --no-auto-maintenance --quiet --no-tags --no-write-fetch-head --stdin origin";
+
+/** The line of a session whose repository was cloned without old contents. */
+export const CONTENTS_ON_DEMAND_INPUT_LINE = [
+  "This repository is large, so the contents of old versions of its files are not on disk yet. Git downloads them as a command reads them.",
+  `Before a command that reads many old versions, such as git blame, git log -p or git log -S, download them all at once with: ${DOWNLOAD_OLD_CONTENTS}`,
+  'If a command fails with "could not fetch ... from promisor remote", its output is incomplete: do not answer from it. Say that the old contents could not be downloaded, and give the reason git printed.',
+].join(" ");
+
+/**
  * The line that tells the engine its workspace is a fresh clone with its
  * changes merged in, and what of them it has to look at.
  */

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   type FakeMcp,
   sha256Hex,
@@ -204,9 +205,8 @@ describe("remoteMcpRelay", () => {
     }
   });
 
-  test("the egress proxy's mcp_server_unauthorized (401) fails the listing instead of emptying it, and a call is a tool error naming it", async () => {
-    const said =
-      "mcp_server_unauthorized: the MCP server did not accept the credential sent for it (HTTP 401)";
+  test("the egress proxy's error for a refused account (401) fails the listing instead of emptying it, and a call is a tool error of that error alone", async () => {
+    const said = agentErrorJson(agentError("MCP_ACCOUNT_REFUSED"));
     const unauthorized = Bun.serve({
       port: 0,
       fetch: () => new Response(`${said}\n`, { status: 401 }),
@@ -225,7 +225,7 @@ describe("remoteMcpRelay", () => {
       await expect(engine.listTools()).rejects.toThrow(said);
       const result = await engine.callTool({ name: "whoami" });
       expect(result.isError).toBe(true);
-      expect(JSON.stringify(result.content)).toContain(said);
+      expect(result.content).toEqual([{ type: "text", text: said }]);
     } finally {
       await unauthorized.stop(true);
     }

@@ -30,6 +30,13 @@ export interface MessageFileStore {
     owner: MessageFileOwner,
     ids: readonly string[],
   ): Promise<string[] | null>;
+  /** The owner's own files of `ids`, in that order, with the session each is in. */
+  ofOwner(
+    owner: MessageFileOwner,
+    ids: readonly string[],
+  ): Promise<
+    (Omit<StoredMessageFile, "turn"> & { sessionId: string | null })[]
+  >;
   /** Null for a file no message of the session brought. */
   ofSession(
     sessionId: string,

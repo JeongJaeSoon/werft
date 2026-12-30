@@ -1,7 +1,6 @@
 import {
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
-  formatSurfaceRef,
   type SlackNotice,
   slackNoticeSaid,
 } from "@werft-ai/contracts";
@@ -158,6 +157,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { wirePackageUpdates } from "../wiring/package-updates.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
@@ -188,6 +188,7 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import { wireTaskReads } from "../wiring/talk-folding.ts";
 import { wireInbox } from "../wiring/waits.ts";
 import { slackAccountAskStep } from "./account-asks.ts";
 import { slackAppCleanupStep } from "./app-cleanups.ts";
@@ -205,6 +206,7 @@ import { slackDeactivatedAccountStep } from "./deactivated-accounts.ts";
 import { earlierNoticeNames } from "./earlier-notices.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackHandoffWakes } from "./handoff-wakes.ts";
+import { linkToldInDm } from "./link-told-in-dm.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
 import { slackMemberNoticeStep } from "./member-notices.ts";
@@ -222,7 +224,7 @@ import {
 import { slackSessionServices } from "./session-services.ts";
 import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
-import { webTaskSpawn } from "./web-tasks.ts";
+import { withWebTasks } from "./web-tasks.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -676,7 +678,6 @@ export function slackConversationTasks(deps: {
   fetch?: typeof fetch;
 }): {
   spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
-  spawnWeb(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
@@ -707,7 +708,15 @@ export function slackConversationTasks(deps: {
         notice,
       ),
   };
-  const notices = createOutboxSlackNoticeSink(deps.outbox);
+  const reads = wireTaskReads({
+    db,
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    appStore: apps,
+    secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    logger,
+    access: { authorization, channelMembers },
+  });
   const tasks = {
     ...shared,
     threads: createThreadSessionRouter({
@@ -717,50 +726,22 @@ export function slackConversationTasks(deps: {
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
     repositoriesOf: agentRepositoriesOn(db, deps.catalog),
-    channelReads: wireChannelReadGate({
-      db,
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
-      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      appStore: apps,
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      logger,
-      access: { authorization, channelMembers },
-    }),
-    // The receive path's own notice for a DM from an unlinked person: the
-    // same once key, so a thread told it already is not told again.
-    async tellLinkInDm(
-      task: PendingConversationTask,
-      notice: SlackNotice,
-      reason: string,
-    ) {
-      const slackUserId = task.subject?.slackUserId;
-      if (slackUserId === undefined || task.thread.appId === null) return;
-      await notices.record({
-        workspaceId: task.workspaceId,
-        agentId: task.agentId,
-        installationId: task.thread.installationId,
-        slackAppId: task.thread.appId,
-        teamId: task.thread.teamId,
-        channelId: task.thread.channelId,
-        threadTs: task.thread.threadTs,
-        slackUserId,
-        reason,
-        notice,
-        unasked: true,
-        onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}`,
-      });
-    },
+    ...reads,
+    tellLinkInDm: linkToldInDm(createOutboxSlackNoticeSink(deps.outbox)),
   };
   const routes = {
     ...shared,
+    ...reads,
     codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };
-  return {
-    spawn: (turnId) => spawnConversationTask(tasks, turnId),
-    spawnWeb: webTaskSpawn(db, { ...tasks, sessions }),
-    route: (turnId) => routeConversationTurn(routes, turnId),
-  };
+  return withWebTasks(
+    {
+      spawn: (turnId) => spawnConversationTask(tasks, turnId),
+      route: (turnId) => routeConversationTurn(routes, turnId),
+    },
+    { ...tasks, db, secretKey: deps.secretKey },
+  );
 }
 
 /**
@@ -784,8 +765,8 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers, codeChannels } =
-    slackSessionServices(deps);
+  const services = slackSessionServices(deps);
+  const { authorization, controls, sessions, channelMembers } = services;
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
@@ -817,10 +798,12 @@ export function slackRoutineRuns(deps: {
         secretKey: deps.secretKey,
         slack: botApi,
       }),
+      guestsIn: services.channelGuests.guestsIn,
     }),
+    packageUpdates: wirePackageUpdates(db),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     ...createPostgresRoutineRunLines(db, deps.outbox),
-    codeChannels: codeChannels.gate,
+    codeChannels: services.codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),

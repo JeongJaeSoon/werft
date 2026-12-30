@@ -77,10 +77,12 @@ export function createPostgresConversationReplies(
             COALESCE(t.slack_installation_id, web.installation_id)
               AS installation_id,
             tp.slack_channel_id AS channel_id,
-            tp.slack_thread_ts AS thread_ts,
+            CASE WHEN tp.floor THEN '' ELSE tp.slack_thread_ts END
+              AS thread_ts,
             COALESCE((SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
+                AND (NOT tp.floor OR i.team_id = tp.slack_team_id)
                 AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
             u.display_name AS requester_name,
             (SELECT x.ask FROM conversation_engagements e
@@ -109,7 +111,13 @@ export function createPostgresConversationReplies(
             WHERE wt.id = t.topic_id
               AND t.slack_installation_id IS NULL
               AND t.requester_kind = 'user'
-              AND wt.slack_thread_ts IS NOT NULL
+              AND (wt.slack_thread_ts IS NOT NULL
+                -- The talk has the DM and no thread: the answer goes under
+                -- its question alone, not where only the web shows that.
+                OR (wt.floor AND wt.slack_channel_id IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM conversation_turn_queue q
+                    JOIN conversation_inputs wi ON wi.id = q.input_id
+                    WHERE q.turn_id = t.id AND wi.slack_ts IS NOT NULL)))
               -- A DM's web turn is its person's own: the requester.
               AND (wt.conversation_kind <> 'dm' OR (
                 NOT ${slackDmTurnedOff(sql`t.agent_id`)}
@@ -144,13 +152,15 @@ export function createPostgresConversationReplies(
       ) {
         return "none";
       }
+      // First: a talk's DM is known before the question stands in it.
+      if (turn.awaits_mirror) return "mirror_pending";
       if (
         turn.installation_id === null ||
         turn.slack_app_id === null ||
         turn.channel_id === null ||
-        !turn.thread_ts
+        turn.thread_ts === null
       ) {
-        return turn.awaits_mirror ? "mirror_pending" : "no_thread";
+        return "no_thread";
       }
       const channelsRead = (await answerChannelsRead(db, [turnId])).get(turnId);
       const locale = turn.locale ?? textLanguage(turn.answer_text);
@@ -168,6 +178,7 @@ export function createPostgresConversationReplies(
         sessionId: null,
         body: {
           text: turn.answer_text,
+          ...(turn.thread_ts === "" && { in_talk: true as const }),
           ...(locale === null ? {} : { locale }),
           ...(name ? { requested_by: name } : {}),
           ...(turn.requested_with === null

@@ -3,6 +3,7 @@ import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_TOOL_CALL_LIMIT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 
@@ -44,11 +45,13 @@ export function inputReceiptError(terminal: {
           ? "BUDGET_EXCEEDED"
           : failedFor(TURN_WORKSPACE_QUOTA_EXCEEDED_REASON)
             ? "WORKSPACE_QUOTA_EXCEEDED"
-            : terminal.reason === TURN_PERMISSION_REVOKED_REASON
-              ? "FORBIDDEN"
-              : terminal.reason === TURN_SOURCE_DELETED_REASON
-                ? "SOURCE_DELETED"
-                : "INTERNAL_ERROR",
+            : failedFor(TURN_TOOL_CALL_LIMIT_REASON)
+              ? "TOOL_CALL_LIMIT"
+              : terminal.reason === TURN_PERMISSION_REVOKED_REASON
+                ? "FORBIDDEN"
+                : terminal.reason === TURN_SOURCE_DELETED_REASON
+                  ? "SOURCE_DELETED"
+                  : "INTERNAL_ERROR",
     message: terminal.reason ?? terminal.status,
   };
 }

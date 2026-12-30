@@ -394,6 +394,30 @@ describe("an approver's note", () => {
     expect(await hook("PostToolUse", "Bash", {}, "toolu_noted")).toEqual({});
   });
 
+  test("stands before what the host has for the model, which waits while a tool call ends the turn", async () => {
+    const waiting = ["the first", "the second"];
+    let over = true;
+    const { hook, ask } = rig(configOf(), {
+      onPermission: async () => ({ behavior: "allow", note: NOTE }),
+      takeNotes: () => waiting.splice(0),
+      endsTurn: () => over,
+    });
+    expect(await hook("PostToolUse", "Bash", {}, "toolu_1")).toEqual({
+      continue: false,
+    });
+    over = false;
+    await ask("Bash", { command: "ls" }, "toolu_2");
+    expect(await hook("PostToolUse", "Bash", {}, "toolu_2")).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PostToolUse",
+        additionalContext: expect.stringMatching(
+          new RegExp(`${NOTE}[^]*\n\nthe first\n\nthe second$`),
+        ),
+      },
+    });
+    expect(await hook("PostToolUse", "Bash", {}, "toolu_3")).toEqual({});
+  });
+
   test("reaches the model when the approved call fails", async () => {
     const { hook, ask } = noted();
     await ask("Bash", { command: "ls" }, "toolu_noted");

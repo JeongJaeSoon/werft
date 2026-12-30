@@ -102,3 +102,8 @@ export const sentFilesResponseSchema = z.object({
   ),
 });
 export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;
+
+export const sentFilesRoute = {
+  request: sentFilesRequestSchema,
+  response: sentFilesResponseSchema,
+} as const;

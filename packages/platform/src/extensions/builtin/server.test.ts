@@ -7,7 +7,6 @@ import { type WerftMcpPart, werftTool } from "./part.ts";
 import { docsPart } from "./parts/docs.ts";
 import { guidePart } from "./parts/guide.ts";
 import { repositoryCommandsPart } from "./parts/repository-commands.ts";
-import { statusPart } from "./parts/status.ts";
 import {
   createWerftMcpServer,
   USER_INTERACTION_MARK,
@@ -254,9 +253,9 @@ describe("what the parts add", () => {
     seen.length = 0;
     const called = await ask("tools/call", { name: "find", arguments: {} });
     expect(called.result?.isError).toBe(true);
-    expect(JSON.stringify(called.result?.content)).toContain(
-      "Invalid arguments",
-    );
+    expect(called.result?.content).toEqual([
+      { type: "text", text: expect.stringContaining("`query`: ") },
+    ]);
     expect(seen).toEqual([]);
     expect((await ask("tools/call", { name: "nope" })).error).toEqual({
       code: -32602,
@@ -485,20 +484,21 @@ describe("no secret value leaves the server", () => {
     });
   });
 
-  test("a part that throws answers a fixed sentence, and its exception goes to the log only", async () => {
+  test("a part that throws answers that the cause is not known, and its exception goes to the log only", async () => {
     const logged: unknown[] = [];
     const ask = serverOf([tools], (error, context) => {
       logged.push([(error as Error).message, context]);
     });
     const called = await ask("tools/call", { name: "broken" });
-    expect(called.result).toEqual({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: "The Werft server could not answer this call. Try it again.",
-        },
-      ],
+    const { isError, content } = called.result as {
+      isError: boolean;
+      content: { text: string }[];
+    };
+    expect(isError).toBe(true);
+    expect(JSON.parse(content[0]?.text ?? "").error).toMatchObject({
+      code: "internal_error",
+      next: "retry_later",
+      reason: "unknown",
     });
     expect(JSON.stringify(called)).not.toContain("boom");
     expect(logged).toEqual([
@@ -518,9 +518,7 @@ describe("no secret value leaves the server", () => {
       },
     ]);
     const wrote = await writing("tools/call", { name: "broken" });
-    expect(JSON.stringify(wrote.result)).toMatch(
-      /may be done already.*before you call/,
-    );
+    expect(JSON.stringify(wrote.result)).toContain("check_first");
     // A logger that throws does not take the answer with it.
     const quiet = serverOf([tools], () => {
       throw new Error("logger down");
@@ -582,16 +580,7 @@ describe("what the server does not serve", () => {
 describe("the parts as shipped", () => {
   test("each area has its own part, and together they make a server", async () => {
     const context = { version: "v9.9.9" };
-    const parts = [
-      docsPart(context, []),
-      statusPart(context, {
-        store: { factsOf: async () => null },
-        authorization: {
-          authorize: async () => ({ outcome: "deny" }) as never,
-        },
-      }),
-      guidePart(context),
-    ];
+    const parts = [docsPart(context, []), guidePart(context)];
     const ask = serverOf(parts);
     const { result } = await ask("initialize");
     expect(result?.instructions).toBe(WERFT_MCP_INSTRUCTIONS);

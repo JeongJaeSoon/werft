@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentErrorSchema } from "../action/action-broker.ts";
 import type { BindingListen } from "../agents/surfaces.ts";
 import { SESSION_TITLE_MAX_GRAPHEMES } from "../api/session.ts";
 import { CHANNEL_READ_TOOL_VALUES } from "../domain/channel-reads.ts";
@@ -318,7 +319,7 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
   z
     .object({
       tool: z.literal("route_to_task"),
-      // An open task of the conversation, as list_open_tasks names it.
+      // An open task of the conversation, by the id find_work gives.
       task_id: z.uuid(),
       reason: decisionReasonSchema,
     })
@@ -575,8 +576,9 @@ export const conversationRuntimeTurnSchema = z
     /**
      * The tools the engine hands work to other agents with, whole: a runtime
      * gives them to it as they are and sends each call on as it came. Of a
-     * person's call, and of a turn such an agent's answer woke. Only in a turn
-     * handed to a runtime that said it takes the field (`takes`).
+     * person's call, and of a turn such an agent's answer woke. The tool that
+     * reads a DM's own record comes the same way. Only in a turn handed to a
+     * runtime that said it takes the field (`takes`).
      */
     handoff_tools: z
       .array(conversationHandoffToolSchema)
@@ -648,17 +650,6 @@ export const conversationRuntimeTurnSchema = z
      * a runtime that said it takes the field (`takes`).
      */
     hide_ask: hideAskSchema.optional(),
-    /**
-     * The read tools the engine is given without, by name: those of tasks,
-     * when the turn answers someone who may not see one. The server refuses
-     * them what they read either way. Only in a turn handed to a runtime that
-     * said it takes the field (`takes`).
-     */
-    left_out_tools: z
-      .array(z.string().min(1).max(64))
-      .min(1)
-      .max(32)
-      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -687,7 +678,6 @@ export const CONVERSATION_TURN_TAKES = [
   "beats_at_once",
   "memory_folders",
   "telemetry",
-  "left_out_tools",
   "engine_telemetry",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
@@ -848,20 +838,19 @@ export const CONVERSATION_READ_TOOL_VALUES = [
   "read_channel_summary",
   // The conversation's ended turns.
   "read_turns",
-  // The conversation's tasks that have not ended.
-  "list_open_tasks",
-  // The task of the current topic's own thread: its status and last steps.
-  "read_task_progress",
 ] as const;
 export const conversationReadToolSchema = z.enum(CONVERSATION_READ_TOOL_VALUES);
 export type ConversationReadTool = z.infer<typeof conversationReadToolSchema>;
-/** Those of them that read tasks. */
-export const CONVERSATION_TASK_READ_TOOL_VALUES = [
+/**
+ * Read tools an older runtime still offers, which `find_work` took the place
+ * of: a call of one is read, and refused.
+ */
+export const RETIRED_CONVERSATION_READ_TOOL_VALUES = [
   "list_open_tasks",
   "read_task_progress",
-] as const satisfies readonly ConversationReadTool[];
-export type ConversationTaskReadTool =
-  (typeof CONVERSATION_TASK_READ_TOOL_VALUES)[number];
+] as const;
+export type RetiredConversationReadTool =
+  (typeof RETIRED_CONVERSATION_READ_TOOL_VALUES)[number];
 const utf8 = new TextEncoder();
 /** How many thread reads one turn may make. */
 export const CONVERSATION_TURN_THREAD_READ_LIMIT = 2;
@@ -923,14 +912,22 @@ const leaseShape = {
   lease_id: conversationTurnLeaseIdSchema,
 };
 /**
- * A read tool call. One of the five takes no argument. A repository read,
+ * A read tool call. One of the fixed list takes no argument. A repository read,
  * and a read of another channel, names a tool the control host serves and
  * carries that tool's arguments, whose shape is the conversations
  * contract's: the control host reads them by it before anything is served,
  * and refuses what it does not take.
  */
 export const conversationReadToolRequestSchema = z.union([
-  z.object({ ...leaseShape, tool: conversationReadToolSchema }).strict(),
+  z
+    .object({
+      ...leaseShape,
+      tool: z.enum([
+        ...CONVERSATION_READ_TOOL_VALUES,
+        ...RETIRED_CONVERSATION_READ_TOOL_VALUES,
+      ]),
+    })
+    .strict(),
   z
     .object({
       ...leaseShape,
@@ -949,6 +946,8 @@ export type ConversationReadToolRequest = z.infer<
  * Why a read is refused: a read tool's reasons, and those a repository read
  * and a read of another channel add, as the conversations contract names
  * them. The last group is told only to a runtime that takes the channel tools.
+ * `error`, on this refusal and every other tool's, is what the model is told
+ * of it (conversationRefusalError); one from before it sends the reason alone.
  */
 const READ_TOOL_RESPONSE_REFUSAL_VALUES = [
   ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
@@ -990,6 +989,7 @@ export const conversationReadToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.enum(READ_TOOL_RESPONSE_REFUSAL_VALUES),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1057,6 +1057,7 @@ export const conversationDecisionToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.enum(CONVERSATION_DECISION_TOOL_REFUSAL_VALUES),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1177,6 +1178,7 @@ export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
         /** With `too_far`: the latest time one may be set for now. */
         latest_at: timestampSchema.optional(),
         /** With `too_soon`: the earliest time one may be set for now. */
@@ -1221,6 +1223,7 @@ export const conversationWaitToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1295,6 +1298,7 @@ export const conversationScheduledWorkToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1302,6 +1306,9 @@ export const conversationScheduledWorkToolResponseSchema = z.discriminatedUnion(
 export type ConversationScheduledWorkToolResponse = z.infer<
   typeof conversationScheduledWorkToolResponseSchema
 >;
+
+/** The one of a turn's `handoff_tools` that reads a DM's own record. */
+export const TALK_RECORD_TOOL = "read_earlier_talk";
 
 /**
  * A call of one of a turn's `handoff_tools`. Its arguments are the tool's
@@ -1332,6 +1339,7 @@ export const conversationHandoffToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1348,6 +1356,7 @@ export type ConversationHandoffToolResponse = z.infer<
 export const conversationToolRefusalReadSchema = z.object({
   outcome: z.literal("refused"),
   reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  error: agentErrorSchema.optional().catch(undefined),
 });
 export type ConversationToolRefusalRead = z.infer<
   typeof conversationToolRefusalReadSchema

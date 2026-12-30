@@ -84,7 +84,11 @@ export function createMcpAskPress(
           input.threadTs,
           MCP_ASK_TAKEN[press.choice],
         );
-        await deps.closeCard(pressed, payload.response_url, {
+        const card =
+          press.channelId === input.channelId
+            ? pressed
+            : { ...pressed, askedIn: press.channelId };
+        await deps.closeCard(card, payload.response_url, {
           tells: "account.chosen",
           text: slackOwnAccountText(locale, taken, {
             name: mention(input.userId),

@@ -320,14 +320,27 @@ class MemoryIdentityStore implements IdentityStore {
   async newAdminsToldTo() {
     return [];
   }
-  async consumePasswordReset(
-    input: ConsumePasswordResetInput,
-  ): Promise<ConsumePasswordResetResult> {
-    const hex = Buffer.from(input.tokenHash).toString("hex");
-    const reset = this.resets.find(
+  liveReset(tokenHash: Uint8Array) {
+    const hex = Buffer.from(tokenHash).toString("hex");
+    return this.resets.find(
       (r) =>
         r.tokenHash === hex && !r.spent && r.expiresAt.getTime() > this.now(),
     );
+  }
+  async checkPasswordReset(tokenHash: Uint8Array) {
+    const reset = this.liveReset(tokenHash);
+    return reset
+      ? {
+          primaryOwner: this.workspaces.some(
+            (w) => w.primaryOwnerUserId === reset.userId,
+          ),
+        }
+      : null;
+  }
+  async consumePasswordReset(
+    input: ConsumePasswordResetInput,
+  ): Promise<ConsumePasswordResetResult> {
+    const reset = this.liveReset(input.tokenHash);
     const user = this.users.find(
       (u) => u.id === reset?.userId && u.disabledAt === null,
     );
@@ -848,10 +861,14 @@ describe("bootstrap", () => {
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
     expect((await check("203.0.113.10")).status).toBe(401);
-    // One window for every token route: bootstrap is refused before its body.
-    expect(
-      (await h.json("/v1/auth/bootstrap", {}, {}, "203.0.113.9")).status,
-    ).toBe(429);
+    // One window for every token route: each is refused before its body.
+    for (const path of [
+      "/v1/auth/bootstrap",
+      "/v1/auth/password-reset/check",
+      "/v1/auth/password-reset",
+    ]) {
+      expect((await h.json(path, {}, {}, "203.0.113.9")).status).toBe(429);
+    }
   });
 
   test("a locked network gets one answer for a known and an unknown email", async () => {
@@ -999,6 +1016,34 @@ describe("account recovery", () => {
     const start = Date.now();
     h.identity.now = () => start + 61 * 60 * 1000;
     expect((await redeem(h, second.token)).status).toBe(401);
+  });
+
+  test("the check says whether a live link is the primary owner's without spending it, else 401 and nothing of whom it was for", async () => {
+    const h = harness();
+    const { issue, member, workspace } = await withMember(h);
+    const { token } = issuePasswordResetResponseSchema.parse(
+      await (await issue()).json(),
+    );
+    const check = async (body: unknown) =>
+      (await h.json("/v1/auth/password-reset/check", body)).status;
+    const answer = async (body: unknown) =>
+      (await h.json("/v1/auth/password-reset/check", body)).json();
+    expect(await answer({ token })).toEqual({ primary_owner: false });
+    workspace.primaryOwnerUserId = member.id;
+    expect(await answer({ token })).toEqual({ primary_owner: true });
+    expect((await redeem(h, token)).status).toBe(200);
+    expect(await check({ token })).toBe(401);
+    const { request_id: _spent, ...spent } = (await answer({ token })).error;
+    const { request_id: _unknown, ...unknown } = (
+      await answer({ token: "apr_unknown" })
+    ).error;
+    expect(spent).toEqual(unknown);
+    expect(await check({})).toBe(400);
+    expect(await check({ token: "z".repeat(65 * 1024) })).toBe(413);
+    h.identity.checkPasswordReset = async () => {
+      throw Object.assign(new Error("connection lost"), { code: "08006" });
+    };
+    expect(await check({ token })).toBe(503);
   });
 
   test("only an owner of that workspace can issue, and only for a live member", async () => {
