@@ -1367,6 +1367,12 @@ export function SessionComposer({
   // With no turn open, what the last one left running is what stops.
   const background =
     session.current_turn_id === null ? session.background_work : null;
+  const behind = Boolean(background);
+  // What was last sent is done by then: its word would hide the work's line.
+  useEffect(() => {
+    if (behind)
+      setNotice((current) => (current?.kind === "error" ? current : null));
+  }, [behind]);
   const turnId = session.current_turn_id ?? background?.turn_id ?? null;
   const stop =
     session.admission_state === "active" &&

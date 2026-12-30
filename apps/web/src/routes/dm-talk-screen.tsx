@@ -24,7 +24,11 @@ import { DmScroll } from "./dm-scroll.tsx";
 import { dmOn, rolloutOn } from "./dm-state.ts";
 import { DmThreadList, TalkFeed } from "./dm-talk.tsx";
 import { useDmTalk, useDmThreads, useTalkInStep } from "./dm-talk-data.ts";
-import { OpenThread, useThreadRequests } from "./dm-thread.tsx";
+import {
+  OpenThread,
+  ThreadsInBackground,
+  useThreadRequests,
+} from "./dm-thread.tsx";
 
 /**
  * A person's own talk with one agent, the threads of its work beside it:
@@ -263,7 +267,12 @@ function Talk({
         <DmComposer
           agent={agent}
           topicId={null}
-          over={requests.over}
+          over={
+            <>
+              <ThreadsInBackground agentId={agentId} openThread={openThread} />
+              {requests.over}
+            </>
+          }
           joined={requests.asked}
           off={!dmOn(newest)}
           notOn={!rolloutOn(newest)}

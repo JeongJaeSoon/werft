@@ -183,6 +183,8 @@ beforeEach(() => {
   stream = new FakeEventStream();
   // The timeline view is remembered; each test starts in focus.
   globalThis.localStorage?.clear();
+  // So is a draft, by the session the tests share.
+  sessionStorage.clear();
 });
 
 /** The head's one line under the title: id, agent, channel, cost and tokens. */

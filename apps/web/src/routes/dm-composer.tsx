@@ -2,7 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { AgentListItem } from "@werft-ai/contracts";
-import { useAttachments, useWerft } from "@werft-ai/react";
+import {
+  draftKey,
+  keepDraft,
+  keptDraft,
+  useAttachments,
+  useWerft,
+} from "@werft-ai/react";
 import { requestKeys } from "@werft-ai/react/blocks";
 import {
   Composer,
@@ -11,7 +17,7 @@ import {
 } from "@werft-ai/react/components";
 import { Button, Link, Text } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
-import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
+import { linkedAccountsQuery, queryKeysOf } from "../api/queries.ts";
 import { KEY_SERVICE_UNUSABLE } from "../api/retry.ts";
 import { DM_TEXT_MAX } from "../auth/limits.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -55,9 +61,19 @@ const EMPTY: Draft = {
 };
 
 // One draft per caller, agent and place, kept in memory so leaving a thread
-// and coming back finds it as it was.
+// and coming back finds it as it was; its text outlives the page's reload.
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
+
+function draftAt(key: string): Draft {
+  const known = drafts.get(key);
+  if (known) return known;
+  const text = keptDraft(key);
+  if (text === "") return EMPTY;
+  const draft = { ...EMPTY, text };
+  drafts.set(key, draft);
+  return draft;
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -67,7 +83,8 @@ function subscribe(listener: () => void) {
 }
 
 function updateDraft(key: string, update: (draft: Draft) => Draft) {
-  const next = update(drafts.get(key) ?? EMPTY);
+  const next = update(draftAt(key));
+  keepDraft(key, next.text);
   if (
     next.text === "" &&
     next.state.kind === "idle" &&
@@ -114,13 +131,12 @@ export function DmComposer({
   const { t, locale } = useI18n();
   const agentId = agent.id;
   const { client, messages } = useWerft();
-  const attachments = useAttachments(`dm:${agentId}:${topicId ?? "talk"}`);
+  const place = `dm:${agentId}:${topicId ?? "talk"}`;
+  const attachments = useAttachments(place);
   const attaching = useAttaching(attachments);
   const queryClient = useQueryClient();
-  const key = JSON.stringify(
-    scopedKey(client, "dm-draft", agentId, topicId ?? "talk"),
-  );
-  const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? EMPTY);
+  const key = draftKey(client, place);
+  const draft = useSyncExternalStore(subscribe, () => draftAt(key));
   const { text, state } = draft;
   const waiting = draft.waitUntil !== null && Date.now() < draft.waitUntil;
   useEffect(() => {
@@ -153,7 +169,7 @@ export function DmComposer({
   }, [key, off, budgetZero]);
 
   const send = async (body: string, fileIds: readonly string[]) => {
-    const { kept } = drafts.get(key) ?? EMPTY;
+    const { kept } = draftAt(key);
     const files = fileIds.join();
     const id =
       kept?.body === body && kept.files === files

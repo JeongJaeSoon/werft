@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/ui";
 import { CircleAlert } from "lucide-react";
 import { knownCodeLabel, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { listedAgentState } from "./agent-state.tsx";
+import { listedAgentState, workingSessions } from "./agent-state.tsx";
 
 const SLACK_ACTION = `${TOUCH_CLASS} z-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(color:--werft-tone-caution-fg) hover:bg-hover`;
 
@@ -39,11 +39,11 @@ export function agentNowText(
   if (!summary) return null;
   if (
     listedAgentState(agent) === "draft" ||
-    summary.running_count + summary.needs_input_count === 0
+    workingSessions(agent) + summary.needs_input_count === 0
   )
     return null;
   return t("agents.now", {
-    running: summary.running_count,
+    running: workingSessions(agent),
     waiting: summary.needs_input_count,
   });
 }

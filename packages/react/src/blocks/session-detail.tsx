@@ -55,6 +55,7 @@ import {
 } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
 import { sessionStateName } from "../components/status/vocabulary.ts";
+import { useKeptDraft } from "../kept-draft.ts";
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
@@ -335,8 +336,8 @@ export function SessionDetail({
 }: SessionDetailProps) {
   const { t, locale } = useBlockText();
   const session = useSession(id);
-  const [draft, setDraft] = useState("");
-  const [draftFor, setDraftFor] = useState(id);
+  const [draft, setDraft] = useKeptDraft(`session:${id}`);
+  const [foldedFor, setFoldedFor] = useState(id);
   // The session whose unanswered request was put in the composer.
   const [filledFor, setFilledFor] = useState<string | null>(null);
   const [ownTab, setOwnTab] = useState(tab);
@@ -364,9 +365,8 @@ export function SessionDetail({
   // conversation has gone under the head.
   const [stateSeen, setStateSeen] = useState(false);
   const [under, setUnder] = useState(false);
-  if (draftFor !== id) {
-    setDraftFor(id);
-    setDraft("");
+  if (foldedFor !== id) {
+    setFoldedFor(id);
     setReturnFolded(false);
   }
   const changeTab = onTabChange ?? setOwnTab;
