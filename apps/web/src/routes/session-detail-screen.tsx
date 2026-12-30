@@ -82,7 +82,7 @@ export function useSessionChatProps(id: string): {
   // Interrupting is not among them: whoever may write may also stop a turn.
   const session = useSession(id).data;
   const control = useControlReason(session);
-  const refusedAddresses = useRefusedUnderAnswers(session?.id);
+  const { underAnswers, ...offers } = useRefusedUnderAnswers(session?.id);
   const viewOnly =
     session?.view_only === true ? t("session.viewOnly.control") : undefined;
   const why = viewOnly ?? control;
@@ -137,9 +137,10 @@ export function useSessionChatProps(id: string): {
             agentId={session.agent.id}
             ask={ask}
             over={session.admission_state === "closed"}
+            {...offers}
           />
         ) : null,
-      underAnswers: refusedAddresses,
+      underAnswers,
       unavailable: {
         ...budgetZero.unavailable,
         ...agentStop.unavailable,
