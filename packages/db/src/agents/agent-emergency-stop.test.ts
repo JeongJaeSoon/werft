@@ -70,7 +70,7 @@ import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.t
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { finalizeTurn, testWorkerGateway } from "../testing/gateway.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { TEST_MODEL, testSessionCatalog } from "../testing/spec-pins.ts";
 import { armedWait, WAIT_SESSION_BUDGET } from "../testing/waits.ts";
@@ -147,11 +147,10 @@ async function person(workspaceId: string, role: WorkspaceRole) {
 
 /**
  * A session of the agent with its first turn running on a claimed worker
- * and a restore point, or ended and in its save (`saved`), a manager of the
- * agent who is a plain member, a workspace owner who does not administer it,
- * and a member.
+ * and a restore point, a manager of the agent who is a plain member, a
+ * workspace owner who does not administer it, and a member.
  */
-async function stage(options: { restorePoint?: false; saved?: true } = {}) {
+async function stage(options: { restorePoint?: false } = {}) {
   const worker = await claimedSession(db, gateway, OWNER);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
@@ -159,9 +158,7 @@ async function stage(options: { restorePoint?: false; saved?: true } = {}) {
     typeof worker.principal,
     { kind: "session" }
   >;
-  if (options.saved) {
-    await finalizeTurn(gateway, worker, "1", 0);
-  } else if (options.restorePoint !== false) {
+  if (options.restorePoint !== false) {
     const committed = await commitCheckpoint(db, {
       checkpoint: {
         revision: 0,
@@ -421,12 +418,29 @@ const conversationTurnsOf = (agentId: string) =>
     .from(conversationTurns)
     .where(eq(conversationTurns.agentId, agentId));
 
-/** Another session of the agent whose first turn runs, or is `saved`. */
-async function anotherSession(s: Stage, options: { saved?: true } = {}) {
+/** Another session of the agent whose first turn runs. */
+async function anotherSession(s: Stage, options: { restorePoint?: true } = {}) {
   const worker = await claimedSession(db, gateway, OWNER);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
-  if (options.saved) await finalizeTurn(gateway, worker, "1", 0);
+  if (options.restorePoint) {
+    const { kind: _kind, ...fence } = worker.principal as Extract<
+      typeof worker.principal,
+      { kind: "session" }
+    >;
+    const committed = await commitCheckpoint(db, {
+      checkpoint: {
+        revision: 0,
+        manifest_ref: "s3://bucket/agent-stop-late.json",
+        manifest_sha256: "b".repeat(64),
+      },
+      fence,
+      now: new Date(),
+      sessionId: worker.sessionId,
+      turnId: null,
+    });
+    if (committed.outcome !== "committed") throw new Error(committed.outcome);
+  }
   await db
     .update(sessions)
     .set({ workspaceId: s.workspaceId, agentReleaseId: s.releaseId })
@@ -435,21 +449,15 @@ async function anotherSession(s: Stage, options: { saved?: true } = {}) {
 }
 
 describe("a manager of the agent stops it", () => {
-  test("its saved session is paused and the running turn of another cut, the agent paused with who and why, in one receipt", async () => {
+  test("its open session is paused and its running turn cut, the agent paused with who and why, in one receipt", async () => {
     const s = await stage();
-    const saved = await anotherSession(s, { saved: true });
     const stopped = await stop(s, s.agentAdmin);
     expect(stopped).toMatchObject({
       outcome: "stopped",
-      stopped: { sessions: 2, turns: 1 },
+      stopped: { sessions: 1, turns: 1 },
     });
-    expect(await sessionOf(saved)).toMatchObject({
-      pauseReason: "emergency_stopped",
-    });
-    // The one it cut waits for no resume (sessions/stopped-unsaved.test.ts).
     expect(await sessionOf(s.worker.sessionId)).toMatchObject({
-      admissionState: "active",
-      pauseReason: null,
+      pauseReason: "emergency_stopped",
     });
     // A list row says it too, for a list to tell it from one at rest.
     const listed = await createPostgresSessionReader(db).listSessions(
@@ -459,7 +467,7 @@ describe("a manager of the agent stops it", () => {
     );
     expect(
       listed.items.map((row) => [row.id, row.pause_reason]),
-    ).toContainEqual([saved, "emergency_stopped"]);
+    ).toContainEqual([s.worker.sessionId, "emergency_stopped"]);
     expect(await turnsOf(s.worker.sessionId)).toMatchObject([
       { sequence: 1, status: "failed", reason: "emergency_stopped" },
     ]);
@@ -536,7 +544,7 @@ describe("a manager of the agent stops it", () => {
   });
 
   test("turned on again it starts sessions, its paused session stays paused, and a second turn-on writes nothing", async () => {
-    const s = await stage({ saved: true });
+    const s = await stage();
     const stopped = await stop(s, s.agentAdmin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
     const on = await reenable(s, s.agentAdmin);
@@ -619,7 +627,7 @@ describe("a manager of the agent stops it", () => {
   });
 
   test("the session it paused says who stopped it, when and why, after the agent is on again, until it is resumed", async () => {
-    const s = await stage({ saved: true });
+    const s = await stage();
     const id = s.worker.sessionId;
     const read = () =>
       createPostgresSessionReader(db)
@@ -649,7 +657,7 @@ describe("a manager of the agent stops it", () => {
     await set({ pauseReason: "awaiting_input" });
     expect(await read()).toBeNull();
     await set({ pauseReason: "emergency_stopped" });
-    // Its worker is gone: the session is paused, from now on.
+    // Its cut turn ended: the session is paused, from now on.
     await set({ admissionState: "paused" });
     expect(await read()).toEqual(held);
     // The agent's row forgets the stop; the re-enable's receipt keeps it.
@@ -736,7 +744,7 @@ describe("a manager of the agent stops it", () => {
   });
 
   test("a session the workspace's stop paused names no later stop of its agent, held or ended", async () => {
-    const s = await stage({ saved: true });
+    const s = await stage();
     const read = stopOfSession(s);
     // An earlier stop of the agent paused it; it was on again and resumed.
     expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
@@ -746,7 +754,7 @@ describe("a manager of the agent stops it", () => {
       .set({ admissionState: "active", pauseReason: null })
       .where(eq(sessions.id, s.worker.sessionId));
     expect((await stopWorkspace(s)).outcome).toBe("stopped");
-    // Its worker is gone: paused by the workspace's stop.
+    // Its cut turn ended: paused by the workspace's stop.
     await db
       .update(sessions)
       .set({ admissionState: "paused" })
@@ -757,7 +765,7 @@ describe("a manager of the agent stops it", () => {
     });
     // The agent's stop pauses another session of the owner, and this one
     // gets a later receipt that is not a pause: neither is this pause.
-    const other = await anotherSession(s, { saved: true });
+    const other = await anotherSession(s, { restorePoint: true });
     expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
     expect(await sessionOf(other)).toMatchObject({
       pauseReason: "emergency_stopped",
@@ -837,8 +845,8 @@ describe("a manager of the agent stops it", () => {
     expect(await read()).toBeNull();
   });
 
-  test("a session still pausing when its agent is on again keeps the stop once its worker is gone", async () => {
-    const s = await stage({ saved: true });
+  test("a session still pausing when its agent is on again keeps the stop once its turn ends", async () => {
+    const s = await stage();
     const id = s.worker.sessionId;
     const read = stopOfSession(s);
     expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
@@ -875,7 +883,7 @@ describe("a manager of the agent stops it", () => {
     expect(await read()).toEqual(held);
     expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
     expect(await read()).toEqual(held);
-    // The worker is gone after the re-enable: paused from now on.
+    // The worker's turn ends after the re-enable: paused from now on.
     await db
       .update(sessions)
       .set({ admissionState: "paused" })
@@ -1112,7 +1120,7 @@ describe("a session that starts as the stop runs", () => {
   // trigger on the row's write makes the session the agent's at that point.
   test("one that joins the agent after its sessions were stopped and before its row is written is stopped after the row", async () => {
     const s = await stage();
-    const late = await anotherSession(s, { saved: true });
+    const late = await anotherSession(s, { restorePoint: true });
     await db
       .update(sessions)
       .set({ agentReleaseId: null })
@@ -1130,8 +1138,11 @@ describe("a session that starts as the stop runs", () => {
         FOR EACH ROW EXECUTE FUNCTION join_as_the_agent_stops();`);
     expect(await stop(s, s.agentAdmin)).toMatchObject({
       outcome: "stopped",
-      stopped: { sessions: 2, turns: 1 },
+      stopped: { sessions: 2, turns: 2 },
     });
+    expect(await turnsOf(late)).toMatchObject([
+      { sequence: 1, status: "failed", reason: "emergency_stopped" },
+    ]);
     // Paused after the stop wrote its time, it still names that stop.
     expect(await sessionOf(late)).toMatchObject({
       pauseReason: "emergency_stopped",

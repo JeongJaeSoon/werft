@@ -29,7 +29,7 @@ export const agentEmergencyStopKo = {
   "agent.estop.resumeAction": "다시 켜기",
   "agent.estop.resumeTitle": "{agent} 다시 켜기",
   "agent.estop.resumeBody":
-    "다시 켜면 새 세션과 대화를 다시 받습니다. 하던 일이 모두 저장된 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장하지 못한 일이 있던 세션은 바로 새 글을 받습니다.",
+    "다시 켜면 새 세션과 대화를 다시 받습니다. 저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장본이 없던 세션은 바로 새 글을 받습니다.",
   "agent.estop.resumeReasonHint": "감사 기록에 남습니다. 500자까지.",
   "agent.estop.resumeSubmitting": "켜는 중",
   "agent.estop.resumed": "다시 켰습니다. 새 세션과 대화를 다시 받습니다.",
@@ -99,7 +99,7 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.resumeAction": "Turn on",
   "agent.estop.resumeTitle": "Turn {agent} on again",
   "agent.estop.resumeBody":
-    "Once it is on, it takes new sessions and conversations again. A session whose work was all saved stays paused and does not go on by itself: someone who can control the session presses Resume on it. A session with work that was not saved takes new messages straight away.",
+    "Once it is on, it takes new sessions and conversations again. A session that had a checkpoint stays paused and does not go on by itself: someone who can control the session presses Resume on it. A session with no checkpoint takes new messages straight away.",
   "agent.estop.resumeReasonHint":
     "Kept in the audit log. Up to 500 characters.",
   "agent.estop.resumeSubmitting": "Turning on",
@@ -171,7 +171,7 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.resumeAction": "オンにする",
   "agent.estop.resumeTitle": "{agent} を再びオンにする",
   "agent.estop.resumeBody":
-    "オンにすると、新しいセッションと会話を再び受け付けます。作業がすべて保存されていたセッションは一時停止したまま自動では続かないため、セッションを操作できる人が [再開] で続けます。保存できなかった作業のあるセッションはすぐに新しいメッセージを受け付けます。",
+    "オンにすると、新しいセッションと会話を再び受け付けます。チェックポイントのあったセッションは一時停止したまま自動では続かないため、セッションを操作できる人が [再開] で続けます。チェックポイントのなかったセッションはすぐに新しいメッセージを受け付けます。",
   "agent.estop.resumeReasonHint": "監査ログに残ります。500 文字まで。",
   "agent.estop.resumeSubmitting": "オンにしています",
   "agent.estop.resumed":

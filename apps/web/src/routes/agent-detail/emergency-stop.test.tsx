@@ -299,7 +299,7 @@ describe("긴급 정지 대화상자", () => {
     await user.click(within(alert).getByRole("button", { name: "다시 켜기" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     dialog.getByText(
-      "다시 켜면 새 세션과 대화를 다시 받습니다. 하던 일이 모두 저장된 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장하지 못한 일이 있던 세션은 바로 새 글을 받습니다.",
+      "다시 켜면 새 세션과 대화를 다시 받습니다. 저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장본이 없던 세션은 바로 새 글을 받습니다.",
     );
     dialog.getByText("키 유출 의심");
     await user.click(dialog.getByRole("button", { name: "다시 켜기" }));
