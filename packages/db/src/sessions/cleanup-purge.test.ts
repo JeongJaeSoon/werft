@@ -405,6 +405,19 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO session_package_versions (session_id, registry, name, version)
     VALUES (${id}, 'npm', 'left-pad', '1.3.0')`);
   await db.execute(sql`
+    INSERT INTO session_package_notices (session_id, registry, name, version,
+      severity, advisory_id, fixed)
+    VALUES (${id}, 'npm', 'left-pad', '1.3.0', 'high', 'GHSA-0', '1.3.1')`);
+  await db.execute(sql`
+    INSERT INTO catalog_repositories (id, owner, name, url, branch, auth_kind,
+      source)
+    VALUES ('other-app', 'acme', 'other-app',
+      'https://example.invalid/acme/other-app.git', 'main', 'none', 'console')
+    ON CONFLICT DO NOTHING`);
+  await db.execute(sql`
+    INSERT INTO package_update_sessions (session_id, repository_id)
+    VALUES (${id}, 'other-app')`);
+  await db.execute(sql`
     INSERT INTO session_stops (session_id, idempotency_key, cancelled)
     VALUES (${id}, ${randomUUID()}, 0)`);
   await db.execute(sql`

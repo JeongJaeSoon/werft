@@ -60,6 +60,8 @@ export type PushOutcome =
       runStarting?: true;
       /** `push_failed` only: what it was checked against changed meanwhile. */
       settingsChanged?: true;
+      /** `merge_off` only: it is the session that never merges, not a switch. */
+      neverMerges?: true;
       /** Set once the remote is known, so the receipt can name it. */
       remoteUrl?: string;
       remoteRef?: string;

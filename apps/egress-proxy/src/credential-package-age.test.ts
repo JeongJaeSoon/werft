@@ -339,13 +339,18 @@ describe("the packages route's wait on new releases", () => {
     );
   });
 
-  test("a download whose release age cannot be told is refused", async () => {
-    const npm = registry({ document: 404 });
-    const { get, held } = proxy(npm.port);
-    const response = await get("/left-pad/-/left-pad-1.0.0.tgz");
-    expect(response.status).toBe(502);
-    expect(await response.text()).toContain("could not be confirmed");
-    expect(held).toEqual([]);
+  test("a download whose release age cannot be told is refused, and reported once the registry was asked and gave none", async () => {
+    for (const [options, version, reported] of [
+      [{ document: 404 }, "1.0.0", []],
+      [{}, "0.8.0", [{ version: "0.8.0", publishedAt: null }]],
+    ] as const) {
+      const { get, held } = proxy(registry(options).port);
+      const response = await get(`/left-pad/-/left-pad-${version}.tgz`);
+      expect(response.status).toBe(502);
+      expect(await response.text()).toContain("could not be confirmed");
+      expect(held).toMatchObject([...reported]);
+      expect(held).toHaveLength(reported.length);
+    }
   });
 
   const BUN = { "user-agent": "Bun/1.3.14" };

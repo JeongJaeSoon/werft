@@ -30,6 +30,7 @@ function routineOf(): RoutineRecord {
     runTokenMax: null,
     kind: "look_around",
     sources: null,
+    updatesRepositoryId: null,
     state: "on",
     pausedReason: null,
     nextRunAt: AT,

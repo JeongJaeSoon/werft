@@ -185,6 +185,17 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "repositories.name",
     "webhook_update.name",
   ],
+  "a package of a public registry": [
+    "getPackageBlock.name",
+    "getPackageInstall.name",
+    "getRepositoryUpdate.name",
+    "listPackageAlerts.name",
+    "listPackageBlocks.name",
+    "listPackageInstalls.name",
+    "listRepositoryUpdates.name",
+    "package.name",
+    "packages.name",
+  ],
   "an API key or a secret": [
     "api_keys.name",
     "api_keys_revoked.name",

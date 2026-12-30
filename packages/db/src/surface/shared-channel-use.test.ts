@@ -20,6 +20,7 @@ import {
 } from "../schema.ts";
 import { attemptRestores } from "../sessions/attempt-requesters.ts";
 import { conversationTurnOf } from "../testing/memory-scenes.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -358,6 +359,18 @@ describe("another organization comes to share a channel", () => {
     expect(await stored()).toEqual([null, "on"]);
     await store.pause(id, "person");
     expect(await stored()).toEqual(["person", "person"]);
+  });
+
+  test("a routine that updates packages stays on: it rests by itself while others are there", async () => {
+    await db.delete(routines);
+    await createPostgresRoutineStore(db).create(
+      routineInput(world, {
+        updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
+      }),
+    );
+    await inUse();
+    await hear(true, at(-500), ["T2"]);
+    expect(await state()).toEqual({ ...STOPPED, routine: "on" });
   });
 
   test("a share that ended turns tools and files off, so the next finds neither on", async () => {

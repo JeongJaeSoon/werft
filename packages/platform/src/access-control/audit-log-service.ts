@@ -74,7 +74,8 @@ export function createAuditLogService(deps: {
     });
   // `audit_log.read` opens the rows, not the names in them: each target, and
   // the routine a call's row names beside it, is named only to a caller who
-  // sees that name elsewhere. Why a key was revoked goes with its name.
+  // sees that name elsewhere. Why a key was revoked goes with its name, and
+  // the package a session was refused with the session.
   const pageFor = async (
     caller: Caller,
     filter: AuditLogFilter,
@@ -96,9 +97,10 @@ export function createAuditLogService(deps: {
     });
     return masked({
       ...page,
-      items: items.map((item, at) => ({
+      items: items.map(({ package: refused, ...item }, at) => ({
         ...item,
         target: { ...item.target, ...shown(item.target.id, at) },
+        ...(refused && names[at]?.seen && { package: refused }),
         ...(item.routine && {
           routine: shown(item.routine.id, items.length + at),
         }),

@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/testkit/fakes/package-registry";
 import { startCredentialProxy } from "../credential.ts";
 import { createProxyLogger } from "../logger.ts";
+import type { PackageAllowance } from "./allowances.ts";
 import { parseDefaultBranchVersions } from "./default-branch.ts";
 import { ReleaseTimes } from "./package-age.ts";
 import type { PackageHold } from "./package-hold-report.ts";
@@ -57,6 +58,7 @@ function route(
     advisories?: AdvisoryLine[];
     days?: number;
     defaultBranch?: unknown[] | null;
+    allowances?: PackageAllowance[];
   } = {},
 ) {
   const registry = startFakePackageRegistry(files);
@@ -98,6 +100,7 @@ function route(
       branchAsked += 1;
       return parseDefaultBranchVersions({ versions: options.defaultBranch });
     },
+    packageAllowances: async () => options.allowances ?? [],
     reportPackageHold: (hold) => held.push(hold),
     reportPackageInstall: (install) => installed.push(install),
   });
@@ -293,7 +296,7 @@ describe("a version known to be malicious, with no wait set", () => {
       const refused = await get(bad);
       expect(refused.status).toBe(403);
       expect(refused.text).toMatch(
-        /@v?1\.1(\.0)?(-java)?: it is known to be malicious \(MAL-.+\)\. Other versions of it are not\./,
+        /@v?1\.1(\.0)?(-java)?: it is known to be malicious \(MAL-.+\)\. Other versions of it are not\. A workspace owner can review it in Werft's Package security\./,
       );
       expect(seen()).toEqual([]);
       expect(held).toEqual([
@@ -333,7 +336,106 @@ describe("a version known to be malicious, with no wait set", () => {
       ]);
       expect(seen()).toEqual([]);
     });
+
+    test(`${registry}: a version an owner let in is taken, and the package's others stay refused`, async () => {
+      const file: FakePackageFile = {
+        body: bad.endsWith(".info")
+          ? JSON.stringify({ Version: "v1.1.0", Time: MONTH?.toISOString() })
+          : "file",
+      };
+      const other = bad.replaceAll("1.1", "1.2");
+      const served = route(
+        { ...files, [bad]: file, [other]: file },
+        {
+          advisories: [malicious(ecosystem, name, "1.1.0", "1.2.0")],
+          allowances: [
+            {
+              registry,
+              package: name,
+              version: "1.1.0",
+              reason: "known_malware",
+            },
+          ],
+        },
+      );
+      const got = [await served.get(bad), await served.get(other)];
+      expect(got.map(({ status }) => status)).toEqual([200, 403]);
+      if (listing.path !== "") {
+        expect((await served.get(listing.path)).text).toContain("1.1");
+      }
+    });
   }
+
+  test("a package that is malicious whole, with one version let in, lists that one alone", async () => {
+    const { get } = route(
+      {
+        "/npm/evil": packument("evil", {
+          "1.0.0": { at: MONTH },
+          "1.1.0": { at: MONTH },
+        }),
+      },
+      {
+        advisories: [malicious("npm", "evil", "*")],
+        allowances: [
+          {
+            registry: "npm",
+            package: "evil",
+            version: "1.1.0",
+            reason: "known_malware",
+          },
+        ],
+      },
+    );
+    const { status, text } = await get("/npm/evil");
+    expect(status).toBe(200);
+    expect(Object.keys(JSON.parse(text).versions)).toEqual(["1.1.0"]);
+  });
+
+  test.each([
+    ["another package", { registry: "npm", package: "other" }],
+    ["another registry", { registry: "pypi", package: "evil" }],
+  ])("what is let in of %s lets this one in no more", async (_of, its) => {
+    const { get } = route(
+      { "/npm/evil/-/evil-1.1.0.tgz": { body: "file" } },
+      {
+        advisories: [malicious("npm", "evil", "1.1.0")],
+        allowances: [{ ...its, version: "1.1.0", reason: "known_malware" }],
+      },
+    );
+    expect((await get("/npm/evil/-/evil-1.1.0.tgz")).status).toBe(403);
+  });
+
+  test("letting a young version in lets no malicious one in", async () => {
+    const at = (version: string) => ({
+      registry: "npm",
+      package: "demo",
+      version,
+    });
+    const served = (reason: PackageAllowance["reason"]) =>
+      route(
+        {
+          "/npm/demo": packument("demo", {
+            "1.0.0": { at: TWO_DAYS },
+            "1.1.0": { at: TWO_DAYS },
+          }),
+        },
+        {
+          days: 7,
+          advisories: [malicious("npm", "demo", "1.1.0")],
+          allowances: [
+            { ...at("1.0.0"), reason },
+            { ...at("1.1.0"), reason },
+          ],
+        },
+      );
+    const listed = async (reason: PackageAllowance["reason"]) =>
+      Object.keys(
+        JSON.parse((await served(reason).get("/npm/demo")).text).versions,
+      );
+    expect(await listed("release_too_new")).toEqual(["1.0.0"]);
+    // What is let in though malicious does not wait for its age either.
+    expect(await listed("known_malware")).toEqual(["1.0.0", "1.1.0"]);
+  });
 
   test("npm: a tag or version document that names it is refused", async () => {
     const { get } = route(
@@ -699,7 +801,7 @@ describe("a young version", () => {
         },
         {},
       );
-      const exchange = reads.begin({
+      const exchange = await reads.begin({
         registry: "pypi-files",
         path: "/packages/ab/demo-1.0.tar.gz",
         request: new Request("http://proxy.test/packages/pypi-files/"),
@@ -710,6 +812,7 @@ describe("a young version", () => {
           onInstalled: () => {},
           onWithheld: async () => {},
           defaultBranch: async () => null,
+          allowances: async () => [],
           registryAt: async () => ({ ...own, at: { ...own.at, ...late } }),
         },
       });
@@ -823,7 +926,8 @@ describe("Maven Central", () => {
     });
     expect((await get(at("1.1", "pom"))).status).toBe(403);
     expect((await get(at("1.2"))).status).toBe(502);
-    expect(held).toHaveLength(2);
+    expect(held).toHaveLength(3);
+    expect(held[2]).toMatchObject({ version: "1.2", publishedAt: null });
   });
 
   test("its metadata is relayed as it is", async () => {

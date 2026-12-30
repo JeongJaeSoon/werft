@@ -20,6 +20,7 @@ import {
   HIDING_WORDS,
 } from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { PACKAGE_WORDS } from "./slack-package-notice.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
@@ -172,6 +173,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
           };
+        case "malicious_package_found":
+        case "malicious_package_taken":
+          return PACKAGE_WORDS.ko(notice);
         default:
           return HIDING_WORDS.ko(notice);
       }
@@ -276,6 +280,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open Slack settings",
             path: SETTINGS_PATH,
           };
+        case "malicious_package_found":
+        case "malicious_package_taken":
+          return PACKAGE_WORDS.en(notice);
         default:
           return HIDING_WORDS.en(notice);
       }
@@ -375,6 +382,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 設定を開く",
             path: SETTINGS_PATH,
           };
+        case "malicious_package_found":
+        case "malicious_package_taken":
+          return PACKAGE_WORDS.ja(notice);
         default:
           return HIDING_WORDS.ja(notice);
       }

@@ -23,8 +23,15 @@ export type StatusAsk = {
   opens: boolean;
 };
 
-/** Whether one kind of GitHub work is on, and where it is off. */
-export type StatusSwitch = "on" | "off_for_agent" | "off_for_workspace";
+/**
+ * Whether one kind of GitHub work is on, and where it is off: `never_here` is
+ * the session's own, whatever the settings say.
+ */
+export type StatusSwitch =
+  | "on"
+  | "off_for_agent"
+  | "off_for_workspace"
+  | "never_here";
 
 /**
  * What the agent is connected to. No column that holds a secret is read: a

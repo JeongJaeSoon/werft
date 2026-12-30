@@ -40,6 +40,7 @@ export {
   decidedTransaction,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export { openToChannel } from "./channel-audience.ts";
 export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
 export {
   codeChannelAsked,
