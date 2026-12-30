@@ -1437,12 +1437,13 @@ describe("work that stopped for want of an account", () => {
   });
 
   test("a session attached to the thread for its person alone waits for none", async () => {
-    const of = await directSession();
+    await takes("{workspace}");
+    const of = await threadSession();
     expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
     await run("DELETE FROM session_links WHERE id = $1", [of.linkId]);
     expect(await needs().inSlack(of.sessionId)).toBe(false);
     await run(
-      "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'D0MINJI', $5, $6, 'allow')",
+      "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'C0ROOM', $5, $6, 'allow')",
       [of.sessionId, WORKSPACE, AGENT, INSTALL, THREAD, MINJI],
     );
     expect(await needs().unconnected(of)).toEqual([]);
