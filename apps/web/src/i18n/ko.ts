@@ -134,7 +134,6 @@ export const slackKo = {
     "이 Werft에 있는 다른 에이전트의 봇입니다. 에이전트끼리는 Slack으로 부를 수 없습니다.",
   "slack.error.botOtherTeam":
     "다른 Slack 워크스페이스의 봇입니다. Slack Connect로 들어온 봇은 고를 수 없습니다.",
-  "agent.tabs.slack": "Slack",
   "agents.flow.channels": "채널 연결",
   "slack.app": "Slack 앱",
   "slack.installLeft.eventsUrl":

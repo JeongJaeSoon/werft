@@ -1,5 +1,4 @@
 export const secretsKo = {
-  "secrets.title": "비밀 값",
   "secrets.workspace.description":
     "모든 에이전트가 쓰는 키와 토큰입니다. 세션에는 가짜 값만 있고, 정한 주소로 보낼 때만 진짜 값이 붙습니다.",
   "secrets.agent.description":
@@ -174,7 +173,6 @@ export const secretsKo = {
 } as const;
 
 export const secretsEn: Record<keyof typeof secretsKo, string> = {
-  "secrets.title": "Secrets",
   "secrets.workspace.description":
     "Keys and tokens every agent uses. Sessions hold only a stand-in; the real value is attached only on requests to its address.",
   "secrets.agent.description":
@@ -350,7 +348,6 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
 };
 
 export const secretsJa: Record<keyof typeof secretsKo, string> = {
-  "secrets.title": "シークレット",
   "secrets.workspace.description":
     "すべてのエージェントが使うキーとトークンです。セッションには仮の値だけがあり、決めた接続先へ送るときだけ本物の値が付きます。",
   "secrets.agent.description":

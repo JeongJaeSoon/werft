@@ -127,7 +127,6 @@ export const slackJa = {
     "この Werft にあるほかのエージェントのボットです。エージェント同士は Slack で呼び出せません。",
   "slack.error.botOtherTeam":
     "ほかの Slack ワークスペースのボットです。Slack Connect で入ってきたボットは選べません。",
-  "agent.tabs.slack": "Slack",
   "agents.flow.channels": "チャンネル接続",
   "slack.app": "Slack アプリ",
   "slack.installLeft.eventsUrl":

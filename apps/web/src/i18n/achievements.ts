@@ -1,6 +1,4 @@
 export const achievementsKo = {
-  "nav.achievements": "성과",
-  "achievements.title": "성과",
   "achievements.description":
     "성과 규칙으로 센 결과와 그 비용입니다. 세션을 시작한 날로 셉니다.",
   "achievements.filter.period": "기간",
@@ -47,8 +45,6 @@ export const achievementsKo = {
 };
 
 export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
-  "nav.achievements": "Achievements",
-  "achievements.title": "Achievements",
   "achievements.description":
     "Results counted by the achievement rules, and their cost. Counted by the day a session started.",
   "achievements.filter.period": "Period",
@@ -95,8 +91,6 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
 };
 
 export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
-  "nav.achievements": "成果",
-  "achievements.title": "成果",
   "achievements.description":
     "成果ルールで集計した結果とその費用です。セッションの開始日で数えます。",
   "achievements.filter.period": "期間",

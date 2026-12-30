@@ -1,9 +1,4 @@
 export const agentOverviewKo = {
-  "agent.tabs.overview": "개요",
-  "agent.tabs.instructions": "모델과 지침",
-  "agent.tabs.runtime": "격리와 Docker",
-  "agent.tabs.budget": "예산",
-  "agent.tabs.permissions": "사람과 권한",
   "agent.tabs.toHistory": "{menu.history}으로",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint": "Slack 연결과 API 키도 끊깁니다. 지난 세션은 남습니다.",
@@ -89,11 +84,6 @@ export const agentOverviewKo = {
 };
 
 export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.overview": "Overview",
-  "agent.tabs.instructions": "Model and instructions",
-  "agent.tabs.runtime": "Isolation and Docker",
-  "agent.tabs.budget": "Budget",
-  "agent.tabs.permissions": "People and access",
   "agent.tabs.toHistory": "Go to {menu.history}",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
@@ -180,11 +170,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
 };
 
 export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.overview": "概要",
-  "agent.tabs.instructions": "モデルと指示",
-  "agent.tabs.runtime": "分離と Docker",
-  "agent.tabs.budget": "予算",
-  "agent.tabs.permissions": "人と権限",
   "agent.tabs.toHistory": "「{menu.history}」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",

@@ -1,6 +1,4 @@
 export const networkAccessKo = {
-  "networkAccess.nav": "외부 사이트 접속",
-  "networkAccess.title": "외부 사이트 접속",
   "networkAccess.description":
     "에이전트가 로그인 정보 없이 접속해도 되는 사이트입니다.",
   "networkAccess.add": "주소 추가",
@@ -376,8 +374,6 @@ export const networkAccessKo = {
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "Website access",
-  "networkAccess.title": "Website access",
   "networkAccess.description": "Sites agents may open without signing in.",
   "networkAccess.add": "Add address",
   "networkAccess.empty": "No addresses are allowed.",
@@ -756,8 +752,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "外部サイトへのアクセス",
-  "networkAccess.title": "外部サイトへのアクセス",
   "networkAccess.description":
     "エージェントがログイン情報なしで接続できるサイトです。",
   "networkAccess.add": "アドレスを追加",

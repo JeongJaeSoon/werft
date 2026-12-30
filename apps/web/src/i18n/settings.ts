@@ -89,7 +89,6 @@ export const settingsKo = {
     "{address} 주소는 사설 네트워크에 있습니다. 연결하면 Werft가 이 서버에 세션의 대화 전체와 이 연결의 키를 보냅니다. 직접 운영하는 모델 서버인지 확인하세요.",
   "settings.private.confirm": "사설 주소로 연결",
 
-  "settings.connections.title": "AI 모델",
   "settings.connections.description":
     "이 설치의 모든 워크스페이스가 함께 씁니다.",
   "settings.connections.add": "연결 추가",
@@ -139,13 +138,8 @@ export const settingsKo = {
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
 
-  "settings.connections.nav": "AI 모델",
-  "settings.mcp.nav": "MCP 서버",
-  "settings.mcp.title": "MCP 서버",
-
   "home.setup.connection": "모델 연결 추가하기",
   "home.setup.connectionHint": "설정의 AI 모델에서 엔드포인트와 키를 넣습니다.",
-  "home.setup.toConnections": "AI 모델",
   "settings.connections.models": "모델",
   "settings.connections.noModels": "모델 없음",
   "settings.models.title": "사용할 모델",
@@ -319,7 +313,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "{address} is on a private network. Once connected, Werft sends this server each session's whole conversation and this connection's key. Make sure it is a model server you run.",
   "settings.private.confirm": "Connect to private address",
 
-  "settings.connections.title": "AI models",
   "settings.connections.description":
     "Shared by every workspace on this installation.",
   "settings.connections.add": "Add connection",
@@ -370,14 +363,9 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
 
-  "settings.connections.nav": "AI models",
-  "settings.mcp.nav": "MCP servers",
-  "settings.mcp.title": "MCP servers",
-
   "home.setup.connection": "Add a model connection",
   "home.setup.connectionHint":
     "Enter an endpoint and a key under AI models in Settings.",
-  "home.setup.toConnections": "AI models",
   "settings.connections.models": "Models",
   "settings.connections.noModels": "No models",
   "settings.models.title": "Models in use",
@@ -553,7 +541,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "{address} はプライベートネットワークにあります。接続すると、Werft はこのサーバーにセッションの会話全体とこの接続のキーを送ります。自分で運用しているモデルサーバーかどうかを確認してください。",
   "settings.private.confirm": "プライベートアドレスに接続",
 
-  "settings.connections.title": "AI モデル",
   "settings.connections.description":
     "このインストールのすべてのワークスペースで共有します。",
   "settings.connections.add": "接続を追加",
@@ -603,14 +590,9 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
 
-  "settings.connections.nav": "AI モデル",
-  "settings.mcp.nav": "MCP サーバー",
-  "settings.mcp.title": "MCP サーバー",
-
   "home.setup.connection": "モデル接続を追加する",
   "home.setup.connectionHint":
     "設定の AI モデルで、エンドポイントとキーを入れます。",
-  "home.setup.toConnections": "AI モデル",
   "settings.connections.models": "モデル",
   "settings.connections.noModels": "モデルなし",
   "settings.models.title": "使用するモデル",

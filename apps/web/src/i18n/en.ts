@@ -127,7 +127,6 @@ export const slackEn = {
     "This bot belongs to another agent of this Werft. Agents cannot call each other over Slack.",
   "slack.error.botOtherTeam":
     "A bot of another Slack workspace. Bots that come in through Slack Connect cannot be chosen.",
-  "agent.tabs.slack": "Slack",
   "agents.flow.channels": "Connect channels",
   "slack.app": "Slack app",
   "slack.installLeft.eventsUrl":

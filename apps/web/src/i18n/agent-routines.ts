@@ -1,6 +1,4 @@
 export const agentRoutinesKo = {
-  "agent.tabs.routines": "루틴",
-  "agent.routines.title": "루틴",
   "agent.routines.intro": "정해진 시각마다 새 세션을 열어 하는 일입니다.",
   "agent.routines.openProposals": "열린 제안 {count}",
   "agent.routines.digest.title": "밤사이 루틴 모음",
@@ -331,8 +329,6 @@ export const agentRoutinesKo = {
 } as const;
 
 export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
-  "agent.tabs.routines": "Routines",
-  "agent.routines.title": "Routines",
   "agent.routines.intro":
     "Work it does by opening a new session at each scheduled time.",
   "agent.routines.openProposals": "Open proposals {count}",
@@ -674,8 +670,6 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
 };
 
 export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
-  "agent.tabs.routines": "ルーティン",
-  "agent.routines.title": "ルーティン",
   "agent.routines.intro":
     "決めた時刻ごとに新しいセッションを開いて行う作業です。",
   "agent.routines.openProposals": "未対応の提案 {count}",

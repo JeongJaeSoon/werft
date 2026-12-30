@@ -5,7 +5,6 @@
  * the worker image.
  */
 export const runtimePackagesKo = {
-  "runtimePackages.title": "설치된 프로그램",
   "runtimePackages.open": "목록 보기",
   "runtimePackages.description":
     "세션에서 바로 쓸 수 있는 도구입니다. 모든 워크스페이스가 같은 목록을 봅니다.",
@@ -102,7 +101,6 @@ export const runtimePackagesKo = {
 
 export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.title": "Installed software",
     "runtimePackages.open": "Open the list",
     "runtimePackages.description":
       "Tools sessions can use right away. Every workspace sees the same list.",
@@ -200,7 +198,6 @@ export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
 
 export const runtimePackagesJa: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.title": "インストール済みソフト",
     "runtimePackages.open": "一覧を見る",
     "runtimePackages.description":
       "セッションですぐ使えるツールです。すべてのワークスペースで同じ一覧です。",

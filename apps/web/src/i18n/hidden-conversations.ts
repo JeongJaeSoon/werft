@@ -3,7 +3,6 @@
  * conversation and bringing it back, and deleting it.
  */
 export const hiddenConversationsKo = {
-  "hiddenConversations.nav": "숨긴 대화",
   "hiddenConversations.waiting": "기다리는 부탁 {count}개",
   "hiddenConversations.hide": "대화 숨기기",
   "hiddenConversations.hideOf": "대화 숨기기: {name}",
@@ -323,7 +322,6 @@ export const hiddenConversationsEn: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
-  "hiddenConversations.nav": "Hidden conversations",
   "hiddenConversations.waiting": "{count} requests waiting",
   "hiddenConversations.hide": "Hide conversation",
   "hiddenConversations.hideOf": "Hide conversation: {name}",
@@ -659,7 +657,6 @@ export const hiddenConversationsJa: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
-  "hiddenConversations.nav": "非表示の会話",
   "hiddenConversations.waiting": "待っている依頼 {count}件",
   "hiddenConversations.hide": "会話を非表示にする",
   "hiddenConversations.hideOf": "会話を非表示にする: {name}",

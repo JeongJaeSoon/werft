@@ -90,7 +90,6 @@ export const inboxKo = {
   "inbox.setup.about": "상세",
   "inbox.setup.agent": "에이전트",
   "inbox.setup.role.label": "내 역할",
-  "inbox.setup.role.value": "에이전트 관리자",
   "inbox.setup.state": "현재 상태",
   "inbox.docker.title":
     "에이전트 ‘{agent}’의 저장소가 Docker를 요청했습니다: {repository}",
@@ -204,7 +203,6 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.about": "Details",
   "inbox.setup.agent": "Agent",
   "inbox.setup.role.label": "My role",
-  "inbox.setup.role.value": "Agent manager",
   "inbox.setup.state": "Current status",
   "inbox.docker.title":
     "A repository of agent '{agent}' asks for Docker: {repository}",
@@ -319,7 +317,6 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.about": "詳細",
   "inbox.setup.agent": "エージェント",
   "inbox.setup.role.label": "自分の役割",
-  "inbox.setup.role.value": "エージェント管理者",
   "inbox.setup.state": "現在の状態",
   "inbox.docker.title":
     "エージェント「{agent}」のリポジトリが Docker を求めています: {repository}",

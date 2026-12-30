@@ -1,5 +1,4 @@
 export const achievementRulesKo = {
-  "achievementRules.nav": "성과 규칙",
   "achievementRules.description":
     "세션이 한 일 가운데 무엇을 성과로 셀지 정합니다.",
   "achievementRules.addRule": "규칙 추가",
@@ -131,7 +130,6 @@ export const achievementRulesEn: Record<
   keyof typeof achievementRulesKo,
   string
 > = {
-  "achievementRules.nav": "Achievement rules",
   "achievementRules.description":
     "Decide which of the things sessions do count as achievements.",
   "achievementRules.addRule": "Add rule",
@@ -265,7 +263,6 @@ export const achievementRulesJa: Record<
   keyof typeof achievementRulesKo,
   string
 > = {
-  "achievementRules.nav": "成果ルール",
   "achievementRules.description":
     "セッションがしたことのうち、何を成果として数えるかを決めます。",
   "achievementRules.addRule": "ルールを追加",

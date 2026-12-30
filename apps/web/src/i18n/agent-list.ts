@@ -1,5 +1,4 @@
 export const agentListKo = {
-  "agents.title": "에이전트 관리",
   "agents.new": "새 에이전트",
   "agents.column.name": "에이전트",
   "agents.column.description": "설명",
@@ -60,7 +59,6 @@ export const agentListKo = {
 };
 
 export const agentListEn: Record<keyof typeof agentListKo, string> = {
-  "agents.title": "Manage agents",
   "agents.new": "New agent",
   "agents.column.name": "Agent",
   "agents.column.description": "Description",
@@ -122,7 +120,6 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
 };
 
 export const agentListJa: Record<keyof typeof agentListKo, string> = {
-  "agents.title": "エージェント管理",
   "agents.new": "新規エージェント",
   "agents.listWithheld":
     "すべてのエージェントの一覧を見られるのはオーナーのみです。新しく作成したエージェントは、下の「担当しているエージェント」に表示されます。",

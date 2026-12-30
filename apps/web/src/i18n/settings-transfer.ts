@@ -1,6 +1,5 @@
 // Settings > System > Export and import settings.
 export const settingsTransferKo = {
-  "settingsTransfer.title": "설정 내보내기·가져오기",
   "settingsTransfer.export": "내보내기",
   "settingsTransfer.download": "설정 파일 받기",
   "settingsTransfer.downloading": "설정 파일을 만드는 중…",
@@ -198,7 +197,6 @@ export const settingsTransferEn: Record<
   keyof typeof settingsTransferKo,
   string
 > = {
-  "settingsTransfer.title": "Export & import",
   "settingsTransfer.export": "Export",
   "settingsTransfer.download": "Download settings file",
   "settingsTransfer.downloading": "Preparing the file…",
@@ -408,7 +406,6 @@ export const settingsTransferJa: Record<
   keyof typeof settingsTransferKo,
   string
 > = {
-  "settingsTransfer.title": "設定の書き出し・取り込み",
   "settingsTransfer.export": "書き出し",
   "settingsTransfer.download": "設定ファイルをダウンロード",
   "settingsTransfer.downloading": "ファイルを作成しています…",

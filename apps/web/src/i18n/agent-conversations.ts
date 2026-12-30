@@ -1,5 +1,4 @@
 export const agentConversationsKo = {
-  "agent.tabs.conversations": "대화 기록",
   "agent.conversations.title": "최근 대화",
   "agent.conversations.hint":
     "멘션과 개인 대화에서 답한 기록입니다. 개인 대화는 본인에게만 보입니다.",
@@ -207,7 +206,6 @@ export const agentConversationsEn: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "Conversation log",
   "agent.conversations.title": "Recent conversations",
   "agent.conversations.hint":
     "What it answered in mentions and one-to-one conversations. A one-to-one conversation is shown only to the person in it.",
@@ -420,7 +418,6 @@ export const agentConversationsJa: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "会話ログ",
   "agent.conversations.title": "最近の会話",
   "agent.conversations.hint":
     "メンションと1対1の会話で答えた記録です。1対1の会話は本人だけに表示されます。",

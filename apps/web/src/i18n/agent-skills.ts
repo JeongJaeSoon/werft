@@ -1,5 +1,4 @@
 export const agentSkillsKo = {
-  "agentSkills.title": "스킬",
   "agentSkills.empty": "이 에이전트가 쓰는 스킬이 없습니다.",
   "agentSkills.library": "스킬",
   "agentSkills.fromWorkspace": "워크스페이스",
@@ -53,7 +52,6 @@ export const agentSkillsKo = {
 } as const;
 
 export const agentSkillsEn = {
-  "agentSkills.title": "Skills",
   "agentSkills.empty": "This agent uses no skills.",
   "agentSkills.library": "Skills",
   "agentSkills.fromWorkspace": "Workspace",
@@ -107,7 +105,6 @@ export const agentSkillsEn = {
 } as const satisfies Record<keyof typeof agentSkillsKo, string>;
 
 export const agentSkillsJa = {
-  "agentSkills.title": "スキル",
   "agentSkills.empty": "このエージェントが使うスキルはありません。",
   "agentSkills.library": "スキル",
   "agentSkills.fromWorkspace": "ワークスペース",

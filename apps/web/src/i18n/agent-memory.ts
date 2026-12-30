@@ -6,7 +6,6 @@ import {
 
 export const agentMemoryKo = {
   ...agentMemoryFilesKo,
-  "agent.tabs.memory": "기억",
   "agent.memory.title": "저장 안 된 기억",
   "agent.memory.hint": "기억하라고 했는데 적히지 않은 것과 그 이유입니다.",
   "agent.memory.loading": "적지 않은 것을 불러오는 중",
@@ -72,7 +71,6 @@ export const agentMemoryKo = {
 
 export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   ...agentMemoryFilesEn,
-  "agent.tabs.memory": "Memory",
   "agent.memory.title": "Not saved",
   "agent.memory.hint":
     "What it was asked to remember and did not write down, and why.",
@@ -143,7 +141,6 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
 
 export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   ...agentMemoryFilesJa,
-  "agent.tabs.memory": "メモリ",
   "agent.memory.title": "保存されなかったメモリ",
   "agent.memory.hint": "覚えるよう頼んだのに残らなかったものと、その理由です。",
   "agent.memory.loading": "書き留めなかった内容を読み込み中",

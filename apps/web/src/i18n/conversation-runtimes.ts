@@ -4,7 +4,6 @@
  * one. People read "response server"; the key prefix keeps the code's name.
  */
 export const conversationRuntimesKo = {
-  "conversationRuntimes.title": "응답 서버",
   "conversationRuntimes.unanswered.title":
     "응답 서버가 없어 답하지 못하는 에이전트",
   "conversationRuntimes.unanswered.since":
@@ -61,7 +60,6 @@ export const conversationRuntimesEn: Record<
   keyof typeof conversationRuntimesKo,
   string
 > = {
-  "conversationRuntimes.title": "Response servers",
   "conversationRuntimes.unanswered.title":
     "Agents that cannot answer: no response server",
   "conversationRuntimes.unanswered.since":
@@ -122,7 +120,6 @@ export const conversationRuntimesJa: Record<
   keyof typeof conversationRuntimesKo,
   string
 > = {
-  "conversationRuntimes.title": "応答サーバー",
   "conversationRuntimes.unanswered.title":
     "応答サーバーがないため返答できないエージェント",
   "conversationRuntimes.unanswered.since":

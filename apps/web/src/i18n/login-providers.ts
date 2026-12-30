@@ -3,8 +3,6 @@
  * what a test sign-in says when the provider sends the browser back.
  */
 export const loginProvidersKo = {
-  "loginProviders.nav": "로그인",
-  "loginProviders.title": "로그인",
   "loginProviders.detailTitle": "로그인 서비스",
   "loginProviders.sections": "목차",
   "loginProviders.services": "로그인 서비스",
@@ -300,8 +298,6 @@ export const loginProvidersKo = {
 } as const;
 
 export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
-  "loginProviders.nav": "Login",
-  "loginProviders.title": "Login",
   "loginProviders.detailTitle": "Sign-in service",
   "loginProviders.sections": "On this page",
   "loginProviders.services": "Sign-in services",
@@ -604,8 +600,6 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
 };
 
 export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
-  "loginProviders.nav": "ログイン",
-  "loginProviders.title": "ログイン",
   "loginProviders.detailTitle": "ログインサービス",
   "loginProviders.sections": "目次",
   "loginProviders.services": "ログインサービス",

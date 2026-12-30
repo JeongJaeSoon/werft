@@ -66,8 +66,6 @@ export const agentAdminsKo = {
   "agent.noApprover.toAdmins": "관리자 보기",
   "agent.departed.count": "요청자가 나간 열린 세션 {count}개",
   "agent.departed.failed": "요청자가 나간 세션을 불러오지 못했습니다.",
-  "agentsWithoutManager.nav": "관리자 지정 필요",
-  "agentsWithoutManager.title": "관리자 지정 필요",
   "agentsWithoutManager.description":
     "활성 관리자가 한 명도 없는 에이전트입니다. 따로 지정한 사람이 모두 비활성이고, 담당 팀과 추가한 팀에도 활성 팀 관리자가 없는 경우입니다. 보관된 에이전트는 보이지 않습니다.",
   "agentsWithoutManager.empty": "관리자가 없는 에이전트가 없습니다.",
@@ -156,8 +154,6 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agent.noApprover.toAdmins": "View managers",
   "agent.departed.count": "Open sessions whose requester left: {count}",
   "agent.departed.failed": "Could not load the sessions whose requester left.",
-  "agentsWithoutManager.nav": "Needs a manager",
-  "agentsWithoutManager.title": "Needs a manager",
   "agentsWithoutManager.description":
     "Agents with no active manager: everyone named is disabled, and neither the responsible team nor an additional team has an active team manager. Archived agents are not shown.",
   "agentsWithoutManager.empty": "No agent is without a manager.",
@@ -246,8 +242,6 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agent.departed.count": "依頼者がいなくなった進行中のセッション {count}件",
   "agent.departed.failed":
     "依頼者がいなくなったセッションを読み込めませんでした。",
-  "agentsWithoutManager.nav": "管理者未設定",
-  "agentsWithoutManager.title": "管理者未設定",
   "agentsWithoutManager.description":
     "有効な管理者が1人もいないエージェントです。個別に指定した人が全員無効で、担当チームと追加したチームにも有効なチーム管理者がいない場合です。アーカイブしたエージェントは表示されません。",
   "agentsWithoutManager.empty": "管理者のいないエージェントはありません。",

@@ -7,8 +7,6 @@ import * as rows from "./execution-limits-rows.ts";
 import * as checks from "./isolation-checks.ts";
 
 export const executionLimitsKo = {
-  "limits.nav": "세션 규칙",
-  "limits.title": "세션 규칙",
   "limits.description": "이 서버의 모든 워크스페이스에 적용됩니다.",
   "limits.sections": "이 쪽의 구역",
   "limits.section.time": "기다리는 시간과 일하는 시간",
@@ -30,7 +28,6 @@ export const executionLimitsKo = {
   "limits.section.trace.description":
     "문제를 살필 때 쓰는 수집기로 보내는 기록입니다.",
   "limits.running": "지금 도는 것",
-  "limits.cleanups": "삭제 예정·삭제됨",
   "limits.packages.title": "세션에서 쓸 수 있는 도구",
   "limits.change": "변경",
   "limits.changeOf": "{name} 변경",
@@ -100,8 +97,6 @@ export const executionLimitsKo = {
 
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "Session rules",
-    "limits.title": "Session rules",
     "limits.description": "Applies to every workspace on this server.",
     "limits.sections": "Sections of this page",
     "limits.section.time": "Waiting and working time",
@@ -125,7 +120,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.trace.description":
       "Records sent to the collector used for troubleshooting.",
     "limits.running": "Running now",
-    "limits.cleanups": "Expiring & deleted",
     "limits.packages.title": "Tools sessions can use",
     "limits.change": "Change",
     "limits.changeOf": "Change: {name}",
@@ -196,8 +190,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
 
 export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "セッションルール",
-    "limits.title": "セッションルール",
     "limits.description":
       "このサーバーのすべてのワークスペースに適用されます。",
     "limits.sections": "このページの区分",
@@ -221,7 +213,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.trace.description":
       "問題の調査に使う収集先へ送る記録です。",
     "limits.running": "現在の稼働",
-    "limits.cleanups": "削除予定・削除済み",
     "limits.packages.title": "セッションで使えるツール",
     "limits.change": "変更",
     "limits.changeOf": "{name}を変更",

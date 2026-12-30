@@ -3,7 +3,6 @@
  * off, and bringing a hidden one back.
  */
 export const sessionCleanupsKo = {
-  "sessionCleanups.nav": "삭제 예정·삭제됨",
   "sessionCleanups.description":
     "삭제한 세션은 완전히 삭제되기 전까지 되살릴 수 있습니다.",
   "sessionCleanups.tabs": "정리 목록",
@@ -62,7 +61,6 @@ export const sessionCleanupsKo = {
 
 export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
   {
-    "sessionCleanups.nav": "Expiring & deleted",
     "sessionCleanups.description":
       "A deleted session can be restored until it is purged.",
     "sessionCleanups.tabs": "Cleanup lists",
@@ -122,7 +120,6 @@ export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
 
 export const sessionCleanupsJa: Record<keyof typeof sessionCleanupsKo, string> =
   {
-    "sessionCleanups.nav": "削除予定・削除済み",
     "sessionCleanups.description":
       "削除したセッションは完全に削除されるまで復元できます。",
     "sessionCleanups.tabs": "整理の一覧",
