@@ -210,6 +210,38 @@ describe("기억 쪽의 폴더와 파일", () => {
     expect(text).toContain("담당 팀이 바뀌어 지금은 어떤 답에도 쓰지 않습니다");
   });
 
+  test("files of one name in a folder are told apart by what they are about, and by their paths where that is the same", async () => {
+    const logs = (path: string, description: string) =>
+      file(path, "로그 보관 기간", { description });
+    renderAt(
+      TAB,
+      world(() => [
+        folder("everyone", [
+          RETRY,
+          logs("logs.md", "로그를 30일 남긴다"),
+          logs("logs-2.md", "로그를 며칠 남기는지"),
+          logs("logs-3.md", "로그를 며칠 남기는지"),
+        ]),
+      ]),
+    );
+    const { user, tree } = await opened();
+    const rows = (within: { getAllByRole: typeof tree.getAllByRole }) =>
+      within
+        .getAllByRole("button", { name: /로그 보관 기간/ })
+        .map((row) => row.textContent);
+    expect(rows(tree)).toEqual([
+      "로그 보관 기간로그를 30일 남긴다",
+      "로그 보관 기간logs-2.md",
+      "로그 보관 기간logs-3.md",
+    ]);
+    expect(
+      tree.getByRole("button", { name: "결제사 응답 다시 보내기" }).textContent,
+    ).toBe("결제사 응답 다시 보내기");
+    await user.click(tree.getByRole("button", { name: "목차" }));
+    await screen.findByText("로그를 며칠 남기는지 · logs-2.md");
+    await screen.findByText("로그를 며칠 남기는지 · logs-3.md");
+  });
+
   test("a place shows what is read there, what is not, and where it writes", async () => {
     renderAt(
       TAB,
