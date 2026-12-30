@@ -142,11 +142,6 @@ async function workspaceCall(session: Running, turnId: string | null = "1") {
 }
 
 describe("whether a turn left a trace of having reached outside (PGlite)", () => {
-  test("a turn that called nothing outside left none", async () => {
-    const session = await running();
-    expect(await session.trace()).toBeNull();
-  });
-
   test("a turn marked for a call let out to an allowed address left one; unmarked, none", async () => {
     const session = await running();
     expect(await session.trace()).toBeNull();

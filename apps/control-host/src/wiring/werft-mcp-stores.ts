@@ -11,6 +11,7 @@ import {
   lookAroundChangeReader,
   lookAroundTargetReader,
   waitEndTextIn,
+  waitReadError,
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
@@ -42,6 +43,7 @@ export function wireLookAroundTargetReader(
 export function werftMcpStores(
   reads: SlackTimeZoneDeps & {
     logger: StructuredLogger;
+    consoleOrigin: string | null;
     access: Pick<WerftMcpPartDeps, "authorization">;
   },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
@@ -51,14 +53,16 @@ export function werftMcpStores(
   sharing: WerftMcpPartDeps["channels"]["sharing"],
   files: ReturnType<typeof wireSlackFiles>["tool"],
 ): WerftMcpPartDeps {
-  const { access, db, logger } = reads;
+  const { access, consoleOrigin, db, logger } = reads;
   return {
     ...files,
+    consoleOrigin,
     authorization: access.authorization,
     channels: { sharing },
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf(reads)),
+    waitReadErrorOf: (error) => waitReadError(error, { consoleOrigin }),
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {
       openForMs: async () =>

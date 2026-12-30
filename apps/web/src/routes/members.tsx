@@ -14,7 +14,6 @@ import {
   AlertDescription,
   Badge,
   Button,
-  ConfirmDialog,
   EmptyState,
   FilterBar,
   LinkTab,
@@ -73,9 +72,14 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { InviteDialog } from "./invite-dialog.tsx";
+import {
+  type AskedOfMember,
+  MemberActionDialog,
+  UnconfirmedTokensDialog,
+} from "./member-dialogs.tsx";
 import { TeamCreateButton } from "./team-create-dialog.tsx";
 
-type MemberAction = "role" | "disable" | "enable";
+type MemberAction = "role" | "disable" | "enable" | "unblock";
 
 // What each server reason says beside the control it withholds. `unchanged`
 // withholds nothing: the write would answer 200 and change nothing.
@@ -98,6 +102,7 @@ const REASONS: Record<
   enable: {
     account_disabled: "members.enableAccountDisabled",
   },
+  unblock: {},
 };
 
 function reasonOf(
@@ -426,12 +431,10 @@ type LeftWithoutAdmin = {
   readonly agents: readonly { id: string; name: string }[];
 };
 
-/** What the ⋯ menu asked for, until it is confirmed or dropped. */
-type Asked = {
-  readonly member: MemberRow;
-  /** The role to give; null to disable the member. */
-  readonly role: WorkspaceRole | null;
-};
+const menuButtonOf = (userId: string | undefined) =>
+  document.querySelector<HTMLElement>(
+    `[data-member-id="${userId}"] button[aria-haspopup=menu]`,
+  ) ?? peopleSearch();
 
 function MemberTable({
   items,
@@ -451,16 +454,19 @@ function MemberTable({
   const navigate = useNavigate();
   // Kept once answered: the dialog says it while it closes, and hands the
   // keyboard back to that row.
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const [asked, setAsked] = useState<AskedOfMember | null>(null);
   const [asking, setAsking] = useState(false);
+  // Whose tokens are shown; the row is read from the list as it is now.
+  const [tokensOf, setTokensOf] = useState<string>();
+  const [tokensOpen, setTokensOpen] = useState(false);
   const [left, setLeft] = useState<LeftWithoutAdmin | null>(null);
 
   const reload = () =>
     queryClient.invalidateQueries({ queryKey: queryKeysOf(client).members });
   const fail = (error: ApiError, action: MemberAction) => {
-    // Disabling and role changes are confirmed in a dialog that has closed by
-    // now. Re-enabling has none: it is said beside the row's menu.
-    if (action !== "enable")
+    // These are confirmed in a dialog that has closed by now. Lifting a login
+    // block has none: it is said beside the row's menu.
+    if (action !== "unblock")
       notify(memberRefusal(t, error, viewerRole, action), { tone: "error" });
     // A refusal means the rows' verdicts were stale: read them again.
     if (error.status === 403 || error.status === 409) void reload();
@@ -533,18 +539,25 @@ function MemberTable({
     },
   });
 
-  const ask = (next: Asked) => {
+  const unblock = useMutation<{ member: MemberView }, ApiError, MemberRow>({
+    mutationFn: (member) =>
+      unwrap(
+        client.POST("/v1/members/{user_id}/unblock", {
+          params: { path: { user_id: member.user_id } },
+        }),
+      ),
+    onSuccess: async ({ member }) => {
+      notify(t("members.unblocked", { name: member.display_name }));
+      await reload();
+    },
+    onError: (error) => fail(error, "unblock"),
+  });
+
+  const ask = (next: AskedOfMember) => {
     setAsked(next);
     setAsking(true);
   };
-  const busy = changeRole.isPending || setAccess.isPending;
-  const invites = useQuery(invitesQuery(client));
-  const invitesSent =
-    invites.data?.items.filter(
-      (invite) =>
-        invite.status === "pending" &&
-        invite.invited_by === asked?.member.user_id,
-    ).length ?? 0;
+  const busy = changeRole.isPending || setAccess.isPending || unblock.isPending;
 
   return (
     <>
@@ -559,13 +572,44 @@ function MemberTable({
           {items.map((member) => {
             const disabled = member.disabled_at !== null;
             const nextRole = member.role === "owner" ? "member" : "owner";
+            const blocked = !disabled && Boolean(member.blocked_at);
             const state = (
-              <StatusText status={disabled ? "idle" : "done"}>
+              <StatusText
+                status={disabled ? "idle" : blocked ? "failed" : "done"}
+              >
                 {t(
-                  disabled ? "members.state.suspended" : "members.state.active",
+                  disabled
+                    ? "members.state.suspended"
+                    : blocked
+                      ? "members.state.blocked"
+                      : "members.state.active",
                 )}
               </StatusText>
             );
+            const tokens = member.token_revocations ?? [];
+            const settling = tokens.some(
+              (token) => token.state === "unconfirmed",
+            ) ? (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto whitespace-normal p-0 text-left"
+                aria-label={t("members.tokens.openFor", {
+                  name: member.display_name,
+                })}
+                onClick={() => {
+                  setTokensOf(member.user_id);
+                  setTokensOpen(true);
+                }}
+              >
+                {t("members.tokens.unconfirmed")}
+              </Button>
+            ) : tokens.length > 0 ? (
+              <StatusText status="run" className="whitespace-normal">
+                {t("members.tokens.revoking")}
+              </StatusText>
+            ) : null;
             // An older server sends no time at all: that is not "never".
             const lastSeen = member.last_active_at ? (
               <RelativeTime
@@ -593,8 +637,14 @@ function MemberTable({
                   summary={
                     <>
                       <span className="block truncate">{member.email}</span>
-                      {disabled || teams ? (
-                        <TableFacts facts={[disabled ? state : null, teams]} />
+                      {disabled || blocked || teams ? (
+                        <TableFacts
+                          facts={[
+                            disabled || blocked ? state : null,
+                            settling,
+                            teams,
+                          ]}
+                        />
                       ) : null}
                     </>
                   }
@@ -622,7 +672,12 @@ function MemberTable({
                     )}
                   </span>
                 </TableCell>
-                <TableCell>{state}</TableCell>
+                <TableCell>
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    {state}
+                    {settling}
+                  </span>
+                </TableCell>
                 <TableCell className="text-muted-foreground">
                   <span className={LONG_CELL}>{member.email}</span>
                 </TableCell>
@@ -686,7 +741,7 @@ function MemberTable({
                           )}
                           onSelect={() => {
                             close();
-                            ask({ member, role: nextRole });
+                            ask({ member, to: nextRole });
                           }}
                         >
                           {t(
@@ -695,6 +750,21 @@ function MemberTable({
                               : "members.demote",
                           )}
                         </RowMenuItem>
+                        {blocked && member.actions.unblock ? (
+                          <RowMenuItem
+                            reason={reasonOf(
+                              t,
+                              "unblock",
+                              member.actions.unblock,
+                            )}
+                            onSelect={() => {
+                              close();
+                              unblock.mutate(member);
+                            }}
+                          >
+                            {t("members.unblock")}
+                          </RowMenuItem>
+                        ) : null}
                         {disabled ? (
                           <RowMenuItem
                             reason={reasonOf(
@@ -704,7 +774,7 @@ function MemberTable({
                             )}
                             onSelect={() => {
                               close();
-                              setAccess.mutate({ member, enable: true });
+                              ask({ member, to: "enable" });
                             }}
                           >
                             {t("members.enable")}
@@ -719,7 +789,7 @@ function MemberTable({
                             )}
                             onSelect={() => {
                               close();
-                              ask({ member, role: null });
+                              ask({ member, to: "disable" });
                             }}
                           >
                             {t("members.disable")}
@@ -734,63 +804,28 @@ function MemberTable({
           })}
         </MemberTableFrame>
       )}
-      {setAccess.error && setAccess.variables.enable ? (
+      {unblock.error ? (
         <RefusalNote>
-          {memberRefusal(t, setAccess.error, viewerRole, "enable")}
+          {memberRefusal(t, unblock.error, viewerRole, "unblock")}
         </RefusalNote>
       ) : null}
-      <ConfirmDialog
+      <MemberActionDialog
+        asked={asked}
         open={asking}
-        onOpenChange={(open) => {
-          if (!open && !busy) setAsking(false);
-        }}
-        title={t(
-          asked?.role === "owner"
-            ? "members.promoteTitle"
-            : asked?.role === "member"
-              ? "members.demoteTitle"
-              : "members.disableTitle",
-          { name: asked?.member.display_name ?? "" },
-        )}
-        consequence={(asked?.role === "owner"
-          ? (["members.promoteConsequence"] as const)
-          : asked?.role === "member"
-            ? (["members.demoteConsequence"] as const)
-            : ([
-                "members.disableStops",
-                "members.disableFreezes",
-                "members.disableShared",
-                ...(invitesSent > 0
-                  ? (["members.disableInvites"] as const)
-                  : []),
-                "members.disableUndo",
-              ] as const)
-        ).map((key) => (
-          <span key={key} className="block">
-            {t(key, { count: invitesSent })}
-          </span>
-        ))}
-        confirmLabel={t(
-          asked?.role === "owner"
-            ? "members.promote"
-            : asked?.role === "member"
-              ? "members.demote"
-              : "members.disable",
-        )}
-        cancelLabel={t("common.cancel")}
-        tone={asked?.role ? "default" : "danger"}
         busy={busy}
-        onConfirm={() => {
-          if (!asked) return;
-          const { member, role } = asked;
-          if (role) changeRole.mutate({ member, role });
-          else setAccess.mutate({ member, enable: false });
+        onClose={() => setAsking(false)}
+        onConfirm={({ member, to }) => {
+          if (to === "enable" || to === "disable")
+            setAccess.mutate({ member, enable: to === "enable" });
+          else changeRole.mutate({ member, role: to });
         }}
-        fallbackFocus={() =>
-          document.querySelector<HTMLElement>(
-            `[data-member-id="${asked?.member.user_id}"] button[aria-haspopup=menu]`,
-          ) ?? peopleSearch()
-        }
+        fallbackFocus={() => menuButtonOf(asked?.member.user_id)}
+      />
+      <UnconfirmedTokensDialog
+        member={items.find((one) => one.user_id === tokensOf)}
+        open={tokensOpen}
+        onClose={() => setTokensOpen(false)}
+        returnFocus={() => menuButtonOf(tokensOf)?.focus()}
       />
     </>
   );

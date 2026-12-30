@@ -36,6 +36,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/achievements": "shell.more.note.achievements",
   "/members": "shell.more.note.members",
   "/audit-log": "shell.more.note.auditLog",
+  "/package-security": "shell.more.note.packageSecurity",
   "/settings/workspace": "shell.more.note.workspaceSettings",
 };
 

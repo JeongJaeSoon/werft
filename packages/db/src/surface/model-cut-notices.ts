@@ -692,6 +692,8 @@ export async function enqueueThreadNotice(
     throughMute?: true;
     tells: SlackNoticeName;
     text: (locale: UserLocale | null, agent: string) => string;
+    /** The addresses `text` links (`SurfaceOutboxBody.own_links`). */
+    links?: readonly string[];
     dedupeKey: (workspaceId: string, linkId: string) => string;
   },
 ): Promise<number> {
@@ -724,6 +726,7 @@ export async function enqueueThreadNotice(
         body: {
           tells: notice.tells,
           text: notice.text(link.locale, agent.name),
+          ...(notice.links?.length ? { own_links: notice.links } : {}),
           ...(link.locale === null ? {} : { locale: link.locale }),
         },
       }),

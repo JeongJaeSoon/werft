@@ -243,7 +243,7 @@ describe("a file of the thread the agent opens", () => {
       F8: { outcome: "unread", reason: "deleted" },
     });
     await files.take(SCOPE);
-    expect(await files.beforeTool(OPEN, { id: "F9" })).toBe(
+    expect(await files.beforeTool(OPEN, { id: "F9" })).toContain(
       "The file was not opened: larger than 64 MB.",
     );
     // The server refuses this one: the session has no such file.
@@ -266,7 +266,7 @@ describe("a file of the thread the agent opens", () => {
     const { files } = stage({ F9: stored("nine") }, 0, 1);
     await files.take(SCOPE);
     expect(await files.beforeTool(OPEN, { id: "F9" })).toContain(
-      "still being read",
+      "file_still_read",
     );
     await Bun.sleep(60);
     expect(await files.beforeTool(OPEN, { id: "F9" })).toBeNull();

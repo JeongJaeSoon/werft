@@ -36,7 +36,10 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
-import type { HandingSessionParticipation } from "./handed-participation.ts";
+import type {
+  AccountWaitsParticipation,
+  HandingSessionParticipation,
+} from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import {
   type ContinuationSources,
@@ -213,12 +216,16 @@ export function createPostgresTurnInterrupts(
   db: Database,
   sources: ContinuationSources &
     OutsideStopParticipation &
+    AccountWaitsParticipation &
     HandingSessionParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
   if (typeof sources.stoppedOutside !== "function") {
     throw new Error("the interrupts need the part of the surface that tells");
+  }
+  if (typeof sources.accountWaitsStopped !== "function") {
+    throw new Error("the interrupts need the part of what waits for accounts");
   }
   if (typeof sources.handingSessionStopped !== "function") {
     throw new Error("the interrupts need the part of the work handed on");
@@ -367,6 +374,10 @@ export function createPostgresTurnInterrupts(
         const whole = turnOnly === null && scope.actor !== null;
         const stops = whole ? open || parked !== undefined : open;
         if (!held && stops && (whole || turnOnly !== null)) {
+          await sources.accountWaitsStopped(tx, {
+            sessionId,
+            askedBy: turnOnly,
+          });
           await tx.insert(sessionStops).values({
             ...stop,
             idempotencyKey: `${INTERRUPT}:${receiptId}`,

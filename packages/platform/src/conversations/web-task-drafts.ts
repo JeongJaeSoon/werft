@@ -23,7 +23,7 @@ export type WebTaskDrafted = {
   shown: { body: string; acceptedBody: string | null } | null;
   /** All it may be made of: as it was when it was shown, once it was. */
   sources: StoredSourceSet;
-  /** The topic's turns up to its own that read another channel. */
+  /** The topic's turns up to its own that read a channel or the agent's work. */
   readIn: ConversationTurnId[];
 };
 

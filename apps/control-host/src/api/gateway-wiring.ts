@@ -4,6 +4,7 @@ import {
   createPostgresHideAskReader,
   createPostgresImagePackages,
   createPostgresMcpImpactStore,
+  createPostgresMcpTokenRevocationStore,
   createPostgresWorkerStartups,
   createPostgresWorkspaceMcpStore,
   type Database,
@@ -133,6 +134,10 @@ function installationHostsHeldRecorder(
 export const mcpStoresFor = (db: Database, box: SecretBox | null) => ({
   store: createPostgresWorkspaceMcpStore(db, box),
   impact: createPostgresMcpImpactStore(db),
+  // Without the key no token was ever kept, so none waits to be revoked.
+  ...(box && {
+    tokenRevocations: createPostgresMcpTokenRevocationStore(db, box),
+  }),
 });
 
 export function workerAnswerLogs(

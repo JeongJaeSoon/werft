@@ -981,15 +981,12 @@ describe("에이전트 GitHub 쪽", () => {
     async function open(
       tab: Tab = TAB,
       extra: Parameters<typeof routesFor>[2] = {},
-      contract?: "warn",
     ) {
       const { server } = await activeAgent();
       const settings = settingsServer(tab);
       const rendered = renderAt(
         DETAIL,
         routesFor(server, tab, { ...settings.routes, ...extra }),
-        "ko",
-        contract,
       );
       const user = await setupUser();
       await screen.findByRole("heading", {
@@ -1301,58 +1298,40 @@ describe("에이전트 GitHub 쪽", () => {
       expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
     });
 
-    // The last two are an older server's: both refuse a push now, and
-    // production only warns on an answer outside the contract.
-    test.each([
-      ["deny", { push_attached: "deny" }, undefined],
-      ["the retired ask", { push_attached: "ask" }, "deny"],
-      [
-        "the retired approval switch",
-        { github: { ...SETTINGS, push_approval: true } },
-        "deny",
-      ],
-    ])(
-      "pushes blocked by %s stay blocked through another save, and are unblocked once confirmed",
-      async (_name, held, kept) => {
-        const { user, sent } = await open(
-          { ...TAB, ...held } as Tab,
-          {},
-          "warn",
-        );
-        expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
-        expect(screen.getAllByText("push 막힘")).toHaveLength(1);
-        await user.click(switchNamed(WORKFLOWS));
-        await waitFor(() => expect(sent).toHaveLength(1));
-        expect(sent[0]?.push_attached).toBe(kept as "deny");
-        expect("push_approval" in (sent[0]?.settings ?? {})).toBe(false);
-        await waitFor(() =>
-          expect(switchNamed(WORKFLOWS).hasAttribute("aria-disabled")).toBe(
-            false,
-          ),
-        );
-        expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
+    test("blocked pushes stay blocked through another save, and are unblocked once confirmed", async () => {
+      const { user, sent } = await open({ ...TAB, push_attached: "deny" });
+      expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
+      expect(screen.getAllByText("push 막힘")).toHaveLength(1);
+      await user.click(switchNamed(WORKFLOWS));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect("push_attached" in (sent[0] ?? {})).toBe(false);
+      await waitFor(() =>
+        expect(switchNamed(WORKFLOWS).hasAttribute("aria-disabled")).toBe(
+          false,
+        ),
+      );
+      expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
 
-        await user.click(screen.getByRole("button", { name: "막음 풀기" }));
-        const dialog = await screen.findByRole("dialog");
-        expect(dialog.textContent).toMatch(
-          /사람의 승인 없이 .*이 화면에서는 다시 막을 수 없습니다/,
-        );
-        await user.click(
-          within(dialog).getByRole("button", { name: "막음 풀기" }),
-        );
-        await screen.findByText("push 막음을 풀었습니다.");
-        expect(sent[1]).toMatchObject({
-          expected_revision: 4,
-          settings: { features: { workflows: true } },
-          push_attached: "allow",
-        });
-        await waitFor(() =>
-          expect(document.activeElement?.id).toBe("github-features"),
-        );
-        expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
-        expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
-      },
-    );
+      await user.click(screen.getByRole("button", { name: "막음 풀기" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toMatch(
+        /사람의 승인 없이 .*이 화면에서는 다시 막을 수 없습니다/,
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "막음 풀기" }),
+      );
+      await screen.findByText("push 막음을 풀었습니다.");
+      expect(sent[1]).toMatchObject({
+        expected_revision: 4,
+        settings: { features: { workflows: true } },
+        push_attached: "allow",
+      });
+      await waitFor(() =>
+        expect(document.activeElement?.id).toBe("github-features"),
+      );
+      expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
+      expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
+    });
 
     test("cancelling keeps pushes blocked and sends nothing", async () => {
       const { user, sent } = await open({ ...TAB, push_attached: "deny" });

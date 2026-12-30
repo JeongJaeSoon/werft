@@ -120,8 +120,9 @@ export async function webTaskDrafted(
   const readIn = rowsOf<{ id: ConversationTurnId }>(
     await db.execute(sql`
       SELECT ct.id ${turnsBehind(turn)}
-        AND EXISTS (SELECT 1 FROM conversation_turn_channel_reads r
-          WHERE r.turn_id = ct.id)
+        AND (EXISTS (SELECT 1 FROM conversation_turn_channel_reads r
+            WHERE r.turn_id = ct.id)
+          OR EXISTS (SELECT 1 FROM agent_work_reads w WHERE w.turn_id = ct.id))
       ORDER BY ct.created_at, ct.id`),
   ).map(({ id }) => id);
   if (shown === undefined) {

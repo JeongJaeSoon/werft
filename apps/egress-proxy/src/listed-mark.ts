@@ -1,4 +1,9 @@
 import { isIP } from "node:net";
+import {
+  agentReply,
+  refusedDestination,
+  uncheckedReply,
+} from "./agent-reply.ts";
 import { withDeadline } from "./deadline.ts";
 import { egressTraceIdOf } from "./denial-report.ts";
 import type {
@@ -8,12 +13,8 @@ import type {
 } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { type EgressDecision, NOT_ALLOWLISTED } from "./policy.ts";
-import { describe, loggedHost } from "./proxy-words.ts";
-import {
-  UNREAD,
-  type UnlistedReply,
-  type UnlistedRequest,
-} from "./unlisted.ts";
+import { loggedHost } from "./proxy-words.ts";
+import type { UnlistedReply, UnlistedRequest } from "./unlisted.ts";
 
 /**
  * A destination the proxy's own lists allow, asked about before it is
@@ -89,17 +90,10 @@ export function createListedMark(options: {
       list: "proxy",
     });
     return refused
-      ? {
-          kind: "reply",
-          status: 403,
-          message: `egress denied: ${NOT_ALLOWLISTED} (${describe(destination)})`,
-        }
-      : {
-          kind: "reply",
-          status: 503,
-          message: UNREAD,
-          head: "retry-after: 1\r\n",
-          ...(marked === "unanswered" ? { unanswered: true as const } : {}),
-        };
+      ? agentReply(403, refusedDestination(destination, NOT_ALLOWLISTED))
+      : uncheckedReply(
+          destination,
+          marked === "unanswered" ? { unanswered: true } : {},
+        );
   };
 }

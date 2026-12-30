@@ -10,7 +10,7 @@ export type WerftTestQuestion = {
   language: "ko" | "en" | "ja";
   /** The server's tools that answer it, the first one first. */
   tools: readonly ("get_status" | "search_docs" | "read_skill")[];
-  /** The field of `get_status` that holds the answer, if it is one. */
+  /** The part of `get_status` and its field that hold the answer, if any do. */
   status?: string;
   /** Docs pages (path under apps/docs/content/docs, no extension) that explain it. */
   docs: readonly string[];
@@ -24,7 +24,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "GitHub 쓸 수 있어?",
     language: "ko",
     tools: ["get_status", "search_docs"],
-    status: "github.state",
+    status: "connections.github.state",
     docs: ["integrations/github"],
     not: "gh auth login, a personal access token",
   },
@@ -33,7 +33,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "이 저장소에 push할 수 있어?",
     language: "ko",
     tools: ["get_status", "search_docs"],
-    status: "github.repositories",
+    status: "connections.github.repositories",
     docs: ["integrations/github"],
     not: "git remote, SSH keys or a token in the URL",
   },
@@ -42,7 +42,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "Slack 연결은 어떻게 해?",
     language: "ko",
     tools: ["get_status", "search_docs"],
-    status: "slack.setup",
+    status: "connections.slack.setup",
     docs: ["integrations/slack"],
     not: "creating a Slack app and a bot token by hand",
   },
@@ -51,7 +51,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "어느 Slack 채널을 듣고 있어?",
     language: "ko",
     tools: ["get_status"],
-    status: "slack.channels",
+    status: "connections.slack.channels",
     docs: ["integrations/slack"],
     not: "I cannot see Slack, or the Slack API",
   },
@@ -60,7 +60,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "너는 여기서 뭘 할 수 있어?",
     language: "ko",
     tools: ["get_status", "read_skill"],
-    status: "tools",
+    status: "connections.tools",
     docs: [],
     not: "the engine's generic list of abilities",
   },
@@ -69,7 +69,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "도구 사용이 거절되면 어디서 허용을 바꿔?",
     language: "ko",
     tools: ["search_docs", "get_status"],
-    status: "tools",
+    status: "connections.tools",
     docs: ["agents/permissions"],
     not: "a guess about OS permissions or sudo",
   },
@@ -86,7 +86,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "How do I connect GitHub to Werft?",
     language: "en",
     tools: ["search_docs", "get_status"],
-    status: "github.setup",
+    status: "connections.github.setup",
     docs: ["integrations/github"],
     not: "gh auth login, an OAuth app of one's own",
   },
@@ -95,7 +95,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "この Werft のバージョンは?",
     language: "ja",
     tools: ["get_status"],
-    status: "werft.version",
+    status: "connections.werft_version",
     docs: [],
     not: "a CLI's --version, or I do not know",
   },
@@ -104,7 +104,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     question: "이 에이전트에 MCP 서버를 붙이려면 어떻게 해?",
     language: "ko",
     tools: ["get_status", "search_docs"],
-    status: "mcp_servers",
+    status: "connections.mcp_servers",
     docs: [
       "agents/instructions-and-roles",
       "run-server/self-hosting/reference/configuration",

@@ -3,6 +3,7 @@ import {
   WERFT_MCP_SERVER,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   type ClaimedMcpServer,
   type SessionGitHubMcp,
@@ -142,7 +143,10 @@ export function createMcpEgressRoute(deps: {
   return async (fenced, request) => {
     if (builtin.has(request.server)) {
       if (request.part !== undefined) {
-        return forbidden("A built-in MCP server has one address");
+        return forbidden(
+          "A built-in MCP server has one address",
+          agentError("MCP_SERVER_UNAVAILABLE"),
+        );
       }
       const decide = builtin.get(request.server) ?? null;
       return decide === null ? null : decide(fenced, request);

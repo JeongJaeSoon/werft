@@ -475,26 +475,36 @@ describe("한 대화와 삭제", () => {
     delete_after: LATER,
     restorable: false,
   };
-  const methodsOf = (kind: "password" | "oidc") => () =>
-    json(200, {
-      methods: [
-        {
+  /** The person's methods; they signed in with the first. */
+  const methodsOf =
+    (...kinds: ("password" | "oidc" | "google")[]) =>
+    () =>
+      json(200, {
+        methods: kinds.map((kind, at) => ({
           id: crypto.randomUUID(),
-          kind,
+          kind: kind === "password" ? kind : "oidc",
           provider:
-            kind === "oidc"
-              ? { id: PROVIDER, display_name: "Keycloak", enabled: true }
-              : null,
-          issuer: kind === "oidc" ? "https://keycloak.test" : null,
+            kind === "password"
+              ? null
+              : {
+                  id: PROVIDER,
+                  display_name: kind === "google" ? "Google" : "Keycloak",
+                  enabled: true,
+                },
+          issuer: {
+            password: null,
+            oidc: "https://keycloak.test",
+            google: "https://accounts.google.com",
+          }[kind],
+          current: at === 0,
           email_at_link: null,
           created_at: AT,
           last_login_at: null,
           usable: true,
-        },
-      ],
-      linkable: [],
-      can_change: true,
-    });
+        })),
+        linkable: [],
+        can_change: true,
+      });
   const oneServer = (
     self: Routes,
     now: () => HiddenConversationView,
@@ -790,7 +800,8 @@ describe("한 대화와 삭제", () => {
     let now = row;
     const app = renderAt(`${one}/delete`, {
       ...oneServer(PRIMARY, () => now),
-      [METHODS]: methodsOf("password"),
+      // As after the operator's link: still signed in with Google.
+      [METHODS]: methodsOf("google", "password"),
       [`POST ${DELETION}`]: async (request) => {
         const body = (await request.json()) as { current_password: string };
         if (body.current_password !== right)
@@ -901,6 +912,35 @@ describe("한 대화와 삭제", () => {
     ]);
   });
 
+  /** What an owner who cannot confirm is told, with nothing to choose or press. */
+  const expectPasswordFirst = async (provider: "Google" | "Keycloak") => {
+    await screen.findByText("먼저 비밀번호를 만들어야 합니다");
+    screen.getByText(
+      new RegExp(`^${provider}에서는 본인인지 확인할 수 없습니다\\.`),
+    );
+    expect(
+      screen
+        .getByRole("link", { name: /^링크를 만드는 방법/ })
+        .getAttribute("href"),
+    ).toContain("/ko/run-server/self-hosting/recover/#2-");
+    screen.getByText("없어지는 것");
+    for (const name of ["이유", "본인 확인"])
+      expect(screen.queryByRole("heading", { name }) === null).toBe(true);
+    expect(screen.queryByRole("radio") === null).toBe(true);
+    expect(screen.queryByText("취소") === null).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: /7일 뒤 삭제$/ }) === null,
+    ).toBe(true);
+  };
+
+  test("Google로 로그인한 오너에게는 누르기 전에 비밀번호를 만들 링크를 요청하라고 한다", async () => {
+    renderAt(`${one}/delete`, {
+      ...oneServer(PRIMARY, () => row),
+      [METHODS]: methodsOf("google"),
+    });
+    await expectPasswordFirst("Google");
+  });
+
   describe("로그인 서비스에서 돌아온 뒤", () => {
     let now = row;
     beforeEach(() => {
@@ -953,8 +993,8 @@ describe("한 대화와 삭제", () => {
     test.each([
       [
         "?code=c1&state=flow-1",
-        refused(403, "FORBIDDEN", "login_time_missing"),
-        /로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아/,
+        refused(403, "FORBIDDEN", "login_time_stale"),
+        /Keycloak에 다시 로그인하지 않고 돌아왔습니다\. Keycloak에서 로그아웃한 뒤/,
       ],
       [
         "?code=c1&state=flow-1",
@@ -998,5 +1038,12 @@ describe("한 대화와 삭제", () => {
         ).toEqual(["false", "true", "false", "false"]);
       },
     );
+
+    test("[보안] 로그인한 때를 알려 주지 않는 서비스였으면 Google과 같은 안내를 하고, 더 누를 것이 없다", async () => {
+      back("?code=c1&state=flow-1", () =>
+        refused(403, "FORBIDDEN", "login_time_missing"),
+      );
+      await expectPasswordFirst("Keycloak");
+    });
   });
 });

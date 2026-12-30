@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import {
+  PROGRESS_REMINDER,
+  PROGRESS_REMINDER_MS,
+  PROGRESS_TOOL,
+} from "./progress-reminder.ts";
+import { buildSdkOptions } from "./runtime.ts";
+import { TurnLedger } from "./turn-ledger.ts";
+
+const START = Date.UTC(2026, 0, 5, 9);
+const MINUTE = 60_000;
+let now = START;
+
+const pass = (ms: number) => {
+  now += ms;
+  setSystemTime(new Date(now));
+};
+
+beforeEach(() => {
+  now = START;
+  setSystemTime(new Date(now));
+});
+afterEach(() => {
+  setSystemTime();
+});
+
+function run(servedTools: string[] = [PROGRESS_TOOL]) {
+  const ledger = new TurnLedger("s1");
+  let waits = 0;
+  const options = buildSdkOptions(
+    {
+      claudeConfigDir: "/tenant/config",
+      correlationId: "progress-reminder",
+      mode: "new",
+      cwd: "/workspace",
+      home: "/tenant/home",
+      model: "primary",
+      permissionMode: "auto",
+      profile: {
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.com",
+        auth: { kind: "api_key", value: "placeholder" },
+        principal: { ownerScope: "owner-a" },
+      },
+      tools: ["Bash"],
+      servedTools,
+    },
+    {
+      onPermission: async () => {
+        await Promise.resolve();
+        pass(waits);
+        return { behavior: "allow" as const };
+      },
+    },
+    ledger,
+    new AbortController(),
+  );
+  const signal = new AbortController().signal;
+  const fire = (
+    event: "PreToolUse" | "PostToolUse" | "PostToolBatch",
+    input: object,
+  ) => {
+    const callback = options.hooks?.[event]?.[0]?.hooks[0];
+    if (callback === undefined) throw new Error(`${event} hook is required`);
+    return callback({ hook_event_name: event, ...input } as never, undefined, {
+      signal,
+    });
+  };
+  let calls = 0;
+  /** One call that takes `ms`, and what the model is told with its result. */
+  async function call(
+    ms: number,
+    {
+      tool = "Bash",
+      waited = 0,
+      ...from
+    }: { tool?: string; waited?: number; agent_id?: string } = {},
+  ): Promise<string | undefined> {
+    calls += 1;
+    const one = {
+      tool_name: tool,
+      tool_input: {},
+      tool_use_id: `call-${calls}`,
+      ...from,
+    };
+    await fire("PreToolUse", one);
+    if (waited > 0) {
+      waits = waited;
+      await options.canUseTool?.(tool, {}, {
+        requestId: `request-${calls}`,
+        signal,
+        toolUseID: one.tool_use_id,
+      } as never);
+    }
+    pass(ms);
+    await fire("PostToolUse", one);
+    const said = await fire("PostToolBatch", { tool_calls: [one], ...from });
+    return (said as { hookSpecificOutput?: { additionalContext?: string } })
+      .hookSpecificOutput?.additionalContext;
+  }
+  return {
+    call,
+    endTurn: () =>
+      ledger.observe({ type: "result", session_id: "s1" } as never),
+  };
+}
+
+test("work of a minute or a few hears nothing", async () => {
+  const { call } = run();
+  expect(await call(MINUTE)).toBeUndefined();
+  expect(await call(PROGRESS_REMINDER_MS - MINUTE - 1)).toBeUndefined();
+});
+
+test("long work with no note written is told so, once in the time", async () => {
+  const { call } = run();
+  expect(await call(PROGRESS_REMINDER_MS)).toBe(PROGRESS_REMINDER);
+  expect(await call(MINUTE)).toBeUndefined();
+  expect(await call(PROGRESS_REMINDER_MS)).toBe(PROGRESS_REMINDER);
+});
+
+test("a note written starts the time again", async () => {
+  const { call } = run();
+  await call(PROGRESS_REMINDER_MS - 1);
+  await call(0, { tool: PROGRESS_TOOL });
+  expect(await call(PROGRESS_REMINDER_MS - 1)).toBeUndefined();
+  expect(await call(1)).toBe(PROGRESS_REMINDER);
+});
+
+test("each turn has its own time", async () => {
+  const { call, endTurn } = run();
+  await call(PROGRESS_REMINDER_MS - 1);
+  endTurn();
+  pass(60 * MINUTE);
+  expect(await call(MINUTE)).toBeUndefined();
+});
+
+test("waiting on a person is not work", async () => {
+  const { call } = run();
+  expect(await call(MINUTE, { waited: 60 * MINUTE })).toBeUndefined();
+  expect(await call(PROGRESS_REMINDER_MS - MINUTE)).toBe(PROGRESS_REMINDER);
+});
+
+test("a subagent is not told, and the main thread still is", async () => {
+  const { call } = run();
+  expect(
+    await call(PROGRESS_REMINDER_MS, { agent_id: "sub-1" }),
+  ).toBeUndefined();
+  expect(await call(0)).toBe(PROGRESS_REMINDER);
+});
+
+test("a run without the tool hears nothing of it", async () => {
+  const { call } = run([]);
+  expect(await call(PROGRESS_REMINDER_MS)).toBeUndefined();
+});

@@ -69,6 +69,7 @@ export const watchedWaitsKo = {
   "waits.event.merged": "병합됨",
   "waits.event.closed": "병합되지 않고 닫힘",
   "waits.event.pushFailed": "PR을 올리지 못함 ({code})",
+  "waits.event.pushUnknown": "push가 됐는지 알 수 없음",
   "waits.result.received": "보류",
   "waits.result.delivered": "이어서 일함",
   "waits.result.dropped": "넘기지 않음",
@@ -137,6 +138,7 @@ export const watchedWaitsKo = {
   "waits.wentOn.merged": "{pr} 병합이 끝나 이어서 함",
   "waits.wentOn.closed": "{pr}: 병합되지 않고 닫혀 이어서 함",
   "waits.wentOn.pushFailed": "{pr}: 올리지 못해 이어서 함",
+  "waits.wentOn.pushUnknown": "{pr}: push가 됐는지 알 수 없어 이어서 함",
   "waits.wentOn.news": "{pr}에 소식이 와 이어서 함",
 } as const;
 
@@ -212,6 +214,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.event.merged": "Merged",
   "waits.event.closed": "Closed without merging",
   "waits.event.pushFailed": "Push failed ({code})",
+  "waits.event.pushUnknown": "Not known whether the push went through",
   "waits.result.received": "On hold",
   "waits.result.delivered": "Went on working",
   "waits.result.dropped": "Not passed on",
@@ -282,6 +285,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.wentOn.merged": "Went on after {pr} merged",
   "waits.wentOn.closed": "Went on after {pr} closed without merging",
   "waits.wentOn.pushFailed": "Went on after a failed push for {pr}",
+  "waits.wentOn.pushUnknown":
+    "Went on without knowing whether the push for {pr} went through",
   "waits.wentOn.news": "Went on after news on {pr}",
 };
 
@@ -356,6 +361,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.event.merged": "マージ済み",
   "waits.event.closed": "マージされずにクローズ",
   "waits.event.pushFailed": "プッシュできなかった（{code}）",
+  "waits.event.pushUnknown": "プッシュできたかどうか不明",
   "waits.result.received": "保留",
   "waits.result.delivered": "作業を続行",
   "waits.result.dropped": "見送り",
@@ -427,5 +433,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.wentOn.merged": "{pr}がマージされたため続けて作業",
   "waits.wentOn.closed": "{pr}がマージされずに閉じたため続けて作業",
   "waits.wentOn.pushFailed": "{pr}のプッシュに失敗したため続けて作業",
+  "waits.wentOn.pushUnknown":
+    "{pr}のプッシュができたかどうか分からないため続けて作業",
   "waits.wentOn.news": "{pr}に動きがあったため続けて作業",
 };

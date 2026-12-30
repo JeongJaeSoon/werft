@@ -1,3 +1,5 @@
+import { agentError } from "@werft-ai/contracts/agent-error";
+import { agentReply, toldHost, uncheckedReply } from "./agent-reply.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { ProxyRequest } from "./request.ts";
 import type { UnlistedReply } from "./unlisted.ts";
@@ -26,21 +28,15 @@ export const createOwnRefusal =
       own = addresses.find(isOwn);
     } catch {
       logger.warn("Egress denied", { ...fields, reason: UNREAD });
-      return {
-        kind: "reply",
-        status: 503,
-        message: UNREAD,
-        head: "retry-after: 1\r\n",
-      };
+      return uncheckedReply(request);
     }
     if (own === undefined) return null;
     logger.info("Egress denied", {
       ...fields,
       reason: `${own} is this proxy's own`,
     });
-    return {
-      kind: "reply",
-      status: 403,
-      message: "egress denied: the destination is this proxy",
-    };
+    return agentReply(
+      403,
+      agentError("ADDRESS_RESERVED", { fill: { host: toldHost(request) } }),
+    );
   };

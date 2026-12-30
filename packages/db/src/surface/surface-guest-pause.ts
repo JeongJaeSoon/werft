@@ -26,10 +26,10 @@ import {
   users,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { agentAccountOn } from "./channel-agent-account.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { liveSlackInstallOf } from "./slack-channel-members.ts";
 import {
-  agentAccountOn,
   bindingColumns,
   channelOf,
   recordOf,

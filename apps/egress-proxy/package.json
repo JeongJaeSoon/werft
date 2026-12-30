@@ -10,6 +10,7 @@
     "start": "bun run src/main.ts"
   },
   "dependencies": {
+    "@werft-ai/contracts": "workspace:*",
     "@werft-ai/system": "workspace:*"
   },
   "devDependencies": {

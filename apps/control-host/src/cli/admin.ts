@@ -45,6 +45,7 @@ import {
   generatePasswordResetToken,
   hashWebSessionToken,
   issueSetupToken,
+  passwordResetLink,
   setupLinkPath,
 } from "../api/auth.ts";
 import { consoleOriginFrom } from "../api/slack-config.ts";
@@ -247,8 +248,11 @@ async function runSetPrimaryOwner(
   withDatabase: typeof withJobDatabase,
 ): Promise<number> {
   let args: { email: string };
+  // Read first: an address the link cannot use has to stop this before it writes.
+  let consoleOrigin: string | null;
   try {
     args = parseSetPrimaryOwnerArgs(argv);
+    consoleOrigin = consoleOriginFrom(env);
   } catch (error) {
     printError(messageOf(error));
     return 2;
@@ -291,9 +295,9 @@ async function runSetPrimaryOwner(
     );
     if (result.passwordLinkExpiresAt !== null) {
       console.log(
-        `Password sign-in is closed and they have no password. Set one with this token before ${result.passwordLinkExpiresAt.toISOString()} (POST /v1/auth/password-reset {"token","password"}):`,
+        `Password sign-in is closed and they have no password. They create one with this link before ${result.passwordLinkExpiresAt.toISOString()}:`,
       );
-      console.log(token);
+      console.log(passwordResetLink(token, consoleOrigin));
     }
     return 0;
   } catch (error) {

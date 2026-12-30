@@ -85,6 +85,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     1,
     "stores the key an MCP server's service account signs in with, and its first token",
   ),
+  "packages/db/src/secrets/token-revocations.ts": at(
+    3,
+    "tokens taken out of MCP connections, until their services revoke them",
+  ),
   "packages/db/src/github/github-apps.ts": at(
     8,
     "GitHub Apps' private keys, webhook and client secrets",

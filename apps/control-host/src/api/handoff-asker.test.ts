@@ -98,6 +98,10 @@ async function asked(state: "asking" | "held" = "asking") {
   return { id, sessionId };
 }
 
+const NOT_THEIRS = '"code":"handoff_not_theirs"';
+/** Only from the second time on that one conversation is told so. */
+const TOLD = "was said here before";
+
 async function ask(id: HandoffId, text: string) {
   const sessionId = await receiverSessionOf(db, id);
   await storeOf(db).ask(sessionId, { text, key: randomUUID() });
@@ -143,12 +147,13 @@ describe("[보안] what is asked back is answered by who asked for the work", ()
       await writes(other);
       const first = await answers(id, "Net, says the colleague.");
       expect(first.isError).toBe(true);
-      expect(first.text).toContain("Say here, once");
+      expect(first.text).toContain(NOT_THEIRS);
+      expect(first.text).not.toContain(TOLD);
       await giverSays("I wait for the person who asked.");
       await writes(other, "Really, net.");
       const second = await answers(id, "Net, says the colleague.");
       expect(second.isError).toBe(true);
-      expect(second.text).toContain("do not say it again");
+      expect(second.text).toContain(TOLD);
       await pass();
       expect((await talkOf(db, id)).map(({ kind }) => kind)).toEqual([
         "request",
@@ -171,7 +176,7 @@ describe("[보안] what is asked back is answered by who asked for the work", ()
     const other = await colleague();
     const { id } = await asked();
     await writes(other);
-    expect((await answers(id)).text).toContain("Say here, once");
+    expect((await answers(id)).text).not.toContain(TOLD);
     await giverSays("I wait.");
     await writes(world.asker, "Net.");
     expect((await answers(id)).isError).toBe(false);
@@ -181,7 +186,9 @@ describe("[보안] what is asked back is answered by who asked for the work", ()
     await pass();
     await giverSays("It asks: in euros?");
     await writes(other, "Euros.");
-    expect((await answers(id, "Euros.")).text).toContain("Say here, once");
+    const refused = await answers(id, "Euros.");
+    expect(refused.text).toContain(NOT_THEIRS);
+    expect(refused.text).not.toContain(TOLD);
   });
 
   test("a turn of an API key sends nothing, whoever made the key", async () => {

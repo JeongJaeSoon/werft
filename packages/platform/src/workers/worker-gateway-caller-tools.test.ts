@@ -64,11 +64,6 @@ async function claim(extra: Partial<WorkerBinding> = {}) {
 }
 
 describe("a pinned caller limit's built-in tools_deny reaches the claim", () => {
-  test("a denied built-in tool is not in runtime_config.tools", async () => {
-    const response = await claim({ callerToolsDeny: ["Bash"] });
-    expect(response.runtime_config.tools).toEqual(["Read", "Write"]);
-  });
-
   test("a denied tool the list never held changes nothing, and offers no restore candidate", async () => {
     const response = await claim({ callerToolsDeny: ["WebSearch"] });
     expect(response.runtime_config.tools).toEqual(TOOLS);

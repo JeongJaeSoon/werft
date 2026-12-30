@@ -14,7 +14,7 @@ Diagnose stalled sessions (restore failures, startup failures, or unknown turn o
 ## Before you begin [#준비물]
 
 - **Session recovery**: Session details, worker/scheduler/reconciler logs, an API key with `sessions:recover` (`abandon` and `start_fresh` are also allowed for users with `sessions:write`), and verification of the latest checkpoint and external tool side effects. Even after storage recovers, Werft never auto-retries an `outcome_unknown` turn.
-- **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target owner email if issuing a reset token.
+- **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target owner email if making a link to create a password.
 - **Changing the master key**: The current key you backed up, a maintenance window in which the api and slack can be stopped, and permission to exec into the `maintenance` container (Compose) or the reconciler Pod (Kubernetes).
 
 ## Steps [#단계]
@@ -132,13 +132,19 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. If no workspace owner knows a password, issue a 60-minute single-use reset token to an active owner (whose oldest active membership is owner; never paste the token into logs or tickets). While password sign-in is closed, passwords are reset only with this command, and only for the primary owner. Another owner's address exits 4 and names the command to run next (`admin set-primary-owner`).
+3. Give an active owner (whose oldest active membership is owner) a link to create a password. Use it when no owner knows a password, and when an owner who signs in only with [a service that does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), such as Google, needs a password to confirm it is them.
+
+**Before you make the link, check some other way that the person asking is that owner.** Calling a number you already have is one example. Anyone who has the link can set that owner's password. Send it to that owner only, and keep it out of logs and tickets.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. That owner sets a new password of at least 12 characters via the API. On success, all their existing sessions are revoked. Who the primary owner is does not change.
+The `link` in the output is the address to open. It works once, for 60 minutes, and a new link for the same owner replaces it. If `link` starts with `/password`, the api has no `CONSOLE_ORIGIN`, so put the console's address in front of it.
+
+While password sign-in is closed, passwords are created only with this command. The primary owner uses theirs for the emergency login. Another owner uses theirs only to confirm it is them and cannot sign in with it. For another owner whose [login is blocked](/members#slack-deactivated), the command makes no link and exits 4. Another owner has to lift the block on the Members screen first.
+
+4. That owner opens the link and creates a password of at least 12 characters. This logs them out on every device and takes them to the login screen. Who the primary owner is does not change. If the console cannot be opened, call the API with the `token` in the output.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -152,7 +158,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/members#primary-owner) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active workspace owner as primary owner. The previous one stays a workspace owner. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
+If the [primary owner](/members#primary-owner) has left or cannot sign in, the operator names another active workspace owner as primary owner. The previous one stays a workspace owner, unless [their login is blocked because their Slack account was deactivated](/members#slack-deactivated): then they are disabled about a minute later, as long as another owner can sign in. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -163,7 +169,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active owner has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. When password sign-in is closed and the person has no password, the command also prints a 60-minute single-use token. Setting a password with it, as in step 4 above, moves the emergency login to them; until then the previous person can still sign in with a password. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
+The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active owner has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. When password sign-in is closed and the person has no password, the command also prints a link to create one. Creating a password with it, as in step 4 above, moves the emergency login to them; until then the previous person can still sign in with a password. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
 
 ### 3. Change the master key [#3-마스터-키-바꾸기]
 
@@ -265,7 +271,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 1 | Unexpected error (such as DB connection failure) |
 | 2 | Usage error or missing `DATABASE_URL` |
 | 3 | No matching provider or eligible active owner |
-| 4 | Password sign-in is closed and the owner with that address is not the primary owner (`reset-password`) |
+| 4 | Password sign-in is closed, and the owner with that address is not the primary owner and their login is blocked (`reset-password`) |
 
 ## Troubleshooting [#자주-막히는-곳]
 
@@ -273,7 +279,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | --- | --- |
 | `incompatible_checkpoint` retry fails again | Retried without restoring compatible runtime/config. Restore runtime then `retry_restore`, or use `start_fresh` |
 | `reset-password` exits 3 | No active owner (by oldest active membership) matches that email. Check **Members** |
-| `reset-password` exits 4 | Password sign-in is closed, so only the primary owner can use a password. Name that person the primary owner as `next` in the output says, or run `enable-password` |
+| `reset-password` exits 4 | That owner's login is blocked. Have another owner lift the block on the **Members** screen, then run the command again |
 | Password sign-in still closed after disabling provider | Another provider is still enabled. Run `enable-password` |
 | Reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed or issuer/recipient owner status changed. Use `login-recovery.ts reset-password` |
 | Repeated failures return `429` | Password sign-in rate-limit window triggered. Wait and retry |
@@ -281,7 +287,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ## Roll back [#되돌리기]
 
 - **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
-- **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same owner invalidates the previous one.
+- **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. An unused link expires after 60 minutes. If you sent it to the wrong person, make a new one for the same owner, which cancels the earlier link.
 - **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. Once going back has finished, you may start them with the old key. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. If a row opens under neither key, going back stops at the same row with exit code 1 too.
 
 ## Next steps [#다음에-읽을-곳]

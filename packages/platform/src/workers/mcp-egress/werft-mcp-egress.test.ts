@@ -56,6 +56,7 @@ describe("the werft MCP route's decision", () => {
       status: 403,
       code: "FORBIDDEN",
       message: "JSON-RPC method logging/setLevel is not routed",
+      agent: expect.objectContaining({ code: "bad_request", next: "fix_call" }),
     });
   });
 });

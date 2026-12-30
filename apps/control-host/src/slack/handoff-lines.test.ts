@@ -1120,6 +1120,38 @@ describe("[보안] what the button opens", () => {
     expect(await view("U0NOBODY")).toBe("unlinked");
   });
 
+  test.each([
+    [["U0ASKER", "U0BOT"], true],
+    [["U0ASKER", "U0GUEST", "U0BOT"], false],
+  ])(
+    "a budget is why the work was not done to the company's own people alone: %p",
+    async (people, told) => {
+      await w.linkedPerson("U0GUEST");
+      await membersNow(people);
+      const { id } = await working();
+      await sql(
+        `UPDATE agent_handoffs SET state = 'ended', end_reason = 'no_budget',
+           end_detail = 'budget_held', ended_at = now() WHERE id = $1`,
+        id,
+      );
+      await answered();
+      expect(
+        holds(
+          only(await soon()),
+          SLACK_HANDOFF_MESSAGES.en.failure.budget_held,
+        ),
+      ).toBe(told);
+      for (const [person, failure] of [
+        ["U0ASKER", "budget_held"],
+        ["U0GUEST", null],
+      ] as const) {
+        expect(await view(person)).toMatchObject({
+          works: [{ standing: "failed", failure }],
+        });
+      }
+    },
+  );
+
   test("is nothing from another channel, or of another agent", async () => {
     await working();
     expect(await view("U0ASKER", { lineId: randomUUID() })).toBeNull();

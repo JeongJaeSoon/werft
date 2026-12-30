@@ -631,6 +631,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
         Binds: [
           `${PROXY_SOURCE}:/app:ro`,
           `${REPOSITORY}/packages/system:/node_modules/@werft-ai/system:ro`,
+          `${REPOSITORY}/packages/contracts:/node_modules/@werft-ai/contracts:ro`,
           `${REPOSITORY}/node_modules/@94soon:/node_modules/@94soon:ro`,
         ],
         NetworkMode: outerNetwork,
@@ -837,7 +838,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     // Asked before the bind: this container has not bound it, and asking
     // does not bind it either, so the next one still can.
     const unbound = await curlProbe(target, attempt.proxy);
-    expect(unbound.output).toContain("egress denied");
+    expect(unbound.output).toContain("address_not_allowed");
     expect(unbound.output).not.toContain("denied-upstream");
     // The proxy keeps a refusal five seconds for the same address, which
     // Docker may give the next container.
@@ -847,7 +848,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     expect(opened.exitCode).toBe(0);
     // Without the token nothing is asked: the operator's lists alone answer.
     const plain = await curlProbe(target);
-    expect(plain.output).toContain("egress denied");
+    expect(plain.output).toContain("address_not_allowed");
     expect(plain.output).not.toContain("denied-upstream");
   }, 240_000);
 

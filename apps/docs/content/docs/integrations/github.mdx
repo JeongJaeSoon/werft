@@ -134,7 +134,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 | 이 세션이 열지 않은 PR 닫기 | `close_other_pull_request` |
 | 리뷰 | `submit_review` |
 | workflow 실행, 재실행 | `dispatch_workflow`, `rerun_workflow` |
-| 리뷰 승인, workflow 실행, PR 병합이 지금 켜져 있는지 보기 | `check_github_switches` |
+| 리뷰 승인, workflow 실행, PR 병합이 지금 켜져 있는지 보기 | `get_status` (`werft` 서버) |
 | 저장소 보기, 붙이기 | `list_repositories`, `attach_repository` |
 
 - `git push`와 `gh api`는 셸(Bash)에서 돈다. Bash를 쓸 수 없는 에이전트는 push하지 못하고, 그래서 PR을 열지 못하고, CI 결과의 목록도 읽지 못한다.

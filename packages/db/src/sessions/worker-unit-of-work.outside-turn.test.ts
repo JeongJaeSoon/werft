@@ -10,6 +10,7 @@ import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, checkpoints, events, sessions, turns } from "../schema.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
   deliveredTurnInput,
@@ -792,18 +793,17 @@ describe("the thread of a session whose idle worker stopped background work", ()
 describe("the next turn's input after an idle worker stopped background work", () => {
   async function delivered(sessionId: string, sequence: number, by = A) {
     const next = await turn(sessionId, sequence, "queued", null);
-    return (
-      await deliveredTurnInput(
-        db,
-        {
-          turn: next,
-          attemptId: `${by}-${sessionId}`,
-          workspaceId: null,
-          redelivery: false,
-        },
-        conversationSessionSourceParticipation,
-      )
-    ).message;
+    const { message } = await deliveredTurnInput(
+      db,
+      {
+        turn: next,
+        attemptId: `${by}-${sessionId}`,
+        workspaceId: null,
+        redelivery: false,
+      },
+      conversationSessionSourceParticipation,
+    );
+    return withoutLastTurn(message);
   }
 
   test("a new worker's first input says what the last one had and this one does not, once", async () => {

@@ -443,18 +443,36 @@ describe("an installation upgraded while closed, whose primary owner had no pass
 });
 
 describe("the operator's commands, when nobody gets in", () => {
-  test("closed, a link is made for the primary owner alone and gives them a way in", async () => {
+  const issue = async (userId: string) => {
+    const made = link();
+    const { outcome } = await issueOperatorPasswordReset(db, {
+      ...made,
+      email: `${userId}@example.invalid`,
+    });
+    return { outcome, tokenHash: made.tokenHash };
+  };
+
+  test("[보안] closed, a link gives another owner a password they confirm themselves with and do not sign in with", async () => {
+    await dropPassword(other);
+    await close();
+    const { outcome, tokenHash } = await issue(other);
+    expect(outcome).toBe("issued");
+    expect(await useLink(tokenHash)).toMatchObject({ outcome: "reset" });
+    expect([await signsIn(owner), await signsIn(other)]).toEqual([true, false]);
+    expect(await stands()).toMatchObject({ userId: owner, ready: true });
+    // Signed in through the provider, they are asked for the password now.
+    const { sessionId } = await provider(other);
+    expect(
+      await createPostgresLoginMethodStore(db).reauthMethod({
+        sessionId,
+        userId: other,
+      }),
+    ).toEqual({ kind: "password" });
+  });
+
+  test("closed, a link for a primary owner without a password gives them a way in", async () => {
     await dropPassword(owner);
     await closedFor(other);
-    const issue = async (userId: string) => {
-      const made = link();
-      const { outcome } = await issueOperatorPasswordReset(db, {
-        ...made,
-        email: `${userId}@example.invalid`,
-      });
-      return { outcome, tokenHash: made.tokenHash };
-    };
-    expect((await issue(other)).outcome).toBe("not_primary_owner");
     const { outcome, tokenHash } = await issue(owner);
     expect(outcome).toBe("issued");
     // An unused link moves nothing.
@@ -467,16 +485,13 @@ describe("the operator's commands, when nobody gets in", () => {
     ]);
   });
 
-  test("a link issued to someone who is the primary owner no more is refused", async () => {
+  test("a link used by someone who is the primary owner no more does not bring the sign-in back to them", async () => {
     await close();
-    const made = link();
-    await issueOperatorPasswordReset(db, {
-      ...made,
-      email: `${owner}@example.invalid`,
-    });
+    const { tokenHash } = await issue(owner);
     expect(await transfer(other)).toBe("transferred");
-    expect(await useLink(made.tokenHash)).toBeNull();
+    expect(await useLink(tokenHash)).toMatchObject({ outcome: "reset" });
     expect(await stands()).toMatchObject({ userId: other, ready: true });
+    expect(await signsIn(owner)).toBe(false);
   });
 
   test("closed, a new primary owner with a password signs in with it at once", async () => {

@@ -66,6 +66,8 @@ export type RoutineRecord = {
   kind: RoutineKind;
   /** The places a `look_around` routine watches, one or more; null otherwise. */
   sources: LookAroundSource[] | null;
+  /** The repository whose packages a `task` routine keeps updated. */
+  updatesRepositoryId: string | null;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
@@ -100,7 +102,7 @@ export type RoutineCreateInput = Pick<
   | "sources"
   | "nextRunAt"
 > &
-  Partial<Pick<RoutineRecord, "foundBySearch">>;
+  Partial<Pick<RoutineRecord, "foundBySearch" | "updatesRepositoryId">>;
 
 export type RoutineRunRecord = {
   id: string;
@@ -407,7 +409,10 @@ export interface RoutineStore {
   ): Promise<RoutineRecord>;
   /** `on`, `paused` or `ended` to `deleted`. */
   remove(routineId: string): Promise<RoutineRecord>;
-  /** Notes the session an `open` run put its turn in. */
+  /**
+   * Notes the session an `open` run put its turn in, and what repository that
+   * session updates when its routine does.
+   */
   attachRunSession(
     runId: string,
     session: RoutineRunSession,
@@ -432,13 +437,18 @@ export interface RoutineStore {
    */
   runBudgetRefused(run: RoutineRunRecord): Promise<boolean>;
   /**
-   * `open` to `skipped`, as one time the server was down or for a Slack that
-   * could not say who shares the channel: the misses in a row stay as they
-   * are.
+   * `open` to `skipped`, as one time the server was down, for who is in the
+   * channel or could not be told to be, or with nothing left to do that is
+   * known of: the misses in a row stay as they are.
    */
   skipRun(
     runId: string,
-    reason: "server_down" | "sharing_unconfirmed",
+    reason:
+      | "server_down"
+      | "sharing_unconfirmed"
+      | "channel_guests"
+      | "unchanged"
+      | "source_unreadable",
   ): Promise<RoutineRunRecord>;
   /** The routine's runs, newest scheduled time first. */
   runs(routineId: string): Promise<RoutineRunRecord[]>;
@@ -462,7 +472,8 @@ export interface RoutineStore {
    * `create` with a `create_routine` receipt, once per idempotency key: the
    * key again with the same payload answers the routine it made. It was judged
    * as of `teamChangedAt`: `team_changed` when the agent's managing team
-   * changed since, nothing made.
+   * changed since, nothing made. One that updates a repository takes the place
+   * of the workspace's present one, which is deleted with its own receipt.
    */
   createAudited(
     input: RoutineCreateInput,

@@ -49,7 +49,7 @@ export function CutTurnLine({
   return (
     <ChatNotice
       data-slot="session-cut"
-      mark={<RequestMark of={wentOn ? "told" : "cut"} />}
+      mark={<RequestMark of={wentOn ? "told" : "ended"} />}
       time={time}
       detail={
         <>
@@ -107,7 +107,7 @@ export function StandingNotices({
           <RequestNotice
             key="cut"
             rowId={`${id}-cut`}
-            mark="cut"
+            mark="ended"
             title={cutTitle}
             answer={goOn}
           >

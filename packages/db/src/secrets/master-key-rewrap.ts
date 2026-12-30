@@ -20,6 +20,7 @@ import { sealedOf, sealedPurpose, wrappedColumns } from "./secret-values.ts";
 export type MasterKeyTable =
   | "egress_cas"
   | "secret_values"
+  | "mcp_token_revocations"
   | "conversation_turn_queue";
 
 export type MasterKeyTableCount = {
@@ -234,6 +235,7 @@ export async function rewrapMasterKey(
     tables: {
       egress_cas: { rewrapped: 0, alreadyNew: 0, skipped: 0 },
       secret_values: { rewrapped: 0, alreadyNew: 0, skipped: 0 },
+      mcp_token_revocations: { rewrapped: 0, alreadyNew: 0, skipped: 0 },
       conversation_turn_queue: { rewrapped: 0, alreadyNew: 0, skipped: 0 },
     },
     skippedTurnIds: [],

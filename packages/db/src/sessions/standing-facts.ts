@@ -104,6 +104,34 @@ export const sessionSourceDeletedBy = (session: Expression, at: Expression) =>
   SELECT 1 FROM sessions ds WHERE ds.id = ${session}
     AND ds.source_deleted_at <= ${at})`;
 
+/**
+ * Whether nobody has to ask for `host`:`port` for `agent` any more: a request
+ * of its own is open or was decided after `at`, an owner allowed the address,
+ * or a block shuts it.
+ */
+export const addressSettled = ({
+  agent,
+  host,
+  port,
+  at,
+}: Record<"agent" | "host" | "port" | "at", Expression>) => sql`(EXISTS (
+  SELECT 1 FROM egress_allow_requests ar
+  JOIN egress_allow_request_agents ra ON ra.request_id = ar.id
+  WHERE ra.agent_id = ${agent} AND ar.host = ${host} AND ar.port = ${port}
+    AND (ar.state = 'open'
+      OR (ar.state IN ('allowed', 'returned') AND ar.decided_at >= ${at})))
+  OR EXISTS (
+  SELECT 1 FROM agents sa
+  JOIN egress_bundle_entries be ON be.workspace_id = sa.workspace_id
+  JOIN egress_bundle_places bp ON bp.bundle_id = be.bundle_id
+  WHERE sa.id = ${agent} AND be.port = ${port}
+    AND (bp.agent_id IS NULL OR bp.agent_id = sa.id)
+    AND CASE be.kind WHEN 'block' THEN be.host = ${host}
+        OR (be.host LIKE '*.%'
+          AND right(${host}, length(be.host) - 1) = substr(be.host, 2))
+      WHEN 'allow' THEN be.host = ${host} AND be.methods IS NULL
+        AND cardinality(be.path_patterns) = 0 END))`;
+
 /** Whether the work of `session` was saved after `at`. */
 export const sessionSavedAfter = (session: Expression, at: Expression) =>
   sql`EXISTS (

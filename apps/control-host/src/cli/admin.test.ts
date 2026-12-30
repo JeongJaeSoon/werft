@@ -364,7 +364,10 @@ describe("runAdmin set-primary-owner", () => {
     const run = () =>
       runAdmin(
         ["set-primary-owner", "--email", `${next}@example.com`],
-        { DATABASE_URL: "unused" },
+        {
+          DATABASE_URL: "unused",
+          CONSOLE_ORIGIN: "https://werft.example.com",
+        },
         withDatabase,
       );
     try {
@@ -385,22 +388,45 @@ describe("runAdmin set-primary-owner", () => {
         .update(schema.loginSettings)
         .set({ passwordLogin: "emergency_only", emergencyLoginUserId: owner });
       expect(await run()).toBe(0);
-      const [said, token] = stdout.mock.calls.slice(-2).map(([line]) => line);
-      expect(said).toContain("Set one with this token before ");
-      expect(token).toStartWith("apr_");
-      const [link] = await db
+      const [said, link] = stdout.mock.calls.slice(-2).map(([line]) => line);
+      expect(said).toContain("They create one with this link before ");
+      const [opens, token] = link.split("#reset=");
+      expect(opens).toBe("https://werft.example.com/password");
+      const [stored] = await db
         .select({
           userId: schema.passwordResets.userId,
           tokenHash: schema.passwordResets.tokenHash,
         })
         .from(schema.passwordResets);
-      expect(link?.userId).toBe(next);
-      expect(Buffer.from(link?.tokenHash ?? [])).toEqual(
+      expect(stored?.userId).toBe(next);
+      expect(Buffer.from(stored?.tokenHash ?? [])).toEqual(
         Buffer.from(hashWebSessionToken(token)),
       );
     } finally {
       stdout.mockRestore();
       await client.close();
+    }
+  });
+
+  test("a CONSOLE_ORIGIN no link can start with exits 2 before the database is opened", async () => {
+    let opened = false;
+    const withDatabase: typeof withJobDatabase = async () => {
+      opened = true;
+      throw new Error("opened");
+    };
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(
+        await runAdmin(
+          argv,
+          { DATABASE_URL: "unused", CONSOLE_ORIGIN: "not an address" },
+          withDatabase,
+        ),
+      ).toBe(2);
+      expect(String(stderr.mock.calls.at(-1)?.[0])).toContain("CONSOLE_ORIGIN");
+      expect(opened).toBe(false);
+    } finally {
+      stderr.mockRestore();
     }
   });
 

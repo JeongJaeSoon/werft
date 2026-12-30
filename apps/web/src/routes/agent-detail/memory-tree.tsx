@@ -25,6 +25,7 @@ import {
 import { type ReactNode, useId, useState } from "react";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
+  apartBy,
   type Folder,
   filesIn,
   isNew,
@@ -637,6 +638,7 @@ function TreeFolder({
             <FileRow
               key={file.document_id}
               file={file}
+              apart={apartBy(file, all)}
               current={file.document_id === open}
               onOpen={onOpen}
               rowId={rowId}
@@ -652,6 +654,7 @@ function TreeFolder({
 
 function FileRow({
   file,
+  apart,
   current,
   onOpen,
   rowId,
@@ -659,6 +662,8 @@ function FileRow({
   onPick,
 }: {
   readonly file: MemoryFile;
+  /** What tells it from another file of its name in the folder. */
+  readonly apart: string | null;
   readonly current: boolean;
   readonly onOpen: (id: string) => void;
   readonly rowId: string;
@@ -677,7 +682,9 @@ function FileRow({
     >
       {picked === null ? null : (
         <Checkbox
-          aria-label={t("agent.memory.files.pickOne", { name })}
+          aria-label={t("agent.memory.files.pickOne", {
+            name: apart === null ? name : `${name}, ${apart}`,
+          })}
           checked={picked.has(id)}
           onCheckedChange={(checked) => {
             const next = new Set(picked);
@@ -707,7 +714,14 @@ function FileRow({
             strokeWidth={1.5}
           />
         ) : null}
-        <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
+        <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
+          {name}
+          {apart === null ? null : (
+            <Text as="span" variant="meta">
+              {apart}
+            </Text>
+          )}
+        </span>
         {isNew(file) ? <New title={t("agent.memory.files.isNew")} /> : null}
       </button>
     </li>

@@ -15,6 +15,7 @@ import {
   skillRepositorySkillParamsSchema,
   skillRepositoryUsageSchema,
 } from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   SKILL_CHECK_LEASE_MS,
   type SkillRepositoryService,
@@ -198,3 +199,26 @@ export function registerSkillRepositoryRoutes(
     return jsonWithSchema(context, skillRepositoryUsageSchema, usage);
   });
 }
+
+/** What a check of a skill repository leaves in the log. */
+export const skillCheckLogs = (
+  logger: Pick<StructuredLogger, "info" | "warn">,
+) =>
+  ({
+    // No error message: a store's can quote what a check found in a file.
+    failed: (error, fields) =>
+      logger.warn("A skill repository check failed", {
+        ...fields,
+        error_name: error instanceof Error ? error.name : typeof error,
+      }),
+    skipped: (fields) =>
+      logger.info(
+        "A skill repository check skipped skills whose tree already passed",
+        fields,
+      ),
+    unguarded: (fields) =>
+      logger.info(
+        "A skill repository write came without If-Match, so no generation was checked",
+        fields,
+      ),
+  }) satisfies Partial<SkillRepositoryServiceDeps>;

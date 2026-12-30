@@ -286,14 +286,6 @@ function wired(
       ...(capabilities === undefined ? {} : { capabilities }),
       answers_after: 0,
     });
-  const check = () =>
-    gateway.sessionAllow(principal, {
-      ...scope,
-      turn_id: "1",
-      grant_request_id: "req_1",
-      tool_call_id: "toolu_2",
-      input_hash: HASH,
-    });
   const allowCheck = (allow: "session" | "grant") =>
     gateway.allowCheck(principal, {
       ...scope,
@@ -303,6 +295,7 @@ function wired(
       tool_call_id: "toolu_2",
       input_hash: HASH,
     });
+  const check = () => allowCheck("session");
   return { claim, poll, check, allowCheck, asked, reads, unjudged, withdrawn };
 }
 
@@ -713,11 +706,5 @@ describe("an allow the worker holds, judged again on /allow-check", () => {
       caller_limited: { dimension: "tool" },
     });
     expect(reads).toHaveLength(2);
-  });
-
-  test("an older worker's /session-allow hears a caller limit as a plain no, so the call goes to a person", async () => {
-    const { check, reads } = wired({ callerLimited: { dimension: "tool" } });
-    expect(await check()).toEqual({ allowed: false });
-    expect(reads).toEqual([{ allow: "session", grantRequestId: "req_1" }]);
   });
 });

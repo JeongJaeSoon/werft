@@ -73,7 +73,7 @@ test("[보안] a path with a secret value is refused before the server hears of 
     pathRefusal(tool, { paths }, scrubber);
   for (const path of [`out/${VALUE}.csv`, `out/${VALUE}/a.csv`]) {
     const refused = of(send, "out/ok.csv", path);
-    expect(refused).toStartWith("Refused");
+    expect(refused).toContain("file_name_secret");
     expect(refused).not.toContain(VALUE);
     expect(of("Read", path)).toBeNull();
   }
@@ -83,9 +83,9 @@ test("[보안] a path with a secret value is refused before the server hears of 
 
 test("a path that could not be checked is refused", () => {
   const paths = ["a ".repeat(17 * 1024 * 1024)];
-  expect(
-    pathRefusal("mcp__werft__send_files", { paths }, scrubber),
-  ).toStartWith("Refused");
+  expect(pathRefusal("mcp__werft__send_files", { paths }, scrubber)).toContain(
+    "file_name_secret",
+  );
 });
 
 describe("the check of the files a turn's agent picked", () => {

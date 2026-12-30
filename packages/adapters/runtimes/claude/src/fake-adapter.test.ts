@@ -785,8 +785,7 @@ describe("fake run checkpoint quiescence", () => {
     expect(grant.preparation.status).toBe("ready");
     await consume;
 
-    const refused =
-      "A checkpoint is being saved; no tool may start until it is committed";
+    const refused = expect.stringContaining("The session is being saved");
     expect(runtime.toolAdmissions).toEqual([
       { toolUseId: "toolu_before", admission: { allowed: true } },
       {

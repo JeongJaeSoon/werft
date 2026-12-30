@@ -6,6 +6,7 @@ import {
   type MemoryAccess,
   type MemoryHarvestRefusalReason,
   type MemoryHarvestTurnRefusal,
+  memoryPathBeside,
   memoryShownPath,
 } from "@werft-ai/contracts";
 import {
@@ -49,6 +50,7 @@ import {
   memoryHarvestAnswers,
   memoryHarvestRefusals,
   memoryIndexLines,
+  memoryMounts,
   memoryRevisions,
 } from "../schema.ts";
 import { memorySince, memoryTurnOf } from "../sessions/index.ts";
@@ -78,6 +80,30 @@ async function answeredAgain(
   kept: StoredMemoryHarvestAnswer,
 ): Promise<MemoryHarvestFileResult> {
   const path = file.path;
+  if (kept.outcome === "accepted" && kept.beside !== undefined) {
+    const theirs = await revisionBody(tx, kept.documentId, kept.revision);
+    // The file that has the name is gone since: so it is from the session's
+    // folder. The one kept beside it is handed out with the next mount.
+    if (theirs === null) return { path, outcome: "deleted" };
+    const [mine] = await tx
+      .select({ path: memoryDocuments.path })
+      .from(memoryDocuments)
+      .where(eq(memoryDocuments.id, kept.beside.documentId));
+    return {
+      path,
+      outcome: "accepted",
+      revision: kept.revision,
+      body: theirs,
+      ...(mine === undefined
+        ? {}
+        : {
+            beside: {
+              path: mine.path as string,
+              revision: kept.beside.revision,
+            },
+          }),
+    };
+  }
   if (kept.outcome === "accepted") {
     const [written] = await tx
       .select({
@@ -316,7 +342,18 @@ const named = (file: { directory: string | null; path: string }) =>
 const answerTo = (
   file: { directory: string | null; path: string },
   result: MemoryHarvestFileResult,
-): MemoryHarvestFileResult => ({ ...result, path: named(file) });
+): MemoryHarvestFileResult => ({
+  ...result,
+  path: named(file),
+  ...(result.outcome === "accepted" && result.beside !== undefined
+    ? {
+        beside: {
+          ...result.beside,
+          path: named({ ...file, path: result.beside.path }),
+        },
+      }
+    : {}),
+});
 
 /**
  * The same request of the same turn is that request sent again, its answer
@@ -391,6 +428,8 @@ type FileOutcome = {
   result: MemoryHarvestFileResult;
   row?: FolderRow;
   documentId?: string;
+  /** Of the file kept beside `documentId`'s. */
+  besideId?: string;
 };
 
 async function refuseFile(
@@ -481,6 +520,97 @@ async function wasHanded(
   return row?.handed === true;
 }
 
+/**
+ * The path a new file is written at: its own, or one beside it when a file
+ * put there since this session was handed the folder has the name and says
+ * something else. That is the numbered file that says the same already, or
+ * else the first number neither the folder nor `asked`, what the request
+ * names, has: a file refused stays the session's under its name. A file this
+ * session wrote itself, whose answer it lost, is no other's, and one whose
+ * name has no room for a number is merged as an edit is.
+ */
+async function pathForNew(
+  db: Database,
+  sessionId: string,
+  folder: ReadonlyMap<string, FolderRow>,
+  asked: ReadonlySet<string>,
+  { path, body }: { path: string; body: string },
+): Promise<string> {
+  const bodySha256 = sha256(body);
+  const other = folder.get(path);
+  if (other?.state !== "active" || other.bodySha256 === bodySha256) return path;
+  const [own] = await db
+    .select({ revision: memoryRevisions.revision })
+    .from(memoryRevisions)
+    .where(
+      and(
+        eq(memoryRevisions.documentId, other.id),
+        eq(memoryRevisions.revision, other.currentRevision as number),
+        eq(memoryRevisions.authorSessionId, sessionId),
+      ),
+    );
+  if (own !== undefined) return path;
+  for (const file of folder.values()) {
+    const number = Number(/-(\d+)\.md$/.exec(file.path)?.[1]);
+    if (
+      number >= 2 &&
+      file.state === "active" &&
+      file.bodySha256 === bodySha256 &&
+      file.path === memoryPathBeside(path, number)
+    ) {
+      return file.path;
+    }
+  }
+  for (let number = 2; ; number += 1) {
+    const beside = memoryPathBeside(path, number);
+    if (beside === null) return path;
+    if (folder.get(beside)?.state !== "active" && !asked.has(beside)) {
+      return beside;
+    }
+  }
+}
+
+/** Hands the session a file as a mount does, so that it may change it. */
+async function handOver(
+  db: Database,
+  turn: HarvestTurn,
+  file: FolderRow,
+): Promise<void> {
+  await db
+    .insert(memoryMounts)
+    .values({
+      attemptId: turn.ref.attemptId,
+      documentId: file.id,
+      revision: file.currentRevision as number,
+      path: file.path,
+    })
+    .onConflictDoNothing();
+}
+
+/** The answer for a new file that is kept as `mine`: `path` is another's. */
+async function besideAnother(
+  db: Database,
+  turn: HarvestTurn,
+  folder: ReadonlyMap<string, FolderRow>,
+  path: string,
+  mine: FolderRow,
+): Promise<FileOutcome> {
+  const theirs = folder.get(path) as FolderRow;
+  const revision = theirs.currentRevision as number;
+  await handOver(db, turn, theirs);
+  return {
+    documentId: theirs.id,
+    besideId: mine.id,
+    result: {
+      path,
+      outcome: "accepted",
+      revision,
+      body: (await revisionBody(db, theirs.id, revision)) ?? "",
+      beside: { path: mine.path, revision: mine.currentRevision as number },
+    },
+  };
+}
+
 /** The keys of the lines people deleted after `revision`; null when none did. */
 async function removedSince(
   db: Database,
@@ -506,12 +636,16 @@ async function harvestBody(
   db: Database,
   turn: HarvestTurn,
   folder: ReadonlyMap<string, FolderRow>,
+  asked: ReadonlySet<string>,
   file: CheckedMemoryFile & { body: string },
   merge: typeof mergeMemoryLines,
 ): Promise<FileOutcome> {
-  const path = file.path;
   if (turn.whole !== null)
-    return refuseFile(db, turn, path, file.body, turn.whole);
+    return refuseFile(db, turn, file.path, file.body, turn.whole);
+  const path =
+    file.baseRevision === null
+      ? await pathForNew(db, turn.ref.sessionId, folder, asked, file)
+      : file.path;
   const doc = folder.get(path);
   // Handed to the session and gone since: a person deleted it for good or
   // took it out of the folder, and what the session made of it stays out too.
@@ -519,7 +653,7 @@ async function harvestBody(
     file.baseRevision !== null &&
     (doc === undefined || !(await wasHanded(db, turn.ref.sessionId, doc.id)))
   )
-    return refuseFile(db, turn, path, file.body, "source_deleted");
+    return refuseFile(db, turn, file.path, file.body, "source_deleted");
   const state = doc?.state ?? "absent";
   let body = file.body;
   let verdict = file.verdict ?? checkMemoryFile({ path, body });
@@ -543,7 +677,7 @@ async function harvestBody(
       isRemoved: (text) => removed.has(removedLineKey(doc.id, text)),
     });
     if (memoryLineTexts(body).size === 0)
-      return refuseFile(db, turn, path, file.body, "source_deleted");
+      return refuseFile(db, turn, file.path, file.body, "source_deleted");
     verdict = checkMemoryFile({ path, body });
     base = { body: "", erased: false };
   }
@@ -581,7 +715,7 @@ async function harvestBody(
     return refuseFile(
       db,
       turn,
-      path,
+      file.path,
       body,
       verdict.reason,
       merged ? "merged" : undefined,
@@ -595,22 +729,31 @@ async function harvestBody(
     sameBody: doc?.bodySha256 === bodySha256,
   });
   if (write === null) {
-    // Its copy still has the deleted lines: it is handed the file as it is.
-    return doc !== undefined && currentRevision !== null && removed !== null
+    // Its copy still has the deleted lines, or came from no revision: it is
+    // handed the file as it is, so that its next change starts from that.
+    if (
+      doc === undefined ||
+      currentRevision === null ||
+      (removed === null && file.baseRevision !== null)
+    ) {
+      return { result: { path: file.path, outcome: "unchanged" } };
+    }
+    await handOver(db, turn, doc);
+    return path === file.path
       ? {
           documentId: doc.id,
           result: {
             path,
             outcome: "accepted",
             revision: currentRevision,
-            body,
+            body: body === file.body ? null : body,
           },
         }
-      : { result: { path, outcome: "unchanged" } };
+      : besideAnother(db, turn, folder, file.path, doc);
   }
   if (write.written) {
     const full = memoryFolderFull([...folder.values()], doc, bodyBytes(body));
-    if (full !== null) return refuseFile(db, turn, path, body, full);
+    if (full !== null) return refuseFile(db, turn, file.path, body, full);
   }
   // The turn's sources and the file's before it: what is in it came from both.
   const sources = unionSourceSets(
@@ -618,7 +761,7 @@ async function harvestBody(
     sourceSetOf(doc?.sources ?? null),
   );
   if (sources === null) {
-    return refuseFile(db, turn, path, body, "sources_overflow");
+    return refuseFile(db, turn, file.path, body, "sources_overflow");
   }
   const stored = storedSourceSet(sources);
 
@@ -708,6 +851,12 @@ async function harvestBody(
       },
     };
   }
+  if (write.clean && path !== file.path) {
+    return {
+      row: kept,
+      ...(await besideAnother(db, turn, folder, file.path, kept)),
+    };
+  }
   return {
     row: kept,
     documentId,
@@ -719,7 +868,7 @@ async function harvestBody(
           body: body === file.body ? null : body,
           ...(unmerged.length > 0 ? { unmerged } : {}),
         }
-      : { path, outcome: "quarantined", revision },
+      : { path: file.path, outcome: "quarantined", revision },
   };
 }
 
@@ -731,6 +880,7 @@ async function harvestFileAlone(
   tx: Database,
   turn: HarvestTurn,
   folder: ReadonlyMap<string, FolderRow>,
+  asked: ReadonlySet<string>,
   file: CheckedMemoryFile,
   merge: typeof mergeMemoryLines,
 ): Promise<FileOutcome> {
@@ -748,7 +898,7 @@ async function harvestFileAlone(
             file.path,
             file.baseRevision,
           )
-        : harvestBody(savepoint, turn, folder, { ...file, body }, merge),
+        : harvestBody(savepoint, turn, folder, asked, { ...file, body }, merge),
     );
   } catch {
     await recordRefusalAlone(tx, {
@@ -798,20 +948,34 @@ export async function harvestIn(
   const again = await answerAgain(tx, request, sorted, unread);
   if (again !== null) return again;
 
+  const asked = new Set([...sorted, ...unread].map((file) => file.path));
   const results: MemoryHarvestFileResult[] = [];
   const answers: StoredMemoryHarvestAnswer[] = [];
   const deleted: MemoryDeletionRecord["items"] = [];
   for (const file of sorted) {
-    const outcome = await harvestFileAlone(tx, turn, folder, file, merge);
+    const outcome = await harvestFileAlone(
+      tx,
+      turn,
+      folder,
+      asked,
+      file,
+      merge,
+    );
     if (outcome.result.outcome === "deleted" && outcome.row !== undefined) {
       deleted.push({
         document_id: outcome.row.id,
         up_to_revision: outcome.row.currentRevision ?? outcome.row.lastRevision,
       });
     }
-    if (outcome.row !== undefined) folder.set(file.path, outcome.row);
+    if (outcome.row !== undefined) folder.set(outcome.row.path, outcome.row);
     results.push(answerTo(file, outcome.result));
-    answers.push(storedMemoryHarvestAnswer(outcome.result, outcome.documentId));
+    answers.push(
+      storedMemoryHarvestAnswer(
+        outcome.result,
+        outcome.documentId,
+        outcome.besideId,
+      ),
+    );
   }
   // A file handed in without its body is recorded as not taken, under the
   // hash and the reason its worker gave.

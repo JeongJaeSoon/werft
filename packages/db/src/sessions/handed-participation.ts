@@ -90,6 +90,19 @@ export type HandingSessionParticipation = {
   ): Promise<boolean>;
 };
 
+/** The part work that waits for an account has in a stop of its session. */
+export type AccountWaitsParticipation = {
+  /**
+   * Has none of it go on by a connection until a person speaks, that person's
+   * alone where `askedBy` names one. Called with the session's row held and
+   * before the stop is written; how many would have gone on.
+   */
+  accountWaitsStopped(
+    tx: Database,
+    stop: { sessionId: string; askedBy: string | null },
+  ): Promise<number>;
+};
+
 /** The words of another agent's an input is; undefined for any other input. */
 export async function agentsWords(
   tx: Database,

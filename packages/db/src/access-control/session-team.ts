@@ -67,6 +67,13 @@ export const openedToLiveTeam: SQL = teamAt(
   sql`tt.archived_at IS NULL`,
 );
 
+/** The session was opened to this team, which still manages its agent. */
+export const openedToThisTeam = (teamId: string): SQL =>
+  teamAt(
+    openedToTeamAt,
+    sql`tt.id = ${teamId}::uuid AND tt.archived_at IS NULL AND tp.ended_at = 'infinity'`,
+  );
+
 /** The team the session was opened to manages its agent now. */
 export const openedToPresentTeam: SQL = teamAt(
   openedToTeamAt,

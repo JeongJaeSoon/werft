@@ -161,8 +161,11 @@ describe("image closure from bun.lock", () => {
     for (const name of ["react", "@radix-ui/react-dialog", "openapi-fetch"]) {
       expect(names(controlHost).has(name)).toBe(true);
     }
-    expect([...names(imageClosure(real, "egress-proxy"))]).toEqual([
+    // `zod` is named by @werft-ai/contracts, of which the proxy's image has
+    // only the error table's files: none of them imports it.
+    expect([...names(imageClosure(real, "egress-proxy"))].sort()).toEqual([
       "@94soon/secret-filter",
+      "zod",
     ]);
   });
 

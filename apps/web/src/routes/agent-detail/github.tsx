@@ -95,26 +95,6 @@ type Feature = keyof Settings["features"];
 type AllowEntry = Settings["actions_allow"][number];
 type Receipt = components["schemas"]["Receipt"];
 
-/**
- * An older server may still answer "ask", or its approval switch on beside
- * "allow": both now refuse a push.
- */
-function pushOfRead(read: GitHubTabData) {
-  const legacy =
-    (read.github as { push_approval?: unknown } | null)?.push_approval ===
-      true ||
-    (read.push_attached !== "allow" && read.push_attached !== "deny");
-  return { legacy, blocked: legacy || read.push_attached === "deny" };
-}
-
-/** An older server's settings may carry the retired approval switch. */
-function withoutRetiredApproval<T extends object>(settings: T): T {
-  const { push_approval: _retired, ...rest } = settings as T & {
-    push_approval?: unknown;
-  };
-  return rest as T;
-}
-
 // The workspace's App integrations > GitHub order (GitHub with the repositories
 // under it, features), then what only an agent has: its receipts and the
 // danger zone.
@@ -568,7 +548,7 @@ function GitHubSettings({
   const toggles = useRepositoryToggles(agentId);
   // The settings the server holds, or what a first save starts from.
   const base = data.github ?? data.legacy_defaults;
-  const push = pushOfRead(data);
+  const pushBlocked = data.push_attached === "deny";
   const editable = manages && data.enabled && base !== null;
   const save = useMutation<unknown, ApiError, Change>({
     mutationFn: (change) =>
@@ -585,16 +565,12 @@ function GitHubSettings({
               params: { path: { id: agentId } },
               body: {
                 expected_revision: read.settings_revision,
-                settings: withoutRetiredApproval(change.to(held)),
+                settings: change.to(held),
                 // Left out when untouched: the server keeps the saved policy,
-                // or on a first save takes the active settings'. A retired
-                // value is written as what it does, so that dropping the
-                // approval switch does not open pushes.
+                // or on a first save takes the active settings'.
                 ...(change === UNBLOCK_PUSH
                   ? { push_attached: "allow" as const }
-                  : pushOfRead(read).legacy
-                    ? { push_attached: "deny" as const }
-                    : {}),
+                  : {}),
               },
             }),
           );
@@ -759,7 +735,7 @@ function GitHubSettings({
             title={t("agentGitHub.section.features")}
             description={t("agentGitHub.permissionsHint")}
           >
-            {push.blocked ? (
+            {pushBlocked ? (
               <PushBlockNotice
                 agentId={agentId}
                 reason={data.push_block_reason}
@@ -772,7 +748,7 @@ function GitHubSettings({
               <SettingRow
                 title={t("agentGitHub.base")}
                 badge={
-                  push.blocked ? (
+                  pushBlocked ? (
                     <Badge variant="amber">
                       {t("agentGitHub.push.blockedState")}
                     </Badge>

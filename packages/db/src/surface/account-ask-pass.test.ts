@@ -10,17 +10,39 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type McpAskChoice,
   SLACK_CHANNEL_THREAD_TS,
+  scopesForRole,
 } from "@werft-ai/contracts";
-import type { AccountAskDue, McpRefusedResult } from "@werft-ai/platform";
+import {
+  type AccountAskDue,
+  type Caller,
+  callerFor,
+  createConnectionWaitPass,
+  type McpRefusedResult,
+  messageOrigin,
+  readMessageOrigin,
+  type SessionInputOrigin,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresSessionStops,
+  createPostgresSessionUnitOfWork,
+  createPostgresTurnInterrupts,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { serversAllowedInThread } from "../sessions/thread-attachment.ts";
-import { mcpRefusalsOfTurn } from "../sessions/turn-projections.ts";
+import {
+  mcpRefusalsOfTurn,
+  ownAccountsUnusedOfTurn,
+} from "../sessions/turn-projections.ts";
+import { moveToChannel } from "../testing/channel-session.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { setWaitBudget } from "../testing/waits.ts";
 import {
   attachAskedSession,
   createPostgresAccountAskPassStore,
@@ -29,9 +51,13 @@ import {
   createPostgresAccountNeedStore,
   noteAccountNeed,
 } from "./account-needs.ts";
+import { connectionWaitOffers } from "./connection-wait-offers.ts";
+import { createPostgresConnectionWaitStore } from "./connection-waits.ts";
 import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { recordSlackPostAuthors } from "./slack-post-authors.ts";
+import { judgedTurnsOf } from "./withheld-files.ts";
 
 // A turn asked in a channel's thread that needs its person's own account
 // leaves a need; the need becomes a question to that person alone, once the
@@ -114,8 +140,15 @@ beforeEach(async () => {
      DELETE FROM slack_outbox; DELETE FROM session_links;
      DELETE FROM workspace_mcp_connections;
      DELETE FROM agent_workspace_mcp_servers_off;
-     DELETE FROM hidden_conversations;
-     UPDATE surface_bindings SET external_shared = false, external_shared_at = now(), agent_account = NULL;
+     DELETE FROM hidden_conversations; DELETE FROM hidden_sessions;
+     DELETE FROM mcp_connection_waits; DELETE FROM receipts;
+     DELETE FROM memberships; DELETE FROM agent_admins;
+     DELETE FROM agent_admin_teams; DELETE FROM member_team_members;
+     DELETE FROM member_teams;
+     DELETE FROM session_shares;
+     DELETE FROM surface_bindings WHERE surface_kind = 'dm';
+     DELETE FROM idempotency_keys; DELETE FROM pending_requests;
+     UPDATE surface_bindings SET external_shared = false, external_shared_at = now(), agent_account = NULL, agent_account_guest_paused_at = NULL;
      UPDATE workspace_mcp_servers SET connection_layers = '{user}', auth_kind = 'bearer';
      UPDATE workspaces SET settings = '{}'`,
   );
@@ -138,6 +171,15 @@ type Asked = {
   /** Asked on the web: no Slack message. */
   web?: boolean;
 };
+
+/** What a turn keeps of the Slack account it was asked with. */
+const slackLink = (slackKind: string) => ({
+  method: "slack_link",
+  installation_id: INSTALL,
+  linked_account_id: crypto.randomUUID(),
+  linked_account_revision: 1,
+  slack_user_kind: slackKind,
+});
 
 /** The thread's session, whose attempt runs the turn MINJI asked with a post. */
 async function threadSession(asked: Asked = {}) {
@@ -187,9 +229,9 @@ async function threadSession(asked: Asked = {}) {
             channel_id: "C0ROOM",
             ts: "1700000000.000200",
           }),
-      asked.slackKind === undefined
+      asked.web || kind !== "user"
         ? null
-        : JSON.stringify({ slack_user_kind: asked.slackKind }),
+        : JSON.stringify(slackLink(asked.slackKind ?? "member")),
     ],
   );
   return { sessionId, attemptId, linkId };
@@ -262,12 +304,13 @@ const connect = (
   subject = `user:${MINJI}`,
 ) =>
   run(
-    "INSERT INTO workspace_mcp_connections (server_id, subject, state, reauth_reason, auth_kind, generation, connected_by_user_id, connected_at) VALUES ($1, $2, $3, $4, 'bearer', 1, $5, now())",
+    "INSERT INTO workspace_mcp_connections (server_id, subject, state, reauth_reason, auth_kind, generation, connected_by_user_id, connected_at) VALUES ($1, $2, $3, $4, $5, 1, $6, now())",
     [
       serverId,
       subject,
       state,
       state === "needs_reauth" ? "expired" : null,
+      subject === "workspace" ? null : "bearer",
       MINJI,
     ],
   );
@@ -471,7 +514,11 @@ describe("work moved to a code channel", () => {
       } as unknown as McpRefusedResult,
     });
     expect(
-      (await run("SELECT kind, channel_id, thread_ts FROM slack_outbox")).rows,
+      (
+        await run(
+          "SELECT kind, channel_id, thread_ts FROM slack_outbox WHERE NOT body ? 'by_dm'",
+        )
+      ).rows,
     ).toEqual([{ kind: "notice", channel_id: "C0ROOM", thread_ts: THREAD }]);
   });
 
@@ -540,7 +587,7 @@ describe("a tool call an MCP server did not take", () => {
   const lines = async () =>
     (
       await run(
-        "SELECT kind, channel_id, thread_ts, slack_user_id, session_link_id, body ->> 'text' AS text FROM slack_outbox ORDER BY seq",
+        "SELECT kind, channel_id, thread_ts, slack_user_id, session_link_id, body ->> 'text' AS text FROM slack_outbox WHERE NOT body ? 'by_dm' ORDER BY seq",
       )
     ).rows;
   const asked = async () =>
@@ -722,6 +769,1579 @@ describe("a tool call an MCP server did not take", () => {
         )
       ).rows,
     ).toHaveLength(3);
+  });
+});
+
+describe("work that stopped for want of an account", () => {
+  const waits = () => createPostgresConnectionWaitStore(db);
+  const states = async () =>
+    (
+      await run(
+        "SELECT state, account FROM mcp_connection_waits ORDER BY since, id",
+      )
+    ).rows;
+  const lines = async () =>
+    (
+      await run(
+        "SELECT kind, channel_id, slack_user_id, body ->> 'tells' AS tells, body ->> 'text' AS text, body -> 'connects' AS connects FROM slack_outbox WHERE NOT body ? 'by_dm' ORDER BY seq",
+      )
+    ).rows;
+  const refused = (account: "user" | "agent" | "workspace" | null) =>
+    ({
+      server_id: "linear",
+      workspace_server_id: LINEAR,
+      tool: "create_issue",
+      ...(account === null
+        ? { reason: "credential_unavailable" }
+        : {
+            reason: "oauth_needs_reauth",
+            connection_owner: account,
+            connection_auth_kind: "oauth",
+          }),
+    }) as unknown as McpRefusedResult;
+  const stop = (
+    of: Session,
+    account: Parameters<typeof refused>[0],
+    turn = 1,
+  ) =>
+    tellMcpRefusal(db, {
+      sessionId: of.sessionId,
+      turn,
+      result: refused(account),
+    });
+  const ended = (of: Session, status = "completed") =>
+    run(
+      "UPDATE turns SET status = $2, ended_at = now() WHERE session_id = $1",
+      [of.sessionId, status],
+    );
+  /** The server takes accounts of these layers. */
+  const takes = (layers: string) =>
+    run("UPDATE workspace_mcp_servers SET connection_layers = $1", [layers]);
+  /** The channel's sessions may use the agent's account. */
+  const agentAccountIn = (channel = "C0ROOM", on = true) =>
+    run(
+      "UPDATE surface_bindings SET agent_account = $2 WHERE external_surface_id = $1",
+      [channel, on],
+    );
+  const roleOf = (role: string) =>
+    run("UPDATE memberships SET role = $2 WHERE user_id = $1", [MINJI, role]);
+  /** The way MINJI's own direct message stands: theirs alone. */
+  async function directSession() {
+    const of = await sharedDirectSession();
+    await personal(of);
+    return of;
+  }
+  /** Turn `sequence` ends with the platform taking its work on in the next. */
+  async function carriedOn(
+    of: Session,
+    reason: "continuation" | "boundary_stop",
+    status = "completed",
+  ) {
+    await run(
+      "UPDATE turns SET status = 'interrupted', ended_at = now() WHERE session_id = $1",
+      [of.sessionId],
+    );
+    await run(
+      `INSERT INTO turns (session_id, sequence, asked_sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, text_authors, requester_auth, ended_at)
+       SELECT session_id, 2, 1, 'go on', $3, attempt_id, requester_kind, requester_id, actor_id, text_authors,
+         coalesce(requester_auth, '{}') || jsonb_build_object('carried_from', jsonb_build_object('turn', '1', 'reason', $2::text)),
+         CASE WHEN $3 IN ('queued', 'running') THEN NULL ELSE now() END
+       FROM turns WHERE session_id = $1`,
+      [of.sessionId, reason, status],
+    );
+  }
+  /** Turn 1 was cut off, and the platform ran it again as turn 2. */
+  async function ranAgain(of: Session, status = "completed") {
+    await run(
+      "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost', ended_at = now() WHERE session_id = $1",
+      [of.sessionId],
+    );
+    await run(
+      `INSERT INTO turns (session_id, sequence, asked_sequence, prepended_turn, prepend_skip_reason, message, status, attempt_id, requester_kind, requester_id, actor_id, text_authors, requester_auth, ended_at)
+       SELECT session_id, 2, 1, 1, 'retry', message, $2, attempt_id, requester_kind, requester_id, actor_id, text_authors, requester_auth,
+         CASE WHEN $2 IN ('queued', 'running') THEN NULL ELSE now() END
+       FROM turns WHERE session_id = $1`,
+      [of.sessionId, status],
+    );
+  }
+  /** Turn 1 was lost, and `person` pressed [Continue] on it: turn 2 runs. */
+  async function continuedBy(of: Session, person: string) {
+    await run(
+      "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost', ended_at = now() WHERE session_id = $1",
+      [of.sessionId],
+    );
+    await run(
+      `INSERT INTO turns (session_id, sequence, asked_sequence, prepended_turn, prepend_skip_reason, message, status, attempt_id, requester_kind, requester_id, actor_id, requester_auth)
+       SELECT session_id, 2, 1, 1, 'continuation', 'go on', 'running', attempt_id, 'user', $2::text, $2::text::uuid, $3::jsonb
+       FROM turns WHERE session_id = $1`,
+      [of.sessionId, person, JSON.stringify(slackLink("member"))],
+    );
+  }
+  async function sharedDirectSession(asked: Asked = {}) {
+    const of = await threadSession(asked);
+    const binding = crypto.randomUUID();
+    await run(
+      "INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, surface_kind, mode, ceiling_actions, ceiling_disclosure) VALUES ($1, $2, $3, 'slack', $4, 'dm', 'on', '{}', 'summary')",
+      [binding, WORKSPACE, AGENT, INSTALL],
+    );
+    await run(
+      "UPDATE session_links SET channel_id = 'D0MINJI', surface_binding_id = $2 WHERE id = $1",
+      [of.linkId, binding],
+    );
+    await run(
+      "UPDATE turns SET slack_message = jsonb_set(slack_message, '{channel_id}', '\"D0MINJI\"') WHERE session_id = $1",
+      [of.sessionId],
+    );
+    return of;
+  }
+  /** Theirs alone, whose turns may use their own accounts. */
+  async function personal(of: Session) {
+    await run(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [WORKSPACE, MINJI],
+    );
+    await run(
+      "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2, $3, 'private')",
+      [of.sessionId, WORKSPACE, WORKSPACE],
+    );
+    await run(
+      `UPDATE sessions SET created_by_user_id = $2, runtime_spec = '{}',
+         spec_source_digest = '', spec_digest = '',
+         spec_source = (SELECT spec_source FROM agent_releases WHERE id = $3)
+       WHERE id = $1`,
+      [of.sessionId, MINJI, release],
+    );
+    await run(
+      "UPDATE turns SET requester_auth = $2::jsonb, text_authors = '[]' WHERE session_id = $1",
+      [of.sessionId, JSON.stringify(slackLink("member"))],
+    );
+  }
+  /** Work in a direct message that stopped for the person's own account. */
+  async function stopped() {
+    const of = await directSession();
+    await stop(of, "user");
+    await ended(of);
+    return of;
+  }
+  const oneDue = async () => {
+    const ids = await waits().due(10);
+    expect(ids).toHaveLength(1);
+    return ids[0] as string;
+  };
+
+  test.each([
+    ["their own, that had ended", "user", `user:${MINJI}`],
+    ["the agent's, that had ended", "agent", `agent:${AGENT}`],
+    ["the workspace's, that had ended", "workspace", "workspace"],
+    ["the first there is", null, `user:${MINJI}`],
+  ] as const)(
+    "in a direct message goes on once %s is connected, and only once",
+    async (_name, account, subject) => {
+      const of = await directSession();
+      await takes("{workspace,agent,user}");
+      // The agent's account is for those inside it.
+      if (account === "agent") await roleOf("owner");
+      await stop(of, account);
+      await stop(of, account);
+      expect(await states()).toHaveLength(1);
+      await connect(LINEAR, "active", subject);
+      // Not while the turn that stopped still runs.
+      expect(await waits().due(10)).toEqual([]);
+      await ended(of);
+      const id = await oneDue();
+      const wait = await waits().takeUp(id);
+      expect(wait).toMatchObject({
+        id,
+        sessionId: of.sessionId,
+        serverName: "linear",
+        requesterUserId: MINJI,
+        requesterSlackUserId: "U0MINJI",
+        channelId: "D0MINJI",
+        again: account !== null,
+        message: { ts: "1700000000.000200" },
+      });
+      // A process that ended before the message was queued takes it up again.
+      expect(await waits().due(10)).toEqual([id]);
+      expect(await waits().takeUp(id)).toEqual(wait);
+      await waits().end(id, "went_on");
+      await run("UPDATE workspace_mcp_connections SET connected_at = now()");
+      expect(await waits().due(10)).toEqual([]);
+      expect(await waits().takeUp(id)).toBeNull();
+    },
+  );
+
+  test.each([
+    ["an account that was there before", "active", "- interval '1 hour'"],
+    ["one still to be signed in to", "needs_reauth", ""],
+  ])("does not go on for %s", async (_name, state, ago) => {
+    await stopped();
+    await connect(LINEAR, state);
+    await run(
+      `UPDATE workspace_mcp_connections SET connected_at = now() ${ago}`,
+    );
+    expect(await waits().due(10)).toEqual([]);
+  });
+
+  test("does not go on for another account than the one that had ended", async () => {
+    await stopped();
+    await takes("{workspace,agent,user}");
+    await roleOf("owner");
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    await connect(LINEAR, "active", "workspace");
+    expect(await waits().due(10)).toEqual([]);
+  });
+
+  test("does not go on once a day has passed", async () => {
+    await stopped();
+    await run(
+      "UPDATE mcp_connection_waits SET since = since - interval '1 day', expires_at = expires_at - interval '1 day'",
+    );
+    await connect();
+    expect(await waits().due(10)).toEqual([]);
+    expect(await states()).toMatchObject([{ state: "ended" }]);
+  });
+
+  test.each([
+    ["was closed", "UPDATE sessions SET admission_state = 'closed'"],
+    [
+      "was hidden",
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) SELECT id, gen_random_uuid(), 'own' FROM sessions",
+    ],
+    ["was stopped", "UPDATE turns SET status = 'interrupted'"],
+  ])(
+    "does not go on in a session that %s, and says nothing",
+    async (_n, sql) => {
+      await stopped();
+      await connect();
+      const id = await oneDue();
+      await run("DELETE FROM slack_outbox");
+      await run(sql);
+      expect(await waits().takeUp(id)).toBeNull();
+      expect(await lines()).toEqual([]);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+    },
+  );
+
+  test("does not go on after other work began, and says so to them alone, once", async () => {
+    const of = await threadSession();
+    await agentAccountIn();
+    await takes("{agent}");
+    await stop(of, "agent");
+    await ended(of);
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    const id = await oneDue();
+    await run("DELETE FROM slack_outbox");
+    await run(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'something else', 'running')",
+      [of.sessionId],
+    );
+    expect(await waits().takeUp(id)).toBeNull();
+    expect(await waits().takeUp(id)).toBeNull();
+    expect(await waits().due(10)).toEqual([]);
+    expect(await lines()).toEqual([
+      {
+        kind: "notice",
+        channel_id: "C0ROOM",
+        slack_user_id: "U0MINJI",
+        tells: "tool.passed",
+        text: "linear에 다시 연결됐어요. 그 사이 다른 이야기를 하고 있어서 앞의 일은 이어서 하지 않았어요. 필요하면 다시 부탁해 주세요.",
+        connects: null,
+      },
+    ]);
+  });
+
+  test("in a direct message with more asked behind it is told of, and promised nothing", async () => {
+    const of = await directSession();
+    await run(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'and this too', 'queued')",
+      [of.sessionId],
+    );
+    await stop(of, "user");
+    const out = await createPostgresSlackOutboxStore(db).claim({
+      limit: 10,
+      leaseMs: 30_000,
+    });
+    expect(out.map(({ kind }) => kind)).toEqual(["failure_notice"]);
+    expect(out[0]?.body.text).not.toContain("이어서");
+    expect(out[0]?.body.connects).toBeUndefined();
+  });
+
+  test("goes on past other work that had ended before it stopped", async () => {
+    const of = await directSession();
+    await run(
+      "INSERT INTO turns (session_id, sequence, message, status, started_at, ended_at) VALUES ($1, 2, 'something else', 'completed', now() - interval '2 hours', now() - interval '1 hour')",
+      [of.sessionId],
+    );
+    await stop(of, "user");
+    await run(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE sequence = 1",
+    );
+    await connect();
+    expect(await goesOn()).toBe(true);
+  });
+
+  test("another person who had it continued is who it goes on for, with the post as its writer left it", async () => {
+    const of = await threadSession();
+    await agentAccountIn();
+    await takes("{agent}");
+    const place = {
+      teamId: "T0ACME",
+      channelId: "C0ROOM",
+      ts: "1700000000.000200",
+    };
+    await recordSlackPostAuthors(db, WORKSPACE, [
+      { place, writer: { kind: "slack_user", id: "U0MINJI" } },
+    ]);
+    await run(
+      `UPDATE turns SET slack_message = slack_message || '{"thread_ts":null,"permalink":null}'`,
+    );
+    await continuedBy(of, JUN);
+    await stop(of, "agent", 2);
+    await run(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE sequence = 2",
+    );
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    const origins: (SessionInputOrigin | undefined)[] = [];
+    const pass = createConnectionWaitPass({
+      store: waits(),
+      judge: async (wait) =>
+        ({
+          status: "allowed",
+          subject: {
+            actor_user_id: wait.requesterUserId,
+            surface: { kind: "slack" },
+          },
+        }) as never,
+      codeChannels: { ofLink: async () => "no" },
+      sessions: {
+        appendMessage: async (caller, _session, input) => {
+          expect(caller.actor?.userId as string).toBe(JUN);
+          origins.push(input.origin);
+          return {} as never;
+        },
+      },
+      logger: { warn() {} },
+    });
+    expect(
+      await pass({ limit: 10, deadline: Date.now() + 60_000 }),
+    ).toMatchObject({ wentOn: 1 });
+    const [origin] = origins;
+    const read = origin && readMessageOrigin(origin);
+    expect(read?.message.ts).toBe(place.ts);
+    await recordSlackPostAuthors(db, WORKSPACE, read?.intake.written ?? []);
+    expect(
+      (await run("SELECT author_kind, author_id FROM slack_post_authors")).rows,
+    ).toEqual([{ author_kind: "slack_user", author_id: "U0MINJI" }]);
+    await run("DELETE FROM slack_post_authors");
+  });
+
+  test("does not go on where the turn did it after all", async () => {
+    const of = await stopped();
+    await connect();
+    const id = await oneDue();
+    await run(
+      `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
+       VALUES (gen_random_uuid(), $1, 'call_mcp', jsonb_build_object('session_id', $2::text, 'turn_id', '1'), 'accepted', jsonb_build_object('workspace_server_id', $3::text))`,
+      [WORKSPACE, of.sessionId, LINEAR],
+    );
+    expect(await waits().takeUp(id)).toBeNull();
+  });
+
+  test("goes on once for a turn that lacked two servers", async () => {
+    const of = await directSession();
+    await stop(of, "user");
+    await tellMcpRefusal(db, {
+      sessionId: of.sessionId,
+      turn: 1,
+      result: {
+        ...refused("user"),
+        server_id: "calendar",
+        workspace_server_id: CALENDAR,
+      } as McpRefusedResult,
+    });
+    await ended(of);
+    await connect();
+    await connect(CALENDAR);
+    const [first, second] = await waits().due(10);
+    expect(await waits().takeUp(first as string)).not.toBeNull();
+    expect(await waits().takeUp(second as string)).toBeNull();
+    expect(await waits().due(10)).toEqual([first as string]);
+  });
+
+  test("of their own account in a channel does not wait: that is asked about there", async () => {
+    await stop(await threadSession(), "user");
+    expect(await states()).toEqual([]);
+  });
+
+  test.each([
+    ["a member", null, "agent", false],
+    ["an owner of the workspace", "owner", "agent", true],
+    ["a manager named on the agent", "named", "agent", true],
+    ["a manager of the agent's team", "manager", "agent", true],
+    ["a member of the agent's team", "member", "agent", false],
+    ["a manager named on the agent", "named", "workspace", false],
+    ["a manager of the agent's team", "manager", "workspace", false],
+    ["an owner of the workspace", "owner", "workspace", true],
+  ] as const)(
+    "tells %s who asked, and nobody else, the way to connect it only where they can",
+    async (_name, is, account, can) => {
+      await run(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3), ($1, $4, 'owner')",
+        [WORKSPACE, MINJI, is === "owner" ? is : "member", JUN],
+      );
+      if (is === "named") {
+        await run(
+          "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+          [WORKSPACE, AGENT, MINJI],
+        );
+      }
+      if (is === "manager" || is === "member") {
+        const team = crypto.randomUUID();
+        await run(
+          "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'Support')",
+          [team, WORKSPACE],
+        );
+        await run(
+          "INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id) VALUES ($1, $2, $3)",
+          [WORKSPACE, AGENT, team],
+        );
+        await run(
+          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES (gen_random_uuid(), $1, $2, $3, $4)",
+          [WORKSPACE, team, MINJI, is],
+        );
+      }
+      const of = await threadSession();
+      await agentAccountIn();
+      await takes("{workspace,agent}");
+      await stop(of, account);
+      const [line, ...more] = await lines();
+      expect(more).toEqual([]);
+      expect(line).toMatchObject({
+        slack_user_id: "U0MINJI",
+        connects: can ? { account, again: true } : null,
+      });
+      const goesOn = "다시 연결하면 이 일을 이어서 해요.";
+      if (can) expect(line?.text).toContain(goesOn);
+      else expect(line?.text).not.toContain(goesOn);
+      // Whoever connects it, the work goes on.
+      expect(await states()).toEqual([{ state: "waiting", account }]);
+    },
+  );
+
+  test("a server nobody connected is told by the agent, which waits for it", async () => {
+    const of = await sharedDirectSession();
+    // Nobody is told to connect an account that would not be used there.
+    expect(await needs().unconnected(of)).toEqual([]);
+    await personal(of);
+    expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
+    expect(await needs().waitFor({ ...of, server: "payroll" })).toBe(false);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    expect(await states()).toEqual([{ state: "waiting", account: null }]);
+    expect(await lines()).toMatchObject([
+      {
+        kind: "failure_notice",
+        text: "linear 연결이 필요해요. 연결하면 이 일을 이어서 해요.",
+        connects: { account: "own", again: false },
+      },
+    ]);
+    await connect();
+    expect(await needs().unconnected(of)).toEqual(["calendar"]);
+  });
+
+  test("one whose agent's account only another session would use is not waited for", async () => {
+    const of = await directSession();
+    await roleOf("owner");
+    // Started by one who is not inside the agent.
+    await run("UPDATE sessions SET created_by_user_id = $1", [JUN]);
+    await run(
+      "UPDATE workspace_mcp_servers SET connection_layers = '{workspace,agent}' WHERE id = $1",
+      [LINEAR],
+    );
+    expect(await needs().unconnected(of)).toContain("linear");
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    expect(await needs().unconnected(of)).not.toContain("linear");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+    expect(await states()).toEqual([]);
+  });
+
+  test("a server they have to sign in to again is told as such", async () => {
+    const of = await directSession();
+    await connect(LINEAR, "needs_reauth");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    expect(await states()).toEqual([{ state: "waiting", account: "own" }]);
+    expect(await lines()).toMatchObject([
+      {
+        text: "linear 연결이 필요해요. 다시 연결하면 이 일을 이어서 해요.",
+        connects: { account: "own", again: true },
+      },
+    ]);
+  });
+
+  test("in a channel the agent waits only for one that takes no person's own", async () => {
+    const of = await threadSession();
+    expect(await needs().unconnected(of)).toEqual([]);
+    await run(
+      "UPDATE workspace_mcp_servers SET connection_layers = '{workspace,agent}' WHERE id = $1",
+      [LINEAR],
+    );
+    expect(await needs().unconnected(of)).toEqual(["linear"]);
+    expect(await needs().waitFor({ ...of, server: "calendar" })).toBe(false);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    await ended(of);
+    // Neither their own nor the agent's is used in this channel.
+    await connect();
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    await run("UPDATE surface_bindings SET agent_account = false");
+    expect(await waits().due(10)).toEqual([]);
+    await connect(LINEAR, "active", "workspace");
+    await oneDue();
+  });
+
+  // What puts the work out of an account's use, and back.
+  const MEMBER = [
+    // Nobody else began it.
+    "WITH m AS (UPDATE memberships SET role = 'member') UPDATE sessions SET created_by_user_id = NULL",
+    `WITH m AS (UPDATE memberships SET role = 'owner') UPDATE sessions SET created_by_user_id = '${MINJI}'`,
+  ] as const;
+  const BEGUN = [
+    `UPDATE sessions SET created_by_user_id = '${JUN}'`,
+    `UPDATE sessions SET created_by_user_id = '${MINJI}'`,
+  ] as const;
+  const OPEN = [
+    "UPDATE surface_bindings SET external_shared = true",
+    "UPDATE surface_bindings SET external_shared = false",
+  ] as const;
+
+  /** Whether the work is gone on with, with whatever is due now. */
+  const goesOn = async () => {
+    const [id] = await waits().due(10);
+    return id !== undefined && (await waits().takeUp(id)) !== null;
+  };
+
+  test.each([
+    ["one outside the agent asked", "member", MINJI, false],
+    ["one inside asked in what one outside began", "owner", JUN, false],
+    ["one inside asked and began it", "owner", MINJI, true],
+  ] as const)(
+    "waits for the agent's account in a direct message only where it is used: %s",
+    async (_name, role, startedBy, used) => {
+      const of = await directSession();
+      await roleOf(role);
+      await run("UPDATE sessions SET created_by_user_id = $1", [startedBy]);
+      await takes("{agent}");
+      expect(await needs().unconnected(of)).toEqual(
+        used ? ["calendar", "linear"] : [],
+      );
+      expect(await needs().waitFor({ ...of, server: "linear" })).toBe(
+        used && "goes_on",
+      );
+      expect(await lines()).toHaveLength(used ? 1 : 0);
+      await ended(of);
+      await connect(LINEAR, "active", `agent:${AGENT}`);
+      expect(await goesOn()).toBe(used);
+    },
+  );
+
+  test.each([
+    ["the agent's, of one who asks from outside the agent", "agent", MEMBER],
+    ["the agent's, in what one outside the agent began", "agent", BEGUN],
+    ["their own, in what another began", "own", BEGUN],
+    ["the workspace's, where another organization came in", "workspace", OPEN],
+  ] as const)(
+    "is not due while its account would not be used there: %s",
+    async (_name, account, [elsewhere, back]) => {
+      const of =
+        account === "workspace" ? await threadSession() : await directSession();
+      await run("UPDATE memberships SET role = 'owner'");
+      await takes(account === "own" ? "{user}" : `{${account}}`);
+      await stop(of, account === "own" ? "user" : account);
+      await ended(of);
+      await connect(
+        LINEAR,
+        "active",
+        { own: `user:${MINJI}`, agent: `agent:${AGENT}`, workspace: account }[
+          account
+        ],
+      );
+      const id = await oneDue();
+      await run(elsewhere);
+      expect(await waits().due(10)).toEqual([]);
+      await run(back);
+      expect(await oneDue()).toBe(id);
+    },
+  );
+
+  test("promises nothing for an agent's account that is there and not used by who asked", async () => {
+    const of = await directSession();
+    await takes("{agent}");
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+    await stop(of, "agent");
+    expect(await states()).toEqual([]);
+    expect(await lines()).toMatchObject([{ connects: null }]);
+  });
+
+  test("waits for the agent's account in a channel only while its sessions may use it", async () => {
+    const of = await threadSession();
+    await takes("{agent}");
+    await agentAccountIn("C0ROOM", false);
+    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+    await stop(of, "agent");
+    expect(await states()).toEqual([]);
+    await agentAccountIn();
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    await ended(of);
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    const id = await oneDue();
+    for (const [off, on] of [
+      ["agent_account = false", "agent_account = true"],
+      [
+        "agent_account_guest_paused_at = now()",
+        "agent_account_guest_paused_at = NULL",
+      ],
+    ]) {
+      await run(`UPDATE surface_bindings SET ${off}`);
+      expect(await waits().due(10)).toEqual([]);
+      await run(`UPDATE surface_bindings SET ${on}`);
+      expect(await oneDue()).toBe(id);
+    }
+  });
+
+  test.each([
+    ["the agent's account was turned off there", "agent_account = false"],
+    ["a guest came in", "agent_account_guest_paused_at = now()"],
+    ["another organization came in", "external_shared = true"],
+  ])(
+    "is not gone on with once taken up, where %s since",
+    async (_name, set) => {
+      const of = await threadSession();
+      await takes("{agent}");
+      await agentAccountIn();
+      await stop(of, "agent");
+      await ended(of);
+      await connect(LINEAR, "active", `agent:${AGENT}`);
+      const id = await oneDue();
+      await run(`UPDATE surface_bindings SET ${set}`);
+      expect(await waits().takeUp(id)).toBeNull();
+      await run(
+        "UPDATE surface_bindings SET agent_account_guest_paused_at = NULL",
+      );
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+    },
+  );
+
+  test("is not gone on with where its turns may not use the account any more", async () => {
+    await stopped();
+    await connect();
+    const id = await oneDue();
+    // It was opened to the team since.
+    await run("UPDATE session_shares SET scope = 'workspace'");
+    expect(await waits().takeUp(id)).toBeNull();
+    expect(await states()).toMatchObject([{ state: "ended" }]);
+  });
+
+  test("waits for the workspace's account wherever it is used", async () => {
+    const of = await directSession();
+    await takes("{workspace}");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    await ended(of);
+    await connect(LINEAR, "active", "workspace");
+    expect(await goesOn()).toBe(true);
+  });
+
+  test("a call refused where only the workspace's account would do says nothing of their own", async () => {
+    const of = await directSession();
+    // Not theirs alone: their own is not used there.
+    await run("UPDATE session_shares SET scope = 'workspace'");
+    await takes("{workspace,user}");
+    await stop(of, null);
+    expect(await lines()).toMatchObject([{ tells: "tool.unconnected" }]);
+  });
+
+  describe("of which the platform ran more than one turn", () => {
+    test.each([
+      ["taken on after a request was answered", "continuation"],
+      ["cut to be taken on by the next", "boundary_stop"],
+    ] as const)(
+      "goes on once its last turn ended: %s",
+      async (_name, reason) => {
+        const of = await directSession();
+        await stop(of, "user");
+        await carriedOn(of, reason, "running");
+        await connect();
+        // The work is still at it.
+        expect(await waits().due(10)).toEqual([]);
+        await run(
+          "UPDATE turns SET status = 'completed', ended_at = now() WHERE sequence = 2",
+        );
+        const id = await oneDue();
+        expect(await waits().takeUp(id)).toMatchObject({
+          message: { ts: "1700000000.000200" },
+        });
+        await waits().end(id, "went_on");
+        expect(await waits().due(10)).toEqual([]);
+        expect((await lines()).map(({ tells }) => tells)).toEqual([
+          "tool.reconnect_own",
+        ]);
+      },
+    );
+
+    test("one taken on between its being found and taken up waits on", async () => {
+      const of = await stopped();
+      await connect();
+      const id = await oneDue();
+      await ranAgain(of, "queued");
+      expect(await waits().takeUp(id)).toBeNull();
+      expect(await states()).toMatchObject([{ state: "waiting" }]);
+      await run("UPDATE turns SET status = 'completed', ended_at = now()");
+      expect(await goesOn()).toBe(true);
+    });
+
+    test("waits while a turn of it is parked on a request", async () => {
+      const of = await directSession();
+      await stop(of, "user");
+      await ended(of, "interrupted");
+      await connect();
+      const request = crypto.randomUUID();
+      await run(
+        `INSERT INTO pending_requests (request_id, session_id, attempt_id, turn_id, kind, payload, input_hash, parked_at, expires_at)
+         SELECT $1, session_id, attempt_id, id, 'permission', '{}', '', now(), now() + interval '1 day' FROM turns WHERE session_id = $2`,
+        [request, of.sessionId],
+      );
+      expect(await waits().due(10)).toEqual([]);
+      const { rows: up } = await run("SELECT 1 FROM slack_outbox");
+      expect(up).toHaveLength(1);
+    });
+
+    test("a turn that takes it on and is refused itself is told, and waits", async () => {
+      const of = await directSession();
+      await carriedOn(of, "continuation", "running");
+      await stop(of, "user", 2);
+      expect(await states()).toEqual([{ state: "waiting", account: "own" }]);
+      expect(await lines()).toMatchObject([
+        { channel_id: "D0MINJI", connects: { account: "own", again: true } },
+      ]);
+      expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
+      expect(await needs().waitFor({ ...of, server: "calendar" })).toBe(
+        "goes_on",
+      );
+      expect(await states()).toHaveLength(2);
+    });
+
+    test.each([
+      ["taken on", (of: Session) => carriedOn(of, "boundary_stop", "running")],
+      ["run again", (of: Session) => ranAgain(of, "running")],
+    ] as const)(
+      "one %s and refused by the same server is told once and goes on once",
+      async (_name, again) => {
+        const of = await directSession();
+        await stop(of, "user");
+        await again(of);
+        await stop(of, "user", 2);
+        await run(
+          "UPDATE turns SET status = 'completed', ended_at = now() WHERE sequence = 2",
+        );
+        expect(await lines()).toHaveLength(1);
+        await connect();
+        const id = await oneDue();
+        expect(await waits().takeUp(id)).not.toBeNull();
+        await waits().end(id, "went_on");
+        expect(await waits().due(10)).toEqual([]);
+        // Nothing says it did not.
+        expect(await lines()).toHaveLength(1);
+        expect(await states()).toMatchObject([{ state: "went_on" }]);
+      },
+    );
+
+    test("one refused again after its wait was over waits anew", async () => {
+      const of = await directSession();
+      await stop(of, "user");
+      await run("UPDATE mcp_connection_waits SET state = 'ended'");
+      await ranAgain(of, "running");
+      await stop(of, "user", 2);
+      expect(await states()).toEqual([{ state: "waiting", account: "own" }]);
+      expect(await lines()).toHaveLength(2);
+    });
+
+    test.each([
+      ["before it was taken on", "sequence = 1", "completed"],
+      ["at the turn that took it on", "sequence = 2", "interrupted"],
+      ["before that turn began", "sequence = 2", "cancelled"],
+    ])(
+      "does not go on once a person stopped it %s",
+      async (_name, at, status) => {
+        const of = await directSession();
+        await stop(of, "user");
+        await carriedOn(of, "boundary_stop");
+        await run(
+          at === "sequence = 1"
+            ? // A later turn of the work, but none that takes this one on.
+              "UPDATE turns SET requester_auth = requester_auth - 'carried_from' WHERE sequence = 2"
+            : `UPDATE turns SET status = '${status}' WHERE sequence = 2`,
+        );
+        await run("DELETE FROM slack_outbox");
+        await connect();
+        expect(await goesOn()).toBe(false);
+        expect(await lines()).toEqual([]);
+        expect(await states()).toMatchObject([{ state: "ended" }]);
+      },
+    );
+
+    test.each(["emergency_stopped", "conversation_hidden"])(
+      "does not go on once it was ended as %s",
+      async (reason) => {
+        await stopped();
+        await run("UPDATE turns SET status = 'failed', terminal_reason = $1", [
+          reason,
+        ]);
+        await connect();
+        expect(await goesOn()).toBe(false);
+      },
+    );
+
+    test("goes on after a person had it continued themselves", async () => {
+      const of = await directSession();
+      await stop(of, "user");
+      await carriedOn(of, "continuation");
+      await run(
+        "UPDATE turns SET requester_auth = requester_auth - 'carried_from', prepended_turn = 1, prepend_skip_reason = 'continuation' WHERE sequence = 2",
+      );
+      await connect();
+      expect(await goesOn()).toBe(true);
+    });
+
+    test("a call its later turn made counts as done", async () => {
+      const of = await directSession();
+      await stop(of, "user");
+      await ranAgain(of);
+      await connect();
+      const id = await oneDue();
+      await run(
+        `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
+         VALUES (gen_random_uuid(), $1, 'call_mcp', jsonb_build_object('session_id', $2::text, 'turn_id', '2'), 'accepted', jsonb_build_object('workspace_server_id', $3::text))`,
+        [WORKSPACE, of.sessionId, LINEAR],
+      );
+      expect(await waits().takeUp(id)).toBeNull();
+      expect(await states()).toMatchObject([{ state: "went_on" }]);
+    });
+
+    test("is asked about in the thread by its last turn that needs the account, for the post it began with", async () => {
+      const of = await threadSession();
+      await need(of);
+      await carriedOn(of, "boundary_stop", "running");
+      await run(
+        "UPDATE turns SET ended_at = now() - interval '2 minutes' WHERE sequence = 1",
+      );
+      expect(await store().due(10)).toEqual([]);
+      expect(
+        await noteAccountNeed(db, {
+          sessionId: of.sessionId,
+          turn: 2,
+          serverId: LINEAR,
+        }),
+      ).toBe(true);
+      await run(
+        "UPDATE turns SET status = 'completed', ended_at = now() - interval '2 minutes'",
+      );
+      await run("UPDATE turns SET status = 'interrupted' WHERE sequence = 1");
+      const dues = await store().due(10);
+      const askable = [];
+      for (const due of dues) {
+        if ((await store().standing(due)).askable) askable.push(due);
+      }
+      expect(askable).toMatchObject([{ turn: 2 }]);
+      await run(
+        "UPDATE mcp_account_asks SET state = 'chosen', offered = '{allow,decline}', chosen = 'allow', remember = false, chosen_at = now() WHERE turn_sequence = 2",
+      );
+      expect(await store().chosen(askable[0]?.id as string)).toMatchObject({
+        message: { channel_id: "C0ROOM", ts: "1700000000.000200" },
+      });
+    });
+
+    test("a turn that takes it on does not say again what its wait is told by", async () => {
+      const of = await directSession();
+      await stop(of, "user");
+      await carriedOn(of, "boundary_stop");
+      await run(
+        "UPDATE turns SET sign_in_again = $2::jsonb WHERE session_id = $1 AND sequence = 2",
+        [of.sessionId, JSON.stringify([{ id: LINEAR, name: "linear" }])],
+      );
+      const said = () =>
+        db
+          .select({ unused: ownAccountsUnusedOfTurn })
+          .from(schema.turns)
+          .innerJoin(
+            schema.sessions,
+            eq(schema.sessions.id, schema.turns.sessionId),
+          )
+          .where(
+            and(
+              eq(schema.turns.sessionId, of.sessionId),
+              eq(schema.turns.sequence, 2),
+            ),
+          );
+      expect(await said()).toEqual([{ unused: null }]);
+      await run("DELETE FROM mcp_connection_waits");
+      expect(await said()).toMatchObject([{ unused: [{ server: "linear" }] }]);
+    });
+
+    test("is asked about though only the turn cut off needed the account", async () => {
+      const of = await threadSession();
+      await need(of);
+      await carriedOn(of, "boundary_stop");
+      await run("UPDATE turns SET ended_at = now() - interval '2 minutes'");
+      expect((await store().standing(await dueOne())).askable).toBe(true);
+    });
+  });
+
+  describe("in a session a person stopped", () => {
+    /** What a stop of MINJI's leaves (`session_stops`). */
+    const stopAsked = (
+      of: Session,
+      left: { turn?: number; ownOnly?: boolean } = {},
+    ) =>
+      run(
+        `INSERT INTO session_stops (session_id, idempotency_key, cancelled, running_turn_id, held_by, own_input_of)
+         VALUES ($1, gen_random_uuid()::text, 1, $2, $3::jsonb, $4)`,
+        [
+          of.sessionId,
+          left.turn?.toString() ?? null,
+          left.ownOnly
+            ? null
+            : JSON.stringify({ principal: { kind: "user", id: MINJI } }),
+          left.ownOnly ? MINJI : null,
+        ],
+      );
+    const calledOff = (of: Session) =>
+      run(
+        "INSERT INTO turns (session_id, sequence, message, status, terminal_reason, requester_kind, requester_id, ended_at) VALUES ($1, 2, 'next', 'cancelled', 'stop_requested', 'user', $2, now())",
+        [of.sessionId, MINJI],
+      );
+
+    beforeEach(() => run("DELETE FROM session_stops"));
+
+    test.each([
+      ["their own account", "user", `user:${MINJI}`],
+      ["the agent's account", "agent", `agent:${AGENT}`],
+    ] as const)(
+      "work that had ended for want of %s does not go on by a connection",
+      async (_name, account, subject) => {
+        const of =
+          account === "user" ? await directSession() : await threadSession();
+        if (account === "agent") {
+          await agentAccountIn();
+          await takes("{agent}");
+        }
+        await stop(of, account);
+        await ended(of);
+        await calledOff(of);
+        await stopAsked(of);
+        await run("DELETE FROM slack_outbox");
+        await connect(LINEAR, "active", subject);
+        expect(await goesOn()).toBe(false);
+        expect(await states()).toMatchObject([{ state: "ended" }]);
+        expect(await lines()).toEqual([]);
+      },
+    );
+
+    test("work asked for since goes on", async () => {
+      const of = await directSession();
+      await stopAsked(of);
+      await run(
+        "UPDATE turns SET sent_by_person = true, delivery_started_at = now() + interval '1 second'",
+      );
+      await stop(of, "user");
+      await ended(of);
+      await connect();
+      expect(await goesOn()).toBe(true);
+    });
+
+    test.each([
+      ["stopped the session", {}],
+      ["stopped their own turn", { ownOnly: true }],
+    ])("a turn lost once a person %s does not go on", async (_name, left) => {
+      const of = await directSession();
+      await stop(of, "user");
+      await stopAsked(of, { turn: 1, ...left });
+      await run(
+        "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost', ended_at = now()",
+      );
+      await connect();
+      expect(await goesOn()).toBe(false);
+    });
+
+    test("nor does the turn that took it on, lost once it was stopped", async () => {
+      const of = await directSession();
+      await stop(of, "user");
+      await carriedOn(of, "boundary_stop");
+      await stopAsked(of, { turn: 2, ownOnly: true });
+      await run(
+        "UPDATE turns SET status = 'failed', terminal_reason = 'worker_lost', ended_at = now() WHERE sequence = 2",
+      );
+      await connect();
+      expect(await goesOn()).toBe(false);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+    });
+
+    test("they are still asked about their own account, and their answer is carried out", async () => {
+      const of = await threadSession();
+      await need(of);
+      await answered(of);
+      await calledOff(of);
+      await stopAsked(of);
+      const due = await dueOne();
+      expect((await store().standing(due)).askable).toBe(true);
+      await store().opened(due.id, ["review", "decline"]);
+      await run(
+        "UPDATE mcp_account_asks SET state = 'chosen', chosen = 'review', remember = false, chosen_at = now()",
+      );
+      expect(await store().chosen(due.id)).toMatchObject({ choice: "review" });
+    });
+  });
+
+  /** MINJI's work in the channel, which the agent's account would mend. */
+  async function channelWork(asked: Asked = {}) {
+    const of = await threadSession(asked);
+    await agentAccountIn();
+    await takes("{agent}");
+    return of;
+  }
+  const connectAgent = () => connect(LINEAR, "active", `agent:${AGENT}`);
+  /** Turn `sequence` was given a post by one Slack said is `standing`. */
+  const heard = (standing: string, sequence = 1) =>
+    run("UPDATE turns SET text_authors = $1::jsonb WHERE sequence = $2", [
+      JSON.stringify([
+        { kind: "slack_user", team_id: "T0ACME", id: "U0OTHER", standing },
+      ]),
+      sequence,
+    ]);
+  /** What goes out now, as it does. */
+  const goingOut = async () =>
+    (
+      await createPostgresSlackOutboxStore(db).claim({
+        limit: 10,
+        leaseMs: 30_000,
+      })
+    )
+      .filter(({ body }) => !body.by_dm)
+      .map(({ body }) => ({ text: body.text, connects: body.connects }));
+  const PLAIN = [
+    { text: expect.not.stringContaining("이어서"), connects: undefined },
+  ];
+  const offered = async () => {
+    const { rows } = await run("SELECT id FROM mcp_connection_waits");
+    const ids = rows.map(({ id }) => id as string);
+    return (await connectionWaitOffers(db, ids)).size;
+  };
+
+  describe("goes on by a connection only for people of the company", () => {
+    beforeEach(() =>
+      run(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+        [WORKSPACE, MINJI],
+      ),
+    );
+
+    test.each([
+      ["a guest's words", "guest"],
+      ["the words of someone of another organization", "external"],
+      ["the words of someone unknown", "unknown"],
+    ])(
+      "with %s in it, it is told of once with nothing promised, and waits for a person",
+      async (_name, standing) => {
+        const of = await channelWork();
+        await heard(standing);
+        expect(await needs().waitFor({ ...of, server: "linear" })).toBe("told");
+        await stop(of, "agent");
+        expect(await offered()).toBe(0);
+        expect(await goingOut()).toEqual(PLAIN);
+        await ended(of);
+        await connectAgent();
+        expect(await goesOn()).toBe(false);
+        expect(await states()).toMatchObject([{ state: "ended" }]);
+        expect(await lines()).toHaveLength(1);
+      },
+    );
+
+    test("with a member's words alone in it, it goes on", async () => {
+      const of = await channelWork();
+      await heard("member");
+      await stop(of, "agent");
+      expect(await offered()).toBe(1);
+      expect(await goingOut()).toMatchObject([
+        { text: expect.stringContaining("이어서"), connects: {} },
+      ]);
+      await ended(of);
+      await connectAgent();
+      expect(await goesOn()).toBe(true);
+    });
+
+    test("asked for by a guest, it does not though a member had it continued", async () => {
+      const of = await channelWork({ slackKind: "guest" });
+      await continuedBy(of, JUN);
+      await stop(of, "agent", 2);
+      expect(await offered()).toBe(0);
+      expect(await goingOut()).toEqual(PLAIN);
+      await run("UPDATE turns SET status = 'completed' WHERE sequence = 2");
+      await connectAgent();
+      expect(await goesOn()).toBe(false);
+    });
+
+    test("heard in a later turn of it, they end what was promised before", async () => {
+      const of = await channelWork();
+      await heard("member");
+      await stop(of, "agent");
+      expect(await offered()).toBe(1);
+      await carriedOn(of, "continuation", "running");
+      await heard("guest", 2);
+      await run(
+        "UPDATE turns SET delivery_started_at = now() + interval '1 second' WHERE sequence = 2",
+      );
+      expect(await waits().due(10)).toEqual([]);
+      expect(await offered()).toBe(0);
+      await run(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE sequence = 2",
+      );
+      await connectAgent();
+      expect(await goesOn()).toBe(false);
+    });
+
+    test("heard since it was found due, they are counted as it is taken up", async () => {
+      const of = await channelWork();
+      await heard("member");
+      await stop(of, "agent");
+      await ended(of);
+      await connectAgent();
+      const id = await oneDue();
+      await heard("guest");
+      expect(await waits().takeUp(id)).toBeNull();
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+    });
+  });
+
+  describe("and a stop of its session", () => {
+    beforeEach(() =>
+      client.exec("DELETE FROM session_stops; DELETE FROM turns"),
+    );
+    const linked = async (userId: string) =>
+      (
+        await run(
+          "SELECT id, revision FROM linked_accounts WHERE user_id = $1",
+          [userId],
+        )
+      ).rows[0] as { id: string; revision: number };
+    /** A person, as a message of theirs in Slack comes in. */
+    async function person(userId: string) {
+      const caller = callerFor(
+        {
+          kind: "user",
+          id: userId,
+          workspace_id: WORKSPACE,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        } as unknown as Parameters<typeof callerFor>[0],
+        { kind: "web" },
+        crypto.randomUUID(),
+      );
+      const { id, revision } = await linked(userId);
+      return {
+        ...caller,
+        ownerId: WORKSPACE,
+        subject: {
+          ...caller.subject,
+          surface: { kind: "slack", slack_user_kind: "member" },
+        },
+        actor: {
+          ...caller.actor,
+          principal: { kind: "installation", id: INSTALL },
+          linkedAccount: { id, revision: Number(revision) },
+          slackUserKind: "member",
+        },
+      } as unknown as Caller;
+    }
+    const stops = async (of: Session, by = MINJI) =>
+      createPostgresSessionStops(db).cancelQueued({
+        principal: await person(by),
+        sessionId: of.sessionId,
+        idempotencyKey: crypto.randomUUID(),
+      });
+    const turns = async () =>
+      (
+        await run(
+          "SELECT sequence, status FROM turns WHERE sequence > 1 ORDER BY sequence",
+        )
+      ).rows;
+    /** The pass, with the store's own append; `at` stops it at either side. */
+    const goOnWith = async (at: {
+      judged?: () => Promise<unknown>;
+      queued?: () => Promise<unknown>;
+    }) => {
+      const pass = createConnectionWaitPass({
+        store: waits(),
+        judge: async (wait) => {
+          await at.judged?.();
+          return {
+            status: "allowed",
+            subject: {
+              actor_user_id: wait.requesterUserId,
+              surface: { kind: "slack" },
+            },
+          } as never;
+        },
+        codeChannels: { ofLink: async () => "no" },
+        sessions: {
+          appendMessage: async (caller, sessionId, input) => {
+            const principal = await person(caller.actor?.userId as string);
+            const { outcome } = await createPostgresSessionUnitOfWork(
+              db,
+            ).appendInputAtomic({
+              principal,
+              callerSubject: principal.subject,
+              sessionId,
+              idempotencyKey: input.idempotencyKey,
+              payloadHash: "p",
+              message: input.body.message,
+              limits: { storageLimitBytes: 1e15 },
+              channel: "slack",
+              origin: input.origin,
+            } as unknown as Parameters<
+              ReturnType<
+                typeof createPostgresSessionUnitOfWork
+              >["appendInputAtomic"]
+            >[0]);
+            if (outcome !== "accepted") {
+              throw new SessionServiceError("REQUEST_STALE", outcome);
+            }
+            await at.queued?.();
+            return {} as never;
+          },
+        },
+        logger: { warn() {} },
+      });
+      return pass({ limit: 10, deadline: Date.now() + 60_000 });
+    };
+    /** Ready to run: an agent with a budget and a team, and a stored post. */
+    async function runnable() {
+      const of = await stopped();
+      await setWaitBudget(
+        db,
+        { workspaceId: WORKSPACE, agentId: AGENT } as never,
+        100,
+      );
+      await joinFixtureTeam(db, WORKSPACE, MINJI);
+      await run(
+        "UPDATE agents SET managing_team_id = (SELECT id FROM member_teams WHERE workspace_id = $1 LIMIT 1)",
+        [WORKSPACE],
+      );
+      await run(
+        `UPDATE turns SET slack_message = slack_message || '{"thread_ts":null,"permalink":null}'`,
+      );
+      return of;
+    }
+
+    test("[보안] what goes on by a connection, each time, goes with a deleted request that the work before it was told of", async () => {
+      const [TOLD, ASKED, LATER] = [300, 400, 500].map(
+        (n) => `1700000000.000${n}`,
+      ) as [string, string, string];
+      const of = await runnable();
+      const asks = async (ts: string) => {
+        const principal = await person(MINJI);
+        const { outcome } = await createPostgresSessionUnitOfWork(
+          db,
+        ).appendInputAtomic({
+          principal,
+          callerSubject: principal.subject,
+          sessionId: of.sessionId,
+          idempotencyKey: ts,
+          payloadHash: "p",
+          message: "and this",
+          limits: { storageLimitBytes: 1e15 },
+          channel: "slack",
+          origin: messageOrigin({
+            team_id: "T0ACME",
+            channel_id: "D0MINJI",
+            ts,
+            thread_ts: null,
+            permalink: null,
+          }),
+        } as unknown as Parameters<
+          ReturnType<
+            typeof createPostgresSessionUnitOfWork
+          >["appendInputAtomic"]
+        >[0]);
+        expect(outcome).toBe("accepted");
+      };
+      /** Turn `turn` stops for want of the account, which is then connected. */
+      const stopsAndGoesOn = async (turn: number) => {
+        await stop(of, "user", turn);
+        await ended(of);
+        await run("DELETE FROM workspace_mcp_connections");
+        await connect();
+        expect(await goOnWith({})).toEqual({ wentOn: 1 });
+      };
+      // The third is told of the second, whose work was not saved.
+      await asks(TOLD);
+      await run("UPDATE turns SET delivery_started_at = now()");
+      await asks(ASKED);
+      await run(
+        "UPDATE turns SET quoted_after = 1, quoted_through = 2 WHERE sequence = 3",
+      );
+      await stopsAndGoesOn(3);
+      await stopsAndGoesOn(4);
+      await ended(of);
+      await asks(LATER);
+      expect((await turns()).map(({ sequence }) => sequence)).toEqual([
+        2, 3, 4, 5, 6,
+      ]);
+      const goneWith = async (ts: string) => {
+        await run(
+          "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, 'T0ACME', 'D0MINJI', $2, now())",
+          [WORKSPACE, ts],
+        );
+        const judged = await judgedTurnsOf(db, of.sessionId);
+        await run("DELETE FROM deleted_sources");
+        return [...judged.turns].sort();
+      };
+      const each = async () => [
+        await goneWith(TOLD),
+        await goneWith(ASKED),
+        await goneWith(LATER),
+        await goneWith("1700000000.000900"),
+      ];
+      const expected = [[2, 3, 4, 5], [3, 4, 5], [6], []];
+      expect(await each()).toEqual(expected);
+      // Nothing of the wait or of how its message was taken is needed for it.
+      await client.exec(
+        "DELETE FROM mcp_connection_waits; DELETE FROM idempotency_keys; DELETE FROM receipts",
+      );
+      expect(await each()).toEqual(expected);
+    });
+
+    test("that waits for nothing else stops it, and no connection goes on with it", async () => {
+      const of = await runnable();
+      expect(await offered()).toBe(1);
+      expect(await stops(of)).toMatchObject({
+        outcome: "cancelled",
+        cancelled: 0,
+        waits: 1,
+        runningTurnId: null,
+      });
+      expect(await offered()).toBe(0);
+      expect(await goingOut()).toEqual(PLAIN);
+      // Nothing is left to stop.
+      expect(await stops(of)).toMatchObject({ waits: 0 });
+      await connect();
+      expect(await goOnWith({})).toEqual({ wentOn: 0 });
+      expect(await turns()).toEqual([]);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+      expect(await lines()).toHaveLength(1);
+    });
+
+    test("holds once a person spoke again: what they ask for then waits anew", async () => {
+      const of = await runnable();
+      await stops(of);
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth, text_authors, sent_by_person, delivery_started_at)
+         SELECT session_id, 2, 'once more', 'running', attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth, '[]', true, now() + interval '1 second' FROM turns`,
+      );
+      expect(await offered()).toBe(0);
+      await stop(of, "user", 2);
+      expect(await offered()).toBe(1);
+      await run(
+        "UPDATE turns SET status = 'completed', ended_at = now() + interval '2 seconds' WHERE sequence = 2",
+      );
+      await connect();
+      const wentOn = [];
+      for (const id of await waits().due(10)) {
+        const wait = await waits().takeUp(id);
+        if (wait !== null) wentOn.push(wait);
+      }
+      expect(wentOn).toHaveLength(1);
+      expect((await lines()).map(({ tells }) => tells)).not.toContain(
+        "tool.passed",
+      );
+    });
+
+    test("by one who may stop only their own ends what they asked for alone", async () => {
+      const of = await runnable();
+      await moveToChannel(db, of.sessionId, "public_channel");
+      await run(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [WORKSPACE, JUN],
+      );
+      await run("UPDATE session_shares SET scope = 'workspace'");
+      // Everyone may use the agent, and speak in what it does in the open.
+      const open = {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        scope: "workspace",
+      };
+      await db
+        .insert(schema.agentUsage)
+        .values(open)
+        .onConflictDoUpdate({ target: schema.agentUsage.agentId, set: open });
+      expect(await offered()).toBe(1);
+      expect(await stops(of, JUN)).toMatchObject({ waits: 0, turnAlone: true });
+      expect(await offered()).toBe(1);
+      await takes("{workspace}");
+      await run("UPDATE mcp_connection_waits SET account = NULL");
+      await run("UPDATE mcp_connection_waits SET requester_user_id = $1", [
+        JUN,
+      ]);
+      expect(await stops(of, JUN)).toMatchObject({ waits: 1, turnAlone: true });
+      expect(await offered()).toBe(0);
+    });
+
+    test("that ends the turn it runs, from the web, ends what waits there too", async () => {
+      const of = await runnable();
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, text_authors)
+         SELECT session_id, 2, 'more', 'running', attempt_id, requester_kind, requester_id, actor_id, '[]' FROM turns`,
+      );
+      expect(
+        (
+          await createPostgresTurnInterrupts(db).interruptAtomic({
+            principal: await person(MINJI),
+            sessionId: of.sessionId,
+            idempotencyKey: crypto.randomUUID(),
+            payloadHash: "p",
+            targetTurnId: "2",
+          })
+        ).outcome,
+      ).toBe("accepted");
+      expect(
+        (await run("SELECT needs_person FROM mcp_connection_waits")).rows,
+      ).toEqual([{ needs_person: "stopped" }]);
+    });
+
+    test("made after it was taken up, and before its message, keeps the message out", async () => {
+      const of = await runnable();
+      await connect();
+      const judged = async () =>
+        expect(await stops(of)).toMatchObject({ cancelled: 0, waits: 1 });
+      expect(await goOnWith({ judged })).toEqual({ wentOn: 0 });
+      expect(await turns()).toEqual([]);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+      expect(await goOnWith({})).toEqual({ wentOn: 0 });
+      expect(await turns()).toEqual([]);
+    });
+
+    test("a post of someone from outside that comes in after it was taken up, and before its message, keeps the message out", async () => {
+      const of = await runnable();
+      await connect();
+      const before = (await lines()).length;
+      const judged = () =>
+        run(
+          `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id, requester_auth)
+           VALUES ($1, 2, 'something else', 'queued', 'user', $2, $3)`,
+          [of.sessionId, JUN, JSON.stringify(slackLink("guest"))],
+        );
+      expect(await goOnWith({ judged })).toEqual({ wentOn: 0 });
+      expect(await turns()).toEqual([{ sequence: 2, status: "queued" }]);
+      expect(await states()).toMatchObject([{ state: "ended" }]);
+      expect((await lines()).slice(before)).toMatchObject([
+        { text: expect.stringContaining("이어서 하지 않았어요") },
+      ]);
+      await run("UPDATE turns SET status = 'completed' WHERE sequence = 2");
+      expect(await goOnWith({})).toEqual({ wentOn: 0 });
+      expect(await turns()).toHaveLength(1);
+    });
+
+    test("made once its message is queued takes the message back", async () => {
+      const of = await runnable();
+      await connect();
+      const queued = async () =>
+        expect(await stops(of)).toMatchObject({ cancelled: 1 });
+      await goOnWith({ queued });
+      expect(await turns()).toEqual([{ sequence: 2, status: "cancelled" }]);
+      expect(await goOnWith({})).toEqual({ wentOn: 0 });
+      expect(await turns()).toHaveLength(1);
+    });
+  });
+
+  test("taken up before other work began, it goes on only if it was queued by then", async () => {
+    const of = await stopped();
+    await connect();
+    const id = await oneDue();
+    expect(await waits().takeUp(id)).not.toBeNull();
+    await run("DELETE FROM slack_outbox");
+    await run(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'something else', 'completed')",
+      [of.sessionId],
+    );
+    await run(
+      `INSERT INTO idempotency_keys (principal, operation, resource, key, payload_hash, receipt_id)
+       VALUES ($1, 'append_message', $2, $3, '', gen_random_uuid())`,
+      [WORKSPACE, of.sessionId, `mcp_connected:${id}`],
+    );
+    expect(await waits().takeUp(id)).toBeNull();
+    expect(await states()).toMatchObject([{ state: "went_on" }]);
+    expect(await lines()).toEqual([]);
+    // Not queued: the talk moved on, and they are told so.
+    await run("DELETE FROM idempotency_keys");
+    await run("UPDATE mcp_connection_waits SET state = 'going_on'");
+    expect(await waits().takeUp(id)).toBeNull();
+    expect(await states()).toMatchObject([{ state: "ended" }]);
+    expect(await lines()).toMatchObject([{ tells: "tool.passed" }]);
+  });
+
+  test.each([
+    ["on the web", { web: true }],
+    ["by a guest", { slackKind: "guest" }],
+    ["by a routine", { requester: { kind: "routine", id: MINJI } }],
+  ] as [string, Asked][])(
+    "a turn asked %s waits for nothing",
+    async (_name, asked) => {
+      await agentAccountIn();
+      await takes("{agent}");
+      const of = await threadSession(asked);
+      expect(await needs().unconnected(of)).toEqual([]);
+      await stop(of, "agent");
+      expect(await states()).toEqual([]);
+    },
+  );
+});
+
+describe("a question that waits for its person to connect the account", () => {
+  async function waiting() {
+    const of = await threadSession();
+    await need(of);
+    await answered(of);
+    const { id } = await dueOne();
+    await store().opened(id, ["decline"]);
+    return id;
+  }
+
+  test("is asked anew once they did, open for a day from then", async () => {
+    const id = await waiting();
+    expect(await store().due(10)).toEqual([]);
+    await connect();
+    expect(await dueOne()).toMatchObject({ id, connectedSince: true });
+    await run(
+      "UPDATE mcp_account_asks SET expires_at = now() + interval '1 minute'",
+    );
+    expect(await store().opened(id, ["review", "decline"])).toBe(true);
+    // Asked once: it waits for their answer now, not for an account.
+    expect(await store().due(10)).toEqual([]);
+    expect(
+      (
+        await run(
+          "SELECT state, offered, expires_at > now() + interval '23 hours' AS a_day FROM mcp_account_asks",
+        )
+      ).rows,
+    ).toEqual([{ state: "open", offered: ["review", "decline"], a_day: true }]);
+  });
+
+  test("is over a day after it was asked", async () => {
+    const id = await waiting();
+    await connect();
+    await run(
+      "UPDATE mcp_account_asks SET opened_at = opened_at - interval '1 day', expires_at = now()",
+    );
+    expect(await store().due(10)).toEqual([]);
+    expect(await store().opened(id, ["review", "decline"])).toBe(false);
   });
 });
 
@@ -946,8 +2566,8 @@ describe("the line under the turn's answer", () => {
       "state = 'chosen', chosen = 'decline', remember = false, chosen_at = now()",
     ],
     [
-      "nobody chose in time",
-      "opened_at = now() - interval '2 days', expires_at = now() - interval '1 day'",
+      "nobody connected the account in time",
+      "offered = '{decline}', opened_at = now() - interval '2 days', expires_at = now() - interval '1 day'",
     ],
     ["nobody was asked after all", "state = 'dropped'"],
   ])("says the work stopped once %s, and is drawn again", async (_why, set) => {
