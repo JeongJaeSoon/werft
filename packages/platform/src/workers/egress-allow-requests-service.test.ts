@@ -71,6 +71,7 @@ function serviceAnswering(method: Method, result: unknown) {
       returnOpen: method === "returnOpen" ? answer : unreached,
       openAddress: async () => ({ host: "api.example.com", port: 443 }),
       list: unreached,
+      refusedTurnAskedBy: unreached,
     },
     judge: async () => ({ network: "public" }) as never,
   });

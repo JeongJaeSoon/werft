@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ADDRESS_ASK_EVENT_TOOL,
   type SessionDetail,
+  type SessionRefusedAddress,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
@@ -113,12 +114,35 @@ const requested = (state: "open" | "allowed", decidedAt: string | null) => ({
   last_returned: null,
 });
 
+/** What the server shows a member of the turns they asked for. */
+const refused = (
+  over: Partial<SessionRefusedAddress>,
+): SessionRefusedAddress => ({
+  turn_id: "1",
+  agent_id: AGENT_ID,
+  host: "api.example.com",
+  port: 443,
+  reasons: ["not_listed"],
+  last_reason: "not_listed",
+  methods: [],
+  hints: [],
+  blocked: false,
+  allowed: false,
+  secret_levels: [],
+  request: null,
+  notice: null,
+  action: null,
+  ...over,
+});
+
 function routes({
   readable = true,
+  asksAny = undefined as boolean | undefined,
   state = "active",
   result = card as unknown,
   name = ADDRESS_ASK_EVENT_TOOL,
   asked = [] as unknown[],
+  own = [] as SessionRefusedAddress[],
 } = {}) {
   return {
     ...agentServer().routes,
@@ -128,6 +152,8 @@ function routes({
     [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
       json(200, { answerable: true, items: [] }),
     [`GET /v1/sessions/${SESSION_ID}/events`]: offered(result, name),
+    [`GET /v1/sessions/${SESSION_ID}/refused-addresses`]: () =>
+      json(200, { items: own, may_request_any: asksAny ?? readable }),
     [`GET ${ASKS}`]: () => json(200, { items: asked, next_cursor: null }),
     [`POST ${ASKS}`]: () =>
       json(200, { outcome: "created", request: requested("open", null) }),
@@ -189,8 +215,47 @@ describe("세션 화면: 막힌 주소의 허용을 요청하는 카드", () => 
     expect(await screen.findByRole("button", { name: BUTTON })).toBeTruthy();
   });
 
+  test("일을 시킨 멤버는 서버가 자기 것으로 보인 주소를 요청한다", async () => {
+    const { api } = renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes({ readable: false, own: [refused({ action: "request" })] }),
+    );
+    const offer = await screen.findByText(`에이전트가 적은 까닭: ${WHY}`);
+    const alert = offer.closest("[data-slot=session-address-ask]");
+    if (!(alert instanceof HTMLElement)) throw new Error("no card");
+    expect(within(alert).getByRole("button", { name: BUTTON })).toBeTruthy();
+    expect(
+      api.calls.filter(({ method, path }) => method === "GET" && path === ASKS),
+    ).toEqual([]);
+  });
+
+  test("일을 시킨 멤버가 이미 요청한 카드는 단추 없이 남는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes({
+        readable: false,
+        own: [
+          refused({
+            request: { id: crypto.randomUUID(), state: "open", reason: null },
+          }),
+        ],
+      }),
+    );
+    const offer = await screen.findByText(`에이전트가 적은 까닭: ${WHY}`);
+    expect(offer).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: BUTTON })).toHaveLength(0);
+  });
+
   test.each([
     ["막힌 주소를 볼 수 없는 사람", { readable: false }],
+    ["접속 기록은 보지만 요청할 수 없는 사람", { asksAny: false }],
+    [
+      "다른 주소만 막힌 멤버",
+      {
+        readable: false,
+        own: [refused({ host: "other.example.com", action: "request" })],
+      },
+    ],
     ["카드를 내지 못한 호출", { result: { error: { code: "turn_over" } } }],
     [
       "이름이 비슷한 다른 서버의 도구",

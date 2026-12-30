@@ -51,6 +51,7 @@ import {
 } from "./channel-ceiling.ts";
 import { createChannelDoors, holds, same, viewerOf } from "./channel-doors.ts";
 import {
+  closedToOutsiders,
   createOutsiderStanding,
   type GuestStanding,
   type OutsiderStanding,
@@ -1042,6 +1043,8 @@ export function createAuthorizationPolicy(
       ) {
         return ["role", scopes];
       }
+      const standing = () => outsiderOf(reading, surface);
+      if (await closedToOutsiders(action, standing)) return ["role", scopes];
     } else if (scope === undefined || !scopes.includes(scope)) {
       return ["role", scopes];
     } else if (

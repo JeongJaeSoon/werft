@@ -2,7 +2,9 @@ import {
   agentIdParamsSchema,
   listAgentEgressLogQuerySchema,
   listEgressLogResponseSchema,
+  listSessionRefusedAddressesResponseSchema,
   listWorkspaceEgressLogQuerySchema,
+  sessionIdParamsSchema,
 } from "@werft-ai/contracts";
 import type { EgressLogReadService } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
@@ -18,6 +20,21 @@ export function registerEgressLogRoutes(
       service.listWorkspaceEgressLog(context.get("caller"), query),
     );
     return jsonWithSchema(context, listEgressLogResponseSchema, page);
+  });
+
+  apiRoute(router, "listSessionRefusedAddresses", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const page = await mapped(() =>
+      service.listSessionRefusedAddresses(
+        context.get("caller"),
+        params.id.toLowerCase(),
+      ),
+    );
+    return jsonWithSchema(
+      context,
+      listSessionRefusedAddressesResponseSchema,
+      page,
+    );
   });
 
   apiRoute(router, "listAgentEgressLog", async (context) => {

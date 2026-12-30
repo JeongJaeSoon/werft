@@ -42,6 +42,8 @@ type Rule = {
   viewOnlyRefused?: true;
   /** Of the sessions, only a frozen one, so a relation alone does not settle it. */
   frozenOnly?: true;
+  /** Refused to a guest and another organization's person, whatever relation they hold. */
+  membersOnly?: true;
   /** Recorded when allowed, besides every action with needs or a conversation's. */
   recordAllowed?: true;
   /**
@@ -161,7 +163,10 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "egress_destination.read": {
     needs: { workspace: "owner", agent: "team_member" },
   },
-  "egress_request.create": { needs: { workspace: "owner", agent: "manager" } },
+  "egress_request.create": {
+    needs: { workspace: "owner", agent: "manager" },
+    membersOnly: true,
+  },
   "installation.settings.manage": { needs: { workspace: "owner" } },
   "login_method.manage": { needs: { workspace: "primary_owner" } },
   "session_cleanup.manage": { needs: { workspace: "primary_owner" } },
@@ -217,6 +222,9 @@ export const VIEW_ONLY_REFUSED_ACTIONS = actionsWhere(
 );
 export const FROZEN_ONLY_ACTIONS = actionsWhere(
   (rule) => rule.frozenOnly === true,
+);
+export const MEMBERS_ONLY_ACTIONS = actionsWhere(
+  (rule) => rule.membersOnly === true,
 );
 export const AGENT_READ_ACTIONS = actionsWhere(
   (rule) => rule.judged === "agent_read",

@@ -16,7 +16,7 @@ export const SLACK_ADDRESS_ASK_NOTICES = {
     addressAskShut:
       "{address}는 워크스페이스 오너가 막아 둔 주소라 요청할 수 없어요",
     addressAskNoRight:
-      "허용 요청은 에이전트 관리자와 워크스페이스 오너만 보낼 수 있어요",
+      "허용 요청은 이 일을 시킨 멤버, 에이전트 관리자, 워크스페이스 오너만 보낼 수 있어요",
     addressAskUnavailable:
       "지금은 허용을 요청하지 못했어요. 잠시 뒤 다시 눌러 주세요",
   },
@@ -33,7 +33,7 @@ export const SLACK_ADDRESS_ASK_NOTICES = {
     addressAskShut:
       "{address} はワークスペースのオーナーがブロックした宛先のため、依頼できません",
     addressAskNoRight:
-      "許可を依頼できるのは、エージェントの管理者とワークスペースのオーナーだけです",
+      "許可を依頼できるのは、この作業を頼んだメンバー、エージェントの管理者、ワークスペースのオーナーだけです",
     addressAskUnavailable:
       "今は許可を依頼できませんでした。しばらくしてからもう一度押してください",
   },
@@ -50,7 +50,7 @@ export const SLACK_ADDRESS_ASK_NOTICES = {
     addressAskShut:
       "{address} can't be asked for: a workspace owner has blocked it",
     addressAskNoRight:
-      "Only a manager of this agent or a workspace owner can ask for an address",
+      "Only the member who asked for this work, a manager of this agent or a workspace owner can ask for an address",
     addressAskUnavailable:
       "The request couldn't be sent right now. Press again in a moment",
   },

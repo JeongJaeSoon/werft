@@ -13,7 +13,12 @@ import {
 } from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system/entry-rules";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { presentTeamSince, sessionShownTo } from "../access-control/index.ts";
+import {
+  agentsNamedInSessions,
+  presentTeamSince,
+  sessionShownTo,
+  userKindNow,
+} from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import { decodeEgressLogCursor, encodeEgressLogCursor } from "../cursors.ts";
 import { agentApiConnectionFieldsOfEach } from "../extensions/index.ts";
@@ -29,6 +34,8 @@ import {
   sessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnsAskedByEach } from "./attempt-requesters.ts";
+import { askersOf } from "./egress-allow-requests.ts";
 import { plainAllow } from "./egress-bundle-match.ts";
 import {
   FOLDED_REFUSALS,
@@ -36,6 +43,7 @@ import {
   foldedReasons,
   refusalRows,
   refusalsOfAddress,
+  sessionAgentOf,
   utcDate,
 } from "./egress-denials.ts";
 
@@ -80,8 +88,116 @@ const countsOf = ({
     ? { requests: null, bytes_sent: null, bytes_received: null }
     : { requests, bytes_sent, bytes_received };
 
+/**
+ * Which of a session's turns ran the person's own request; none for anyone who
+ * is no member of the workspace.
+ */
+async function turnsAskedBy(
+  db: Database,
+  workspaceId: string,
+  sessionId: string,
+  sequences: Iterable<number>,
+  userId: string,
+): Promise<Set<number>> {
+  if ((await userKindNow(db, workspaceId, userId)) !== "member") {
+    return new Set();
+  }
+  const named = [...new Set(sequences)].map((sequence) => ({
+    sessionId,
+    sequence,
+  }));
+  const theirs = await turnsAskedByEach(db, named, [userId]);
+  return new Set(theirs.get(userId)?.map(({ sequence }) => sequence));
+}
+
 export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
   return {
+    sessionAgent: (sessionId) => sessionAgentOf(db, sessionId),
+
+    async refusalsOfSession(input) {
+      const workspaceId = input.workspaceId.toLowerCase();
+      const agentId = input.agentId ?? undefined;
+      const readerId = input.readerId.toLowerCase();
+      const { ownOnly, sessionId, presentTeamOnly } = input;
+      const rows = rowsOf<
+        FoldedRefusals & {
+          sequence: number | string;
+          host: string;
+          port: number | string;
+          last_at: Date | string;
+        }
+      >(
+        await db.execute(sql`
+          SELECT t.sequence, r.host, r.port, max(r.last_at) AS last_at,
+            ${FOLDED_REFUSALS}
+          FROM (${refusalRows({ workspaceId, agentId, presentTeamOnly })}) r
+          JOIN turns t ON t.id = r.turn_id AND t.ended_at IS NOT NULL
+          WHERE r.session_id = ${sessionId}::uuid
+          GROUP BY t.sequence, r.host, r.port
+          ORDER BY t.sequence, r.host, r.port`),
+      );
+      const theirs = ownOnly
+        ? await turnsAskedBy(
+            db,
+            workspaceId,
+            sessionId,
+            rows.map((row) => Number(row.sequence)),
+            readerId,
+          )
+        : null;
+      const lines = rows
+        .filter((row) => theirs === null || theirs.has(Number(row.sequence)))
+        .map(({ sequence, host, port, last_at, ...detail }) => ({
+          turn_id: String(sequence),
+          agent_id: input.agentId,
+          host,
+          port: Number(port),
+          last_at,
+          detail,
+        }));
+      if (lines.length === 0) return [];
+      const now = await stateOf(
+        db,
+        workspaceId,
+        lines,
+        agentId !== undefined && presentTeamOnly
+          ? presentTeamSince(sql`${agentId}::uuid`)
+          : sql`'-infinity'`,
+      );
+      const states = lines.map((line) => now(line));
+      const askers = await askersOf(
+        db,
+        states.flatMap(({ request }) => request?.id ?? []),
+      );
+      const told = await agentsNamedInSessions(db, { userId: readerId }, [
+        input.agentId,
+      ]);
+      return lines.map(({ detail, last_at: _, ...line }, n) => {
+        const { request, ...state } = states[n] as (typeof states)[number];
+        const { last_reason, ...refusal } = foldedReasons(detail);
+        const asked = askers.some(
+          (one) =>
+            one.request_id === request?.id &&
+            one.agent_id === input.agentId &&
+            one.user_id === readerId,
+        );
+        return {
+          ...line,
+          // Without it nothing is asked for: the ask itself is refused too.
+          agent_id: told.size > 0 ? line.agent_id : null,
+          ...refusal,
+          last_reason: last_reason ?? null,
+          ...state,
+          asked,
+          request: request && {
+            ...request,
+            // Why it was returned was told to those who asked.
+            reason: asked || !ownOnly ? request.reason : null,
+          },
+        };
+      });
+    },
+
     async list(input) {
       const workspaceId = input.workspaceId.toLowerCase();
       const agentId = input.agentId?.toLowerCase();
