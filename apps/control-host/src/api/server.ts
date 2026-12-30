@@ -1576,9 +1576,8 @@ const shutdown = createShutdown({ logger });
 shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
   once: true,
 });
-const titleEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
 const titleStore = createPostgresSessionTitleStore(db);
-if (titleEgressUrl === null) {
+if (judgeEgressUrl === null) {
   logger.info(
     "Generated session titles are off (SESSION_TITLE_EGRESS_URL unset)",
     {},
@@ -1800,7 +1799,7 @@ const workers = createWorkerGateway({
   },
   settingsCaughtUp: () => catalogRegistry.caughtUp(),
   meteredCalls: conversationCallGates(conversationCallStore),
-  ...(titleEgressUrl === null
+  ...(judgeEgressUrl === null
     ? {}
     : {
         titles: {
@@ -1808,8 +1807,8 @@ const workers = createWorkerGateway({
           titler: createSessionTitler({
             store: titleStore,
             catalog,
-            egressUrl: titleEgressUrl,
-            http: oneHostOutbound(titleEgressUrl, { private: true }),
+            egressUrl: judgeEgressUrl,
+            http: oneHostOutbound(judgeEgressUrl, { private: true }),
             onError: (error, context) =>
               logger.warn(
                 "Session title not generated; the derived one stays",
@@ -2016,7 +2015,8 @@ const runtimeEnrollment = startConversationRuntimeEnrollment({
   consoleOrigin,
   listener,
 });
-const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
+const judges = { authorization, hiddenAgentRefs: sessions.hiddenAgentRefs };
+const stream = consoleRoutes({ ...judges, db, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
   keyStore: new DatabaseApiKeyStore(db),

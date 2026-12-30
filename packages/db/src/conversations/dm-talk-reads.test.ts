@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
+  type ConversationTurnId,
   type ListDmThreadsQuery,
   listDmThreadsResponseSchema,
   readDmTalkResponseSchema,
@@ -26,6 +27,7 @@ import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
+import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
 import { createPostgresDmTalkReadStore } from "./dm-talk-reads.ts";
@@ -113,6 +115,19 @@ const handedOver = (sessionId: string, turnSequence: number, path: string) =>
     path,
   });
 
+/** What `act` told the open consoles of whose talk to read again. */
+async function toldBy(act: () => Promise<unknown>): Promise<string[]> {
+  const heard: string[] = [];
+  const stop = await client.listen("session_events", (payload) => {
+    if (payload.startsWith("talk:")) heard.push(payload);
+  });
+  await act();
+  await stop();
+  return heard;
+}
+const talkWord = (dm: Dm) =>
+  `talk:${world.workspaceId}:${dm.userId}:${world.agentId}`;
+
 const linesOf = (read: Awaited<ReturnType<typeof talkOf>>) =>
   read.items.map((item) =>
     item.kind === "message"
@@ -131,6 +146,21 @@ describe("a DM read as one talk", () => {
       in_slack: null,
     });
     expect((await threadsOf(dm)).items).toEqual([]);
+  });
+
+  test("is told of to its person's consoles for a message written in Slack, and for one refused before its turn waited", async () => {
+    const dm = await world.person();
+    let turnId = "" as ConversationTurnId;
+    expect(
+      await toldBy(async () => {
+        ({ turnId } = await dm.writeInSlack("from Slack"));
+      }),
+    ).toEqual([talkWord(dm)]);
+    expect(
+      await toldBy(() =>
+        createPostgresConversationCalls(db).endTurnAtomic({ turnId }),
+      ),
+    ).toEqual([talkWord(dm)]);
   });
 
   test("has the messages of the talk with the threads they went to, and an older conversation as the message it began with", async () => {
@@ -211,6 +241,33 @@ describe("a DM read as one talk", () => {
           : [],
       ),
     ).toEqual([[null, ["out/table.csv"]]]);
+  });
+
+  test("tells what a thread's work said on its own after its turn, each once, and nothing after a turn of the thread's own", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "build it");
+    await ended(asked.sessionId, 1, "Building.");
+    await work.saidAfter(asked.sessionId, 1, "Built.");
+    await work.saidAfter(asked.sessionId, 1, null);
+    await work.saidAfter(asked.sessionId, 1, "And tested.");
+    await work.saidInThread(dm, asked.sessionId, "and the docs?");
+    await ended(asked.sessionId, 2, "In a while.");
+    await work.saidAfter(asked.sessionId, 2, "Docs built.");
+    const read = await talkOf(dm);
+    const { items } = read;
+    expect(linesOf(read)).toEqual([
+      "build it",
+      "> Building.",
+      "> Built.",
+      "> And tested.",
+    ]);
+    expect(new Set(items.map(({ id }) => id)).size).toBe(4);
+    expect(items[2]).toMatchObject({
+      topic_id: asked.topicId,
+      session_id: asked.sessionId,
+      turn_id: "1",
+      status: "completed",
+    });
   });
 
   test("tells what a thread's work asks the person, open while it waits", async () => {
@@ -410,7 +467,8 @@ describe("[보안] a DM's talk and threads", () => {
       "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
       [world.workspaceId, idOf(owner)],
     );
-    const hidden = await createPostgresConversationHiding(db, "disabled").hide({
+    const hiding = createPostgresConversationHiding(db, "disabled");
+    const act = () => ({
       workspaceId: world.workspaceId,
       userId: idOf(owner),
       viewer: {
@@ -423,11 +481,18 @@ describe("[보안] a DM's talk and threads", () => {
       all: true,
       principal: owner,
       receiptId: randomUUID(),
-      ref: { by: "id", id: asked.topicId },
-      reason: "sensitive",
-      keep: [],
     });
-    expect(hidden.outcome).toBe("hidden");
+    let hidden: Awaited<ReturnType<typeof hiding.hide>> | undefined;
+    const told = await toldBy(async () => {
+      hidden = await hiding.hide({
+        ...act(),
+        ref: { by: "id", id: asked.topicId },
+        reason: "sensitive",
+        keep: [],
+      });
+    });
+    if (hidden?.outcome !== "hidden") throw new Error(hidden?.outcome);
+    expect(told).toEqual([talkWord(dm)]);
     const read = await talkOf(dm);
     expect(linesOf(read)).toEqual(["hello"]);
     expect(read.hidden_topics.map((each) => each.topic_id)).toEqual([
@@ -438,6 +503,11 @@ describe("[보안] a DM's talk and threads", () => {
       limit: 50,
     });
     expect(messages.messages.map((message) => message.body)).toEqual(["hello"]);
+    const { hiddenId } = hidden;
+    expect(await toldBy(() => hiding.restore({ ...act(), hiddenId }))).toEqual([
+      talkWord(dm),
+    ]);
+    expect(linesOf(await talkOf(dm))).toHaveLength(3);
   });
 
   test("keep back the answer to a message deleted in Slack", async () => {
@@ -451,10 +521,39 @@ describe("[보안] a DM's talk and threads", () => {
     const sessionId = thread?.session_id ?? "";
     await ended(sessionId, 1, "Found two.");
     await handedOver(sessionId, 1, "out/two.csv");
+    await work.saidAfter(sessionId, 1, "Found a third.");
     expect((await talkOf(dm)).items.at(-1)).toMatchObject({
+      text: "Found a third.",
+    });
+    expect((await talkOf(dm)).items.at(-2)).toMatchObject({
       text: "Found two.",
       sent_files: [{ path: "out/two.csv", state: "preparing" }],
     });
+    expect(
+      await toldBy(() =>
+        createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: world.workspaceId,
+          teamId: world.teamId,
+          channelId: dm.channelId,
+          ts,
+          at: new Date(),
+        }),
+      ),
+    ).toEqual([talkWord(dm)]);
+    const answer = (await talkOf(dm)).items.at(-1);
+    expect(answer).toMatchObject({ kind: "answer", text: null });
+    expect(answer).not.toHaveProperty("sent_files");
+  });
+
+  test("say that a message written in Slack is deleted as soon as Slack said so", async () => {
+    const dm = await world.person();
+    const { ts } = await dm.writeInSlack("from Slack");
+    await dm.writeInSlack("another");
+    const states = async () =>
+      (await talkOf(dm)).items.map(
+        (item) => item.kind === "message" && item.body_state,
+      );
+    expect(await states()).toEqual([null, null]);
     await createPostgresSlackSourceMarkStore(db).markDeleted({
       workspaceId: world.workspaceId,
       teamId: world.teamId,
@@ -462,9 +561,28 @@ describe("[보안] a DM's talk and threads", () => {
       ts,
       at: new Date(),
     });
-    const answer = (await talkOf(dm)).items.at(-1);
-    expect(answer).toMatchObject({ kind: "answer", text: null });
-    expect(answer).not.toHaveProperty("sent_files");
+    expect(await states()).toEqual(["deleted", null]);
+  });
+
+  test("are told of once an answer rests on a post of another channel that Slack deleted", async () => {
+    const dm = await world.person({ linked: false });
+    const { turnId } = await dm.writeOnWeb("what is new?");
+    const post = {
+      teamId: world.teamId,
+      channelId: "C0OTHER",
+      ts: world.nextTs(),
+    };
+    await createPostgresConversationReadToolStore(db).addDirectSources(
+      turnId,
+      [{ inputId: null, place: post }],
+      [],
+    );
+    await dm.decided(turnId, "read of it elsewhere");
+    const deleted = { workspaceId: world.workspaceId, at: new Date(), ...post };
+    const marks = createPostgresSlackSourceMarkStore(db);
+    expect(await toldBy(() => marks.markDeleted(deleted))).toEqual([
+      talkWord(dm),
+    ]);
   });
 
   test("[보안] keep back the files of a thread whose first message is deleted in Slack", async () => {

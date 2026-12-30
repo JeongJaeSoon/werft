@@ -579,8 +579,8 @@ export function SessionDetail({
     detail.view_only === true &&
     !detail.termination &&
     draft === "" &&
-    // Whoever started it still stops a turn, from the message box.
-    (onlyViews || !working)
+    // Whoever started it still stops its work, from the message box.
+    (onlyViews || !(working || detail.background_work))
       ? carryOn
       : undefined;
   const foot = handedOver

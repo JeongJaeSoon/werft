@@ -58,6 +58,12 @@ export interface ConsoleFrame {
   readonly seq: number;
 }
 
+/** The last word of a DM of the reader's own, under the frame key `talk`. */
+export interface TalkFrame {
+  readonly agentId: string;
+  readonly seq: number;
+}
+
 let framesDrawn = 0;
 
 /** The session's last console frame, if one came. */
@@ -292,6 +298,13 @@ export function useConsoleStream(enabled = true): { live: boolean } {
             ++framesDrawn,
           );
           resync();
+          return;
+        }
+        if (event.event === "talk") {
+          queryClient.setQueryData<TalkFrame>(consoleFrameKey(client, "talk"), {
+            agentId: event.data.agent_id,
+            seq: ++framesDrawn,
+          });
           return;
         }
         applyConsoleChanges(queryClient, client, event.data.items);

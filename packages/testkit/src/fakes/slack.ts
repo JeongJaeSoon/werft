@@ -681,7 +681,7 @@ export function createFakeSlackWebApi(
     // The first posts of the channel's seeded threads, newest first.
     "conversations.history"(context) {
       installedBot(context);
-      const { channel, oldest, latest, limit } = context.params;
+      const { channel, oldest, latest, inclusive, limit } = context.params;
       if (!channel) throw new SlackError("channel_not_found");
       const all = [...threads]
         .flatMap(([at, posts]) =>
@@ -689,8 +689,10 @@ export function createFakeSlackWebApi(
         )
         .filter(
           (post) =>
-            (oldest === undefined || Number(post.ts) > Number(oldest)) &&
-            (latest === undefined || Number(post.ts) < Number(latest)),
+            (inclusive === "true" &&
+              (post.ts === oldest || post.ts === latest)) ||
+            ((oldest === undefined || Number(post.ts) > Number(oldest)) &&
+              (latest === undefined || Number(post.ts) < Number(latest))),
         )
         .sort((a, b) => Number(b.ts) - Number(a.ts));
       const top = all.slice(0, Number(limit ?? 100)).map((post) => ({

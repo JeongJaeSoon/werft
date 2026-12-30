@@ -61,6 +61,7 @@ import {
   leaseSucceededBy,
   runtimeTokenStands,
 } from "./runtime-tokens.ts";
+import { tellTalkOfTurn } from "./talk-notices.ts";
 import { headStartEnds, topicHolder } from "./topic-holder.ts";
 import { turnClosedToAsker } from "./turn-asker.ts";
 
@@ -1077,6 +1078,7 @@ export function createPostgresConversationTurnQueue(
         // an input's tries are all of its topic.
         if (inserted.length === 0) return "duplicate" as const;
         await told(db, "queued");
+        await tellTalkOfTurn(db, turn.turn_id);
         return "queued" as const;
       });
     },

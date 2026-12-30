@@ -12,8 +12,9 @@ import { controlIntents, turns } from "../schema.ts";
  * What the egress check reads of the turn an attempt was handed last (its
  * highest sequence): null before its first. `stopAccepted` is an interrupt
  * of it accepted at all, settled or not: one is accepted only while the turn
- * is open, so it is a person's stop even when the turn's worker went on to
- * finalize it some other way.
+ * is open or has left work running, so it is a person's stop even when the
+ * turn's worker went on to finalize it some other way, or could not stop that
+ * work in time.
  */
 export type LastHandedTurn = {
   status: string;
