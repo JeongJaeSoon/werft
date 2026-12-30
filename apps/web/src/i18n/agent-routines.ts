@@ -161,7 +161,7 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.channel_guests":
     "채널에 게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못했습니다",
   "agent.routines.run.reason.packages_unread":
-    "저장소의 패키지를 확인하지 못했습니다",
+    "저장소의 패키지를 확인하지 못했거나, 에이전트의 GitHub 설정에서 저장소가 꺼져 있었습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
   "agent.routines.run.reason.source_unreadable":
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
@@ -478,7 +478,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.channel_guests":
     "A guest or someone from another organization was in the channel, or we couldn't check",
   "agent.routines.run.reason.packages_unread":
-    "Could not check the repository's packages",
+    "Could not check the repository's packages, or the repository was off in the agent's GitHub settings",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
   "agent.routines.run.reason.source_unreadable":
     "The agent could not read a place it watches",
@@ -800,7 +800,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.channel_guests":
     "チャンネルにゲストや他の組織の人がいるか、いるかどうかを確認できませんでした",
   "agent.routines.run.reason.packages_unread":
-    "リポジトリのパッケージを確認できませんでした",
+    "リポジトリのパッケージを確認できなかったか、エージェントの GitHub 設定でリポジトリがオフでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",

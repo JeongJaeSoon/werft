@@ -143,6 +143,7 @@ function server({
         dependabot: {
           not_permitted_count: 0,
           failed_count: 0,
+          unread_count: 0,
           reading: false,
           ...dependabot,
         },
@@ -389,6 +390,41 @@ describe("Package security", () => {
         ).toBe("/settings/workspace/integrations/github");
       });
 
+      test.each([
+        ["active", {}],
+        ["suspended", {}],
+        ["unknown", { detail: { permissions: {} } }],
+        // What it waits for is another permission.
+        ["approval_pending", { detail: { permissions: { ...asking } } }],
+      ] as const)(
+        "whatever else the installation is, it says what was not read: %s",
+        async (status, over) => {
+          await notes({ not_permitted_count: 3 }, () =>
+            settings(
+              githubConnection({
+                permissions: { ...asking },
+                installations: [githubInstallation({ status, ...over })],
+              }),
+            ),
+          );
+          const line = await screen.findByText(
+            /저장소 3개는 읽기 권한을 확인하지 못해/,
+          );
+          expect(within(line).getByRole("link").getAttribute("href")).toBe(
+            "/settings/workspace/integrations/github",
+          );
+        },
+      );
+
+      test("alerts not read yet are said to be so", async () => {
+        await notes({ unread_count: 2, reading: true }, () => settings());
+        expect(
+          screen.getByText(
+            /저장소 2개의 Dependabot 알림을 아직 읽지 않았습니다/,
+          ),
+        ).toBeDefined();
+      });
+
       test("alerts that could not be read are said to be so, and the App is not asked about", async () => {
         const api = await notes({ failed_count: 2 }, () => settings());
         expect(
@@ -479,6 +515,11 @@ describe("Package security", () => {
         await dialog.findByRole("combobox", { name: "맡길 에이전트" }),
         other,
       );
+      expect(
+        dialog.getByText(
+          /^이 세션을 볼 수 있는 사람은 이 저장소의 취약점도 봅니다\./,
+        ),
+      ).toBeDefined();
       await user.click(dialog.getByRole("button", { name: "업데이트 맡기기" }));
       expect(await screen.findByText("업데이트를 맡겼습니다.")).toBeDefined();
       expect(screen.queryAllByRole("dialog").length).toBe(0);

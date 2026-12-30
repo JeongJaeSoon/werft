@@ -23,7 +23,9 @@ export function DependabotNotes({
   const { t } = useI18n();
   return (
     <>
-      {reads.not_permitted_count > 0 ? <NotPermitted /> : null}
+      {reads.not_permitted_count > 0 ? (
+        <NotPermitted count={reads.not_permitted_count} />
+      ) : null}
       {reads.failed_count > 0 ? (
         <Text variant="sub">
           {t("packageSecurity.dependabot.failed", {
@@ -31,29 +33,42 @@ export function DependabotNotes({
           })}
         </Text>
       ) : null}
+      {reads.unread_count > 0 ? (
+        <Text variant="sub">
+          {t("packageSecurity.dependabot.unread", {
+            count: reads.unread_count,
+          })}
+        </Text>
+      ) : null}
     </>
   );
 }
 
-/** The App lacks the permission, or has it and an account did not approve it yet. */
-function NotPermitted() {
+/**
+ * The App lacks the permission, or has it and an account did not approve it
+ * yet. Where neither is known to be so, that it could not be confirmed.
+ */
+function NotPermitted({ count }: { readonly count: number }) {
   const { t } = useI18n();
   const settings = useGitHubSettings();
   if (settings.isPending) return null;
+  const toSettings = (
+    <TextLink asChild className="font-normal">
+      <Link to="/settings/workspace/integrations/github">
+        {t("packageSecurity.dependabot.settings")}
+      </Link>
+    </TextLink>
+  );
   const apps = (settings.data ? namedConnections(settings.data) : []).filter(
     ({ role }) => role === "author",
   );
   if (apps.length === 0 || apps.some(({ permissions }) => !permissions))
     return (
       <Line text={t("packageSecurity.dependabot.permission")}>
-        <TextLink asChild className="font-normal">
-          <Link to="/settings/workspace/integrations/github">
-            {t("packageSecurity.dependabot.settings")}
-          </Link>
-        </TextLink>
+        {toSettings}
       </Line>
     );
-  return apps.map((app) =>
+  const lines = apps.flatMap((app) =>
     githubPermissionsMissing(app.permissions ?? {}, NEED).length > 0 ? (
       <Line
         key={app.app_id}
@@ -79,6 +94,13 @@ function NotPermitted() {
           </Line>
         ))
     ),
+  );
+  return lines.length > 0 ? (
+    lines
+  ) : (
+    <Line text={t("packageSecurity.dependabot.unconfirmed", { count })}>
+      {toSettings}
+    </Line>
   );
 }
 

@@ -307,6 +307,7 @@ function HandOver({
           />
         </Field>
         <Text variant="sub">{t("packageSecurity.what")}</Text>
+        <Text variant="sub">{t("packageSecurity.whoSees")}</Text>
         {start.error ? (
           <RefusalNote>{agentRefusal(t, start.error, role)}</RefusalNote>
         ) : null}

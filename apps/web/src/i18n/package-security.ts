@@ -69,11 +69,17 @@ export const packageSecurityKo = {
   "packageSecurity.dependabot.settings": "GitHub 설정 보기",
   "packageSecurity.dependabot.failed":
     "저장소 {count}개의 Dependabot 알림을 읽지 못했습니다. 목록에 없는 취약점이 더 있을 수 있습니다. 한 시간 안에 다시 읽습니다.",
+  "packageSecurity.dependabot.unconfirmed":
+    "저장소 {count}개는 읽기 권한을 확인하지 못해 Dependabot 알림을 읽지 못했습니다. GitHub App의 권한과 설치 상태를 확인하세요.",
+  "packageSecurity.dependabot.unread":
+    "저장소 {count}개의 Dependabot 알림을 아직 읽지 않았습니다. 읽고 나면 찾은 취약점이 이 목록에 더해집니다.",
   "packageSecurity.agent": "맡길 에이전트",
   "packageSecurity.noAgent":
     "맡길 수 있는 에이전트가 없습니다. 에이전트의 GitHub 설정에서 이 저장소를 켜세요.",
   "packageSecurity.what":
     "심각한 것부터 업데이트하고 PR 하나를 엽니다. 병합은 사람이 합니다.",
+  "packageSecurity.whoSees":
+    "이 세션을 볼 수 있는 사람은 이 저장소의 취약점도 봅니다. 시작한 뒤 세션에서 볼 수 있는 사람을 좁힐 수 있습니다.",
   "packageSecurity.start": "업데이트 맡기기",
   "packageSecurity.startAgain": "다시 맡기기",
   "packageSecurity.started": "업데이트를 맡겼습니다.",
@@ -199,11 +205,17 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.dependabot.settings": "Open GitHub settings",
     "packageSecurity.dependabot.failed":
       "Dependabot alerts couldn't be read. Repositories: {count}. There may be vulnerabilities this list doesn't show. They are read again within an hour.",
+    "packageSecurity.dependabot.unconfirmed":
+      "Dependabot alerts weren't read because read access couldn't be confirmed. Repositories: {count}. Check the GitHub App's permissions and installations.",
+    "packageSecurity.dependabot.unread":
+      "Dependabot alerts haven't been read yet. Repositories: {count}. What Dependabot found is added to this list once they are.",
     "packageSecurity.agent": "Agent",
     "packageSecurity.noAgent":
       "No agent can do this. Turn this repository on in an agent's GitHub settings.",
     "packageSecurity.what":
       "The agent updates the most serious first and opens one pull request. A person merges it.",
+    "packageSecurity.whoSees":
+      "Anyone who can see this session also sees this repository's vulnerabilities. Once it has started, you can narrow who sees it from the session.",
     "packageSecurity.start": "Start update",
     "packageSecurity.startAgain": "Try again",
     "packageSecurity.started": "The update was started.",
@@ -333,11 +345,17 @@ export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.dependabot.settings": "GitHub 設定を開く",
     "packageSecurity.dependabot.failed":
       "リポジトリ{count}件の Dependabot アラートを読み取れませんでした。一覧にない脆弱性がまだある可能性があります。1時間以内にもう一度読み取ります。",
+    "packageSecurity.dependabot.unconfirmed":
+      "リポジトリ{count}件は読み取り権限を確認できず、Dependabot アラートを読み取れませんでした。GitHub App の権限とインストールの状態を確認してください。",
+    "packageSecurity.dependabot.unread":
+      "リポジトリ{count}件の Dependabot アラートはまだ読み取っていません。読み取ると、見つかった脆弱性がこの一覧に加わります。",
     "packageSecurity.agent": "任せるエージェント",
     "packageSecurity.noAgent":
       "任せられるエージェントがありません。エージェントの GitHub 設定でこのリポジトリをオンにしてください。",
     "packageSecurity.what":
       "深刻なものから更新し、PR を1件開きます。マージは人が行います。",
+    "packageSecurity.whoSees":
+      "このセッションを見られる人は、このリポジトリの脆弱性も見られます。開始したあと、セッションで見られる人を絞り込めます。",
     "packageSecurity.start": "更新を任せる",
     "packageSecurity.startAgain": "もう一度任せる",
     "packageSecurity.started": "更新を任せました。",
